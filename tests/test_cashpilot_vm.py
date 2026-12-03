@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "cashpilot-vm"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link lock needs util-linux flock")
 
 
 def _pin(name: str) -> str:
@@ -330,10 +331,11 @@ def test_state_on_unraid_without_a_domains_share_is_empty():
     ],
 )
 def test_the_fence_is_not_written_without_a_current_public_ip(cache_age, want):
-    setup = (
+    setup = 'path_inputs() { printf "## path\\neth0 192.168.1.1\\n"; };' + (
         ""
         if cache_age is None
-        else f'echo 198.51.100.9 >"$STATE/egress"; touch -d "@$(($(date +%s) - {cache_age}))" "$STATE/egress";'
+        else 'printf "198.51.100.9\\n%s\\n" "$(path_inputs | cksum)" >"$STATE/egress";'
+        f'touch -d "@$(($(date +%s) - {cache_age}))" "$STATE/egress";'
     )
     out = _run(
         setup
@@ -529,7 +531,7 @@ load_conf() { :; }; tap_up() { :; }; GUARD_LOCKED=1
 RUN_DIR=$(mktemp -d); echo provisioned >"$STATE/provisioned"
 echo $(( $(date +%s) - AGE )) >"$RUN_DIR/selftest.last"
 guest_ssh() { echo "ssh $*" >>"$CALLS"; }
-selftest_once() { echo selftest >>"$CALLS"; SELFTEST_LINES="ok x"; }
+proof_start() { echo selftest >>"$CALLS"; }
 save_selftest() { :; }; log() { :; }
 selftest_if_asked
 grep -c 'rm -f /run/cashpilot-vm-ask/selftest' "$CALLS" || true
@@ -559,9 +561,9 @@ RUN_DIR=$(mktemp -d)
 selftest_once() {
   N=$((N + 1))
   if [ "$N" = 1 ] && [ "$ANSWERED" = yes ]; then
-    SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"
+    SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; SELFTEST_LIVE=1 SELFTEST_ANSWERED=1
   elif [ "$N" = 1 ]; then
-    SELFTEST_LINES="FAIL lan 192.168.1.1:80 missing result"
+    SELFTEST_LINES="FAIL lan 192.168.1.1:80 missing result"; SELFTEST_LIVE=1 SELFTEST_ANSWERED=0
   else
     SELFTEST_LINES="ok lan 192.168.1.1:80 blocked"
   fi
@@ -606,7 +608,7 @@ RUN_DIR=$(mktemp -d); echo golden >"$STATE/fence.golden"
 N=0; tap_up() { N=$((N + 1)); [ "$LEFT" != cut ] || [ "$N" = 1 ]; }
 ns_fingerprint() { if [ "$LEFT" = drift ]; then echo open; else echo golden; fi; }
 iptables() { if [ "$LEFT" = host-rule ] && [ "$*" = "-w -S CPVM-IN" ]; then echo "-A CPVM-IN -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT"; fi; }
-selftest_once() { SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; }
+selftest_once() { SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; SELFTEST_LIVE=1 SELFTEST_ANSWERED=1; }
 (cmd_verify --prove-red) >/dev/null 2>&1 && echo RC=0 || echo RC=1
 """,
         left,
@@ -724,6 +726,7 @@ def test_net_up_fails_when_any_step_fails_and_the_guard_then_stops(step):
         """
 STEP=$1; CALLS=$(mktemp)
 ns_exists() { :; }; sysctl() { :; }; warn() { :; }; host_rules_ensure() { :; }
+RUN_DIR=$(mktemp -d); ns_inode() { echo 4026532001; }
 ip() { [ "$STEP" = veth ] && [ "$*" = "addr replace 10.213.0.5/30 dev cpvm-host" ] && return 1; return 0; }
 nsx() { [ "$STEP" = tap-gateway ] && [ "$*" = "ip addr replace 10.213.0.1/30 dev cpvm-tap" ] && return 1; return 0; }
 net_up && echo NET=0 || echo NET=1
@@ -761,6 +764,7 @@ def test_net_up_does_not_fail_on_the_host_rules():
     out = _run(
         """
 ns_exists() { :; }; sysctl() { :; }; ip() { :; }; nsx() { :; }; host_rules_ensure() { return 1; }
+RUN_DIR=$(mktemp -d); ns_inode() { echo 4026532001; }
 net_up 2>/dev/null && echo NET=0 || echo NET=1
 """
     )
@@ -839,13 +843,18 @@ save_selftest() { :; }; iptables() { :; }; RUN_DIR=$(mktemp -d); echo golden >"$
 ns_fingerprint() { echo golden; }
 flock() { echo "flock $*" >>"$CALLS"; }
 guard_pass() { echo "guard_pass locked=$GUARD_LOCKED" >>"$CALLS"; }
-selftest_once() { echo "probes locked=$GUARD_LOCKED" >>"$CALLS"; SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; }
+selftest_once() {
+  echo "probes locked=$GUARD_LOCKED" >>"$CALLS"
+  SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; SELFTEST_LIVE=1 SELFTEST_ANSWERED=1
+}
 (cmd_verify --prove-red) >/dev/null 2>&1; echo "RC=$?" >>"$CALLS"
 cat "$CALLS"
 """
     )
     assert out.splitlines() == [
         "flock -w 50 9",
+        # A proof that runs now ends first, so nothing probes the open fence.
+        "flock -w 130 7",
         "probes locked=1",
         "guard_pass locked=1",
         "probes locked=1",
@@ -973,7 +982,7 @@ flock() { [ "$LOCKED" = yes ]; }; warn() { :; }
 # Only the lock matters here: the rest of the pass is not under test.
 ns_ready() { return 1; }; net_up() { return 1; }; link_cut() { :; }; guard_fail() { :; }
 guest_ssh() { echo "ssh $*" >>"$CALLS"; }
-selftest_once() { echo probes >>"$CALLS"; SELFTEST_LINES="ok x"; }; save_selftest() { :; }; log() { :; }
+proof_start() { echo probes >>"$CALLS"; }; log() { :; }
 guard_pass || true; selftest_if_asked
 echo "locked=$GUARD_LOCKED"; grep -c probes "$CALLS" || true
 """,
@@ -1431,6 +1440,7 @@ echo "$INSTALL_ID|$NET_BASE|$L_PKGS|$L_USER_CREATED|$L_IP_FORWARD_WAS|$INSTALL_P
     }
 
 
+@needs_flock
 def test_the_status_file_is_readable_by_all_under_umask_077():
     # umask 077 makes $RUN_DIR untraversable for Desktop. A status folder left
     # 0700 must be opened up too.
@@ -1464,6 +1474,7 @@ cat "$STATUS_DIR/status.json"
     assert isinstance(status["checked_at"], int)
 
 
+@needs_flock
 @pytest.mark.parametrize("desktop", [True, False])
 def test_every_guard_pass_writes_the_status_in_desktop_mode_only(desktop):
     body = r"""
@@ -1485,6 +1496,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["guard"]["state"
     assert out == (["failed", "ok"] if desktop else ["none", "PUSHED", "none"])
 
 
+@needs_flock
 @pytest.mark.parametrize("stopped", [True, False])
 def test_the_guard_keeps_a_stopped_guest_down(stopped):
     body = r"""
@@ -1607,6 +1619,7 @@ desktop_path_check() { echo path_check >>"$LOG"; }
 svc_start() { echo svc_start >>"$LOG"; }
 wait_for() { shift 2; echo "wait $1" >>"$LOG"; }
 guest_ssh() { :; }; guard_pass() { echo guard_pass >>"$LOG"; }; cmd_status() { :; }
+systemctl() { echo "systemctl $*" >>"$LOG"; }
 """
 
 
@@ -1645,6 +1658,8 @@ grep -v '^seed ' "$LOG"
         "wait first_boot_over",
         "wait worker_status_ok",
         "guard_pass",
+        # One proof before the install calls itself ready.
+        "systemctl start cashpilot-vm-proof.service",
     ]
     data = json.loads((tmp_path / "install.json").read_text())
     assert data["phase"] == "ready" and data["step"] == "ready"
@@ -1875,3 +1890,800 @@ true
     assert "CALL userdel cashpilot-vm" in out
     assert any("remove-interface=cpvm-host" in ln for ln in out)
     assert "HAVE-BIN" not in out and "HAVE-STATUS" not in out
+
+
+# ---------------------------------------------------------------------------
+# The guard's proofs of its own state: path inputs and the egress cache, the
+# generation counter, proven cuts, the full readback, recorded cuts, the proof
+# unit and the red run's all-live rule.
+# ---------------------------------------------------------------------------
+
+# The host's network as files under $T, so a test can change one fact.
+_NET_FILES = r"""
+echo "default via 192.168.1.1 dev eth0 proto dhcp" >"$T/routes"; : >"$T/rule"; echo 192.168.1.10 >"$T/addrs"
+ip() {
+  case "$*" in
+    "-4 rule show") printf '0:\tfrom all lookup local\n'; cat "$T/rule"; printf '32766:\tfrom all lookup main\n' ;;
+    "-4 route show table all") cat "$T/routes" ;;
+    "-4 route get 1.1.1.1 from 10.213.0.6 iif cpvm-host") echo "1.1.1.1 from 10.213.0.6 via 192.168.1.1 dev eth0" ;;
+    *) return 1 ;;
+  esac
+}
+host_addrs() { cat "$T/addrs"; }
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU stat")
+def test_the_egress_lookup_runs_in_the_namespace_and_its_cache_follows_the_network():
+    out = _run(
+        "T=$(mktemp -d)\n"
+        + _NET_FILES
+        + r"""
+getent() { echo "203.0.113.80     STREAM api.ipify.org"; }
+nsx() { echo "nsx $*" >>"$T/calls"; [ "$1" = curl ] && echo 198.51.100.7; return 0; }
+curl() { echo "host curl $*" >>"$T/calls"; echo 198.51.100.99; }
+egress_ip() { orig_egress_ip; }
+look() { egress_ip >/dev/null; echo "$1=$(grep -c '^nsx curl' "$T/calls")"; }
+look first; look same
+echo "198.51.100.0/24 dev wg0 table 51820" >>"$T/routes"; look route
+printf '100:\tfrom all lookup 51820\n' >"$T/rule"; look rule
+echo 192.168.1.11 >>"$T/addrs"; look addr
+# This computer's own veth: net_up puts the same routes back, never a change.
+echo "10.213.0.4/30 dev cpvm-host proto kernel scope link src 10.213.0.5" >>"$T/routes"; look veth
+head -1 "$T/calls"; grep -c '^host curl' "$T/calls" || true
+"""
+    )
+    lines = out.splitlines()
+    # The same inputs within two minutes use the cache: the control.
+    assert lines[:6] == ["first=1", "same=1", "route=2", "rule=3", "addr=4", "veth=4"]
+    # From the namespace, past any proxy, with the name the host resolved.
+    assert lines[6] == (
+        "nsx curl -q -4 -fsS --noproxy * --max-time 5 --resolve api.ipify.org:443:203.0.113.80 https://api.ipify.org"
+    )
+    assert lines[7] == "0"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/uptime")
+def test_a_desktop_egress_lookup_that_works_is_dated_on_the_boot_clock():
+    body = (
+        _NET_FILES
+        + r"""
+getent() { :; }; nsx() { echo 198.51.100.7; }
+egress_ip >/dev/null; cat "$RUN_DIR/internet_ok_up"
+"""
+    )
+    out = _ok(_desktop(body)).strip()
+    assert re.fullmatch(r"\d+(\.\d+)?", out), out
+
+
+@needs_flock
+@pytest.mark.parametrize("change", ["route", "rule", "addr"])
+def test_net_changed_cuts_the_guest_and_moves_gen_only_when_the_path_inputs_change(change):
+    body = (
+        _NET_FILES
+        + r"""
+CHANGE=$1; CALLS=$T/calls; : >"$CALLS"
+load_conf() { :; }; log() { :; }; tap_state() { echo up; }
+link_cut() { echo link_cut >>"$CALLS"; }
+systemctl() { echo "systemctl $*" >>"$CALLS"; }
+write_status() { echo "write_status gen=$(gen_read)" >>"$CALLS"; }
+path_inputs >"$RUN_DIR/path.inputs"
+cmd_net_changed; echo "same=$(wc -l <"$CALLS") gen=$(gen_read)"
+case "$CHANGE" in
+  route) echo "203.0.113.0/24 via 192.168.1.1 dev eth0 table 51820" >>"$T/routes" ;;
+  rule) printf '100:\tfrom all lookup 52\n' >"$T/rule" ;;
+  addr) echo 100.101.102.103 >>"$T/addrs" ;;
+esac
+cmd_net_changed; cat "$CALLS"; tr '\n' '|' <"$RUN_DIR/guard.state"; echo
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "$RUN_DIR/cuts.json"
+# The next line from the monitor with no further change does nothing.
+: >"$CALLS"; cmd_net_changed; echo "again=$(wc -l <"$CALLS") gen=$(gen_read)"
+"""
+    )
+    assert _ok(_desktop(body, change)).splitlines() == [
+        "same=0 gen=0",
+        "link_cut",
+        "write_status gen=1",
+        "systemctl start --no-block cashpilot-vm-guard.service",
+        "failed|the network changed; the guard checks the new network|",
+        "the network changed",
+        "again=0 gen=1",
+    ]
+
+
+_GUARD_DESKTOP = r"""
+load_conf() { :; }; GUARD_LOCKED=1; CONF=$(mktemp); log() { :; }; warn() { :; }; CALLS=$T/calls; : >"$CALLS"
+ns_ready() { :; }; guest_in_ns() { :; }; net_conflict() { :; }; host_rules_ensure() { :; }
+proof_if_due() { :; }; write_status() { :; }; guard_earners() { :; }; push_state_to_guest() { :; }
+tap_state() { if [ -e "$T/up" ]; then echo up; else echo down; fi; }; tap_up() { [ -e "$T/up" ]; }
+link_cut() { rm -f "$T/up"; echo cut >>"$CALLS"; }
+link_connect() { touch "$T/up"; echo connect >>"$CALLS"; }
+echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"; ns_fingerprint() { echo g; }
+render_ns_rules() { echo rules; }
+"""
+
+
+@pytest.mark.parametrize(("desktop", "cut"), [(True, True), (False, False)])
+def test_a_failed_host_rule_repair_cuts_the_guest_in_desktop_mode(desktop, cut):
+    # In Desktop mode the host's rules hold CPVM-FWD's drops. Server mode
+    # keeps the link up: there they only carry the guest's traffic.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+DESKTOP=$1; touch "$T/up"; host_rules_ensure() { return 1; }
+rc=0; guard_pass || rc=$?
+echo "rc=$rc"; cat "$CALLS"; head -1 "$RUN_DIR/guard.state" 2>/dev/null || true; cat "$RUN_DIR/host_rules" 2>/dev/null || true
+"""
+    )
+    out = _ok(_desktop(body, "1" if desktop else "0")).splitlines()
+    assert out[0] == "rc=1"
+    assert ("cut" in out) is cut
+    if desktop:
+        assert out[-2:] == ["failed", "failed"]
+
+
+@pytest.mark.parametrize(("mainpid", "rc"), [("0", 0), ("4242", 1)])
+def test_a_cut_is_reported_only_once_the_guest_is_proven_gone(mainpid, rc):
+    # ip netns exec fails: the tap's state cannot be read, so it is never
+    # taken for down. The guest is stopped, and cut only once it is gone.
+    out = _run(
+        """
+MAINPID=$1; CALLS=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
+nsx() { return 1; }; pgrep() { return 1; }
+systemctl() { echo "systemctl $*" >>"$CALLS"; [ "$1" = show ] && echo "$MAINPID"; return 0; }
+tap_state; rc=0; link_cut || rc=$?; echo "rc=$rc"; cat "$CALLS"
+""",
+        mainpid,
+    )
+    assert out.splitlines() == [
+        "unreadable",
+        f"rc={rc}",
+        "systemctl stop cashpilot-vm.service",
+        "systemctl show -p MainPID --value cashpilot-vm.service",
+    ]
+
+
+@pytest.mark.parametrize(("qemu_ns", "stopped"), [("4026532111", False), ("4026532222", True)])
+def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
+    # The handle was deleted and made again while QEMU kept the old
+    # namespace: the new tap reads down, but the guest is still connected.
+    out = _run(
+        """
+QEMU_NS=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
+nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
+pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
+readlink() { [ "$1" = /proc/4242/ns/net ] && echo "net:[$QEMU_NS]"; }
+systemctl() { case "$1" in stop) touch "$T/stopped" ;; show) echo 0 ;; esac; }
+rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
+""",
+        qemu_ns,
+    )
+    assert out.split() == ["rc=0", "STOPPED" if stopped else "RUNNING"]
+
+
+def test_net_up_records_the_namespace_it_set_up_and_fails_without_it():
+    out = _run(
+        """
+ns_exists() { :; }; sysctl() { :; }; ip() { :; }; nsx() { :; }; host_rules_ensure() { :; }
+RUN_DIR=$(mktemp -d)/run
+ns_inode() { echo 4026532111; }; net_up && cat "$RUN_DIR/ns.inode"
+ns_inode() { return 1; }; net_up && echo NET=0 || echo NET=1
+"""
+    )
+    assert out.split() == ["4026532111", "NET=1"]
+
+
+@needs_flock
+@pytest.mark.parametrize("changes", [1, 9])
+def test_a_network_change_during_the_pass_keeps_the_tap_down_until_a_new_render(changes):
+    # net-changed lands between the guard's render and its raise of the link.
+    # Raising anyway would connect the guest over rules made for the old network.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+CHANGES=$1; echo 0 >"$T/n"; systemctl() { :; }
+path_inputs() { echo "inputs $(cat "$T/n")"; }
+render_ns_rules() {
+  local n; n=$(($(cat "$T/n") + 1)); echo "$n" >"$T/n"; echo "render $n" >>"$CALLS"
+  if [ "$n" -le "$CHANGES" ]; then cmd_net_changed >/dev/null; fi
+  echo rules
+}
+rc=0; guard_pass || rc=$?; echo "rc=$rc gen=$(gen_read)"; cat "$CALLS"
+"""
+    )
+    out = _ok(_desktop(body, str(changes))).splitlines()
+    if changes == 1:
+        assert out == ["rc=0 gen=1", "render 1", "cut", "render 2", "connect"]
+    else:
+        # It renders again up to 5 times, then fails with the guest cut off.
+        assert out[0] == "rc=1 gen=5"
+        assert [ln for ln in out if ln.startswith("render")] == [f"render {i}" for i in range(1, 6)]
+        assert "connect" not in out
+        assert "5 checks in a row" in _ok(_desktop(body + 'sed -n 2p "$RUN_DIR/guard.state"', str(changes)))
+
+
+@needs_flock
+def test_a_network_change_after_the_raise_is_caught_before_the_pass_says_ok():
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+touch "$T/up"; path_inputs() { echo same; }
+guard_earners() { [ -e "$T/once" ] || { touch "$T/once"; gen_bump; echo "net-changed" >>"$CALLS"; }; }
+write_guard_state() { echo "state $1" >>"$CALLS"; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
+"""
+    )
+    # The first pass ends with no ok, and the second one, on the new gen, says it.
+    assert _ok(_desktop(body)).splitlines() == ["rc=0", "net-changed", "state ok"]
+
+
+@needs_flock
+def test_the_netwatch_unit_checks_once_per_burst_of_changes():
+    body = r"""
+load_conf() { :; }
+ip() { echo "ip $*" >"$T/args"; printf '%s\n' "10.0.0.0/8 dev tun0" "Deleted 10.0.0.0/8 dev tun0" "192.0.2.7 dev eth0"; }
+cmd_net_changed() { echo checked >>"$T/checks"; }
+cmd_netwatch; cat "$T/args"; wc -l <"$T/checks"
+"""
+    assert _ok(_desktop(body)).split("\n")[:2] == ["ip -4 monitor route address rule link", "1"]
+
+
+_READBACK = r"""
+T=$(mktemp -d); CALLS=$T/calls
+RENDER=$(printf '%s\n' '*filter' ':FORWARD DROP [0:0]' '-A FORWARD -i cpvm-tap -d 10.0.0.0/8 -m comment --comment cpvm:rfc1918-10 -j DROP' COMMIT)
+# What iptables makes of it: its own option order, every chain, counters.
+CHECKED='*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT'
+has() { [ "$1" != nft ]; }
+ip() {
+  case "$*" in
+    "netns add cashpilot-vm-check" | "netns del cashpilot-vm-check") echo "ip $*" >>"$CALLS" ;;
+    "netns exec cashpilot-vm-check iptables-restore") cat >"$T/restored" ;;
+    "netns exec cashpilot-vm-check iptables-save") printf '%b\n' "# Generated" "$CHECKED" ;;
+    "netns exec cashpilot-vm iptables-save") printf '%b\n' "# Generated" "$LIVE" ;;
+    *ip6tables-save) : ;;
+    *) return 1 ;;
+  esac
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("live", "ok"),
+    [
+        # The control: iptables' own reading, with live counters, matches.
+        (r"*filter\n:INPUT ACCEPT [9:9]\n:FORWARD DROP [12:3456]\n:OUTPUT ACCEPT [1:2]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", True),
+        # One match differs; the comment and the rule count are the same.
+        (r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/9 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        # A policy differs.
+        (r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+    ],
+)
+def test_the_fence_reads_back_rule_by_rule_against_iptables_own_save(live, ok):
+    out = _run(
+        _READBACK
+        + r"""
+LIVE=$1
+if want=$(ns_filter_matches "$RENDER"); then echo MATCH; printf '%s\n' "$want"; else echo DIFF; fi
+cat "$CALLS"; [ "$(cat "$T/restored")" = "$RENDER" ] && echo RESTORED-THE-RENDER
+""",
+        live,
+    )
+    lines = out.splitlines()
+    assert lines[0] == ("MATCH" if ok else "DIFF")
+    if ok:
+        assert lines[1:3] == ["## iptables", "*filter"]
+        assert "-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP" in lines
+    # The scratch namespace goes again on every path.
+    assert lines[-3:] == ["ip netns add cashpilot-vm-check", "ip netns del cashpilot-vm-check", "RESTORED-THE-RENDER"]
+
+
+def test_a_render_iptables_cannot_restore_never_reads_back():
+    out = _run(
+        _READBACK
+        + r"""
+LIVE=$CHECKED
+ip() { case "$*" in *iptables-restore) cat >/dev/null; return 2 ;; "netns "*) echo "ip $*" >>"$CALLS" ;; esac; }
+ns_filter_matches "$RENDER" >/dev/null && echo MATCH || echo DIFF; cat "$CALLS"
+"""
+    )
+    assert out.splitlines() == [
+        "DIFF",
+        "ip netns del cashpilot-vm-check",
+        "ip netns add cashpilot-vm-check",
+        "ip netns del cashpilot-vm-check",
+    ]
+
+
+def test_the_golden_copy_holds_iptables_own_reading_never_the_live_one():
+    out = _run(
+        """
+GUARD_LOCKED=1; load_conf() { :; }; CONF=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
+ns_ready() { :; }; guest_in_ns() { :; }; host_rules_ensure() { :; }; link_cut() { :; }; link_connect() { :; }
+apply_ns_rules() { :; }; ns_base_ok() { :; }
+ns_fingerprint() { printf '## links\\nlo\\n## iptables\\nTHE-LIVE-SAVE\\n'; }
+ns_filter_matches() { printf '## iptables\\nFROM-THE-SCRATCH-NAMESPACE\\n'; }
+guard_pass; cat "$STATE/fence.golden"
+"""
+    )
+    assert out.splitlines() == ["## links", "lo", "## iptables", "FROM-THE-SCRATCH-NAMESPACE"]
+
+
+@needs_flock
+@pytest.mark.parametrize("desktop", [True, False])
+def test_every_cut_and_repair_is_recorded_for_the_page(desktop):
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+DESKTOP=$1; net_up() { :; }; touch "$T/up"
+ns_fingerprint() { if [ -e "$T/drift" ]; then echo drift; else echo g; fi; }
+apply_ns_rules() { rm -f "$T/drift"; }
+for i in 1 2 3 4 5 6 7; do touch "$T/drift"; guard_pass; done
+if [ -f "$RUN_DIR/cuts.json" ]; then cat "$RUN_DIR/cuts.json" "$RUN_DIR/last_cut.json"; else echo NO-CUTS; fi
+echo "gen=$(gen_read)"
+"""
+    )
+    out = _ok(_desktop(body, "1" if desktop else "0")).splitlines()
+    if not desktop:
+        assert out == ["NO-CUTS", "gen=0"]
+        return
+    cuts, last = json.loads(out[0]), json.loads(out[1])
+    # The last 5, each a cut and a repair inside one pass that ended ok.
+    assert len(cuts) == 5 and last == cuts[-1]
+    assert all(c["reason"].startswith("drift; the fence was written back") and isinstance(c["at"], int) for c in cuts)
+    # Each repair voids the last proof.
+    assert out[2] == "gen=7"
+
+
+@needs_flock
+@pytest.mark.parametrize("marker", ["leak", "stopped", "none"])
+def test_a_leak_or_a_stop_keeps_the_guests_link_down(marker):
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+[ "$1" = none ] || touch "$STATE/$1"
+guard_pass; cat "$CALLS"
+"""
+    )
+    assert _ok(_desktop(body, marker)).split() == (["connect"] if marker == "none" else ["cut"])
+
+
+def test_start_takes_back_a_leaks_hold():
+    body = r"""
+need_root() { :; }; load_conf() { :; }; systemctl() { :; }; guard_pass() { :; }; write_status() { :; }
+touch "$STATE/leak" "$STATE/stopped"; (main start); ls "$STATE"
+"""
+    assert _ok(_desktop(body)).split() == []
+
+
+@needs_flock
+def test_a_route_that_takes_the_guests_network_later_cuts_it():
+    body = (
+        """eval "$(declare -f net_conflict | sed 's/^net_conflict/real_net_conflict/')"\n"""
+        + _GUARD_DESKTOP
+        + r"""
+touch "$T/up"; path_inputs() { echo p; }
+net_conflict() { real_net_conflict "$@"; }
+ip() {
+  [ "$*" = "-4 route show table all" ] || return 1
+  # The guest's own veth: never a conflict.
+  echo "10.213.0.4/30 dev cpvm-host proto kernel scope link src 10.213.0.5"
+  echo "local 10.213.0.5 dev cpvm-host table local proto kernel scope host src 10.213.0.5"
+  [ -e "$T/vpn" ] && echo "10.213.0.0/29 dev tun0 proto static"
+  true
+}
+guard_pass; echo "first rc=$?"
+touch "$T/vpn"; rc=0; guard_pass || rc=$?; echo "then rc=$rc"; cat "$CALLS"; sed -n 2p "$RUN_DIR/guard.state"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out[:3] == ["first rc=0", "then rc=1", "cut"]
+    assert "10.213.0.0/29" in out[3]
+
+
+@pytest.mark.parametrize(
+    ("setup", "due"),
+    [
+        ("", True),  # never proven
+        ('proof 3 true 0', False),
+        ('proof 2 true 0', True),  # another gen
+        ('proof 3 false 100', False),  # failed, retried after 5 minutes
+        ('proof 3 false 400', True),
+        ('proof 3 true 21700', True),  # older than 6 h
+        ('proof 2 true 0; attempt 100 3', False),  # timed out for this gen: wait
+        ('proof 2 true 0; attempt 400 3', True),
+        ('proof 2 true 0; attempt 100 2', True),  # dropped for an old gen
+    ],
+)
+def test_when_the_guard_starts_a_proof(setup, due):
+    body = r"""
+now=$(date +%s); echo 3 >"$RUN_DIR/gen"
+proof() { printf '{"checked_at": %s, "gen": %s, "ok": %s, "leak": false, "earners": 0, "lines": []}\n' "$((now - $3))" "$1" "$2" >"$RUN_DIR/proof.json"; }
+attempt() { echo "$((now - $1)) $2" >"$RUN_DIR/proof.attempt"; }
+eval "$1"
+proof_due && echo due || echo wait
+"""
+    assert _ok(_desktop(body, setup)).strip() == ("due" if due else "wait")
+
+
+@pytest.mark.parametrize(
+    ("tap", "body", "starts"),
+    [
+        ("up", '{"client_id": "c-1", "docker_available": true}', True),
+        ("up", '{"client_id": "c-1", "docker_available": false}', False),
+        ("down", '{"client_id": "c-1", "docker_available": true}', False),
+    ],
+)
+def test_the_guard_starts_a_proof_only_when_the_guest_is_up_and_docker_is_ready(tap, body, starts):
+    script = r"""
+TAPS=$1; BODY=$2; echo yes >"$STATE/provisioned"
+tap_up() { [ "$TAPS" = up ]; }; worker_status_body() { printf '%s' "$BODY"; }; proof_due() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+proof_if_due; cat "$T/calls" 2>/dev/null || true
+"""
+    out = _ok(_desktop(script, tap, body)).strip()
+    assert out == ("systemctl start --no-block cashpilot-vm-proof.service" if starts else "")
+
+
+_PROOF = r"""
+echo yes >"$STATE/provisioned"; echo 4 >"$RUN_DIR/gen"; CALLS=$T/calls; : >"$CALLS"
+tap_up() { :; }; log() { :; }; write_status() { :; }; guard_cut() { echo "cut $1" >>"$CALLS"; }
+selftest_once() { SELFTEST_LINES=$LINES; [ "$MOVE" = yes ] && gen_bump; [ "$RC" = 0 ]; }
+"""
+
+
+@pytest.mark.parametrize("case", ["green", "moved", "leak"])
+def test_the_proof_writes_its_result_for_the_gen_it_started_with(case):
+    lines = {
+        "green": "ok    lan-gateway 192.168.1.1:53 blocked (reachable from outside the fence)\n      managed containers: 2\n",
+        "moved": "ok    lan-gateway 192.168.1.1:53 blocked (reachable from outside the fence)\n",
+        "leak": "FAIL  host 192.168.1.10:47801 answered the guest (reached)\n      managed containers: 0\n",
+    }[case]
+    body = (
+        _PROOF
+        + r"""
+(proof_desktop)
+cat "$RUN_DIR/proof.json" 2>/dev/null || echo NO-RESULT
+read -r _ g <"$RUN_DIR/proof.attempt"; echo "attempt=$g"
+[ -e "$RUN_DIR/proof.running" ] && echo STILL-RUNNING; [ -e "$STATE/leak" ] && echo HELD; cat "$CALLS"
+"""
+    )
+    env = {"LINES": lines, "MOVE": "yes" if case == "moved" else "no", "RC": "1" if case == "leak" else "0"}
+    out = _ok(_desktop(body, env=env)).splitlines()
+    if case == "moved":
+        # gen moved during the run: the result is for rules no longer in force.
+        assert out == ["NO-RESULT", "attempt=4"]
+        return
+    proof = json.loads(out[0])
+    assert proof["gen"] == 4 and isinstance(proof["checked_at"], int)
+    assert proof["lines"] == [ln for ln in lines.splitlines() if ln]
+    if case == "green":
+        assert (proof["ok"], proof["leak"], proof["earners"]) == (True, False, 2)
+        assert out[1:] == ["attempt=4"]
+    else:
+        assert (proof["ok"], proof["leak"], proof["earners"]) == (False, True, 0)
+        assert out[1:] == ["attempt=4", "HELD", "cut the proof found a leak"]
+
+
+def test_a_proof_that_hits_90_seconds_proves_nothing():
+    body = (
+        _PROOF
+        + r"""
+selftest_once() { SELFTEST_LINES=$LINES; SECONDS=$((SECONDS + 91)); }
+(proof_desktop); python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["ok"], p["lines"][-1])' "$RUN_DIR/proof.json"
+"""
+    )
+    out = _ok(_desktop(body, env={"LINES": "ok    x\n", "MOVE": "no", "RC": "0"})).strip()
+    assert out == "False FAIL  the proof took 90 s or more, so it proves nothing"
+
+
+@pytest.mark.parametrize(
+    ("count", "table", "want", "rc"),
+    [
+        ("1", False, "FAIL  1 managed containers run in the guest without its own LAN fence", 1),
+        ("fail", False, "FAIL  the managed containers in the guest could not be counted", 1),
+        ("0", False, "note  the guest's own LAN fence appears with the first earner", 0),
+        ("1", True, "ok    the guest's own LAN fence (table ip cashpilot) is in place", 0),
+    ],
+)
+def test_the_proof_needs_the_guests_lan_fence_once_an_earner_runs(count, table, want, rc):
+    body = r"""
+COUNT=$1; TABLE=$2
+guest_ssh() {
+  case "$*" in
+    *"docker info"*) echo "runc runsc runsc-hostnet" ;;
+    *"docker ps -aq --filter label=cashpilot.managed=true"*)
+      [ "$COUNT" = fail ] && return 255
+      for ((i = 0; i < COUNT; i++)); do echo "c0ffee$i"; done ;;
+    *"nft list table ip cashpilot"*) [ "$TABLE" = yes ] ;;
+  esac
+}
+rc=0; guest_layers || rc=$?; echo "rc=$rc"
+"""
+    out = _ok(_desktop(body, count, "yes" if table else "no"))
+    assert want in out and f"rc={rc}" in out
+
+
+def test_server_mode_keeps_the_lan_fence_a_note_without_earners_counted():
+    out = _run(
+        """
+guest_ssh() { case "$*" in *"docker info"*) echo "runsc-hostnet" ;; *"nft list"*) return 1 ;; esac; }
+guest_layers
+"""
+    )
+    assert "note  the guest's own LAN fence appears with the first earner" in out
+    assert "managed containers" not in out
+
+
+@needs_flock
+def test_the_guard_counts_earners_and_an_unread_count_after_none_moves_gen():
+    body = r"""
+echo yes >"$STATE/provisioned"; tap_up() { :; }
+guest_ssh() { [ "$READ" = fail ] && return 255; printf '%b' "$READ"; }
+for READ in fail fail '' 'c1\n' 'c1\nc2\n' fail 'c1\n'; do
+  guard_earners; echo "$(gen_read) $(cat "$RUN_DIR/earners")"
+done
+"""
+    assert _ok(_desktop(body)).splitlines() == [
+        "1 0 unknown",  # the last known count was 0: a proof with no earners is void
+        "1 0 unknown",  # once
+        "1 0",
+        "2 1",  # the first earner
+        "2 2",
+        "2 2 unknown",  # it was not 0: the proof saw the earners
+        "2 1",
+    ]
+
+
+def _selftest_desktop(controls: str, desktop: bool) -> tuple[int, str, str]:
+    body = rf"""
+DESKTOP=$1; UI_IP=192.168.1.50; UI_PORT=8080
+probe_targets() {{ printf '%s\n' "host 192.168.1.10 47801" "lan-gateway 192.168.1.1 53"; }}
+run_controls() {{ cat >/dev/null; printf '%b' '{controls}'; }}
+run_probes_from_guest() {{
+  if [ "$(cat)" = "192.168.1.50 8080" ]; then echo "192.168.1.50 8080 reached"; else printf '%s\n' "192.168.1.10 47801 blocked" "192.168.1.1 53 blocked"; fi
+}}
+canary_start() {{ :; }}; worker_status_ok() {{ :; }}; guest_ssh() {{ :; }}; guest_layers() {{ echo "ok    gVisor"; }}
+rc=0; selftest_once quiet || rc=1
+printf '%s %s\n%s' "$rc" "$SELFTEST_LIVE/$SELFTEST_ANSWERED" "$SELFTEST_LINES"
+"""
+    first, lines = _ok(_desktop(body, "1" if desktop else "0")).split("\n", 1)
+    rc, counts = first.split()
+    return int(rc), counts, lines
+
+
+def test_a_host_target_whose_own_listener_is_dead_fails_the_desktop_proof():
+    rc, counts, lines = _selftest_desktop("192.168.1.1 53 live\\n192.168.1.10 47801 blocked\\n", True)
+    assert rc == 1 and counts == "1/0"
+    assert "FAIL  host 192.168.1.10:47801 blocked, but its listener did not answer" in lines
+    assert "ok    desktop-worker http://10.213.0.6:8081/api/status answered with a client id" in lines
+    assert "ui " not in lines
+    # The control: with the listener live it is green.
+    rc, _, lines = _selftest_desktop("192.168.1.1 53 live\\n192.168.1.10 47801 live\\n", True)
+    assert rc == 0, lines
+    # Server mode keeps today's skip.
+    rc, _, lines = _selftest_desktop("192.168.1.1 53 live\\n192.168.1.10 47801 blocked\\n", False)
+    assert rc == 0 and "skip  host 192.168.1.10:47801" in lines
+
+
+def test_the_proof_listens_on_one_free_port_of_each_host_address_and_the_veth():
+    body = r"""
+host_addrs() { printf '%s\n' 192.168.1.10 100.101.102.103; }
+ss() {
+  case "$*" in
+    *":47801") echo "LISTEN 0 4096 0.0.0.0:47801 0.0.0.0:*" ;;
+    *":47802") [ -s "$T/canaries" ] && cat "$T/canaries" ;;
+  esac
+}
+systemd-socket-activate() { echo "$*" >>"$T/canaries"; }
+ip() { :; }
+canary_start; echo "port=$CANARY_PORT"; sort "$T/canaries"
+all_probe_targets | grep '^host'
+"""
+    assert _ok(_desktop(body)).splitlines() == [
+        "port=47802",
+        "-l 10.213.0.5:47802 --accept /bin/true",
+        "-l 100.101.102.103:47802 --accept /bin/true",
+        "-l 192.168.1.10:47802 --accept /bin/true",
+        "host 192.168.1.10 47802",
+        "host 100.101.102.103 47802",
+        "host-veth 10.213.0.5 47802",
+    ]
+
+
+def test_desktop_mode_has_no_hole_so_no_target_is_left_out():
+    body = r"""
+unset UI_IP UI_PORT; ip() { :; }; ss() { :; }; host_addrs() { echo 192.168.1.10; }
+probe_targets | cut -d' ' -f1 | sort -u | tr '\n' ' '
+"""
+    assert _ok(_desktop(body)).split() == ["host", "host-veth", "metadata", "namespace-gateway", "tailnet-dns"]
+
+
+_RED_RUN = r"""
+MODE=$1; RED=$2; DESKTOP=$MODE; UI_IP=192.168.1.50; UI_PORT=8080; CALLS=$T/calls; : >"$CALLS"
+need_root() { :; }; load_conf() { :; }; guest_pid() { echo 1; }; tap_up() { :; }; flock() { :; }; save_selftest() { :; }
+ns_fingerprint() { echo golden; }; echo golden >"$STATE/fence.golden"
+nsx() { echo "nsx $*" >>"$CALLS"; }
+iptables() { echo "iptables $*" >>"$CALLS"; }
+guard_pass() { touch "$T/repaired"; GUARD_LOCKED=1; }
+probe_targets() { printf '%s\n' "lan-gateway 192.168.1.1 53" "namespace-gateway 10.213.0.1 22"; }
+run_controls() { cat >/dev/null; printf '%s\n' "192.168.1.1 53 live" "10.213.0.1 22 live"; }
+run_probes_from_guest() {
+  local in; in=$(cat)
+  if [ "$in" = "192.168.1.50 8080" ]; then echo "192.168.1.50 8080 reached"
+  elif [ -e "$T/repaired" ]; then printf '%s\n' "192.168.1.1 53 blocked" "10.213.0.1 22 blocked"
+  else printf '%b' "$RED"; fi
+}
+canary_start() { :; }; worker_status_ok() { :; }; guest_ssh() { :; }; guest_layers() { echo "ok    gVisor"; }
+rc=0; (cmd_verify --prove-red) >"$T/out" 2>&1 || rc=$?
+echo "RC=$rc"; grep -c 'RED FAILED' "$T/out" || true; grep cpvm:red-test "$CALLS"
+"""
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+@pytest.mark.parametrize(
+    ("red", "ok"),
+    [
+        (r"192.168.1.1 53 reached\n10.213.0.1 22 refused\n", True),
+        # One target with a live control stayed blocked with the fence open:
+        # today's any-one rule passes this.
+        (r"192.168.1.1 53 reached\n10.213.0.1 22 blocked\n", False),
+    ],
+)
+def test_the_red_run_needs_every_live_target_to_answer_through_the_opened_fence(desktop, red, ok):
+    out = _ok(_desktop(_RED_RUN, "1" if desktop else "0", red)).splitlines()
+    assert out[:2] == (["RC=0", "0"] if ok else ["RC=1", "1"])
+    opened = out[2:]
+    # namespace-gateway sits behind the namespace's INPUT chain.
+    assert "nsx iptables -I INPUT 1 -i cpvm-tap -m comment --comment cpvm:red-test -j ACCEPT" in opened
+    assert "iptables -w -I CPVM-IN 1 -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT" in opened
+    # Desktop mode's uplink-only and DNAT drops are opened too; server mode has neither.
+    fwd = "iptables -w -I CPVM-FWD 1 -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT"
+    assert (fwd in opened) is desktop
+
+
+def test_the_red_run_is_not_back_while_desktop_forwarding_is_still_open():
+    body = _RED_RUN.replace(
+        'iptables() { echo "iptables $*" >>"$CALLS"; }',
+        'iptables() { echo "iptables $*" >>"$CALLS"; [ "$*" = "-w -S CPVM-FWD" ] && echo "-A CPVM-FWD -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT"; return 0; }',
+    )
+    out = _ok(_desktop(body, "1", r"192.168.1.1 53 reached\n10.213.0.1 22 refused\n")).splitlines()
+    assert out[0] == "RC=1"
+
+
+@pytest.mark.parametrize("hold", [False, True])
+def test_the_servers_self_test_runs_in_the_proof_under_its_own_lock(hold):
+    # Drift checks never wait for the probes, and nothing probes an open fence.
+    out = _run(
+        """
+HOLD=$1; CALLS=$(mktemp); RUN_DIR=$(mktemp -d); load_conf() { :; }; log() { :; }
+echo yes >"$STATE/provisioned"; tap_up() { :; }
+hold_is_live() { [ "$HOLD" = yes ]; }
+flock() { echo "flock $*" >>"$CALLS"; }
+selftest_once() { echo "probes guard_locked=$GUARD_LOCKED" >>"$CALLS"; SELFTEST_LINES="ok x"; }
+save_selftest() { echo "saved $1" >>"$CALLS"; }
+cmd_proof; cat "$CALLS"
+""",
+        "yes" if hold else "no",
+    )
+    assert out.splitlines() == (["flock -n 7"] if hold else ["flock -n 7", "probes guard_locked=0", "saved 0"])
+
+
+@pytest.mark.parametrize("desktop", [True, False])
+def test_the_units_carry_the_proof_and_desktop_modes_network_watcher(desktop):
+    body = r"""
+DESKTOP=$1; mkdir -p "$T/units"; is_unraid() { return 1; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g")"
+svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|Type\|TimeoutStartSec\|Restart\)=' "$T"/units/cashpilot-vm-{proof,netwatch}.service 2>/dev/null || true; grep enable "$T/calls"
+"""
+    out = _ok(_desktop(body, "1" if desktop else "0")).splitlines()
+    units = out[0].split()
+    assert "cashpilot-vm-proof.service" in units
+    assert ("cashpilot-vm-netwatch.service" in units) is desktop
+    bin_ = next(ln for ln in out if ln.startswith("ExecStart=")).split("=", 1)[1].rsplit(" ", 1)[0]
+    want = ["Type=oneshot", f"ExecStart={bin_} proof", "TimeoutStartSec=120"]
+    if desktop:
+        want += [f"ExecStart={bin_} netwatch", "Restart=always"]
+    assert out[1:-1] == want
+    assert out[-1].endswith("cashpilot-vm-guard.timer" + (" cashpilot-vm-netwatch.service" if desktop else ""))
+
+
+def test_the_host_rules_go_back_before_the_render_that_needs_them():
+    # The egress lookup leaves through the host's NAT. After a firewall reload
+    # flushed it, a pass that renders first could never look the IP up again,
+    # and so never reach the repair at its end.
+    out = _run(
+        """
+CALLS=$(mktemp); GUARD_LOCKED=1; load_conf() { :; }; CONF=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
+ns_ready() { :; }; guest_in_ns() { :; }; link_cut() { :; }; link_connect() { :; }; tap_up() { :; }
+host_rules_ensure() { touch "$RUN_DIR/nat"; echo ensure >>"$CALLS"; }
+render_ns_rules() { [ -e "$RUN_DIR/nat" ] || return 1; echo rules; }
+echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"; ns_fingerprint() { echo g; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
+"""
+    )
+    assert out.split() == ["rc=0", "ensure", "ensure"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/uptime")
+@pytest.mark.parametrize("works", [True, False])
+def test_the_status_carries_the_guests_own_internet_check(works):
+    body = r"""
+WORKS=$1; echo yes >"$STATE/provisioned"; tap_up() { :; }; mkdir -p "$DESKTOP_DIR"
+guest_ssh() { echo "$*" >"$T/ssh"; [ "$WORKS" = yes ]; }
+tap_state() { echo up; }; guest_pid() { echo 1; }; guest_path() { echo "eth0 192.168.1.1"; }; host_addrs() { :; }; ip() { :; }
+guard_guest_internet; write_status; cat "$T/ssh"
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["guest_internet_up"])' "$STATUS_DIR/status.json"
+"""
+    out = _ok(_desktop(body, "yes" if works else "no")).splitlines()
+    assert out[0] == "curl -q -fsS --max-time 5 -o /dev/null https://deb.debian.org/"
+    if works:
+        assert re.fullmatch(r"\d+(\.\d+)?", out[1]), out
+    else:
+        assert out[1] == "None"
+
+
+def test_desktop_mode_needs_systemd_socket_activate_for_its_proof():
+    body = r"""
+has() { [ "$1" != systemd-socket-activate ]; }; qemu_bin() { echo q; }
+(pkg_plan) 2>&1 && echo PLANNED || true
+DESKTOP=0; (pkg_plan) && echo SERVER-PLANNED
+"""
+    out = _ok(_desktop(body))
+    assert "systemd-socket-activate" in out and "PLANNED\n" not in out.replace("SERVER-PLANNED", "")
+    assert "SERVER-PLANNED" in out
+
+
+@needs_flock
+def test_a_network_change_right_after_the_pass_runs_it_again():
+    # net-changed starts the guard, but a guard that runs already queues
+    # nothing: the pass itself looks at gen once more as it ends.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+touch "$T/up"; path_inputs() { echo same; }
+write_guard_state() { echo "state $1" >>"$CALLS"; }
+write_status() { [ -e "$T/once" ] || { touch "$T/once"; gen_bump; }; }
+guard_pass; cat "$CALLS"
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["state ok", "state ok"]
+
+
+def test_the_status_is_written_under_the_link_lock():
+    body = r"""
+flock() { echo "flock $*" >>"$T/calls"; }
+status_json() { echo "{}"; [ "$LINK_LOCKED" = 1 ] && echo LOCKED >>"$T/calls"; }
+write_status; echo "after=$LINK_LOCKED" >>"$T/calls"; cat "$T/calls"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["flock -w 30 8", "LOCKED", "after=0"]
+
+
+@pytest.mark.parametrize("desktop", [True, False])
+def test_the_guard_stops_a_guest_that_runs_outside_the_fences_namespace(desktop):
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+DESKTOP=$1; touch "$T/up"; path_inputs() { echo p; }
+guest_in_ns() { [ -e "$T/gone" ]; }
+link_cut() { rm -f "$T/up"; touch "$T/gone"; echo cut >>"$CALLS"; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"; sed -n 's/.*"reason": "\([^"]*\)".*/\1/p' "$RUN_DIR/fence.json"
+"""
+    )
+    out = _ok(_desktop(body, "1" if desktop else "0")).splitlines()
+    assert out == ["rc=1", "cut", "the guest ran outside the fence's network namespace, so it was stopped"]
+
+
+@needs_flock
+def test_a_fence_rewrite_voids_the_proof_and_a_match_does_not():
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+rm -f "$STATE/fence.rules" "$STATE/fence.golden"; path_inputs() { echo p; }
+apply_ns_rules() { :; }; ns_base_ok() { :; }; ns_filter_matches() { printf '## iptables\nx\n'; }
+ns_fingerprint() { printf '## links\nlo\n## iptables\nx\n'; }
+guard_pass; echo "written gen=$(gen_read)"
+guard_pass; echo "match gen=$(gen_read)"
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["written gen=1", "match gen=1"]
