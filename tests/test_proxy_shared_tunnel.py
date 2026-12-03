@@ -8307,6 +8307,20 @@ class TestInterruptedCopyMoveRecovery:
         assert (clone.starts, destination.starts) == before
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
+    def test_retry_keeps_the_watchdog_reason_until_the_pending_clear_is_durable(self, docker, committed_clone):
+        name, _, _, _ = committed_clone
+        proxy_tunnel._hold_for_trip(name)
+        pending = name + proxy_tunnel._WATCHDOG_CLEAR_SUFFIX
+        proxy_tunnel._set_id(proxy_tunnel.HELD_MARKER, pending, True)
+        with (
+            patch.object(proxy_tunnel, "_flush_unchanged", side_effect=proxy_tunnel._NotFlushed("sync failed")),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="sync failed"),
+        ):
+            proxy_tunnel._clear_held_for_start(name, strict_trip=True)
+
+        assert name in proxy_tunnel.held()
+        assert name in proxy_tunnel._read_names(proxy_tunnel.TRIPPED_MARKER)
+
     def test_a_committed_row_omits_unconfirmed_identity_fields(self, docker, committed_clone):
         name, original, _, _ = committed_clone
         proxy_tunnel._record_container(name, original.id)
