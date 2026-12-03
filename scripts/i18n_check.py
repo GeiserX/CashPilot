@@ -717,6 +717,12 @@ _JAVA_PRINTF = re.compile(
     r"([bBhHsScCdoxXeEfgGaA%n]|[tT][HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc])"
 )
 _JAVA_TAG_NAME = re.compile(r"[A-Za-z][\w:.-]*")
+# ElementTree escapes angle brackets in text nested inside a real XML child.
+# Match real tags first to leave their serialized attribute values intact.
+_JAVA_ESCAPED_TAG = re.compile(
+    rf"{_TAG.pattern}|&lt;(?P<escaped>/?{_JAVA_TAG_NAME.pattern}"
+    r"""(?:[ \t\r\n\f](?:"[^"<>]*"|'[^'<>]*'|(?:(?!&(?:lt|gt);)[^<>"']))*?)?/?)&gt;"""
+)
 # Preserve an opening tag after a literal percent (100%<br /> or 100% <b>).
 # Otherwise, recognize a relative conversion before a trailing ">" can
 # make it look like a tag (%<s >).
@@ -942,6 +948,7 @@ def placeholders(text: str, *, java_printf: bool = False) -> frozenset:
     # characters become U+FFFD first: only the markers below hold them.
     text = text.replace("\x02", "�").replace("\x03", "�")
     if java_printf:
+        text = _JAVA_ESCAPED_TAG.sub(lambda m: f"<{m['escaped']}>" if m["escaped"] is not None else m.group(), text)
         text = _normalize_paired_java_tags(text)
     text = (_JAVA_PRINTF_OR_TAG if java_printf else _TAG).sub(tag, text)
     body = _SHELL.sub(lambda m: mark(("shell", m.group(1))), text)
