@@ -186,20 +186,24 @@ docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
   --user 0 --entrypoint sh "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" -c '
   set -e
   # Copy under temporary names first. A failed copy leaves the volume as it was.
-  trap "rm -f /data/cashpilot.db.restore /data/.fernet_key.restore /data/.secret_key.restore /data/.identity_key.restore" EXIT
+  # Temporary files an interrupted earlier restore left are not from this backup.
+  staged="/data/cashpilot.db.restore /data/.fernet_key.restore /data/.secret_key.restore /data/.identity_key.restore"
+  rm -f $staged
+  trap "rm -f $staged" EXIT
   cp /backup/cashpilot.db /data/cashpilot.db.restore
   cp /backup/.fernet_key  /data/.fernet_key.restore
   # Optional: absent whenever CASHPILOT_SECRET_KEY is set.
-  if [ -f /backup/.secret_key ]; then cp /backup/.secret_key /data/.secret_key.restore; fi
+  secret=; if [ -f /backup/.secret_key ]; then cp /backup/.secret_key /data/.secret_key.restore; secret=1; fi
   # Optional: absent in a backup from before the fleet port, or with it off.
-  if [ -f /backup/.identity_key ]; then cp /backup/.identity_key /data/.identity_key.restore; fi
+  identity=; if [ -f /backup/.identity_key ]; then cp /backup/.identity_key /data/.identity_key.restore; identity=1; fi
   # A database log left by the install you replace would be replayed over the backup.
   rm -f /data/cashpilot.db-wal /data/cashpilot.db-shm
   mv /data/cashpilot.db.restore /data/cashpilot.db
   mv /data/.fernet_key.restore /data/.fernet_key
-  if [ -f /data/.secret_key.restore ]; then mv /data/.secret_key.restore /data/.secret_key; fi
+  # Put in place only what this run copied.
+  if [ -n "$secret" ]; then mv /data/.secret_key.restore /data/.secret_key; fi
   # The fleet certificate is made again at start, signed by the restored key.
-  if [ -f /data/.identity_key.restore ]; then mv /data/.identity_key.restore /data/.identity_key; fi
+  if [ -n "$identity" ]; then mv /data/.identity_key.restore /data/.identity_key; fi
   # Only if the backup may have leaked, or the session key was rotated after it:
   # rm -f /data/.secret_key
   chmod 600 /data/.*_key

@@ -137,3 +137,95 @@ docker() {{
     assert "no .identity_key" not in result.stdout
     assert sorted(os.listdir(old)) == [".identity_key"]
     assert (old / ".identity_key").read_text() == "the only good copy"
+
+
+# ---------------------------------------------------------------------------
+# The restore block
+# ---------------------------------------------------------------------------
+
+#: A stand-in for docker on PATH. ``docker run ... sh -c SCRIPT`` runs SCRIPT
+#: here with /data and /backup pointed at the test's folders; ``stat`` and
+#: ``chown`` are stubbed because the container's GNU stat and root chown are not.
+FAKE_DOCKER_BIN = r"""#!/usr/bin/env bash
+case "$1" in
+  inspect) echo cashpilot-image; exit 0;;
+  run)
+    script="${@: -1}"
+    script="${script//\/backup/$FAKE_BACKUP}"
+    script="${script//\/data/$FAKE_DATA}"
+    exec sh -c "stat() { echo 0:0; }; chown() { :; }; $script";;
+  compose) [ "$2" = up ] && echo "compose up ran"; exit 0;;
+  *) exit 0;;
+esac
+"""
+
+
+def _restore_block() -> str:
+    text = PAGE.read_text(encoding="utf-8")
+    restore = text[text.index("## Restore") :]
+    block = next(b for b in re.findall(r"```bash\n(.*?)```", restore, re.S) if ".identity_key.restore" in b)
+    return block
+
+
+def _run_restore(tmp_path: Path, backup: Path, data: Path) -> subprocess.CompletedProcess:
+    for p in (backup, data):
+        assert "/data" not in str(p) and "/backup" not in str(p), "the stand-in rewrites those paths"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "docker"
+    fake.write_text(FAKE_DOCKER_BIN)
+    fake.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "OUT": str(backup),
+        "FAKE_BACKUP": str(backup),
+        "FAKE_DATA": str(data),
+    }
+    return subprocess.run(
+        ["bash", "-c", _restore_block()], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+
+
+def _backup_without_fleet_key(tmp_path: Path) -> Path:
+    backup = tmp_path / "bk"
+    backup.mkdir()
+    (backup / "cashpilot.db").write_text("restored db")
+    (backup / ".fernet_key").write_text("restored fernet")
+    return backup
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_the_restore_puts_the_backups_fleet_key_in_place(tmp_path):
+    """The control for the case below: a fleet key in the backup is restored."""
+    backup = _backup_without_fleet_key(tmp_path)
+    (backup / ".identity_key").write_text("backup fleet key")
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / ".identity_key").write_text("current fleet key")
+    result = _run_restore(tmp_path, backup, data)
+    assert "compose up ran" in result.stdout, result.stderr
+    assert (data / "cashpilot.db").read_text() == "restored db"
+    assert (data / ".identity_key").read_text() == "backup fleet key"
+    assert not list(data.glob("*.restore"))
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_stale_staged_fleet_key_is_never_put_in_place(tmp_path):
+    """A restore that was cut off can leave /data/.identity_key.restore behind.
+
+    A later restore from a backup without a fleet key must not promote it: the
+    UI would come up with a key from another backup.
+    """
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / ".identity_key").write_text("current fleet key")
+    (data / ".identity_key.restore").write_text("stale fleet key")
+    (data / ".secret_key.restore").write_text("stale session key")
+    result = _run_restore(tmp_path, backup, data)
+    assert "compose up ran" in result.stdout, result.stderr
+    assert (data / "cashpilot.db").read_text() == "restored db"
+    assert (data / ".identity_key").read_text() == "current fleet key", "a stale staged fleet key was put in place"
+    assert not (data / ".secret_key").exists(), "a stale staged session key was put in place"
+    assert not list(data.glob("*.restore"))
