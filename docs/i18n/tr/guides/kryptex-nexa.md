@@ -1,9 +1,11 @@
 ---
-source_hash: d7f08075e890
+source_hash: b17203b1fe1e
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın. Kayıt bağlantısı bir yönlendirme bağlantısıdır.
+[Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın.
+
+<small>{'text': "Referans bağlantısı: CashPilot'un bakımını yapan kişi bundan komisyon kazanabilir; bu, CashPilot'un ücretsiz kalmasına ve bakımının sürmesine yardımcı olur.", 'source': '9f923a7ea8ab'}</small>
 
 Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin.
 

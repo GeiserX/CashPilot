@@ -1,5 +1,5 @@
 ---
-source_hash: 257761f21da5
+source_hash: 1c2fe4bff8cc
 ---
 # Pagsisimula { #getting-started }
 
@@ -325,7 +325,7 @@ Tingnan ang bakanteng espasyo sa filesystem na naglalaman ng directory na angkop
 
 ## Mga suportadong serbisyo { #supported-services }
 
-Sinusuportahan ng CashPilot ang **<!-- n:live -->60<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
+Sinusuportahan ng CashPilot ang **<!-- n:live -->64<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): mga decentralized physical infrastructure network
@@ -334,7 +334,7 @@ Sinusuportahan ng CashPilot ang **<!-- n:live -->60<!-- /n --> serbisyo** na akt
 - **Mining** (<!-- n:mining -->14<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
 - **Sensors**: mag-stream ng GNSS correction data mula sa isang [onocoy station](guides/onocoy.md)
 
-Sa mga ito, **<!-- n:docker -->30<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
+Sa mga ito, **<!-- n:docker -->31<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector. May <!-- n:manual_miners -->3<!-- /n --> pang entry sa pagmimina na may gabay para sa external na pag-setup at link sa dashboard ng provider.
 
 Tingnan ang buong katalogo sa seksyong [Mga gabay sa serbisyo](guides/index.md).
 

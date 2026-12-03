@@ -1,9 +1,11 @@
 ---
-source_hash: d7f08075e890
+source_hash: b17203b1fe1e
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile. De aanmeldlink is een doorverwijslink.
+[Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile.
+
+<small>{'text': 'Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.', 'source': '9f923a7ea8ab'}</small>
 
 Start lolMiner op je GPU om Nexa te minen. Bekijk je saldo in het Kryptex-dashboard.
 

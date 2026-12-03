@@ -1,5 +1,5 @@
 ---
-source_hash: 257761f21da5
+source_hash: 1c2fe4bff8cc
 ---
 # Başlarken { #getting-started }
 
@@ -325,7 +325,7 @@ Geçerli olan dizini barındıran dosya sistemindeki boş alanı kontrol edin.
 
 ## Desteklenen hizmetler { #supported-services }
 
-CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->60<!-- /n --> hizmeti** destekler:
+CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->64<!-- /n --> hizmeti** destekler:
 
 - **Bant genişliği paylaşımı** (<!-- n:bandwidth -->19<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
@@ -334,7 +334,7 @@ CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->60<!-- 
 - **Madencilik** (<!-- n:mining -->14<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
 - **Sensörler**: bir [onocoy istasyonundan](guides/onocoy.md) GNSS düzeltme verisi aktarın
 
-Bunlardan **<!-- n:docker -->30<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->30<!-- /n --> hizmeti de izler (<!-- n:extension -->19<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
+Bunlardan **<!-- n:docker -->31<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog ayrıca <!-- n:tracked -->30<!-- /n --> hizmeti de izler (<!-- n:extension -->19<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur. Diğer <!-- n:manual_miners -->3<!-- /n --> madencilik kaydı harici kurulum kılavuzlarına ve sağlayıcı panolarına bağlantı verir.
 
 Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz atın.
 

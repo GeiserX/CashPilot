@@ -1,9 +1,11 @@
 ---
-source_hash: 484da1db5c1a
+source_hash: 7b01a534e21d
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
-[Utwórz konto w Kryptex](https://pool.kryptex.com/?ref=2444cca8). Użyj nazwy użytkownika wydobycia z Profile. Link rejestracyjny to link polecający.
+[Utwórz konto w Kryptex](https://pool.kryptex.com/?ref=2444cca8). Użyj nazwy użytkownika wydobycia z Profile.
+
+<small>{'text': 'Link polecający: opiekun projektu CashPilot może otrzymać z niego prowizję, co pomaga zachować CashPilot jako darmowy i utrzymywany projekt.', 'source': '9f923a7ea8ab'}</small>
 
 Uruchom lolMiner na swoim GPU, aby wydobywać Tari Cuckaroo29. Sprawdź saldo w panelu Kryptex.
 

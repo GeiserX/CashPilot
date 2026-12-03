@@ -1,9 +1,11 @@
 ---
-source_hash: 484da1db5c1a
+source_hash: 7b01a534e21d
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
-[Kryptex 계정 만들기](https://pool.kryptex.com/?ref=2444cca8). Profile의 채굴 사용자 이름을 사용하세요. 가입 링크는 추천 링크입니다.
+[Kryptex 계정 만들기](https://pool.kryptex.com/?ref=2444cca8). Profile의 채굴 사용자 이름을 사용하세요.
+
+<small>{'text': '추천 링크: CashPilot 관리자가 이 링크로 수수료를 받을 수 있으며, 이는 CashPilot을 무료로 유지하고 계속 관리하는 데 도움이 됩니다.', 'source': '9f923a7ea8ab'}</small>
 
 GPU에서 lolMiner를 실행해 Tari Cuckaroo29을 채굴하세요. Kryptex 대시보드에서 잔액을 확인하세요.
 

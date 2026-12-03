@@ -1,9 +1,11 @@
 ---
-source_hash: b15f461a505b
+source_hash: 53a30b122cec
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
-[Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile. De aanmeldlink is een doorverwijslink.
+[Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile.
+
+<small>{'text': 'Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.', 'source': '9f923a7ea8ab'}</small>
 
 Start XMRig op je CPU om Tari RandomX te minen.
 

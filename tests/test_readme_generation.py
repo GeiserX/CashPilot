@@ -232,7 +232,7 @@ class TestGeneratedCounts:
     def test_the_counts_add_up(self):
         c = gen.counts()
         assert c["active"] + c["beta"] + c["retired"] == c["catalogued"]
-        assert c["docker"] + c["tracked"] == c["live"]
+        assert c["docker"] + c["tracked"] + c["manual_miners"] == c["live"]
         assert c["bandwidth"] + c["depin"] + c["compute"] + c["storage"] + c["mining"] + c["sensors"] == c["live"]
         assert 0 <= c["pinned"] <= c["docker"]
         assert 0 <= c["noproxy"] <= c["docker"]
