@@ -1418,6 +1418,9 @@ guard_gen_own() {
   local took=0 rc=0
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
   if gen_bump; then GEN_EXPECT=$((GEN_EXPECT + 1)); else rc=1; fi
+  # The new gen voids the proof: status.json says so now, not at the end
+  # of the pass.
+  [ "$rc" != 0 ] || write_status || warn "the status for Desktop could not be written"
   [ "$took" = 0 ] || link_unlock
   return "$rc"
 }
@@ -1477,13 +1480,22 @@ record_cut() {
 }
 
 # link_cut, and a record of it when the guest was connected before. $2: the
-# tap as it read before a caller lowered it without the lock.
+# tap as it read before a caller lowered it without the lock. In Desktop
+# mode the cut reaches status.json at once, under the lock link_cut keeps:
+# the page must not read the last ok until the pass that cut ends.
 guard_cut() {
   local was=${2:-}
   [ -n "$was" ] || was=$(tap_state)
   link_cut || return 1
   [ "$was" = down ] || record_cut "$1"
+  guard_cut_published "$1"
   return 0
+}
+
+guard_cut_published() {
+  is_desktop || return 0
+  write_guard_state failed "$1"
+  write_status || warn "the status for Desktop could not be written"
 }
 
 guard_pass() {
@@ -1651,6 +1663,7 @@ guard_check() {
     else
       was=$(tap_state)
       link_cut || { guard_fail "drift, and the guest could not be cut off"; return 1; }
+      guard_cut_published "drift: the namespace no longer matches the fence"
       log "DRIFT: the namespace no longer matches the fence; guest cut off. Diff: $(diff <(printf '%s\n' "$golden") <(printf '%s\n' "$live") | grep '^[<>]' | head -5 | tr '\n' ' ')"
       apply_ns_rules "$STATE/fence.rules" || true
       net_up

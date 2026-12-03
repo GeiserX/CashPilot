@@ -3048,6 +3048,8 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "
     assert _ok(_desktop(body, change)).splitlines() == [
         "same=0 gen=0",
         "link_cut",
+        # The cut, published as it is made, then net-changed's own reason.
+        "write_status gen=1",
         "write_status gen=1",
         "systemctl start --no-block cashpilot-vm-guard.service",
         "failed|the network changed; the guard checks the new network|",
@@ -3637,7 +3639,8 @@ rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
     )
     out = _ok(_desktop(body, case)).splitlines()
     first = ["lockless cut", "cut"] if case == "cut-after-the-raise" else ["cut", "cut"]
-    assert out == ["rc=0", "connect", *first, "connect", "state ok", "UP", "checked B"], out
+    # The pass's own cut reaches the state at once.
+    assert out == ["rc=0", "connect", *first, "state failed", "connect", "state ok", "UP", "checked B"], out
 
 
 @needs_flock
@@ -5189,6 +5192,35 @@ guest_held_down && echo HELD || echo NOT-HELD
 """
     out = _two_process(body, True, finder).splitlines()
     assert out == ["DOWN", "HELD"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("branch", ["network-change", "drift"])
+def test_a_cut_and_a_new_gen_during_a_pass_reach_the_status_at_once(branch):
+    # The pass cuts the guest (the network changed, or the namespace
+    # drifted) and later raises it under a new gen. Until the pass ends,
+    # which can take a minute, the page must not read the last pass's ok:
+    # each cut and each new gen is published when it happens.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+BRANCH=$1; touch "$T/up"; write_guard_state ok match; : >"$CALLS"
+write_status() { echo "status $(head -1 "$RUN_DIR/guard.state") gen=$(gen_read)" >>"$CALLS"; }
+if [ "$BRANCH" = network-change ]; then
+  echo old >"$RUN_DIR/path.inputs"; path_inputs() { echo new; }
+else
+  path_inputs() { echo same; }; echo same >"$RUN_DIR/path.inputs"
+  ns_fingerprint() { if [ -e "$T/fixed" ]; then echo g; else echo drifted; fi; }
+  apply_ns_rules() { touch "$T/fixed"; }; net_up() { :; }
+fi
+guard_pass; cat "$CALLS"
+"""
+    )
+    out = _ok(_desktop(body, branch)).splitlines()
+    cut, connect = out.index("cut"), out.index("connect")
+    between = [ln for ln in out[cut:connect] if ln.startswith("status")]
+    assert between and all(ln.startswith("status failed") for ln in between), out
+    assert out[-1].startswith("status ok gen=") and out[-1] != "status ok gen=0", out
 
 
 @needs_flock
