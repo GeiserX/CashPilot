@@ -8296,6 +8296,7 @@ class TestInterruptedCopyMoveRecovery:
         proxy_tunnel.stop("bitping", 3)
         if clone_running:
             # A worker died just after it started the clone.
+            proxy_tunnel._gate_up(docker, destination)
             destination.start()
             clone.start()
         before = clone.starts, destination.starts
@@ -8304,8 +8305,33 @@ class TestInterruptedCopyMoveRecovery:
 
         assert original.id not in docker.by_id
         assert docker.named(name) is clone and clone.status == "exited" and name in proxy_tunnel.held()
+        assert destination.status == "exited"
+        assert _gate(docker, destination).status == "exited"
         assert (clone.starts, destination.starts) == before
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    @pytest.mark.parametrize("remove_all", [False, True])
+    def test_removing_a_copy_drops_its_pending_clear_even_if_trip_cleanup_fails(self, docker, committed_clone, remove_all):
+        name, original, clone, _ = committed_clone
+        proxy_tunnel._hold_for_trip(name)
+        pending = name + proxy_tunnel._WATCHDOG_CLEAR_SUFFIX
+        proxy_tunnel._set_id(proxy_tunnel.HELD_MARKER, pending, True)
+        write = proxy_tunnel._write_names
+
+        def fail_trip_write(path, names):
+            if path == proxy_tunnel.TRIPPED_MARKER:
+                raise OSError("trip marker unwritable")
+            write(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", fail_trip_write):
+            if remove_all:
+                proxy_tunnel.remove_all("bitping")
+            else:
+                proxy_tunnel.remove("bitping", 3)
+
+        assert all(cid not in docker.by_id for cid in (original.id, clone.id))
+        assert name not in proxy_tunnel.held()
+        assert name not in proxy_tunnel.half_done_changes()
 
     def test_retry_keeps_the_watchdog_reason_until_the_pending_clear_is_durable(self, docker, committed_clone):
         name, _, _, _ = committed_clone
