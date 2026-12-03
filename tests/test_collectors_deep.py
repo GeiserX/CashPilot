@@ -353,6 +353,7 @@ class TestPacketStreamDeep:
             '<p>window.userData = {"balance": 99}</p>',
             '<script>let unrelated = true;</script	 unused><p>window.userData = {"balance": 99};</p><script></script>',
             '<script>$window.userData = {"balance": 99};</script>',
+            '<script>class Other { #window; init() { this.#window.userData = {"balance": 99}; } }</script>',
         ],
     )
     def test_only_collects_balance_from_a_verified_field(self, html):
