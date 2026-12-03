@@ -85,8 +85,9 @@ Community Applications never changes an installed container. To move it:
    `--label cashpilot.deployed-by=worker` extra parameter from the current
    template. Or remove the container and install the template again with the
    same **Data** folder.
+   Set **Repository** to the same `X.Y.Z` version used for the policy.
 
-The templates at https://github.com/GeiserX/docker-templates pin the dashboard and worker to an exact release. An installed container keeps its saved image tag. To upgrade, edit **Repository** for both containers to match the current templates. Use the policy command for the target worker version before starting it. To update the policy:
+The templates at https://github.com/GeiserX/docker-templates pin the dashboard and worker to an exact release. Installed containers keep their saved image tags. To upgrade, stop the worker first and get the policy command for the target worker version from the current proxy template.
 
 1. Run the policy command again. It removes any candidate from an earlier run
    before writing a new one. If the command fails, stop here.
@@ -103,8 +104,7 @@ The templates at https://github.com/GeiserX/docker-templates pin the dashboard a
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   After the move succeeds, put the new fingerprint in the worker and restart
-   both containers.
+   After promoting the policy, restart `cashpilot-socket-proxy`. Edit the worker once to set both **Repository** to the target version and **Proxy policy fingerprint** to the new fingerprint. Set the dashboard's **Repository** to the same version.
 
 ### TrueNAS SCALE
 
