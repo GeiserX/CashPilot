@@ -1098,6 +1098,12 @@ def _bash(body: str, script: Path, *args: str, env: dict | None = None) -> str:
 def test_server_mode_renders_the_fence_and_host_rules_as_before():
     # Captured from scripts/cashpilot-vm at 2ac5cf98, before Desktop mode, with
     # _RENDER_BODY. Desktop mode must not move a byte of the server's render.
+    # On purpose this keeps CPVM-FWD's `-i cpvm-host -j ACCEPT` with no output
+    # device and no DNAT drop (server issue 1 in docs/design/secure-linux-vm.md
+    # is fixed here only in the namespace): a server's guest must reach its
+    # UI, which may sit behind a Docker port on this host (a DNAT out
+    # docker0) or on another device than the uplink. Desktop mode, which has
+    # no UI, gets item 9's chain.
     assert _bash(_RENDER_BODY, SCRIPT) == (GOLDEN / "server_render.golden").read_text()
 
 
