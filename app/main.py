@@ -125,6 +125,7 @@ _activity_bell: list[dict[str, str]] = []
 # collectors healthy" (CashPilot-tb5). Restored on startup from durable state so
 # a restart does not reset the claim to "never ran" while data exists.
 _collection_has_run: bool = False
+_LAST_COLLECTION_ATTEMPT = "_last_collection_attempt"
 # Monotonic time the collection machinery last COMPLETED a run (success or
 # failure — this measures aliveness, not outcome; the success timestamp is a
 # metric). Initialized to process start so boot gets a grace window, exactly
@@ -2032,7 +2033,7 @@ async def _warm_collector_alerts() -> None:
         stored = await database.list_alerts(limit=100)
     except Exception as exc:
         logger.warning("Could not restore persisted alerts: %s", exc)
-        return
+        stored = []
     # Newest-first, keeping only the most recent row per subject: a normal run puts
     # exactly one entry per failing platform in this list, and the restored bell must
     # look the same rather than showing one row per historical message.
@@ -2114,16 +2115,23 @@ async def _warm_collector_alerts() -> None:
             e["platform"] = subject.rpartition("@")[0] or subject
             e["focus_target"] = subject
             (_proxied_bell if e["kind"] == "proxied" else _stall_bell).setdefault(subject, e)
-    # A restart must not make the bell claim nothing has ever been checked. Any
-    # stored alert, or any earnings row, is proof that a collection ran.
+    # Keep the bell's checked state across restarts, including runs with no
+    # earnings or alerts. Older databases can still infer it from either.
     global _collection_has_run
     if restored:
         _collection_has_run = True
-    else:
-        try:
-            _collection_has_run = bool(await database.get_earnings_summary())
-        except Exception as exc:  # noqa: BLE001 - a warm-up must not block startup
-            logger.warning("Could not tell whether a collection has run before: %s", exc)
+        return
+    try:
+        last_attempt = await database.get_config(_LAST_COLLECTION_ATTEMPT)
+        if isinstance(last_attempt, str) and last_attempt:
+            _collection_has_run = True
+            return
+    except Exception as exc:  # noqa: BLE001 - fall back to earnings
+        logger.warning("Could not restore the last collection attempt: %s", exc)
+    try:
+        _collection_has_run = bool(await database.get_earnings_summary())
+    except Exception as exc:  # noqa: BLE001 - a warm-up must not block startup
+        logger.warning("Could not tell whether a collection has run before: %s", exc)
 
 
 async def _track_fully_configured_services() -> int:
@@ -2821,6 +2829,12 @@ async def _run_collection() -> None:
             # the age keeps growing through exactly the failure the skip line
             # used to disguise as routine.
             _last_collection_finished = time.monotonic()
+        try:
+            # The bookkeeping must also release the lock when the DB stalls.
+            async with asyncio.timeout(1):
+                await database.set_config(_LAST_COLLECTION_ATTEMPT, datetime.now(UTC).isoformat())
+        except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
+            logger.warning("Could not save the last collection attempt: %s", type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -11959,10 +11973,12 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     if remaining > 0:
         # Retrying a rejected login in a tight loop is how accounts get flagged,
         # and a button invites exactly that.
-        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=round(remaining))
+        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=math.ceil(remaining))
 
     config = await database.get_config() or {}
     collector, missing = collectors.build_one(slug, config)
+    if missing is None:
+        return credential_test.result(credential_test.CHECK_FAILED, name)
     if collector is None:
         outcome = credential_test.NOT_CONFIGURED if missing else credential_test.UNSUPPORTED
         return credential_test.result(outcome, name)
@@ -11977,7 +11993,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     # them and the window is closed without needing a lock.
     remaining = credential_test.cooldown_remaining(slug)
     if remaining > 0:
-        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=round(remaining))
+        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=math.ceil(remaining))
     credential_test.note_attempt(slug)
     try:
         await _attach_node_readings(collector)

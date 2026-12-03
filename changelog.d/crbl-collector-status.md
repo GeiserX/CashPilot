@@ -1,0 +1,2 @@
+- Keep the bell's collection status across restarts, including runs that produce no earnings or alerts.
+- Report credential checks that could not start without logging credential values, and include the cooldown in rate-limited replies.

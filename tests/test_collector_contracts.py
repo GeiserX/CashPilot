@@ -361,7 +361,30 @@ class TestCredentialSelfTest:
         first, second = asyncio.run(run())
         assert first["ok"] is True
         assert second["outcome"] == "rate_limited"
+        assert 1 <= second["retry_after"] <= credential_test.COOLDOWN_SECONDS
         assert collector.collect.await_count == 1, "the provider was hit twice despite the cooldown"
+
+    @pytest.mark.asyncio
+    async def test_a_collector_constructor_failure_is_reported_without_its_value(self, monkeypatch, caplog):
+        from unittest.mock import AsyncMock, MagicMock
+
+        from app import collectors, main
+
+        config = {"honeygain_email": "bad@example.invalid", "honeygain_password": "fake-test-password"}
+
+        def fail(**kwargs):
+            raise ValueError(kwargs["password"])
+
+        monkeypatch.setitem(collectors.COLLECTOR_MAP, "honeygain", fail)
+        monkeypatch.setattr(main, "_require_owner", lambda request: None)
+        monkeypatch.setattr(main.database, "get_config", AsyncMock(return_value=config))
+        result = await main.api_test_credentials(MagicMock(), "honeygain")
+
+        assert "fake-test-password" not in caplog.text
+        assert "ValueError" in caplog.text
+        assert result["outcome"] == "check_failed"
+        assert result["ok"] is False
+        assert "fake-test-password" not in str(result)
 
     def test_the_collector_is_closed_even_when_it_raises(self):
         import asyncio
