@@ -1868,6 +1868,17 @@ net_events_publish() {
   [ -z "$NET_PARENT" ] || pkill -P "$NET_PARENT" -x ip 2>/dev/null || true
   return 1
 }
+# The netwatch unit's ExecStopPost, however the watcher ended: nothing counts
+# the events until a new run, so the count goes and the guest is cut without
+# waiting for the fence lock. The new run starts a guard pass.
+cmd_netwatch_stop() {
+  load_conf || return 0
+  local was
+  rm -f "$RUN_DIR/net.events"
+  was=$(tap_state)
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  [ "$was" = down ] || record_cut "the network watcher stopped"
+}
 cmd_netwatch() {
   load_conf || die "not installed"
   local line n
@@ -2148,7 +2159,9 @@ guest_run() {
   # come up over an open link the fence does not cover: an up tap needs an
   # exact match with the golden copy, or it goes down first, and the guard
   # connects it after its next check.
-  if tap_up && ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)"; then
+  # A fingerprint that could not be read is no match.
+  local live
+  if tap_up && { ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)"; }; then
     link_cut || die "the guest's link did not go down, so the guest is not started"
   fi
   # QEMU must not inherit the fence lock: it would hold it for its whole life.
@@ -2285,7 +2298,7 @@ After=cashpilot-vm-net.service
 
 [Service]
 ExecStart=$BIN netwatch
-ExecStopPost=-/bin/rm -f $RUN_DIR/net.events
+ExecStopPost=-$BIN netwatch-stop
 Restart=always
 RestartSec=2
 
@@ -2520,7 +2533,12 @@ pkgs_absent() {
   return 0
 }
 
-firewalld_has_veth() { grep -qw "$VETH_HOST" <<<"$(firewalld_saved_trusted || true)"; }
+# $1 names $VETH_HOST as a whole interface name (cpvm-host-backup is not it).
+fw_lists_veth() {
+  local s=" ${1//[$'\n\t']/ } "
+  [[ "$s" == *" $VETH_HOST "* ]]
+}
+firewalld_has_veth() { fw_lists_veth "$(firewalld_saved_trusted || true)"; }
 
 # The install lock. A Desktop install takes it before its first write and
 # holds it to its end; remove takes it before it reads any state. So remove
@@ -2556,7 +2574,7 @@ desktop_persist_first() {
   L_PKG_MANAGER=$PKG_MANAGER L_PKGS="" L_KMOD=""
   L_IP_FORWARD_WAS=$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 1)
   L_FORWARD_POLICY_SET=false L_USER_CREATED=false L_FIREWALLD_BEFORE=false L_HOST_FW_STARTED=false
-  if grep -qw "$VETH_HOST" <<<"$fw"; then L_FIREWALLD_BEFORE=true; fi
+  if fw_lists_veth "$fw"; then L_FIREWALLD_BEFORE=true; fi
   install_step preflight
 }
 
@@ -4046,7 +4064,7 @@ leftovers() {
   if ! is_desktop || [ "$(json_bool "$L_FIREWALLD_BEFORE")" != true ]; then
     if ! fw=$(firewalld_saved_trusted); then
       left+=("firewalld trusted interface (it could not be read)")
-    elif grep -qw "$VETH_HOST" <<<"$fw"; then
+    elif fw_lists_veth "$fw"; then
       left+=("firewalld trusted interface")
     fi
   fi
@@ -4258,7 +4276,7 @@ cmd_remove() {
     host_rules_remove
     if [ "$had_rules" = 1 ] && host_rules_gone; then REMOVED+=("host firewall rules"); fi
     # The same for the trusted zone: firewall-cmd's failures are ignored too.
-    if is_desktop && [ "$had_fw" = 1 ] && fw=$(firewalld_saved_trusted) && ! grep -qw "$VETH_HOST" <<<"$fw"; then
+    if is_desktop && [ "$had_fw" = 1 ] && fw=$(firewalld_saved_trusted) && ! fw_lists_veth "$fw"; then
       REMOVED+=("firewalld trusted interface $VETH_HOST")
     fi
   fi
@@ -4349,6 +4367,7 @@ main() {
     proof) need_root; cmd_proof ;;
     net-changed) need_root; cmd_net_changed ;;
     netwatch) need_root; cmd_netwatch ;;
+    netwatch-stop) need_root; cmd_netwatch_stop ;;
     net-up)
       need_root; load_conf || die "not installed"; mkdir -p "$RUN_DIR"
       # A cut before any wait: the tap goes down before the 80 s for the

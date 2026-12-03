@@ -379,7 +379,7 @@ def test_the_fence_is_not_written_without_a_current_public_ip(cache_age, want):
     out = _run(
         setup
         # The lookup runs in the namespace; a stub of curl alone would not reach it.
-        + 'nsx() { echo "$1" >>"$STATE/lookups"; return 7; }; egress_ip() { orig_egress_ip; };'
+        + 'getent() { :; }; nsx() { echo "$1" >>"$STATE/lookups"; return 7; }; egress_ip() { orig_egress_ip; };'
         + 'if r=$(render_ns_rules); then grep -o "egress-[0-9.]*" <<<"$r" | cut -d- -f2; else echo refused; fi;'
         + 'echo "lookups=$(sort -u "$STATE/lookups" 2>/dev/null)"'
     )
@@ -3573,7 +3573,7 @@ def test_a_guest_the_user_stopped_is_not_started_by_the_guard(how):
     body = r"""
 HOW=$1; is_unraid() { return 1; }; log() { :; }; need_root() { :; }; load_conf() { :; }
 systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$1" = show ] && echo 0; return 0; }
-guest_stop() { :; }; link_cut() { : >"$RUN_DIR/halted"; }; write_status() { :; }
+guest_stop() { :; }; link_cut() { : >"$RUN_DIR/halted"; }; write_status() { :; }; nsx() { :; }
 if [ "$HOW" = server-stop ]; then DESKTOP=0; main stop; else : >"$RUN_DIR/halted"; desktop_stop; fi
 : >"$T/calls"; guest_restart_if_halted; cat "$T/calls"; ls "$RUN_DIR" | { grep -vxe link.lock -e net.events || true; }
 """
@@ -4803,8 +4803,8 @@ grep enable "$T/calls" || echo "deferred: ${SVC_UNITS[*]}"
     want = ["Type=oneshot", f"ExecStart={bin_} proof", "TimeoutStartSec=" + ("120" if desktop else "infinity")]
     if desktop:
         # A watcher that stops, however it stops, takes its count away.
-        want += [f"ExecStart={bin_} netwatch", "ExecStopPost=-/bin/rm -f @RUN_DIR@/net.events", "Restart=always"]
-    assert [re.sub(r"-f /\S+/run/net", "-f @RUN_DIR@/net", ln) for ln in out[1:-1]] == want
+        want += [f"ExecStart={bin_} netwatch", f"ExecStopPost=-{bin_} netwatch-stop", "Restart=always"]
+    assert out[1:-1] == want
     assert out[-1].endswith("cashpilot-vm-guard.timer" + (" cashpilot-vm-netwatch.service" if desktop else ""))
     assert out[-1].startswith("deferred: " if desktop else "systemctl enable -q ")
 
@@ -5752,3 +5752,39 @@ if out=$(firewalld_saved_trusted); then sort -u <<<"$out" | head -1; else echo u
 """
     got = _ok(_desktop(body, state)).strip()
     assert got == (want if state != "none" else "offline"), got
+
+
+@pytest.mark.parametrize("tap", ["up", "down"])
+def test_a_watcher_that_stops_takes_its_count_away_and_cuts_the_guest(tap):
+    # Until a new run counts, a change of network would go unseen.
+    body = r"""
+TAP_WAS=$1; need_root() { :; }; load_conf() { :; }
+tap_state() { echo "$TAP_WAS"; }; nsx() { echo "nsx $*"; }; record_cut() { echo "record_cut $1"; }
+main netwatch-stop; echo "count=[$(net_events_read)]"
+"""
+    out = _ok(_desktop(body, tap)).splitlines()
+    want = ["nsx ip link set cpvm-tap down"] + (["record_cut the network watcher stopped"] if tap == "up" else [])
+    assert out == [*want, "count=[]"], out
+
+
+@pytest.mark.parametrize("read", ["ok", "fails"])
+def test_a_restarted_guest_on_an_up_tap_needs_a_fingerprint_that_was_read(read):
+    # A failed read can print the same text as a good one (the nft part is
+    # only a header when nft has no rules): it is no match.
+    body = r"""
+READ=$1; load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; tap_up() { :; }
+echo golden >"$STATE/fence.golden"
+ns_fingerprint() { echo golden; [ "$READ" = ok ]; }
+link_cut() { echo CUT; }; link_unlock() { echo checked; exit 0; }
+guest_run
+"""
+    assert _ok(_desktop(body, read)).splitlines() == (["checked"] if read == "ok" else ["CUT", "checked"])
+
+
+@pytest.mark.parametrize(
+    ("listing", "want"),
+    [("cpvm-host", "yes"), ("docker0 cpvm-host-backup", "no"), ("docker0\ncpvm-host", "yes"), ("", "no")],
+)
+def test_a_firewalld_list_names_the_veth_only_by_its_whole_name(listing, want):
+    out = _ok(_desktop('fw_lists_veth "$1" && echo yes || echo no', listing))
+    assert out.strip() == want
