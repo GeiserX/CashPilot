@@ -36,8 +36,8 @@ STALE = [
 
 # Each entry: a page and a pattern that is true there, with the reason.
 ALLOWED = {
-    # The app-store listings do not ship the proxy yet (two containers, the
-    # worker mounts the socket); the page says so.
+    # Some app-store listings do not ship the proxy yet (two containers, the
+    # worker mounts the socket); the page says which.
     ("app-stores.md", STALE[0]),
     ("app-stores.md", STALE[1]),
     ("app-stores.md", STALE[5]),
@@ -84,3 +84,28 @@ def test_the_app_store_page_may_say_its_listings_need_the_socket():
     text = "The Unraid worker requires Docker socket access, which is root on the host."
     assert stale_claims("app-stores.md", text) == []
     assert stale_claims("index.md", text)
+
+
+UNRAID_LACKS_PROXY = re.compile(r"\bunraid\b[^.]{0,60}\bdo(es)? not ship the proxy\b")
+
+
+def test_no_page_says_the_unraid_templates_lack_the_proxy():
+    """The Unraid templates install cashpilot-socket-proxy, but three pages said they did not."""
+    assert (ROOT / "unraid" / "cashpilot-socket-proxy.xml").is_file(), "the Unraid proxy template is gone"
+    wrong = [
+        page.name
+        for page in PAGES
+        if UNRAID_LACKS_PROXY.search(re.sub(r"\s+", " ", page.read_text(encoding="utf-8")).lower())
+    ]
+    assert wrong == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The Unraid and TrueNAS apps do not ship the proxy yet",
+        "The Unraid template and the TrueNAS app do not ship the proxy yet",
+    ],
+)
+def test_the_unraid_check_catches_the_old_claim(text: str):
+    assert UNRAID_LACKS_PROXY.search(text.lower())
