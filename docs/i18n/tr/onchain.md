@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Zincir üstü ödeme bakiyeleri { #on-chain-payout-balances }
 
@@ -68,7 +68,7 @@ dört koşulun tümü doğru olduğunda gösterir:
   minimumunun üzerinde kalabilir.
 - Ödeme adresine şimdiye kadar hiçbir şey ulaşmadı ve gezgin adresin tüm geçmişini
   listeledi.
-- En yeni okumaya kadar en az 7 tam gün boyunca, CashPilot'un her gün okuduğu en düşük
+- En yeni okumaya kadar en az 7 takvim günü (UTC) boyunca, CashPilot'un her gün okuduğu en düşük
   bakiye bu minimumun üzerindeydi. Bu, art arda 8 günlük okuma demektir: ilki sayımı
   başlatır. Tam olarak minimumda olan bir gün sayılmaz. En yeni okuma bugünden veya dünden
   olmalıdır.

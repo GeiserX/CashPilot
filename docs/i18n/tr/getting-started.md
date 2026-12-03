@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: 550812e807d7
 ---
 # Başlarken { #getting-started }
 
@@ -253,9 +253,7 @@ bir imajı okumasına izin verir, başka hiçbir şeye izin vermez. Worker ana m
 yapabilen bir worker, ana makinedeki diğer tüm programların imajlarını da görebilir ve silebilirdi.
 Bkz. [proxy'nin neleri reddettiği](security-defaults.md#docker-socket-proxy).
 
-**Adım 1: sarkan (dangling) imajları kaldırın.** Sarkan bir imajın etiketi yoktur ve
-çalışan ya da durdurulmuş hiçbir konteyner onu kullanmaz. `X.Y` (compose dosyalarının sabitlediği gibi bir seri),
-`latest` veya bir digest gibi hareketli bir etiket üzerinden yapılan güncelleme geride tam olarak bunları bırakır:
+**Adım 1: sarkan (dangling) imajları kaldırın.** Sarkan bir imajın etiketi yoktur. `docker image prune`, çalışan veya durmuş bir konteynerin kullandığı imajları korur. `X.Y` veya `latest` gibi değişebilen bir etiketle güncelleme yapmak sarkan imajlar bırakabilir.
 
 ```bash
 docker image prune
@@ -267,8 +265,9 @@ güncellemeden önce tam sürümü not edin (kenar çubuğunun altı onu göster
 `drumsergio/cashpilot:<X.Y.Z>` imajını yeniden çekebilirsiniz. Ya da compose dosyasını
 tam bir `X.Y.Z` etiketine sabitleyin; o zaman eski imaj etiketini korur ve 2. adım geçerli olur.
 
-Docker silmeden önce sorar. Bir cron girdisinde soruyu atlamak için `--force` ekleyin.
-Başka hiçbir şeyi değiştirmez:
+Bu komut, diğer iş yüklerininkiler de dahil olmak üzere tüm Docker sunucusundaki sarkan
+imajları siler. Temizliği zamanlamadan önce `docker image ls --filter dangling=true`
+ile bunları inceleyin. Cron girdisinde `--force` onayı atlar.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +290,9 @@ sabitlenmiştir:
 | `drumsergio/cashpilot-earnapp` | EarnApp katalog girdisi |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol katalog girdisi |
 
-Kaldırdığınız bir hizmetin imajı için de aynısı geçerlidir: onu kaldırana kadar etiketi kalır.
-MystNodes veya ProxyBase gibi digest ile sabitlenmiş bir katalog imajı, yerini daha yenisi
-aldığında etiketini kaybeder, bu yüzden 1. adım onu zaten kapsar.
+Özetle sabitlenmiş eski bir imaj, klasik imaj deposunda sarkan bir imaja dönüşebilir.
+containerd deposu eski referansı tutabilir. `docker image ls --digests` ile referansı
+bulun, hiçbir konteynerin kullanmadığını doğrulayın ve `docker image rm repo@sha256:<old-digest>` ile o referansı kaldırın.
 
 Önce hiçbir konteynerin kullanmadığı etiketleri listeleyin. Bu örnek worker imajı içindir.
 Tablodaki başka bir depo için `repo` değerini değiştirin:
@@ -304,17 +303,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Ardından her eski etiketi adıyla, teker teker kaldırın:
+Etiketi kaldırmadan hemen önce imajı kullanan bir konteyner olup olmadığını kontrol edin. Komut, yalnızca Docker imajı kullanan bir konteyner bulamazsa etiketi kaldırır:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
-`-f` eklemeyin. Bu seçenek olmadan Docker, çalışan ya da durdurulmuş bir konteynerin
-hâlâ kullandığı bir imajı kaldırmayı reddeder ve
-`conflict: unable to delete` yazdırır. Bunu gördüğünüzde imajı tutun. Bir sürüm geri
-dönebilmek için çalıştırdığınız etiketi ve ondan önce çalıştırdığınız etiketi tutun.
-Yalnızca bu ikisinden eski etiketleri kaldırın.
+`-f` eklemeyin
+ve Docker çakışma bildirirse imajı tutun. Başka bir referans varsa Docker, imajı bir
+konteyner kullanırken de etiketi kaldırabilir. Geri dönebilmek için geçerli ve önceki
+etiketi saklayın.
 
 Panodaki **Host disk** (Ana makine diski) sütunu, worker'ın `/data` dizinini barındıran
 dosya sistemindeki boş alanı gösterir. İmajlar genellikle aynı dosya sisteminde, Docker'ın

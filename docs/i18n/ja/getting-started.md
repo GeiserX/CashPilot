@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: 550812e807d7
 ---
 # はじめに { #getting-started }
 
@@ -250,9 +250,7 @@ docker system df
 ホスト上のほかのすべてのプログラムのイメージも見て削除できてしまいます。
 [プロキシが拒否するもの](security-defaults.md#docker-socket-proxy)を参照してください。
 
-**ステップ 1: ダングリングイメージを削除する。** ダングリングイメージとは、タグがなく、
-実行中か停止中かを問わずどのコンテナも使っていないイメージです。`X.Y`(compose ファイルが固定しているようなシリーズ)、
-`latest`、ダイジェストのような動くタグでの更新は、まさにこれを残します。
+**ステップ 1: ダングリングイメージを削除する。** ダングリングイメージにはタグがありません。`docker image prune` は実行中または停止中のコンテナが使用しているイメージを残します。`X.Y` や `latest` などの可変タグを更新すると、ダングリングイメージが残ることがあります。
 
 ```bash
 docker image prune
@@ -264,8 +262,7 @@ docker image prune
 `drumsergio/cashpilot:<X.Y.Z>` をもう一度取得できます。または compose ファイルを
 正確な `X.Y.Z` タグに固定します。その場合、古いイメージはタグを保ち、ステップ 2 が当てはまります。
 
-Docker は削除する前に確認を求めます。cron エントリーでは `--force` を付けて確認を
-省略してください。ほかには何も変わりません。
+このコマンドは Docker ホスト全体のダングリングイメージを削除します。他のワークロードのイメージも対象です。定期実行を設定する前に `docker image ls --filter dangling=true` で対象を確認してください。cron では `--force` で確認を省略します。
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -287,9 +284,8 @@ Docker は削除する前に確認を求めます。cron エントリーでは `
 | `drumsergio/cashpilot-earnapp` | EarnApp のカタログエントリー |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol のカタログエントリー |
 
-削除したサービスのイメージも同じです。そのタグは、あなたが削除するまで残ります。
-MystNodes や ProxyBase のようにダイジェストで固定されたカタログのイメージは、
-新しいものに置き換わるとタグを失うので、ステップ 1 ですでに対処できます。
+ダイジェストで固定された古いイメージは、従来のイメージストアではダングリング状態になることがあります。containerd
+イメージストアでは古い参照が残ることがあります。`docker image ls --digests` で参照を探し、使用中のコンテナがないことを確認してから、`docker image rm repo@sha256:<old-digest>` でその参照を削除してください。
 
 まず、どのコンテナも使っていないタグを一覧表示します。この例はワーカーのイメージ用です。
 表のほかのリポジトリでは `repo` を変えてください。
@@ -300,16 +296,18 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-次に、古いタグを名前で 1 つずつ削除します。
+タグを削除する直前に、コンテナがイメージを使用していないことを確認します。このコマンドは、Docker がイメージを使用するコンテナを見つけなかった場合にのみタグを削除します。
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
-`-f` は付けないでください。付けなければ、Docker は実行中か停止中かを問わずコンテナがまだ使っている
-イメージの削除を拒否し、`conflict: unable to delete` と表示します。これが出たら、そのイメージは
-残してください。今使っているタグと、その前に使っていたタグは残し、1 つ前のバージョンに戻れるようにします。
-削除するのは、その 2 つより古いタグだけにしてください。
+`-f` は付けず、Docker
+が競合を報告したらイメージを残してください。別の参照が残っていれば、コンテナが使用中のイメージのタグも削除できます。元に戻せるよう、現在と直前のタグを残してください。
 
 ダッシュボードの **Host disk** (ホストのディスク)列には、ワーカーの `/data` があるファイルシステムの
 空き容量が表示されます。イメージはふつう同じファイルシステムの Docker のデータルートの下にありますが、

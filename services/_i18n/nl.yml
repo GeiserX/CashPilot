@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "DePIN-beacon-node met alleen uitgaand verkeer (alleen punten, zelf beheerd; geen RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit is een dienst voor het delen van bandbreedte die uitbetaalt via PayPal en Stripe. Er is geen officiële Docker-image; de Windows-desktopapp en de Android-app zijn de clients. De dienst staat op bytebenefit.io -- het oude domein bytebenefit.com is opgegeven en staat geparkeerd op een marktplaats, en daarom werd de dienst hier ooit als dood gemarkeerd.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit is een dienst voor het delen van bandbreedte die uitbetaalt via PayPal en cryptovaluta. Er is geen officiële Docker-image; de Windows-desktopapp en de Android-app zijn de clients. De dienst staat op bytebenefit.io -- het oude domein bytebenefit.com is opgegeven en staat geparkeerd op een marktplaats, en daarom werd de dienst hier ooit als dood gemarkeerd.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Geen Docker-image beschikbaar. Alleen Windows-desktopapp en Android-app."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% van de inkomsten uit verkeer van doorverwezen gebruikers"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Bandbreedte delen - uitbetaling via PayPal/Stripe, desktop-/Android-app"
-  source: "db7c950262ba"
+  text: "Bandbreedte delen - uitbetaling via PayPal/cryptovaluta, desktop-/Android-app"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "Alleen crypto. Het minimum hangt af van de munt: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Je typt het adres bij elke aanvraag in. Aanvragen worden tijdens kantooruren verwerkt, binnen 24 uur."
   source: "41145f17bdd1"

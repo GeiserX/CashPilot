@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "عقدة beacon من DePIN بالاتصالات الصادرة فقط (نقاط فقط، بإدارة ذاتية؛ دون RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal وStripe. لا توجد صورة حاوية Docker رسمية؛ تطبيق سطح المكتب لنظام Windows وتطبيق Android هما العميلان. الخدمة موجودة على bytebenefit.io -- فقد تُرك النطاق القديم bytebenefit.com وهو معروض الآن في سوق للنطاقات، ولهذا السبب وُسمت الخدمة هنا ذات مرة بأنها متوقفة.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal والعملات المشفرة. لا توجد صورة حاوية Docker رسمية؛ تطبيق سطح المكتب لنظام Windows وتطبيق Android هما العميلان. الخدمة موجودة على bytebenefit.io -- فقد تُرك النطاق القديم bytebenefit.com وهو معروض الآن في سوق للنطاقات، ولهذا السبب وُسمت الخدمة هنا ذات مرة بأنها متوقفة.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "لا توجد صورة حاوية Docker. تطبيقات سطح المكتب لنظام Windows وAndroid فقط."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% من أرباح حركة مرور الإحالات"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "مشاركة عرض النطاق - دفعات عبر PayPal/Stripe، تطبيق سطح مكتب/Android"
-  source: "db7c950262ba"
+  text: "مشاركة عرض النطاق - دفعات عبر PayPal/العملات المشفرة، تطبيق سطح مكتب/Android"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "بالعملات المشفرة فقط. يعتمد الحد الأدنى على العملة: USDT $5، وUSDC $5، وTON $8، وLTC $10، وETH $40، وBTC $250. تكتب العنوان في كل طلب. تُعالج الطلبات في ساعات العمل، خلال 24 ساعة."
   source: "41145f17bdd1"

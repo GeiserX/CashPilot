@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: 550812e807d7
 ---
 # 快速入门 { #getting-started }
 
@@ -251,9 +251,7 @@ socket 代理访问 Docker。对于镜像，代理只允许它拉取一个镜像
 也会看到并删除主机上所有其他程序的镜像。
 见[代理拒绝什么](security-defaults.md#docker-socket-proxy)。
 
-**第 1 步：删除悬空镜像。** 悬空镜像没有标签，也没有任何
-容器（无论运行中还是已停止）在使用它。在一个移动标签上进行的更新，例如
-`X.Y`（compose 文件固定的那种系列）、`latest` 或摘要，留下的正是这类镜像：
+**第 1 步：删除悬空镜像。** 悬空镜像没有标签。`docker image prune` 会保留运行中或已停止的容器所使用的镜像。更新 `X.Y` 或 `latest` 等可变标签后，可能留下悬空镜像。
 
 ```bash
 docker image prune
@@ -265,8 +263,7 @@ docker image prune
 你可以再次拉取 `drumsergio/cashpilot:<X.Y.Z>`。或者把 compose 文件固定到
 一个确切的 `X.Y.Z` 标签；这样旧镜像会保留它的标签，适用第 2 步。
 
-Docker 删除前会先询问。在 cron 条目中，加上 `--force` 来跳过
-询问。它不会改变其他任何东西：
+此命令会删除整个 Docker 主机上的悬空镜像，包括其他工作负载的镜像。设定定时任务前，先用 `docker image ls --filter dangling=true` 查看清单。在 cron 中，`--force` 会跳过确认。
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -289,9 +286,8 @@ Docker 删除前会先询问。在 cron 条目中，加上 `--force` 来跳过
 | `drumsergio/cashpilot-earnapp` | EarnApp 的目录条目 |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol 的目录条目 |
 
-你删除的服务的镜像也是如此：它的标签会一直保留，直到你
-删除它。按摘要固定的目录镜像，例如 MystNodes 或 ProxyBase，
-在被更新的镜像替换时会失去标签，所以第 1 步已经涵盖了它。
+在经典镜像存储中，按摘要固定的旧镜像可能成为悬空镜像。containerd 镜像存储可能保留旧引用。使用 `docker image ls --digests`
+找到它，确认没有容器使用它，再用 `docker image rm repo@sha256:<old-digest>` 删除这个引用。
 
 先列出没有任何容器使用的标签。这个示例针对工作节点镜像。
 对于表格中的其他仓库，请修改 `repo`：
@@ -302,17 +298,18 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-然后按名称逐个删除每个旧标签：
+请在删除标签前立即检查是否有容器使用该镜像。只有当 Docker 找不到使用该镜像的容器时，以下命令才会删除标签：
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
-不要加 `-f`。不加它时，Docker 会拒绝删除仍被某个
-容器（无论运行中还是已停止）使用的镜像，并打印
-`conflict: unable to delete`。看到这条信息时，请保留该镜像。保留你正在运行的标签
-和它之前运行的标签，这样你仍然可以回退一个版本。
-只删除比这两个更旧的标签。
+省略 `-f`，Docker 报告冲突时保留镜像。如果还存在其他引用，即使容器仍在使用镜像，Docker
+也可以移除标签。请保留当前和上一个标签以便回滚。
 
 仪表板的 **Host disk** (主机磁盘) 列显示存放工作节点 `/data` 的
 文件系统上的可用空间。镜像通常位于同一文件系统上、

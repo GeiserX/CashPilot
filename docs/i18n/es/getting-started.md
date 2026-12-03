@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: 550812e807d7
 ---
 # Primeros pasos { #getting-started }
 
@@ -253,9 +253,7 @@ y nada más. No puede listar las imágenes del host ni borrar ninguna. Un worker
 pudiera hacerlo también vería y borraría las imágenes de cualquier otro programa del host.
 Consulta [qué rechaza el proxy](security-defaults.md#docker-socket-proxy).
 
-**Paso 1: elimina las imágenes huérfanas.** Una imagen huérfana (dangling) no tiene etiqueta y ningún
-contenedor la usa, ni en marcha ni detenido. Una actualización sobre una etiqueta móvil como
-`X.Y` (una serie como la que fijan los archivos compose), `latest` o un digest deja exactamente estas:
+**Paso 1: elimina las imágenes huérfanas.** Una imagen huérfana carece de etiqueta. `docker image prune` conserva las imágenes que usa algún contenedor, esté en ejecución o detenido. Al actualizar una etiqueta móvil como `X.Y` o `latest` pueden quedar imágenes huérfanas.
 
 ```bash
 docker image prune
@@ -267,8 +265,9 @@ la versión exacta antes de actualizar (aparece al pie de la barra lateral), par
 poder volver a descargar `drumsergio/cashpilot:<X.Y.Z>`. O fija el archivo compose a
 una etiqueta exacta `X.Y.Z`; así la imagen antigua conserva su etiqueta y se aplica el paso 2.
 
-Docker pregunta antes de borrar. En una entrada de cron, añade `--force` para saltarte la
-pregunta. No cambia nada más:
+El comando elimina imágenes huérfanas en todo el host de Docker, incluidas las de otras
+aplicaciones. Revísalas con `docker image ls --filter dangling=true` antes de
+programarlo. En cron, `--force` omite la confirmación.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +290,9 @@ fijadas:
 | `drumsergio/cashpilot-earnapp` | La entrada de EarnApp en el catálogo |
 | `drumsergio/cashpilot-anyone` | La entrada de Anyone Protocol en el catálogo |
 
-Lo mismo pasa con la imagen de un servicio que eliminaste: su etiqueta se queda hasta que
-la eliminas. Una imagen del catálogo fijada por digest, como MystNodes o ProxyBase,
-pierde su etiqueta cuando la sustituye una más reciente, así que el paso 1 ya la cubre.
+Una imagen antigua fijada por digest puede quedar huérfana en el almacén clásico. El
+almacén de containerd puede conservar la referencia antigua. Búscala con `docker image ls --digests`, comprueba que ningún contenedor la usa y elimina esa referencia con
+`docker image rm repo@sha256:<old-digest>`.
 
 Primero lista las etiquetas que no usa ningún contenedor. Este ejemplo es para la imagen del worker.
 Para otro repositorio de la tabla, cambia `repo`:
@@ -304,17 +303,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Después elimina cada etiqueta antigua por su nombre, de una en una:
+Comprueba si algún contenedor usa la imagen justo antes de eliminar la etiqueta. El comando solo elimina la etiqueta si Docker no encuentra ningún contenedor que use esa imagen:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
-No añadas `-f`. Sin esa opción, Docker se niega a eliminar una imagen que un
-contenedor todavía usa, en marcha o detenido, y muestra
-`conflict: unable to delete`. Cuando lo veas, conserva la imagen. Conserva la etiqueta
-que usas y la que usabas antes, para poder volver atrás una versión.
-Elimina solo las etiquetas más antiguas que esas dos.
+Omite `-f` y
+conserva la imagen si Docker indica un conflicto. Docker puede quitar una etiqueta
+aunque un contenedor use la imagen si queda otra referencia. Conserva las etiquetas
+actual y anterior para poder volver atrás.
 
 La columna **Host disk** (disco del host) del panel muestra el espacio libre del sistema de archivos que
 contiene el `/data` del worker. Las imágenes suelen estar en el mismo sistema de archivos, dentro

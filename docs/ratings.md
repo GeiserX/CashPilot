@@ -1366,7 +1366,7 @@ What a cited con or pro may rest on:
 | Criterion | Verdict | Note |
 |---|---|---|
 | Payout record | Unknown | Trustpilot has four reviews. Two say the PayPal and Stripe payout pages return a 404 and the money never arrived, and one says it was paid. Two matching reports is under our threshold for a pattern, so we could not grade it either way. |
-| Payout terms | Unknown | The catalog records a $5 minimum paid by PayPal, but two reviewers say the PayPal and Stripe payout pages return a 404, so we cannot say the route works. |
+| Payout terms | Unknown | The provider currently advertises PayPal and crypto withdrawals from $3. Actual options and thresholds are shown in the account dashboard. |
 | Account safety | Unknown | No reports either way. |
 | Fit with how CashPilot runs it | Fair | Own app only, CashPilot cannot deploy or update it |
 | Traffic transparency | Fair | Serves Infatica's clients, who are not named |

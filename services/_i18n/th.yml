@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "โหนด beacon แบบ DePIN ขาออกเท่านั้น (ได้คะแนนเท่านั้น จัดการเอง ไม่มี RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit เป็นบริการแชร์แบนด์วิดท์ที่จ่ายเงินผ่าน PayPal และ Stripe ไม่มีอิมเมจ Docker อย่างเป็นทางการ ไคลเอนต์คือแอปเดสก์ท็อป Windows และแอป Android บริการอยู่ที่ bytebenefit.io -- โดเมนเก่า bytebenefit.com ถูกทิ้งและถูกพักไว้ในตลาดซื้อขายโดเมน จึงเคยถูกทำเครื่องหมายว่าเลิกให้บริการไว้ที่นี่\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit เป็นบริการแชร์แบนด์วิดท์ที่จ่ายเงินผ่าน PayPal และ คริปโทเคอร์เรนซี ไม่มีอิมเมจ Docker อย่างเป็นทางการ ไคลเอนต์คือแอปเดสก์ท็อป Windows และแอป Android บริการอยู่ที่ bytebenefit.io -- โดเมนเก่า bytebenefit.com ถูกทิ้งและถูกพักไว้ในตลาดซื้อขายโดเมน จึงเคยถูกทำเครื่องหมายว่าเลิกให้บริการไว้ที่นี่\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "ไม่มีอิมเมจ Docker มีเฉพาะแอปเดสก์ท็อป Windows และแอป Android"
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% ของรายได้จากทราฟฟิกของผู้ที่ได้รับการแนะนำ"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "แชร์แบนด์วิดท์ - จ่ายผ่าน PayPal/Stripe แอปเดสก์ท็อป/Android"
-  source: "db7c950262ba"
+  text: "แชร์แบนด์วิดท์ - จ่ายผ่าน PayPal/คริปโทเคอร์เรนซี แอปเดสก์ท็อป/Android"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "คริปโตเท่านั้น ยอดขั้นต่ำขึ้นอยู่กับเหรียญ: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250 พิมพ์ที่อยู่ในคำขอแต่ละครั้ง คำขอจะดำเนินการในเวลาทำการ ภายใน 24 ชั่วโมง"
   source: "41145f17bdd1"

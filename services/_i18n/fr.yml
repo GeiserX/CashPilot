@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "Nœud beacon DePIN en sortie uniquement (points seulement, autogéré ; sans RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit est un service de partage de bande passante qui paie via PayPal et Stripe. Pas d'image Docker officielle ; les clients sont l'app de bureau Windows et l'app Android. Le service se trouve sur bytebenefit.io -- l'ancien domaine bytebenefit.com a été abandonné et est parqué sur une place de marché, c'est pourquoi il avait été marqué comme mort ici.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit est un service de partage de bande passante qui paie via PayPal et cryptomonnaies. Pas d'image Docker officielle ; les clients sont l'app de bureau Windows et l'app Android. Le service se trouve sur bytebenefit.io -- l'ancien domaine bytebenefit.com a été abandonné et est parqué sur une place de marché, c'est pourquoi il avait été marqué comme mort ici.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Aucune image Docker disponible. Uniquement les apps de bureau Windows et Android."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20 % des gains issus du trafic des filleuls"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Partage de bande passante - paiements PayPal/Stripe, app de bureau/Android"
-  source: "db7c950262ba"
+  text: "Partage de bande passante - paiements PayPal/cryptomonnaies, app de bureau/Android"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "Crypto uniquement. Le minimum dépend de la cryptomonnaie : USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Vous saisissez l'adresse dans chaque demande. Les demandes sont traitées aux heures ouvrées, sous 24 heures."
   source: "41145f17bdd1"

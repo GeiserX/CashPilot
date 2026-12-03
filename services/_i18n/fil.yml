@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "Outbound-only na DePIN beacon node (points lang, ikaw ang namamahala; walang RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Ang Bytebenefit ay isang bandwidth-sharing na serbisyo na nagbabayad sa PayPal at Stripe. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client. Nasa bytebenefit.io ang serbisyo -- tinalikuran na ang lumang bytebenefit.com domain at naka-park ito sa isang marketplace, kaya minsan itong minarkahang patay dito.\n"
-  source: "bd969b0c277e"
+  text: "Ang Bytebenefit ay isang bandwidth-sharing na serbisyo na nagbabayad sa PayPal at cryptocurrency. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client. Nasa bytebenefit.io ang serbisyo -- tinalikuran na ang lumang bytebenefit.com domain at naka-park ito sa isang marketplace, kaya minsan itong minarkahang patay dito.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Walang available na Docker image. Windows desktop at Android app lang."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% ng kita mula sa traffic ng mga referral"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Bandwidth sharing - PayPal/Stripe payout, desktop/Android app"
-  source: "db7c950262ba"
+  text: "Bandwidth sharing - PayPal/cryptocurrency payout, desktop/Android app"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "Crypto lang. Nakadepende sa coin ang minimum: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Ita-type mo ang address sa bawat request. Inaasikaso ang mga request sa oras ng trabaho, sa loob ng 24 na oras."
   source: "41145f17bdd1"

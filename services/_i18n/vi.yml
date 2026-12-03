@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "Nút beacon DePIN chỉ kết nối đi ra (chỉ điểm, tự quản lý; không có RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và Stripe. Không có image Docker chính thức; ứng dụng desktop Windows và ứng dụng Android là các client. Dịch vụ nằm tại bytebenefit.io -- tên miền cũ bytebenefit.com đã bị bỏ và đang được rao bán trên một chợ tên miền, đó là lý do nó từng bị đánh dấu là đã ngừng ở đây.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và tiền mã hóa. Không có image Docker chính thức; ứng dụng desktop Windows và ứng dụng Android là các client. Dịch vụ nằm tại bytebenefit.io -- tên miền cũ bytebenefit.com đã bị bỏ và đang được rao bán trên một chợ tên miền, đó là lý do nó từng bị đánh dấu là đã ngừng ở đây.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Không có image Docker. Chỉ có ứng dụng desktop Windows và Android."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% thu nhập từ lưu lượng của người được giới thiệu"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Chia sẻ băng thông - thanh toán qua PayPal/Stripe, ứng dụng desktop/Android"
-  source: "db7c950262ba"
+  text: "Chia sẻ băng thông - thanh toán qua PayPal/tiền mã hóa, ứng dụng desktop/Android"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "Chỉ crypto. Mức tối thiểu tùy theo đồng coin: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Bạn nhập địa chỉ trong mỗi yêu cầu. Yêu cầu được xử lý trong giờ làm việc, trong vòng 24 giờ."
   source: "41145f17bdd1"

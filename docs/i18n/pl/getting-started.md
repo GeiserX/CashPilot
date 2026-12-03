@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: 550812e807d7
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -253,9 +253,7 @@ i nic więcej. Worker nie może wylistować obrazów hosta ani żadnego usunąć
 by to potrafił, widziałby i usuwał też obrazy każdego innego programu na hoście.
 Zobacz [co odrzuca proxy](security-defaults.md#docker-socket-proxy).
 
-**Krok 1: usuń wiszące obrazy.** Wiszący obraz (dangling) nie ma tagu i nie używa go żaden
-kontener, ani działający, ani zatrzymany. Aktualizacja przez ruchomy tag, taki jak
-`X.Y` (seria, taka jak ta, którą przypinają pliki compose), `latest` lub digest, zostawia dokładnie takie obrazy:
+**Krok 1: usuń wiszące obrazy.** Wiszący obraz nie ma tagu. Polecenie `docker image prune` zachowuje obrazy używane przez uruchomione lub zatrzymane kontenery. Aktualizacja za pomocą zmiennego tagu, np. `X.Y` lub `latest`, może pozostawić wiszące obrazy.
 
 ```bash
 docker image prune
@@ -267,8 +265,8 @@ dokładną wersję przed aktualizacją (pokazuje ją stopka paska bocznego), że
 móc znowu pobrać `drumsergio/cashpilot:<X.Y.Z>`. Albo przypnij plik compose do
 dokładnego tagu `X.Y.Z`; wtedy stary obraz zachowuje swój tag i dotyczy go krok 2.
 
-Docker pyta przed usunięciem. We wpisie crona dodaj `--force`, aby pominąć
-pytanie. Nic poza tym nie zmienia:
+Polecenie usuwa wiszące obrazy na całym hoście Dockera, także obrazy innych aplikacji.
+Przed zaplanowaniem czyszczenia sprawdź je poleceniem `docker image ls --filter dangling=true`. W cronie `--force` pomija potwierdzenie.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +289,9 @@ przypięte:
 | `drumsergio/cashpilot-earnapp` | Wpis EarnApp w katalogu |
 | `drumsergio/cashpilot-anyone` | Wpis Anyone Protocol w katalogu |
 
-To samo dotyczy obrazu usługi, którą usunąłeś: jego tag zostaje, dopóki go
-nie usuniesz. Obraz z katalogu przypięty przez digest, taki jak MystNodes lub ProxyBase,
-traci tag, gdy zastąpi go nowszy, więc obejmuje go już krok 1.
+Stary obraz przypięty do skrótu może stać się wiszący w klasycznym magazynie obrazów.
+Magazyn containerd może zachować starą referencję. Znajdź ją za pomocą `docker image ls --digests`, sprawdź, czy żaden kontener jej nie używa, i usuń konkretną referencję
+poleceniem `docker image rm repo@sha256:<old-digest>`.
 
 Najpierw wylistuj tagi, których nie używa żaden kontener. Ten przykład dotyczy obrazu workera.
 Dla innego repozytorium z tabeli zmień `repo`:
@@ -304,17 +302,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Potem usuwaj każdy stary tag po nazwie, po jednym:
+Tuż przed usunięciem tagu sprawdź, czy jakiś kontener używa obrazu. Polecenie usuwa tag tylko wtedy, gdy Docker nie znajdzie kontenera korzystającego z tego obrazu:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
-Nie dodawaj `-f`. Bez tej flagi Docker odmawia usunięcia obrazu, którego
-kontener nadal używa, działający lub zatrzymany, i wypisuje
-`conflict: unable to delete`. Gdy to zobaczysz, zachowaj obraz. Zachowaj tag,
-którego używasz, i tag, którego używałeś przed nim, żeby nadal móc cofnąć się o jedną wersję.
-Usuwaj tylko tagi starsze od tych dwóch.
+Pomiń
+`-f` i zachowaj obraz, jeśli Docker zgłosi konflikt. Docker może usunąć tag, gdy
+kontener używa obrazu, jeśli pozostaje inna referencja. Zachowaj obecny i poprzedni
+tag, by móc przywrócić poprzednią wersję.
 
 Kolumna **Host disk** (Dysk hosta) w panelu pokazuje wolne miejsce w systemie plików, na którym
 leży `/data` workera. Obrazy zwykle leżą w tym samym systemie plików, w katalogu

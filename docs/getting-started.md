@@ -251,9 +251,7 @@ and nothing else. It cannot list the host's images or delete one. A worker that
 could would also see and delete the images of every other program on the host.
 See [what the proxy refuses](security-defaults.md#docker-socket-proxy).
 
-**Step 1: remove dangling images.** A dangling image has no tag and no
-container uses it, running or stopped. An update over a moving tag such as
-`X.Y` (a series such as the one the compose files pin), `latest` or a digest leaves exactly these behind:
+**Step 1: remove dangling images.** A dangling image has no tag. Docker keeps images used by running or stopped containers when you run `docker image prune`. Updating a moving tag such as `X.Y` or `latest` can leave dangling images behind.
 
 ```bash
 docker image prune
@@ -265,8 +263,10 @@ down the exact version before you update (the foot of the sidebar shows it), so
 you can pull `drumsergio/cashpilot:<X.Y.Z>` again. Or pin the compose file to
 an exact `X.Y.Z` tag; then the old image keeps its tag and step 2 applies.
 
-Docker asks before it deletes. In a cron entry, add `--force` to skip the
-question. It changes nothing else:
+This prunes dangling images across the whole Docker host, including images
+from other workloads. Run `docker image ls --filter dangling=true` to review
+them before scheduling cleanup. In a cron entry, `--force` skips the
+confirmation prompt.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,7 +291,11 @@ pinned:
 
 The same goes for the image of a service you removed: its tag stays until you
 remove it. A catalog image pinned by digest, such as MystNodes or ProxyBase,
-loses its tag when a newer one replaces it, so step 1 already covers it.
+can become dangling on the classic image store and be removed by step 1.
+The containerd image store can keep the old digest reference after
+you switch digests. Find it with `docker image ls --digests` and, after
+checking that no container uses it, remove the exact reference with
+`docker image rm repo@sha256:<old-digest>`.
 
 First list the tags no container uses. This example is for the worker image.
 For another repository from the table, change `repo`:
@@ -302,17 +306,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Then remove each old tag by name, one at a time:
+Check for containers that use the image immediately before removing each old tag. This command removes the tag only if Docker finds no containers using the image.
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
-Do not add `-f`. Without it, Docker refuses to remove an image that a
-container still uses, running or stopped, and prints
-`conflict: unable to delete`. When you see that, keep the image. Keep the tag
-you run and the tag you ran before it, so you can still go back one version.
-Remove only tags older than those two.
+Leave off `-f` and keep the image if Docker reports a conflict. Docker can
+remove a tag while a container still uses the image if another reference
+keeps the image data. Recreating that container by the removed tag may then
+require a pull. Keep the current and previous tags so you can roll back.
 
 The dashboard's **Host disk** column shows free space on the filesystem that
 holds the worker's `/data`. Images usually sit on the same filesystem, under
