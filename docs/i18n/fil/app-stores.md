@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # Mga app store { #app-stores }
 
@@ -141,6 +141,12 @@ release mula sa https://github.com/GeiserX/CashPilot/releases. Sinusundan ng pol
 sa file ang `main`; kung sinasabi ng status page ng worker na luma na ang policy nito,
 i-import muli ang file.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Ini-install ng CashPilot package para sa Umbrel ang dashboard sa pamamagitan ng app gateway ng Umbrel. Sa unang pagbukas, gamitin ang password na ipinapakita ng Umbrel bilang setup token ng CashPilot. Pumili ng sariling password para sa CashPilot owner. Para magpatakbo ng mga serbisyo, kumonekta sa worker na nasa hiwalay na Linux machine o virtual machine mula sa Fleet page.
+
 ## Handa na, hindi pa naisusumite { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -154,10 +160,6 @@ https://github.com/GeiserX/runtipi-appstore
 Ini-install ng CashPilot app nito ang parehong socket proxy. Pinapanatili nito ang mga pangalan
 ng serbisyo at mga data folder ng mga mas lumang bersyon nito, kaya pinapalitan ng isang update
 ang mga iyon sa kanilang lugar.
-
-### Umbrel { #umbrel }
-
-Ini-install ng CashPilot package para sa Umbrel ang dashboard sa pamamagitan ng app gateway ng Umbrel. Sa unang pagbukas, gamitin ang password na ipinapakita ng Umbrel bilang setup token ng CashPilot. Pumili ng sariling password para sa CashPilot owner. Para magpatakbo ng mga serbisyo, kumonekta sa worker na nasa hiwalay na Linux machine o virtual machine mula sa Fleet page.
 
 ## Iba pang sistema { #other-systems }
 

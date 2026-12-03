@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # ऐप स्टोर { #app-stores }
 
@@ -140,6 +140,12 @@ https://github.com/GeiserX/CashPilot/releases के सबसे नए रि�
 proxy policy `main` का पालन करती है; अगर वर्कर का स्थिति पेज कहे कि उसकी policy
 पुरानी है, तो फ़ाइल फिर से import करें।
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Umbrel का CashPilot पैकेज Umbrel के ऐप गेटवे से डैशबोर्ड इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilot सेटअप टोकन के रूप में इस्तेमाल करें। CashPilot मालिक का अपना पासवर्ड चुनें। सेवाएँ चलाने के लिए फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन के वर्कर को जोड़ें।
+
 ## तैयार, अभी जमा नहीं किया गया { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -152,10 +158,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 इसका CashPilot ऐप वही socket proxy इंस्टॉल करता है। यह अपने पुराने संस्करणों के सेवा नाम
 और डेटा फ़ोल्डर बनाए रखता है, इसलिए अपडेट उन्हें उसी जगह बदल देता है।
-
-### Umbrel { #umbrel }
-
-Umbrel का CashPilot पैकेज Umbrel के ऐप गेटवे से डैशबोर्ड इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilot सेटअप टोकन के रूप में इस्तेमाल करें। CashPilot मालिक का अपना पासवर्ड चुनें। सेवाएँ चलाने के लिए फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन के वर्कर को जोड़ें।
 
 ## अन्य सिस्टम { #other-systems }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # 应用商店 { #app-stores }
 
@@ -139,6 +139,12 @@ https://github.com/GeiserX/CashPilot/releases 上的最新版本。文件中的�
 跟随 `main`；如果工作节点的状态页显示其策略
 已过时，请重新导入该文件。
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+CashPilot 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilot 设置令牌，然后设置自己的 CashPilot 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
+
 ## 已准备，尚未提交 { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -151,10 +157,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 其中的 CashPilot 应用会安装同样的 socket 代理。它保留了旧版本的服务名称
 和数据文件夹，所以更新会就地替换它们。
-
-### Umbrel { #umbrel }
-
-CashPilot 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilot 设置令牌，然后设置自己的 CashPilot 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
 
 ## 其他系统 { #other-systems }
 

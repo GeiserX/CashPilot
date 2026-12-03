@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -138,6 +138,12 @@ https://github.com/GeiserX/CashPilot/releases adresindeki en yeni sürüme ayarl
 proxy politikası `main` dalını izler; worker'ın durum sayfası politikasının
 güncel olmadığını söylüyorsa dosyayı yeniden içe aktarın.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Umbrel için CashPilot paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilot kurulum anahtarı olarak kullanın. Kendi CashPilot sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
+
 ## Hazır, henüz gönderilmedi { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -150,10 +156,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 Oradaki CashPilot uygulaması aynı soket proxy'sini kurar. Eski sürümlerinin hizmet adlarını
 ve veri klasörlerini korur, bu yüzden bir güncelleme onları yerinde değiştirir.
-
-### Umbrel { #umbrel }
-
-Umbrel için CashPilot paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilot kurulum anahtarı olarak kullanın. Kendi CashPilot sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
 
 ## Diğer sistemler { #other-systems }
 

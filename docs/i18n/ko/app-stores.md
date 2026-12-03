@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # 앱 스토어 { #app-stores }
 
@@ -139,6 +139,12 @@ https://github.com/GeiserX/CashPilot/releases 의 최신 릴리스로 설정하�
 프록시 정책은 `main`을 따릅니다. 워커의 상태 페이지에 정책이 오래되었다고
 표시되면 파일을 다시 가져오십시오.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Umbrel용 CashPilot 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilot 설정 토큰으로 사용하세요. CashPilot 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
+
 ## 준비됨, 아직 제출 전 { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -151,10 +157,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 그 스토어의 CashPilot 앱은 같은 소켓 프록시를 설치합니다. 이전 버전의 서비스 이름과
 데이터 폴더를 유지하므로, 업데이트하면 이들을 그 자리에서 교체합니다.
-
-### Umbrel { #umbrel }
-
-Umbrel용 CashPilot 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilot 설정 토큰으로 사용하세요. CashPilot 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
 
 ## 그 밖의 시스템 { #other-systems }
 

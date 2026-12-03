@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # アプリストア { #app-stores }
 
@@ -139,6 +139,12 @@ https://github.com/GeiserX/CashPilot/releases
 ファイル内のプロキシのポリシーは `main` に従います。ワーカーの状態ページにポリシーが
 古いと表示されたら、ファイルをもう一度インポートしてください。
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Umbrel 向けの CashPilot パッケージは、Umbrel のアプリゲートウェイ経由でダッシュボードをインストールします。初回起動時は Umbrel が表示するパスワードを CashPilot のセットアップトークンとして使います。その後、CashPilot の所有者パスワードを設定します。サービスを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
+
 ## 準備済み、未提出 { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -151,10 +157,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 その CashPilot アプリは、同じソケットプロキシをインストールします。以前のバージョンと同じ
 サービス名とデータフォルダーを使うので、更新すると以前のバージョンがその場で置き換えられます。
-
-### Umbrel { #umbrel }
-
-Umbrel 向けの CashPilot パッケージは、Umbrel のアプリゲートウェイ経由でダッシュボードをインストールします。初回起動時は Umbrel が表示するパスワードを CashPilot のセットアップトークンとして使います。その後、CashPilot の所有者パスワードを設定します。サービスを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
 
 ## その他のシステム { #other-systems }
 
