@@ -573,11 +573,19 @@ link_cut_once() {
 # The guest's QEMU processes: named after the guest, and running a QEMU. The
 # name alone is not enough: an admin's `watch pgrep -af process=cashpilot-vm`
 # or `ps | grep` carries it in the host's namespace, and so does `ip netns
-# exec` in the moment before it enters the guest's namespace.
+# exec` in the moment before it enters the guest's namespace. Fails when the
+# list cannot be known: pgrep itself failed (exit 2 or more; 1 is no match),
+# or a process that is still there has a program that cannot be read. A
+# process that exited since pgrep is simply gone.
 guest_qemu_pids() {
-  local pid exe
-  for pid in $(pgrep -f 'process=cashpilot-vm' 2>/dev/null || true); do
-    exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+  local pid exe pids rc=0
+  pids=$(pgrep -f 'process=cashpilot-vm' 2>/dev/null) || rc=$?
+  [ "$rc" -le 1 ] || return 1
+  for pid in $pids; do
+    if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
+      [ ! -e "/proc/$pid" ] || return 1
+      continue
+    fi
     case "${exe##*/}" in qemu-*) echo "$pid" ;; esac
   done
 }
@@ -585,11 +593,13 @@ guest_qemu_pids() {
 # Every QEMU of the guest runs in the namespace net_up recorded, and that is
 # still the one the handle names: the fence and the tap read go through the
 # handle. net_up can make the namespace again and fail before it records it.
-# True with no guest at all, false when any side cannot be read.
+# True with no guest at all, false when any side cannot be read, the list of
+# the guest's processes included.
 guest_in_ns() {
-  local pid want have now=""
+  local pid pids want have now=""
   read -r want 2>/dev/null <"$RUN_DIR/ns.inode" || want=""
-  for pid in $(guest_qemu_pids); do
+  pids=$(guest_qemu_pids) || return 1
+  for pid in $pids; do
     [ -n "$want" ] || return 1
     [ -n "$now" ] || now=$(ns_inode) || return 1
     [ "$now" = "$want" ] || return 1
@@ -625,11 +635,14 @@ guest_restart_if_halted() {
   log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
 }
 
+# Gone only on a list of the guest's processes that was read and is empty.
 guest_gone() {
+  local pids
   if ! is_unraid; then
     [ "$(systemctl show -p MainPID --value cashpilot-vm.service 2>/dev/null)" = 0 ] || return 1
   fi
-  [ -z "$(guest_qemu_pids)" ]
+  pids=$(guest_qemu_pids) || return 1
+  [ -z "$pids" ]
 }
 
 link_connect() {
@@ -2147,7 +2160,8 @@ pkg_plan() {
   for cmd in ip ss curl; do
     has "$cmd" || die "this needs ip, ss and curl before it starts; install iproute2 and curl, then run it again"
   done
-  for cmd in iptables iptables-save ssh ssh-keygen qemu-img mkfs.vfat mcopy flock timeout; do
+  # pgrep lists the guest's QEMU: without it no cut can be proven.
+  for cmd in iptables iptables-save ssh ssh-keygen qemu-img mkfs.vfat mcopy flock timeout pgrep; do
     has "$cmd" || missing+=("$cmd")
   done
   qemu_bin >/dev/null || missing+=(qemu)
@@ -2161,16 +2175,16 @@ pkg_plan() {
   has dnf && PKG_MANAGER=dnf
   has pacman && PKG_MANAGER=pacman
   case "$PKG_MANAGER" in
-    apt) PKGS=(qemu-system-x86 qemu-utils dosfstools mtools iptables iproute2 curl openssh-client util-linux coreutils) ;;
+    apt) PKGS=(qemu-system-x86 qemu-utils dosfstools mtools iptables iproute2 curl openssh-client util-linux coreutils procps) ;;
     dnf)
       # By ID, not by grep: Rocky and Alma list fedora in ID_LIKE.
       if grep -qx 'ID=fedora' /etc/os-release; then
-        PKGS=(qemu-system-x86-core qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils)
+        PKGS=(qemu-system-x86-core qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils procps-ng)
       else
-        PKGS=(qemu-kvm qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils)
+        PKGS=(qemu-kvm qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils procps-ng)
       fi
       ;;
-    pacman) PKGS=(qemu-base dosfstools mtools iptables iproute2 curl openssh util-linux coreutils) ;;
+    pacman) PKGS=(qemu-base dosfstools mtools iptables iproute2 curl openssh util-linux coreutils procps-ng) ;;
     *) die "missing: ${missing[*]}. Install them with your package manager and run this again." ;;
   esac
 }
@@ -2193,7 +2207,7 @@ pkg_install() {
     [ "$PKG_MANAGER" = pacman ] && die "the package install failed. Bring the system up to date with pacman -Syu, then run this again."
     die "the package install failed"
   fi
-  for cmd in ip iptables curl ssh qemu-img mkfs.vfat mcopy flock; do
+  for cmd in ip iptables curl ssh qemu-img mkfs.vfat mcopy flock pgrep; do
     has "$cmd" || die "$cmd is still missing after the install"
   done
   qemu_bin >/dev/null || die "QEMU is still missing after the install"
@@ -3286,7 +3300,14 @@ leftovers() {
   if ! is_desktop; then [ -e "$BIN" ] && left+=("file $BIN"); fi
   is_desktop && [ -e "$NETNS_ETC/$NS" ] && left+=("folder $NETNS_ETC/$NS")
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
-  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 && left+=("a running guest")
+  # pgrep: 1 is no match; 2 or more is a list that could not be read.
+  local prc=0
+  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || prc=$?
+  case "$prc" in
+    0) left+=("a running guest") ;;
+    1) ;;
+    *) left+=("the guest's processes (they could not be read)") ;;
+  esac
   # Desktop mode leaves a user or a trusted-zone entry that was there before
   # the install: its ledger says what was its own.
   if id "$SVC_USER" >/dev/null 2>&1; then
@@ -3438,16 +3459,17 @@ cmd_remove() {
   # The report names each unit, and the guest, only when it was there and is
   # gone now: an install that stopped early made neither.
   if [ "$installed" = 1 ] || is_desktop; then
-    local u had_units=() still had_guest=0
+    local u had_units=() still had_guest=0 pids
     mapfile -t had_units < <(units_present)
-    [ -z "$(guest_qemu_pids)" ] || had_guest=1
+    # Only a list that was read names a guest, or its absence.
+    if pids=$(guest_qemu_pids) && [ -n "$pids" ]; then had_guest=1; fi
     svc_remove
     guest_stop
     still=$(units_present)
     for u in "${had_units[@]}"; do
       grep -qxF "$u" <<<"$still" || REMOVED+=("unit $u")
     done
-    if [ "$had_guest" = 1 ] && [ -z "$(guest_qemu_pids)" ]; then REMOVED+=("the guest"); fi
+    if [ "$had_guest" = 1 ] && pids=$(guest_qemu_pids) && [ -z "$pids" ]; then REMOVED+=("the guest"); fi
   fi
   # Everything below also runs for a half-finished install. A guard pass stops
   # when the config is gone; the marker keeps the disk path until the disk goes.
@@ -3507,7 +3529,9 @@ cmd_remove() {
   # The gate in Desktop opens at removed: once the disk is gone and no guest
   # process is left. install.json keeps its id, network and ledger, so a
   # later run can still read them.
-  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && ! pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1; then
+  local prc=0
+  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || prc=$?
+  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$prc" = 1 ]; then
     INSTALL_PHASE=removed
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
   fi

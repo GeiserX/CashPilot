@@ -45,6 +45,9 @@ STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE"
 host_addrs() { printf '%s\\n' 192.168.1.10 100.101.102.103; }
 host_connected_public() { echo 203.0.113.0/24; }
 egress_ip() { echo 198.51.100.7; }
+# No guest process unless a test says so: the host's own processes, or a
+# missing pgrep, never decide a test.
+pgrep() { return 1; }
 """
     # mktemp in the script and the prelude writes under a folder that goes with the test.
     with tempfile.TemporaryDirectory() as tmp:
@@ -1439,6 +1442,7 @@ DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_D
 CONF_DIR=$T/conf; CONF=$T/conf/config; NETNS_ETC=$T/netns
 STATE=$T/state/cashpilot-vm; mkdir -p "$STATE" "$RUN_DIR"
 NET_BASE=10.213.0; derive_net
+pgrep() { return 1; }
 """
     clean = {k: v for k, v in os.environ.items() if k not in ("CASHPILOT_API_KEY", "SUDO_UID")}
     with tempfile.TemporaryDirectory() as tmp:
@@ -2649,6 +2653,34 @@ GUEST_UP=; guest_gone && echo GONE || echo RUNNING
     assert out.splitlines() == ["IN-NS", "RUNNING", "GONE"]
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("case", ["no-guest", "pgrep-error", "exe-unreadable"])
+def test_a_guest_process_list_that_cannot_be_read_is_no_proof_of_anything(case):
+    # pgrep failing (exit 2 or more), or a live process whose program cannot
+    # be read, leaves the list unknown, not empty: a down tap proves no cut,
+    # and the guest does not count as gone. The control: pgrep finds nothing.
+    out = _run(
+        """
+CASE=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
+ns_inode() { echo 4026532111; }
+nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
+pgrep() {
+  case "$CASE" in no-guest) return 1 ;; pgrep-error) return 3 ;; exe-unreadable) echo "$$" ;; esac
+}
+readlink() { [ "$1" = "/proc/$$/exe" ] && return 1; command readlink "$@"; }
+systemctl() { case "$1" in stop) echo halt >>"$T/calls" ;; show) echo 0 ;; esac; }
+guest_in_ns && echo IN-NS || echo UNKNOWN
+guest_gone && echo GONE || echo NOT-GONE
+rc=0; link_cut || rc=$?; cat "$T/calls" 2>/dev/null || true; echo "cut=$rc"
+""",
+        case,
+    )
+    if case == "no-guest":
+        assert out.split() == ["IN-NS", "GONE", "cut=0"]
+    else:
+        assert out.split() == ["UNKNOWN", "NOT-GONE", "halt", "cut=1"]
+
+
 @pytest.mark.parametrize(("qemu_ns", "stopped"), [("4026532111", False), ("4026532222", True)])
 def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
     # The handle was deleted and made again while QEMU kept the old
@@ -3545,6 +3577,16 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["guest_internet_
         assert re.fullmatch(r"\d+(\.\d+)?", out[1]), out
     else:
         assert out[1] == "None"
+
+
+def test_a_host_without_pgrep_gets_it_with_the_packages():
+    # The guard lists the guest's QEMU with pgrep, and a list it cannot read
+    # proves no cut, so install puts pgrep in when it is missing.
+    body = r"""
+has() { [ "$1" != pgrep ] && [ "$1" != dnf ] && [ "$1" != pacman ]; }; qemu_bin() { echo q; }
+pkg_plan; echo "${PKGS[*]}"
+"""
+    assert "procps" in _ok(_desktop(body)).split()
 
 
 def test_desktop_mode_needs_systemd_socket_activate_for_its_proof():
