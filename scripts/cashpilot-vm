@@ -3075,8 +3075,14 @@ desktop_stop() {
 desktop_start() {
   local rc=0
   # Start also takes back the hold of a proof that found a leak: the guard
-  # proves the fence again once the guest is up.
-  rm -f "$STATE/stopped" "$STATE/leak"
+  # proves the fence again once the guest is up. The leaking proof is of the
+  # current gen, so gen moves: the next pass proves at once, not 5 minutes
+  # after the leak was found.
+  if [ -e "$STATE/leak" ]; then
+    if link_lock && gen_bump; then rm -f "$STATE/leak"; else rc=1; fi
+    link_unlock
+  fi
+  rm -f "$STATE/stopped"
   systemctl enable -q --now cashpilot-vm.service || rc=1
   guard_pass || rc=1
   write_status || rc=1

@@ -1554,6 +1554,22 @@ cat "$CALLS"
     ]
 
 
+@needs_flock
+def test_start_after_a_leak_makes_the_next_proof_due_at_once():
+    # The proof that found the leak is of the current gen and failed a moment
+    # ago: without a new gen the guard would wait 5 minutes before proving the
+    # rules the guest is connected on again.
+    body = r"""
+systemctl() { :; }; guard_pass() { :; }; write_status() { :; }; need_root() { :; }; load_conf() { :; }
+echo 3 >"$RUN_DIR/gen"; touch "$STATE/leak"
+printf '{"checked_at": %s, "gen": 3, "ok": false, "leak": true, "earners": 0, "lines": []}\n' "$(date +%s)" >"$RUN_DIR/proof.json"
+proof_due && echo due || echo wait
+main start; proof_due && echo due || echo wait
+echo "gen=$(gen_read) leak=$([ -e "$STATE/leak" ] && echo yes || echo no)"
+"""
+    assert _ok(_desktop(body)).split() == ["wait", "due", "gen=4", "leak=no"]
+
+
 @pytest.mark.parametrize("step", ["route", "dns", "https", "none"])
 def test_the_guests_path_is_checked_before_its_first_boot(step):
     body = r"""
