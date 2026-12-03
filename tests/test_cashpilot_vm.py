@@ -2202,6 +2202,76 @@ render_ns_rules() { echo rules; }
 """
 
 
+def test_a_desktop_host_chain_is_never_flushed_while_the_guests_link_is_up():
+    # CPVM-FWD holds the uplink and DNAT drops; a flush with the link up
+    # leaves the guest's packets to FORWARD's later rules and its policy.
+    body = r"""
+touch "$T/up"; CALLS=$T/calls; : >"$CALLS"; log() { :; }
+sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "wg0 "; }
+tap_state() { if [ -e "$T/up" ]; then echo up; else echo down; fi; }; tap_up() { [ -e "$T/up" ]; }
+link_cut() { rm -f "$T/up"; echo cut >>"$CALLS"; }
+iptables() {
+  local last=${*: -1}
+  case " $* " in
+    *" -F "*) echo "flush $last $(tap_state)" >>"$CALLS" ;;
+    *" -S CPVM-"*) echo "-N $last" ;;
+    *" -S POSTROUTING "*) printf '%s\n' "-P POSTROUTING ACCEPT" "-A POSTROUTING -j CPVM-POST" ;;
+    *" -S FORWARD "*) printf '%s\n' "-P FORWARD ACCEPT" "-A FORWARD -j CPVM-FWD" ;;
+    *" -S INPUT "*) printf '%s\n' "-P INPUT ACCEPT" "-A INPUT -j CPVM-IN" ;;
+  esac
+  return 0
+}
+host_rules_ensure; cat "$CALLS"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["cut", "flush CPVM-POST down", "flush CPVM-FWD down", "flush CPVM-IN down"]
+
+
+def test_a_desktop_jump_moved_back_to_the_top_is_moved_with_the_link_down():
+    # Deleting our jump and inserting it again leaves FORWARD without it for
+    # a moment, the same gap as a flush.
+    body = r"""
+touch "$T/up"; CALLS=$T/calls; : >"$CALLS"; log() { :; }
+sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+tap_state() { if [ -e "$T/up" ]; then echo up; else echo down; fi; }; tap_up() { [ -e "$T/up" ]; }
+link_cut() { rm -f "$T/up"; echo cut >>"$CALLS"; }
+iptables() {
+  local table=$3 chain=${*: -1}
+  case " $* " in
+    *" -D "*) [ -e "$T/deleted-$chain" ] && return 1; touch "$T/deleted-$chain"; echo "delete $chain $(tap_state)" >>"$CALLS" ;;
+    *" -S CPVM-"*) echo "-N $chain"; host_chain_rules "$table-$chain" ;;
+    *" -S FORWARD "*) printf '%s\n' "-P FORWARD DROP" "-A FORWARD -j DOCKER-USER" "-A FORWARD -j CPVM-FWD" ;;
+    *" -S POSTROUTING "*) printf '%s\n' "-P POSTROUTING ACCEPT" "-A POSTROUTING -j CPVM-POST" ;;
+    *" -S INPUT "*) printf '%s\n' "-P INPUT ACCEPT" "-A INPUT -j CPVM-IN" ;;
+  esac
+  return 0
+}
+host_rules_ensure; cat "$CALLS"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["cut", "delete CPVM-FWD down"]
+
+
+@needs_flock
+def test_a_drift_repair_does_not_raise_the_link_over_host_rules_that_failed():
+    # The repair's net_up puts the host's rules back but only warns when that
+    # fails; the link must not come up over a CPVM-FWD left flushed or partial.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+DESKTOP=1; touch "$T/up"; N=$T/n; echo 0 >"$N"
+host_rules_ensure() { local n; n=$(($(cat "$N") + 1)); echo "$n" >"$N"; [ "$n" = 1 ]; }
+ns_exists() { :; }; sysctl() { :; }; ip() { :; }; nsx() { :; }; ns_inode() { echo 1; }
+ns_fingerprint() { if [ -e "$T/drift" ]; then echo drift; else echo g; fi; }
+apply_ns_rules() { rm -f "$T/drift"; }
+touch "$T/drift"; rc=0; guard_pass || rc=$?
+echo "rc=$rc"; if tap_up; then echo UP; else echo DOWN; fi
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out[-2:] == ["rc=1", "DOWN"]
+
+
 @pytest.mark.parametrize(("desktop", "cut"), [(True, True), (False, False)])
 def test_a_failed_host_rule_repair_cuts_the_guest_in_desktop_mode(desktop, cut):
     # In Desktop mode the host's rules hold CPVM-FWD's drops. Server mode

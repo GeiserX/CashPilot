@@ -808,6 +808,9 @@ host_rules_ensure() {
     have=$(iptables -w -t "$table" -S "$chain") || return 1
     have=$(grep -v -- "^-N $chain" <<<"$have" || true)
     if [ "$want" != "$have" ]; then
+      # In Desktop mode CPVM-FWD holds the fence's host half: a flush with
+      # the guest's link up would leave its packets to FORWARD's policy.
+      if is_desktop && tap_up; then guard_cut "the host's rules were rewritten" || return 1; fi
       iptables -w -t "$table" -F "$chain" || return 1
       while IFS= read -r rule; do
         [ -n "$rule" ] || continue
@@ -818,6 +821,7 @@ host_rules_ensure() {
     fi
     # Our jump goes first, so no other chain decides before ours.
     if [ "$(iptables -w -t "$table" -S "$hook" | sed -n 2p)" != "-A $hook -j $chain" ]; then
+      if is_desktop && tap_up; then guard_cut "the host's rules were rewritten" || return 1; fi
       while iptables -w -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
       iptables -w -t "$table" -I "$hook" 1 -j "$chain" || return 1
       changed=1
@@ -1225,6 +1229,14 @@ guard_check() {
       log "DRIFT: the namespace no longer matches the fence; guest cut off. Diff: $(diff <(printf '%s\n' "$golden") <(printf '%s\n' "$live") | grep '^[<>]' | head -5 | tr '\n' ' ')"
       apply_ns_rules "$STATE/fence.rules" || true
       net_up
+      # net_up only warns when the host's rules fail; in Desktop mode they
+      # hold CPVM-FWD's drops, so the link stays down until they read back.
+      if is_desktop && ! host_rules_ensure; then
+        echo failed >"$RUN_DIR/host_rules"
+        [ "$was" = down ] || record_cut "drift, and the host's rules could not be put back"
+        guard_fail "the host's forwarding or NAT rules could not be put back, so the guest is cut off"
+        return 1
+      fi
       live=$(ns_fingerprint)
       if fp_same "$live" "$golden"; then
         [ "$was" = down ] || record_cut "drift; the fence was written back and checked exactly"
