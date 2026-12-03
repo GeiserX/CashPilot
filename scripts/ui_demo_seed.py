@@ -464,7 +464,10 @@ def serve(port: int, data_dir: Path, *, ready_file: Path | None = None) -> None:
             if self.started and ready_file is not None:
                 ready_file.touch()
 
-    DemoServer(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning")).run()
+    server = DemoServer(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
+    server.run()
+    if not server.started:
+        sys.exit(f"Demo server at http://127.0.0.1:{port} failed to start.")
 
 
 def _wait_for_companion(proc: subprocess.Popen, port: int, ready_file: Path, deadline: float) -> None:
