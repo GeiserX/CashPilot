@@ -1030,6 +1030,7 @@ broadcast 192.168.1.255 dev eth0 table local proto kernel scope link src 192.168
 local 203.0.113.9 dev eth1 table local proto kernel scope host src 203.0.113.9
 X
       ;;
+    "-4 rule show") printf '%s\n' "0:	from all lookup local" "32766:	from all lookup main" "32767:	from all lookup default" ;;
     "-4 route get 1.1.1.1 from 10.213.0.6 iif cpvm-host")
       [ "${GUEST_PATH_OUT-}" = fail ] && { echo "RTNETLINK answers: Network is unreachable" >&2; return 2; }
       printf '%s\n' "${GUEST_PATH_OUT-1.1.1.1 from 10.213.0.6 via 192.168.1.1 dev eth0}" "    cache iif cpvm-host" ;;
@@ -1169,6 +1170,33 @@ def test_a_public_route_in_another_table_is_dropped_unless_it_is_the_guests_path
     # With no path at all, every public route is dropped, the path's one included.
     rules = _render("render_ns_rules", desktop, EXTRA_ROUTES=routes, GUEST_PATH_OUT="fail")
     assert "cpvm:connected-192.0.2.0/24 -j DROP" in rules
+
+
+_POLICY_STUB = r"""
+eval "$(declare -f ip | sed '1s/^ip /stub_ip /')"
+ip() {
+  case "$*" in
+    "-4 rule show") printf '%s\n' "0:	from all lookup local" "100:	from all to 192.0.2.0/24 lookup 100" "32766:	from all lookup main" "32767:	from all lookup default" ;;
+    "-4 route get 192.0.2.0 from 10.213.0.6 iif cpvm-host") printf '%s\n' "192.0.2.0 from 10.213.0.6 via ${OFFICE_GW} dev eth0 table 100" "    cache iif cpvm-host" ;;
+    *) stub_ip "$@" ;;
+  esac
+}
+"""
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+@pytest.mark.parametrize(
+    "gw,dropped", [("192.168.1.254", True), ("192.168.1.1", False)], ids=["second-router", "the-paths-gateway"]
+)
+def test_a_public_subnet_a_policy_rule_sends_to_another_router_is_dropped(desktop, gw, dropped):
+    # A rule sends an office's public subnet to a table whose only route is a
+    # default through a second router on the uplink. The guest's lookup for
+    # 1.1.1.1 still names the main gateway, so only the rule shows the hop.
+    rules = _render(
+        _POLICY_STUB + "render_ns_rules", desktop, EXTRA_ROUTES=f"default via {gw} dev eth0 table 100", OFFICE_GW=gw
+    )
+    drop = "-A FORWARD -i cpvm-tap -d 192.0.2.0/24 -m comment --comment cpvm:connected-192.0.2.0/24 -j DROP"
+    assert (drop in rules) is dropped
 
 
 @pytest.mark.parametrize("desktop", [False, True])
