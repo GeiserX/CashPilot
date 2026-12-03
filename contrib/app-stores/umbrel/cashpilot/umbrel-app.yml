@@ -13,6 +13,7 @@ description: >-
   On first launch, use the password shown by Umbrel as the CashPilot setup
   token. Then choose your own CashPilot owner username and password.
 developer: GeiserX
+submitter: GeiserX
 website: https://cashpilot.club
 repo: https://github.com/GeiserX/CashPilot
 support: https://github.com/GeiserX/CashPilot/issues
