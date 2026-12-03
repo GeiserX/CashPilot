@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 5faf8214e12c
 ---
 # Aan de slag { #getting-started }
 
@@ -328,7 +328,7 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilot ondersteunt **<!-- n:live -->60<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
+CashPilot ondersteunt **<!-- n:live -->64<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
 
 - **Bandbreedte delen** (<!-- n:bandwidth -->19<!-- /n -->): deel je internetbandbreedte voor passief inkomen
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
@@ -337,7 +337,7 @@ CashPilot ondersteunt **<!-- n:live -->60<!-- /n --> diensten** die actief of in
 - **Mining** (<!-- n:mining -->14<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 - **Sensoren**: stream GNSS-correctiegegevens vanaf een [onocoy-station](guides/onocoy.md)
 
-Daarvan kunnen er **<!-- n:docker -->30<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
+Daarvan kunnen er **<!-- n:docker -->31<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 

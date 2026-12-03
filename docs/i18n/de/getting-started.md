@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 5faf8214e12c
 ---
 # Erste Schritte { #getting-started }
 
@@ -328,7 +328,7 @@ Prüfe den freien Platz auf dem Dateisystem, das das zutreffende Verzeichnis ent
 
 ## Unterstützte Dienste { #supported-services }
 
-CashPilot unterstützt **<!-- n:live -->60<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in sechs Kategorien:
+CashPilot unterstützt **<!-- n:live -->64<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in sechs Kategorien:
 
 - **Bandbreite teilen** (<!-- n:bandwidth -->19<!-- /n -->): Teile deine Internet-Bandbreite für passives Einkommen
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
@@ -337,7 +337,7 @@ CashPilot unterstützt **<!-- n:live -->60<!-- /n --> Dienste**, die aktiv oder 
 - **Mining** (<!-- n:mining -->14<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
 - **Sensoren**: Streame GNSS-Korrekturdaten von einer [onocoy-Station](guides/onocoy.md)
 
-Davon lassen sich **<!-- n:docker -->30<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
+Davon lassen sich **<!-- n:docker -->31<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt außerdem <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert. Für <!-- n:manual_miners -->3<!-- /n --> weitere Mining-Dienste verlinkt der Katalog Anleitungen für die externe Einrichtung und die Dashboards der Anbieter.
 
 Den vollständigen Katalog findest du im Abschnitt [Dienst-Anleitungen](guides/index.md).
 

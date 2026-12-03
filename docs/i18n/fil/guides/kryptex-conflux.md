@@ -1,9 +1,11 @@
 ---
-source_hash: b7ad84271127
+source_hash: ef81ead730c4
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Gumawa ng Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Gamitin ang mining username sa Profile. Referral link ang link sa pagpaparehistro.
+[Gumawa ng Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Gamitin ang mining username sa Profile.
+
+<small>{'text': 'Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilot, na tumutulong para manatiling libre at maalagaan ang CashPilot.', 'source': '9f923a7ea8ab'}</small>
 
 Patakbuhin ang lolMiner sa iyong GPU para magmina ng Conflux. Tingnan ang balanse sa dashboard ng Kryptex.
 

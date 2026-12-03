@@ -1,9 +1,11 @@
 ---
-source_hash: b7ad84271127
+source_hash: ef81ead730c4
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile. Tautan pendaftaran adalah tautan rujukan.
+[Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile.
+
+<small>{'text': 'Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.', 'source': '9f923a7ea8ab'}</small>
 
 Jalankan lolMiner pada GPU Anda untuk menambang Conflux. Periksa saldo Anda di dasbor Kryptex.
 

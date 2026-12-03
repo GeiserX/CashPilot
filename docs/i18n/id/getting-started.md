@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 5faf8214e12c
 ---
 # Memulai { #getting-started }
 
@@ -328,7 +328,7 @@ Periksa ruang kosong pada sistem file yang menyimpan direktori yang berlaku.
 
 ## Layanan yang didukung { #supported-services }
 
-CashPilot mendukung **<!-- n:live -->60<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
+CashPilot mendukung **<!-- n:live -->64<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
 
 - **Berbagi bandwidth** (<!-- n:bandwidth -->19<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
@@ -337,7 +337,7 @@ CashPilot mendukung **<!-- n:live -->60<!-- /n --> layanan** yang aktif atau dal
 - **Penambangan** (<!-- n:mining -->14<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
 - **Sensor**: alirkan data koreksi GNSS dari [stasiun onocoy](guides/onocoy.md)
 
-Dari jumlah itu, **<!-- n:docker -->30<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->30<!-- /n --> sisanya (<!-- n:extension -->19<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
+Dari jumlah itu, **<!-- n:docker -->31<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->30<!-- /n --> layanan eksternal (<!-- n:extension -->19<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia. <!-- n:manual_miners -->3<!-- /n --> entri penambangan lainnya menautkan panduan penyiapan eksternal dan dasbor penyedia.
 
 Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 

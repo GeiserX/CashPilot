@@ -93,7 +93,14 @@ class TestTheReadmeLists:
         assert not docker_miners & {"ocean", "supportxmr"}
         counts = gen.counts()
         assert counts["docker"] == len(gen._selected(gen.DOCKER)) + len(docker_miners)
-        assert counts["mining_pools"] == len(miners) - len(docker_miners)
+        tracked_pools = {
+            s["slug"]
+            for s in miners
+            if s["slug"] not in docker_miners and (s.get("collector") or {}).get("type") == "api"
+        }
+        assert {"ocean", "supportxmr"} <= tracked_pools
+        assert counts["mining_pools"] == len(tracked_pools)
+        assert counts["manual_miners"] == len(miners) - len(docker_miners) - len(tracked_pools)
 
     def test_a_readme_without_the_mining_markers_fails(self):
         gen = _script("generate_readme_tables")

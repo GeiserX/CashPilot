@@ -140,6 +140,7 @@ def counts() -> dict[str, int]:
         "extension": len(_selected(EXTENSION)),
         "gpu": len(_selected(GPU)),
         "mining_pools": tracked_pools,
+        "manual_miners": len(mining) - hosted_miners - tracked_pools,
         "collectors": len(COLLECTOR_MAP),
     }
     out["tracked"] = out["extension"] + out["gpu"] + out["mining_pools"]
