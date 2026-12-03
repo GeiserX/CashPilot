@@ -13812,3 +13812,26 @@ class TestGateFollowups:
 
         with patch.object(tunnel, "exec_run", killed_while_read):
             assert proxy_tunnel._trip_seen(docker, tunnel) is None
+
+    def test_a_gate_that_shows_its_trip_and_then_goes_during_the_stop_is_a_trip(self, docker):
+        """The stop's own read of the gate shows exit 86; the gate is gone by the next lookup. Still a trip."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        gate_of, lookups = proxy_tunnel._gate_of, {"n": 0}
+
+        def gone_after_two_lookups(client, t):
+            lookups["n"] += 1
+            return gate_of(client, t) if lookups["n"] <= 2 else None
+
+        stop = gate.stop
+
+        def trips_as_it_stops(timeout=None):
+            stop(timeout=timeout)
+            gate.attrs["State"]["ExitCode"] = proxy_tunnel.TRIP_EXIT
+
+        with (
+            patch.object(proxy_tunnel, "_gate_of", gone_after_two_lookups),
+            patch.object(gate, "stop", trips_as_it_stops),
+        ):
+            assert proxy_tunnel._stop_and_read_trip(docker, tunnel, [False, False]) is True
