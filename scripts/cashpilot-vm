@@ -1061,6 +1061,13 @@ host_rules_remove() {
   fi
 }
 
+# The host's firewall reads back, and none of our rules or chains is in it.
+host_rules_gone() {
+  local rules
+  has iptables-save && rules=$(iptables-save 2>/dev/null) || return 1
+  ! grep -q -e CPVM -e "$TAG" <<<"$rules"
+}
+
 # The trusted zone's saved interfaces, with firewalld running or not.
 firewalld_saved_trusted() {
   if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
@@ -3864,12 +3871,15 @@ cmd_remove() {
     if iptables -w 10 -t "$table" -S "$chain" >/dev/null 2>&1; then had_rules=1; fi
   done
   if firewalld_has_veth; then had_fw=1; fi
+  # host_rules_remove ignores each failure, so the rules count as removed
+  # only once the firewall reads back without them; otherwise leftovers
+  # names them, and the entry points of the next Undo stay.
   if is_desktop && [ "$(json_bool "$L_FIREWALLD_BEFORE")" = true ]; then
     host_rules_remove keep-firewalld
-    [ "$had_rules" = 0 ] || REMOVED+=("host firewall rules")
+    if [ "$had_rules" = 1 ] && host_rules_gone; then REMOVED+=("host firewall rules"); fi
   else
     host_rules_remove
-    [ "$had_rules" = 0 ] || REMOVED+=("host firewall rules")
+    if [ "$had_rules" = 1 ] && host_rules_gone; then REMOVED+=("host firewall rules"); fi
     if is_desktop && [ "$had_fw" = 1 ]; then REMOVED+=("firewalld trusted interface $VETH_HOST"); fi
   fi
   if ns_exists; then ip netns del "$NS"; REMOVED+=("network namespace $NS"); fi

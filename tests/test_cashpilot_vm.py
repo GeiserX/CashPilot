@@ -2532,6 +2532,27 @@ def test_remove_reports_only_what_was_there_to_take_out(fw):
     assert ("host firewall rules" in removed) is fw
 
 
+@pytest.mark.parametrize("save", ["still-there", "unreadable"])
+def test_remove_reports_host_rules_removed_only_once_they_read_back_gone(save):
+    # The chains were there, and deleting them failed (the xtables lock timed
+    # out, another tool holds a reference to them). Or the firewall cannot be
+    # read back. Neither is removed: the rules go to left alone, and the
+    # entry points of the next Undo stay. The control, rules that read back
+    # gone: test_remove_reports_only_what_was_there_to_take_out.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace(
+            "write_install_json", "L_USER_CREATED=false L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=1; write_install_json"
+        )
+        + 'iptables-save() { [ "$SAVE" = still-there ] || return 1; printf "%s\\n" "*filter" ":CPVM-FWD - [0:0]" "COMMIT"; }\n',
+        SAVE=save,
+    )
+    removed, left = r["json"]["removed"], r["json"]["left"]
+    assert not any("host firewall rules" in item for item in removed), removed
+    want = "host firewall rules" if save == "still-there" else "host firewall rules (they could not be read)"
+    assert want in left, left
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(r["lines"])
+
+
 def test_an_earlier_removes_result_is_gone_before_this_run_can_stop():
     # The second Undo dies on the guard's lock: Desktop must not read the
     # first run's remove.json as this run's.
