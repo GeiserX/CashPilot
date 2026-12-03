@@ -776,7 +776,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
           : '',
       ].join('');
       let version;
-      if (sysInfo.version) {
+      if (typeof sysInfo.version === 'string' && sysInfo.version) {
         const ref = w.reference_version || w.ui_version || '?';
         const refVersion = esc(String(ref).replace(/^v/i, ''));
         const refLabel = isAndroid ? t('fleet.version.latest', { version: refVersion }) : t('fleet.version.ui', { version: refVersion });

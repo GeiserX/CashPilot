@@ -7603,6 +7603,9 @@ const CP = (() => {
     if (!container) return;
     const button = document.getElementById('update-run');
     if (button) button.disabled = true;
+    // The mode switch on screen belongs to the box shown, not the one now picked.
+    const modeSel = document.getElementById('update-mode-select');
+    if (modeSel) modeSel.disabled = true;
     // A second check can start for the same box before either read finishes.
     const read = ++_updateCardReads;
     try {
@@ -7692,7 +7695,7 @@ const CP = (() => {
     const mode = info.upgrade_mode === 'managed' ? 'managed' : 'announce';
     if (info.upgrade_lock) {
       html += `<p class="form-hint">${escapeHtml(t('app.update.mode_locked'))}</p>`;
-    } else {
+    } else if (info.client_id) {
       html += `
       <div class="s-toolbar"><div class="grp">
         <label class="form-label" for="update-mode-select">${escapeHtml(t('app.update.mode_label'))}</label>
@@ -7744,18 +7747,23 @@ const CP = (() => {
     const sel = container.querySelector('#update-worker-select');
     if (sel) sel.addEventListener('change', e => selectUpdateWorker(e.target));
     const modeSel = container.querySelector('#update-mode-select');
-    if (modeSel) modeSel.addEventListener('change', e => saveUpdateMode(info.client_id, e.target));
+    if (modeSel) modeSel.addEventListener('change', e => saveUpdateMode(info.client_id, e.target, mode));
   }
 
-  async function saveUpdateMode(clientId, sel) {
+  async function saveUpdateMode(clientId, sel, saved) {
     if (!clientId) return;
     const status = document.getElementById('update-mode-status');
+    const button = document.getElementById('update-run');
     sel.disabled = true;
+    if (button) button.disabled = true;
     try {
       await api('/api/config', { method: 'POST', body: { data: { [`worker_${clientId}_upgrade_mode`]: sel.value } } });
       await loadUpdateCard();
     } catch (err) {
+      // Show what is stored, not what was asked for.
+      sel.value = saved;
       sel.disabled = false;
+      if (button) button.disabled = false;
       if (status) status.textContent = (err && err.message) ? err.message : t('app.update.mode_save_failed');
     }
   }

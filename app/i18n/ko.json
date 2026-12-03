@@ -1675,10 +1675,6 @@
     "text": "이 서버는 새 릴리스를 알리기만 합니다. 설정의 정보 및 업데이트에서 이 서버의 \"CashPilot에서 업데이트\"를 \"허용\"으로 설정한 후 다시 시도하십시오.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "이 서버의 워커가 {env}을(를) 설정하므로 대시보드에서 업데이트를 받지 않습니다. 자체 파이프라인으로 업데이트하십시오.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "업데이트 모드는 announce 또는 managed여야 합니다.",
     "source": "402013346465"

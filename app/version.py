@@ -75,8 +75,8 @@ def series(value: str | None) -> str | None:
 def _digits(part: str) -> bool:
     """ASCII digits only: str.isdigit() also takes "²" and "٣", which int() then
     refuses or reads as another number, so a worker reporting 3.4.² broke the
-    fleet list."""
-    return part.isascii() and part.isdigit()
+    fleet list. At most nine digits: int() refuses a part past 4300 digits."""
+    return part.isascii() and part.isdigit() and len(part) <= 9
 
 
 def release_tuple(value: str | None) -> tuple[int, ...] | None:
@@ -123,4 +123,6 @@ def skewed(ui: str | None, worker: str | None) -> bool:
     ui_series, worker_series = series(ui), series(worker)
     if ui_series is None or worker_series is None:
         return False
+    if release_tuple(ui) is None or release_tuple(worker) is None:
+        return False  # "3.5.²" has a series but is no release: unknown, not skew
     return ui_series != worker_series
