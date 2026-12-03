@@ -1,0 +1,140 @@
+"""The Add a box panel's script, run in node against a page made of plain objects.
+
+The script is taken from app/templates/fleet.html as it ships. Timers and API
+replies are under the test's control, so each case can order them exactly.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+FLEET_HTML = Path(__file__).resolve().parents[1] / "app" / "templates" / "fleet.html"
+
+_HARNESS = r"""
+const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
+const scenario = process.argv[process.argv.length - 1];
+const start = "  (function () {\n    const form = document.getElementById('enroll-form');";
+const from = src.indexOf(start);
+const to = src.indexOf('\n  })();', from) + '\n  })();'.length;
+if (from < 0 || to <= from) { console.log(JSON.stringify({ error: 'block moved' })); process.exit(0); }
+
+const els = {};
+const el = id => els[id] || (els[id] = {
+  id, value: '', hidden: false, textContent: '', className: '', handlers: {},
+  addEventListener(ev, fn) { this.handlers[ev] = fn; }, focus() {}, reset() { this.value = ''; },
+});
+el('enroll-form');
+let timers = [];
+let nextTimer = 1;
+const replies = [];
+const api = (url, opts) => new Promise((resolve, reject) => replies.push({ url, opts, resolve, reject }));
+const env = {
+  document: { getElementById: el, createRange() {} },
+  window: { location: { origin: 'http://192.168.1.10:8080' }, getSelection() {} },
+  navigator: {},
+  CP: { api, toast() {} },
+  t: (key) => key,
+  loadFleet() {},
+  _loopback: false,
+  setTimeout: (fn) => { const id = nextTimer++; timers.push({ id, fn }); return id; },
+  clearTimeout: (id) => { timers = timers.filter(x => x.id !== id); },
+};
+new Function(...Object.keys(env), src.slice(from, to))(...Object.values(env));
+
+const tick = () => new Promise(r => setImmediate(r));
+async function submit(id) {
+  el('enroll-form').handlers.submit({ preventDefault() {} });
+  await tick();
+  replies.shift().resolve({ id, command: 'cmd ' + id, expires_at: '2026-12-03 10:00:00' });
+  await tick();
+}
+async function runTimer() {
+  const timer = timers.shift();
+  timer.fn();
+  await tick();
+}
+const report = () => console.log(JSON.stringify({
+  status: el('enroll-status').textContent,
+  revokeHidden: el('enroll-revoke').hidden,
+  timers: timers.length,
+  pending: replies.map(r => r.url),
+}));
+
+(async () => {
+  if (scenario === 'removed') {
+    await submit(1);
+    await runTimer();
+    replies.shift().resolve({ id: 1, state: 'used', worker: null });
+    await tick();
+  } else if (scenario === 'waiting') {
+    await submit(1);
+    await runTimer();
+    replies.shift().resolve({ id: 1, state: 'live', worker: null });
+    await tick();
+  } else if (scenario === 'stale') {
+    await submit(1);
+    await runTimer();
+    const old = replies.shift();
+    el('enroll-again').handlers.click();
+    await submit(2);
+    old.resolve({ id: 1, state: 'used', worker: { name: 'a', enrollment: 'confirmed', reachable: false } });
+    await tick();
+  } else if (scenario === 'stale-error') {
+    await submit(1);
+    await runTimer();
+    const old = replies.shift();
+    el('enroll-again').handlers.click();
+    await submit(2);
+    old.reject(new Error('offline'));
+    await tick();
+  }
+  report();
+})();
+"""
+
+
+def _run(scenario: str) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [node, "-e", _HARNESS, str(FLEET_HTML), scenario],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    result = json.loads(out.stdout)
+    assert "error" not in result, result
+    return result
+
+
+def test_control_an_unused_token_keeps_waiting():
+    result = _run("waiting")
+    assert result["status"] == "fleet.enroll.status.waiting"
+    assert result["timers"] == 1
+
+
+def test_a_token_whose_server_was_removed_stops_waiting():
+    """The token is spent, so no server can ever complete it: waiting would poll forever."""
+    result = _run("removed")
+    assert result["status"] == "fleet.enroll.status.removed"
+    assert result["timers"] == 0
+    assert result["revokeHidden"] is True
+
+
+def test_a_reply_for_the_previous_token_leaves_the_next_one_alone():
+    result = _run("stale")
+    assert result["revokeHidden"] is False
+    assert result["status"] == "fleet.enroll.status.waiting"
+    assert result["timers"] == 1
+
+
+def test_a_failed_reply_for_the_previous_token_starts_no_second_poll():
+    result = _run("stale-error")
+    assert result["timers"] == 1

@@ -8503,6 +8503,10 @@
     "text": "{name}이(가) 플릿에 있고, 이 대시보드가 접근할 수 있습니다.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "이 토큰으로 추가한 서버가 제거되었습니다. 다시 추가하려면 새 명령을 만드세요.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "토큰이 취소되었습니다. 명령은 더 이상 작동하지 않습니다.",
     "source": "abfe40d66833"

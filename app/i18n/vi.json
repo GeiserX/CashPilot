@@ -8503,6 +8503,10 @@
     "text": "{name} đã ở trong đội máy của bạn, và bảng điều khiển này truy cập được nó.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Máy chủ mà mã này đã thêm đã bị gỡ. Để thêm lại, hãy tạo lệnh mới.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Đã thu hồi mã. Lệnh không còn hoạt động.",
     "source": "abfe40d66833"

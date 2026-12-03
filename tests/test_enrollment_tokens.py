@@ -16,6 +16,7 @@ shared fleet key. These tests hold the rules the design sets:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import uuid
@@ -1068,6 +1069,31 @@ class TestPanel:
             view = client.get(f"/api/fleet/enrollment-tokens/{token_id}?probe=1").json()
         assert view["worker"]["reachable"] is False
         assert view["worker"]["error"] == "connection refused"
+
+    def test_a_worker_url_that_answers_with_something_else_reads_as_unreachable(self, client):
+        """A 200 that is not JSON (another web server at that address) must not turn into a 500."""
+        token_id = self._enrolled(client)
+        with (
+            patch("app.main.auth.get_current_user", return_value=OWNER),
+            patch(
+                "app.main._proxy_to_worker",
+                new_callable=AsyncMock,
+                side_effect=json.JSONDecodeError("Expecting value", "<html>", 0),
+            ),
+        ):
+            resp = client.get(f"/api/fleet/enrollment-tokens/{token_id}?probe=1")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["worker"]["reachable"] is False
+        assert resp.json()["worker"]["error"]
+
+    def test_a_revoke_whose_audit_row_fails_still_answers_revoked(self, client):
+        """The revoke has already happened: saying it failed would be false."""
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+            with patch("app.main.database.add_audit_event", new_callable=AsyncMock, side_effect=RuntimeError("locked")):
+                resp = client.delete(f"/api/fleet/enrollment-tokens/{body['id']}")
+        assert resp.status_code == 200, resp.text
+        assert asyncio.run(database.get_enrollment_token(body["id"]))["revoked_at"]
 
     def test_no_probe_before_the_key_is_confirmed(self, client):
         with patch("app.main.auth.get_current_user", return_value=OWNER):

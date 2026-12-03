@@ -1908,16 +1908,27 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
     async function poll() {
       if (!current) return;
+      // "Another server" may show a new token before this reply comes back.
+      // The reply then belongs to a token that is gone from the page.
+      const asked = current;
       let view;
       try {
-        view = await CP.api(`/api/fleet/enrollment-tokens/${current.id}?probe=1`);
+        view = await CP.api(`/api/fleet/enrollment-tokens/${asked.id}?probe=1`);
       } catch (err) {
+        if (current !== asked) return;
         timer = setTimeout(poll, 10000);
         return;
       }
+      if (current !== asked) return;
       const w = view.worker;
       if (view.state === 'revoked') { status(t('fleet.enroll.status.revoked'), 'muted'); return; }
       if (!w && view.state === 'expired') { status(t('fleet.enroll.status.expired'), 'warn'); return; }
+      if (!w && view.state === 'used') {
+        // Its server was removed. The token is spent, so nothing can complete it.
+        el('enroll-revoke').hidden = true;
+        status(t('fleet.enroll.status.removed'), 'muted');
+        return;
+      }
       if (!w) { status(t('fleet.enroll.status.waiting')); timer = setTimeout(poll, 5000); return; }
       if (w.enrollment !== 'confirmed') {
         status(t('fleet.enroll.status.joined', { name: w.name }));

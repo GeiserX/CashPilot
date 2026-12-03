@@ -8503,6 +8503,10 @@
     "text": "{name} zit in je vloot, en dit dashboard bereikt hem.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "De server die dit token toevoegde, is verwijderd. Maak een nieuwe opdracht om hem weer toe te voegen.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Token ingetrokken. De opdracht werkt niet meer.",
     "source": "abfe40d66833"

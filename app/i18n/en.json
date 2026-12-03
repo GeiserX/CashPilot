@@ -2125,6 +2125,7 @@
   "fleet.enroll.status.expired": "The token expired before a server used it. Make a new command.",
   "fleet.enroll.status.joined": "{name} joined and has its own key. Waiting for its first heartbeat with that key…",
   "fleet.enroll.status.ready": "{name} is in your fleet, and this dashboard reaches it.",
+  "fleet.enroll.status.removed": "The server this token added was removed. To add it again, make a new command.",
   "fleet.enroll.status.revoked": "Token revoked. The command no longer works.",
   "fleet.enroll.status.unreachable": "{name} is in your fleet, but this dashboard cannot reach it at {url}: {error}. Check the address or host name, and that port 8081 on the server is open to this dashboard.",
   "fleet.enroll.status.waiting": "Waiting for the new server's first heartbeat…",

@@ -8503,6 +8503,10 @@
     "text": "Nasa fleet mo na ang {name}, at naaabot ito ng dashboard na ito.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Inalis na ang server na idinagdag ng token na ito. Para idagdag itong muli, gumawa ng bagong command.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Binawi ang token. Hindi na gumagana ang command.",
     "source": "abfe40d66833"

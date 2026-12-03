@@ -8503,6 +8503,10 @@
     "text": "{name} はフリートに入り、このダッシュボードから接続できます。",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "このトークンで追加したサーバーは削除されました。もう一度追加するには、新しいコマンドを作成してください。",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "トークンを取り消しました。コマンドはもう使えません。",
     "source": "abfe40d66833"
