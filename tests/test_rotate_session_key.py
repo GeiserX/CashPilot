@@ -308,7 +308,8 @@ class TestDocs:
         # Put in place, then drop the key, then start: dropped earlier, the restore brings it back.
         copy = restore.index('mv "$stage/.secret_key" /data/.secret_key')
         drop = restore.index("rm -f /data/.secret_key")
-        start = restore.index("\ndocker compose up -d\n")
+        # The restore block runs in a subshell, so the line is indented.
+        start = re.search(r"\n\s*docker compose up -d\n", restore).start()
         assert copy < drop < start
         # A restored database brings back old accounts and passwords too.
         assert "account check" in restore
