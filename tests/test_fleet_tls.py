@@ -846,12 +846,25 @@ def test_the_copied_block_carries_the_fleet_lines_after_the_http_url():
 def test_dashboard_port_is_read_like_the_dashboard_host(monkeypatch):
     monkeypatch.delenv("UVICORN_PORT", raising=False)
     dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
-    cmd = next(line for line in dockerfile.splitlines() if line.startswith("CMD "))
-    assert fleet_tls.dashboard_port(json.loads(cmd[4:])) == 8080
+    cmd = json.loads(next(line for line in dockerfile.splitlines() if line.startswith("CMD "))[4:])
+    assert cmd[:3] == ["python", "-m", "uvicorn"], cmd
+    # Under python -m, sys.argv is uvicorn's __main__.py followed by the arguments.
+    assert fleet_tls.dashboard_port(["uvicorn/__main__.py", *cmd[3:]]) == 8080
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port=9000"]) == 9000
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "1", "--port", "2"]) == 2
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app"]) == 8000
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--uds", "/tmp/s"]) is None
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--fd", "3"]) is None
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "abc"]) is None
+
+
+def test_the_dashboard_port_is_read_as_uvicorn_reads_it(monkeypatch):
+    """Only an argument uvicorn takes as --port counts, never the value of another option."""
+    monkeypatch.delenv("UVICORN_PORT", raising=False)
+    # uvicorn takes "--port=8443" as the --app-dir value and listens on 8080.
+    app_dir = ["uvicorn", "app.main:app", "--port", "8080", "--app-dir", "--port=8443"]
+    assert fleet_tls.dashboard_port(app_dir) == 8080
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "8080", "--port"]) == 8080
     monkeypatch.setenv("UVICORN_PORT", "8123")
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app"]) == 8123
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "8080"]) == 8080
