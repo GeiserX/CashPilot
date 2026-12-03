@@ -185,10 +185,16 @@ lets it go after the UI starts again, or as soon as a step fails. A second
 restore started meanwhile stops with "Another restore is running" before it
 changes anything. If the lock cannot be taken for another reason, for example
 a volume it cannot write to, the restore stops there too and prints the error.
-A restore that was killed (for example with `kill -9`) can leave that folder behind. If
-no other restore runs, delete it, then restore again:
+The copy runs in a container named `cashpilot-restore-copy`. If only its
+`docker run` is stopped, for example with Ctrl-C or a closed terminal, that
+container can keep copying. So the restore removes it before it lets the lock
+go, and a second restore never runs beside it.
+A restore that was killed (for example with `kill -9`) can leave that folder,
+and its copy container, behind. If no other restore runs, remove both, then
+restore again (`docker rm` says "No such container" when there is none left):
 
 ```bash
+docker rm -f cashpilot-restore-copy
 docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint rmdir \
   "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" /data/.restore.lock
 ```
@@ -215,9 +221,9 @@ docker compose create
       echo "Could not take the restore lock /data/.restore.lock: $err" >&2
     fi
     exit 1'
-  trap 'docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c "rmdir /data/.restore.lock"' EXIT
+  trap 'docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || true; docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c "rmdir /data/.restore.lock"' EXIT
   docker compose stop cashpilot-ui
-  docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
+  docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
     --user 0 --entrypoint sh "$IMAGE" -c '
   set -e
   stage=
