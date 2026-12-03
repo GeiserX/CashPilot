@@ -305,6 +305,14 @@ def test_the_fleet_port_binds_where_the_dashboard_does(monkeypatch):
     assert fleet_tls.dashboard_host(["uvicorn", "app.main:app"]) == "10.0.0.2"
 
 
+def test_the_last_host_flag_wins_as_in_uvicorn(monkeypatch):
+    monkeypatch.setenv("UVICORN_HOST", "10.0.0.2")
+    twice = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--host=127.0.0.1"]
+    assert fleet_tls.dashboard_host(twice) == "127.0.0.1"
+    reversed_forms = ["uvicorn", "app.main:app", "--host=127.0.0.1", "--host", "192.168.1.5"]
+    assert fleet_tls.dashboard_host(reversed_forms) == "192.168.1.5"
+
+
 def test_the_image_starts_the_dashboard_on_all_interfaces():
     """dashboard_host reads the CMD's --host; if the CMD changes, this must follow."""
     dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
