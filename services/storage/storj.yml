@@ -28,6 +28,9 @@ referral:
   signup_url: "https://storj.dev/node/get-started/setup"
   # Permissionless since mid-2025: a wallet address and an email, no account.
   account: false
+  # Checked 2026-12-03: storj.io/referral and /affiliate answer 404, and the node
+  # operator terms have no referral clause.
+  program: false
 
 docker:
   image: storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb

@@ -11,6 +11,8 @@ short_description: Decentralized CDN + AI compute - TFUEL rewards, established p
 
 referral:
   signup_url: "https://thetatoken.org"
+  # Checked 2026-12-03: the Edge Node setup and the Edge Cloud signup read no referral code.
+  program: false
 
 docker:
   image: ""

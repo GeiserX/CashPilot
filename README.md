@@ -65,7 +65,7 @@ You need Docker with the Compose v2 plugin, version 2.23.1 or newer (`docker com
 <!-- END GENERATED: extension-services -->
 
 <!-- BEGIN GENERATED: gpu-services -->
-**GPU compute, tracked (7):** [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc), [Flux](https://runonflux.io), [Golem Network](https://golem.network), [io.net](https://io.net), [Nosana](https://nosana.io), [Salad](https://salad.io), [Vast.ai](https://cloud.vast.ai/?ref_id=452772)
+**GPU compute, tracked (7):** [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc), [Flux](https://runonflux.io), [Golem Network](https://golem.network), [io.net](https://io.net), [Nosana](https://nosana.com), [Salad](https://salad.io), [Vast.ai](https://cloud.vast.ai/?ref_id=452772)
 <!-- END GENERATED: gpu-services -->
 
 <!-- BEGIN GENERATED: mining-services -->

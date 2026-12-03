@@ -2,7 +2,7 @@ name: Nosana
 slug: nosana
 category: compute
 status: active
-website: https://nosana.io
+website: https://nosana.com
 description: >
   Nosana is a decentralized GPU compute marketplace built on Solana. It connects
   GPU owners with AI workload demand, paying in NOS tokens. An RTX 3060 earns
@@ -12,7 +12,10 @@ description: >
 short_description: GPU compute on Solana - NOS tokens, RTX 3060 ~$0.048/hr
 
 referral:
-  signup_url: "https://nosana.io"
+  signup_url: "https://nosana.com"
+  # Checked 2026-12-03: nosana.com/referral answers 404 and the host dashboard has no
+  # referral code; hosts register a Solana wallet.
+  program: false
 
 docker:
   image: ""
