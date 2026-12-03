@@ -502,7 +502,13 @@ class TestTheCredentialCooldownCannotBeRaced:
                 self.visit(node.iter)
                 sequence.append("await")
                 self.visit(node.target)
-                for statement in (*node.body, *node.orelse):
+                for statement in node.body:
+                    if isinstance(statement, ast.Break):
+                        return
+                    self.visit(statement)
+                # Normal completion awaits the next item before entering else.
+                sequence.append("await")
+                for statement in node.orelse:
                     self.visit(statement)
 
         # An awaited argument runs before its enclosing call, even on the
