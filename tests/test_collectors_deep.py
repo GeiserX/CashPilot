@@ -325,6 +325,8 @@ class TestPacketStreamDeep:
         "html",
         [
             'window.userData = {"balance": 2.50}',
+            '<script>// account data\u2028window.userData = {"balance": 2.50};</script>',
+            '<script>// account data\u2029window.userData = {"balance": 2.50};</script>',
             '<script>window.userData = {"balance": 2.50} /* account data */; openDashboard();</script>',
             '<script>/* account data */ window.userData = {"balance": 2.50}; openDashboard();</script>',
             '<script type="text/plain">window.userData = {"balance": 99};</script>'
