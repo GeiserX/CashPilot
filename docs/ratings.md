@@ -53,8 +53,8 @@ Each verdict scores points: good 2, fair 1, poor 0, unknown 0. Unknown scores th
 
 Ceilings, applied whatever the score:
 
-- **Capped at D.** The provider forbids running its software in a container, which is how CashPilot runs it.
-- **Capped at C.** A poor payout record or poor account safety caps the grade at C.
+- **Capped at B.** The provider forbids running its software in a container, so CashPilot has to run it another way. That caps the grade at B.
+- **Capped at D.** A poor payout record or poor account safety caps the grade at D, because getting paid is the point.
 - **Capped at C.** Four or more criteria could not be checked, so the grade is capped at C for thin evidence.
 
 What a cited con or pro may rest on:

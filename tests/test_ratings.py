@@ -91,7 +91,7 @@ class TestTopGrade:
     def test_a_ceiling_still_holds_an_a_score_down(self):
         result = _grade(_rating(payout_record="poor"))
         assert result["band_grade"] == "A"
-        assert result["grade"] == "C"
+        assert result["grade"] == "D"
 
     def test_the_rules_never_mention_money_to_the_project(self):
         text = ratings.RULES_PATH.read_text(encoding="utf-8").lower()
@@ -156,26 +156,36 @@ class TestBands:
 
 
 class TestCaps:
-    def test_container_prohibited_caps_at_d(self):
+    def test_container_prohibited_caps_at_b(self):
         result = _grade(_rating(terms_fit="poor"), container_prohibited=True)
         assert result["band_grade"] == "A"
-        assert result["grade"] == "D"
+        assert result["grade"] == "B"
         assert [c["key"] for c in result["caps"]] == ["container_prohibited"]
 
     @pytest.mark.parametrize("key", ["payout_record", "account_safety"])
-    def test_poor_payout_or_safety_caps_at_c(self, key):
+    def test_poor_payout_or_safety_caps_at_d(self, key):
         result = _grade(_rating(**{key: "poor"}))
         assert result["band_grade"] == "A"
-        assert result["grade"] == "C"
+        assert result["grade"] == "D"
         assert [c["key"] for c in result["caps"]] == ["poor_payout_or_safety"]
 
-    def test_both_caps_report_in_order_and_the_stricter_wins(self):
+    def test_a_poor_payout_record_outranks_a_container_ban(self):
+        # Score 16 is a B, so the B ceiling of the container ban lowers nothing
+        # and is not reported; the payout ceiling still holds the grade at D.
         result = _grade(_rating(terms_fit="poor", payout_record="poor"), container_prohibited=True)
+        assert result["band_grade"] == "B"
+        assert [c["key"] for c in result["caps"]] == ["poor_payout_or_safety"]
+        assert result["grade"] == "D"
+
+    def test_both_caps_report_in_order_and_the_stricter_wins(self):
+        rules = {**RULES, "caps": [{**c, "max_grade": "C"} if c["key"] == "container_prohibited" else c for c in RULES["caps"]]}
+        svc = _svc(_rating(terms_fit="poor", account_safety="poor"), container_prohibited=True)
+        result = ratings.for_service(svc, rules=rules)
         assert [c["key"] for c in result["caps"]] == ["container_prohibited", "poor_payout_or_safety"]
         assert result["grade"] == "D"
 
     def test_a_cap_above_the_earned_grade_is_not_reported(self):
-        # Score 6 is an F already; the C ceiling of a poor payout record changes nothing.
+        # Score 6 is an F already; the D ceiling of a poor payout record changes nothing.
         rating = _with_score(6)
         rating["verdicts"]["payout_record"] = "poor"
         rating["pros"] = [p for p in rating["pros"] if p["criterion"] != "payout_record"]
@@ -542,7 +552,7 @@ class TestApi:
             patch("app.main.database.get_custom_images", new_callable=AsyncMock, return_value={}),
         ):
             data = client.get("/api/services/hg").json()
-        assert data["rating_result"]["grade"] == "C"
+        assert data["rating_result"]["grade"] == "D"
         assert data["rating_result"]["top_cons"][0]["criterion"] == "payout_record"
 
     def test_a_custom_service_is_not_rated(self, client):

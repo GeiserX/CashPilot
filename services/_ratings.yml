@@ -105,12 +105,15 @@ bands:
 # Ceilings, applied in this order. The grade is the lowest of the band and
 # every ceiling whose condition holds.
 caps:
+  # Getting paid is the point, so a provider that fails to pay or confiscates
+  # balances is held lowest. A container ban is milder: CashPilot can still run
+  # the provider another way, so it only keeps the grade out of the top tier.
   - key: container_prohibited
-    max_grade: D
-    reason: The provider forbids running its software in a container, which is how CashPilot runs it.
+    max_grade: B
+    reason: The provider forbids running its software in a container, so CashPilot has to run it another way. That caps the grade at B.
   - key: poor_payout_or_safety
-    max_grade: C
-    reason: A poor payout record or poor account safety caps the grade at C.
+    max_grade: D
+    reason: A poor payout record or poor account safety caps the grade at D, because getting paid is the point.
   # With the points above, four unknowns already hold the score to 60% (C), so
   # this ceiling never lowers a grade today. It is a guard for a points change.
   - key: thin_evidence
