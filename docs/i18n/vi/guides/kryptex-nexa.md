@@ -1,0 +1,23 @@
+---
+source_hash: 263590d1f592
+---
+# Kryptex Pool (Nexa) { #kryptex-pool-nexa }
+
+[Tạo tài khoản Kryptex](https://pool.kryptex.com/?ref=2444cca8). Dùng tên người dùng đào coin trong Pool Workers. Liên kết đăng ký là liên kết giới thiệu.
+
+Chạy lolMiner trên GPU để đào Nexa. Nhập thủ công số dư Kryptex.
+
+[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
+
+`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+
+```sh
+./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
+  --tls on --user MINING_USERNAME.Worker1
+```
+
+[Kiểm tra phần việc được chấp nhận trên trang nhóm đào.](https://pool.kryptex.com/nexa)
+
+- Phí phần mềm đào 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
+- Phí nhóm đào Kryptex 3% (PPS+). Mức trả tối thiểu bằng đồng đã đào 20000 NEXA.
+- [Rút tiền từ tài khoản Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC qua Lightning (các phương thức khác tùy loại).

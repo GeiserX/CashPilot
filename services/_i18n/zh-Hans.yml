@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "带宽共享 - 前几笔付款最多可获 $3 奖励"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "在 GPU 上运行 lolMiner 来挖掘 Conflux。 手动输入 Kryptex 余额。"
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "挖矿软件费 2%. Kryptex 矿池费 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "按需"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "通过 Lightning 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "被推荐用户所付 Kryptex 矿池费的最多 20%"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex 把 Ergo 奖励换成 BTC，并把余额保存在你的账户中。请在 Kryptex 上申请提现。每种方式都有各自的最低额和手续费。比特币 Lightning 的最低额为 0.00001 BTC。"
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "用 NVIDIA GPU 挖 Ergo，以比特币计入账户余额"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "在 GPU 上运行 lolMiner 来挖掘 Nexa。 手动输入 Kryptex 余额。"
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "挖矿软件费 2%. Kryptex 矿池费 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "按需"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "通过 Lightning 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "被推荐用户所付 Kryptex 矿池费的最多 20%"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex 把 Pearl 奖励换成 BTC，并把余额保存在你的账户中。请在 Kryptex 上申请提现。每种方式都有各自的最低额和手续费。比特币 Lightning 的最低额为 0.00001 BTC。"
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "用 NVIDIA GPU 挖 Ravencoin，以比特币计入账户余额"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "在 GPU 上运行 lolMiner 来挖掘 Tari Cuckaroo29。 手动输入 Kryptex 余额。"
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "挖矿软件费 2%. Kryptex 矿池费 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "按需"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "通过 Lightning 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "被推荐用户所付 Kryptex 矿池费的最多 20%"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "在 CPU 上运行 XMRig 来挖掘 Tari RandomX。"
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "最大 CPU 线程（%）"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Kryptex 挖矿用户名"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX 模式"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "在 Kryptex 账户中为每台机器起一个不同的名称。"
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "矿工名称"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "挖矿软件费 1%. Kryptex 矿池费 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "按需"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "通过 Lightning 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "被推荐用户所付 Kryptex 矿池费的最多 20%"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "这台机器显示为机房连接。挖矿前请查看提供商的条款。部分提供商（包括 Hetzner Cloud）禁止挖矿。在相信收益估算之前，请先核实你的实际电费。"
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex 把 Xelis 奖励换成 BTC，并把余额保存在你的账户中。请在 Kryptex 上申请提现。每种方式都有各自的最低额和手续费。比特币 Lightning 的最低额为 0.00001 BTC。"
   source: "81501f8ec9b8"

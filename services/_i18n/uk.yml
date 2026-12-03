@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Обмін трафіком — бонус до $3 за перші виплати"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Запустіть lolMiner на GPU, щоб майнити Conflux. Введіть баланс Kryptex вручну."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Комісія майнера 2%. Комісія пулу Kryptex 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "На запит"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (в інших способів по-різному)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "До 20% комісії пулу Kryptex із запрошених користувачів"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex конвертує винагороди Ergo у BTC і зберігає баланс на вашому акаунті. Надішліть запит на виведення в Kryptex. Кожен спосіб має власний мінімум і комісію. Мінімум для Bitcoin Lightning — 0.00001 BTC."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Майнінг Ergo на GPU NVIDIA із зарахуванням на акаунт у Bitcoin"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Запустіть lolMiner на GPU, щоб майнити Nexa. Введіть баланс Kryptex вручну."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Комісія майнера 2%. Комісія пулу Kryptex 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "На запит"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (в інших способів по-різному)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "До 20% комісії пулу Kryptex із запрошених користувачів"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex конвертує винагороди Pearl у BTC і зберігає баланс на вашому акаунті. Надішліть запит на виведення в Kryptex. Кожен спосіб має власний мінімум і комісію. Мінімум для Bitcoin Lightning — 0.00001 BTC."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Майнінг Ravencoin на GPU NVIDIA із зарахуванням на акаунт у Bitcoin"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Запустіть lolMiner на GPU, щоб майнити Tari Cuckaroo29. Введіть баланс Kryptex вручну."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Комісія майнера 2%. Комісія пулу Kryptex 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "На запит"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (в інших способів по-різному)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "До 20% комісії пулу Kryptex із запрошених користувачів"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Запустіть XMRig на CPU, щоб майнити Tari RandomX."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "Макс. потоків CPU (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Ім’я майнера в Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "Режим RandomX"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Дайте кожній машині окреме ім'я в акаунті Kryptex."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Ім'я воркера"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Комісія майнера 1%. Комісія пулу Kryptex 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "На запит"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (в інших способів по-різному)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "До 20% комісії пулу Kryptex із запрошених користувачів"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Ця машина повідомляє про хостингове підключення. Перед майнінгом перевірте умови провайдера. Деякі провайдери, зокрема Hetzner Cloud, це забороняють. Перш ніж покладатися на оцінку прибутку, перевірте реальну вартість електроенергії."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex конвертує винагороди Xelis у BTC і зберігає баланс на вашому акаунті. Надішліть запит на виведення в Kryptex. Кожен спосіб має власний мінімум і комісію. Мінімум для Bitcoin Lightning — 0.00001 BTC."
   source: "81501f8ec9b8"

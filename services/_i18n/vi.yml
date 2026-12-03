@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Chia sẻ băng thông - thưởng tới $3 cho các khoản thanh toán đầu tiên"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Chạy lolMiner trên GPU để đào Conflux. Nhập thủ công số dư Kryptex."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác tùy loại)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "Tối đa 20% phí pool của Kryptex từ người dùng được giới thiệu"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex quy đổi phần thưởng Ergo sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Đào Ergo trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Chạy lolMiner trên GPU để đào Nexa. Nhập thủ công số dư Kryptex."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác tùy loại)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "Tối đa 20% phí pool của Kryptex từ người dùng được giới thiệu"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex quy đổi phần thưởng Pearl sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Đào Ravencoin trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Chạy lolMiner trên GPU để đào Tari Cuckaroo29. Nhập thủ công số dư Kryptex."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác tùy loại)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "Tối đa 20% phí pool của Kryptex từ người dùng được giới thiệu"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Chạy XMRig trên CPU để đào Tari RandomX."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "Số luồng CPU tối đa (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Tên người dùng đào coin Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "Chế độ RandomX"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Đặt cho mỗi máy một tên riêng trong tài khoản Kryptex của bạn."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Phí phần mềm đào 1%. Phí nhóm đào Kryptex 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác tùy loại)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "Tối đa 20% phí pool của Kryptex từ người dùng được giới thiệu"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Máy này báo kết nối hosting. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, kể cả Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi tin vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex quy đổi phần thưởng Xelis sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
   source: "81501f8ec9b8"

@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "대역폭 공유 - 첫 지급 시 최대 $3 보너스"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "GPU에서 lolMiner를 실행해 Conflux을 채굴하세요. Kryptex 잔액을 직접 입력하세요."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "채굴기 수수료 2%. Kryptex Pool 수수료 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "추천한 사용자의 Kryptex 풀 수수료 중 최대 20%"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex는 Ergo 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning의 최소 금액은 0.00001 BTC입니다."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "NVIDIA GPU로 Ergo를 채굴하고 계정에 Bitcoin으로 적립"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "GPU에서 lolMiner를 실행해 Nexa을 채굴하세요. Kryptex 잔액을 직접 입력하세요."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "채굴기 수수료 2%. Kryptex Pool 수수료 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "추천한 사용자의 Kryptex 풀 수수료 중 최대 20%"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex는 Pearl 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning의 최소 금액은 0.00001 BTC입니다."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "NVIDIA GPU로 Ravencoin을 채굴하고 계정에 Bitcoin으로 적립"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "GPU에서 lolMiner를 실행해 Tari Cuckaroo29을 채굴하세요. Kryptex 잔액을 직접 입력하세요."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "채굴기 수수료 2%. Kryptex Pool 수수료 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "추천한 사용자의 Kryptex 풀 수수료 중 최대 20%"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "CPU에서 XMRig를 실행해 Tari RandomX을 채굴하세요."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "최대 CPU 스레드(%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Kryptex 채굴 사용자 이름"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX 모드"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 장비마다 다른 이름을 지정하십시오."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "채굴기 수수료 1%. Kryptex Pool 수수료 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "추천한 사용자의 Kryptex 풀 수수료 중 최대 20%"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "이 장비는 호스팅 연결로 보고됩니다. 채굴 전에 제공업체 약관을 확인하십시오. Hetzner Cloud를 비롯한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex는 Xelis 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning의 최소 금액은 0.00001 BTC입니다."
   source: "81501f8ec9b8"

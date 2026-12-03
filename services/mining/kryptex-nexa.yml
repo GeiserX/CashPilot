@@ -1,0 +1,61 @@
+name: Kryptex Pool (Nexa)
+slug: kryptex-nexa
+category: mining
+status: beta
+website: https://pool.kryptex.com/nexa
+description: Run lolMiner on your own GPU to mine Nexa. Enter the balance from Kryptex manually.
+referral:
+  signup_url: https://pool.kryptex.com/?ref=2444cca8
+  code: 2444cca8
+  program: true
+  bonus:
+    referrer: Up to 20% of Kryptex's pool fee from referred users
+docker:
+  image: ''
+  platforms: []
+requirements:
+  gpu: true
+mining:
+  dev_fee_percent: 2
+  dev_fee_source: https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md
+  pool_fee_note: Miner fee 2%. Kryptex Pool fee 3% (PPS+).
+payment:
+  methods:
+  - crypto
+  currency: NEXA
+  crypto_token: BTC
+  minimum_payout: 0.00001 BTC via Lightning (other methods vary)
+  frequency: On request
+cashout:
+  method: redirect
+  dashboard_url: https://www.kryptex.com/login
+  min_amount: 0.00001
+  currency: BTC
+payout:
+  model: internal
+collector:
+  type: manual
+rating:
+  reviewed_on: '2026-12-03'
+  verdicts:
+    payout_record: unknown
+    payout_terms: unknown
+    account_safety: unknown
+    terms_fit: unknown
+    traffic_transparency: unknown
+    privacy: unknown
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: unknown
+    longevity: unknown
+  notes:
+    payout_record: The current pool lists payout limits. Paid transactions have not been independently verified.
+    payout_terms: Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method.
+    account_safety: The pool connection documentation covers account setup. We did not compare suspension or recovery reports.
+    terms_fit: "Kryptex documents direct pool connections. We did not verify each hosting company\u2019s mining rules."
+    traffic_transparency: Kryptex publishes its pool addresses and login formats. We did not audit miner traffic.
+    privacy: The pool connection guide describes account and wallet logins. Retention was outside this review.
+    identity_checks: The pool accepts wallet or account login. We did not review identity checks across withdrawal methods.
+    support: The pool links a help centre. We did not test response times.
+    earnings_realism: The pool provides a hashrate calculator. We have no measurements against its estimates.
+    longevity: "The pool is listed as active. We did not check the operator\u2019s financial health."
