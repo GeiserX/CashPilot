@@ -731,13 +731,11 @@ _account_disabled: dict[str, str] = {}
 _account_disabled_lock = asyncio.Lock()
 _account_disabled_clear_failed: set[str] = set()
 # Platforms whose collector said, on its last run, that the account is disabled.
-_collector_says_disabled: set[str] = set()
-# Latest refusal from a managed copy, retained across missing heartbeats for
-# that service. Old workers can report a refusal without its timestamp.
-_disabled_by_logs: dict[str, datetime | None] = {}
-# Copies in a crash loop renewing their refusal. Absence from the snapshot is
-# not recovery, even when another copy of the same service still reports.
-_account_disabled_renewing: set[tuple[str, int | None, str]] = set()
+_collector_says_disabled: dict[str, datetime | None] = {}
+# Per service, each copy's last refusal and whether its crash loop was still renewing it.
+_disabled_by_logs: dict[str, dict[tuple[int | None, str], tuple[datetime | None, bool]]] = {}
+# Old rows have a service but no copy identity.
+_UNKNOWN_REFUSING_COPY: tuple[int | None, str] = (None, "")
 # Restored rows do not say which source raised them. Keep them while a
 # configured collector has yet to give a conclusive result.
 _restored_account_disabled: set[str] = set()
@@ -794,53 +792,59 @@ async def _balance_read_at(slug: str) -> datetime | None:
 
 async def _account_disabled_evidence(
     statuses: list[dict[str, Any]],
-) -> tuple[dict[str, datetime | None], set[str], set[tuple[str, int | None, str]]]:
+) -> tuple[dict[str, dict[tuple[int | None, str], tuple[datetime | None, bool]]], set[str]]:
     """Evaluate the current snapshot without changing alert state."""
+    refusals = {slug: copies.copy() for slug, copies in _disabled_by_logs.items()}
     observed: set[str] = set()
-    refusals: dict[str, set[datetime | None]] = {}
-    observed_copies: set[tuple[str, int | None, str]] = set()
-    renewing: set[tuple[str, int | None, str]] = set()
+    refusing: set[str] = set()
     recent = _now_utc() - timedelta(seconds=constants.STALE_WORKER_SECONDS)
     for status in statuses:
         if status.get("deployed_by") == "external" or status.get("_is_android"):
             continue
+        if status.get("status") in ("missing", "unknown"):
+            continue
         slug = status["slug"]
-        copy = (slug, status.get("_worker_id"), status.get("name") or slug)
+        copy = (status.get("_worker_id"), status.get("name") or slug)
         if status.get("fatal") == catalog.ACCOUNT_DISABLED:
+            observed.add(slug)
+            refusing.add(slug)
+            copies = refusals.setdefault(slug, {})
             refused_at = _docker_time(status.get("fatal_at"))
-            refusals.setdefault(slug, set()).add(refused_at)
-            if refused_at is not None and refused_at >= recent and status.get("status") in ("running", "restarting"):
-                renewing.add(copy)
+            previous_at, _ = copies.get(copy, (None, False))
+            renewing = (
+                refused_at is not None and refused_at >= recent and status.get("status") in ("running", "restarting")
+            )
+            if previous_at is None or (refused_at is not None and refused_at >= previous_at):
+                copies[copy] = (refused_at, renewing)
+        else:
             observed.add(slug)
-            observed_copies.add(copy)
-        elif status.get("status") not in ("missing", "unknown"):
-            observed.add(slug)
-            observed_copies.add(copy)
-    renewing |= _account_disabled_renewing - observed_copies
-    renewing_slugs = {copy[0] for copy in renewing}
-    for slug, refused_at in _disabled_by_logs.items():
-        if slug not in observed or slug in renewing_slugs or (slug in refusals and refused_at is not None):
-            refusals.setdefault(slug, set()).add(refused_at)
+            if slug in refusals:
+                refusals[slug].pop(copy, None)
+
+    # An old row without a copy ID was never attributable to a missing worker.
+    # A fresh healthy snapshot settles it; a different refusal can only replace
+    # its unknown timestamp, not a known newer observation.
+    for slug in observed & refusals.keys():
+        legacy = refusals[slug].get(_UNKNOWN_REFUSING_COPY)
+        if legacy is not None and (slug not in refusing or legacy[0] is None):
+            refusals[slug].pop(_UNKNOWN_REFUSING_COPY)
 
     collected_ok = _collected_ok_last_run
     already_alerting = _account_disabled.keys() - _account_disabled_clear_failed
-    from_other_sources = _collector_says_disabled | (_restored_account_disabled - collected_ok)
-    from_logs: dict[str, datetime | None] = {}
-    for slug, times in refusals.items():
-        latest = max((at for at in times if at is not None), default=None)
-        read_at = await _balance_read_at(slug) if latest is not None else None
-        if latest is not None and read_at is not None and latest > read_at:
-            from_logs[slug] = latest
-        elif slug in renewing_slugs and slug in already_alerting:
-            # An active loop can report another refusal by the next heartbeat.
-            # Keep the existing row while it is still renewing its refusal.
-            from_logs[slug] = latest
-        elif slug not in collected_ok:
-            if latest is not None and read_at is None:
-                from_logs[slug] = latest
-            elif None in times:
-                from_logs[slug] = None
-    return from_logs, from_logs.keys() | from_other_sources, {copy for copy in renewing if copy[0] in from_logs}
+    from_other_sources = _collector_says_disabled.keys() | (_restored_account_disabled - collected_ok)
+    from_logs = {}
+    for slug, copies in refusals.items():
+        read_at = await _balance_read_at(slug) if any(at is not None for at, _ in copies.values()) else None
+        active = {
+            copy: (at, renewing)
+            for copy, (at, renewing) in copies.items()
+            if (renewing and slug in already_alerting)
+            or (at is not None and read_at is not None and at > read_at)
+            or (slug not in collected_ok and (at is None or read_at is None))
+        }
+        if active:
+            from_logs[slug] = active
+    return from_logs, from_logs.keys() | from_other_sources
 
 
 @i18n.owner_text
@@ -852,10 +856,10 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
     refused as a disabled account. A balance read supersedes older refusals
     once the container stops reporting fresh refusals. Never raises.
     """
-    global _collector_alerts, _disabled_by_logs, _account_disabled_renewing
+    global _collector_alerts, _disabled_by_logs
     disabled = set(_account_disabled)
     try:
-        _disabled_by_logs, disabled, _account_disabled_renewing = await _account_disabled_evidence(statuses)
+        _disabled_by_logs, disabled = await _account_disabled_evidence(statuses)
         for slug in (_account_disabled.keys() - disabled) | _account_disabled_clear_failed:
             try:
                 await database.clear_alerts("account_disabled", slug)
@@ -865,6 +869,9 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
             else:
                 _account_disabled.pop(slug, None)
                 _account_disabled_clear_failed.discard(slug)
+                for alert_id, subject in list(_account_disabled_push_sent.items()):
+                    if subject == slug:
+                        _account_disabled_push_sent.pop(alert_id, None)
                 logger.info("%s: cleared the previous account-disabled alert", slug)
         for slug in sorted(disabled - _account_disabled_clear_failed):
             message = _account_disabled_message(slug)
@@ -875,13 +882,23 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
                 source = "collector"
             elif slug not in _restored_account_disabled:
                 source = "log"
+            collector_at = _collector_says_disabled.get(slug)
+            copies = _disabled_by_logs.get(slug, {})
+            refused_at = max((at for at, _ in copies.values() if at is not None), default=None)
             try:
                 alert_id = await database.record_alert(
                     "account_disabled",
                     slug,
                     message,
                     category=source,
-                    refused_at=_disabled_by_logs.get(slug),
+                    refused_at=refused_at,
+                    account_evidence={
+                        "collector_at": collector_at.isoformat() if collector_at is not None else None,
+                        "copies": [
+                            [wid, name, at.isoformat() if at is not None else None, renewing]
+                            for (wid, name), (at, renewing) in copies.items()
+                        ],
+                    },
                     cooldown_hours=_ACCOUNT_DISABLED_COOLDOWN_HOURS,
                 )
             except Exception as exc:  # noqa: BLE001 - retain an existing container warning and retry
@@ -899,6 +916,48 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
     except Exception as exc:  # noqa: BLE001 - a diagnostic must not break the health check
         logger.warning("Account-disabled check failed: %s", exc)
     return set(_account_disabled)
+
+
+async def _restore_account_disabled(alert: dict[str, Any]) -> bool:
+    """Restore the evidence that still supports this account-disabled row."""
+    slug = alert["subject"]
+    category = alert.get("category")
+    try:
+        evidence = json.loads(alert.get("account_evidence") or "null")
+    except (ValueError, TypeError):
+        evidence = None
+    collector_at = _docker_time(evidence.get("collector_at")) if isinstance(evidence, dict) else None
+    if collector_at is None and category == "collector":
+        collector_at = _docker_time(alert.get("created_at"))
+    read_at = await _balance_read_at(slug)
+    collector_active = category == "collector" and (collector_at is None or read_at is None or collector_at >= read_at)
+    copies = {}
+    saved_copies = evidence.get("copies") if isinstance(evidence, dict) else None
+    if isinstance(saved_copies, list):
+        for item in saved_copies:
+            if not isinstance(item, list) or len(item) != 4:
+                continue
+            worker, name, timestamp, renewing = item
+            if (worker is not None and not isinstance(worker, int)) or not isinstance(name, str):
+                continue
+            at = _docker_time(timestamp)
+            if renewing is True or at is None or read_at is None or at > read_at:
+                copies[worker, name] = (at, renewing is True)
+    elif category == "log" or alert.get("refused_at"):
+        at = _docker_time(alert.get("refused_at"))
+        if at is None or read_at is None or at > read_at:
+            copies[_UNKNOWN_REFUSING_COPY] = (at, False)
+    if collector_active:
+        _collector_says_disabled[slug] = collector_at
+    if copies:
+        _disabled_by_logs[slug] = copies
+    if category is None:
+        _restored_account_disabled.add(slug)
+    elif not collector_active and not copies:
+        _account_disabled_clear_failed.add(slug)
+        return False
+    _account_disabled.setdefault(slug, alert["message"])
+    return True
 
 
 def _with_account_disabled(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1554,6 +1613,7 @@ def _docker_alert_text(name: str, worker: dict[str, Any], since: datetime) -> tu
 
 
 _account_disabled_pushes: set[int] = set()
+_account_disabled_push_sent: dict[int, str] = {}
 
 
 @i18n.owner_text
@@ -1563,8 +1623,13 @@ async def _push_account_disabled_alert(kind: str, subject: str, title: str, mess
     _account_disabled_pushes.add(alert_id)
     try:
         # The dedupe refresh may have returned an ID read before acknowledgement.
-        if await database.alert_push_pending(alert_id) and await _push_alert(kind, subject, title, message, alert_id):
+        if await database.alert_push_pending(alert_id):
+            if alert_id not in _account_disabled_push_sent:
+                if not await _push_alert(kind, subject, title, message, alert_id):
+                    return
+                _account_disabled_push_sent[alert_id] = subject
             await database.acknowledge_alert_push(alert_id)
+        _account_disabled_push_sent.pop(alert_id, None)
     finally:
         _account_disabled_pushes.discard(alert_id)
 
@@ -1804,6 +1869,7 @@ async def _collect_bounded(collector) -> Any:
                 balance=0.0,
                 error=collectors_base.describe_exception(exc),
                 error_kind=collectors_base.classify_exception(exc),
+                observed_at=datetime.now(UTC),
             )
 
 
@@ -1995,13 +2061,8 @@ async def _warm_collector_alerts() -> None:
         if key in seen:
             continue
         seen.add(key)
-        if alert["kind"] == "account_disabled" and alert.get("category") == "collector":
-            refused_at = _docker_time(alert.get("created_at"))
-            if refused_at is not None:
-                read_at = await _balance_read_at(alert["subject"])
-                if read_at is not None and read_at > refused_at:
-                    _account_disabled_clear_failed.add(alert["subject"])
-                    continue
+        if alert["kind"] == "account_disabled" and not await _restore_account_disabled(alert):
+            continue
         message = alert["message"]
         if alert["kind"] == "notice":
             # A row stored before notices masked device ids holds the full id
@@ -2010,8 +2071,6 @@ async def _warm_collector_alerts() -> None:
         entry = {"kind": alert["kind"], "platform": alert["subject"], "error": message}
         if alert.get("category"):
             entry["category"] = alert["category"]
-        if alert["kind"] == "account_disabled" and alert.get("refused_at"):
-            entry["refused_at"] = alert["refused_at"]
         restored.append(entry)
     # Worker alerts are stored under client_id (the identity); the bell shows
     # people a NAME. Resolve display names in one pass, keeping the client_id
@@ -2024,16 +2083,6 @@ async def _warm_collector_alerts() -> None:
             for e in worker_entries:
                 e["client_id"] = e["platform"]
                 e["platform"] = names.get(e["platform"], e["platform"])
-    for e in restored:
-        if e["kind"] == "account_disabled":
-            slug = e["platform"]
-            _account_disabled.setdefault(slug, e["error"])
-            if e.get("category") == "collector":
-                _collector_says_disabled.add(slug)
-            elif e.get("category") == "log":
-                _disabled_by_logs.setdefault(slug, _docker_time(e.get("refused_at")))
-            else:
-                _restored_account_disabled.add(slug)
     # A capped proxy is restored from the proxies table, which says whether the
     # cap still holds; the alerts table only says it once did.
     restored.extend(await _proxy_cap_alerts())
@@ -2466,7 +2515,7 @@ async def _run_collection() -> None:
                 previously_noticing = {a["platform"] for a in _collector_alerts if a.get("kind") == "notice"}
                 platforms_ok = 0
                 balance_reads: dict[str, datetime] = {}
-                disabled_now: set[str] = set()
+                disabled_now: dict[str, datetime] = {}
                 unlinked_ok: set[str] = set()
                 for result in results:
                     if isinstance(result, Exception):
@@ -2494,7 +2543,8 @@ async def _run_collection() -> None:
                         error_kind = getattr(result, "error_kind", None)
                         says_disabled = credential_test.classify(safe_error) == credential_test.ACCOUNT_DISABLED
                         if says_disabled:
-                            disabled_now.add(result.platform)
+                            at = getattr(result, "observed_at", None) or _now_utc()
+                            disabled_now[result.platform] = max(at, disabled_now.get(result.platform, at))
                         entry = {"kind": "collector", "platform": result.platform, "error": safe_error}
                         if error_kind:
                             entry["category"] = error_kind
@@ -2659,7 +2709,12 @@ async def _run_collection() -> None:
                     await _record_balance_reads(balance_reads)
                     _collected_ok_last_run = collected_ok
                     deployed = {d["slug"] for d in deployments}
-                    _collector_says_disabled = ((_collector_says_disabled | disabled_now) - collected_ok) & deployed
+                    _collector_says_disabled = {
+                        slug: at
+                        for slug, at in (_collector_says_disabled | disabled_now).items()
+                        if slug in deployed
+                        and (slug not in balance_reads or (at is not None and at >= balance_reads[slug]))
+                    }
                     for slug in _disabled_by_logs.keys() - deployed:
                         del _disabled_by_logs[slug]
                     _restored_account_disabled.intersection_update(deployed)
@@ -2667,7 +2722,7 @@ async def _run_collection() -> None:
                     collector_slugs = {getattr(c, "platform", "") for c in collectors}
                     for slug in _restored_account_disabled - collector_slugs:
                         # With no collector configured, a managed heartbeat can settle it.
-                        _disabled_by_logs.setdefault(slug, None)
+                        _disabled_by_logs.setdefault(slug, {})[_UNKNOWN_REFUSING_COPY] = (None, False)
                         _restored_account_disabled.remove(slug)
                     await _account_disabled_check(fleet)
                 alerts.extend(await _flatline_check(collected_ok, deployments, fleet, unlinked=unlinked_ok))
@@ -4295,7 +4350,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     # A routed entry can describe a tunnel with no earner. Its "missing"
     # status needs the same inventory proof as a deployment with no entry.
     statuses = [status for status in statuses if status.get("status") != "missing"]
-    _, account_disabled, _ = await _account_disabled_evidence(statuses)
+    _, account_disabled = await _account_disabled_evidence(statuses)
     account_disabled |= _account_disabled_clear_failed
 
     # Get latest earnings per platform for balance display
