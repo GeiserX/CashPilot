@@ -1,6 +1,29 @@
 # Fleet transport: pinned keys, then iroh
 
-Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security plan. Step 1 shipped first, in [#870](https://github.com/GeiserX/CashPilot/pull/870): no box sends its key over plain `http://` to a public host ([the rule](fleet.md#plain-http-only-on-your-own-network)).
+Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security plan. Step 1 shipped first, in [#870](https://github.com/GeiserX/CashPilot/pull/870): no box sends its key over plain `http://` to a public host ([the rule](fleet.md#plain-http-only-on-your-own-network)). Step 2 ships in two parts: step 2a below, then step 2b, which is the rest of step 2 on this page.
+
+## Step 2a: what ships first
+
+Step 2a is server authentication only. It is a minor release, and no box is paired again.
+
+- The UI makes its identity key and its TLS leaf (sections 3 and 4) and opens the fleet port, `8443` (section 2). The port speaks TLS 1.3 only, sends `[leaf, identity certificate]`, issues no session tickets (section 5.1) and serves only the two box routes. Every other path gets `404`.
+- The fleet port asks no client for a certificate, so the UI pins no box yet. A box or a phone that knows the UI's endpoint id checks the UI by section 5.2.
+- The bearer works exactly as today, on both ports: a box's own key, or the shared key to enrol.
+- Port `8080` keeps answering the two box routes as before, until step 2b.
+- The heartbeat reply does not change. Enrolment with pins (section 7.2, steps 3 to 7), re-pair windows, the `409` and `426` rules, section 8 and the box side of section 3 wait for step 2b. iroh is step 3.
+- The Fleet page shows the UI's endpoint id: the short form, and the full id to copy. The block under **Add a box** adds two lines and keeps the old ones:
+
+  ```text
+  CASHPILOT_UI_URL=http://192.168.1.10:8080
+  CASHPILOT_UI_KEY=5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223
+  CASHPILOT_UI_FLEET_URL=https://192.168.1.10:8443
+  CASHPILOT_API_KEY=<the shared enrolment key>
+  CASHPILOT_WORKER_NAME=server-name
+  ```
+
+  Current workers and Desktop skip the two new lines. A client that pins reads `CASHPILOT_UI_FLEET_URL`, until step 2b moves `CASHPILOT_UI_URL` itself to `https://` (section 7.1).
+- A key file that does not parse closes the fleet port only (section 3.3). The dashboard runs, and the Fleet page says why. `CASHPILOT_FLEET_PORT=off` keeps the port closed.
+- The Android app sends `client_id` = its random install id. A phone that reported before keeps its old display name for that one server.
 
 This page is the single source for the three stacks: the Docker worker and the web UI (Python), CashPilot Desktop (Go) and the Android app (Kotlin). Where it says "must", every stack does exactly that. Where a stack differs, the stack is named.
 
@@ -8,7 +31,7 @@ This page is the single source for the three stacks: the Docker worker and the w
 
 Today the fleet key travels over plain HTTP on the LAN. Anyone who can read the LAN can read a box's key, and that key deploys containers on the box.
 
-After step 2:
+After step 2b:
 
 - Each box and the UI hold an Ed25519 key. A box's identity is its public key.
 - Pairing a box pins keys in both directions: the UI records the box's key, and the box records the UI's key.
@@ -29,7 +52,7 @@ After step 3, the same key is also the box's iroh endpoint id. The UI, Docker wo
 
 The browser link does not change. A browser cannot pin a key. The dashboard stays on `8080` behind the login, and a user who wants it remote keeps a reverse proxy or a VPN. For that reason the boxes get their own port on the UI, `8443`. A browser never sees the self-signed certificate.
 
-The box-facing routes on the UI are `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`. The fleet port serves only these two routes and answers `404` to every other path. After step 2 the dashboard port answers both routes with `426` and the re-pair message in section 8.1.
+The box-facing routes on the UI are `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`. The fleet port serves only these two routes and answers `404` to every other path. After step 2b the dashboard port answers both routes with `426` and the re-pair message in section 8.1. In step 2a it still serves them.
 
 A Desktop in hub mode plays the UI's part for the boxes that report to it. Everything this page says about the UI as a server also applies to the hub.
 
@@ -275,7 +298,7 @@ Desktop and Android hold the same values in their own settings, filled from the 
 
 ### 7.1 The paste block
 
-The UI's Fleet page, under Add a box, copies this block. Desktop's hub snippets use the same block with the Desktop's own id.
+From step 2b, the UI's Fleet page, under Add a box, copies this block. Desktop's hub snippets use the same block with the Desktop's own id. Step 2a copies the block shown in [Step 2a](#step-2a-what-ships-first).
 
 ```text
 CASHPILOT_UI_URL=https://192.168.1.10:8443
@@ -331,7 +354,7 @@ The UI refuses these, each with a message the box logs and shows:
 
 ## 8. Pairing again
 
-There is no silent migration. Every box is paired again once, when step 2 ships, and that release is a major version.
+There is no silent migration. Every box is paired again once, when step 2b ships, and that release is a major version. Step 2a needs no pairing.
 
 ### 8.1 The upgrade
 

@@ -45,7 +45,7 @@ def test_the_backup_block_leaves_the_set_private(tmp_path):
     (out,) = [p for p in tmp_path.iterdir() if p.name.startswith("cashpilot-backup-")]
     assert stat.S_IMODE(out.stat().st_mode) == 0o700
     files = sorted(os.listdir(out))
-    assert files == [".fernet_key", ".secret_key", "cashpilot.db"]
+    assert files == [".fernet_key", ".identity_key", ".secret_key", "cashpilot.db"]
     for name in files:
         mode = stat.S_IMODE((out / name).stat().st_mode)
         assert mode == 0o600, f"{name} is {oct(mode)}"

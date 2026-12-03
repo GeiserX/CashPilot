@@ -150,8 +150,9 @@ These are read by the compose files, not by CashPilot itself.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `CASHPILOT_BIND_ADDR` | `127.0.0.1` | Which host interface publishes the **UI** port. |
+| `CASHPILOT_BIND_ADDR` | `127.0.0.1` | Which host interface publishes the **UI** port and the fleet port. |
 | `CASHPILOT_UI_PORT` | `8080` | Which host port publishes the **UI**. Set it when 8080 is already taken on the host. |
+| `CASHPILOT_FLEET_PORT` | `8443` | The UI's TLS [fleet port](fleet.md#the-fleet-port), where boxes report. The compose files pass it into the container too, so the port is the same number on the host and inside, and the Fleet page names the right one. |
 | `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | Which host interface publishes the **worker** port, in the fleet and worker-only compose files. The worker's API can create containers on the host, so publish it only on an interface the UI needs, never `0.0.0.0`. |
 | `CASHPILOT_COMPOSE_DIR` | unset | Your compose folder, as an exact absolute path with no trailing slash (the path `pwd` prints there). The [socket proxy](security-defaults.md#docker-socket-proxy) lets containers bind it, which the in-app update needs. Unset, the **Update** button refuses and prints the line to add. |
 | `CASHPILOT_PROXY_BIND_MOUNTS` | unset | Other host paths the socket proxy lets containers bind, comma-separated with no spaces: each folder a service you deploy with a host path binds, such as Storj's two (`/mnt/user/storj/identity,/mnt/user/storj/data`). Write each entry as an exact absolute path, with no trailing slash, `//`, `.` or `..`: the proxy refuses to start on any other spelling. The proxy and the worker bind only a path listed here exactly, never a folder under one, and the worker binds neither of two entries where one is inside the other. Each entry also counts as a `CASHPILOT_ALLOWED_VOLUME_ROOTS` entry, so this one setting opens the path for both the worker and the proxy. Any other bind is refused before anything is touched, with a message that names the exact path to add. |
