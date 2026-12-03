@@ -3749,11 +3749,16 @@ cmd_status() {
 # Desktop mode's Stop: the guest goes down and stays down, at boot too, until
 # Start. While the marker is there, the guard keeps the guest's link down;
 # its timer keeps running, so the status stays fresh.
+# A cut is never behind a wait: the link goes down first, then the marker,
+# then the proven cut under the fence lock, which goes again before the wait
+# for the guest's shutdown (it can wait on the guest's ssh for a minute).
 desktop_stop() {
   local rc=0
-  : >"$STATE/stopped"
-  systemctl disable -q --now cashpilot-vm.service || rc=1
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  : >"$STATE/stopped" || rc=1
   link_cut || rc=1
+  link_unlock
+  systemctl disable -q --now cashpilot-vm.service || rc=1
   write_status || rc=1
   return "$rc"
 }
@@ -3974,6 +3979,9 @@ cmd_remove() {
   # tries again, with or without the config.
   # The report names each unit, and the guest, only when it was there and is
   # gone now: an install that stopped early made neither.
+  # A cut is never behind a wait: the guest's link goes down before any unit
+  # stops (the guest's shutdown can wait on its ssh for minutes).
+  nsx ip link set "$TAP" down 2>/dev/null || true
   if [ "$installed" = 1 ] || is_desktop; then
     local u had_units=() still had_guest=0 pids
     mapfile -t had_units < <(units_present)
@@ -3996,6 +4004,19 @@ cmd_remove() {
   # The host's rules and the namespace go under the fence lock, after the
   # units that take it are gone.
   link_lock || die "the fence lock is still held after 30 s; run remove again to finish"
+  # The fence goes only under a proven cut, or with no guest left at all: a
+  # unit that would not stop and a kill that is still on its way leave a
+  # guest that may run on. Without either, nothing of the fence goes, and
+  # the commands of the next Undo stay.
+  local gpids=""
+  if ! gpids=$(guest_qemu_pids) || { [ -n "$gpids" ] && ! link_cut; }; then
+    link_unlock
+    LEFT=$(leftovers)
+    LEFT+="${LEFT:+$'\n'}the guest (it could not be cut off, so its fence stays)"
+    if is_desktop; then desktop_remove_result "$json"; fi
+    say "The guest could not be cut off or stopped, so its fence stays in place. Run remove again."
+    return 1
+  fi
   # The report names only what was there to take out.
   for entry in "${HOST_CHAINS[@]}"; do
     read -r table chain hook <<<"$entry"
@@ -4121,7 +4142,13 @@ main() {
       need_root; load_conf || exit 0
       # A guest this stop takes down stays down: the guard restarts only one
       # it stopped itself.
-      if is_desktop; then desktop_stop; else guest_stop; link_cut; rm -f "$RUN_DIR/halted"; fi
+      # The link goes down before the wait for the guest's shutdown.
+      if is_desktop; then
+        desktop_stop
+      else
+        nsx ip link set "$TAP" down 2>/dev/null || true
+        guest_stop; link_cut; rm -f "$RUN_DIR/halted"
+      fi
       ;;
     unraid-boot) need_root; unraid_boot ;;
     render) load_conf || die "not installed"; render_ns_rules ;;

@@ -1939,9 +1939,10 @@ need_root() { :; }; load_conf() { :; }
 (main start); echo "marker=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"
 cat "$CALLS"
 """
+    # The cut comes before the wait for the guest's shutdown.
     assert _ok(_desktop(body)).splitlines() == [
-        "systemctl disable -q --now cashpilot-vm.service",
         "link_cut",
+        "systemctl disable -q --now cashpilot-vm.service",
         "write_status stopped=yes",
         "marker=yes",
         "systemctl enable -q --now cashpilot-vm.service",
@@ -2371,6 +2372,29 @@ done
     lines = out.splitlines()
     first = json.loads(next(ln[4:] for ln in lines if ln.startswith("OUT=")))
     return {"lines": lines, "json": first}
+
+
+def test_undo_lowers_the_link_first_and_keeps_the_fence_of_a_guest_it_cannot_cut():
+    # The guest's unit would not stop and its QEMU is still there, with a
+    # link that cannot be read. Undo lowers the link before it waits for any
+    # unit, and then needs a proven cut, or no guest at all, before it takes
+    # out the host's rules and the namespace. Without one, the fence stays
+    # and so do the commands of the next Undo.
+    r = _remove_run(
+        _DESKTOP_INSTALLED
+        + r"""
+nsx() { call "nsx $*"; return 1; }
+svc_remove() { call svc_remove; }
+host_rules_remove() { call host_rules_remove; }
+guest_qemu_pids() { echo 4242; }
+"""
+    )
+    lines = r["lines"]
+    calls = [ln[5:] for ln in lines if ln.startswith("CALL ")]
+    assert "RC=1" in lines, lines
+    assert calls.index("nsx ip link set cpvm-tap down") < calls.index("svc_remove"), calls
+    assert "host_rules_remove" not in calls, calls
+    assert "HAVE wrapper" in lines and "HAVE bin" in lines, lines
 
 
 def test_undo_of_an_install_that_stopped_before_iptables_was_installed_finishes():
@@ -4593,6 +4617,33 @@ echo go >&5; wait "$P"; cat "$T/p"
     out = _two_process(body, True, cutter).splitlines()
     rc = "0" if cutter == "leak" else "2"
     assert out == ["read held=1", f"raised rc={rc}", "DOWN"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("mode", ["desktop", "server"])
+def test_stop_lowers_the_link_before_it_waits_for_the_guest_and_waits_without_the_lock(mode):
+    # Stopping the guest waits for its shutdown, which can wait on guest ssh
+    # for a minute and more. The link goes down before that wait, and the
+    # wait runs without the fence lock, which the unit's stop handlers take.
+    body = r"""
+echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }
+waits() {
+  local lock=free; ( exec 3>"$RUN_DIR/link.lock"; command flock -n 3 ) || lock=held
+  echo "$1 tap=$(tap_state) lock=$lock" >>"$T/log"
+}
+systemctl() { [ "$1" != disable ] || waits "systemctl $*"; }
+guest_stop() { waits guest_stop; }
+STUB
+source "$T/stubs.sh"
+guest_in_ns() { :; }
+child 'guest_in_ns() { :; }; main stop' >/dev/null 2>&1 || echo FAILED
+cat "$T/log"; [ -e "$T/down" ] && echo DOWN || echo UP
+"""
+    out = _two_process(body, mode == "desktop").splitlines()
+    first = "systemctl disable -q --now cashpilot-vm.service" if mode == "desktop" else "guest_stop"
+    assert out == [f"{first} tap=down lock=free", "DOWN"], out
 
 
 @needs_flock
