@@ -1896,6 +1896,14 @@ async def upsert_earnings(
         await db.close()
 
 
+async def _earnings_connect() -> aiosqlite.Connection:
+    """An own connection for :func:`upsert_earnings_many`, opened like ``record_usage``'s."""
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    # timeout= is SQLite's busy timeout: the import waits up to 30 s for the
+    # write lock. A busy_timeout PRAGMA here would silently replace it.
+    return await aiosqlite.connect(str(DB_PATH), timeout=30)
+
+
 async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
     """Upsert many readings in ONE transaction. Returns how many were written.
 
@@ -1910,10 +1918,11 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
     so a single import serialised a thousand disk syncs against the server's own
     collector, and request latency tracked disk sync cost rather than row count.
 
-    (The connection is NOT the problem, despite appearances: ``_get_db`` hands
-    out a borrowed handle on a shared per-loop connection whose ``close()`` is a
-    documented no-op, so the loop was never opening and closing a thousand
-    connections. It was committing a thousand times.)
+    ITS OWN CONNECTION, like ``record_usage`` and ``record_activity``. On the
+    shared connection its rollback (below) could undo another task's write
+    that was still uncommitted there: a ``set_config`` that ran between the
+    import's statement and its rollback returned success and was gone. On its
+    own connection the commit and the rollback only ever touch the import.
 
     ONE TRANSACTION ALSO MEANS ALL-OR-NOTHING, which is the behaviour to want
     here: a failure part-way through leaves the caller's history exactly as it
@@ -1936,7 +1945,7 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
         # the write lock to do nothing would still block the collector.
         return 0
 
-    db = await _get_db()
+    db = await _earnings_connect()
     try:
         try:
             await db.executemany(
@@ -1964,18 +1973,15 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
             )
             await db.commit()
         except BaseException:
-            # ROLL BACK, do not merely propagate. The connection is SHARED and
-            # outlives the request, so an abandoned transaction keeps SQLite's
-            # write lock and every later write on this loop -- including this
-            # server's own collector -- blocks until it times out. Measured: the
-            # next write took twelve seconds before this was added.
+            # ROLL BACK, do not merely propagate: until this connection closes,
+            # an abandoned transaction keeps SQLite's write lock, and every
+            # other writer -- this server's own collector included -- waits.
             #
             # BaseException, because a cancelled request (the fleet port's
             # drain, a shutdown) is the same case: the executemany() it stopped
-            # waiting for still runs on the connection's thread, and the next
-            # commit from any task would save the import the client never got
-            # an answer for. The rollback is queued behind it on that one
-            # thread, so it undoes it even when this await is cancelled too.
+            # waiting for still runs on the connection's thread. The rollback
+            # is queued behind it on that one thread, so it undoes it even when
+            # this await is cancelled too.
             with contextlib.suppress(Exception):
                 await db.rollback()
             raise

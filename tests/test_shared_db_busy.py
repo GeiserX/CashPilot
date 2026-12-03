@@ -12,6 +12,8 @@ import asyncio
 import logging
 import os
 import sqlite3
+import threading
+from typing import Any
 from unittest.mock import patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
@@ -255,52 +257,70 @@ class TestTheAiosqliteInternalsTheGuardUses:
         asyncio.run(run())
 
 
+def _hold_the_imports_connection(release: threading.Event) -> tuple[Any, threading.Event, list[str], list[Any]]:
+    """Make the import's own connection hold its thread until ``release`` is set.
+
+    Returns the patch, an event set once the import's connection is held, the
+    statements that connection ran, and the blocker tasks to await at the end.
+    The import's executemany() is then queued behind the hold.
+    """
+    held = threading.Event()
+    traced: list[str] = []
+    blockers: list[Any] = []
+    real = database._earnings_connect
+
+    def hold() -> None:
+        held.set()
+        release.wait(10)
+
+    async def connect() -> Any:
+        db = await real()
+        await db._execute(db._conn.set_trace_callback, traced.append)
+        blockers.append(asyncio.ensure_future(db._execute(hold)))
+        # One step for the blocker to queue the hold, before the import queues
+        # its executemany() as soon as this returns.
+        await asyncio.sleep(0)
+        return db
+
+    return patch.object(database, "_earnings_connect", connect), held, traced, blockers
+
+
+def _rows(n: int = 50) -> list[dict[str, Any]]:
+    return [
+        {"platform": f"p{i}", "balance": i, "currency": "USD", "date": "2026-01-01", "source": "server"}
+        for i in range(n)
+    ]
+
+
 class TestACancelledImportLeavesNothingOpen:
     def test_an_import_cancelled_mid_executemany_is_rolled_back(self, db_dir):
         """The fleet port's drain or a shutdown cancels an earnings import while
         its executemany() is queued on the connection's thread. The statement
-        still runs there. Without a rollback its transaction stayed open: the
-        next commit on the shared connection saved the import the client never
-        got an answer for, and meanwhile no other connection could write."""
-        import threading
+        still runs there. Without a rollback its transaction stayed open and
+        held the write lock, and a later commit could save the import the
+        client never got an answer for."""
 
         async def run() -> None:
-            shared = await database._get_db()
-            conn = object.__getattribute__(shared, "_conn")
-            traced: list[str] = []
-            await conn._execute(conn._conn.set_trace_callback, traced.append)
-            # Hold the connection's thread, so the import's executemany() is
-            # still queued when the import is cancelled.
-            held, release = threading.Event(), threading.Event()
-
-            def hold() -> None:
-                held.set()
-                release.wait(10)
-
-            blocker = asyncio.ensure_future(conn._execute(hold))
-            while not held.is_set():
-                await asyncio.sleep(0.01)
-            rows = [
-                {"platform": f"p{i}", "balance": i, "currency": "USD", "date": "2026-01-01", "source": "server"}
-                for i in range(50)
-            ]
-            importing = asyncio.ensure_future(database.upsert_earnings_many(rows))
-            for _ in range(20):
-                await asyncio.sleep(0)
-            assert not importing.done()
-            importing.cancel()
-            for _ in range(20):
-                await asyncio.sleep(0)
-            release.set()
-            with pytest.raises(asyncio.CancelledError):
-                await asyncio.wait_for(importing, 10)
-            await blocker
-            # Queued after everything the import queued: once it answers, they all ran.
-            await shared.execute("SELECT 1")
+            release = threading.Event()
+            holding, held, traced, blockers = _hold_the_imports_connection(release)
+            with holding:
+                importing = asyncio.ensure_future(database.upsert_earnings_many(_rows()))
+                while not held.is_set():
+                    await asyncio.sleep(0.01)
+                for _ in range(20):
+                    await asyncio.sleep(0)
+                assert not importing.done()
+                importing.cancel()
+                for _ in range(20):
+                    await asyncio.sleep(0)
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(importing, 10)
+            await asyncio.gather(*blockers)
+            # The import's rollback and close were awaited, so everything it queued ran.
             assert any("INSERT INTO earnings" in s for s in traced), (
                 "the import's executemany never ran; the test proves nothing"
             )
-            await conn._execute(conn._conn.set_trace_callback, None)
 
             other = sqlite3.connect(str(database.DB_PATH), isolation_level=None, timeout=0)
             try:
@@ -308,8 +328,59 @@ class TestACancelledImportLeavesNothingOpen:
                 other.execute("ROLLBACK")
             finally:
                 other.close()
-            await database.set_config("later", "1")  # a later commit on the same connection
+            await database.set_config("later", "1")  # a later commit
+            shared = await database._get_db()
             cursor = await shared.execute("SELECT COUNT(*) FROM earnings")
             assert (await cursor.fetchone())[0] == 0, "a later commit saved the cancelled import"
+
+        asyncio.run(run())
+
+    def test_a_cancelled_import_does_not_undo_another_tasks_write(self, db_dir):
+        """The import's rollback must touch only the import.
+
+        On the shared connection it did not: task A's import is queued, task B's
+        set_config queues its INSERT behind it, A is cancelled and its rollback
+        lands after B's INSERT and before B's COMMIT. B returned success and its
+        row was gone.
+        """
+
+        async def run() -> None:
+            shared = await database._get_db()
+            conn = object.__getattribute__(shared, "_conn")
+            release = threading.Event()
+            shared_held = threading.Event()
+
+            def hold() -> None:
+                shared_held.set()
+                release.wait(10)
+
+            # Hold the shared connection's thread, so B's INSERT (and, on the
+            # shared connection, A's statement and rollback) wait in its queue.
+            blocker = asyncio.ensure_future(conn._execute(hold))
+            while not shared_held.is_set():
+                await asyncio.sleep(0.01)
+            holding, import_held, _traced, blockers = _hold_the_imports_connection(release)
+            with holding:
+                importing = asyncio.ensure_future(database.upsert_earnings_many(_rows()))
+                # An import on its own connection is held there; one on the
+                # shared connection is queued behind the hold above.
+                for _ in range(200):
+                    if import_held.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                writing = asyncio.ensure_future(database.set_config("other_task", "x"))
+                for _ in range(20):
+                    await asyncio.sleep(0)
+                assert not importing.done() and not writing.done()
+                importing.cancel()
+                for _ in range(20):
+                    await asyncio.sleep(0)
+                release.set()
+                await asyncio.wait_for(writing, 15)
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(importing, 15)
+            await blocker
+            await asyncio.gather(*blockers)
+            assert await database.get_config("other_task") == "x", "the import's rollback undid another task's write"
 
         asyncio.run(run())
