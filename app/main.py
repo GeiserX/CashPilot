@@ -14360,8 +14360,8 @@ async def _uses_enroll_token(bearer: str, cid: str) -> bool:
     return not (own and hmac.compare_digest(bearer.encode(), own.encode()))
 
 
-async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> str:
-    """The key for a worker that presents a token, or 401.
+async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> tuple[str, int]:
+    """The key and the worker row of a worker that presents a token, or 401.
 
     Only a client id of the shape a current worker makes is enrolled, never a
     name standing in for one: a token must not take over an existing identity.
@@ -14380,12 +14380,12 @@ async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> str:
     if claimed is None:
         logger.warning("Worker '%s' presented an enrollment token that is not valid for it", cid)
         raise refused
-    key, first = claimed
+    key, first, worker_id = claimed
     if first:
         logger.info("Worker '%s' enrolled with a one-time token: per-worker key issued (awaiting confirmation)", cid)
     else:
         logger.info("Worker '%s' re-issued its per-worker key with its token (not yet confirmed)", cid)
-    return key
+    return key, worker_id
 
 
 @app.post("/api/workers/heartbeat")
@@ -14396,12 +14396,13 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     if not cid:
         raise HTTPException(status_code=400, detail=t("api.worker_name_client_id_required"))
     token_key = None
+    token_row = None
     if await _uses_enroll_token(_bearer_token(request), cid):
         if not FLEET_API_KEY:
             # Every heartbeat after the claim needs it. Refused before the claim,
             # the token stays usable once the fleet key is back.
             raise HTTPException(status_code=503, detail=t("api.fleet_key_not_configured_set"))
-        token_key = await _claim_enroll_token(_bearer_token(request), body)
+        token_key, token_row = await _claim_enroll_token(_bearer_token(request), body)
         state = "token"
     else:
         state = await _authenticate_worker_heartbeat(request, cid)
@@ -14424,9 +14425,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         containers=json.dumps(body.containers),
         apps=json.dumps(body.apps),
         system_info=json.dumps(body.system_info),
-        # The claim made the row with its key. If the owner removed it since,
-        # the heartbeat must not bring it back without one.
-        create=state != "token",
+        # The claim made (or matched) this row with its key. Only that row is
+        # updated: a removed one is not brought back without its key, and a
+        # worker enrolled under the same client id since keeps its own address.
+        only_row=token_row,
     )
     if worker_id is None:
         raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
