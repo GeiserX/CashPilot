@@ -3058,6 +3058,25 @@ cmd_proof; cat "$CALLS"
     assert out.splitlines() == (["flock -n 7"] if hold else ["flock -n 7", "probes guard_locked=0", "saved 0"])
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="/dev/fd lists the process's own descriptors on Linux")
+def test_the_unraid_proof_does_not_keep_the_guard_lock():
+    # On Unraid the proof starts detached from the guard pass, which holds the
+    # guard lock on fd 9. A proof that inherits fd 9 keeps that lock through
+    # its probes, and every guard pass in that time gives up after 50 s.
+    out = _run(
+        r"""
+T=$(mktemp -d)
+printf '#!/bin/sh\nls /dev/fd >"%s/fds"\n' "$T" >"$T/bin"; chmod +x "$T/bin"
+BIN="$T/bin"; is_unraid() { :; }; setsid() { "$@"; }
+exec 9>"$T/lock"
+proof_start; wait
+cat "$T/fds"
+"""
+    ).split()
+    assert "0" in out  # the child really listed its descriptors
+    assert "9" not in out
+
+
 @pytest.mark.parametrize("change", ["none", "rewrite", "cut"])
 def test_a_server_selftest_over_a_fence_that_changed_is_run_again_not_saved(change):
     # The self-test no longer holds the guard's lock. A pass that rewrote the

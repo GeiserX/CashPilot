@@ -1367,7 +1367,9 @@ cmd_netwatch() {
 
 proof_start() {
   if is_unraid; then
-    setsid "$BIN" proof </dev/null >/dev/null 2>&1 &
+    # 9>&-: the guard pass that starts it holds the guard lock on fd 9, and a
+    # detached proof that inherits it would hold that lock through its probes.
+    setsid "$BIN" proof </dev/null >/dev/null 2>&1 9>&- &
   else
     systemctl start --no-block cashpilot-vm-proof.service >/dev/null 2>&1 || true
   fi
