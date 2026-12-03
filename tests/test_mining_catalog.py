@@ -89,7 +89,7 @@ def test_xmrig_command_sets_the_fee_and_does_not_allow_wallet_flags(xmrig):
     assert re.fullmatch(wallet_pattern, WALLET)
     injected = f"{WALLET} --donate-level=9"
     assert not re.fullmatch(wallet_pattern, injected)
-    args = orchestrator._catalog_command_tokens(docker["command"], {"WALLET": injected})
+    args = orchestrator.catalog_command_tokens(docker["command"], {"WALLET": injected})
     assert "--donate-level=9" not in args
     assert "--donate-level=1" in args
     assert "--randomx-wrmsr=-1" in args
@@ -125,7 +125,7 @@ def unmineable():
 
 
 def _user_token(service, env):
-    args = orchestrator._catalog_command_tokens(service["docker"]["command"], env)
+    args = orchestrator.catalog_command_tokens(service["docker"]["command"], env)
     [user] = [arg for arg in args if arg.startswith("--user=")]
     return args, user
 
