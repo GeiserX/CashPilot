@@ -7,6 +7,8 @@ import datetime as dt
 import hashlib
 import http.client
 import json
+import logging
+import os
 import ssl
 import stat
 from pathlib import Path
@@ -440,10 +442,27 @@ async def test_no_session_ticket_is_issued(listener):
 
 
 @pytest.mark.asyncio
-async def test_no_client_certificate_is_requested(listener):
-    """Step 2a: a client with no certificate at all completes the handshake."""
-    status, _, _, _ = await asyncio.to_thread(_request, listener.bound_port, "GET", "/", ctx=_client_ctx())
+async def test_no_client_certificate_is_requested(listener, tmp_path):
+    """Step 2a: the server sends no CertificateRequest, so no box is asked for a certificate.
+
+    A client with no certificate completes the handshake under CERT_OPTIONAL
+    too, so that alone proves nothing: the context and the wire are checked.
+    """
+    assert fleet_tls.server_context(fleet_tls.load_identity(tmp_path)).verify_mode == ssl.CERT_NONE
+
+    seen: list[object] = []
+    ctx = _client_ctx()
+    # CPython's handshake trace hook: every TLS message, the encrypted TLS 1.3
+    # ones included. Only handshake messages the client read are kept.
+    ctx._msg_callback = lambda _conn, direction, _v, content_type, msg_type, _data: (
+        seen.append(msg_type) if direction == "read" and content_type == ssl._TLSContentType.HANDSHAKE else None
+    )
+    status, _, _, _ = await asyncio.to_thread(_request, listener.bound_port, "GET", "/", ctx=ctx)
     assert status == 404
+    hs = ssl._TLSMessageType  # the names the trace hook reports
+    # Positive control: the trace sees the encrypted part of the server's flight.
+    assert hs.ENCRYPTED_EXTENSIONS in seen and hs.CERTIFICATE in seen and hs.FINISHED in seen, seen
+    assert hs.CERTIFICATE_REQUEST not in seen
 
 
 @pytest.mark.asyncio
@@ -502,8 +521,89 @@ async def test_a_broken_key_closes_the_fleet_port_and_says_why(tmp_path, caplog)
     s = fleet_tls.status()
     assert s["state"] == "broken_key" and s["path"] == str(tmp_path / ".identity_key")
     assert str(tmp_path / ".identity_key") in caplog.text and "delete it" in caplog.text
+    # Step 2a pins nothing on the UI side, so nothing "pairs again": a box that checks the key needs the new one.
+    assert "must be given the new one" in caplog.text and "pairs again" not in caplog.text
     assert (tmp_path / ".identity_key").read_bytes() == b"garbage"
     await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_key_closes_the_fleet_port_and_names_the_file(tmp_path, caplog):
+    """A key file this process cannot read is not a write problem, and it is never replaced."""
+    fleet_tls.load_identity(tmp_path)
+    key = tmp_path / ".identity_key"
+    before = key.read_bytes()
+    key.chmod(0)
+    try:
+        try:
+            key.read_bytes()
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this user reads a mode 000 file (running as root)")
+        fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
+        await fl.start()  # never raises
+        assert fl.server is None
+        s = fleet_tls.status()
+        assert s["state"] == "unreadable" and s["path"] == str(key), s
+        assert f"cannot read the identity key {key}" in caplog.text
+        assert "could not write" not in caplog.text
+    finally:
+        key.chmod(0o600)
+    assert key.read_bytes() == before
+
+
+def test_a_short_write_still_writes_the_whole_file(tmp_path, monkeypatch):
+    """os.write may write fewer bytes than it was given; the key on disk must be whole."""
+    real = os
+
+    class ShortWritingOs:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        @staticmethod
+        def write(fd, data):
+            return real.write(fd, bytes(data[:7]))
+
+    monkeypatch.setattr(fleet_tls, "os", ShortWritingOs())
+    made = fleet_tls.load_or_create_identity(tmp_path)
+    monkeypatch.undo()
+    again = fleet_tls.load_or_create_identity(tmp_path)
+    assert fleet_tls.endpoint_id(again.public_key()) == fleet_tls.endpoint_id(made.public_key())
+
+
+@pytest.mark.asyncio
+async def test_the_fleet_port_leaves_the_access_logger_alone(tmp_path):
+    """The dashboard's access log keeps its handlers, and the fleet port writes none of its own."""
+    from app.main import app
+
+    access = logging.getLogger("uvicorn.access")
+    saved = (list(access.handlers), access.propagate, access.level)
+    records: list[logging.LogRecord] = []
+
+    class Grab(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    grab = Grab()
+    access.addHandler(grab)
+    access.propagate = True
+    access.setLevel(logging.INFO)
+    try:
+        fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+        await fl.start()
+        try:
+            assert fl.server is not None and fl.server.started, fleet_tls.status()
+            assert access.handlers == [*saved[0], grab]
+            assert access.propagate is True
+            status, _, _, _ = await asyncio.to_thread(_request, fl.bound_port, "GET", "/")
+            assert status == 404
+        finally:
+            await fl.stop()
+        assert not records, [r.getMessage() for r in records]
+    finally:
+        access.removeHandler(grab)
+        access.propagate, access.level = saved[1], saved[2]
 
 
 @pytest.mark.asyncio
@@ -563,6 +663,29 @@ def test_the_page_shows_the_key_and_adds_it_to_the_block():
     ]
     assert f"CASHPILOT_UI_KEY={eid}" in text
     assert "8443" in text
+
+
+def test_a_port_that_did_not_open_is_not_offered():
+    eid = "5a2fe1db0c" + "a" * 54
+    text = _render_identity_block(
+        {"state": "listener_failed", "endpoint_id": eid, "short": eid[:10], "port": 8443, "error": "busy"}
+    )
+    assert "did not open: busy" in text
+    assert "report over TLS" not in text
+    lines = text.split('<code id="worker-env">', 1)[1].splitlines()
+    assert [line.split("=", 1)[0] for line in lines] == [
+        "CASHPILOT_UI_URL",
+        "CASHPILOT_API_KEY",
+        "CASHPILOT_WORKER_NAME",
+    ]
+
+
+def test_an_unreadable_key_is_named_on_the_page():
+    text = _render_identity_block(
+        {"state": "unreadable", "path": "/data/.identity_key", "error": "Permission denied", "short": None}
+    )
+    assert "cannot read its key file /data/.identity_key (Permission denied)" in text
+    assert "could not write" not in text
 
 
 def test_a_broken_key_shows_why_and_keeps_the_old_block():

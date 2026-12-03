@@ -8816,8 +8816,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "El puerto de la flota está cerrado: <code>{path}</code> no es una clave válida. Restáurala desde tu copia de seguridad, o bórrala y reinicia CashPilot para crear una clave nueva. Con una clave nueva, cada equipo se vuelve a emparejar. El panel sigue funcionando.",
-    "source": "86fa44a6f9a8"
+    "text": "El puerto de la flota está cerrado: <code>{path}</code> no es una clave válida. Restáurala desde tu copia de seguridad, o bórrala y reinicia CashPilot para crear una clave nueva. Con una clave nueva, hay que dar la clave nueva a cada equipo o teléfono que compruebe la clave de esta UI. El panel sigue funcionando.",
+    "source": "1c8ffc9ffa6b"
   },
   "fleet.identity.copy": {
     "text": "Copiar clave",
@@ -8832,12 +8832,16 @@
     "source": "d8a9687b4db0"
   },
   "fleet.identity.note_html": {
-    "text": "Los equipos y los teléfonos también pueden informar por TLS en el puerto <code>{port}</code> y comprobar esta clave allí, así ninguna otra máquina puede hacerse pasar por esta UI.",
-    "source": "5d8ce3da5ead"
+    "text": "Si el puerto <code>{port}</code> está publicado, los equipos y los teléfonos también pueden informar por TLS en él y comprobar esta clave allí, así ninguna otra máquina puede hacerse pasar por esta UI.",
+    "source": "b6b82d75537c"
   },
   "fleet.identity.off": {
     "text": "El puerto de la flota está desactivado (CASHPILOT_FLEET_PORT=off).",
     "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "El puerto de la flota está cerrado: CashPilot no puede leer su archivo de clave {path} ({error}). Corrige el propietario o los permisos del archivo y reinicia CashPilot. CashPilot nunca reemplaza este archivo. El panel sigue funcionando.",
+    "source": "0ae6304873a4"
   },
   "fleet.identity.unwritable": {
     "text": "El puerto de la flota está cerrado: CashPilot no pudo escribir su clave en {path} ({error}).",

@@ -13,10 +13,10 @@ A box or a phone that pins the UI's endpoint id (the 64 hex characters of the
 identity public key) can then tell the real UI from anyone else on the path.
 Port 8080 keeps serving everything as before, the box routes included.
 
-Failure here never takes the dashboard down. A key file that does not parse,
-a data folder that cannot be written, or a port that cannot be bound closes
-the fleet port only: the log names the cause and the fix, and the Fleet page
-shows it (``status()``).
+Failure here never takes the dashboard down. A key file that does not parse
+or cannot be read, a data folder that cannot be written, or a port that cannot
+be bound closes the fleet port only: the log names the cause and the fix,
+and the Fleet page shows it (``status()``).
 """
 
 from __future__ import annotations
@@ -62,6 +62,15 @@ SHORT_ID_LEN = 10
 
 class IdentityKeyError(Exception):
     """The identity key file exists but is not an Ed25519 PKCS#8 PEM key."""
+
+    def __init__(self, path: Path, detail: str) -> None:
+        super().__init__(f"{path}: {detail}")
+        self.path = path
+        self.detail = detail
+
+
+class IdentityKeyUnreadable(Exception):
+    """The identity key file exists but this process cannot read it (permissions, owner)."""
 
     def __init__(self, path: Path, detail: str) -> None:
         super().__init__(f"{path}: {detail}")
@@ -118,7 +127,9 @@ def _write_new(path: Path, data: bytes, mode: int, *, replace: bool) -> bool:
     try:
         try:
             os.fchmod(fd, mode)  # the umask (077 in the image) must not narrow 0644
-            os.write(fd, data)
+            view = memoryview(data)
+            while view:  # os.write may write less than it was given
+                view = view[os.write(fd, view) :]
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -150,7 +161,12 @@ def _write_new(path: Path, data: bytes, mode: int, *, replace: bool) -> bool:
 
 def _load_identity_key(path: Path) -> Ed25519PrivateKey:
     try:
-        key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+        pem = path.read_bytes()
+    except OSError as exc:
+        # The file is there but not ours to read: say so, and leave it alone.
+        raise IdentityKeyUnreadable(path, exc.strerror or str(exc)) from None
+    try:
+        key = serialization.load_pem_private_key(pem, password=None)
     except (ValueError, TypeError) as exc:
         raise IdentityKeyError(path, f"not a PEM private key ({type(exc).__name__})") from None
     if not isinstance(key, Ed25519PrivateKey):
@@ -161,7 +177,8 @@ def _load_identity_key(path: Path) -> Ed25519PrivateKey:
 def load_or_create_identity(folder: Path) -> Ed25519PrivateKey:
     """The identity key, made once at first run and never replaced by this code.
 
-    A file that exists but does not parse raises ``IdentityKeyError``; the file
+    A file that exists but does not parse raises ``IdentityKeyError``, and one
+    that cannot be read raises ``IdentityKeyUnreadable``; either way the file
     stays exactly as it is.
     """
     path = folder / IDENTITY_KEY_FILE
@@ -480,7 +497,7 @@ class FleetApp:
 
 
 # What the Fleet page shows. ``state`` is one of: not_started, off, running,
-# broken_key, unwritable, listener_failed.
+# broken_key, unreadable, unwritable, listener_failed.
 _status: dict[str, Any] = {"state": "not_started"}
 
 
@@ -495,6 +512,24 @@ def status() -> dict[str, Any]:
 def _set_status(**fields: Any) -> None:
     _status.clear()
     _status.update(fields)
+
+
+def _quiet_http_protocol() -> type:
+    """uvicorn's own HTTP protocol, with no access log on the fleet port.
+
+    ``uvicorn.Config(access_log=False)`` would do it by emptying the global
+    ``uvicorn.access`` logger, which also silences the dashboard's access log.
+    uvicorn's protocols decide per connection from that logger's handlers, so
+    this one simply decides no.
+    """
+    from uvicorn.protocols.http.auto import AutoHTTPProtocol
+
+    class _NoAccessLog(AutoHTTPProtocol):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.access_log = False
+
+    return _NoAccessLog
 
 
 def _make_server_class() -> type:
@@ -554,8 +589,19 @@ class FleetListener:
             _set_status(state="broken_key", port=self.port, path=str(exc.path), error=exc.detail)
             logger.error(
                 "The fleet port stays closed: %s is not a valid identity key (%s). Restore it from your "
-                "backup, or delete it and restart to make a new key; a new key means every box pairs "
-                "again. CashPilot never replaces this file by itself.",
+                "backup, or delete it and restart to make a new key; with a new key, every box or phone "
+                "that checks this UI's key must be given the new one. CashPilot never replaces this file "
+                "by itself.",
+                exc.path,
+                exc.detail,
+            )
+            return
+        except IdentityKeyUnreadable as exc:
+            _set_status(state="unreadable", port=self.port, path=str(exc.path), error=exc.detail)
+            logger.error(
+                "The fleet port stays closed: cannot read the identity key %s (%s). Fix the file's owner "
+                "or permissions so CashPilot can read it, then restart. CashPilot never replaces this file "
+                "by itself.",
                 exc.path,
                 exc.detail,
             )
@@ -586,8 +632,8 @@ class FleetListener:
         config = uvicorn.Config(
             FleetApp(self.app),
             lifespan="off",
-            log_config=None,
-            access_log=False,
+            log_config=None,  # the dashboard's uvicorn configured logging; leave it be
+            http=_quiet_http_protocol(),
             ssl_context_factory=lambda _config, _default: ctx,
             timeout_graceful_shutdown=5,
         )

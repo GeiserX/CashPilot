@@ -208,7 +208,13 @@
         <span class="way">{{ t('fleet.add.way.docker') }}</span>
         {% set fid = fleet_identity() %}
         {# The UI's fleet key (docs/fleet-transport.md, step 2a): a box or phone
-           that pins it on the fleet port knows it talks to this UI. #}
+           that pins it on the fleet port knows it talks to this UI. The key is
+           shown whenever it loaded, also when the port failed to open
+           (listener_failed): it is the key the port will present once it opens,
+           so an owner can note it now. The note about the port and the two
+           fleet lines in the block need the port open, so only 'running' gets
+           them. #}
+        {% set fleet_open = fid.state == 'running' and fid.endpoint_id %}
         <div class="fleet-identity" id="fleet-identity">
           {% if fid.endpoint_id %}
           <p class="add-worker-text">
@@ -219,10 +225,14 @@
             <label class="sr-only" for="ui-key-full">{{ t('fleet.identity.label') }}</label>
             <input readonly class="form-input form-input-wide mono" id="ui-key-full" value="{{ fid.endpoint_id }}">
           </div>
-          <p class="muted add-worker-text">{{ t('fleet.identity.note_html', port=fid.port) }}</p>
+          {% endif %}
+          {% if fleet_open %}
+          <p class="muted add-worker-text" id="fleet-port-note">{{ t('fleet.identity.note_html', port=fid.port) }}</p>
           {% endif %}
           {% if fid.state == 'broken_key' %}
           <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.broken_html', path=fid.path) }}</p>
+          {% elif fid.state == 'unreadable' %}
+          <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.unreadable', path=fid.path, error=fid.error) }}</p>
           {% elif fid.state == 'unwritable' %}
           <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.unwritable', path=fid.path, error=fid.error) }}</p>
           {% elif fid.state == 'listener_failed' %}
@@ -236,7 +246,7 @@
         </p>
         <div class="env-block">
           <code id="worker-env">CASHPILOT_UI_URL=<span id="env-ui-url"></span>
-{% if fid.endpoint_id %}CASHPILOT_UI_KEY={{ fid.endpoint_id }}
+{% if fleet_open %}CASHPILOT_UI_KEY={{ fid.endpoint_id }}
 CASHPILOT_UI_FLEET_URL=<span id="env-fleet-url"></span>
 {% endif %}CASHPILOT_API_KEY=<span id="env-api-key">••••••••</span>
 CASHPILOT_WORKER_NAME=server-name</code>
@@ -328,11 +338,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
   if (_loopback) document.getElementById('env-ui-url-loopback').style.display = '';
 
   // The fleet port (step 2a): the same host on its own TLS port, and the UI's
-  // key a box pins there. Empty when the key could not load: the block then
-  // keeps only the lines older workers and Desktop read. Read again here: a
-  // variable set in the content block does not reach this one.
+  // key a box pins there. _uiKey is empty when the key could not load, and
+  // _fleetOpen is false unless the port is open: then the block keeps only the
+  // lines older workers and Desktop read. Read again here: a variable set in
+  // the content block does not reach this one.
   {% set fid = fleet_identity() %}
   const _uiKey = {{ (fid.endpoint_id or '')|tojson }};
+  const _fleetOpen = {{ (fid.state == 'running')|tojson }};
   const _fleetPort = {{ (fid.port or 8443)|tojson }};
   const _fleetUrl = `https://${_loopback ? '<this-server-address>' : window.location.hostname}:${_fleetPort}`;
   const _fleetUrlEl = document.getElementById('env-fleet-url');
@@ -1901,7 +1913,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     }
     // The fleet lines are added after CASHPILOT_UI_URL and never replace it:
     // current workers and Desktop read only the lines they know.
-    const fleetLines = _uiKey ? `CASHPILOT_UI_KEY=${_uiKey}\nCASHPILOT_UI_FLEET_URL=${_fleetUrl}\n` : '';
+    const fleetLines = _fleetOpen && _uiKey ? `CASHPILOT_UI_KEY=${_uiKey}\nCASHPILOT_UI_FLEET_URL=${_fleetUrl}\n` : '';
     const text = `CASHPILOT_UI_URL=${uiUrl}\n${fleetLines}CASHPILOT_API_KEY=${_apiKey}\nCASHPILOT_WORKER_NAME=server-name`;
     // navigator.clipboard is gated on a SECURE CONTEXT, and docs/fleet.md
     // documents the normal setup as plain http:// on the LAN. There the object

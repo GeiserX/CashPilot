@@ -8816,8 +8816,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "Cổng đội máy đã đóng: <code>{path}</code> không phải là khóa hợp lệ. Hãy khôi phục nó từ bản sao lưu của bạn, hoặc xóa nó rồi khởi động lại CashPilot để tạo khóa mới. Với khóa mới, mọi máy đều phải ghép nối lại. Bảng điều khiển vẫn hoạt động.",
-    "source": "86fa44a6f9a8"
+    "text": "Cổng đội máy đã đóng: <code>{path}</code> không phải là khóa hợp lệ. Hãy khôi phục nó từ bản sao lưu của bạn, hoặc xóa nó rồi khởi động lại CashPilot để tạo khóa mới. Với khóa mới, mọi máy hoặc điện thoại kiểm tra khóa của UI này đều phải được cấp khóa mới. Bảng điều khiển vẫn hoạt động.",
+    "source": "1c8ffc9ffa6b"
   },
   "fleet.identity.copy": {
     "text": "Sao chép khóa",
@@ -8832,12 +8832,16 @@
     "source": "d8a9687b4db0"
   },
   "fleet.identity.note_html": {
-    "text": "Máy và điện thoại cũng có thể báo cáo qua TLS trên cổng <code>{port}</code> và kiểm tra khóa này tại đó, nên không máy nào khác có thể giả làm UI này.",
-    "source": "5d8ce3da5ead"
+    "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại cũng có thể báo cáo qua TLS trên cổng đó và kiểm tra khóa này tại đó, nên không máy nào khác có thể giả làm UI này.",
+    "source": "b6b82d75537c"
   },
   "fleet.identity.off": {
     "text": "Cổng đội máy đang tắt (CASHPILOT_FLEET_PORT=off).",
     "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "Cổng đội máy đã đóng: CashPilot không đọc được tệp khóa {path} của nó ({error}). Hãy sửa chủ sở hữu hoặc quyền của tệp rồi khởi động lại CashPilot. CashPilot không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
+    "source": "0ae6304873a4"
   },
   "fleet.identity.unwritable": {
     "text": "Cổng đội máy đã đóng: CashPilot không ghi được khóa của nó vào {path} ({error}).",
