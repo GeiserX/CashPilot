@@ -980,3 +980,117 @@ echo "locked=$GUARD_LOCKED"; grep -c probes "$CALLS" || true
         "yes" if locked else "no",
     )
     assert out.split() == (["locked=1", "1"] if locked else ["locked=0", "0"])
+
+
+# ---------------------------------------------------------------------------
+# Server mode renders as it did before Desktop mode existed
+# ---------------------------------------------------------------------------
+
+GOLDEN = ROOT / "tests" / "fixtures" / "cashpilot_vm"
+
+# The host's facts at the level of `ip` itself, so a change in how the script
+# reads them shows. Only main-table routes: the drop of public routes in other
+# tables is the one server-mode change, tested on its own below.
+_IP_STUB = r"""
+ip() {
+  case "$*" in
+    "-4 -o addr show") cat <<'X'
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+2: eth0    inet 192.168.1.10/24 brd 192.168.1.255 scope global eth0\       valid_lft forever preferred_lft forever
+3: eth1    inet 203.0.113.9/24 brd 203.0.113.255 scope global eth1\       valid_lft forever preferred_lft forever
+4: tailscale0    inet 100.101.102.103/32 scope global tailscale0\       valid_lft forever preferred_lft forever
+5: cpvm-host    inet 10.213.0.5/30 scope global cpvm-host\       valid_lft forever preferred_lft forever
+X
+      ;;
+    "-4 route show table main scope link") cat <<'X'
+10.213.0.4/30 dev cpvm-host proto kernel src 10.213.0.5
+192.168.1.0/24 dev eth0 proto kernel src 192.168.1.10
+203.0.113.0/24 dev eth1 proto kernel src 203.0.113.9
+X
+      ;;
+    "-4 route show table all") cat <<X
+default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.10 metric 100
+10.213.0.4/30 dev cpvm-host proto kernel scope link src 10.213.0.5
+192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.10
+203.0.113.0/24 dev eth1 proto kernel scope link src 203.0.113.9
+100.100.100.100 dev tailscale0 table 52
+${EXTRA_ROUTES:-}
+local 10.213.0.5 dev cpvm-host table local proto kernel scope host src 10.213.0.5
+local 192.168.1.10 dev eth0 table local proto kernel scope host src 192.168.1.10
+broadcast 192.168.1.255 dev eth0 table local proto kernel scope link src 192.168.1.10
+local 203.0.113.9 dev eth1 table local proto kernel scope host src 203.0.113.9
+X
+      ;;
+    "-4 route get 1.1.1.1 from 10.213.0.6 iif cpvm-host") printf '%s\n' "${GUEST_PATH_OUT-1.1.1.1 from 10.213.0.6 via 192.168.1.1 dev eth0}" "    cache iif cpvm-host" ;;
+    "-4 route show default table main") echo "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.10 metric 100" ;;
+    *) echo "unexpected: ip $*" >&2; return 1 ;;
+  esac
+}
+"""
+
+_RENDER_BODY = (
+    r"""
+set -euo pipefail
+source "$1"; shift
+NET_BASE=10.213.0; derive_net
+STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE"
+egress_ip() { echo 198.51.100.7; }
+UI_IP=192.168.1.50; UI_PORT=8080; HOST_PORT=18081
+"""
+    + _IP_STUB
+    + r"""
+echo "## namespace"
+render_ns_rules
+for UI_LOCAL in 0 1; do
+  echo "## host UI_LOCAL=$UI_LOCAL"
+  for entry in "${HOST_CHAINS[@]}"; do
+    read -r table chain hook <<<"$entry"
+    echo "# $table $chain $hook"
+    host_chain_rules "$table-$chain"
+  done
+done
+"""
+)
+
+# write_seed with fixed keys and clock, for a UI given by address and by name.
+_SEED_BODY = r"""
+set -euo pipefail
+source "$1"; shift
+NET_BASE=10.213.0; derive_net
+STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE/ssh"
+printf 'ssh-ed25519 AAAAhostkey cashpilot-vm-host\n' >"$STATE/ssh/id_ed25519.pub"
+printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nGUESTKEY\n-----END OPENSSH PRIVATE KEY-----\n' >"$STATE/ssh/guest_host_ed25519"
+printf 'ssh-ed25519 AAAAguestkey cashpilot-vm-guest\n' >"$STATE/ssh/guest_host_ed25519.pub"
+date() { echo 1700000000; }
+mkfs.vfat() { touch "${@: -2:1}"; }; chown() { :; }; chmod() { :; }
+mcopy() { shift 2; for f in "$@"; do [ "$f" = :: ] || { echo "### $(basename "$f")"; cat "$f"; }; done; }
+UI_URL=http://192.168.1.50:8080; UI_IP=192.168.1.50; WORKER_NAME=nas-secure-vm; HOST_WORKER=nas
+WORKER_URL=http://192.168.1.10:18081; REF=v1.2.3
+UI_HOST=192.168.1.50; write_seed 0123456789abcdef0123
+UI_HOST=ui.lan; write_seed 0123456789abcdef0123
+"""
+
+
+def _bash(body: str, script: Path, *args: str, env: dict | None = None) -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        out = subprocess.run(
+            ["bash", "-c", body, "bash", str(script), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "TMPDIR": tmp, **(env or {})},
+        )
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def test_server_mode_renders_the_fence_and_host_rules_as_before():
+    # Captured from scripts/cashpilot-vm at 2ac5cf98, before Desktop mode, with
+    # _RENDER_BODY. Desktop mode must not move a byte of the server's render.
+    assert _bash(_RENDER_BODY, SCRIPT) == (GOLDEN / "server_render.golden").read_text()
+
+
+def test_server_mode_seeds_the_guest_as_before():
+    # Captured the same way with _SEED_BODY: the .env, the override, the
+    # tmpfiles entry and the first-boot script of a server-mode guest.
+    assert _bash(_SEED_BODY, SCRIPT) == (GOLDEN / "server_seed.golden").read_text()

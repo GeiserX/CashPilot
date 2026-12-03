@@ -1,0 +1,66 @@
+## namespace
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+-A PREROUTING -i cpvm-ns -d 10.213.0.6/32 -p tcp -m tcp --dport 8081 -m comment --comment cpvm:worker-dnat -j DNAT --to-destination 10.213.0.2:8081
+-A POSTROUTING -s 10.213.0.2/32 -o cpvm-ns -m comment --comment cpvm:masquerade -j MASQUERADE
+-A POSTROUTING -o cpvm-tap -m conntrack --ctstate DNAT -m comment --comment cpvm:worker-snat -j MASQUERADE
+COMMIT
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -i lo -m comment --comment cpvm:lo -j ACCEPT
+-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment cpvm:input-reply -j ACCEPT
+-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment cpvm:reply -j ACCEPT
+-A FORWARD -i cpvm-ns -o cpvm-tap -d 10.213.0.2/32 -p tcp -m tcp --dport 8081 -m conntrack --ctstate DNAT -m comment --comment cpvm:worker-in -j ACCEPT
+-A FORWARD -i cpvm-tap -o cpvm-ns -d 192.168.1.50/32 -p tcp -m tcp --dport 8080 -m comment --comment cpvm:ui -j ACCEPT
+-A FORWARD -i cpvm-tap -d 0.0.0.0/8 -m comment --comment cpvm:this-net -j DROP
+-A FORWARD -i cpvm-tap -d 10.0.0.0/8 -m comment --comment cpvm:rfc1918-10 -j DROP
+-A FORWARD -i cpvm-tap -d 100.64.0.0/10 -m comment --comment cpvm:cgnat-tailnet -j DROP
+-A FORWARD -i cpvm-tap -d 127.0.0.0/8 -m comment --comment cpvm:loopback -j DROP
+-A FORWARD -i cpvm-tap -d 169.254.0.0/16 -m comment --comment cpvm:link-local-metadata -j DROP
+-A FORWARD -i cpvm-tap -d 172.16.0.0/12 -m comment --comment cpvm:rfc1918-172 -j DROP
+-A FORWARD -i cpvm-tap -d 192.0.0.0/24 -m comment --comment cpvm:ietf -j DROP
+-A FORWARD -i cpvm-tap -d 192.168.0.0/16 -m comment --comment cpvm:rfc1918-192 -j DROP
+-A FORWARD -i cpvm-tap -d 198.18.0.0/15 -m comment --comment cpvm:benchmark -j DROP
+-A FORWARD -i cpvm-tap -d 224.0.0.0/4 -m comment --comment cpvm:multicast -j DROP
+-A FORWARD -i cpvm-tap -d 240.0.0.0/4 -m comment --comment cpvm:reserved -j DROP
+-A FORWARD -i cpvm-tap -d 100.101.102.103/32 -m comment --comment cpvm:host-100.101.102.103 -j DROP
+-A FORWARD -i cpvm-tap -d 192.168.1.10/32 -m comment --comment cpvm:host-192.168.1.10 -j DROP
+-A FORWARD -i cpvm-tap -d 203.0.113.9/32 -m comment --comment cpvm:host-203.0.113.9 -j DROP
+-A FORWARD -i cpvm-tap -d 203.0.113.0/24 -m comment --comment cpvm:connected-203.0.113.0/24 -j DROP
+-A FORWARD -i cpvm-tap -d 198.51.100.7/32 -m comment --comment cpvm:egress-198.51.100.7 -j DROP
+-A FORWARD -i cpvm-tap -o cpvm-ns -m comment --comment cpvm:internet -j ACCEPT
+COMMIT
+## host UI_LOCAL=0
+# nat CPVM-POST POSTROUTING
+-A CPVM-POST -s 10.213.0.4/30 ! -o cpvm-host -m comment --comment cashpilot-vm -j MASQUERADE
+# nat CPVM-PRE PREROUTING
+-A CPVM-PRE -p tcp -m addrtype --dst-type LOCAL -m tcp --dport 18081 -m comment --comment cashpilot-vm -j DNAT --to-destination 10.213.0.6:8081
+# nat CPVM-OUT OUTPUT
+-A CPVM-OUT -p tcp -m addrtype --dst-type LOCAL -m tcp --dport 18081 -m comment --comment cashpilot-vm -j DNAT --to-destination 10.213.0.6:8081
+# filter CPVM-FWD FORWARD
+-A CPVM-FWD -i cpvm-host -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-FWD -o cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-FWD -d 10.213.0.6/32 -o cpvm-host -p tcp -m tcp --dport 8081 -m conntrack --ctstate DNAT -m comment --comment cashpilot-vm -j ACCEPT
+# filter CPVM-IN INPUT
+-A CPVM-IN -i cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-IN -i cpvm-host -m comment --comment cashpilot-vm -j DROP
+## host UI_LOCAL=1
+# nat CPVM-POST POSTROUTING
+-A CPVM-POST -s 10.213.0.4/30 ! -o cpvm-host -m comment --comment cashpilot-vm -j MASQUERADE
+# nat CPVM-PRE PREROUTING
+-A CPVM-PRE -p tcp -m addrtype --dst-type LOCAL -m tcp --dport 18081 -m comment --comment cashpilot-vm -j DNAT --to-destination 10.213.0.6:8081
+# nat CPVM-OUT OUTPUT
+-A CPVM-OUT -p tcp -m addrtype --dst-type LOCAL -m tcp --dport 18081 -m comment --comment cashpilot-vm -j DNAT --to-destination 10.213.0.6:8081
+# filter CPVM-FWD FORWARD
+-A CPVM-FWD -i cpvm-host -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-FWD -o cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-FWD -d 10.213.0.6/32 -o cpvm-host -p tcp -m tcp --dport 8081 -m conntrack --ctstate DNAT -m comment --comment cashpilot-vm -j ACCEPT
+# filter CPVM-IN INPUT
+-A CPVM-IN -i cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-IN -d 192.168.1.50/32 -i cpvm-host -p tcp -m tcp --dport 8080 -m comment --comment cashpilot-vm -j ACCEPT
+-A CPVM-IN -i cpvm-host -m comment --comment cashpilot-vm -j DROP

@@ -1,0 +1,272 @@
+### user-data
+#cloud-config
+hostname: cashpilot-vm
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: cpvm
+    lock_passwd: true
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAhostkey cashpilot-vm-host
+ssh_deletekeys: true
+ssh_genkeytypes: []
+ssh_keys:
+  ed25519_private: |
+      -----BEGIN OPENSSH PRIVATE KEY-----
+      GUESTKEY
+      -----END OPENSSH PRIVATE KEY-----
+  ed25519_public: ssh-ed25519 AAAAguestkey cashpilot-vm-guest
+package_update: true
+package_upgrade: true
+packages: [docker.io, docker-compose, zstd, curl, ca-certificates, unattended-upgrades, nftables]
+write_files:
+  - path: /etc/sysctl.d/90-cashpilot-vm.conf
+    content: |
+      net.ipv6.conf.all.disable_ipv6 = 1
+      net.ipv6.conf.default.disable_ipv6 = 1
+  - path: /opt/cashpilot/.env
+    permissions: "0600"
+    content: |
+      CASHPILOT_UI_URL=http://192.168.1.50:8080
+      CASHPILOT_API_KEY=0123456789abcdef0123
+      CASHPILOT_WORKER_NAME=nas-secure-vm
+      CASHPILOT_WORKER_URL=http://192.168.1.10:18081
+      CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
+      CASHPILOT_COMPOSE_DIR=/opt/cashpilot
+      CASHPILOT_PROXY_BIND_MOUNTS=/run/cashpilot-vm
+      CASHPILOT_SECURE_VM_OF=nas
+  # The worker drops root, and this is the one folder it may write for the
+  # host: a self-test request. Anyone may add a file there, nobody may list it.
+  - path: /etc/tmpfiles.d/cashpilot-vm.conf
+    content: |
+      d /run/cashpilot-vm-ask 1733 root root -
+  - path: /opt/cashpilot/docker-compose.override.yml
+    content: |
+      services:
+        cashpilot-worker:
+          environment:
+            - CASHPILOT_SECURE_VM_OF=${CASHPILOT_SECURE_VM_OF}
+            - CASHPILOT_ISOLATION=on
+            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw
+          volumes:
+            - type: bind
+              source: /run/cashpilot-vm
+              target: /run/cashpilot-vm
+              read_only: true
+              bind:
+                create_host_path: true
+            - type: bind
+              source: /run/cashpilot-vm-ask
+              target: /run/cashpilot-vm-ask
+              bind:
+                create_host_path: true
+  - path: /usr/local/sbin/cashpilot-vm-provision
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      exec >>/var/log/cashpilot-vm-provision.log 2>&1
+      # The host waits for one of the two markers, so a failure ends its wait.
+      trap 'echo "provision failed at line $LINENO"; date -Is >/var/lib/cashpilot-vm-provision-failed' ERR
+      # curl --retry does not retry a connection reset, which ended a first boot once.
+      retry() { local i; for i in 1 2 3 4 5; do "$@" && return 0; sleep 15; done; return 1; }
+      echo "provision start $(date -Is)"
+      
+      sysctl -q --system
+      systemd-tmpfiles --create /etc/tmpfiles.d/cashpilot-vm.conf
+      arch=$(uname -m)
+      url=https://storage.googleapis.com/gvisor/releases/release/20261123.1/$arch
+      cd /tmp
+      retry curl -fsSL -o gvisor.tar.zstd "$url/gvisor.tar.zstd"
+      echo "e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862d7aba7a9b1404b5511b8da59282d26171fe21e4ed63b5a266182ab03de088b923c467fb56eafdd  gvisor.tar.zstd" | sha512sum -c --quiet -
+      tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
+      rm -f gvisor.tar.zstd
+      chmod 755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
+      cat >/etc/docker/daemon.json <<'JSON'
+      {
+        "runtimes": {
+          "runsc": {"path": "/usr/local/bin/runsc"},
+          "runsc-hostnet": {"path": "/usr/local/bin/runsc", "runtimeArgs": ["--network=host"]},
+          "runsc-hostnet-raw": {"path": "/usr/local/bin/runsc", "runtimeArgs": ["--network=host", "--net-raw"]}
+        },
+        "bip": "10.213.63.1/24",
+        "default-address-pools": [{"base": "10.213.64.0/18", "size": 24}],
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3"}
+      }
+      JSON
+      systemctl restart docker
+      cd /opt/cashpilot
+      retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
+      echo "6ae26a280f0de9fd69160e7f448bbf583f2c07933d3c3cb03397b92d7f69769c  docker-compose.worker.yml" | sha256sum -c --quiet -
+      mkdir -p /run/cashpilot-vm
+      if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
+      retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
+      # gVisor must start a container before any earner relies on it. The
+      # worker's own pinned image serves; nothing else is pulled.
+      # Captured first: grep -m1 at the end of a pipe can exit before compose
+      # has written all its lines, and pipefail then fails the first boot.
+      imgs=$($dc -f docker-compose.worker.yml -f docker-compose.override.yml config --images)
+      img=$(grep -m1 cashpilot-worker <<<"$imgs")
+      docker run --rm --runtime=runsc --network=none --entrypoint /bin/true "$img"
+      $dc -f docker-compose.worker.yml -f docker-compose.override.yml up -d
+      touch /etc/cloud/cloud-init.disabled
+      rm -f /var/lib/cloud/instance/user-data.txt /var/lib/cloud/instance/user-data.txt.i
+      echo "provision done $(date -Is)"
+      date -Is >/var/lib/cashpilot-vm-provisioned
+runcmd:
+  - [/usr/local/sbin/cashpilot-vm-provision]
+### meta-data
+instance-id: cashpilot-vm-1700000000
+local-hostname: cashpilot-vm
+### network-config
+version: 2
+ethernets:
+  nic0:
+    match:
+      macaddress: "52:54:00:c9:76:02"
+    addresses: [10.213.0.2/30]
+    routes:
+      - to: default
+        via: 10.213.0.1
+    nameservers:
+      addresses: [1.1.1.1, 9.9.9.9]
+### user-data
+#cloud-config
+hostname: cashpilot-vm
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: cpvm
+    lock_passwd: true
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAhostkey cashpilot-vm-host
+ssh_deletekeys: true
+ssh_genkeytypes: []
+ssh_keys:
+  ed25519_private: |
+      -----BEGIN OPENSSH PRIVATE KEY-----
+      GUESTKEY
+      -----END OPENSSH PRIVATE KEY-----
+  ed25519_public: ssh-ed25519 AAAAguestkey cashpilot-vm-guest
+package_update: true
+package_upgrade: true
+packages: [docker.io, docker-compose, zstd, curl, ca-certificates, unattended-upgrades, nftables]
+write_files:
+  - path: /etc/sysctl.d/90-cashpilot-vm.conf
+    content: |
+      net.ipv6.conf.all.disable_ipv6 = 1
+      net.ipv6.conf.default.disable_ipv6 = 1
+  - path: /opt/cashpilot/.env
+    permissions: "0600"
+    content: |
+      CASHPILOT_UI_URL=http://192.168.1.50:8080
+      CASHPILOT_API_KEY=0123456789abcdef0123
+      CASHPILOT_WORKER_NAME=nas-secure-vm
+      CASHPILOT_WORKER_URL=http://192.168.1.10:18081
+      CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
+      CASHPILOT_COMPOSE_DIR=/opt/cashpilot
+      CASHPILOT_PROXY_BIND_MOUNTS=/run/cashpilot-vm
+      CASHPILOT_SECURE_VM_OF=nas
+  # The worker drops root, and this is the one folder it may write for the
+  # host: a self-test request. Anyone may add a file there, nobody may list it.
+  - path: /etc/tmpfiles.d/cashpilot-vm.conf
+    content: |
+      d /run/cashpilot-vm-ask 1733 root root -
+  - path: /opt/cashpilot/docker-compose.override.yml
+    content: |
+      services:
+        cashpilot-worker:
+          environment:
+            - CASHPILOT_SECURE_VM_OF=${CASHPILOT_SECURE_VM_OF}
+            - CASHPILOT_ISOLATION=on
+            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw
+          volumes:
+            - type: bind
+              source: /run/cashpilot-vm
+              target: /run/cashpilot-vm
+              read_only: true
+              bind:
+                create_host_path: true
+            - type: bind
+              source: /run/cashpilot-vm-ask
+              target: /run/cashpilot-vm-ask
+              bind:
+                create_host_path: true
+  - path: /usr/local/sbin/cashpilot-vm-provision
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      exec >>/var/log/cashpilot-vm-provision.log 2>&1
+      # The host waits for one of the two markers, so a failure ends its wait.
+      trap 'echo "provision failed at line $LINENO"; date -Is >/var/lib/cashpilot-vm-provision-failed' ERR
+      # curl --retry does not retry a connection reset, which ended a first boot once.
+      retry() { local i; for i in 1 2 3 4 5; do "$@" && return 0; sleep 15; done; return 1; }
+      echo "provision start $(date -Is)"
+      grep -qF 192.168.1.50 ui.lan /etc/hosts || echo 192.168.1.50 ui.lan >>/etc/hosts
+      sysctl -q --system
+      systemd-tmpfiles --create /etc/tmpfiles.d/cashpilot-vm.conf
+      arch=$(uname -m)
+      url=https://storage.googleapis.com/gvisor/releases/release/20261123.1/$arch
+      cd /tmp
+      retry curl -fsSL -o gvisor.tar.zstd "$url/gvisor.tar.zstd"
+      echo "e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862d7aba7a9b1404b5511b8da59282d26171fe21e4ed63b5a266182ab03de088b923c467fb56eafdd  gvisor.tar.zstd" | sha512sum -c --quiet -
+      tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
+      rm -f gvisor.tar.zstd
+      chmod 755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
+      cat >/etc/docker/daemon.json <<'JSON'
+      {
+        "runtimes": {
+          "runsc": {"path": "/usr/local/bin/runsc"},
+          "runsc-hostnet": {"path": "/usr/local/bin/runsc", "runtimeArgs": ["--network=host"]},
+          "runsc-hostnet-raw": {"path": "/usr/local/bin/runsc", "runtimeArgs": ["--network=host", "--net-raw"]}
+        },
+        "bip": "10.213.63.1/24",
+        "default-address-pools": [{"base": "10.213.64.0/18", "size": 24}],
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3"}
+      }
+      JSON
+      systemctl restart docker
+      cd /opt/cashpilot
+      retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
+      echo "6ae26a280f0de9fd69160e7f448bbf583f2c07933d3c3cb03397b92d7f69769c  docker-compose.worker.yml" | sha256sum -c --quiet -
+      mkdir -p /run/cashpilot-vm
+      if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
+      retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
+      # gVisor must start a container before any earner relies on it. The
+      # worker's own pinned image serves; nothing else is pulled.
+      # Captured first: grep -m1 at the end of a pipe can exit before compose
+      # has written all its lines, and pipefail then fails the first boot.
+      imgs=$($dc -f docker-compose.worker.yml -f docker-compose.override.yml config --images)
+      img=$(grep -m1 cashpilot-worker <<<"$imgs")
+      docker run --rm --runtime=runsc --network=none --entrypoint /bin/true "$img"
+      $dc -f docker-compose.worker.yml -f docker-compose.override.yml up -d
+      touch /etc/cloud/cloud-init.disabled
+      rm -f /var/lib/cloud/instance/user-data.txt /var/lib/cloud/instance/user-data.txt.i
+      echo "provision done $(date -Is)"
+      date -Is >/var/lib/cashpilot-vm-provisioned
+runcmd:
+  - [/usr/local/sbin/cashpilot-vm-provision]
+### meta-data
+instance-id: cashpilot-vm-1700000000
+local-hostname: cashpilot-vm
+### network-config
+version: 2
+ethernets:
+  nic0:
+    match:
+      macaddress: "52:54:00:c9:76:02"
+    addresses: [10.213.0.2/30]
+    routes:
+      - to: default
+        via: 10.213.0.1
+    nameservers:
+      addresses: [1.1.1.1, 9.9.9.9]
