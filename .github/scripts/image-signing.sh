@@ -15,6 +15,18 @@ verify_attestation() {
     --bundle-from-oci --signer-workflow "$GITHUB_REPOSITORY/$WORKFLOW"
 }
 
+# Docker Hub can serve a just-pushed signature or attestation a few seconds
+# late: the release run of 2026-12-04 checked 0.7 s after the push, found
+# neither, and failed although both were there. Ask again for up to a minute.
+eventually() {
+  local _
+  for _ in 1 2 3 4 5 6; do
+    if "$@" > /dev/null 2>&1; then return 0; fi
+    sleep "${VERIFY_RETRY_SECONDS:-10}"
+  done
+  "$@" > /dev/null
+}
+
 case "$1" in
   plan)
     sign=false attest=false
@@ -27,12 +39,12 @@ case "$1" in
     ;;
   verify)
     status=0
-    verify_signature "$signer" > /dev/null || status=1
+    eventually verify_signature "$signer" || status=1
     if verify_signature "$signer-not" > /dev/null 2>&1; then
       echo "::error::cosign accepted a signer that did not sign $ref"
       status=1
     fi
-    verify_attestation > /dev/null || status=1
+    eventually verify_attestation || status=1
     exit "$status"
     ;;
   *) exit 2 ;;

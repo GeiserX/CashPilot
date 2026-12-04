@@ -328,3 +328,41 @@ def test_every_image_publisher_signs_or_security_md_says_it_does_not():
     # The scan itself must see the known publishers, or it could pass by finding none.
     assert {"build", "xmrig-image", "teneo-beacon-image"} <= publishers, publishers
     assert "every image this repository publishes" not in security
+
+
+def _verify(tmp_path, *, signature_after, attestation_after):
+    """Run `image-signing.sh verify` against a registry that shows each bundle on the Nth read."""
+    for name, after in (("cosign", signature_after), ("gh", attestation_after)):
+        command = tmp_path / name
+        command.write_text(
+            "#!/bin/sh\n"
+            f'echo x >> "{tmp_path}/{name}.reads"\n'
+            'case "$*" in *-not*) exit 1;; esac\n'
+            f'test "$(wc -l < "{tmp_path}/{name}.reads")" -ge {after}\n'
+        )
+        command.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_SERVER_URL": "https://github.invalid",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_REF": "refs/heads/main",
+        "IMAGE": "owner/test",
+        "DIGEST": A,
+        "WORKFLOW": ".github/workflows/build.yml",
+        "VERIFY_RETRY_SECONDS": "0",
+    }
+    script = ROOT / ".github/scripts/image-signing.sh"
+    return subprocess.run(["bash", str(script), "verify"], env=env, capture_output=True).returncode
+
+
+def test_verify_waits_for_bundles_the_registry_shows_late(tmp_path):
+    """The 2026-12-04 release failed because the check ran before Docker Hub showed the new bundles."""
+    assert _verify(tmp_path, signature_after=3, attestation_after=4) == 0
+
+
+def test_verify_still_fails_when_a_bundle_never_appears(tmp_path):
+    assert _verify(tmp_path, signature_after=99, attestation_after=1) == 1
+    for f in tmp_path.glob("*.reads"):
+        f.unlink()
+    assert _verify(tmp_path, signature_after=1, attestation_after=99) == 1
