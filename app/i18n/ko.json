@@ -8828,7 +8828,7 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "플릿 포트 {port}이(가) 닫혀 있습니다: {error}. 머신은 계속 대시보드 포트로 보고합니다.",
+    "text": "플릿 포트 {port} 닫힘: {error}. 머신은 계속 대시보드 포트로 보고합니다.",
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {

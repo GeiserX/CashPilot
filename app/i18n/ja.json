@@ -8828,7 +8828,7 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "フリートポート {port} は閉じています: {error}。マシンは引き続きダッシュボードのポートで報告します。",
+    "text": "フリートポート{port}は閉じています: {error}。マシンは引き続きダッシュボードのポートで報告します。",
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {

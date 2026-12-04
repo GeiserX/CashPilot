@@ -8828,7 +8828,7 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "机群端口 {port} 已关闭：{error}。机器会继续通过仪表盘端口报告。",
+    "text": "机群端口{port}已关闭：{error}。机器会继续通过仪表盘端口报告。",
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import datetime as dt
 import errno
 import hashlib
@@ -11,6 +12,7 @@ import http.client
 import json
 import logging
 import os
+import re
 import selectors
 import socket
 import ssl
@@ -799,6 +801,45 @@ def test_a_port_that_did_not_open_is_not_offered():
         "CASHPILOT_API_KEY",
         "CASHPILOT_WORKER_NAME",
     ]
+
+
+#: A Korean particle written after the port number: with no number it stands alone.
+_DETACHED_KO_PARTICLE = re.compile(r"\s(?:이\(가\)|은\(는\)|을\(를\))")
+#: Japanese and Chinese put no space between words: one is left where the port was.
+_CJK_GAP = re.compile(r"[぀-ヿ一-鿿]\s+[぀-ヿ一-鿿]")
+
+
+@pytest.mark.parametrize("locale", sorted(f.stem for f in (FLEET.parents[1] / "i18n").glob("*.json")))
+def test_a_closed_port_with_no_number_still_reads_well(locale):
+    """An invalid CASHPILOT_FLEET_PORT leaves no port number to show.
+
+    The page passes an empty ``{port}`` and folds the double space it leaves.
+    A sentence built around the number then kept a detached particle
+    (Korean ``포트 이(가)``) or a space where none belongs (``フリートポート は``).
+    """
+    from app import i18n
+
+    def render() -> str:
+        i18n.use(locale)
+        return _render_identity_block(
+            {"state": "listener_failed", "endpoint_id": None, "short": None, "port": None, "error": "bad value"}
+        )
+
+    text = contextvars.copy_context().run(render)
+    message = text.split('id="fleet-port-problem">', 1)[1].split("</p>", 1)[0]
+    assert "bad value" in message and "{port}" not in message, message
+    assert "  " not in message, message
+    assert not _DETACHED_KO_PARTICLE.search(message), message
+    assert not _CJK_GAP.search(message), message
+
+
+def test_the_closed_port_check_finds_a_detached_particle_and_a_cjk_gap():
+    """The two checks above, shown to fire on the messages they were written for."""
+    assert _DETACHED_KO_PARTICLE.search("플릿 포트 이(가) 닫혀 있습니다: bad value.")
+    assert _CJK_GAP.search("フリートポート は閉じています: bad value")
+    assert _CJK_GAP.search("机群端口 已关闭：bad value")
+    assert not _DETACHED_KO_PARTICLE.search("플릿 포트 닫힘: bad value.")
+    assert not _CJK_GAP.search("フリートポートは閉じています: bad value")
 
 
 def test_a_port_that_stopped_after_it_opened_is_not_said_to_have_never_opened():
