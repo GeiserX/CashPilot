@@ -28,6 +28,7 @@ reviewer with a link opens the page and sees it; without one, the error survives
 | earnfm | **1** | help-centre guidance, not a Terms clause | *"One Device Per Network: Each device **should** be connected to a unique IP or network."* Phrased as guidance; no device-per-IP clause found in the Terms, so treat enforcement as unproven. <https://help.earn.fm/portal/en/kb/articles/do-i-earn-more-if-i-run-earnfm-on-multiple-devices> |
 | mysterium (MystNodes) | **1** | hard limit, enforced | *"You can only run one MystNodes per public IP address"*; *"Each node needs its own unique public IP."* Extra nodes on one IP show offline. <https://help.mystnodes.com/en/articles/3442543-multiple-nodes-on-a-single-ip-address> (earlier: *"We do not support multiple devices under a single IP address"*, <https://help.mysterium.network/en/articles/3442543-multiple-nodes-on-a-single-ip-address>) |
 | ebesucher | **1** | hard limit | Multi-device is allowed only if *"each device ... has to be connected to the Internet through a unique IP address."* <https://www.ebesucher.com/blog/besuchertausch/multigeraete-funktion> |
+| packetstream | **1** | hard limit, enforced | The FAQ says only one device can share from a public IP at a time (verified 2026-12-04). <https://packetstream.io/faq/> |
 
 ## Documented as sharing, with no number
 
@@ -46,19 +47,15 @@ sits in the same paragraph as the limit sentence, which was missed.)*
 
 ## Not documented anywhere official
 
-`bitping`, `urnetwork`, `packetstream`, `proxyrack`, `repocket`.
+`bitping`, `urnetwork`, `proxyrack`, `repocket`.
 
 Two of these have a number that circulates widely and traces to **no provider
 source at all**:
 
-- **repocket — "2 devices per IP"**. Repeated across review blogs. Repocket's own
-  Terms state only a per-ACCOUNT limit (*"up to five (5) devices ... and a
-  maximum of five (5) active sessions"*), which is a different thing.
+- **repocket — "2 devices per IP"**. Review blogs repeat this figure. Section
+  5.4 of Repocket's terms lets it limit devices, IP addresses, or connections
+  per account and gives no fixed number (verified 2026-12-04).
   <https://repocket.com/terms-and-conditions>
-  The catalog declared `devices_per_ip: 2` on that basis; it has been removed.
-  Note the honest limit of this conclusion: `help.repocket.com` is a dead host
-  and `repocket.com/faq` 404s, so this is *no first-party source found*, which is
-  weaker than *no first-party source exists*.
 - **proxyrack — "2 devices per IP"**. Same pattern; third-party reviews claim
   both 1 and 2 and contradict each other. Proxyrack's two device-limit help
   articles (the newer dated 2026-02-23) mention only a 500-per-account cap.

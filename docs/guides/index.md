@@ -76,7 +76,7 @@ Setup and configuration for every service CashPilot supports.
 | [Helium](helium.md) | Residential IP | App only | — | active |
 | [Koii Network](koii.md) | — | App only | — | dead |
 | [Network3](network3.md) | — | App only | — | dead |
-| [Nodepay](nodepay.md) | Residential IP | App only | — | active |
+| [Nodepay](nodepay.md) | — | App only | — | beta |
 | [Noderr Micronodes](noderr.md) | — | App only | — | beta |
 | [Nodle](nodle.md) | — | App only | — | active |
 | [PassiveApp](passiveapp.md) | Residential IP | App only | $5 | active |
@@ -84,7 +84,7 @@ Setup and configuration for every service CashPilot supports.
 | [Sentinel dVPN](sentinel-dvpn.md) | 10 Mbps | App only | — | active |
 | [Teneo Protocol](teneo.md) | Residential IP | App only | — | active |
 | [Theta Edge Node](theta-edge.md) | — | App only | — | active |
-| [Titan Network](titan.md) | Residential IP, Storage 50GB | App only | — | active |
+| [Titan Network](titan.md) | Residential IP | App only | — | active |
 | [Uprock](uprock.md) | Residential IP | App only | 250 UPT | active |
 | [Wipter](wipter.md) | Residential IP | App only | $20 | active |
 

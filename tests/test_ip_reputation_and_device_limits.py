@@ -227,9 +227,13 @@ class TestDevicesPerAccountValidationAndPreflight:
         assert res_unlimited["verdict"] == preflight.LOOKS_FINE
         assert res_unlimited["findings"] == []
 
-    def test_documented_catalog_services_expose_devices_per_account(self):
+    def test_catalog_account_limits_follow_provider_policy(self):
         assert egress.devices_per_account_limit(catalog.get_service("honeygain")) == 10
-        assert egress.devices_per_account_limit(catalog.get_service("earnapp")) == 15
-        assert egress.devices_per_account_limit(catalog.get_service("repocket")) == 5
+        # EarnApp Help confirms unlimited devices per account.
+        # https://help.earnapp.com/hc/en-us/articles/53100374379537
+        assert egress.devices_per_account_limit(catalog.get_service("earnapp")) == 0
+        # Section 5.4 of Repocket's terms lets it set limits without giving a number.
+        # https://repocket.com/terms-and-conditions
+        assert egress.devices_per_account_limit(catalog.get_service("repocket")) is None
         assert egress.devices_per_account_limit(catalog.get_service("iproyal")) == 0
         assert egress.devices_per_account_limit(catalog.get_service("mysterium")) == 0
