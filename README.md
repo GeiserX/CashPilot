@@ -48,8 +48,8 @@ Use a Linux, macOS, or Windows host (amd64 or arm64) with Docker and the Compose
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
-release=v3.4.0
-checksum=ce3fb15e9f1b199b057311d9c0be5aab0fba34066a976b49d25ec84a072a988b
+release=v3.5.0
+checksum=2860dc28811f3fa17a8117e750312e1d95edd1201a7695b5af7bae932a6dea17
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
 check_compose() {

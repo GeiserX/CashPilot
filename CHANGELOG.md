@@ -10,6 +10,488 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.5.0] - 2026-12-04
+
+### CI
+
+- Say how long a green test job takes now
+
+### Documentation
+
+- Name the copy container in the restore lock message
+- Keep every comment out of the pasted blocks
+- Say why the restore lock could not be taken
+- Keep both blocks working when pasted into zsh
+- Hold the restore lock from stopping the UI until it is up again
+- Start a second restore only after the first UI is up
+- Run one restore at a time, each with its own copies
+- Stop saying boxes and phones check the UI key today
+- Say what the fleet lock wait bound really gains
+- Restore only the keys this run staged
+- Say how to fix a fleet key file other users can read
+- Keep the last backup when docker exec cannot check for the fleet key
+- Keep the last backup when the fleet key cannot be copied
+- Tell in-place installs how to publish 8443, and list the fleet port as an app setting
+- Say what the fleet port is and that step 2a ships first
+- Add the OwnDataClub member badge (#1166)
+- Clarify pending payouts and Mysterium DMZ exposure
+- Clarify the January push cutoff
+- Say in every translated getting-started page that each server starts in announce only
+- Link the receipts key to the on-chain page, not a heading translations lack yet
+- Specify valid Kryptex rig names
+- Start lolMiner setup in the download folder
+- Verify and unpack lolMiner before running it
+- State the plain-http risk of a token and match the design to the build
+- Drop a redundant client-id condition from the onboarding design
+- Answer the design review: token claim in one transaction, no shared key to a token worker, strict command fields
+- Build fleet upgrades on the shipped updater, opt-in per worker, and add servers with one-time tokens
+- Include both complete image references during migration
+- Point upgrades to the pinned source templates
+- Apply the policy before upgrading the worker
+- Say only the TrueNAS app lacks the socket proxy
+- Explain first launch and external workers
+- Mark the translated Docker setup guides current
+- Refresh the installer from each published release
+- Install CashPilot with a verified Docker command
+- Show the OpenSSF Scorecard in the README
+- Say which copies stay in the old tunnel, and fix the real-Docker test's settled check
+- Match each payout to a distinct deposit
+- Check synced deposits before excluding payouts
+- Keep payout valuations when wallets already sync
+- Explain how to avoid duplicate and missing Koinly payouts
+
+### Features
+
+- Let boxes check they talk to the real UI over a TLS 1.3 fleet port
+- Run the Secure VM for CashPilot Desktop on Linux
+- Write the whole setup command for a new server in Add a box
+- Say a payout looks overdue when a fixed-minimum service has held the balance above it for a week and nothing ever arrived
+- Let a new server join with a one-time token instead of the shared key
+- Make updates from the dashboard opt-in per server, with a lock the server sets itself
+- Show whether anything ever reached each payout address
+- Cover four more Kryptex Pool options
+- Package the dashboard with separate Linux workers
+- Surface missing managed deployments with redeploy and forget actions
+- Read minted wallet addresses via narrow catalog-driven worker primitive
+
+### Fixes
+
+- Wait for Docker Hub to show a new image's signature before failing
+- Start the guard timer only after the network watcher counts, so install connects the guest in time
+- Cap a provider that doesn't pay at D, a container ban only at B
+- Preserve removal retries for proxied copies
+- Keep interrupted removals and saved specs consistent
+- Give whole-service removal time to finish
+- Preserve service data and recorded specs
+- Defer repeated SIGTERM during cleanup
+- Reap companion servers on termination during startup
+- Exit unsuccessfully when the main UI fails to start
+- Check demo startup and correct CI inputs
+- Keep claim figures in one unit and past Grass payouts out of USDC
+- Scope collector observations to the current account settings
+- Preserve historical labels and guard account tiers
+- Apply provider minimums and record the right currencies
+- Read account data only from executable scripts
+- Require an active account data statement
+- Keep account assignments distinct and preserve refresh order
+- Keep legacy balance parsing within each script tag
+- Keep balance matches and queue errors tied to their source
+- Preserve pending actions during currency changes
+- Use verified balances and refresh pending conversions
+- Clarify Titan and Nodepay rating notes
+- Sync guide index and provider limit tests
+- Refresh Repocket translation source stamps
+- Correct provider limits and setup guidance
+- Bind the fleet port like the dashboard and keep a stuck setup off the exit path
+- Keep the restore lock while the copy container may still run
+- Keep the closed fleet port message readable when no port number is known
+- Never reopen the database for an import queued past the close
+- Let a stop() after an over-budget one wait for the drain, not raise
+- Remove the restore's copy container before the lock goes
+- Bound the shutdown wait for earnings imports to 1 s
+- Make overlapping stop() calls wait for one stop
+- Keep stop() inside its 8 s budget when the server ignores the cancel
+- End uvicorn's grace period before stop() gives up
+- Let a cancelled earnings import finish its write
+- Bound stop() to 8 s, inside Docker's 10 s stop grace
+- Run the earnings import on its own connection
+- Drain requests on every stop, and close connections only after
+- Roll back an earnings import that is cancelled mid-write
+- Let a stop() its caller gave up on leave the drain running
+- Keep the dashboard's TCP port even when a uds is set
+- Read the dashboard port with uvicorn's own parser too
+- Reach uvicorn's click command without importing a main module
+- Finish the failure-path drain even when stop() runs out of time
+- Read the dashboard host with uvicorn's own parser
+- Let requests in flight finish before a failed fleet server stops
+- Bind the fleet port where the last --host puts the dashboard
+- Answer 503 on every loop once the fleet server stopped
+- Never take the fleet lock after its deadline
+- Close fleet connections still in their TLS handshake when the server fails
+- Remove a partial fleet key when its in-place write fails
+- Stop saying the fleet key keeps impostors out before any client checks it
+- Never replace a published fleet key where hard links fail
+- Stop waiting for a fleet lock another process holds
+- Say the fleet port is closed, whether it never opened or stopped later
+- Say how to clear the lock file the TLS leaf needs
+- Keep the fleet port from breaking the dashboard or advertising a dead port
+- Word the bad fleet port setting cleanly and say where off works
+- Offer the fleet port only while it is open, and say when its key cannot be read
+- Cut the guest when the network watcher stops, and start a restarted guest only on a fingerprint that was read
+- Restart netwatch at once after a failed count write, and start it with the guest
+- Count network events even while net-changed waits, and never as a quiet network when no watcher counts them
+- Void a guard pass on any network event, not only on a changed network
+- Take no egress IP from a curl that failed
+- Write each ledger entry before the change it records
+- Lower the link before Desktop's Undo waits for the guard lock
+- Lower the link even when the config cannot be read
+- Hold Desktop's Stop under /run when the disk takes no marker
+- Hold a server stop's cut through the wait for the guest
+- Publish a cut or a new gen to status.json when it happens
+- Kill the guest at once when its link cannot be proven down
+- Cut and hold a leak the moment a probe answers
+- Take back a server self-test result saved across a cut
+- Keep a guard restart from starting the guest after Stop
+- Take Undo's short way only when no ledger was ever written
+- Let Undo finish without pgrep when no guest can have started
+- List the trusted-zone entry and the user as removed only once they are gone
+- Say ready only once the guard's last result is ok with the link up
+- Check for an install again once the install lock is held
+- Keep Undo's commands until every cleanup reads back
+- Lower the link before Stop or Undo waits on the guest
+- Void the last proof on every raise after a cut
+- Cut a confirmed leak before anything that can fail
+- Check a raise again before the fence lock goes
+- Never take a failed firewall or route read for an empty one
+- Drop every fenced destination on the host after a rewrite
+- Report host firewall rules as removed only once they read back gone
+- Call a Desktop install ready only once the guard passed and no leak was found
+- Record the FORWARD policy change before making it, and undo it with forwarding
+- Keep Undo from deleting a Desktop install that is still running
+- Save a new network's path inputs only after its cut is proven
+- Make Tailscale proxy tunnels use post-quantum handshakes
+- Retain refusal evidence by source and retry push acknowledgement
+- Preserve refusal evidence through missed heartbeats and restarts
+- Write account-disabled pushes in the owner's language
+- Recheck pending delivery before sending
+- Retry delivery without discarding account evidence
+- Retain newer account evidence through failed writes
+- Keep account-disabled alerts consistent across workers
+- Keep tariff drafts visible when costs fail
+- Deploy the instance counts preflight assessed
+- Fit long box names in narrow placement tables
+- Discard fleet refreshes started before a heat save
+- Preserve heat drafts and bound deploy preflight waits
+- Keep dashboard and deployment feedback accurate
+- Preserve escaped tags inside Android markup
+- Match padded Android tags without losing relative formats
+- Keep paired tags with a space before > after a percent
+- Preserve source hashes in locale-wrapped JSON
+- Preserve locale wrappers and tags after percentages
+- Keep Android space flags and JSON message paths intact
+- Validate locale inputs and relative Android placeholders
+- Preserve watchdog state when Docker starts time out
+- Keep watchdog evidence through gate cleanup and moves
+- Keep an unconfirmed gate stop from rearming a cap
+- Retain watchdog holds when Docker inspection fails
+- Preserve watchdog holds across uncertain Docker outcomes
+- Preserve watchdog holds during starts and moves
+- Push and open the nightly translation PRs as GeiserX, so the job keeps running
+- Send the income export reminder only in January
+- Refuse a release tag part the comparators cannot read
+- Accept only the vMAJOR.MINOR.PATCH tags the releases publish
+- Refuse a release tag whose parts are not all numbers
+- Drop only a blank key, keep any other value as configured
+- Read a blank key as unset in env-info and cashpilot-vm too
+- Treat a blank CASHPILOT_API_KEY as unset
+- Leave a malformed worker version unjudged, show one v
+- Show the worker's own version on its update card
+- Keep a trip recovery finds at the rollback in the move record when its hold is refused
+- Write a hold the move record owes before reading the source gate
+- Hold a move whose record owes a hold even when its source cannot be looked up
+- Read the destination trip file before a failed source lookup ends recovery
+- Hold a known destination trip before a failed source lookup, and bound a wait on an unreadable trip file
+- Settle a move recovery cannot stop or read instead of retrying it every pass
+- Keep checking a server past its confirm window, since it can still finish
+- Tell the owner how a server that still runs the worker rejoins
+- End the panel's wait for a server that never used its own key, and report a failed revoke of the previous token
+- Show Revoke only for a live token, and count a probe only when this worker answers
+- Let a revoke answer change only the token it was for, and stop a poll already on its way
+- Keep the Add a box panel on the token it shows, and end its wait when the server is gone
+- Keep a gate's trip exit read during the stop when the gate is gone by the next lookup
+- Never read a gate already killed before its trip read as clean
+- Read each sidecar on its own and count a gate with no exit as not known
+- Hold a copy whose gate is gone, killed or unreadable
+- Keep the trip markers in step with removals and clears
+- Refuse to move a copy Docker reports as paused
+- Keep the cached receipt when the last re-read fails
+- A drop during the day makes that day's low unknown
+- Update 19 languages to the changed English, so none shows old text
+- Leave a fresh database's payout evidence and startup log alone
+- Count a drop overnight as money leaving
+- Restart the week at any drop and forget evidence an older build touched
+- Ignore a day whose stored low contradicts its balance
+- Judge only the newest run and show the newest receipt
+- Warn only when the balance kept growing above the minimum and a fresh check still finds nothing
+- Say on the Payouts page when it calls a payout overdue
+- Tell the owner how to recover a token-enrolled worker whose key no longer decrypts
+- Name both heartbeat refusal messages literally so the key check sees them
+- Write each heartbeat only to the worker row it was checked against
+- Refuse an IPv6 zone or a control character in the dashboard URL
+- Let a token heartbeat update only the worker row its claim made
+- Make removal one transaction and read each enrolment decision from one snapshot
+- Keep a removed server's token from deciding its next enrolment, and check the setup command against the server it runs on
+- Flush a trip record that already names the copy before trusting it
+- Retry a refused stop of a trip-held copy from memory until it stops
+- Keep stopping a trip-held copy whose records the disk refused
+- Keep a hold the live move could not write owed through recovery
+- Hold a moved copy on any sign of a trip of the tunnel its clone ran in
+- Update 19 languages to the changed English, so none shows old text
+- Enforce pending holds until watchdog state settles
+- Preserve pending source checks during move recovery
+- Keep a destination watchdog hold on rollback
+- Verify readiness before clearing an owner stop
+- Recheck committed copy moves before retirement
+- Recover interrupted copy moves and preserve watchdog holds
+- Send no figure for a platform nothing has measured
+- Keep a late save from reloading another box's card, and tell locked servers to update outside CashPilot
+- Pin the new worker compose file for the VM and read the lock variable by name
+- Keep another box's update button off after a failed mode save
+- Read malformed heartbeats as unknown, keep the mode on client ids, and let the worker judge its own lock
+- Stop and pause both chains when Etherscan refuses the key or rate-limits it
+- Read Ethereum uncle rewards before saying nothing arrived
+- Say "nothing received yet" only when every credit was read
+- Validate translated counts and referral disclosures
+- Distinguish external miners and disclose referral commissions
+- Keep external miners on the manual collection path
+- Classify Kryptex GPU balances as pool accruals
+- Use the current Kryptex fees and account format
+- Read an isolated source's inner again after its gate
+- Refuse the cap's start when a legacy tunnel trips during its copy's move
+- Hold every copy that moved out of a tunnel that tripped
+- Write a read trip's holds before recovery stops the tunnel
+- Hold every copy behind a trip recovery reads from the trip file
+- Read a destination's trip before recovery drops a move half that ran behind it
+- Keep installed workers on the matching proxy policy
+- Pin the dashboard and worker to released versions
+- Say the Blockcast code also goes in its signup URL
+- Record which providers run no referral programme
+- Preserve the worker API and first-run setup
+- Declare the package submitter
+- Close the database handle before starting the dashboard
+- Refresh the README in its own release step
+- Expose Forget error translations to the catalog audit
+- Confirm fleet inventory before forgetting a deployment everywhere
+- Keep saved routes while their proxy copies are registered
+- Keep replacement deployments when a forget check races a change
+- Show missing deployments and verify absence before forgetting them
+- Clear a redeploy's trip record under the marker lock
+- Stop a watchdog-held copy that still runs after its stop failed
+- Retry retirement of stopped legacy tunnels
+- Retry failed gate cleanup without discarding watchdog exits
+- Bound retries when a staged tunnel keeps exiting
+- Update 19 languages to the changed English, so none shows old text
+- Refuse a downgrade while a tunnel replacement is left unfinished
+- Hold for an updater whose start may still arrive, and let recovery rewrite its records
+- Gate only the first record of a move or promotion
+- Keep moves held while Docker cannot say whether a downgrade runs
+- End the downgrade hold for an updater that was created but never started
+- Keep the downgrade hold while its updater runs, as Docker reports it
+- Hold copy moves only while none runs, and judge series tags by the release they pull
+- Start no copy move or tunnel promotion while a downgrade runs
+- Refuse an update to 3.4.0 or older while a copy move or tunnel promotion is half done
+- Clear a held copy's stop after the successor's last read again
+- Read the successor's tunnel again after a held copy's stop is cleared
+- Keep held copies held until their move commits, and free stuck asides and backups
+- Check the record clear after a recovery promotes the successor again
+- Keep a promotion record whenever recovery cannot read or clear it
+- Roll a promotion back only on a definite lost exit, and say when its record stays
+- Give the final name back only while no copy moved into the successor
+- Settle promotions a worker exit left half done
+- Never stop an old tunnel a second time after its successor's last check
+- Re-check a successor before deleting the tunnel it replaces
+- Keep new watchdog trips across inner start retries
+- Preserve a new watchdog trip during owner rollback
+- Keep a tunnel an unheld peer still needs
+- Preserve watchdog evidence through restart rollback
+- Record member holds before refusing a cap restart
+- Preserve destination trips when the cap sends settings
+- Keep a new trip even when the owner retries the old one
+- Remove a failed gate when Docker refuses its stop
+- Preserve a replacement gate that trips before readiness
+- Resume copies after an empty destination loses its gate
+- Report an expired session as an auth error, not a crash
+- Let a clean shutdown finish settling a heartbeat start
+- Settle an unanswered heartbeat start before its tunnel can restart
+- Wait for an unanswered start in a failed redeploy's rollback
+- Keep the heartbeat replacing obsolete tunnels and reporting every proxy
+- Only hold absence for a fresh routed move
+- Distinguish partial inventory from proxy traffic samples
+- Require verified Docker inventory before showing Missing
+- Stop promptly when the tunnel already changed runs
+- Tolerate a transient gate inspect timeout during isolated starts
+- Read deployment placements only when a managed service is unseen
+- Gate missing-row Redeploy button on owner role
+- Translate proxy recovery skipped reason for changed deploy target
+- Require isolated gate to be serving after earner start
+- Reject padded SERIAL_DEVICE so check matches container env
+- Fall back to catalog default when SERIAL_DEVICE is absent from record
+- Preserve saved clones and give new tunnel runs time
+- Free copy moves blocked on an unready destination
+- Keep retry alerts on the legacy copy that failed
+- Keep interrupted recovery retryable through final checks
+- Preserve interrupted moves through late failures
+- Keep a legacy retry error off held destination copies
+- Stop the clone when a watchdog trip prevents rollback
+- Recover interrupted moves when a tunnel goes down
+- Keep a readiness refusal's 409 when a proxied deploy rolls back
+- Carry a stale staged tunnel's recorded address when the final tunnel has none
+- Keep the recorded address through a stale staged replacement, and put the original back over a dead clone
+- Move legacy copies on a ready legacy tunnel's settings when the obsolete shared one has no exit, and drop an orphaned empty backup
+- Bring a watchdog hold back with an undone move, and close a move record only once the saved ID is written
+- Save the original as the copy again when a move is undone
+- Keep a held copy held when its move fails late, and never start a copy its own deploy replaces
+- Undo a change whose successor Docker cannot read, and check a cap-held copy's own tunnel for a trip
+- Keep watchdog trips, redeploy asides and promotions intact through interrupted changes
+- Resume cap-held copies, hold every moved copy, and report a held tunnel's failed replacement
+- Refuse a proxied redeploy over an unsettled aside before stopping the copy
+- Hold the copies that moved when the source trips and a later move fails
+- Hold only the copies a staged source's trip reaches, and keep a done move done
+- Hold copies a staged source's trip reaches, and never fail a done move on cleanup
+- Close the gaps the second review found in copy moves
+- Let a committed redeploy's copy move while Docker keeps its old earner
+- Hold a tripped backup tunnel's copies before moving them
+- Clear a held copy's stop inside its move, before the original goes
+- Keep a moved copy's original while its isolated tunnel's gate is down
+- Report why a copy move failed even when its clone cannot be removed
+- Keep a copy Docker started when the start's answer was lost
+- Finish interrupted tunnel replacements
+- Recover promotion with an empty backup
+- Resume interrupted tunnel replacements
+- Preserve originals until replacements are ready
+- Include the worker reason in proxy recovery alerts
+- Make older tunnel replacements recoverable
+- Never start a v3.2.1 isolated tunnel or its copy as it is while its replacement waits
+- Recreate each isolated copy made by v3.2.1 once, so its lookups get their own resolver
+- Keep an isolated copy's lookups off the box's own IP on Docker engines before 25.0.5
+- Finish the off-mode advice with the steps it skipped
+- Tell users to recreate the worker after changing CASHPILOT_ISOLATION
+- Keep provider exception text out of warnings
+- Redact exact credentials before pattern rewriting
+- Redact longer credential values before their substrings
+- Keep failure suppression independent and redact stored values
+- Deduplicate fleet-key warnings and omit provider text
+- Expose redacted credential and fleet-key failures
+- Relayout collector inline confirmations
+- Relayout when the outer collector fold opens
+- Relayout collector cards without ResizeObserver
+- Lay out deep-linked collectors before scrolling
+- Use one exact collector desktop breakpoint
+- Align collector keyboard and visual order
+- Avoid sharing default SSL context when a client cert is provided
+- Preserve partial verify overrides and key SSL context cache on SSL_CERT_FILE/DIR
+- Skip default SSL context creation when verify is passed explicitly
+- Tell users to recreate the container after an environment change
+- Reject future earnings and clarify payout and reminder guides
+- Refuse a receiver mapping that is not SERIAL_DEVICE, end the env-file loop, keep the reader bell available
+- Treat an empty referral-terms baseline as missing
+- Say when the referral-terms watch ran without its baseline
+- Guard non-dict JSON and invalid numeric values as KIND_SHAPE
+- Classify shape changes as KIND_SHAPE in remaining ten collectors
+- Keep a HEAD 404 when the GET that should confirm it fails
+- Confirm a HEAD 404 with GET, so ocean is not reported dead
+- Skip host cgroupns probe behind the socket proxy
+- Update 19 languages to the changed English, so none shows old text
+- Require two consecutive collector notices before pushing
+- Keep the CPU cap when an affinity limit hides CPUs
+- Say how old each balance is, and warn when it is stale
+
+### Maintenance
+
+- Format the ratings cap test
+- Format the import writer's signature
+- Format the restore volume snapshot helper
+- Apply the pinned formatter to copy recovery
+
+### Other
+
+- Keep Repocket observations and recoveries in account order
+- Reject stale Repocket collector writes after account changes
+- Use current-account balances for Repocket payouts
+- Keep Repocket payout history when its email is unchanged
+- Deduplicate receipt refreshes and honor script line endings
+- Reject incomplete PacketStream assignments
+- Space out incomplete receipt refreshes
+- Keep valid receipt answers and skip inactive scripts
+- Roll back a failed earnings import on Exception only
+- Run the earnings import on the shared connection again
+- Link to the Umbrel App Store submission
+- Rate longevity fair from the dated governance contract
+- Bring the listing up to date with the live micronode docs (#1071)
+
+### Performance
+
+- Stop reparsing the catalog in every socket-policy test
+- Cut cashpilot-ui peak memory via incremental vacuum and shared SSL context
+
+### Testing
+
+- Detect cuts past the 5-entry history and close three timing gaps
+- Take the per-destination host drops out of the no-host-drops variant too
+- Prove each layer of the Desktop fence on a real KVM runner
+- Cover graceful removal of restored services and proxied copies
+- Check unknown lifetime through the endpoint
+- Pin the dual-stack test's TLS client to TLS 1.3
+- Time the stop budget on a controlled clock
+- Catch ';#' comments and zsh errors in the pasted blocks
+- Find the restore's up -d inside its subshell
+- Take a free descriptor past 1024 instead of overwriting fd 1100
+- Make the stop-timeout test fail when STOP_TIMEOUT is ignored
+- Give dashboard_host the image CMD as sys.argv holds it
+- Read the lock holder's pipe with a selector, not select()
+- Fail instead of hanging when the lock holder never says it holds the lock
+- Keep the fleet port off in every test, whatever the shell exports
+- Kill and reap every race-test child when the test fails
+- Prove a failed fleet server closes its connections and its socket
+- Cover the port clash, the start race, the serving task and loose keys
+- Stub only iptables-save in the leftovers read test
+- Reach the server proof's probes before asserting the rerun
+- Make the network-change test fail when the retry is gone
+- Keep every root path under the test's own folder
+- Name the commit the server seed golden came from
+- Prove a guard raise under way cannot undo Desktop's Stop
+- Retry a self-test whose guest write failed through the guard's own gate
+- Require the cut count to rise at the lower and again by the end
+- Pin six systemd-host tests to a host that is not Unraid
+- Require the repaired FORWARD jump at position 1
+- Model a missing chain in the host test that has no proven cut
+- Check what FORWARD does with a policy-routed prefix, not that a drop line exists
+- Assert which units a Desktop install enables for boot
+- Pin initial branch in literal-path stray test
+- Catch missed session writes and async loop suspension
+- Verify worker imports at their copied image paths
+- Make session, worker, and test isolation regressions fail
+- Keep the heartbeat identity tests off the session database
+- Pin that a failed staged move recovers on the next beat
+- Keep an owner's Start when a source trip follows a refused removal
+- Nothing measured gives no total and names every platform
+- Check removal guards in the function that runs them
+- Free the settling start even when a heartbeat test fails
+- Keep the removal guard audit across inventory reporting
+- Exercise the tunnel replacement guard on a real daemon
+- A copy a trip reaches mid-move stays held in the old tunnel
+- Drive the current bell code in the recovery-reason escaping test
+- Teach the removal-guard map about the gate check and _undo_clone
+- Guard the inner DNS chain's priority and document the bounded heartbeat wait
+- Cover interrupted move removal guards
+- Check recovery reason escaping in Fleet and the bell
+- Preserve the empty-key override during recovery
+- Support inline layout in the fake DOM
+- Check the recreate command in the strings themselves, in every language
+- Name the receiver the serial deploy maps
+- Give the row and claim-modal checks the readingAge helper they now call
+- Keep reset-day coverage stable across midnight
+
 ## [3.4.0] - 2026-12-01
 
 ### CI
