@@ -1411,6 +1411,10 @@
     "text": "Het wachtwoord is niet juist.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Geef aan in welke valuta deze eerdere uitbetaling is gedaan. CashPilot gaat alleen bij een uitbetaling van vandaag uit van {currency}.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period moet week, month, year of all zijn",
     "source": "ac45399d4662"

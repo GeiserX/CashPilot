@@ -1411,6 +1411,10 @@
     "text": "Parola doğru değil.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Bu önceki ödemenin hangi para biriminde yapıldığını belirtin. CashPilot yalnızca bugünün tarihli bir ödeme için {currency} varsayar.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "dönem week, month, year veya all olmalıdır",
     "source": "ac45399d4662"

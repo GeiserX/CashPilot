@@ -1411,6 +1411,10 @@
     "text": "Kata sandi salah.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Sebutkan mata uang pembayaran penarikan sebelumnya ini. CashPilot hanya menganggap {currency} untuk penarikan bertanggal hari ini.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period harus week, month, year, atau all",
     "source": "ac45399d4662"

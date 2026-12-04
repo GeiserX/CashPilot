@@ -1025,6 +1025,28 @@ _UP = [_status("charlie", 1, status="running", fatal=None)]
 _ALL_UP = [_status(n, w, status="running", fatal=None) for n, w in (("charlie", 1), ("alpha", 2), ("bravo", 3))]
 
 
+class TestKeyedReadingSkip:
+    """A reading dropped because its account setting is missing or changed leaves a log line."""
+
+    def _run(self, caplog, keyed):
+        key = (lambda slug: "iproyal_email" if slug == "iproyal" else None) if keyed else (lambda slug: None)
+        with (
+            patch.object(catalog, "payout_account_key", key),
+            patch.object(main.database, "payout_account", AsyncMock(return_value=None)),
+            caplog.at_level("INFO", logger=main.logger.name),
+        ):
+            _collect(None, _Alerts(), _UP)
+        return [r for r in caplog.records if "Skipped the iproyal reading" in r.getMessage()]
+
+    def test_the_skip_is_logged_without_the_account(self, caplog):
+        records = self._run(caplog, keyed=True)
+        assert len(records) == 1
+        assert "@" not in records[0].getMessage()
+
+    def test_an_unkeyed_reading_is_not_skipped(self, caplog):
+        assert self._run(caplog, keyed=False) == []
+
+
 class TestCollectorSaysDisabled:
     def test_a_balance_read_does_not_rearm_an_active_crash_loop(self, monkeypatch):
         alerts = _Alerts()
