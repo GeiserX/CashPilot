@@ -225,7 +225,9 @@ class TestProviderForbidsWhatCashPilotDoes:
 class TestSourcedPerIpLimits:
     """Values must trace to a provider statement; see docs/research/per-ip-device-limits.md."""
 
-    @pytest.mark.parametrize("slug", ["honeygain", "iproyal", "spide", "earnfm", "ebesucher", "mysterium"])
+    @pytest.mark.parametrize(
+        "slug", ["honeygain", "iproyal", "spide", "earnfm", "ebesucher", "mysterium", "packetstream"]
+    )
     def test_the_documented_services_declare_one_per_ip(self, slug):
         """spide was MISSING from this list, and that is how the bug shipped.
 
@@ -261,7 +263,7 @@ class TestSourcedPerIpLimits:
                     "docs/research/per-ip-device-limits.md before claiming this."
                 )
 
-    @pytest.mark.parametrize("slug", ["repocket", "proxyrack", "packetstream", "bitping", "urnetwork"])
+    @pytest.mark.parametrize("slug", ["repocket", "proxyrack", "bitping", "urnetwork"])
     def test_services_with_no_provider_source_stay_absent(self, slug):
         """A widely-repeated review-site number is not a source.
 
