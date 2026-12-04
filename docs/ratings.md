@@ -132,7 +132,7 @@ What a cited con or pro may rest on:
 | <a href="#nodle">Nodle</a> | F | 1 of 20 | 8 | <span class="ratings-con" title="One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply.">One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply.</span> | 2026-11-04 |
 | <a href="#spide">Spide</a> | F | 1 of 20 | 9 | <span class="ratings-con" title="CashPilot does not run Spide: you use the provider&#x27;s own app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run Spide: you use the provider's own app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-04 |
 | <a href="#theta-edge">Theta Edge Node</a> | F | 1 of 20 | 9 | <span class="ratings-con" title="CashPilot does not run Theta Edge: you use the provider&#x27;s own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run Theta Edge: you use the provider's own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-04 |
-| <a href="#titan">Titan Network</a> | F | 1 of 20 | 8 | <span class="ratings-con" title="Titan&#x27;s own help says a running node does not guarantee earnings: with no task assigned it earns nothing, and rewards are in the TNT token.">Titan's own help says a running node does not guarantee earnings: with no task assigned it earns nothing, and rewards are in the TNT token.</span> | 2026-11-04 |
+| <a href="#titan">Titan Network</a> | F | 1 of 20 | 8 | <span class="ratings-con" title="Titan&#x27;s Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.">Titan's Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.</span> | 2026-11-04 |
 | <a href="#wipter">Wipter</a> | F | 1 of 20 | 9 | <span class="ratings-con" title="CashPilot does not run Wipter: you use the provider&#x27;s own desktop or phone app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run Wipter: you use the provider's own desktop or phone app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-13 |
 | <a href="#kryptex-tari-randomx">Kryptex Pool (Tari RandomX)</a> | F | 0 of 20 | 10 | <span class="ratings-con" title="None found">None found</span> | 2026-12-03 |
 
@@ -1597,7 +1597,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The NC token launched in January 2025; we found no pattern of reports about claims either way. |
 | Payout terms | Unknown | Sources disagree on whether earning now requires staking NC; not confirmed on Nodepay's own pages. |
 | Account safety | Fair | Removed 300,000+ bot accounts, cancelled 17 billion points |
-| Fit with how CashPilot runs it | Fair | Browser extension, CashPilot cannot deploy or update it |
+| Fit with how CashPilot runs it | Fair | Nodepay V2 runs on the web, Android, and iOS. CashPilot cannot deploy or update it. |
 | Traffic transparency | Unknown | Not documented on pages we read. |
 | Privacy | Unknown | Not reviewed. |
 | Identity checks | Unknown | Claiming needs a Solana wallet; the email, Discord and X checks in the guide we read earn a bonus medal and are not required. We found nothing else on what a claim asks for. |
@@ -1609,7 +1609,7 @@ What a cited con or pro may rest on:
 
 - In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points. [Source](https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know), checked 2026-11-04.
 - Rewards are points converted to the NC token, so their value rests on the token. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml), checked 2026-11-04.
-- CashPilot does not run Nodepay: you use the provider's own browser extension, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml), checked 2026-11-04.
+- Use Nodepay V2 on the web, Android, or iOS. CashPilot cannot deploy or update Nodepay. We did not check its terms for container use. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml), checked 2026-11-04.
 
 **Pros**
 
@@ -1993,12 +1993,12 @@ What a cited con or pro may rest on:
 | Privacy | Unknown | Not reviewed. |
 | Identity checks | Unknown | Not documented. |
 | Support | Unknown | No pattern found. |
-| Earnings realism | Poor | No task means no earnings, rewards in TNT |
+| Earnings realism | Poor | Galileo testnet nodes earned TNT4 only by completing assigned tasks. |
 | Longevity | Unknown | We did not confirm the company behind Titan. |
 
 **Cons**
 
-- Titan's own help says a running node does not guarantee earnings: with no task assigned it earns nothing, and rewards are in the TNT token. [Source](https://titannet.gitbook.io/titan-network-en/galileo-testnet/f.a.q./how-to-increase-node-rewards), checked 2026-11-04.
+- Titan's Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task. [Source](https://titannet.gitbook.io/titan-network-en/galileo-testnet/f.a.q./how-to-increase-node-rewards), checked 2026-11-04.
 - CashPilot does not run Titan: you use the provider's own app or extension, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/titan.yml), checked 2026-11-04.
 
 **Pros**

@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "Le ricompense sono punti convertiti nel token NC, quindi il loro valore dipende dal token."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot non esegue Nodepay: usi l'estensione per browser del fornitore, quindi CashPilot non può distribuirla né aggiornarla per te. I suoi termini non sono stati verificati per l'uso in container."
-  source: "08a3715c74a3"
+  text: "Usa Nodepay V2 sul web, su Android o su iOS. CashPilot non può distribuire né aggiornare Nodepay. Non abbiamo verificato le sue condizioni per l'uso nei container."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "Condivisione di banda DePIN per l'AI - estensione per browser"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "La stessa assistenza di Titan dice che un nodo attivo non garantisce guadagni: senza un'attività assegnata non guadagna nulla, e le ricompense sono nel token TNT."
-  source: "bc5de572a095"
+  text: "La rete di test Galileo di Titan pagava le ricompense dei nodi in TNT4. Un nodo online senza un'attività assegnata non guadagnava nulla."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot non esegue Titan: usi l'app o l'estensione del fornitore, quindi CashPilot non può distribuirla né aggiornarla per te. I suoi termini non sono stati verificati per l'uso in container."
   source: "c5b81574c185"

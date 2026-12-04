@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "보상은 NC 토큰으로 전환되는 포인트이므로, 그 가치는 토큰에 달려 있습니다."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot은 Nodepay를 실행하지 않습니다. 제공업체의 자체 브라우저 확장 프로그램을 사용하므로 CashPilot이 대신 배포하거나 업데이트할 수 없습니다. 컨테이너 사용에 관한 약관은 확인하지 않았습니다."
-  source: "08a3715c74a3"
+  text: "Nodepay V2는 웹, Android 또는 iOS에서 이용하세요. CashPilot은 Nodepay를 배포하거나 업데이트할 수 없습니다. 컨테이너 사용에 관한 약관은 확인하지 않았습니다."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "AI용 DePIN 대역폭 공유 - 브라우저 확장 프로그램"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "Titan 도움말에 따르면 노드를 실행한다고 수익이 보장되지 않습니다: 할당된 작업이 없으면 아무것도 벌지 못하며, 보상은 TNT 토큰으로 지급됩니다."
-  source: "bc5de572a095"
+  text: "Titan의 Galileo 테스트넷은 노드 보상을 TNT4로 지급했습니다. 노드가 온라인 상태여도 할당된 작업이 없으면 수익이 없었습니다."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot은 Titan을 실행하지 않습니다. 제공업체의 자체 앱이나 확장 프로그램을 사용하므로 CashPilot이 대신 배포하거나 업데이트할 수 없습니다. 컨테이너 사용에 관한 약관은 확인하지 않았습니다."
   source: "c5b81574c185"

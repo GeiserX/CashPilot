@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "Ödüller NC token'a dönüştürülen puanlardır, bu yüzden değerleri token'a bağlıdır."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot, Nodepay'i çalıştırmaz: sağlayıcının kendi tarayıcı eklentisini kullanırsınız, bu yüzden CashPilot onu sizin için dağıtamaz veya güncelleyemez. Kullanım koşulları konteyner kullanımı açısından incelenmedi."
-  source: "08a3715c74a3"
+  text: "Nodepay V2'yi web'de, Android'de veya iOS'te kullanın. CashPilot, Nodepay'i dağıtamaz veya güncelleyemez. Kapsayıcılarda kullanımla ilgili koşullarını incelemedik."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "Yapay zekâ için DePIN bant genişliği paylaşımı - tarayıcı eklentisi"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "Titan'ın kendi yardım sayfasına göre çalışan bir düğüm kazanç garantisi vermez: atanmış görev yoksa hiçbir şey kazanmaz ve ödüller TNT token cinsindendir."
-  source: "bc5de572a095"
+  text: "Titan'ın Galileo test ağı, düğüm ödüllerini TNT4 olarak ödedi. Çevrimiçi olan bir düğüm, kendisine görev atanmadığında hiçbir şey kazanmadı."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot, Titan'ı çalıştırmaz: sağlayıcının kendi uygulamasını veya eklentisini kullanırsınız, bu yüzden CashPilot onu sizin için dağıtamaz veya güncelleyemez. Kullanım koşulları konteyner kullanımı açısından incelenmedi."
   source: "c5b81574c185"

@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "Reward berupa poin yang dikonversi menjadi token NC, sehingga nilainya bergantung pada token tersebut."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot tidak menjalankan Nodepay: Anda menggunakan ekstensi browser milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
-  source: "08a3715c74a3"
+  text: "Gunakan Nodepay V2 di web, Android, atau iOS. CashPilot tidak dapat memasang atau memperbarui Nodepay. Kami belum memeriksa ketentuannya untuk penggunaan di dalam kontainer."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "Berbagi bandwidth DePIN untuk AI - ekstensi browser"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "Bantuan Titan sendiri menyebutkan bahwa node yang berjalan tidak menjamin penghasilan: tanpa tugas yang diberikan, node tidak menghasilkan apa pun, dan reward dalam token TNT."
-  source: "bc5de572a095"
+  text: "Testnet Galileo milik Titan membayar imbalan node dalam TNT4. Node yang online tidak memperoleh apa pun jika tidak mendapat tugas."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot tidak menjalankan Titan: Anda menggunakan aplikasi atau ekstensi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
   source: "c5b81574c185"

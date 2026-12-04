@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "奖励是兑换为 NC 代币的积分，因此其价值取决于该代币。"
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot 不运行 Nodepay：你需要使用提供商自己的浏览器扩展，因此 CashPilot 无法替你部署或更新它。尚未核查其条款是否允许在容器中运行。"
-  source: "08a3715c74a3"
+  text: "请在网页端、Android 或 iOS 上使用 Nodepay V2。CashPilot 无法部署或更新 Nodepay。我们未核查其关于在容器中使用的条款。"
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "面向 AI 的 DePIN 带宽共享 - 浏览器扩展"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "Titan 自己的帮助文档说，节点在运行并不保证有收益：没有分配任务时就没有收益，而且奖励以 TNT 代币发放。"
-  source: "bc5de572a095"
+  text: "Titan 的 Galileo 测试网以 TNT4 支付节点奖励。在线节点如果没有分配到任务，就没有收益。"
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot 不运行 Titan：你需要使用提供商自己的应用或扩展，因此 CashPilot 无法替你部署或更新它。尚未核查其条款是否允许在容器中运行。"
   source: "c5b81574c185"

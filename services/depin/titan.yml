@@ -81,11 +81,12 @@ rating:
     privacy: Not reviewed.
     identity_checks: Not documented.
     support: No pattern found.
-    earnings_realism: No task means no earnings, rewards in TNT
+    earnings_realism: Galileo testnet nodes earned TNT4 only by completing assigned tasks.
     longevity: We did not confirm the company behind Titan.
   cons:
-  - text: 'Titan''s own help says a running node does not guarantee earnings: with no task assigned it
-      earns nothing, and rewards are in the TNT token.'
+  - text: >-
+      Titan's Galileo testnet paid node rewards in TNT4. An online node earned
+      nothing without an assigned task.
     criterion: earnings_realism
     kind: terms
     source: https://titannet.gitbook.io/titan-network-en/galileo-testnet/f.a.q./how-to-increase-node-rewards

@@ -75,7 +75,7 @@ rating:
     payout_terms: Sources disagree on whether earning now requires staking NC; not confirmed on Nodepay's
       own pages.
     account_safety: Removed 300,000+ bot accounts, cancelled 17 billion points
-    terms_fit: Browser extension, CashPilot cannot deploy or update it
+    terms_fit: Nodepay V2 runs on the web, Android, and iOS. CashPilot cannot deploy or update it.
     traffic_transparency: Not documented on pages we read.
     privacy: Not reviewed.
     identity_checks: Claiming needs a Solana wallet; the email, Discord and X checks in the guide we
@@ -95,8 +95,9 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Nodepay: you use the provider''s own browser extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: >-
+      Use Nodepay V2 on the web, Android, or iOS. CashPilot cannot deploy or
+      update Nodepay. We did not check its terms for container use.
     criterion: terms_fit
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml
