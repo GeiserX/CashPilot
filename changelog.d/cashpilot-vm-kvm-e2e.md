@@ -1,1 +1,2 @@
 - A KVM end-to-end workflow installs the Secure VM in Desktop mode on a real runner, checks each layer of its fence with a positive control, and runs two broken renders that must each fail the step for the layer they take out.
+- A Desktop install no longer times out waiting for the fence: the guard timer now starts only after the network watcher counts events, so the first pass can connect the guest instead of the one a minute later.

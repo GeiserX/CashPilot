@@ -5788,3 +5788,26 @@ guest_run
 def test_a_firewalld_list_names_the_veth_only_by_its_whole_name(listing, want):
     out = _ok(_desktop('fw_lists_veth "$1" && echo yes || echo no', listing))
     assert out.strip() == want
+
+
+def test_install_starts_the_guard_timer_only_once_the_watcher_counts_events():
+    # The timer's first pass, started before the watcher's count, cannot
+    # connect the guest, and the watcher's own start of a pass queues nothing
+    # while it runs: the guest then waited a minute for the next pass, past
+    # install's 60 s wait for the fence (seen on a real KVM kernel).
+    body = r"""
+CALLS=$(mktemp)
+rm -f "$RUN_DIR/net.events"
+is_unraid() { return 1; }
+systemctl() {
+  echo "systemctl $* count=[$(net_events_read)]" >>"$CALLS"
+  if [ "$2" = cashpilot-vm-netwatch.service ]; then echo "ab 0" >"$RUN_DIR/net.events"; fi
+}
+svc_start; cat "$CALLS"
+"""
+    assert _ok(_desktop(body)).splitlines() == [
+        "systemctl start cashpilot-vm-net.service count=[]",
+        "systemctl start cashpilot-vm-netwatch.service count=[]",
+        "systemctl start cashpilot-vm-guard.timer count=[ab 0]",
+        "systemctl start cashpilot-vm.service count=[ab 0]",
+    ]

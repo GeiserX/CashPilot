@@ -2319,8 +2319,16 @@ svc_start() {
     guest_pid >/dev/null || "$BIN" run --daemonize
   else
     systemctl start cashpilot-vm-net.service
+    # Desktop mode: no pass connects the guest until the watcher publishes
+    # its count. The watcher starts a pass once it has, but that start queues
+    # nothing while the timer's first pass runs, so the timer starts only
+    # after the count: else the guest waits a whole minute for the next pass.
+    if is_desktop; then
+      systemctl start cashpilot-vm-netwatch.service
+      local i=0
+      while [ -z "$(net_events_read)" ] && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+    fi
     systemctl start cashpilot-vm-guard.timer
-    if is_desktop; then systemctl start cashpilot-vm-netwatch.service; fi
     systemctl start cashpilot-vm.service
   fi
 }
