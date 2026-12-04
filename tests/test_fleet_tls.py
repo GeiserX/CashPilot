@@ -998,8 +998,8 @@ def _run_competitor(folder: Path, results: dict) -> threading.Thread:
 
     def go():
         try:
-            identity, ctx, sock = fleet_tls._prepare(folder, "127.0.0.1", 0)
-            sock.close()
+            identity, ctx, socks = fleet_tls._prepare(folder, "127.0.0.1", 0)
+            fleet_tls._close_sockets(socks)
             results["competitor"] = identity.endpoint_id
         except Exception as exc:  # noqa: BLE001 - reported by the test
             results["competitor"] = exc
@@ -1035,7 +1035,7 @@ def test_two_starts_without_hard_links_publish_one_identity(tmp_path, monkeypatc
     monkeypatch.setattr(fleet_tls.os, "link", no_links)
     monkeypatch.setattr(fleet_tls.os, "open", open_with_a_competitor)
     first = fleet_tls._prepare(tmp_path, "127.0.0.1", 0)
-    first[2].close()
+    fleet_tls._close_sockets(first[2])
     threads[0].join(timeout=10)
     assert results["competitor"] == first[0].endpoint_id, "the second start replaced the first one's identity"
     assert _pair_matches(tmp_path, first[0].endpoint_id)
@@ -1057,7 +1057,7 @@ def test_two_starts_never_mix_their_leaves(tmp_path, monkeypatch):
 
     monkeypatch.setattr(fleet_tls.os, "replace", replace_with_a_competitor)
     first = fleet_tls._prepare(tmp_path, "127.0.0.1", 0)
-    first[2].close()
+    fleet_tls._close_sockets(first[2])
     threads[0].join(timeout=10)
     assert not isinstance(results["competitor"], Exception), results["competitor"]
     assert _pair_matches(tmp_path, first[0].endpoint_id), "the key and chain on disk are from two starts"
@@ -1333,8 +1333,9 @@ open(os.path.join(folder, "ready-" + me), "w").close()
 while not os.path.exists(os.path.join(folder, "go")):
     time.sleep(0.001)
 try:
-    identity, ctx, sock = fleet_tls._prepare(fleet_tls.Path(folder), "127.0.0.1", 0)
-    sock.close()
+    identity, ctx, socks = fleet_tls._prepare(fleet_tls.Path(folder), "127.0.0.1", 0)
+    for sock in socks:
+        sock.close()
     print("OK", identity.endpoint_id)
 except Exception as exc:
     print("ERR", type(exc).__name__, exc)
@@ -2215,6 +2216,137 @@ async def test_a_slow_setup_does_not_hold_up_the_dashboard(tmp_path, monkeypatch
     assert fl.server is None
     await asyncio.sleep(1.5)  # the late setup finishes in its thread
     assert len(made) == 1 and made[0].fileno() == -1, "the late setup kept its socket open"
+
+
+def _has_ipv6_loopback() -> bool:
+    if not socket.has_ipv6:
+        return False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
+#: A name that resolves to both loopbacks, the way ``localhost`` does on most machines.
+DUAL_NAME = "dual-stack.invalid"
+
+
+def _resolve_dual_name(monkeypatch) -> list[str]:
+    real = socket.getaddrinfo
+    asked: list[str] = []
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        asked.append(host)
+        if host == DUAL_NAME:
+            flags = socket.AI_PASSIVE
+            return real("127.0.0.1", port, socket.AF_INET, socket.SOCK_STREAM, 0, flags) + real(
+                "::1", port, socket.AF_INET6, socket.SOCK_STREAM, 0, flags
+            )
+        return real(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(fleet_tls.socket, "getaddrinfo", getaddrinfo)
+    return asked
+
+
+def _tls_version(host: str, port: int) -> str | None:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((host, port), timeout=5) as raw, ctx.wrap_socket(raw) as tls:
+        return tls.version()
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="needs an IPv6 loopback")
+def test_a_host_name_binds_every_address_it_resolves_to(tmp_path, monkeypatch):
+    """uvicorn binds the dashboard on every address of a name; the fleet port bound only IPv4."""
+    _resolve_dual_name(monkeypatch)
+    _identity, _ctx, socks = fleet_tls._prepare(tmp_path, DUAL_NAME, 0)
+    try:
+        assert sorted(sock.family for sock in socks) == sorted([socket.AF_INET, socket.AF_INET6]), socks
+        ports = {sock.getsockname()[1] for sock in socks}
+        assert len(ports) == 1, f"one port on every address, got {ports}"
+        (port,) = ports
+        for host in ("127.0.0.1", "::1"):
+            with socket.create_connection((host, port), timeout=5):
+                pass
+    finally:
+        fleet_tls._close_sockets(socks)
+
+
+@pytest.mark.parametrize(
+    ("host", "family"),
+    [
+        pytest.param("127.0.0.1", socket.AF_INET, id="ipv4"),
+        pytest.param("0.0.0.0", socket.AF_INET, id="ipv4-any"),
+        pytest.param("::1", socket.AF_INET6, id="ipv6"),
+    ],
+)
+def test_an_ip_host_binds_that_one_address(tmp_path, monkeypatch, host, family):
+    if family == socket.AF_INET6 and not _has_ipv6_loopback():
+        pytest.skip("needs an IPv6 loopback")
+    asked = _resolve_dual_name(monkeypatch)
+    _identity, _ctx, socks = fleet_tls._prepare(tmp_path, host, 0)
+    try:
+        assert [sock.family for sock in socks] == [family]
+        assert socks[0].getsockname()[0] == host
+        assert host not in asked, "an IP address is bound as it is, never looked up"
+    finally:
+        fleet_tls._close_sockets(socks)
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="needs an IPv6 loopback")
+@pytest.mark.asyncio
+async def test_the_fleet_port_answers_on_both_addresses_of_a_host_name(tmp_path, monkeypatch):
+    from app.main import app
+
+    _resolve_dual_name(monkeypatch)
+    fl = fleet_tls.FleetListener(app, host=DUAL_NAME, port=0, folder=tmp_path)
+    await fl.start()
+    try:
+        assert fl.server is not None and fl.server.started, fleet_tls.status()
+        for host in ("127.0.0.1", "::1"):
+            assert await asyncio.to_thread(_tls_version, host, fl.bound_port) == "TLSv1.3", host
+    finally:
+        await fl.stop()
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.bind((host, fl.bound_port))  # stop() let go of every address
+
+
+def test_a_stuck_setup_does_not_hold_the_loop_close(tmp_path, monkeypatch):
+    """The setup runs on its own daemon thread, not in the loop's default executor.
+
+    The loop waits for its default executor when it closes, up to 300 s, so a
+    setup stuck in an fsync held the process exit after the lifespan had
+    already given up on it.
+    """
+    stuck = threading.Event()
+    entered = threading.Event()
+    real_load = fleet_tls.load_or_create_identity
+
+    def stuck_load(*args, **kwargs):
+        entered.set()
+        stuck.wait(30)
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(fleet_tls, "load_or_create_identity", stuck_load)
+    monkeypatch.setattr(fleet_tls, "SETUP_TIMEOUT", 0.2)
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(fl.start())
+        assert entered.is_set(), "the setup never ran"
+        s = fleet_tls.status()
+        assert s["state"] == "listener_failed" and "not ready within" in s["error"], s
+        # What asyncio.run and uvicorn do on the way out.
+        loop.run_until_complete(asyncio.wait_for(loop.shutdown_default_executor(), 2))
+        setup = [t for t in threading.enumerate() if t.name == "fleet-port-setup"]
+        assert setup and all(t.daemon for t in setup), "the setup thread would hold the process exit"
+    finally:
+        stuck.set()
+        loop.close()
 
 
 # ---------------------------------------------------------------------------
