@@ -28,12 +28,14 @@ import asyncio
 import contextlib
 import datetime as dt
 import errno
+import ipaddress
 import logging
 import os
 import secrets
 import socket
 import ssl
 import sys
+import threading
 import time
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
@@ -866,7 +868,59 @@ class _ListenerError(Exception):
         self.eid = eid
 
 
-def _prepare(folder: Path, host: str, port: int) -> tuple[Identity, ssl.SSLContext, socket.socket]:
+def _bind(host: str, port: int) -> list[socket.socket]:
+    """The listening sockets of the fleet port, on the addresses the dashboard listens on.
+
+    An IP address binds that one address, as before. A name binds every
+    address it resolves to, the way uvicorn binds the dashboard (asyncio's
+    ``create_server``): ``localhost`` is ``127.0.0.1`` and ``::1``. With port 0,
+    every address gets the port the first one was given.
+    """
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        return [socket.create_server((host, port), family=family)]
+    socks: list[socket.socket] = []
+    seen: set[tuple[int, Any]] = set()
+    try:
+        for family, kind, proto, _name, addr in socket.getaddrinfo(
+            host, port, socket.AF_UNSPEC, socket.SOCK_STREAM, 0, socket.AI_PASSIVE
+        ):
+            if (family, addr) in seen:
+                continue
+            seen.add((family, addr))
+            try:
+                sock = socket.socket(family, kind, proto)
+            except OSError:
+                continue  # a family this machine has no support for, as asyncio skips it
+            socks.append(sock)
+            if os.name not in ("nt", "cygwin"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if family == socket.AF_INET6:
+                # One socket per family, as asyncio does: an IPv6 one must not take IPv4 too.
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            if port == 0 and len(socks) > 1:
+                addr = (addr[0], socks[0].getsockname()[1], *addr[2:])
+            sock.bind(addr)
+            sock.listen()
+        if not socks:
+            raise OSError(f"{host} resolves to no address this machine can listen on")
+    except BaseException:
+        _close_sockets(socks)
+        raise
+    return socks
+
+
+def _close_sockets(socks: list[socket.socket]) -> None:
+    for sock in socks:
+        with contextlib.suppress(OSError):
+            sock.close()
+
+
+def _prepare(folder: Path, host: str, port: int) -> tuple[Identity, ssl.SSLContext, list[socket.socket]]:
     """Everything blocking the fleet port needs, run in a thread.
 
     The key files are read, made or repaired and the certificate loaded under
@@ -879,19 +933,53 @@ def _prepare(folder: Path, host: str, port: int) -> tuple[Identity, ssl.SSLConte
         except OSError as exc:  # ssl.SSLError is an OSError
             raise _ListenerError(identity.endpoint_id, exc) from exc
     try:
-        family = socket.AF_INET6 if ":" in host else socket.AF_INET
-        sock = socket.create_server((host, port), family=family)
+        socks = _bind(host, port)
     except OSError as exc:
         raise _ListenerError(identity.endpoint_id, exc) from exc
-    return identity, ctx, sock
+    return identity, ctx, socks
+
+
+def _prepare_in_thread(folder: Path, host: str, port: int) -> asyncio.Future:
+    """Run ``_prepare`` on its own daemon thread and give its result to this loop.
+
+    Not the loop's default executor: the loop waits for that one when it
+    closes, up to 300 s, so a setup stuck in an ``fsync`` would hold the
+    process exit long after the lifespan gave up on it. Nothing waits for a
+    daemon thread.
+    """
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future = loop.create_future()
+
+    def settle(result: Any, exc: BaseException | None) -> None:
+        if fut.done():  # nobody takes the result: it must not keep the port
+            if result is not None:
+                _close_sockets(result[2])
+        elif exc is not None:
+            fut.set_exception(exc)
+        else:
+            fut.set_result(result)
+
+    def run() -> None:
+        result, error = None, None
+        try:
+            result = _prepare(folder, host, port)
+        except BaseException as exc:  # noqa: BLE001 - handed to the awaiting task
+            error = exc
+        try:
+            loop.call_soon_threadsafe(settle, result, error)
+        except RuntimeError:  # the loop closed meanwhile
+            if result is not None:
+                _close_sockets(result[2])
+
+    threading.Thread(target=run, name="fleet-port-setup", daemon=True).start()
+    return fut
 
 
 def _close_late_socket(fut: asyncio.Future) -> None:
     """A setup that finished after the lifespan gave up on it must not keep its port."""
     if fut.cancelled() or fut.exception() is not None:
         return
-    with contextlib.suppress(OSError):
-        fut.result()[2].close()
+    _close_sockets(fut.result()[2])
 
 
 class FleetListener:
@@ -944,9 +1032,9 @@ class FleetListener:
             return
         folder = self.folder or data_dir()
         host = self.host or dashboard_host()
-        fut = asyncio.get_running_loop().run_in_executor(None, _prepare, folder, host, self.port)
+        fut = _prepare_in_thread(folder, host, self.port)
         try:
-            identity, ctx, sock = await asyncio.wait_for(asyncio.shield(fut), SETUP_TIMEOUT)
+            identity, ctx, socks = await asyncio.wait_for(asyncio.shield(fut), SETUP_TIMEOUT)
         except TimeoutError:
             fut.add_done_callback(_close_late_socket)
             error = f"its key files, certificate and socket were not ready within {SETUP_TIMEOUT:g} s"
@@ -1002,7 +1090,7 @@ class FleetListener:
             logger.error("The fleet port stays closed: could not write the fleet identity in %s: %s", folder, exc)
             return
         eid = identity.endpoint_id
-        self.bound_port = sock.getsockname()[1]
+        self.bound_port = socks[0].getsockname()[1]
 
         try:
             import uvicorn
@@ -1018,13 +1106,12 @@ class FleetListener:
             )
             self.server = _make_server_class()(config)
             self.server.on_started = lambda: self._on_started(host, eid)
-            self.task = asyncio.create_task(self._serve(sock, eid), name="fleet-port")
+            self.task = asyncio.create_task(self._serve(socks, eid), name="fleet-port")
         except BaseException:
-            # The socket is bound and no serving task owns it yet: close it
-            # here, or the port stays taken with nothing serving it.
+            # The sockets are bound and no serving task owns them yet: close
+            # them here, or the port stays taken with nothing serving it.
             self.server = None
-            with contextlib.suppress(OSError):
-                sock.close()
+            _close_sockets(socks)
             raise
         loop = asyncio.get_running_loop()
         deadline = loop.time() + STARTUP_TIMEOUT
@@ -1100,10 +1187,10 @@ class FleetListener:
             if transport is not None and not transport.is_closing():
                 transport.close()
 
-    async def _serve(self, sock: socket.socket, eid: str) -> None:
+    async def _serve(self, socks: list[socket.socket], eid: str) -> None:
         """Run the fleet server. This task owns the status from "running" on."""
         try:
-            await self.server.serve(sockets=[sock])
+            await self.server.serve(sockets=socks)
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - uvicorn exits the process on startup errors
             _set_status(state="listener_failed", port=self.port, error=str(exc) or type(exc).__name__, endpoint_id=eid)
             logger.error("The fleet port stopped: %s. The dashboard keeps working on its own port.", exc)
@@ -1127,8 +1214,7 @@ class FleetListener:
             # No new connections.
             for server in getattr(self.server, "servers", None) or []:
                 server.close()
-            with contextlib.suppress(OSError):
-                sock.close()
+            _close_sockets(socks)
             # uvicorn shuts its connections down only in its own shutdown,
             # which a failed or cancelled main loop never reaches. Do it the
             # way uvicorn does: an idle keep-alive connection closes now, and
