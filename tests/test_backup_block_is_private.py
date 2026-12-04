@@ -158,6 +158,8 @@ docker() {{
 #: run``: the client's pid goes to $FAKE_STATE/client.pid and the copy's to
 #: $FAKE_STATE/container-<its --name, or copy>.pid, which ``docker rm -f``
 #: kills. A lock released while the copy runs adds "copy-running-at-release".
+#: ``docker ps`` lists the copies still running; with FAIL_RM set, ``docker
+#: rm`` fails and leaves the copy running.
 FAKE_DOCKER_BIN = r"""#!/usr/bin/env bash
 pause() { : > "$PAUSE_DIR/reached"; while [ ! -e "$PAUSE_DIR/go" ]; do sleep 0.05; done; }
 log() { if [ -n "$CALLS" ]; then echo "$1" >> "$CALLS"; fi; }
@@ -198,6 +200,7 @@ $script";;
     name="${@: -1}"
     log "rm $name"
     f="$FAKE_STATE/container-$name.pid"
+    if [ -n "$FAIL_RM" ]; then echo "Error response from daemon: cannot remove container $name" >&2; exit 1; fi
     if [ -n "$FAKE_STATE" ] && alive "$f"; then
       pid="$(cat "$f")"
       pkill -9 -P "$pid"
@@ -207,6 +210,12 @@ $script";;
     fi
     echo "Error response from daemon: No such container: $name" >&2
     exit 1;;
+  ps)
+    log "ps $*"
+    for f in "$FAKE_STATE"/container-*.pid; do
+      if [ -n "$FAKE_STATE" ] && alive "$f"; then name="${f##*/container-}"; echo "id-${name%.pid}"; fi
+    done
+    exit 0;;
   compose)
     if [ -n "$CALLS" ]; then echo "$2" >> "$CALLS"; fi
     if [ "$PAUSE_AT" = "before-$2" ]; then pause; fi
@@ -428,6 +437,64 @@ def test_a_killed_copy_client_cannot_leave_the_copy_running_without_the_lock(tmp
         assert not _alive(copy), "the copy outlived the restore"
         assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
         assert "up" not in steps
+    finally:
+        (pause / "go").touch()
+        if restore.poll() is None:
+            restore.kill()
+            restore.wait()
+        if copy is not None and _alive(copy):
+            os.kill(copy, signal.SIGKILL)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the stand-in for docker needs bash")
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_copy_that_cannot_be_removed_keeps_the_lock(tmp_path, shell):
+    """``docker rm -f`` can fail while the copy still runs, for example when the daemon refuses it.
+
+    The trap used to ignore that failure and let the lock go, so a second
+    restore could run beside the copy. The lock now stays, and the restore
+    says why and fails.
+    """
+    if shutil.which(shell) is None:
+        pytest.skip(f"needs {shell}")
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("old db")
+    state = tmp_path / "state"
+    state.mkdir()
+    pause = tmp_path / "pause"
+    pause.mkdir()
+    calls = tmp_path / "calls"
+    env = _restore_env(
+        tmp_path,
+        backup,
+        data,
+        PAUSE_DIR=str(pause),
+        PAUSE_AFTER=".fernet_key",
+        FAKE_STATE=str(state),
+        CALLS=str(calls),
+        FAIL_RM="1",
+    )
+    with (tmp_path / "out").open("w") as out:
+        argv = [shell, "-f", "-c"] if shell == "zsh" else [shell, "-c"]
+        restore = subprocess.Popen([*argv, _restore_block()], cwd=tmp_path, env=env, stdout=out, stderr=out)
+    copy = None
+    try:
+        assert _wait_for(pause / "reached", restore), (tmp_path / "out").read_text()
+        (container,) = state.glob("container-*.pid")
+        copy = int(container.read_text())
+        os.kill(int((state / "client.pid").read_text()), signal.SIGKILL)
+        restore.wait(timeout=15)
+        said = (tmp_path / "out").read_text()
+        steps = calls.read_text().splitlines()
+        assert "rm cashpilot-restore-copy" in steps, steps
+        assert any(step.startswith("ps ") for step in steps), f"the trap never checked for the copy: {steps}"
+        assert "release-lock" not in steps, f"the lock was let go while the copy ran: {steps}"
+        assert (data / ".restore.lock").is_dir(), "the lock went while the copy still ran"
+        assert "Could not remove the copy container cashpilot-restore-copy" in said, said
+        assert "up" not in steps and "compose up ran" not in said, steps
+        assert _alive(copy), "the stand-in copy ended; nothing was measured"
     finally:
         (pause / "go").touch()
         if restore.poll() is None:
