@@ -44,6 +44,17 @@ def test_grass_stage_2_manual_payout_uses_usdc(db, has_points):
     assert _add(platform="grass", amount=10, currency="GRASS")["currency"] == "GRASS"
 
 
+def test_a_past_grass_payout_must_name_its_currency(db):
+    """USDC is the current claim's unit; an earlier GRASS payout must not be stored as USDC."""
+    with pytest.raises(HTTPException) as err:
+        _add(platform="grass", amount=5, date="2026-01-15")
+    assert err.value.status_code == 400
+    assert asyncio.run(database.get_payouts("grass")) == []
+    assert _add(platform="grass", amount=5, date="2026-01-15", currency="GRASS")["currency"] == "GRASS"
+    today = main.datetime.now(main.UTC).date().isoformat()
+    assert _add(platform="grass", amount=5, date=today)["currency"] == "USDC"
+
+
 def test_grass_payout_progress_keeps_tokens_and_points_apart(db):
     asyncio.run(database.upsert_earnings("grass", 200.0, "GRASS"))
     _add(platform="grass", amount=5, currency="USDC")
@@ -210,3 +221,13 @@ def test_a_stablecoin_cash_out_counts_in_dollars(db):
         exchange_rates._crypto_usd.clear()
         exchange_rates._crypto_usd.update(saved[0])
         exchange_rates._crypto_last_fetch, exchange_rates._fiat_last_fetch = saved[1], saved[2]
+
+
+def test_claim_figures_share_the_exclusive_minimums_unit():
+    """An exclusive minimum is shown unconverted, so the balance and the shortfall beside it are too."""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "app/static/js/app.js").read_text(encoding="utf-8")
+    assert "t('app.claim.balance_html', { amount: claimAmount(svc.balance) })" in src
+    assert "t('app.claim.remaining', { amount: claimAmount(remaining) })" in src
+    assert "co.min_amount_exclusive ? `&gt; ${claimAmount(minAmount)}`" in src

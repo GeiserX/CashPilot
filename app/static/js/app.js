@@ -3426,20 +3426,24 @@ const CP = (() => {
 
       const pctToMin = comparable && minAmount > 0 ? Math.min(100, (svc.balance / minAmount) * 100) : 0;
       const remaining = comparable ? Math.max(0, minAmount - svc.balance) : 0;
-      const minimumLabel = co.min_amount_exclusive
-        ? `&gt; ${escapeHtml(formatAmount(minAmount, currency))} ${escapeHtml(currency)}`
-        : formatCurrency(minAmount, currency);
+      // An exclusive minimum is shown in the service's own unit, so the claim
+      // figures beside it stay in that unit too: a converted balance next to an
+      // unconverted minimum compares two currencies.
+      const claimAmount = (value) => co.min_amount_exclusive
+        ? `${escapeHtml(formatAmount(value, currency))} ${escapeHtml(currency)}`
+        : formatCurrency(value, currency);
+      const minimumLabel = co.min_amount_exclusive ? `&gt; ${claimAmount(minAmount)}` : claimAmount(minAmount);
 
       const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
         <div class="claim-progress">
           <div class="claim-figures">
-            <span>${t('app.claim.balance_html', { amount: formatCurrency(svc.balance, currency) })}</span>
+            <span>${t('app.claim.balance_html', { amount: claimAmount(svc.balance) })}</span>
             <span>${t('app.claim.minimum_html', { amount: minimumLabel })}</span>
           </div>
           ${co.min_amount_exclusive && !eligible && remaining === 0 ? '' : `<div class="payout-progress payout-progress-lg">
             <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
           </div>`}
-          ${eligible === false && remaining > 0 ? `<p class="claim-why">${t('app.claim.remaining', { amount: formatCurrency(remaining, currency) })}</p>` : ''}
+          ${eligible === false && remaining > 0 ? `<p class="claim-why">${t('app.claim.remaining', { amount: claimAmount(remaining) })}</p>` : ''}
         </div>` : '';
 
       const notesSection = co.notes

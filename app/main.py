@@ -2389,6 +2389,13 @@ async def _run_collection() -> None:
                     if (account_key := catalog.payout_account_key(result.platform)) and (
                         account is None or await database.payout_account(account_key) != account
                     ):
+                        # The account setting is missing or changed while this
+                        # collection ran. Say so, without the account itself, so a
+                        # catalog key the collector never reads is not a silent gap.
+                        logger.info(
+                            "Skipped the %s reading: its account setting is missing or changed since collection started",
+                            result.platform,
+                        )
                         continue
                     account_args = {"account": account} if account is not None else {}
                     if result.error:
@@ -11902,6 +11909,13 @@ async def api_add_payout(request: Request, body: ManualPayout) -> dict[str, Any]
     declared = payouts.min_payout_currency(service)
     if not currency:
         if (service.get("cashout") or {}).get("prefer_payout_currency"):
+            if body.date and body.date != datetime.now(UTC).date().isoformat():
+                # The declared unit is the CURRENT claim's. An earlier cash-out may
+                # have been paid in another unit, so it must say which.
+                raise HTTPException(
+                    status_code=400,
+                    detail=t("api.past_payout_needs_currency", currency=declared),
+                )
             currency = declared
         if not currency:
             history = await database.get_balance_history(body.platform, days=3650)

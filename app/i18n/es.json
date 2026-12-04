@@ -1411,6 +1411,10 @@
     "text": "La contraseña no es correcta.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Indica en qué moneda se pagó esta retirada anterior. CashPilot solo supone {currency} para una retirada con fecha de hoy.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period debe ser week, month, year o all",
     "source": "ac45399d4662"

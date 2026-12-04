@@ -1411,6 +1411,10 @@
     "text": "Mali ang password.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Sabihin kung anong currency ibinayad ang naunang cash-out na ito. Ipinapalagay lang ng CashPilot ang {currency} para sa cash-out na may petsa ngayong araw.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "dapat week, month, year, o all ang period",
     "source": "ac45399d4662"

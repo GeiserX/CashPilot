@@ -1411,6 +1411,10 @@
     "text": "비밀번호가 올바르지 않습니다.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "이전 출금이 어떤 통화로 지급되었는지 지정하세요. CashPilot은 오늘 날짜의 출금에만 {currency}(으)로 간주합니다.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period는 week, month, year 또는 all이어야 합니다",
     "source": "ac45399d4662"

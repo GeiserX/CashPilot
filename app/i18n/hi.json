@@ -1411,6 +1411,10 @@
     "text": "पासवर्ड सही नहीं है।",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "बताएँ कि यह पुराना कैश-आउट किस मुद्रा में मिला था। CashPilot {currency} केवल आज की तारीख वाले कैश-आउट के लिए मानता है।",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period week, month, year या all होना चाहिए",
     "source": "ac45399d4662"

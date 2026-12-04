@@ -352,6 +352,7 @@
   "api.passphrase_public_key_must_text": "The passphrase and the public key must be text.",
   "api.password_must_least_10_characters": "Password must be at least 10 characters",
   "api.password_not_correct": "The password is not correct.",
+  "api.past_payout_needs_currency": "Say which currency this earlier cash-out was paid in. CashPilot assumes {currency} only for a cash-out dated today.",
   "api.period_must_week_month_year": "period must be week, month, year, or all",
   "api.pick_box": "Pick a box",
   "api.pick_months_you_heat": "Pick the months you heat.",

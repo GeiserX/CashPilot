@@ -681,6 +681,28 @@ def _collect(error: str | None, alerts: _Alerts, fleet: list[dict], deployed=("i
 _UP = [_status("charlie", 1, status="running", fatal=None)]
 
 
+class TestKeyedReadingSkip:
+    """A reading dropped because its account setting is missing or changed leaves a log line."""
+
+    def _run(self, caplog, keyed):
+        key = (lambda slug: "iproyal_email" if slug == "iproyal" else None) if keyed else (lambda slug: None)
+        with (
+            patch.object(catalog, "payout_account_key", key),
+            patch.object(main.database, "payout_account", AsyncMock(return_value=None)),
+            caplog.at_level("INFO", logger=main.logger.name),
+        ):
+            _collect(None, _Alerts(), _UP)
+        return [r for r in caplog.records if "Skipped the iproyal reading" in r.getMessage()]
+
+    def test_the_skip_is_logged_without_the_account(self, caplog):
+        records = self._run(caplog, keyed=True)
+        assert len(records) == 1
+        assert "@" not in records[0].getMessage()
+
+    def test_an_unkeyed_reading_is_not_skipped(self, caplog):
+        assert self._run(caplog, keyed=False) == []
+
+
 class TestCollectorSaysDisabled:
     def test_a_later_rate_limit_keeps_it_disabled(self):
         """Pawns answers 429 after the first refusal; that says nothing new."""

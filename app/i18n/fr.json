@@ -1411,6 +1411,10 @@
     "text": "Le mot de passe est incorrect.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Indique dans quelle devise ce retrait antérieur a été payé. CashPilot ne suppose {currency} que pour un retrait daté d'aujourd'hui.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period doit valoir week, month, year ou all",
     "source": "ac45399d4662"

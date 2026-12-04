@@ -1411,6 +1411,10 @@
     "text": "パスワードが正しくありません。",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "この過去の出金がどの通貨で支払われたかを指定してください。CashPilot が {currency} とみなすのは今日の日付の出金だけです。",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period は week、month、year、all のいずれかである必要があります",
     "source": "ac45399d4662"
