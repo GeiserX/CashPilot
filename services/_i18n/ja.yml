@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Repocket では、使っていないインターネット帯域を共有して不労所得を得られます。住宅用 IP が最も稼ぎ、VPS/データセンターの IP は低い料率で受け付けられます。1 アカウントあたり最大 5 デバイス、同時に 5 セッションまでです。Docker コンテナは、アカウントのメールアドレスと Repocket のダッシュボードの API キー(パスワードではありません)で認証します。\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "Repocket の API キーです — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Share Internet ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "API キー(UUIDv4、パスワードではありません)"
   source: "97ec806e0e5a"

@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Use o e-mail e a senha da sua conta Repocket (os mesmos de <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Precisa de uma conta? Cadastre-se em <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "O Repocket permite ganhar renda passiva compartilhando a largura de banda de internet que você não usa. IPs residenciais ganham mais; IPs de VPS/data center são aceitos com taxas mais baixas. Máximo de 5 dispositivos e 5 sessões ativas por conta. O contêiner Docker se autentica com o e-mail da sua conta e uma chave de API do painel do Repocket (não a sua senha).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "A sua chave de API do Repocket — faça login em <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> e copie a chave de API exibida na página Share Internet (ela NÃO é a senha da sua conta). Precisa de uma conta? Cadastre-se em <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "Chave de API (UUIDv4, não a senha)"
   source: "97ec806e0e5a"
