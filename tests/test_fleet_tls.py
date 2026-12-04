@@ -1847,7 +1847,33 @@ def _stubborn_listener(release: asyncio.Event, after_cancel: float) -> fleet_tls
     return fl
 
 
-@pytest.mark.asyncio
+class _VirtualClockSelector(selectors.DefaultSelector):
+    """A selector for a loop whose clock moves only when the loop would sleep.
+
+    With nothing ready, a wait of ``timeout`` seconds returns at once and moves
+    ``now`` on by that much, so timers fire in order and the time measured is
+    exactly what the code under test waited for, however slow the machine.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.now = 0.0
+
+    def select(self, timeout: float | None = None):
+        ready = super().select(0)
+        if not ready:
+            assert timeout is not None, "the loop would wait forever"
+            self.now += timeout
+        return ready
+
+
+def _virtual_clock_loop() -> tuple[asyncio.AbstractEventLoop, _VirtualClockSelector]:
+    selector = _VirtualClockSelector()
+    loop = asyncio.SelectorEventLoop(selector)
+    loop.time = lambda: selector.now  # type: ignore[method-assign]
+    return loop, selector
+
+
 @pytest.mark.parametrize(
     "after_cancel",
     [
@@ -1855,30 +1881,66 @@ def _stubborn_listener(release: asyncio.Event, after_cancel: float) -> fleet_tls
         pytest.param(0.1, id="drain-starts-late"),
     ],
 )
-async def test_a_full_stop_keeps_to_its_budget_when_the_server_ignores_the_cancel(monkeypatch, after_cancel):
-    """Measured, at a tenth of the real timeouts: stop() returns within STOP + DRAIN + CANCEL.
+def test_a_full_stop_keeps_to_its_budget_when_the_server_ignores_the_cancel(monkeypatch, after_cancel):
+    """On a controlled clock: stop() returns at STOP + DRAIN + CANCEL, not later.
 
     A serving task that delays its cancellation, or a drain that starts late,
     used to hold stop() past that bound, and with it the lifespan past
-    Docker's stop grace.
+    Docker's stop grace. Every wait in stop() shares one deadline, so a wait
+    that took a fresh budget would show here as a longer stop.
     """
     monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.2)
     monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.1)
     monkeypatch.setattr(fleet_tls, "CANCEL_TIMEOUT", 0.1)
     budget = 0.4
-    release = asyncio.Event()
-    fl = _stubborn_listener(release, after_cancel)
-    loop = asyncio.get_running_loop()
+
+    async def body() -> float:
+        release = asyncio.Event()
+        fl = _stubborn_listener(release, after_cancel)
+        loop = asyncio.get_running_loop()
+        try:
+            started = loop.time()
+            await asyncio.wait_for(fl.stop(), 10)
+            took = loop.time() - started
+            assert fl.task.cancelling() or fl.task.done(), "stop() never cancelled the serving task"
+            assert not (fl.task.done() and (fl.drain is None or fl.drain.done())), (
+                "the stand-in ended; nothing measured"
+            )
+            return took
+        finally:
+            release.set()
+            await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
+
+    loop, _selector = _virtual_clock_loop()
     try:
-        started = loop.time()
-        await asyncio.wait_for(fl.stop(), 10)
-        took = loop.time() - started
-        assert fl.task.cancelling() or fl.task.done(), "stop() never cancelled the serving task"
-        assert not (fl.task.done() and (fl.drain is None or fl.drain.done())), "the stand-in ended; nothing measured"
-        assert took < budget + 0.5, f"stop() took {took:.2f} s, past its {budget} s budget"
+        took = loop.run_until_complete(body())
     finally:
-        release.set()
-        await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
+        loop.close()
+    assert took == pytest.approx(budget, abs=1e-6), f"stop() took {took:.3f} s on the clock; its budget is {budget} s"
+
+
+def test_the_virtual_clock_measures_the_waits_it_skips():
+    """The clock above: two waits in a row add up, and none of them takes real time."""
+
+    async def body() -> float:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        await asyncio.sleep(0.25)
+        never = asyncio.ensure_future(asyncio.Event().wait())
+        await asyncio.wait([never], timeout=0.5)
+        took = loop.time() - started
+        never.cancel()
+        await asyncio.gather(never, return_exceptions=True)
+        return took
+
+    loop, _selector = _virtual_clock_loop()
+    real = time.monotonic()
+    try:
+        took = loop.run_until_complete(body())
+    finally:
+        loop.close()
+    assert took == pytest.approx(0.75, abs=1e-6), took
+    assert time.monotonic() - real < 0.5
 
 
 @pytest.mark.asyncio
