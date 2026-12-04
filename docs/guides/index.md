@@ -45,7 +45,7 @@ Setup and configuration for every service CashPilot supports.
 | [Ebesucher](ebesucher.md) | Residential IP | App only | $2 | active |
 | [Honeygain](honeygain.md) | Residential IP | Docker | $20 | active |
 | [IdlePay](idlepay.md) | Residential IP preferred | Docker | $10 | beta |
-| [IPRoyal Pawns](iproyal.md) | Residential IP | Docker | $5 | active |
+| [IPRoyal Pawns](iproyal.md) | Residential IP | Docker | $5 | dead |
 | [MystNodes](mysterium.md) | — | Docker | 5 MYST | active |
 | [PacketShare](packetshare.md) | Residential IP | Docker | $5 | dead |
 | [PacketStream](packetstream.md) | Residential IP | Docker | $5 | active |

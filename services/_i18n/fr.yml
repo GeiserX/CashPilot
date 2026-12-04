@@ -314,8 +314,8 @@ bytelixir.disclosure.account_rules:
   text: "inconnu - Bytelixir ne publie aucune limite d'appareils par compte ou par IP sur une page de conditions accessible au public ; seuls Windows et Android sont pris en charge (pas de client Docker ni Linux)."
   source: "2effb961db76"
 bytelixir.disclosure.data_collected:
-  text: "Les identifiants de votre compte, votre adresse IP et le volume de trafic. Les paiements ne demandent qu'une adresse crypto ; les clients Windows et Android sont à code source fermé."
-  source: "b672f266fa46"
+  text: "Vos identifiants de connexion, votre adresse IP et le volume du trafic. Les retraits nécessitent un numéro de téléphone vérifié. Au-delà de 50 USD, une vérification d’identité est aussi nécessaire. Les clients Windows et Android sont à code source fermé."
+  source: "ff865a587075"
 bytelixir.disclosure.isp_risk:
   text: "Réel sur une connexion domestique. Le trafic de proxy de tiers sort sous votre IP résidentielle, ce que de nombreux contrats de FAI grand public interdisent."
   source: "d4e8bf34d870"
@@ -878,8 +878,8 @@ grass.disclosure.sells:
   text: "De la bande passante pour le web scraping. Grass fait passer des requêtes de scraping du web public par votre connexion résidentielle afin de constituer des jeux de données pour l'entraînement d'IA."
   source: "da10595ee245"
 grass.disclosure.third_party_traffic:
-  text: "Oui. Grass fait passer des requêtes de web scraping par votre adresse IP résidentielle ; il ne publie pas la façon dont les acheteurs des données collectées sont vérifiés."
-  source: "3e6ffd59374e"
+  text: "Oui. Grass fait passer des requêtes de collecte de données web par votre adresse IP résidentielle. Sa politique réseau décrit la vérification des clients professionnels et l’examen des usages proposés."
+  source: "81ac8a3b6709"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
   text: "Connectez-vous sur <a href=\"https://app.grass.io\">app.grass.io</a>, appuyez sur F12 → Application → Local Storage → cliquez sur <code>https://app.grass.io</code> → copiez la valeur <code>token</code>"
   source: "635dbccffc75"
@@ -1267,117 +1267,6 @@ ionet.short_description:
 ionet.rating.cons.4.text:
   text: "io.net requires its containers to run separately from other Docker projects."
   source: "e3b0c44298fc"
-iproyal.cashout.notes:
-  text: "Minimum $5. Sélectionnez d'abord votre pays ; les moyens de paiement en dépendent. Depuis l'Espagne (octobre 2026) : PayPal à 4 % avec des frais minimum de $0.25, payé via Tremendous, qui envoie par e-mail un lien où vous saisissez votre nom et votre adresse PayPal ; USDT (BEP20, ERC20, TRC20) ou USDC (BEP20, ERC20) avec $1 de frais de réseau ; Bitcoin avec des frais minimum de $2 ; cartes cadeaux sans frais. Le premier paiement nécessite une vérification unique de votre numéro de téléphone par SMS : Withdraw l'ouvre, et le numéro se saisit avec son indicatif pays. Chaque paiement demande ensuite un code envoyé à l'e-mail de votre compte et fait l'objet d'un examen pouvant durer jusqu'à 72 heures avant l'envoi."
-  source: "0430fae34eb5"
-iproyal.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte IPRoyal Pawns (les mêmes que sur <a href='https://pawns.app' target='_blank'>pawns.app</a>)."
-  source: "b9dcb3a01d17"
-iproyal.description:
-  text: "IPRoyal Pawns vous permet de gagner de l'argent en partageant votre bande passante inutilisée. IPRoyal est un fournisseur de proxys bien établi, et Pawns est sa branche de partage de bande passante résidentielle. L'image Docker CLI accepte les identifiants via des options de ligne de commande. Un nouvel utilisateur qui s'inscrit via un lien de parrainage reçoit $1 sur chacun de ses trois premiers paiements, jusqu'à $3. Chaque paiement doit intervenir dans une période d'une à trois semaines, fixée selon l'emplacement. La période commence à l'inscription et recommence après chaque paiement. Si une période se termine avant, les bonus restants sont perdus.\n"
-  source: "b12878d5917a"
-iproyal.disclosure.account_rules:
-  text: "1 appareil par IP résidentielle. Les serveurs, les VPN, les proxys et les comptes multiples sont interdits par les conditions, qui permettent de bloquer un compte sans préavis et de retenir les gains."
-  source: "82817c9b1f65"
-iproyal.disclosure.data_collected:
-  text: "L'e-mail de votre compte, le nom et l'identifiant de l'appareil, votre adresse IP et des statistiques de trafic. Le premier paiement exige une vérification du téléphone par SMS ; le client est à code source fermé."
-  source: "0151b0f071b5"
-iproyal.disclosure.isp_risk:
-  text: "Réel sur une connexion domestique. Le trafic de proxy commercial quitte votre connexion sous votre IP résidentielle, ce que de nombreux contrats de FAI grand public n'autorisent pas."
-  source: "287d34244dc1"
-iproyal.disclosure.sells:
-  text: "De la bande passante. Pawns est le réseau de partage de bande passante résidentielle d'IPRoyal, qui vend votre connexion à des clients professionnels sous forme de trafic de proxy résidentiel."
-  source: "a362bfc28d06"
-iproyal.disclosure.third_party_traffic:
-  text: "Oui. Pawns et ses clients professionnels font passer du trafic par votre adresse IP, et vous ne pouvez pas identifier quel client utilise votre connexion."
-  source: "bf62aa8fa7df"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_ID.description:
-  text: "Identifiant unique de l'appareil (passé via l'option -device-id)"
-  source: "e3aa886b5ab0"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_ID.label:
-  text: "ID de l'appareil"
-  source: "6e0a0b9d8c5e"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_NAME.description:
-  text: "Nom affiché dans votre tableau de bord Pawns (passé via l'option -device-name)"
-  source: "ea41d9e8d6e1"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_NAME.label:
-  text: "Nom de l'appareil"
-  source: "155106be1173"
-iproyal.docker.env.IPROYALPAWNS_EMAIL.description:
-  text: "L'e-mail de votre compte IPRoyal Pawns (passé via l'option -email)"
-  source: "181458e40c24"
-iproyal.docker.env.IPROYALPAWNS_EMAIL.label:
-  text: "E-mail"
-  source: "969ccbd3cf63"
-iproyal.docker.env.IPROYALPAWNS_PASSWORD.description:
-  text: "Le mot de passe de votre compte IPRoyal Pawns (passé via l'option -password)"
-  source: "957c9e825f2b"
-iproyal.docker.env.IPROYALPAWNS_PASSWORD.label:
-  text: "Mot de passe"
-  source: "e7cf3ef4f17c"
-iproyal.docker.health_signals.0.means:
-  text: "IPRoyal Pawns a désactivé ce compte."
-  source: "a3a68b67f1aa"
-iproyal.docker.health_signals.1.means:
-  text: "Pawns voit un autre appareil actif sur cette adresse IP et n'en paie qu'un par IP : cette copie tourne donc, mais ne partage rien et ne gagne rien. Arrêtez toute autre app Pawns sur cette IP, que ce soit sur une autre machine, un PC ou un téléphone. S'il n'y en a aucune, attendez que Pawns retire l'ancien appareil, ou demandez au support Pawns de le libérer."
-  source: "64e79b0e73b4"
-iproyal.earnings.notes:
-  text: "Les gains dépendent de l'emplacement et de l'utilisation de la bande passante. Les IP résidentielles des États-Unis et de l'UE gagnent plus."
-  source: "424261bf08d4"
-iproyal.payment.frequency:
-  text: "Sur demande"
-  source: "be820103712e"
-iproyal.payout.notes:
-  text: "Solde conservé par IPRoyal Pawns ; retiré sur demande."
-  source: "e11da90d5216"
-iproyal.rating.cons.0.text:
-  text: "La politique de confidentialité nomme l'exploitant, Pawns.App Ltd (société 16043795 en Angleterre et au pays de Galles), dont Companies House indique la constitution au 28 octobre 2024, il y a moins de trois ans."
-  source: "a7fcb7aea980"
-iproyal.rating.cons.1.text:
-  text: "Les conditions indiquent que Pawns n'autorise aucun serveur, VPN ou service de proxy pour le partage de trafic, et un seul appareil par IP."
-  source: "449c1cdf793f"
-iproyal.rating.cons.2.text:
-  text: "Les conditions indiquent que Pawns n'autorise aucun serveur, VPN ou service de proxy pour le partage de trafic, et un seul appareil par IP."
-  source: "449c1cdf793f"
-iproyal.rating.cons.3.text:
-  text: "Les conditions indiquent qu'un compte peut être bloqué sans préavis en cas d'abus des conditions de retrait ou de comptes multiples, et que ses gains peuvent alors ne pas être payés."
-  source: "85027b205641"
-iproyal.rating.cons.4.text:
-  text: "PayPal coûte 4 % (au moins $0.25) via Tremendous, et chaque paiement est examiné pendant jusqu'à 72 heures."
-  source: "56449f2db6ce"
-iproyal.rating.cons.5.text:
-  text: "Le premier paiement nécessite une vérification de votre numéro de téléphone par SMS, et chaque paiement un code envoyé par e-mail."
-  source: "862333dc3a50"
-iproyal.rating.pros.0.text:
-  text: "Un minimum de $5, avec des cartes cadeaux sans frais."
-  source: "0fa4f89bbd63"
-iproyal.referral.bonus.referee:
-  text: "$1 sur chacun de vos trois premiers paiements, jusqu'à $3 ; si vous manquez une période de 1-3 semaines, le reste expire"
-  source: "619d5960686c"
-iproyal.referral.bonus.referrer:
-  text: "$1 sur chacun de leurs trois premiers paiements, jusqu'à $3, si chacun intervient dans sa période de 1-3 semaines"
-  source: "ef642a125d1d"
-iproyal.short_description:
-  text: "Partage de bande passante - jusqu'à $3 de bonus sur vos premiers paiements"
-  source: "20091c7b26ed"
-iproyal.rating.cons.10.text:
-  text: "Pawns.app answered our appeal after four weeks and three messages."
-  source: "e3b0c44298fc"
-iproyal.rating.cons.6.text:
-  text: "Les conditions indiquent que Pawns et ses clients professionnels font passer du trafic par votre appareil, et que vous ne pouvez pas identifier quel client l'utilise."
-  source: "ca979ac10720"
-iproyal.rating.cons.7.text:
-  text: "We waited about four weeks to be paid after Pawns.app disabled our account by mistake."
-  source: "e3b0c44298fc"
-iproyal.rating.cons.8.text:
-  text: "Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake."
-  source: "e3b0c44298fc"
-iproyal.rating.cons.9.text:
-  text: "The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available."
-  source: "e3b0c44298fc"
-iproyal.rating.pros.1.text:
-  text: "Our second PayPal payout arrived about 20 hours after we requested it."
-  source: "e3b0c44298fc"
 kryptex-conflux.description:
   text: "Lancez lolMiner sur votre GPU pour miner Conflux. Consultez votre solde dans le tableau de bord Kryptex."
   source: "be4e58506f6a"
@@ -1643,20 +1532,20 @@ kryptex-quai.payment.minimum_payout:
   text: "100 QUAI"
   source: "82fc9faed300"
 kryptex-quai.rating.cons.0.text:
+  text: "Kryptex remet à zéro les gains en attente d’un portefeuille direct après 90 jours sans minage vers ce portefeuille."
+  source: "db9467b1939c"
+kryptex-quai.rating.cons.1.text:
   text: "Kryptex ne convertit pas encore le Quai en Bitcoin, il vous faut donc un portefeuille Quai."
   source: "4661b65a1d00"
-kryptex-quai.rating.cons.1.text:
+kryptex-quai.rating.cons.2.text:
   text: "Les blocs Quai mettent environ deux semaines à être confirmés, et Kryptex ne paie que les pièces confirmées."
   source: "24e2c05d46d1"
-kryptex-quai.rating.cons.2.text:
+kryptex-quai.rating.cons.3.text:
   text: "Kryptex garde 1 % des récompenses Quai comme frais de pool."
   source: "7b870dc66806"
-kryptex-quai.rating.cons.3.text:
+kryptex-quai.rating.cons.4.text:
   text: "SRBMiner-Multi garde 0.85 % du temps de hachage sur Quai comme frais de mineur."
   source: "dc93579a4936"
-kryptex-quai.rating.cons.4.text:
-  text: "Le mineur est propriétaire (code source fermé) : personne en dehors de son développeur ne peut vérifier ce qu'il exécute."
-  source: "b2aef0ab418e"
 kryptex-quai.rating.cons.5.text:
   text: "Le mineur est propriétaire (code source fermé) : personne en dehors de son développeur ne peut vérifier ce qu'il exécute."
   source: "b2aef0ab418e"
@@ -1937,11 +1826,11 @@ kryptex-tari-randomx.requirements.hosting_note:
   text: "Cette machine signale une connexion d'hébergement. Vérifiez les conditions de votre fournisseur avant de miner. Certains fournisseurs, dont Hetzner Cloud, l'interdisent. Vérifiez votre coût réel d'électricité avant de vous fier à une estimation de profit."
   source: "8896f33e3cc8"
 kryptex-tari-randomx.rating.cons.0.text:
-  text: "Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule."
-  source: "e3b0c44298fc"
+  text: "Kryptex peut supprimer un compte après un an sans connexion ni minage. Ses conditions indiquent que des fonds peuvent être perdus."
+  source: "0db9298f665a"
 kryptex-tari-randomx.rating.cons.1.text:
-  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
-  source: "e3b0c44298fc"
+  text: "Kryptex propose les cryptomonnaies et Volet pour les retraits depuis un compte. Les virements bancaires classiques et PayPal ne figurent pas dans sa grille tarifaire."
+  source: "e051b62a4a15"
 kryptex-tari-randomx.rating.cons.2.text:
   text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
   source: "e3b0c44298fc"
@@ -2438,11 +2327,8 @@ nosana.short_description:
   text: "Calcul GPU sur Solana - jetons NOS, RTX 3060 ~$0.048/h"
   source: "317724b762f3"
 nosana.rating.cons.3.text:
-  text: "Nosana directs hosts to its Discord for tickets about claims and staking."
-  source: "e3b0c44298fc"
-nosana.rating.cons.4.text:
-  text: "Nosana opened its public GPU marketplace in January 2025."
-  source: "e3b0c44298fc"
+  text: "Nosana a ouvert sa place de marché publique de GPU en janvier 2025."
+  source: "2c25cabb564d"
 nosana.rating.pros.0.text:
   text: "Nosana documents a container image for the standalone GPU node."
   source: "e3b0c44298fc"
@@ -2840,8 +2726,8 @@ proxybase.rating.cons.1.text:
   text: "Crypto uniquement, en USDC sur Polygon, en POL ou en Litecoin, sans moyen en monnaie classique. Le minimum est de $0.20 et ProxyBase paie les frais de réseau."
   source: "2f15ff41b14c"
 proxybase.rating.cons.2.text:
-  text: "Crypto uniquement, en USDC sur Polygon, en POL ou en Litecoin, sans moyen en monnaie classique. Le minimum est de $0.20 et ProxyBase paie les frais de réseau."
-  source: "2f15ff41b14c"
+  text: "ProxyBase Peer peut reprendre les gains qu’il attribue à une activité frauduleuse."
+  source: "9d824beab75e"
 proxybase.rating.pros.0.text:
   text: "Un retrait ne demande qu'une adresse saisie dans la demande."
   source: "985d03ae1755"
@@ -2849,8 +2735,8 @@ proxybase.rating.pros.1.text:
   text: "ProxyBase publie sa propre image de client pair et prend en charge les IP de centre de données."
   source: "cf916eded5f1"
 proxybase.rating.pros.2.text:
-  text: "ProxyBase publie sa propre image de client pair et prend en charge les IP de centre de données."
-  source: "cf916eded5f1"
+  text: "La politique de confidentialité de Peer limite les mesures de l’appareil à la version de l’application, à sa durée de fonctionnement et au volume total de bande passante partagée."
+  source: "a11c17c135c5"
 proxybase.short_description:
   text: "proxybase.org - partage de bande passante, paiement en crypto, authentification par Access Token. Aucun portefeuille n'est généré"
   source: "5224bb16fee4"
@@ -2859,9 +2745,6 @@ proxybase.rating.cons.3.text:
   source: "e3b0c44298fc"
 proxybase.rating.cons.4.text:
   text: "ProxyBase pays less for datacenter traffic. Local demand determines how much you can share."
-  source: "e3b0c44298fc"
-proxybase.rating.pros.3.text:
-  text: "The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared."
   source: "e3b0c44298fc"
 proxylite.description:
   text: "ProxyLite monétise votre trafic Internet en partageant votre bande passante avec des organisations vérifiées. Fonctionne sur les connexions résidentielles comme sur les connexions VPS/centre de données. Configuration simple qui ne demande qu'un ID utilisateur issu du tableau de bord. Propose une généreuse commission de parrainage de 15 % à vie.\n"
@@ -3884,8 +3767,8 @@ traffmonetizer.disclosure.sells:
   text: "Bande passante. Traffmonetizer revend votre trafic internet résidentiel inutilisé à des clients professionnels."
   source: "10ae45938f7e"
 traffmonetizer.disclosure.third_party_traffic:
-  text: "Oui. Des acheteurs tiers font passer du trafic par votre adresse IP ; Traffmonetizer ne publie ni qui achète le trafic ni comment les acheteurs sont contrôlés."
-  source: "dfca59295e50"
+  text: "Oui. Les acheteurs font passer du trafic par votre connexion. Traffmonetizer indique vérifier les acheteurs professionnels et contrôler la conformité et la sécurité des destinations."
+  source: "7f2bfe2e8876"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nom affiché dans le tableau de bord pour gérer l'appareil"
   source: "89a674907060"
@@ -4112,8 +3995,8 @@ urnetwork.payment.frequency:
   text: "Par époque"
   source: "75743e03bad2"
 urnetwork.payout.notes:
-  text: "Définissez une coldkey Bittensor sur ur.io/app/account/earnings (signée avec Talisman, TAO.com ou un portefeuille WalletConnect), puis réclamez chaque époque finalisée. Une réclamation paie le gas en TAO depuis une clé de gas EVM. LES ÉPOQUES NON RÉCLAMÉES EXPIRENT, et les anciens paiements en USDC ont été annulés quand aucun portefeuille n'avait été associé dans les 30 jours."
-  source: "3b2d56971147"
+  text: "Associez votre clé froide Bittensor sur la page des gains et autorisez les paiements. Les crédits de Settlement v2 s’accumulent sans expirer. URnetwork prend en charge les frais des paiements automatiques et des demandes admissibles via Claim now. Pour réclamer vos gains directement, utilisez une clé de gaz EVM approvisionnée en TAO."
+  source: "f9d926a72f07"
 urnetwork.rating.cons.0.text:
   text: "URnetwork s'appelait auparavant BringYour ; son livre blanc archivé porte l'ancien nom."
   source: "117e18fed61e"
@@ -4334,17 +4217,17 @@ xmrig.short_description:
   text: "Minez du Monero avec votre CPU et le pool de votre choix"
   source: "67b33077256d"
 kryptex-conflux.rating.cons.0.text:
-  text: Vous configurez et exécutez le mineur en dehors de CashPilot.
-  source: b01c87234b98
+  text: "Kryptex peut supprimer un compte après un an sans connexion ni minage. Ses conditions indiquent que des fonds peuvent être perdus."
+  source: "0db9298f665a"
 kryptex-conflux.rating.cons.1.text:
-  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
-  source: "e3b0c44298fc"
+  text: "Kryptex propose les cryptomonnaies et Volet pour les retraits depuis un compte. Les virements bancaires classiques et PayPal ne figurent pas dans sa grille tarifaire."
+  source: "e051b62a4a15"
 kryptex-conflux.rating.cons.2.text:
   text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
   source: "e3b0c44298fc"
 kryptex-conflux.rating.cons.3.text:
-  text: "Rigel publishes release binaries without source code in its release repository."
-  source: "e3b0c44298fc"
+  text: "Le développeur publie les binaires de lolMiner dans le dépôt des versions sans le code source du mineur."
+  source: "f2a083a64db0"
 kryptex-conflux.rating.cons.4.text:
   text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
   source: "e3b0c44298fc"
@@ -4367,17 +4250,17 @@ kryptex-conflux.rating.pros.4.text:
   text: "Kryptex opened its mining pools for direct access in August 2022."
   source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.0.text:
-  text: Vous configurez et exécutez le mineur en dehors de CashPilot.
-  source: b01c87234b98
+  text: "Kryptex peut supprimer un compte après un an sans connexion ni minage. Ses conditions indiquent que des fonds peuvent être perdus."
+  source: "0db9298f665a"
 kryptex-nexa.rating.cons.1.text:
-  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
-  source: "e3b0c44298fc"
+  text: "Kryptex propose les cryptomonnaies et Volet pour les retraits depuis un compte. Les virements bancaires classiques et PayPal ne figurent pas dans sa grille tarifaire."
+  source: "e051b62a4a15"
 kryptex-nexa.rating.cons.2.text:
   text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
   source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.3.text:
-  text: "Rigel publishes release binaries without source code in its release repository."
-  source: "e3b0c44298fc"
+  text: "Le développeur publie les binaires de lolMiner dans le dépôt des versions sans le code source du mineur."
+  source: "f2a083a64db0"
 kryptex-nexa.rating.cons.4.text:
   text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
   source: "e3b0c44298fc"
@@ -4400,8 +4283,8 @@ kryptex-nexa.rating.pros.4.text:
   text: "Kryptex opened its mining pools for direct access in August 2022."
   source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.rating.cons.0.text:
-  text: Vous configurez et exécutez le mineur en dehors de CashPilot.
-  source: b01c87234b98
+  text: "Kryptex propose les cryptomonnaies et Volet pour les retraits depuis un compte. Les virements bancaires classiques et PayPal ne figurent pas dans sa grille tarifaire."
+  source: "e051b62a4a15"
 kryptex-tari-cuckaroo29.rating.cons.1.text:
   text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
   source: "e3b0c44298fc"

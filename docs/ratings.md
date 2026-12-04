@@ -78,7 +78,6 @@ What a cited con or pro may rest on:
 | <a href="#honeygain">Honeygain</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.">The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.</span> | 2026-12-03 |
 | <a href="#kryptex-pearl">Kryptex Pool (Pearl)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#kryptex-quantus">Kryptex Pool (Quantus)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
-| <a href="#proxybase">ProxyBase</a> | C | 13 of 20 | 1 | <span class="ratings-con" title="ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning.">ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning.</span> | 2026-12-03 |
 | <a href="#swarm-bee">Swarm (Bee)</a> | C | 13 of 20 | 1 | <span class="ratings-con" title="Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.">Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.</span> | 2026-12-03 |
 | <a href="#kryptex-ergo">Kryptex Pool (Ergo)</a> | C | 12 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#kryptex-ravencoin">Kryptex Pool (Ravencoin)</a> | C | 12 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
@@ -88,20 +87,20 @@ What a cited con or pro may rest on:
 | <a href="#sia-hostd">Sia (hostd)</a> | C | 12 of 20 | 2 | <span class="ratings-con" title="Earnings are Siacoin in your own wallet: there is no payout to a bank, so you sell on an exchange yourself.">Earnings are Siacoin in your own wallet: there is no payout to a bank, so you sell on an exchange yourself.</span> | 2026-12-03 |
 | <a href="#bytelixir">Bytelixir</a> | C | 11 of 20 | 1 | <span class="ratings-con" title="The app license prohibits installation on hosting services, including home servers.">The app license prohibits installation on hosting services, including home servers.</span> | 2026-12-03 |
 | <a href="#earnfm">Earn.fm</a> | C | 11 of 20 | 2 | <span class="ratings-con" title="A $15 minimum, a $1 to $3 fee on USDT, and a bank wire only from $1,000.">A $15 minimum, a $1 to $3 fee on USDT, and a bank wire only from $1,000.</span> | 2026-12-03 |
-| <a href="#kryptex-tari-randomx">Kryptex Pool (Tari RandomX)</a> | C | 11 of 20 | 3 | <span class="ratings-con" title="Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.">Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.</span> | 2026-12-03 |
 | <a href="#ocean">OCEAN</a> | C | 11 of 20 | 3 | <span class="ratings-con" title="Paid in Bitcoin only, and nothing is paid on-chain until your balance reaches 0.01048576 BTC.">Paid in Bitcoin only, and nothing is paid on-chain until your balance reaches 0.01048576 BTC.</span> | 2026-12-03 |
+| <a href="#proxybase">ProxyBase</a> | C | 11 of 20 | 2 | <span class="ratings-con" title="ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning.">ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning.</span> | 2026-12-04 |
 | <a href="#vast-ai">Vast.ai</a> | C | 11 of 20 | 2 | <span class="ratings-con" title="A host earns only while rented, and Vast&#x27;s own figures for a consumer GPU depend on rental type and reliability score.">A host earns only while rented, and Vast's own figures for a consumer GPU depend on rental type and reliability score.</span> | 2026-12-03 |
 | <a href="#flux">Flux</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="The smallest node tier needs 1,000 FLUX locked as collateral.">The smallest node tier needs 1,000 FLUX locked as collateral.</span> | 2026-12-03 |
-| <a href="#kryptex-conflux">Kryptex Pool (Conflux)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.">Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.</span> | 2026-12-03 |
-| <a href="#kryptex-nexa">Kryptex Pool (Nexa)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.">Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.</span> | 2026-12-03 |
-| <a href="#kryptex-quai">Kryptex Pool (Quai)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.">Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.</span> | 2026-12-03 |
+| <a href="#kryptex-quai">Kryptex Pool (Quai)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.">Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.</span> | 2026-12-03 |
 | <a href="#kryptex-tari-cuckaroo29">Kryptex Pool (Tari Cuckaroo29)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.">Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.</span> | 2026-12-03 |
+| <a href="#kryptex-tari-randomx">Kryptex Pool (Tari RandomX)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.">Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.</span> | 2026-12-04 |
 | <a href="#salad">Salad</a> | D | 10 of 20 | 1 | <span class="ratings-con" title="Salad requires written permission to run its earning app in a virtual machine or emulator.">Salad requires written permission to run its earning app in a virtual machine or emulator.</span> | 2026-12-03 |
 | <a href="#sentinel-dvpn">Sentinel dVPN</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than the node host.">Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than the node host.</span> | 2026-12-03 |
 | <a href="#ebesucher">Ebesucher</a> | D | 9 of 20 | 2 | <span class="ratings-con" title="The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.">The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.</span> | 2026-12-03 |
 | <a href="#golem">Golem Network</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="Golem pays only in GLM. It documents payments on Polygon and Ethereum.">Golem pays only in GLM. It documents payments on Polygon and Ethereum.</span> | 2026-12-03 |
 | <a href="#herominers-kas">HeroMiners Kaspa</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="The pool charges a 0.9% fee and holds payouts until your threshold is reached.">The pool charges a 0.9% fee and holds payouts until your threshold is reached.</span> | 2026-12-03 |
-| <a href="#nosana">Nosana</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Each host must lock a NOS stake sized to its GPU&#x27;s hourly price.">Each host must lock a NOS stake sized to its GPU's hourly price.</span> | 2026-12-03 |
+| <a href="#kryptex-conflux">Kryptex Pool (Conflux)</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.">Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.</span> | 2026-12-04 |
+| <a href="#kryptex-nexa">Kryptex Pool (Nexa)</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.">Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.</span> | 2026-12-04 |
 | <a href="#onocoy">onocoy</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Station rewards are claimed as ONO through a connected Solana wallet.">Station rewards are claimed as ONO through a connected Solana wallet.</span> | 2026-12-03 |
 | <a href="#srbminer-multi">SRBMiner-Multi (GPU mining)</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="The miner keeps 2% of hashing time on Pearl and 0.85% on Zano and Ravencoin.">The miner keeps 2% of hashing time on Pearl and 0.85% on Zano and Ravencoin.</span> | 2026-12-03 |
 | <a href="#traffmonetizer">Traffmonetizer</a> | D | 9 of 20 | 1 | <span class="ratings-con" title="Trustpilot rates it 1.9; reviewers from 2023 to November 2026 report payouts pending for weeks, or marked completed with no matching transaction.">Trustpilot rates it 1.9; reviewers from 2023 to November 2026 report payouts pending for weeks, or marked completed with no matching transaction.</span> | 2026-12-03 |
@@ -111,6 +110,7 @@ What a cited con or pro may rest on:
 | <a href="#bitping">Bitping</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Withdrawals are paid in Solana (SOL), to an address you type into each request.">Withdrawals are paid in Solana (SOL), to an address you type into each request.</span> | 2026-12-03 |
 | <a href="#grass">Grass</a> | D | 8 of 20 | 2 | <span class="ratings-con" title="Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates in the single to low double-digit dollar range.">Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates in the single to low double-digit dollar range.</span> | 2026-12-03 |
 | <a href="#noderr">Noderr Micronodes</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-03 |
+| <a href="#nosana">Nosana</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Each host must lock a NOS stake sized to its GPU&#x27;s hourly price.">Each host must lock a NOS stake sized to its GPU's hourly price.</span> | 2026-12-04 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | D | 8 of 20 | 5 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-12-03 |
 | <a href="#proxyrack">ProxyRack</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account rules.">ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account rules.</span> | 2026-12-03 |
 | <a href="#storj">Storj</a> | D | 8 of 20 | 2 | <span class="ratings-con" title="CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.">CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.</span> | 2026-12-03 |
@@ -118,7 +118,6 @@ What a cited con or pro may rest on:
 | <a href="#clore-ai">Clore.ai</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version.">Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version.</span> | 2026-12-03 |
 | <a href="#helium">Helium</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="HIP 149 retired Proof-of-Coverage rewards on 6 July 2026; IoT hotspots now earn only for data they carry, and more than 114,000 of them carried none.">HIP 149 retired Proof-of-Coverage rewards on 6 July 2026; IoT hotspots now earn only for data they carry, and more than 114,000 of them carried none.</span> | 2026-12-03 |
 | <a href="#idlepay">IdlePay</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.">IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.</span> | 2026-12-03 |
-| <a href="#iproyal">IPRoyal Pawns</a> | D | 7 of 20 | 1 | <span class="ratings-con" title="The privacy policy names the operator, Pawns.App Ltd (company 16043795 in England and Wales), which Companies House shows was incorporated on 28 October 2024, under three years ago.">The privacy policy names the operator, Pawns.App Ltd (company 16043795 in England and Wales), which Companies House shows was incorporated on 28 October 2024, under three years ago.</span> | 2026-12-03 |
 | <a href="#nodle">Nodle</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply.">One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply.</span> | 2026-12-03 |
 | <a href="#proxylite">ProxyLite</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.">ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.</span> | 2026-12-03 |
 | <a href="#repocket">Repocket</a> | D | 7 of 20 | 1 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-12-03 |
@@ -327,40 +326,6 @@ What a cited con or pro may rest on:
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
 - xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
 - Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
-
-<a id="proxybase"></a>
-
-### ProxyBase
-
-**Grade C**, 13 of 20 points, 1 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [ProxyBase](guides/proxybase.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Good | The October withdrawal was marked complete in the dashboard. We have no matching on-chain transfer. |
-| Payout terms | Fair | Crypto only (USDC, POL, Litecoin), $0.20 minimum |
-| Account safety | Fair | The Peer terms allow earnings forfeiture for fraud. |
-| Fit with how CashPilot runs it | Good | Own peer client image, supports datacentre IPs |
-| Traffic transparency | Fair | ProxyBase names business buyers and says it vets them. It gives no screening details. |
-| Privacy | Good | The Peer privacy policy lists limited account, network, device and payout data. |
-| Identity checks | Good | Only an address typed into the request |
-| Support | Unknown | No reports found. |
-| Earnings realism | Fair | Regional demand governs how much you share. Datacenter rates are lower. |
-| Longevity | Fair | Old backend shut in 2026, old-image containers stopped earning |
-
-**Cons**
-
-- ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md), checked 2026-11-04.
-- Crypto only, as USDC on Polygon, POL or Litecoin, with no fiat method. The minimum is $0.20 and ProxyBase pays the network fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md), checked 2026-11-04.
-- ProxyBase Peer can take back earnings it attributes to fraudulent activity. [Source](https://peer.proxybase.org/terms.html), checked 2026-12-03.
-- ProxyBase says it vets business buyers but gives no details on how it does so. [Source](https://peer.proxybase.org/privacy.html), checked 2026-12-03.
-- ProxyBase pays less for datacenter traffic. Local demand determines how much you can share. [Source](https://peer.proxybase.org/), checked 2026-12-03.
-
-**Pros**
-
-- A withdrawal needs only an address typed into the request. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase.yml), checked 2026-11-04.
-- ProxyBase publishes its own peer client image and supports datacentre IPs. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase.yml), checked 2026-11-04.
-- ProxyBase marked our October USDC withdrawal complete in its dashboard. Receipt is unverified. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared. [Source](https://peer.proxybase.org/privacy.html), checked 2026-12-03.
 
 <a id="swarm-bee"></a>
 
@@ -685,41 +650,6 @@ What a cited con or pro may rest on:
 - Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-12-03.
 - TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
 
-<a id="kryptex-tari-randomx"></a>
-
-### Kryptex Pool (Tari RandomX)
-
-**Grade C**, 11 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Tari RandomX)](guides/kryptex-tari-randomx.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
-| Payout terms | Fair | Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums vary. |
-| Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig. |
-| Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Tari RandomX shares. |
-| Privacy | Good | The pool docs list XMRig and its connection settings. Kryptex also publishes a separate website privacy policy. |
-| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
-| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
-| Earnings realism | Unknown | We checked Kryptex’s hardware estimates. They model electricity costs, but we found no measured returns to compare with them. |
-| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. |
-
-**Cons**
-
-- Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Unpaid direct-wallet earnings expire after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/xtm-rx), checked 2026-12-03.
-- Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
-
-**Pros**
-
-- XMRig is open source, so anyone can review the miner CashPilot runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
-- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
-- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
-- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
-- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
-
 <a id="ocean"></a>
 
 ### OCEAN
@@ -753,6 +683,39 @@ What a cited con or pro may rest on:
 - OCEAN pools miners’ work to find Bitcoin blocks. Its technical documentation explains how valid shares count toward rewards. [Source](https://ocean.xyz/docs/tides), checked 2026-12-03.
 - OCEAN publishes its DATUM Gateway source. [Source](https://github.com/OCEAN-xyz/datum_gateway), checked 2026-12-03.
 - OCEAN’s terms list the connection and mining records it collects. They say it uses no external analytics provider that independently retains this activity. [Source](https://ocean.xyz/docs/terms), checked 2026-12-03.
+
+<a id="proxybase"></a>
+
+### ProxyBase
+
+**Grade C**, 11 of 20 points, 2 of 10 criteria unchecked, reviewed 2026-12-04. Setup guide: [ProxyBase](guides/proxybase.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | The dashboard marked our October withdrawal complete. We checked for a matching on-chain transfer and independent payout reports. Receipt remains unverified. |
+| Payout terms | Fair | Crypto only (USDC, POL, Litecoin), $0.20 minimum |
+| Account safety | Fair | The Peer terms allow earnings forfeiture for fraud. |
+| Fit with how CashPilot runs it | Good | Own peer client image, supports datacentre IPs |
+| Traffic transparency | Fair | ProxyBase names business buyers and says it vets them. It gives no screening details. |
+| Privacy | Good | The Peer privacy policy lists limited account, network, device and payout data. |
+| Identity checks | Good | Only an address typed into the request |
+| Support | Unknown | No reports found. |
+| Earnings realism | Fair | Regional demand governs how much you share. Datacenter rates are lower. |
+| Longevity | Fair | Old backend shut in 2026, old-image containers stopped earning |
+
+**Cons**
+
+- ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md), checked 2026-11-04.
+- Crypto only, as USDC on Polygon, POL or Litecoin, with no fiat method. The minimum is $0.20 and ProxyBase pays the network fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md), checked 2026-11-04.
+- ProxyBase Peer can take back earnings it attributes to fraudulent activity. [Source](https://peer.proxybase.org/terms.html), checked 2026-12-03.
+- ProxyBase says it vets business buyers but gives no details on how it does so. [Source](https://peer.proxybase.org/privacy.html), checked 2026-12-03.
+- ProxyBase pays less for datacenter traffic. Local demand determines how much you can share. [Source](https://peer.proxybase.org/), checked 2026-12-03.
+
+**Pros**
+
+- A withdrawal needs only an address typed into the request. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase.yml), checked 2026-11-04.
+- ProxyBase publishes its own peer client image and supports datacentre IPs. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase.yml), checked 2026-11-04.
+- The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared. [Source](https://peer.proxybase.org/privacy.html), checked 2026-12-03.
 
 <a id="vast-ai"></a>
 
@@ -821,78 +784,6 @@ What a cited con or pro may rest on:
 - Flux documents running a FluxNode on physical hardware or a virtual server. [Source](https://docs.runonflux.com/fluxnodes/arcaneos-fluxnode/how-to-install-arcane-os/), checked 2026-12-03.
 - The documented self-hosted setup uses a wallet and node credentials without a separate identity check. [Source](https://docs.runonflux.com/fluxnodes/arcaneos-fluxnode/step-by-step-guide/configure-your-fluxnode/), checked 2026-12-03.
 
-<a id="kryptex-conflux"></a>
-
-### Kryptex Pool (Conflux)
-
-**Grade D**, 10 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Conflux)](guides/kryptex-conflux.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
-| Payout terms | Fair | Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums vary. Direct payout starts at 1 CFX. |
-| Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot tracks Conflux on Kryptex Pool. You set up its miner separately. |
-| Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Conflux shares. |
-| Privacy | Fair | Kryptex lists Rigel among the tools for mining this coin. |
-| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
-| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
-| Earnings realism | Unknown | We checked Kryptex's Conflux mining and revenue figures. We did not find measured home earnings to compare with its calculator. |
-| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. |
-
-**Cons**
-
-- Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Unpaid direct-wallet earnings expire after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/cfx), checked 2026-12-03.
-- Rigel publishes release binaries without source code in its release repository. [Source](https://github.com/rigelminer/rigel), checked 2026-12-03.
-- Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
-- Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
-
-**Pros**
-
-- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
-- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
-- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
-- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
-
-<a id="kryptex-nexa"></a>
-
-### Kryptex Pool (Nexa)
-
-**Grade D**, 10 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Nexa)](guides/kryptex-nexa.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
-| Payout terms | Fair | Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums vary. Direct payout starts at 20,000 NEXA. |
-| Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot tracks Nexa on Kryptex Pool. You set up its miner separately. |
-| Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Nexa shares. |
-| Privacy | Fair | Kryptex lists Rigel among the tools for mining this coin. |
-| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
-| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
-| Earnings realism | Unknown | We checked Kryptex's Nexa mining and revenue figures. We did not find measured home earnings to compare with its calculator. |
-| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. |
-
-**Cons**
-
-- Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Unpaid direct-wallet earnings expire after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/nexa), checked 2026-12-03.
-- Rigel publishes release binaries without source code in its release repository. [Source](https://github.com/rigelminer/rigel), checked 2026-12-03.
-- Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
-- Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
-
-**Pros**
-
-- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
-- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
-- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
-- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
-
 <a id="kryptex-quai"></a>
 
 ### Kryptex Pool (Quai)
@@ -914,11 +805,11 @@ What a cited con or pro may rest on:
 
 **Cons**
 
+- Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
 - Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
 - Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
 - Kryptex keeps 1% of Quai rewards as its pool fee. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
 - SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
-- Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
 
@@ -961,6 +852,41 @@ What a cited con or pro may rest on:
 
 **Pros**
 
+- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
+- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
+- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
+- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
+- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
+
+<a id="kryptex-tari-randomx"></a>
+
+### Kryptex Pool (Tari RandomX)
+
+**Grade D**, 10 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-04. Setup guide: [Kryptex Pool (Tari RandomX)](guides/kryptex-tari-randomx.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
+| Payout terms | Poor | This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary, and funds can be lost if the account is deleted for inactivity. |
+| Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
+| Fit with how CashPilot runs it | Fair | CashPilot runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig. |
+| Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Tari RandomX shares. |
+| Privacy | Good | The pool docs list XMRig and its connection settings. Kryptex also publishes a separate website privacy policy. |
+| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
+| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
+| Earnings realism | Unknown | We checked Kryptex’s hardware estimates. They model electricity costs, but we found no measured returns to compare with them. |
+| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. |
+
+**Cons**
+
+- Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
+- Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/xtm-rx), checked 2026-12-03.
+- Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
+
+**Pros**
+
+- XMRig is open source, so anyone can review the miner CashPilot runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -1135,37 +1061,77 @@ What a cited con or pro may rest on:
 - The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data. [Source](https://herominers.com/privacy/), checked 2026-12-03.
 - A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check. [Source](https://herominers.com/about/), checked 2026-12-03.
 
-<a id="nosana"></a>
+<a id="kryptex-conflux"></a>
 
-### Nosana
+### Kryptex Pool (Conflux)
 
-**Grade D**, 9 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Nosana](guides/nosana.md).
+**Grade D**, 9 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-04. Setup guide: [Kryptex Pool (Conflux)](guides/kryptex-conflux.md).
 
 | Criterion | Verdict | Note |
 |---|---|---|
-| Payout record | Unknown | We checked Nosana’s launch and rewards documentation and searched host reports. We could not establish how regularly payouts arrive on time. |
-| Payout terms | Fair | Each host locks a NOS stake sized to its GPU price |
-| Account safety | Unknown | Nosana’s terms list grounds for suspension. We found no matching host reports or clear evidence on earned rewards after suspension. |
-| Fit with how CashPilot runs it | Good | Set up the GPU host separately. Nosana now recommends its host service, which replaces the standalone container setup. |
-| Traffic transparency | Fair | Nosana describes how customers submit GPU jobs. Its terms do not explain how it screens clients. |
-| Privacy | Unknown | We checked the privacy policy and the public host agent and node repositories. We could review the source, but could not verify the licenses for the current host agent and node. |
-| Identity checks | Good | Nosana describes Solana wallet payments and says it does not currently verify identities. |
-| Support | Fair | Nosana directs hosts to its Discord for tickets about claims and staking. |
-| Earnings realism | Fair | Paid in NOS, dollar value moves with token and demand |
-| Longevity | Fair | Nosana opened its public GPU marketplace in January 2025. |
+| Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
+| Payout terms | Poor | This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary, and funds can be lost if the account is deleted for inactivity. |
+| Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
+| Fit with how CashPilot runs it | Fair | CashPilot tracks Conflux on Kryptex Pool. You set up its miner separately. |
+| Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Conflux shares. |
+| Privacy | Fair | This setup uses lolMiner. The developer publishes binaries, and we found no miner source code in the release repository. |
+| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
+| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
+| Earnings realism | Unknown | We checked Kryptex's Conflux mining and revenue figures. We did not find measured home earnings to compare with its calculator. |
+| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. |
 
 **Cons**
 
-- Each host must lock a NOS stake sized to its GPU's hourly price. [Source](https://github.com/nosana-ci/network-proposals/blob/main/nnp/NNP-0001-tokenomics.md), checked 2026-11-04.
-- Hosts are paid in NOS, so dollar earnings move with the token and with demand for their card. [Source](https://solanacompass.com/projects/nosana), checked 2026-11-04.
-- Nosana describes how customers submit GPU jobs. Its terms do not explain how it screens clients. [Source](https://www.nosana.com/terms-and-conditions/), checked 2026-12-03.
-- Nosana directs hosts to its Discord for tickets about claims and staking. [Source](https://www.nosana.com/support/), checked 2026-12-03.
-- Nosana opened its public GPU marketplace in January 2025. [Source](https://nosana.com/blog/from-solana-depin-to-developer-ready-gpu-cloud/), checked 2026-12-03.
+- Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
+- Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/cfx), checked 2026-12-03.
+- The developer publishes lolMiner binaries without miner source code in the release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a), checked 2026-12-04.
+- Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
+- Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
 
 **Pros**
 
-- Nosana documents a container image for the standalone GPU node. [Source](https://learn.nosana.com/hosts/grid-run.html), checked 2026-12-03.
-- Nosana describes Solana wallet payments and says it does not currently verify identities. [Source](https://www.nosana.com/privacy-policy/), checked 2026-12-03.
+- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
+- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
+- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
+- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
+- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
+
+<a id="kryptex-nexa"></a>
+
+### Kryptex Pool (Nexa)
+
+**Grade D**, 9 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-04. Setup guide: [Kryptex Pool (Nexa)](guides/kryptex-nexa.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
+| Payout terms | Poor | This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary, and funds can be lost if the account is deleted for inactivity. |
+| Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
+| Fit with how CashPilot runs it | Fair | CashPilot tracks Nexa on Kryptex Pool. You set up its miner separately. |
+| Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Nexa shares. |
+| Privacy | Fair | This setup uses lolMiner. The developer publishes binaries, and we found no miner source code in the release repository. |
+| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
+| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
+| Earnings realism | Unknown | We checked Kryptex's Nexa mining and revenue figures. We did not find measured home earnings to compare with its calculator. |
+| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. |
+
+**Cons**
+
+- Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
+- Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/nexa), checked 2026-12-03.
+- The developer publishes lolMiner binaries without miner source code in the release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a), checked 2026-12-04.
+- Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
+- Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
+
+**Pros**
+
+- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
+- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
+- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
+- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
+- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
 
 <a id="onocoy"></a>
 
@@ -1469,6 +1435,37 @@ What a cited con or pro may rest on:
 - No account: the app generates a wallet on first launch. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
 - Noderr's Linux micronode is built for PCs and servers and runs headless. [Source](https://micronodes.noderr.xyz/), checked 2026-12-03.
 
+<a id="nosana"></a>
+
+### Nosana
+
+**Grade D**, 8 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-12-04. Setup guide: [Nosana](guides/nosana.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | We checked Nosana’s launch and rewards documentation and searched host reports. We could not establish how regularly payouts arrive on time. |
+| Payout terms | Fair | Each host locks a NOS stake sized to its GPU price |
+| Account safety | Unknown | Nosana’s terms list grounds for suspension. We found no matching host reports or clear evidence on earned rewards after suspension. |
+| Fit with how CashPilot runs it | Good | Set up the GPU host separately. Nosana now recommends its host service, which replaces the standalone container setup. |
+| Traffic transparency | Fair | Nosana describes how customers submit GPU jobs. Its terms do not explain how it screens clients. |
+| Privacy | Unknown | We checked the privacy policy and the public host agent and node repositories. We could review the source, but could not verify the licenses for the current host agent and node. |
+| Identity checks | Good | Nosana describes Solana wallet payments and says it does not currently verify identities. |
+| Support | Unknown | Nosana directs hosts to Discord for claims and staking issues. Its support page and our ticket records do not establish how often tickets are answered. |
+| Earnings realism | Fair | Paid in NOS, dollar value moves with token and demand |
+| Longevity | Fair | Nosana opened its public GPU marketplace in January 2025. |
+
+**Cons**
+
+- Each host must lock a NOS stake sized to its GPU's hourly price. [Source](https://github.com/nosana-ci/network-proposals/blob/main/nnp/NNP-0001-tokenomics.md), checked 2026-11-04.
+- Hosts are paid in NOS, so dollar earnings move with the token and with demand for their card. [Source](https://solanacompass.com/projects/nosana), checked 2026-11-04.
+- Nosana describes how customers submit GPU jobs. Its terms do not explain how it screens clients. [Source](https://www.nosana.com/terms-and-conditions/), checked 2026-12-03.
+- Nosana opened its public GPU marketplace in January 2025. [Source](https://nosana.com/blog/from-solana-depin-to-developer-ready-gpu-cloud/), checked 2026-12-03.
+
+**Pros**
+
+- Nosana documents a container image for the standalone GPU node. [Source](https://learn.nosana.com/hosts/grid-run.html), checked 2026-12-03.
+- Nosana describes Solana wallet payments and says it does not currently verify identities. [Source](https://www.nosana.com/privacy-policy/), checked 2026-12-03.
+
 <a id="proxybase-xyz"></a>
 
 ### ProxyBase Markets
@@ -1700,44 +1697,6 @@ What a cited con or pro may rest on:
 - IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate. [Source](https://idlepay.io/docs/docker), checked 2026-11-28.
 - The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app. [Source](https://idlepay.io/sharing-agreement), checked 2026-11-28.
 - IdlePay’s terms identify its operator as IdlePay LLC, a Wyoming company. [Source](https://idlepay.io/terms), checked 2026-12-03.
-
-<a id="iproyal"></a>
-
-### IPRoyal Pawns
-
-**Grade D**, 7 of 20 points, 1 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [IPRoyal Pawns](guides/iproyal.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Fair | The first request was held during an erroneous account closure. A replacement request paid after appeal. |
-| Payout terms | Fair | PayPal 4% fee via Tremendous, payouts reviewed up to 72 hours |
-| Account safety | Fair | The terms allow loss of earnings. Pawns.app disabled our account at payout and restored it on appeal. |
-| Fit with how CashPilot runs it | Poor | No servers, VPNs or proxies, one device per IP |
-| Traffic transparency | Fair | Business clients route traffic, you cannot see which |
-| Privacy | Fair | The policy lists device identifiers, location, security logs and sharing activity. |
-| Identity checks | Fair | SMS phone check first, email code every payout |
-| Support | Fair | Our appeal first received a reply after four weeks and three messages. |
-| Earnings realism | Unknown | We checked Pawns.app's current product information and terms. The company says it discontinued bandwidth sharing in 2026, and we could not verify typical earnings from the older feature. |
-| Longevity | Poor | Pawns.app says it discontinued its bandwidth-sharing program in 2026. |
-
-**Cons**
-
-- The privacy policy names the operator, Pawns.App Ltd (company 16043795 in England and Wales), which Companies House shows was incorporated on 28 October 2024, under three years ago. [Source](https://pawns.app/privacy-policy/), checked 2026-11-06.
-- Pawns.app says it discontinued bandwidth sharing in 2026. [Source](https://pawns.app/llm-info/), checked 2026-12-03.
-- The terms say Pawns does not allow any servers, VPNs or proxy services for traffic sharing, and only one device per IP. [Source](https://pawns.app/terms-of-use/), checked 2026-11-04.
-- The terms say an account can be blocked without prior notice for abuse of withdrawal conditions or multiple accounts, and its earnings may then not be paid out. [Source](https://pawns.app/terms-of-use/), checked 2026-11-04.
-- PayPal costs 4% (at least $0.25) through Tremendous, and every payout is reviewed for up to 72 hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml), checked 2026-11-04.
-- The first payout needs an SMS check of your phone number, and every payout a code sent by email. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml), checked 2026-11-04.
-- The terms say Pawns and its business clients route traffic through your device, and that you cannot identify which client uses it. [Source](https://pawns.app/terms-of-use/), checked 2026-11-04.
-- We waited about four weeks to be paid after Pawns.app disabled our account by mistake. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available. [Source](https://pawns.app/privacy-policy/), checked 2026-12-03.
-- Pawns.app answered our appeal after four weeks and three messages. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-
-**Pros**
-
-- A $5 minimum, with gift cards at no fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml), checked 2026-11-04.
-- Our second PayPal payout arrived about 20 hours after we requested it. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
 
 <a id="nodle"></a>
 

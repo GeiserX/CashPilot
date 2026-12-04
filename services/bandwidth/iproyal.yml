@@ -1,8 +1,9 @@
 name: IPRoyal Pawns
 slug: iproyal
 category: bandwidth
-status: active
-priority: 9
+status: dead
+# Pawns.app discontinued bandwidth sharing in 2026: https://pawns.app/llm-info/
+resurrection_checked: "2026-12-04"
 website: https://pawns.app
 support_url: https://pawns.app/contact-us/
 description: >

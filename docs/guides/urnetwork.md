@@ -50,13 +50,13 @@ In the CashPilot web UI, open **Catalog** and click **Add** on the **URnetwork**
 
 ### 4. Get paid
 
-Since 2026-10-06 URnetwork pays providers in SN25α, the token of Bittensor subnet 25, not in USDC. Your points add up per weekly epoch, and each finalized epoch becomes a claim.
+URnetwork pays providers in SN25α, the token of Bittensor subnet 25. Settlement v2 credits accumulate without expiry.
 
 1. Sign in at [ur.io/app/account/earnings](https://ur.io/app/account/earnings). The pay.ur.io portal is for subscriptions, not payouts.
-2. Set your Bittensor coldkey there. You prove you own it by signing a message with Talisman, TAO.com or a WalletConnect wallet such as Nova.
-3. Claim each finalized epoch. The claim goes to a contract on Bittensor's EVM side, so you need a small amount of TAO on an EVM key for gas. The SN25α lands on your coldkey.
+2. Link your Bittensor coldkey and grant payout consent.
+3. Wait for an automatic payout or use **Claim now** when the page shows you are eligible. URnetwork covers the network fee for both options.
 
-Claims expire, so don't leave them. URnetwork paid pre-switch earnings in one final USDC payout to networks that linked a payout wallet within 30 days. It canceled those payouts for networks that missed the deadline.
+To claim directly, use an EVM gas key funded with TAO. SN25α goes to your coldkey. [URnetwork settlement API](https://ur.io/docs/api/other)
 
 > **Deployed URnetwork before and it never earned anything?** CashPilot releases before this fix asked for a `UR_AUTH_TOKEN` variable that the provider binary has never read, so the container simply ran unauthenticated (issue #344). Upgrade CashPilot, then **Deploy** URnetwork again from the catalog with your email and password.
 

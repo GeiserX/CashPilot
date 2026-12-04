@@ -109,9 +109,8 @@ disclosure:
     Bandwidth. Traffmonetizer resells your unused residential internet traffic
     to business clients.
   third_party_traffic: >-
-    Yes. Third-party buyers route traffic through your IP address;
-    Traffmonetizer does not publish who buys the traffic or how buyers are
-    vetted.
+    Yes. Buyers route traffic through your connection. Traffmonetizer says it
+    verifies business buyers and checks destinations for compliance and security.
   data_collected: >-
     Your account token, device name, IP address, and bandwidth volume. The
     dashboard may ask for a messenger contact before your first payout; the

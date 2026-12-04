@@ -13,6 +13,7 @@ import copy
 import datetime as dt
 import re
 from contextlib import asynccontextmanager
+from html import unescape
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -569,6 +570,10 @@ class TestApi:
         assert data["rating_result"]["rated"] is False
 
 
+def _page_urls(markdown: str) -> set[str]:
+    return {url.rstrip("/.,;:!?") for url in re.findall(r"""https?://[^\s<>"'`\])]+""", unescape(markdown).lower())}
+
+
 class TestDocsPage:
     def test_the_generated_page_is_current(self):
         from scripts import generate_ratings_page as gen
@@ -589,7 +594,7 @@ class TestDocsPage:
 
     def test_the_page_has_no_signup_links_or_payment_wording(self):
         page = (ROOT / "docs" / "ratings.md").read_text(encoding="utf-8").lower()
-        source_links = {url.rstrip("/") for url in re.findall(r"\]\((https?://[^)]+)\)", page)}
+        source_links = _page_urls(page)
         for svc in catalog.get_services():
             referral = svc.get("referral") or {}
             url = referral.get("signup_url")
@@ -597,3 +602,8 @@ class TestDocsPage:
                 assert url.lower().rstrip("/") not in source_links, f"{svc['slug']} signup link on the ratings page"
         for word in ("commission", "sponsor", "affiliate", "paid placement"):
             assert word not in page
+
+    @pytest.mark.parametrize("rendered", ["[Sign up]({})", "<{}>", "{}.", '<a href="{}">Sign up</a>'])
+    def test_page_urls_include_signup_links_in_each_markup_form(self, rendered):
+        url = "https://provider.example/signup?ref=abc&plan=free"
+        assert url in _page_urls(rendered.format(url.replace("&", "&amp;")))

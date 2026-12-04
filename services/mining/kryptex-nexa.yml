@@ -36,10 +36,10 @@ payout:
 collector:
   type: manual
 rating:
-  reviewed_on: "2026-12-03"
+  reviewed_on: "2026-12-04"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: unknown
     terms_fit: fair
     traffic_transparency: fair
@@ -51,13 +51,14 @@ rating:
   notes:
     payout_record: We checked Kryptex Pool’s payout guide and public reports. They did not establish a
       pattern of on-time payouts.
-    payout_terms: Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums
-      vary. Direct payout starts at 20,000 NEXA.
+    payout_terms: This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary,
+      and funds can be lost if the account is deleted for inactivity.
     account_safety: We checked the account suspension and inactivity terms and found no policy on paying
       the balance of a banned account.
     terms_fit: CashPilot tracks Nexa on Kryptex Pool. You set up its miner separately.
     traffic_transparency: Kryptex publishes its Stratum endpoints for Nexa shares.
-    privacy: Kryptex lists Rigel among the tools for mining this coin.
+    privacy: This setup uses lolMiner. The developer publishes binaries, and we found no miner source code
+      in the release repository.
     identity_checks: A direct wallet payout does not require a Kryptex account. Account withdrawals use
       email confirmation.
     support: Kryptex Pool offers direct support. It answered our message the same day.
@@ -65,16 +66,16 @@ rating:
       earnings to compare with its calculator.
     longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
+  - text: Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.kryptex.com/terms-and-conditions
+    checked_on: "2026-12-04"
   - text: Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are
       absent from its fee schedule.
     criterion: payout_terms
     kind: terms
     source: https://www.kryptex.com/en/fees
-    checked_on: "2026-12-03"
-  - text: Unpaid direct-wallet earnings expire after 90 days without mining to that wallet.
-    criterion: payout_terms
-    kind: terms
-    source: https://pool.kryptex.com/articles/how-long-pool-keep-coins-en
     checked_on: "2026-12-03"
   - text: Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details
       about buyers or vetting.
@@ -82,11 +83,11 @@ rating:
     kind: terms
     source: https://pool.kryptex.com/en/nexa
     checked_on: "2026-12-03"
-  - text: Rigel publishes release binaries without source code in its release repository.
+  - text: The developer publishes lolMiner binaries without miner source code in the release repository.
     criterion: privacy
     kind: terms
-    source: https://github.com/rigelminer/rigel
-    checked_on: "2026-12-03"
+    source: https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a
+    checked_on: "2026-12-04"
   - text: Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics.
     criterion: privacy
     kind: terms

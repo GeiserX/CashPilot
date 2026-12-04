@@ -137,6 +137,11 @@ rating:
       earnings to compare with its calculator.
     longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
+  - text: Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/articles/how-long-pool-keep-coins-en
+    checked_on: "2026-12-03"
   - text: Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.
     criterion: payout_terms
     kind: terms
@@ -157,11 +162,6 @@ rating:
     kind: terms
     source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
     checked_on: "2026-11-29"
-  - text: Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.
-    criterion: payout_terms
-    kind: terms
-    source: https://pool.kryptex.com/articles/how-long-pool-keep-coins-en
-    checked_on: "2026-12-03"
   - text: The miner is closed source, so nobody outside its developer can audit what it runs.
     criterion: privacy
     kind: our_experience

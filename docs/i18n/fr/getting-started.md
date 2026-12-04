@@ -327,16 +327,16 @@ Vérifiez l'espace libre du système de fichiers qui contient le répertoire con
 
 ## Services pris en charge { #supported-services }
 
-CashPilot prend en charge **<!-- n:live -->64<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
+CashPilot prend en charge **<!-- n:live -->63<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
 
-- **Partage de bande passante** (<!-- n:bandwidth -->19<!-- /n -->) : partagez votre bande passante internet pour des revenus passifs
+- **Partage de bande passante** (<!-- n:bandwidth -->18<!-- /n -->) : partagez votre bande passante internet pour des revenus passifs
 - **DePIN** (<!-- n:depin -->16<!-- /n -->) : réseaux d'infrastructure physique décentralisés
 - **Calcul GPU** (<!-- n:compute -->7<!-- /n -->) : louez votre GPU pour des charges d'IA et de calcul
 - **Stockage** (<!-- n:storage -->3<!-- /n -->) : partagez de l'espace disque sur des réseaux de stockage décentralisés
 - **Minage** (<!-- n:mining -->18<!-- /n -->) : déployez un mineur ou suivez un pool par son adresse de paiement ([Minage](mining.md))
 - **Capteurs** : diffusez des données de correction GNSS depuis une [station onocoy](guides/onocoy.md)
 
-Parmi eux, **<!-- n:docker -->31<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->30<!-- /n --> services externes (<!-- n:extension -->19<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilot lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
+Parmi eux, **<!-- n:docker -->30<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->30<!-- /n --> services externes (<!-- n:extension -->19<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilot lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
 
 Parcourez le catalogue complet dans la section [Guides des services](guides/index.md).
 

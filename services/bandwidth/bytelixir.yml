@@ -91,8 +91,9 @@ disclosure:
     Yes. Buyers route traffic through your IP address; Bytelixir does not
     publish a public list of buyers or vetting details.
   data_collected: >-
-    Your account login, IP address, and traffic volume. Payouts require only a
-    crypto address; the Windows and Android clients are closed source.
+    Your account login, IP address, and traffic volume. Withdrawals require a
+    verified phone number. Withdrawals above $50 also require identity verification.
+    The Windows and Android clients are closed source.
   isp_risk: >-
     Real on home connections. Third-party proxy traffic exits under your
     residential IP, which many consumer ISP contracts prohibit.

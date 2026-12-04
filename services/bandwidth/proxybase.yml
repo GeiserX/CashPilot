@@ -2,6 +2,7 @@ name: ProxyBase
 slug: proxybase
 category: bandwidth
 status: active
+payout_unverified: true
 priority: 12
 website: https://proxybase.org
 description: >
@@ -116,9 +117,9 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-12-03"
+  reviewed_on: "2026-12-04"
   verdicts:
-    payout_record: good
+    payout_record: unknown
     payout_terms: fair
     account_safety: fair
     terms_fit: good
@@ -129,8 +130,8 @@ rating:
     earnings_realism: fair
     longevity: fair
   notes:
-    payout_record: The October withdrawal was marked complete in the dashboard. We have no matching on-chain
-      transfer.
+    payout_record: The dashboard marked our October withdrawal complete. We checked for a matching on-chain
+      transfer and independent payout reports. Receipt remains unverified.
     payout_terms: Crypto only (USDC, POL, Litecoin), $0.20 minimum
     account_safety: The Peer terms allow earnings forfeiture for fraud.
     terms_fit: Own peer client image, supports datacentre IPs
@@ -180,11 +181,6 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase.yml
     checked_on: "2026-11-04"
-  - text: ProxyBase marked our October USDC withdrawal complete in its dashboard. Receipt is unverified.
-    criterion: payout_record
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
-    checked_on: "2026-12-03"
   - text: The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared.
     criterion: privacy
     kind: terms
