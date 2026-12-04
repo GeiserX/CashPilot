@@ -25,6 +25,7 @@ on:
     paths:
       - 'docs/**'
       - 'zensical.toml'
+      - 'overrides/**'
       - '.github/workflows/docs.yml'
       - '.github/scripts/site-check.py'
       - '.github/scripts/docs-i18n.py'
