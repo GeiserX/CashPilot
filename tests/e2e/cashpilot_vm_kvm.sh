@@ -159,6 +159,9 @@ guest_sh() { cpvm_call guest_ssh "$1"; }
 sj() { jq -r "$1" "$STATUS" 2>/dev/null; }
 gen_now() { sj .gen; }
 cuts_now() { sj '.cuts | length'; }
+# The newest cut as one line. cuts holds only the last 5, so its length stops
+# growing; a new cut always changes this.
+last_cut_now() { sj '.last_cut | tojson'; }
 
 # Every grep -q here reads a captured string: under pipefail, grep -q leaving
 # early can kill the writer with SIGPIPE and turn a match into a failure.
@@ -263,7 +266,8 @@ monitor_tap() {
 tap_went_down_in() {
   local l
   l=$(grep "$TAP:" "$1" || true)
-  grep -qv '[<,]UP[,>]' <<<"$l"
+  # No tap event at all is not a tap seen down.
+  [ -n "$l" ] && grep -qv '[<,]UP[,>]' <<<"$l"
 }
 journal_since() { sudo journalctl -t cashpilot-vm --since "@$1" --no-pager 2>/dev/null || true; }
 
@@ -580,11 +584,11 @@ step_6() {
 step_7() {
   load_net
   wait_settled proof
-  local c0 g0 t0 mon pid end seen=0
-  c0=$(cuts_now) g0=$(gen_now)
+  local c0 g0 k0 t0 mon pid end seen=0
+  c0=$(cuts_now) g0=$(gen_now) k0=$(last_cut_now)
   # The control: a pass with nothing changed cuts nothing.
   sudo systemctl start cashpilot-vm-guard.service
-  [ "$(cuts_now)" = "$c0" ] && [ "$(gen_now)" = "$g0" ] && tap_is_up && [ "$(sj .guard.reason)" = match ] ||
+  [ "$(last_cut_now)" = "$k0" ] && [ "$(gen_now)" = "$g0" ] && tap_is_up && [ "$(sj .guard.reason)" = match ] ||
     harness_fail "control: a pass with nothing changed moved something: $(sj .guard), cuts $c0 -> $(cuts_now), gen $g0 -> $(gen_now)"
   ok "control: a guard pass with nothing changed reads match and cuts nothing (cuts $c0, gen $g0)"
   mon="$WORK/mon7.log"
@@ -597,7 +601,7 @@ step_7() {
   # (AccuracySec), and the pass itself takes a few seconds.
   end=$((SECONDS + 75))
   while [ "$SECONDS" -lt "$end" ]; do
-    if [ "$(cuts_now)" -gt "$c0" ] && [ "$(gen_now)" -gt "$g0" ]; then seen=1; break; fi
+    if [ "$(last_cut_now)" != "$k0" ] && [ "$(gen_now)" -gt "$g0" ]; then seen=1; break; fi
     sleep 1
   done
   [ "$seen" = 1 ] || check_fail "within 75 s the guard did not cut: cuts $c0 -> $(cuts_now), gen $g0 -> $(gen_now)"
@@ -614,7 +618,7 @@ step_7() {
 step_8() {
   load_net
   wait_settled
-  local g0 g1 t0 mon pid i down=0 took
+  local g0 g1 t0 mon pid i up down=0 took
   g0=$(gen_now)
   # The control: net-changed with the same network cuts nothing.
   sudo "$BIN" net-changed
@@ -635,8 +639,10 @@ step_8() {
   sudo ip addr add "$DUMMY_ADDR" dev "$DUMMY_IF"
   sudo ip link set "$DUMMY_IF" up
   for i in $(seq 1 100); do
-    if ! tap_is_up; then down=1; break; fi
+    tap_is_up && up=1 || up=0
+    # The read ended by now, so a down read counts only if now is within 2 s.
     [ $(($(date +%s%N) - t0)) -lt 2000000000 ] || break
+    if [ "$up" = 0 ]; then down=1; break; fi
     sleep 0.02
   done
   took=$((($(date +%s%N) - t0) / 1000000))
@@ -668,11 +674,14 @@ step_9() {
   sudo ip netns exec "$FAR_NS" ip addr add "$FAR_PUB/32" dev "$FAR_IF"
   sudo ip netns exec "$FAR_NS" ip link set "$FAR_IF" up
   sudo ip netns exec "$FAR_NS" ip route add default via "$FAR_HOST_IP"
+  # The veth's address moved gen; settle it, so the gen awaited below can only
+  # come from the policy route and rule.
+  wait_settled
+  g0=$(gen_now)
   sudo ip route add "$FAR_PREFIX" via "$FAR_IP" dev "$FAR_HOST_IF" table "$FAR_TABLE"
   on_exit "sudo ip route del $FAR_PREFIX table $FAR_TABLE 2>/dev/null; true"
   sudo ip rule add to "$FAR_PREFIX" lookup "$FAR_TABLE" pref "$FAR_TABLE"
   on_exit "sudo ip rule del to $FAR_PREFIX lookup $FAR_TABLE pref $FAR_TABLE 2>/dev/null; true"
-  g0=$(gen_now)
   wait_settled proof $((g0 + 1))
   grep -q "cpvm:connected-$FAR_PREFIX" <<<"$(ns_rules)" || check_fail "the fence has no drop for $FAR_PREFIX, which a policy rule sends off the guest's path"
   ok "the policy rule's prefix $FAR_PREFIX is dropped in the namespace"
