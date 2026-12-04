@@ -373,16 +373,18 @@ script_under_test() {
   case "$VARIANT" in
     no-s) sed -i 's|-A PREROUTING -s \$VH_IP/32 -i \$VETH_NS |-A PREROUTING -i $VETH_NS |' "$out" ;;
     # The host layer is the two catch-all drops and the forward-time drops of
-    # the blocked ranges (the latter also drop the worker's replies to a LAN
-    # peer). The DNAT drop stays: the peer's traffic is never DNATed. The
-    # forward-time drop is the only line of its loop, so it becomes ':'.
+    # the blocked ranges and of the other fenced destinations (the ranges'
+    # drops also drop the worker's replies to a LAN peer). The DNAT drop
+    # stays: the peer's traffic is never DNATed. Each forward-time drop is
+    # the only line of its loop, so it becomes ':'.
     no-host-drops) sed -i -e '/echo "-A CPVM-FWD -[io] \$VETH_HOST -m comment --comment \$TAG -j DROP"/d' \
-      -e 's/echo "-A CPVM-FWD -d \${entry#\* } -i \$VETH_HOST -m comment --comment \$TAG -j DROP"/:/' "$out" ;;
+      -e 's/echo "-A CPVM-FWD -d \${entry#\* } -i \$VETH_HOST -m comment --comment \$TAG -j DROP"/:/' \
+      -e 's/echo "-A CPVM-FWD -d \$d -i \$VETH_HOST -m comment --comment \$TAG -j DROP"/:/' "$out" ;;
   esac
   changed=$(diff "$SCRIPT" "$out" | grep -c '^[<>]' || true)
   case "$VARIANT" in
     no-s) [ "$changed" = 2 ] || harness_fail "the no-s patch changed $changed lines, not one" ;;
-    no-host-drops) [ "$changed" = 4 ] || harness_fail "the no-host-drops patch changed $changed diff lines, not four" ;;
+    no-host-drops) [ "$changed" = 6 ] || harness_fail "the no-host-drops patch changed $changed diff lines, not six" ;;
   esac
   diff "$SCRIPT" "$out" >&2 || true
   echo "$out"
