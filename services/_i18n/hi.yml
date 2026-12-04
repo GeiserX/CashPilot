@@ -314,8 +314,8 @@ bytelixir.disclosure.account_rules:
   text: "अज्ञात - Bytelixir सार्वजनिक रूप से उपलब्ध किसी शर्तों वाले पेज पर प्रति खाता या प्रति IP डिवाइस सीमा प्रकाशित नहीं करता; सिर्फ़ Windows और Android समर्थित हैं (कोई Docker या Linux क्लाइंट नहीं)।"
   source: "2effb961db76"
 bytelixir.disclosure.data_collected:
-  text: "आपके खाते का लॉगिन, IP पता और ट्रैफ़िक की मात्रा। भुगतान के लिए सिर्फ़ एक क्रिप्टो पता चाहिए; Windows और Android क्लाइंट क्लोज़्ड सोर्स हैं।"
-  source: "b672f266fa46"
+  text: "आपके खाते की लॉगिन जानकारी, IP पता और ट्रैफ़िक की मात्रा। निकासी के लिए सत्यापित फ़ोन नंबर चाहिए। 50 अमेरिकी डॉलर से अधिक की निकासी के लिए पहचान का सत्यापन भी ज़रूरी है। Windows और Android क्लाइंट बंद स्रोत वाले हैं।"
+  source: "ff865a587075"
 bytelixir.disclosure.isp_risk:
   text: "घरेलू कनेक्शन पर वास्तविक। तीसरे पक्ष का प्रॉक्सी ट्रैफ़िक आपके आवासीय IP से निकलता है, जिसे कई उपभोक्ता ISP अनुबंध मना करते हैं।"
   source: "d4e8bf34d870"
@@ -878,8 +878,8 @@ grass.disclosure.sells:
   text: "वेब स्क्रैपिंग के लिए बैंडविड्थ। Grass AI ट्रेनिंग के लिए डेटासेट बनाने हेतु सार्वजनिक वेब-स्क्रैपिंग अनुरोध आपके आवासीय कनेक्शन के ज़रिए भेजता है।"
   source: "da10595ee245"
 grass.disclosure.third_party_traffic:
-  text: "हाँ। Grass आपके आवासीय IP पते के ज़रिए वेब-स्क्रैपिंग अनुरोध भेजता है; यह प्रकाशित नहीं करता कि स्क्रैप किए गए डेटा के खरीदारों की जाँच कैसे होती है।"
-  source: "3e6ffd59374e"
+  text: "हाँ। Grass वेब डेटा इकट्ठा करने के अनुरोध आपके घरेलू IP पते से भेजता है। इसकी नेटवर्क नीति व्यावसायिक ग्राहकों के सत्यापन और प्रस्तावित उपयोगों की समीक्षा का वर्णन करती है।"
+  source: "81ac8a3b6709"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
   text: "<a href=\"https://app.grass.io\">app.grass.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <code>https://app.grass.io</code> पर क्लिक करें → <code>token</code> का मान कॉपी करें"
   source: "635dbccffc75"
@@ -1267,117 +1267,6 @@ ionet.short_description:
 ionet.rating.cons.4.text:
   text: "io.net requires its containers to run separately from other Docker projects."
   source: "e3b0c44298fc"
-iproyal.cashout.notes:
-  text: "न्यूनतम $5। पहले अपना देश चुनें; तरीके उसी पर निर्भर करते हैं। स्पेन से (अक्टूबर 2026): PayPal 4%, न्यूनतम शुल्क $0.25, Tremendous के ज़रिए भुगतान, जो एक लिंक ईमेल करता है जहाँ आप अपना नाम और PayPal पता डालते हैं; USDT (BEP20, ERC20, TRC20) या USDC (BEP20, ERC20), $1 नेटवर्क शुल्क के साथ; Bitcoin, न्यूनतम शुल्क $2; गिफ़्ट कार्ड बिना शुल्क। पहले भुगतान के लिए आपके फ़ोन नंबर की एक बार SMS जाँच ज़रूरी है: Withdraw इसे खोलता है, और नंबर देश कोड के साथ डाला जाता है। इसके बाद हर भुगतान आपके खाते के ईमेल पर भेजा गया कोड माँगता है और भेजे जाने से पहले 72 घंटे तक उसकी समीक्षा होती है।"
-  source: "0430fae34eb5"
-iproyal.collector.credential_hint:
-  text: "अपने IPRoyal Pawns खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://pawns.app' target='_blank'>pawns.app</a> वाले ही)।"
-  source: "b9dcb3a01d17"
-iproyal.description:
-  text: "IPRoyal Pawns आपको अपनी इस्तेमाल न हुई बैंडविड्थ शेयर करके कमाने देता है। IPRoyal एक जाना-माना प्रॉक्सी प्रदाता है, और Pawns उसका आवासीय बैंडविड्थ शेयरिंग वाला हिस्सा है। CLI Docker इमेज कमांड-लाइन फ़्लैग से क्रेडेंशियल लेती है। रेफ़रल लिंक से साइन अप करने वाले नए उपयोगकर्ता को उसके पहले तीन भुगतानों में से हर एक पर $1 मिलता है, अधिकतम $3। हर भुगतान एक से तीन हफ़्ते की समय-सीमा के भीतर होना चाहिए, जो लोकेशन से तय होती है। यह समय-सीमा साइन अप पर शुरू होती है और हर भुगतान के बाद फिर से शुरू होती है। अगर कोई समय-सीमा पहले बंद हो जाए, तो बाकी बोनस खो जाते हैं।\n"
-  source: "b12878d5917a"
-iproyal.disclosure.account_rules:
-  text: "प्रति आवासीय IP 1 डिवाइस। शर्तें सर्वर, VPN, प्रॉक्सी और एक से ज़्यादा खाते मना करती हैं, और बिना पूर्व सूचना के खाता ब्लॉक करने और कमाई रोकने की अनुमति देती हैं।"
-  source: "82817c9b1f65"
-iproyal.disclosure.data_collected:
-  text: "आपके खाते का ईमेल, डिवाइस का नाम और ID, IP पता और ट्रैफ़िक के आँकड़े। पहले भुगतान के लिए SMS से फ़ोन सत्यापन ज़रूरी है; क्लाइंट क्लोज़्ड सोर्स है।"
-  source: "0151b0f071b5"
-iproyal.disclosure.isp_risk:
-  text: "घरेलू कनेक्शन पर वास्तविक। व्यावसायिक प्रॉक्सी ट्रैफ़िक आपके आवासीय IP से आपके कनेक्शन से बाहर जाता है, जिसकी कई उपभोक्ता ISP अनुबंध अनुमति नहीं देते।"
-  source: "287d34244dc1"
-iproyal.disclosure.sells:
-  text: "बैंडविड्थ। Pawns, IPRoyal का आवासीय बैंडविड्थ-शेयरिंग नेटवर्क है, जो आपका कनेक्शन व्यावसायिक ग्राहकों को आवासीय प्रॉक्सी ट्रैफ़िक के रूप में बेचता है।"
-  source: "a362bfc28d06"
-iproyal.disclosure.third_party_traffic:
-  text: "हाँ। Pawns और उसके व्यावसायिक ग्राहक आपके IP पते के ज़रिए ट्रैफ़िक भेजते हैं, और आप यह पहचान नहीं सकते कि कौन-सा ग्राहक आपके कनेक्शन का इस्तेमाल करता है।"
-  source: "bf62aa8fa7df"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_ID.description:
-  text: "डिवाइस की अनोखी पहचान (-device-id फ़्लैग के रूप में दी जाती है)"
-  source: "e3aa886b5ab0"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_ID.label:
-  text: "डिवाइस ID"
-  source: "6e0a0b9d8c5e"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_NAME.description:
-  text: "आपके Pawns डैशबोर्ड में दिखने वाला नाम (-device-name फ़्लैग के रूप में दिया जाता है)"
-  source: "ea41d9e8d6e1"
-iproyal.docker.env.IPROYALPAWNS_DEVICE_NAME.label:
-  text: "डिवाइस का नाम"
-  source: "155106be1173"
-iproyal.docker.env.IPROYALPAWNS_EMAIL.description:
-  text: "आपके IPRoyal Pawns खाते का ईमेल (-email फ़्लैग के रूप में दिया जाता है)"
-  source: "181458e40c24"
-iproyal.docker.env.IPROYALPAWNS_EMAIL.label:
-  text: "ईमेल"
-  source: "969ccbd3cf63"
-iproyal.docker.env.IPROYALPAWNS_PASSWORD.description:
-  text: "आपके IPRoyal Pawns खाते का पासवर्ड (-password फ़्लैग के रूप में दिया जाता है)"
-  source: "957c9e825f2b"
-iproyal.docker.env.IPROYALPAWNS_PASSWORD.label:
-  text: "पासवर्ड"
-  source: "e7cf3ef4f17c"
-iproyal.docker.health_signals.0.means:
-  text: "IPRoyal Pawns ने यह खाता निष्क्रिय कर दिया है।"
-  source: "a3a68b67f1aa"
-iproyal.docker.health_signals.1.means:
-  text: "Pawns को इस IP पते पर एक और चालू डिवाइस दिखता है और वह प्रति IP सिर्फ़ एक को भुगतान करता है, इसलिए यह कॉपी चलती तो है पर कुछ शेयर नहीं करती और कुछ नहीं कमाती। इस IP पर कोई दूसरा Pawns ऐप बंद करें, चाहे वह दूसरी मशीन, PC या फ़ोन पर हो। अगर कोई नहीं है, तो Pawns के पुराना डिवाइस हटाने का इंतज़ार करें, या Pawns सहायता से उसे हटाने को कहें।"
-  source: "64e79b0e73b4"
-iproyal.earnings.notes:
-  text: "कमाई लोकेशन और बैंडविड्थ के इस्तेमाल पर निर्भर करती है। US/EU आवासीय IP ज़्यादा कमाते हैं।"
-  source: "424261bf08d4"
-iproyal.payment.frequency:
-  text: "अनुरोध पर"
-  source: "be820103712e"
-iproyal.payout.notes:
-  text: "बैलेंस IPRoyal Pawns के पास रहता है; अनुरोध पर निकाला जाता है।"
-  source: "e11da90d5216"
-iproyal.rating.cons.0.text:
-  text: "प्राइवेसी नीति में ऑपरेटर का नाम Pawns.App Ltd है (इंग्लैंड और वेल्स में कंपनी 16043795), जो Companies House के अनुसार 28 अक्टूबर 2024 को निगमित हुई, यानी तीन साल से कम समय पहले।"
-  source: "a7fcb7aea980"
-iproyal.rating.cons.1.text:
-  text: "शर्तें कहती हैं कि Pawns ट्रैफ़िक शेयरिंग के लिए किसी सर्वर, VPN या प्रॉक्सी सेवा की अनुमति नहीं देता, और प्रति IP सिर्फ़ एक डिवाइस।"
-  source: "449c1cdf793f"
-iproyal.rating.cons.2.text:
-  text: "शर्तें कहती हैं कि Pawns ट्रैफ़िक शेयरिंग के लिए किसी सर्वर, VPN या प्रॉक्सी सेवा की अनुमति नहीं देता, और प्रति IP सिर्फ़ एक डिवाइस।"
-  source: "449c1cdf793f"
-iproyal.rating.cons.3.text:
-  text: "शर्तें कहती हैं कि निकासी की शर्तों के दुरुपयोग या कई खातों के लिए खाता बिना पूर्व सूचना के ब्लॉक किया जा सकता है, और तब उसकी कमाई का भुगतान शायद न हो।"
-  source: "85027b205641"
-iproyal.rating.cons.4.text:
-  text: "Tremendous के ज़रिए PayPal का शुल्क 4% (कम से कम $0.25) है, और हर भुगतान की 72 घंटे तक समीक्षा होती है।"
-  source: "56449f2db6ce"
-iproyal.rating.cons.5.text:
-  text: "पहले भुगतान के लिए आपके फ़ोन नंबर की SMS जाँच, और हर भुगतान के लिए ईमेल से भेजा गया कोड ज़रूरी है।"
-  source: "862333dc3a50"
-iproyal.rating.pros.0.text:
-  text: "न्यूनतम $5, गिफ़्ट कार्ड पर कोई शुल्क नहीं।"
-  source: "0fa4f89bbd63"
-iproyal.referral.bonus.referee:
-  text: "आपके पहले तीन भुगतानों में से हर एक पर $1, अधिकतम $3; कोई 1-3 हफ़्ते की समय-सीमा छूटी तो बाकी समाप्त हो जाते हैं"
-  source: "619d5960686c"
-iproyal.referral.bonus.referrer:
-  text: "उनके पहले तीन भुगतानों में से हर एक पर $1, अधिकतम $3, अगर हर भुगतान अपनी 1-3 हफ़्ते की समय-सीमा में हो"
-  source: "ef642a125d1d"
-iproyal.short_description:
-  text: "बैंडविड्थ शेयरिंग - आपके पहले भुगतानों पर $3 तक बोनस"
-  source: "20091c7b26ed"
-iproyal.rating.cons.10.text:
-  text: "Pawns.app answered our appeal after four weeks and three messages."
-  source: "e3b0c44298fc"
-iproyal.rating.cons.6.text:
-  text: "शर्तें कहती हैं कि Pawns और उसके व्यावसायिक ग्राहक आपके डिवाइस से ट्रैफ़िक भेजते हैं, और आप यह नहीं पहचान सकते कि कौन सा ग्राहक इसका इस्तेमाल करता है।"
-  source: "ca979ac10720"
-iproyal.rating.cons.7.text:
-  text: "We waited about four weeks to be paid after Pawns.app disabled our account by mistake."
-  source: "e3b0c44298fc"
-iproyal.rating.cons.8.text:
-  text: "Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake."
-  source: "e3b0c44298fc"
-iproyal.rating.cons.9.text:
-  text: "The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available."
-  source: "e3b0c44298fc"
-iproyal.rating.pros.1.text:
-  text: "Our second PayPal payout arrived about 20 hours after we requested it."
-  source: "e3b0c44298fc"
 kryptex-conflux.description:
   text: "Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
   source: "be4e58506f6a"
@@ -1643,20 +1532,20 @@ kryptex-quai.payment.minimum_payout:
   text: "100 QUAI"
   source: "82fc9faed300"
 kryptex-quai.rating.cons.0.text:
+  text: "Kryptex किसी वॉलेट पर 90 दिन तक माइनिंग न होने पर उस सीधे वॉलेट की बकाया कमाई शून्य कर देता है।"
+  source: "db9467b1939c"
+kryptex-quai.rating.cons.1.text:
   text: "Kryptex अभी Quai को Bitcoin में नहीं बदलता, इसलिए आपको Quai वॉलेट चाहिए।"
   source: "4661b65a1d00"
-kryptex-quai.rating.cons.1.text:
+kryptex-quai.rating.cons.2.text:
   text: "Quai ब्लॉक की पुष्टि में लगभग दो हफ़्ते लगते हैं, और Kryptex केवल पुष्ट सिक्कों का भुगतान करता है।"
   source: "24e2c05d46d1"
-kryptex-quai.rating.cons.2.text:
+kryptex-quai.rating.cons.3.text:
   text: "Kryptex पूल शुल्क के रूप में Quai इनाम का 1% रखता है।"
   source: "7b870dc66806"
-kryptex-quai.rating.cons.3.text:
+kryptex-quai.rating.cons.4.text:
   text: "SRBMiner-Multi Quai पर हैशिंग समय का 0.85% माइनर शुल्क के रूप में रखता है।"
   source: "dc93579a4936"
-kryptex-quai.rating.cons.4.text:
-  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
-  source: "b2aef0ab418e"
 kryptex-quai.rating.cons.5.text:
   text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
   source: "b2aef0ab418e"
@@ -1937,11 +1826,11 @@ kryptex-tari-randomx.requirements.hosting_note:
   text: "यह मशीन होस्टिंग कनेक्शन दिखाती है। माइनिंग से पहले अपने प्रदाता की शर्तें देखें। Hetzner Cloud समेत कुछ प्रदाता इसे मना करते हैं। लाभ के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
   source: "8896f33e3cc8"
 kryptex-tari-randomx.rating.cons.0.text:
-  text: "Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule."
-  source: "e3b0c44298fc"
+  text: "Kryptex एक साल तक लॉगिन या माइनिंग न होने पर खाता हटा सकता है। उसकी शर्तें चेतावनी देती हैं कि धन खो सकता है।"
+  source: "0db9298f665a"
 kryptex-tari-randomx.rating.cons.1.text:
-  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
-  source: "e3b0c44298fc"
+  text: "Kryptex खाते से निकासी के लिए क्रिप्टो और Volet सूचीबद्ध करता है। उसकी शुल्क सूची में सामान्य बैंक ट्रांसफ़र और PayPal नहीं हैं।"
+  source: "e051b62a4a15"
 kryptex-tari-randomx.rating.cons.2.text:
   text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
   source: "e3b0c44298fc"
@@ -2438,11 +2327,8 @@ nosana.short_description:
   text: "Solana पर GPU कंप्यूट - NOS टोकन, RTX 3060 ~$0.048/घंटा"
   source: "317724b762f3"
 nosana.rating.cons.3.text:
-  text: "Nosana directs hosts to its Discord for tickets about claims and staking."
-  source: "e3b0c44298fc"
-nosana.rating.cons.4.text:
-  text: "Nosana opened its public GPU marketplace in January 2025."
-  source: "e3b0c44298fc"
+  text: "Nosana ने जनवरी 2025 में अपना सार्वजनिक GPU बाज़ार खोला।"
+  source: "2c25cabb564d"
 nosana.rating.pros.0.text:
   text: "Nosana documents a container image for the standalone GPU node."
   source: "e3b0c44298fc"
@@ -2849,8 +2735,8 @@ proxybase.rating.pros.1.text:
   text: "ProxyBase अपनी खुद की पीयर क्लाइंट इमेज प्रकाशित करता है और डेटासेंटर IP का समर्थन करता है।"
   source: "cf916eded5f1"
 proxybase.rating.pros.2.text:
-  text: "ProxyBase अपनी खुद की पीयर क्लाइंट इमेज प्रकाशित करता है और डेटासेंटर IP का समर्थन करता है।"
-  source: "cf916eded5f1"
+  text: "Peer की गोपनीयता नीति डिवाइस के मापों को ऐप संस्करण, चालू रहने की अवधि और साझा किए गए कुल बैंडविड्थ तक सीमित रखती है।"
+  source: "a11c17c135c5"
 proxybase.short_description:
   text: "proxybase.org - बैंडविड्थ शेयरिंग, क्रिप्टो भुगतान, Access Token प्रमाणीकरण। कोई वॉलेट नहीं बनाया जाता"
   source: "5224bb16fee4"
@@ -2859,9 +2745,6 @@ proxybase.rating.cons.3.text:
   source: "e3b0c44298fc"
 proxybase.rating.cons.4.text:
   text: "ProxyBase pays less for datacenter traffic. Local demand determines how much you can share."
-  source: "e3b0c44298fc"
-proxybase.rating.pros.3.text:
-  text: "The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared."
   source: "e3b0c44298fc"
 proxylite.description:
   text: "ProxyLite सत्यापित संगठनों के साथ बैंडविड्थ शेयर करके आपके इंटरनेट ट्रैफ़िक से कमाई कराता है। आवासीय और VPS/डेटासेंटर दोनों कनेक्शन पर काम करता है। सरल सेटअप, जिसमें डैशबोर्ड से सिर्फ़ एक यूज़र ID चाहिए। जीवन भर 15% का अच्छा रेफ़रल कमीशन देता है।\n"
@@ -3884,8 +3767,8 @@ traffmonetizer.disclosure.sells:
   text: "बैंडविड्थ। Traffmonetizer आपका इस्तेमाल न हुआ आवासीय इंटरनेट ट्रैफ़िक व्यावसायिक ग्राहकों को दोबारा बेचता है।"
   source: "10ae45938f7e"
 traffmonetizer.disclosure.third_party_traffic:
-  text: "हाँ। तीसरे पक्ष के खरीदार आपके IP पते से ट्रैफ़िक भेजते हैं; Traffmonetizer यह प्रकाशित नहीं करता कि ट्रैफ़िक कौन खरीदता है या खरीदारों की जाँच कैसे होती है।"
-  source: "dfca59295e50"
+  text: "हाँ। खरीदार आपके कनेक्शन से ट्रैफ़िक भेजते हैं। Traffmonetizer का कहना है कि वह व्यावसायिक खरीदारों का सत्यापन करता है और गंतव्यों की सुरक्षा और नियमों के पालन की जाँच करता है।"
+  source: "7f2bfe2e8876"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "डिवाइस प्रबंधन के लिए डैशबोर्ड में दिखने वाला नाम"
   source: "89a674907060"
@@ -4112,8 +3995,8 @@ urnetwork.payment.frequency:
   text: "एपॉक के आधार पर"
   source: "75743e03bad2"
 urnetwork.payout.notes:
-  text: "ur.io/app/account/earnings पर एक Bittensor coldkey सेट करें (Talisman, TAO.com या किसी WalletConnect वॉलेट से साइन करके), फिर हर अंतिम रूप लिए एपॉक को क्लेम करें। क्लेम का गैस शुल्क एक EVM गैस कुंजी से TAO में दिया जाता है। बिना क्लेम किए एपॉक समाप्त हो जाते हैं, और 30 दिनों के भीतर कोई वॉलेट लिंक न होने पर पुराने USDC भुगतान रद्द कर दिए गए थे।"
-  source: "3b2d56971147"
+  text: "कमाई पेज पर अपनी Bittensor कोल्डकी जोड़ें और भुगतान की सहमति दें। Settlement v2 का क्रेडिट जमा होता रहता है और उसकी समय-सीमा नहीं है। URnetwork स्वचालित भुगतान और योग्य Claim now अनुरोधों का शुल्क देता है। खुद दावा करने के लिए TAO वाली EVM गैस कुंजी इस्तेमाल करें।"
+  source: "f9d926a72f07"
 urnetwork.rating.cons.0.text:
   text: "URnetwork पहले BringYour था; इसके संग्रहित व्हाइटपेपर में पुराना नाम है।"
   source: "117e18fed61e"
@@ -4334,17 +4217,17 @@ xmrig.short_description:
   text: "अपने CPU और अपनी पसंद के पूल से Monero माइन करें"
   source: "67b33077256d"
 kryptex-conflux.rating.cons.0.text:
-  text: माइनर को CashPilot के बाहर सेट अप करें और चलाएँ।
-  source: b01c87234b98
+  text: "Kryptex एक साल तक लॉगिन या माइनिंग न होने पर खाता हटा सकता है। उसकी शर्तें चेतावनी देती हैं कि धन खो सकता है।"
+  source: "0db9298f665a"
 kryptex-conflux.rating.cons.1.text:
-  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
-  source: "e3b0c44298fc"
+  text: "Kryptex खाते से निकासी के लिए क्रिप्टो और Volet सूचीबद्ध करता है। उसकी शुल्क सूची में सामान्य बैंक ट्रांसफ़र और PayPal नहीं हैं।"
+  source: "e051b62a4a15"
 kryptex-conflux.rating.cons.2.text:
   text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
   source: "e3b0c44298fc"
 kryptex-conflux.rating.cons.3.text:
-  text: "Rigel publishes release binaries without source code in its release repository."
-  source: "e3b0c44298fc"
+  text: "डेवलपर रिलीज़ रिपॉज़िटरी में lolMiner की बाइनरी प्रकाशित करता है, लेकिन माइनर का स्रोत कोड नहीं देता।"
+  source: "f2a083a64db0"
 kryptex-conflux.rating.cons.4.text:
   text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
   source: "e3b0c44298fc"
@@ -4367,17 +4250,17 @@ kryptex-conflux.rating.pros.4.text:
   text: "Kryptex opened its mining pools for direct access in August 2022."
   source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.0.text:
-  text: माइनर को CashPilot के बाहर सेट अप करें और चलाएँ।
-  source: b01c87234b98
+  text: "Kryptex एक साल तक लॉगिन या माइनिंग न होने पर खाता हटा सकता है। उसकी शर्तें चेतावनी देती हैं कि धन खो सकता है।"
+  source: "0db9298f665a"
 kryptex-nexa.rating.cons.1.text:
-  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
-  source: "e3b0c44298fc"
+  text: "Kryptex खाते से निकासी के लिए क्रिप्टो और Volet सूचीबद्ध करता है। उसकी शुल्क सूची में सामान्य बैंक ट्रांसफ़र और PayPal नहीं हैं।"
+  source: "e051b62a4a15"
 kryptex-nexa.rating.cons.2.text:
   text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
   source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.3.text:
-  text: "Rigel publishes release binaries without source code in its release repository."
-  source: "e3b0c44298fc"
+  text: "डेवलपर रिलीज़ रिपॉज़िटरी में lolMiner की बाइनरी प्रकाशित करता है, लेकिन माइनर का स्रोत कोड नहीं देता।"
+  source: "f2a083a64db0"
 kryptex-nexa.rating.cons.4.text:
   text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
   source: "e3b0c44298fc"
@@ -4400,8 +4283,8 @@ kryptex-nexa.rating.pros.4.text:
   text: "Kryptex opened its mining pools for direct access in August 2022."
   source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.rating.cons.0.text:
-  text: माइनर को CashPilot के बाहर सेट अप करें और चलाएँ।
-  source: b01c87234b98
+  text: "Kryptex खाते से निकासी के लिए क्रिप्टो और Volet सूचीबद्ध करता है। उसकी शुल्क सूची में सामान्य बैंक ट्रांसफ़र और PayPal नहीं हैं।"
+  source: "e051b62a4a15"
 kryptex-tari-cuckaroo29.rating.cons.1.text:
   text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
   source: "e3b0c44298fc"

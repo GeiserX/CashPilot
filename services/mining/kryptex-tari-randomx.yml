@@ -94,10 +94,10 @@ payout:
 collector:
   type: manual
 rating:
-  reviewed_on: "2026-12-03"
+  reviewed_on: "2026-12-04"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: unknown
     terms_fit: fair
     traffic_transparency: fair
@@ -109,8 +109,8 @@ rating:
   notes:
     payout_record: We checked Kryptex Pool’s payout guide and public reports. They did not establish a
       pattern of on-time payouts.
-    payout_terms: Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums
-      vary.
+    payout_terms: This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary,
+      and funds can be lost if the account is deleted for inactivity.
     account_safety: We checked the account suspension and inactivity terms and found no policy on paying
       the balance of a banned account.
     terms_fit: CashPilot runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig.
@@ -124,16 +124,16 @@ rating:
       no measured returns to compare with them.
     longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
+  - text: Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.kryptex.com/terms-and-conditions
+    checked_on: "2026-12-04"
   - text: Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are
       absent from its fee schedule.
     criterion: payout_terms
     kind: terms
     source: https://www.kryptex.com/en/fees
-    checked_on: "2026-12-03"
-  - text: Unpaid direct-wallet earnings expire after 90 days without mining to that wallet.
-    criterion: payout_terms
-    kind: terms
-    source: https://pool.kryptex.com/articles/how-long-pool-keep-coins-en
     checked_on: "2026-12-03"
   - text: Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details
       about buyers or vetting.

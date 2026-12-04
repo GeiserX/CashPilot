@@ -327,16 +327,16 @@ Comprueba el espacio libre del sistema de archivos que contiene el directorio qu
 
 ## Servicios compatibles { #supported-services }
 
-CashPilot es compatible con **<!-- n:live -->64<!-- /n --> servicios** activos o en beta, en seis categorías:
+CashPilot es compatible con **<!-- n:live -->63<!-- /n --> servicios** activos o en beta, en seis categorías:
 
-- **Compartir ancho de banda** (<!-- n:bandwidth -->19<!-- /n -->): comparte tu ancho de banda de internet para obtener ingresos pasivos
+- **Compartir ancho de banda** (<!-- n:bandwidth -->18<!-- /n -->): comparte tu ancho de banda de internet para obtener ingresos pasivos
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): redes descentralizadas de infraestructura física
 - **Cómputo con GPU** (<!-- n:compute -->7<!-- /n -->): alquila tu GPU para cargas de trabajo de IA y de cómputo
 - **Almacenamiento** (<!-- n:storage -->3<!-- /n -->): comparte espacio en disco en redes de almacenamiento descentralizadas
 - **Minería** (<!-- n:mining -->18<!-- /n -->): despliega un minero o sigue un pool por su dirección de pago ([Minería](mining.md))
 - **Sensores**: transmite datos de corrección GNSS desde una [estación de onocoy](guides/onocoy.md)
 
-De ellos, **<!-- n:docker -->31<!-- /n -->** se pueden desplegar y gestionar automáticamente con Docker. El catálogo también supervisa <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> extensiones de navegador, apps o nodos autogestionados, <!-- n:gpu -->7<!-- /n --> nodos de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minería). CashPilot lee sus saldos cuando existe un recolector. Otras <!-- n:manual_miners -->3<!-- /n --> entradas de minería enlazan a guías de configuración externa y a los paneles de los proveedores.
+De ellos, **<!-- n:docker -->30<!-- /n -->** se pueden desplegar y gestionar automáticamente con Docker. El catálogo también supervisa <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> extensiones de navegador, apps o nodos autogestionados, <!-- n:gpu -->7<!-- /n --> nodos de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minería). CashPilot lee sus saldos cuando existe un recolector. Otras <!-- n:manual_miners -->3<!-- /n --> entradas de minería enlazan a guías de configuración externa y a los paneles de los proveedores.
 
 Consulta el catálogo completo en la sección [Guías de servicios](guides/index.md).
 

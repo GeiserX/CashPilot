@@ -1,14 +1,12 @@
 # IPRoyal Pawns
 
-> **Category:** Bandwidth Sharing | **Status:** Active
+> **Category:** Bandwidth Sharing | **Status:** Discontinued
 >
-> **Website:** [pawns.app](https://pawns.app?r=19266874)
->
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> Pawns.app discontinued bandwidth sharing in 2026. CashPilot blocks new deployments. The setup details below document the former service. [Pawns.app product information](https://pawns.app/llm-info/)
 
 ## Description
 
-IPRoyal Pawns lets you earn by sharing your unused bandwidth. IPRoyal is a well-established proxy provider, and Pawns is their residential bandwidth-sharing arm. The CLI Docker image accepts credentials via command-line flags. A new user who signs up through a referral link gets $1 on each of their first three payouts, up to $3. Each payout must come within a time window of one to three weeks, set by location. The window starts at sign-up and starts again after each payout. If a window closes first, the remaining bonuses are lost.
+IPRoyal Pawns paid users for sharing unused residential bandwidth. Its CLI Docker image accepted credentials via command-line flags.
 
 ## Earning Estimates
 
@@ -37,23 +35,7 @@ Minimum $5. Select your country first; the methods depend on it. From Spain (Oct
 | Minimum storage | None |
 | Supported platforms | Docker, Windows, Macos, Linux, Android, Ios |
 
-## Setup Instructions
-
-### 1. Create an account
-
-Sign up at [IPRoyal Pawns](https://pawns.app?r=19266874).
-
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
-
-### 2. Get your credentials
-
-The container logs in with the email and password you use at pawns.app. CashPilot's earnings collector uses the same two, under **Settings → Earnings collection**.
-
-### 3. Deploy with CashPilot
-
-In the CashPilot web UI, open **Catalog** and click **Add** on the **IPRoyal Pawns** row, or click **+ Add service** in the top bar and pick it there. Enter your email and password, then click **Deploy IPRoyal Pawns**.
-
-## Docker Configuration
+## Former Docker configuration
 
 - **Image:** `iproyal/pawns-cli`
 - **Platforms:** linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6

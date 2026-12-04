@@ -69,7 +69,7 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-12-03"
+  reviewed_on: "2026-12-04"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -78,7 +78,7 @@ rating:
     traffic_transparency: fair
     privacy: unknown
     identity_checks: good
-    support: fair
+    support: unknown
     earnings_realism: fair
     longevity: fair
   notes:
@@ -94,7 +94,8 @@ rating:
     privacy: We checked the privacy policy and the public host agent and node repositories. We could review
       the source, but could not verify the licenses for the current host agent and node.
     identity_checks: Nosana describes Solana wallet payments and says it does not currently verify identities.
-    support: Nosana directs hosts to its Discord for tickets about claims and staking.
+    support: Nosana directs hosts to Discord for claims and staking issues. Its support page and our
+      ticket records do not establish how often tickets are answered.
     earnings_realism: Paid in NOS, dollar value moves with token and demand
     longevity: Nosana opened its public GPU marketplace in January 2025.
   cons:
@@ -112,11 +113,6 @@ rating:
     criterion: traffic_transparency
     kind: terms
     source: https://www.nosana.com/terms-and-conditions/
-    checked_on: "2026-12-03"
-  - text: Nosana directs hosts to its Discord for tickets about claims and staking.
-    criterion: support
-    kind: terms
-    source: https://www.nosana.com/support/
     checked_on: "2026-12-03"
   - text: Nosana opened its public GPU marketplace in January 2025.
     criterion: longevity
