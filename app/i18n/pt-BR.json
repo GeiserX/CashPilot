@@ -1411,6 +1411,10 @@
     "text": "A senha não está correta.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Informe em qual moeda este saque anterior foi pago. O CashPilot só presume {currency} para um saque com a data de hoje.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "period deve ser week, month, year ou all",
     "source": "ac45399d4662"

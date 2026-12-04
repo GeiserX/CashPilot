@@ -1411,6 +1411,10 @@
     "text": "Неверный пароль.",
     "source": "0708852cb721"
   },
+  "api.past_payout_needs_currency": {
+    "text": "Укажите, в какой валюте был выплачен этот прошлый вывод. CashPilot подставляет {currency} только для вывода с сегодняшней датой.",
+    "source": "6269e2f732d0"
+  },
   "api.period_must_week_month_year": {
     "text": "период должен быть week, month, year или all",
     "source": "ac45399d4662"
