@@ -68,6 +68,7 @@ docker:
       state: failing
 
 requirements:
+  devices_per_ip: 1
   residential_ip: false
   vps_ip: true
   min_bandwidth: ""

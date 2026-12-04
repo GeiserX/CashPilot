@@ -4,12 +4,10 @@ category: depin
 status: active
 website: https://titannet.io
 description: >
-  Titan Network is a DePIN platform that shares your IP address, storage, and
-  bandwidth in exchange for TNT token rewards. Available on Windows, Mac, and
-  Android. Nodes contribute to a decentralized CDN and storage layer. Typical
-  earnings range from $5-30/month depending on resources shared and geographic
-  location.
-short_description: DePIN sharing IP, storage, bandwidth - $5-30/month
+  Titan Network uses idle bandwidth and computing resources for web data and
+  infrastructure tasks. The browser extension earns Points and USDC on eligible
+  tasks. Titan also offers native apps. The referral link is for the extension.
+short_description: Browser extension and native nodes for resource sharing
 
 referral:
   signup_url: "https://edge.titannet.info/signup?inviteCode=2GKKJ495"
@@ -28,20 +26,15 @@ requirements:
   residential_ip: true
   min_bandwidth: ""
   gpu: false
-  min_storage: "50GB"
+  min_storage: ""
 
 payment:
   methods: [crypto]
   minimum_payout: ""
-  currency: TNT
-  frequency: "Epoch-based"
-
-earnings:
-  monthly_low: 0
-  monthly_high: 30
+  crypto_token: USDC
   currency: USD
-  per: "device"
-  notes: "Shares IP, storage, and bandwidth. Earnings depend on resources contributed and region. Higher storage allocation yields higher rewards."
+  frequency: "Depends on the program and task"
+
 
 cashout:
   method: manual
@@ -50,14 +43,14 @@ cashout:
   # 0 means 'no minimum, cash out anything', which would tell the
   # user they can withdraw now and disables payout detection.
   min_amount: null
-  currency: TNT
+  currency: USD
   notes: ""
 
-platforms: [windows, macos, android]
+platforms: [browser-extension, windows, macos, linux, android]
 
 collector:
-  type: api
-  notes: "Dashboard at edge.titannet.io. Node status and earnings visible via web UI. API details sparse."
+  type: manual
+  notes: "Check rewards in the Titan dashboard. CashPilot has no Titan collector."
 
 payout:
   model: unknown

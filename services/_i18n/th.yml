@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket กำหนดขั้นต่ำต่อบัญชี: $4 ก่อนการจ่ายเงินครั้งแรก และ $2 หลังจากนั้น ณ เดือนตุลาคม 2026 ต่ำกว่า $20 ที่เคยประกาศไว้มาก ช่องทาง: Tremendous (ส่งไปยังอีเมล) หรือ USDT บน Polygon คำขอแต่ละครั้งต้องยืนยันจากลิงก์ที่ส่งทางอีเมลภายใน 2 ชั่วโมง และมีคำขอที่รอดำเนินการได้ครั้งละหนึ่งรายการเท่านั้น ในเดือนตุลาคม 2026 Repocket ปฏิเสธคำขอทาง Tremendous ด้วยข้อความ \"Please, message support\" ขณะที่ USDT บน Polygon ได้รับเงิน"
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ IP ที่อยู่อาศัยได้มากที่สุด ส่วน IP ของ VPS/ศูนย์ข้อมูลรับในอัตราที่ต่ำกว่า สูงสุด 5 อุปกรณ์และ 5 เซสชันที่ใช้งานอยู่ต่อบัญชี คอนเทนเนอร์ Docker ยืนยันตัวตนด้วยอีเมลบัญชีและคีย์ API จากแดชบอร์ด Repocket (ไม่ใช่รหัสผ่าน)\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "ใช่ Repocket และพันธมิตรส่งทราฟฟิกผ่านการเชื่อมต่อของผู้ใช้ และข้อกำหนดไม่ได้ระบุชื่อพันธมิตรเหล่านั้นหรืออธิบายว่าตรวจสอบพันธมิตรอย่างไร"
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า bandwidth-earnings (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า Share Internet (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "คีย์ API (UUIDv4 ไม่ใช่รหัสผ่าน)"

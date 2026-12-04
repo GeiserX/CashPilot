@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket は最低額をアカウントごとに設定しています。2026 年 10 月には、初回の支払い前は $4、その後は $2 で、以前うたっていた $20 よりずっと低くなっています。方法: Tremendous(メールアドレス宛て)または Polygon 上の USDT。申請はそれぞれ、メールで届くリンクから 2 時間以内に確認する必要があり、保留中にできる申請は一度に 1 件だけです。2026 年 10 月には、Repocket は Tremendous の申請を \"Please, message support\" として拒否しましたが、Polygon 上の USDT は通りました。"
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.repocket.com' target='_blank'>app.repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
+  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket では、使っていないインターネット帯域を共有して不労所得を得られます。住宅用 IP が最も稼ぎ、VPS/データセンターの IP は低い料率で受け付けられます。1 アカウントあたり最大 5 デバイス、同時に 5 セッションまでです。Docker コンテナは、アカウントのメールアドレスと Repocket のダッシュボードの API キー(パスワードではありません)で認証します。\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "はい。Repocket とそのパートナーがあなたの回線経由でトラフィックを送ります。利用規約では、それらのパートナーの名前も、どのように審査されるかも示されていません。"
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket の API キーです — <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> にログインし、bandwidth-earnings ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
+  text: "Repocket の API キーです — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Share Internet ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "API キー(UUIDv4、パスワードではありません)"

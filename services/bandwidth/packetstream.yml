@@ -62,6 +62,7 @@ docker:
       state: failing
 
 requirements:
+  devices_per_ip: 1
   residential_ip: true
   min_bandwidth: ""
   gpu: false

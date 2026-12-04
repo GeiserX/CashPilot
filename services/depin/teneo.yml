@@ -68,8 +68,8 @@ cashout:
 platforms: [windows, macos, linux, android, ios]
 
 collector:
-  type: scrape
-  notes: "Points and Fragments are visible in the Expedition Hub (hub.teneo.pro). No collector yet."
+  type: manual
+  notes: "Check Points and Fragments in the Expedition Hub (hub.teneo.pro)."
 
 payout:
   model: external

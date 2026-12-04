@@ -8,7 +8,7 @@
 
 ## Description
 
-Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. Max 5 devices and 5 active sessions per account. The Docker container authenticates with your account email and an API key from the Repocket dashboard (not your password).
+Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container authenticates with your account email and an API key from the Repocket dashboard (not your password).
 
 ## Earning Estimates
 
@@ -31,7 +31,7 @@ Repocket sets the minimum per account: $4 before the first payout and $2 after i
 | Requirement | Value |
 |-------------|-------|
 | Residential IP | Yes |
-| Devices per account | 5 |
+| Devices per account | Repocket may impose limits. Its terms give no fixed cap. |
 | Minimum bandwidth | None |
 | GPU required | No |
 | Minimum storage | None |
@@ -47,7 +47,7 @@ Sign up at [Repocket](https://link.repocket.com/b1zM).
 
 ### 2. Get your API key
 
-Log in at [app.repocket.com](https://app.repocket.com/bandwidth-earnings) and copy the **API key** shown on the bandwidth-earnings page. This API key, not your account password, is what the Docker container uses to authenticate.
+Sign in and open [Share Internet](https://repocket.com/dashboard/share-internet). Copy the **API key** shown in the Docker section. This API key, not your account password, is what the Docker container uses to authenticate.
 
 ### 3. Deploy with CashPilot
 
@@ -58,7 +58,7 @@ In the CashPilot web UI, open **Catalog** and click **Add** on the **Repocket** 
 A Repocket container started with a password, or any other wrong value, in `RP_API_KEY` logs a 403 `Access denined.` error (that spelling is Repocket's), exits, and Docker restarts it. Changing the CashPilot image or restarting the container does not touch its environment, so the only way out is a new container:
 
 1. Open Repocket on the dashboard and click **Remove**. Nothing is lost: Repocket keeps your balance and devices on its side.
-2. Deploy Repocket again and enter the API key from the [bandwidth-earnings page](https://app.repocket.com/bandwidth-earnings). CashPilot now rejects the old recorded value, so a redeploy cannot bring it back.
+2. Deploy Repocket again and enter the API key from the [Share Internet page](https://repocket.com/dashboard/share-internet). CashPilot now rejects the old recorded value, so a redeploy cannot bring it back.
 3. Check the container's logs and restart count after a minute to confirm it connects.
 
 ## Docker Configuration
@@ -71,4 +71,4 @@ A Repocket container started with a password, or any other wrong value, in `RP_A
 | Variable | Label | Required | Secret | Description |
 |----------|-------|:--------:|:------:|-------------|
 | `RP_EMAIL` | Email | Yes | No | Your Repocket account email |
-| `RP_API_KEY` | API Key (UUIDv4, not your password) | Yes | Yes | Your Repocket API key from the dashboard's bandwidth-earnings page (not your account password) |
+| `RP_API_KEY` | API Key (UUIDv4, not your password) | Yes | Yes | Your Repocket API key from the dashboard's Share Internet page (not your account password) |

@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket fissa il minimo per ogni account: a ottobre 2026 era $4 prima del primo pagamento e $2 dopo, molto meno dei $20 che pubblicizzava in passato. Metodi: Tremendous (alla tua email) o USDT su Polygon. Ogni richiesta va confermata da un link inviato via email entro 2 ore, e può esserci una sola richiesta in attesa alla volta. A ottobre 2026 Repocket ha rifiutato una richiesta Tremendous con \"Please, message support\", mentre quella in USDT su Polygon è andata a buon fine."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Usa l'email e la password del tuo account Repocket (le stesse di <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>). Ti serve un account? Registrati con <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  text: "Usa l'email e la password del tuo account Repocket (le stesse di <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Ti serve un account? Registrati con <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket ti permette di guadagnare un reddito passivo condividendo la banda internet che non usi. Gli IP residenziali guadagnano di più; gli IP di VPS/data center sono accettati a tariffe più basse. Massimo 5 dispositivi e 5 sessioni attive per account. Il container Docker si autentica con l'email del tuo account e una chiave API presa dalla dashboard di Repocket (non la tua password).\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "Sì. Repocket e i suoi partner fanno passare traffico dalla tua connessione, e i termini non nominano questi partner né spiegano come vengono verificati."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "La tua chiave API di Repocket: accedi a <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> e copia la chiave API mostrata nella pagina bandwidth-earnings (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "La tua chiave API di Repocket: accedi a <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Share Internet (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "Chiave API (UUIDv4, non la password)"

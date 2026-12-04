@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket हर खाते के लिए न्यूनतम राशि तय करता है: अक्टूबर 2026 में पहले भुगतान से पहले $4 और उसके बाद $2, जो पहले विज्ञापित $20 से काफ़ी कम है। तरीके: Tremendous (आपके ईमेल पर) या Polygon पर USDT। हर अनुरोध की पुष्टि 2 घंटे के भीतर ईमेल किए गए लिंक से होती है, और एक समय में सिर्फ़ एक अनुरोध लंबित रह सकता है। अक्टूबर 2026 में Repocket ने एक Tremendous अनुरोध \"Please, message support\" कहकर अस्वीकार कर दिया, जबकि Polygon पर USDT सफल रहा।"
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.repocket.com' target='_blank'>app.repocket.com</a> वाले ही)। खाता चाहिए? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> से साइन अप करें।"
+  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)। खाता चाहिए? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> से साइन अप करें।"
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करके निष्क्रिय आय कमाने देता है। आवासीय IP सबसे ज़्यादा कमाते हैं; VPS/डेटासेंटर IP कम दरों पर स्वीकार किए जाते हैं। प्रति खाता अधिकतम 5 डिवाइस और 5 सक्रिय सेशन। Docker कंटेनर आपके खाते के ईमेल और Repocket डैशबोर्ड की एक API कुंजी से प्रमाणीकरण करता है (आपके पासवर्ड से नहीं)।\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "हाँ। Repocket और उसके साझेदार आपके कनेक्शन से ट्रैफ़िक भेजते हैं, और शर्तें न तो उन साझेदारों के नाम बताती हैं और न ही यह कि उनकी जाँच कैसे होती है।"
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "आपकी Repocket API कुंजी — <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> पर लॉग इन करें और bandwidth-earnings पेज पर दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
+  text: "आपकी Repocket API कुंजी — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> पर लॉग इन करें और Share Internet पेज पर दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "API कुंजी (UUIDv4, पासवर्ड नहीं)"

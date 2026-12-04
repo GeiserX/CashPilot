@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket встановлює мінімум для кожного акаунта окремо: у жовтні 2026 року це $4 до першої виплати і $2 після неї, набагато менше за $20, які раніше рекламувалися. Способи: Tremendous (на вашу електронну пошту) або USDT у Polygon. Кожен запит підтверджується за посиланням із листа протягом 2 годин, і одночасно може очікувати лише один запит. У жовтні 2026 року Repocket відхилив запит через Tremendous з повідомленням «Please, message support», а USDT у Polygon пройшов."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket дає змогу отримувати пасивний дохід, ділячись невикористаним інтернет-трафіком. Найбільше заробляють домашні IP; IP VPS і дата-центрів приймаються за нижчими ставками. Максимум 5 пристроїв і 5 активних сесій на акаунт. Docker-контейнер автентифікується за допомогою електронної пошти вашого акаунта та API-ключа з панелі Repocket (а не пароля).\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "Так. Repocket і його партнери пропускають трафік через ваше підключення, а умови не називають цих партнерів і не пояснюють, як їх перевіряють."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> і скопіюйте API-ключ, показаний на сторінці bandwidth-earnings (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Share Internet (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-ключ (UUIDv4, не пароль)"

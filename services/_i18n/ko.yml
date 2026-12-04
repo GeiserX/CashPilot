@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket은 계정마다 최소 금액을 정합니다: 2026년 10월 기준 첫 지급 전 $4, 이후 $2로, 예전에 광고하던 $20보다 훨씬 낮습니다. 방법: Tremendous(이메일로) 또는 Polygon의 USDT. 각 요청은 2시간 이내에 이메일 링크로 확인해야 하며, 한 번에 하나의 요청만 대기할 수 있습니다. 2026년 10월에 Repocket은 Tremendous 요청을 \"Please, message support\"라며 거부했고, Polygon의 USDT는 처리되었습니다."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
+  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket을 사용하면 사용하지 않는 인터넷 대역폭을 공유하여 패시브 인컴을 얻을 수 있습니다. 가정용 IP가 가장 많이 벌며, VPS/데이터 센터 IP는 더 낮은 요율로 허용됩니다. 계정당 최대 기기 5대, 활성 세션 5개입니다. Docker 컨테이너는 계정 이메일과 Repocket 대시보드의 API 키(비밀번호가 아님)로 인증합니다.\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "예. Repocket과 그 파트너가 사용자의 연결로 트래픽을 보내며, 약관은 해당 파트너가 누구인지도, 어떻게 확인하는지도 설명하지 않습니다."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API 키 — <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a>에 로그인하고 bandwidth-earnings 페이지에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
+  text: "Repocket API 키 — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Share Internet 페이지에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "API 키(UUIDv4, 비밀번호 아님)"
