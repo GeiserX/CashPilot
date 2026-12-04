@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "يحدد Repocket الحد الأدنى لكل حساب: $4 قبل الدفعة الأولى و$2 بعدها في أكتوبر 2026، وهو أقل بكثير من $20 التي كان يعلن عنها سابقًا. الطرق: Tremendous (إلى بريدك الإلكتروني) أو USDT على Polygon. يُؤكَّد كل طلب من رابط يُرسل بالبريد الإلكتروني خلال ساعتين، ولا يمكن أن يكون هناك أكثر من طلب واحد معلّق في الوقت نفسه. في أكتوبر 2026 رفض Repocket طلبًا عبر Tremendous برسالة \"Please, message support\"، بينما نجح طلب USDT على Polygon."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket (نفس بيانات <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>). تحتاج إلى حساب؟ سجّل عبر <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket (نفس بيانات <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). تحتاج إلى حساب؟ سجّل عبر <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
   source: "3512375c4c8d"
 repocket.description:
   text: "يتيح لك Repocket كسب دخل سلبي بمشاركة عرض النطاق غير المستخدم في اتصالك بالإنترنت. عناوين IP المنزلية تكسب أكثر؛ وتُقبل عناوين IP لخوادم VPS ومراكز البيانات بأسعار أقل. الحد الأقصى 5 أجهزة و5 جلسات نشطة لكل حساب. تصادق حاوية Docker باستخدام البريد الإلكتروني لحسابك ومفتاح API من لوحة تحكم Repocket (وليس كلمة المرور).\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "نعم. يوجّه Repocket وشركاؤه حركة المرور عبر اتصالك، ولا تذكر الشروط أسماء هؤلاء الشركاء ولا توضّح كيفية التحقق منهم."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> وانسخ مفتاح API الظاهر في صفحة bandwidth-earnings (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Share Internet (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "مفتاح API (UUIDv4، وليس كلمة المرور)"

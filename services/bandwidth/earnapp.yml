@@ -69,7 +69,7 @@ requirements:
   residential_ip: true
   vps_ip: false
   container_prohibited: true
-  devices_per_account: 15
+  devices_per_account: 0
   min_bandwidth: ""
   gpu: false
   min_storage: ""
@@ -124,8 +124,9 @@ disclosure:
     your residential IP, which many consumer ISP terms forbid and can affect IP
     reputation.
   account_rules: >-
-    Max 15 devices per account on residential IPs. EarnApp's help centre
-    strictly prohibits Docker containers, virtual machines, hosting services,
+    EarnApp allows unlimited devices per account. Devices on the same public IP
+    do not increase earnings. EarnApp's help centre strictly prohibits Docker
+    containers, virtual machines, hosting services,
     and home servers, and states accounts found running that way are terminated
     without notice with pending payments cancelled.
 

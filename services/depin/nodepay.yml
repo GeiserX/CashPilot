@@ -1,14 +1,13 @@
 name: Nodepay
 slug: nodepay
 category: depin
-status: active
+status: beta
 website: https://nodepay.ai
 description: >
-  Nodepay is a DePIN network that rewards users for sharing bandwidth through
-  a browser extension. The platform is behind Cloudflare protection which can
-  complicate automated access. Users earn Nodepay Points by keeping the extension
-  active. The network focuses on providing AI training data infrastructure.
-short_description: DePIN bandwidth sharing for AI - browser extension
+  Nodepay V2 gathers market predictions and user sentiment. Participants earn
+  points and token rewards through signals and campaigns. The referral link
+  is from V1 and its attribution in V2 is unverified.
+short_description: Market sentiment and prediction signals
 
 referral:
   signup_url: "https://app.nodepay.ai/register?ref=0wzzyznen64j9zx"
@@ -16,7 +15,7 @@ referral:
 
 docker:
   image: ""
-  platforms: [browser-extension]
+  platforms: []
   env: []
   ports: []
   volumes: []
@@ -24,7 +23,7 @@ docker:
   network_mode: ""
 
 requirements:
-  residential_ip: true
+  residential_ip: false
   min_bandwidth: ""
   gpu: false
   min_storage: ""
@@ -33,30 +32,23 @@ payment:
   methods: [crypto]
   minimum_payout: ""
   currency: NC
-  frequency: "NC token airdrop (timing unconfirmed)"
+  frequency: "Participation cycles"
 
-earnings:
-  monthly_low: 0
-  monthly_high: 5
-  currency: USD
-  per: "device"
-  notes: "Earns Nodepay Points; points of users who pass Nodepay's eligibility checks convert to the NC token. Cloudflare protection may block automated collection. Browser extension required."
 
 cashout:
-  method: redirect
-  dashboard_url: "https://app.nodepay.ai/dashboard"
+  method: manual
   # Undocumented: the provider does not publish a minimum. NOT 0 —
   # 0 means 'no minimum, cash out anything', which would tell the
   # user they can withdraw now and disables payout detection.
   min_amount: null
   currency: NC
-  notes: "Points-based system. Points of users who pass Nodepay's eligibility checks convert to the NC token, which launched in January 2025."
+  notes: "Check current reward eligibility in Nodepay V2."
 
-platforms: [browser-extension]
+platforms: [web, android, ios]
 
 collector:
-  type: scrape
-  notes: "Behind Cloudflare. API access may require browser session cookies. Dashboard at app.nodepay.ai."
+  type: manual
+  notes: "Check rewards in Nodepay V2. CashPilot has no Nodepay collector."
 
 payout:
   model: unknown

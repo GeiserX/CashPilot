@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket 按账户设定最低额：2026 年 10 月时，首次付款前为 $4，之后为 $2，远低于其过去宣传的 $20。方式：Tremendous（发送到你的邮箱）或 Polygon 上的 USDT。每次申请都要在 2 小时内通过邮件中的链接确认，并且同一时间只能有一个待处理的申请。2026 年 10 月，Repocket 以 \"Please, message support\" 拒绝了一笔 Tremendous 申请，而 Polygon 上的 USDT 申请则成功了。"
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "使用你的 Repocket 账户邮箱和密码（与 <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a> 相同）。还没有账户？请通过 <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> 注册。"
+  text: "使用你的 Repocket 账户邮箱和密码（与 <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> 相同）。还没有账户？请通过 <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> 注册。"
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket 让你通过共享闲置的网络带宽赚取被动收入。住宅 IP 收益最高；VPS/数据中心 IP 也可接受，但费率较低。每个账户最多 5 台设备和 5 个活动会话。Docker 容器使用你的账户邮箱和 Repocket 仪表板中的 API 密钥（不是你的密码）进行认证。\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "是。Repocket 及其合作伙伴会通过你的网络连接转发流量，而条款没有列出这些合作伙伴，也没有说明如何审核它们。"
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a>，复制 bandwidth-earnings 页面上显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
+  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a>，复制 Share Internet 页面上显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "API 密钥（UUIDv4，不是密码）"

@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket minimum tutarı hesap başına belirler: Ekim 2026'da ilk ödemeden önce $4, sonrasında $2 idi; bu, eskiden duyurduğu $20'ın çok altındadır. Yöntemler: Tremendous (e-postanıza) veya Polygon üzerinde USDT. Her talep, e-postayla gönderilen bir bağlantıdan 2 saat içinde onaylanır ve aynı anda yalnızca bir talep beklemede olabilir. Ekim 2026'da Repocket bir Tremendous talebini \"Please, message support\" mesajıyla reddetti, Polygon üzerinde USDT ise sorunsuz gerçekleşti."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com' target='_blank'>app.repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
+  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket, kullanılmayan internet bant genişliğinizi paylaşarak pasif gelir elde etmenizi sağlar. En çok ev IP'leri kazanır; VPS/veri merkezi IP'leri daha düşük ücretlerle kabul edilir. Hesap başına en fazla 5 cihaz ve 5 etkin oturum. Docker konteyneri, hesabınızın e-posta adresi ve Repocket panosundan alınan bir API anahtarıyla kimlik doğrular (şifrenizle değil).\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "Evet. Repocket ve ortakları trafiği bağlantınız üzerinden yönlendirir; koşullar bu ortakların adını vermez ve nasıl denetlendiklerini açıklamaz."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API anahtarınız: <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> adresinde oturum açın ve bandwidth-earnings sayfasında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
+  text: "Repocket API anahtarınız: <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Share Internet sayfasında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "API Anahtarı (UUIDv4, şifreniz değil)"

@@ -2447,7 +2447,7 @@ repocket.cashout.notes:
   text: "Repocket menetapkan minimum per akun: $4 sebelum pembayaran pertama dan $2 setelahnya pada Oktober 2026, jauh di bawah $20 yang dulu diiklankan. Metode: Tremendous (ke email Anda) atau USDT di Polygon. Setiap permintaan dikonfirmasi dari tautan yang dikirim lewat email dalam 2 jam, dan hanya satu permintaan yang boleh menunggu dalam satu waktu. Pada Oktober 2026 Repocket menolak permintaan Tremendous dengan pesan \"Please, message support\", sementara USDT di Polygon berhasil."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
   source: "3512375c4c8d"
 repocket.description:
   text: "Repocket memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. IP residensial menghasilkan paling banyak; IP VPS/pusat data diterima dengan tarif lebih rendah. Maksimal 5 perangkat dan 5 sesi aktif per akun. Kontainer Docker mengautentikasi dengan email akun Anda dan kunci API dari dasbor Repocket (bukan kata sandi Anda).\n"
@@ -2468,7 +2468,7 @@ repocket.disclosure.third_party_traffic:
   text: "Ya. Repocket dan mitranya meneruskan lalu lintas melalui koneksi Anda, dan ketentuannya tidak menyebutkan nama mitra tersebut atau menjelaskan bagaimana mereka diperiksa."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Kunci API Repocket Anda — masuk di <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> dan salin kunci API yang ditampilkan di halaman bandwidth-earnings (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "Kunci API Repocket Anda — masuk di <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di halaman Share Internet (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "aee9c20af748"
 repocket.docker.env.RP_API_KEY.label:
   text: "Kunci API (UUIDv4, bukan kata sandi)"

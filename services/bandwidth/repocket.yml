@@ -7,10 +7,9 @@ website: https://repocket.com
 description: >
   Repocket lets you earn passive income by sharing your unused internet bandwidth.
   Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates.
-  Max 5 devices and 5 active sessions per account. The Docker container
-  authenticates with your account email and an API key from the Repocket
-  dashboard (not your password).
-short_description: Bandwidth sharing - max 5 devices, API key auth
+  The Docker container authenticates with your account email and an API key
+  from the Repocket dashboard.
+short_description: Bandwidth sharing with API key authentication
 
 referral:
   signup_url: "https://link.repocket.com/b1zM"
@@ -37,7 +36,7 @@ docker:
       required: true
       secret: true
       pattern: '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}'
-      description: "Your Repocket API key — log in at <a href=\"https://app.repocket.com/bandwidth-earnings\">app.repocket.com</a> and copy the API key shown on the bandwidth-earnings page (this is NOT your account password). Need an account? Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+      description: "Your Repocket API key — log in at <a href=\"https://repocket.com/dashboard/share-internet\">Share Internet</a> and copy the API key shown there (this is NOT your account password). Need an account? Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   ports: []
   volumes: []
   command: ""
@@ -46,8 +45,7 @@ docker:
 
 requirements:
   residential_ip: true
-  devices_per_account: 5
-  note: "Repocket documents a five-device limit per ACCOUNT but publishes no per-IP device limit. The '2 devices per IP' figure repeated on review sites has no provider source, so CashPilot does not assert it."
+  note: "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit."
   note_column: devices_per_ip
   min_bandwidth: ""
   gpu: false
@@ -85,7 +83,7 @@ platforms: [docker, windows, macos, linux, android]
 collector:
   type: api
   notes: "Earnings collector authenticates separately via Firebase (account email/password) to read the balance — distinct from the container's RP_API_KEY. Per-device earnings visible."
-  credential_hint: "Use your Repocket account email and password (same as <a href='https://app.repocket.com' target='_blank'>app.repocket.com</a>). Need an account? Sign up with <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  credential_hint: "Use your Repocket account email and password (same as <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Need an account? Sign up with <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
 
 payout:
   model: internal
@@ -106,8 +104,8 @@ disclosure:
     Real on home connections. Unidentified third-party traffic leaves through
     your IP, which can violate consumer ISP terms or trigger IP blocks.
   account_rules: >-
-    Max 5 devices and 5 active sessions per account; no per-IP limit is
-    published by the provider. Terms allow containers you own, and unpaid
+    Repocket may limit devices, IPs, or connections per account. Its terms
+    give no fixed limit. Terms allow containers you own, and unpaid
     balances on accounts dormant for 12 months may be forfeited.
 
 # Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
