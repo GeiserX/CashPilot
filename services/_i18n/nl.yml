@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "Beloningen zijn punten die in de NC-token worden omgezet, dus hun waarde hangt af van de token."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot draait Nodepay niet: je gebruikt de eigen browserextensie van de aanbieder, dus CashPilot kan die niet voor je uitrollen of bijwerken. De voorwaarden zijn niet gecontroleerd op containers."
-  source: "08a3715c74a3"
+  text: "Gebruik Nodepay V2 op het web, op Android of op iOS. CashPilot kan Nodepay niet uitrollen of bijwerken. We hebben de voorwaarden voor gebruik in containers niet gecontroleerd."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "DePIN-bandbreedte delen voor AI - browserextensie"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "Volgens de eigen helppagina's van Titan garandeert een draaiende node geen inkomsten: zonder toegewezen taak verdient hij niets, en beloningen zijn in de TNT-token."
-  source: "bc5de572a095"
+  text: "Het Galileo-testnet van Titan betaalde nodebeloningen in TNT4. Een online node zonder toegewezen taak verdiende niets."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot draait Titan niet: je gebruikt de eigen app of extensie van de aanbieder, dus CashPilot kan die niet voor je uitrollen of bijwerken. De voorwaarden zijn niet gecontroleerd op containers."
   source: "c5b81574c185"

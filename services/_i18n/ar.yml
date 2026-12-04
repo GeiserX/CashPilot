@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "المكافآت نقاط تتحول إلى رمز NC، لذا تعتمد قيمتها على الرمز."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "لا يشغّل CashPilot خدمة Nodepay: أنت تستخدم إضافة المتصفح الخاصة بالمزوّد، لذا لا يستطيع CashPilot نشرها أو تحديثها نيابة عنك. لم تُراجَع شروطها بشأن الحاويات."
-  source: "08a3715c74a3"
+  text: "استخدم Nodepay V2 على الويب أو Android أو iOS. لا يستطيع CashPilot نشر Nodepay أو تحديثه. لم نراجع شروط استخدامه داخل الحاويات."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "مشاركة عرض النطاق ضمن DePIN للذكاء الاصطناعي - إضافة متصفح"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "تذكر صفحة المساعدة في Titan نفسها أن تشغيل العقدة لا يضمن الأرباح: إذا لم تُسند إليها أي مهمة فلا تكسب شيئًا، والمكافآت برمز TNT."
-  source: "bc5de572a095"
+  text: "دفعت شبكة Galileo التجريبية التابعة لـ Titan مكافآت العقد بعملة TNT4. لم تحقق العقدة المتصلة أي أرباح من دون مهمة مخصصة لها."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "لا يشغّل CashPilot خدمة Titan: أنت تستخدم تطبيق المزوّد أو إضافته، لذا لا يستطيع CashPilot نشرها أو تحديثها نيابة عنك. لم تُراجَع شروطها بشأن الحاويات."
   source: "c5b81574c185"

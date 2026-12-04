@@ -1877,8 +1877,8 @@ nodepay.rating.cons.1.text:
   text: "Phần thưởng là điểm quy đổi sang token NC, nên giá trị của chúng phụ thuộc vào token."
   source: "6c1338a876e7"
 nodepay.rating.cons.2.text:
-  text: "CashPilot không chạy Nodepay: bạn dùng tiện ích trình duyệt riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
-  source: "08a3715c74a3"
+  text: "Dùng Nodepay V2 trên web, Android hoặc iOS. CashPilot không thể triển khai hoặc cập nhật Nodepay. Chúng tôi chưa kiểm tra các điều khoản sử dụng trong container."
+  source: "32acc18cdebf"
 nodepay.short_description:
   text: "Chia sẻ băng thông DePIN cho AI - tiện ích trình duyệt"
   source: "7aa93479e001"
@@ -3176,8 +3176,8 @@ titan.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
 titan.rating.cons.0.text:
-  text: "Chính trang trợ giúp của Titan nói một nút đang chạy không đảm bảo có thu nhập: không được giao tác vụ thì không kiếm được gì, và phần thưởng là token TNT."
-  source: "bc5de572a095"
+  text: "Mạng thử nghiệm Galileo của Titan trả thưởng cho các nút bằng TNT4. Nút đang trực tuyến không kiếm được gì nếu chưa được giao tác vụ."
+  source: "ff1b6fe92d90"
 titan.rating.cons.1.text:
   text: "CashPilot không chạy Titan: bạn dùng ứng dụng hoặc tiện ích riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
   source: "c5b81574c185"
