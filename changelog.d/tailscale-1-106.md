@@ -1,0 +1,1 @@
+- Tailscale proxy tunnels run Tailscale 1.106.3, so their handshakes with peers on 1.106 or later are post-quantum (ML-KEM-768). The tunnel image pins it by tag and digest.
