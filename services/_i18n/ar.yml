@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket (نفس بيانات <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). تحتاج إلى حساب؟ سجّل عبر <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "يتيح لك Repocket كسب دخل سلبي بمشاركة عرض النطاق غير المستخدم في اتصالك بالإنترنت. عناوين IP المنزلية تكسب أكثر؛ وتُقبل عناوين IP لخوادم VPS ومراكز البيانات بأسعار أقل. الحد الأقصى 5 أجهزة و5 جلسات نشطة لكل حساب. تصادق حاوية Docker باستخدام البريد الإلكتروني لحسابك ومفتاح API من لوحة تحكم Repocket (وليس كلمة المرور).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Share Internet (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "مفتاح API (UUIDv4، وليس كلمة المرور)"
   source: "97ec806e0e5a"

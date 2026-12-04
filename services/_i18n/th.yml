@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Repocket ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ IP ที่อยู่อาศัยได้มากที่สุด ส่วน IP ของ VPS/ศูนย์ข้อมูลรับในอัตราที่ต่ำกว่า สูงสุด 5 อุปกรณ์และ 5 เซสชันที่ใช้งานอยู่ต่อบัญชี คอนเทนเนอร์ Docker ยืนยันตัวตนด้วยอีเมลบัญชีและคีย์ API จากแดชบอร์ด Repocket (ไม่ใช่รหัสผ่าน)\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า Share Internet (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "คีย์ API (UUIDv4 ไม่ใช่รหัสผ่าน)"
   source: "97ec806e0e5a"

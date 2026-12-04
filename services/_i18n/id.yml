@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Repocket memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. IP residensial menghasilkan paling banyak; IP VPS/pusat data diterima dengan tarif lebih rendah. Maksimal 5 perangkat dan 5 sesi aktif per akun. Kontainer Docker mengautentikasi dengan email akun Anda dan kunci API dari dasbor Repocket (bukan kata sandi Anda).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "Kunci API Repocket Anda — masuk di <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di halaman Share Internet (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "Kunci API (UUIDv4, bukan kata sandi)"
   source: "97ec806e0e5a"

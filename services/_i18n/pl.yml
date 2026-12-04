@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Użyj e-maila i hasła swojego konta Repocket (tych samych co w <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Potrzebujesz konta? Zarejestruj się przez <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Repocket pozwala zarabiać dochód pasywny, udostępniając nieużywaną przepustowość internetu. Najwięcej zarabiają IP domowe; IP z VPS i centrów danych są akceptowane po niższych stawkach. Maks. 5 urządzeń i 5 aktywnych sesji na konto. Kontener Docker uwierzytelnia się e-mailem konta i kluczem API z panelu Repocket (nie hasłem).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "Twój klucz API Repocket — zaloguj się na <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> i skopiuj klucz API widoczny na stronie Share Internet (to NIE jest hasło do konta). Potrzebujesz konta? Zarejestruj się przez <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "Klucz API (UUIDv4, nie hasło)"
   source: "97ec806e0e5a"

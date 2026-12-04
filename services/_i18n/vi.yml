@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Dùng email và mật khẩu tài khoản Repocket của bạn (giống với <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Cần tài khoản? Đăng ký tại <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Repocket giúp bạn kiếm thu nhập thụ động bằng cách chia sẻ băng thông internet chưa dùng. IP dân cư kiếm nhiều nhất; IP VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn. Tối đa 5 thiết bị và 5 phiên hoạt động mỗi tài khoản. Container Docker xác thực bằng email tài khoản và một khóa API từ bảng điều khiển Repocket (không phải mật khẩu).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "Khóa API Repocket của bạn — đăng nhập tại <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> và sao chép khóa API hiển thị trên trang Share Internet (đây KHÔNG phải mật khẩu tài khoản). Cần tài khoản? Đăng ký tại <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "Khóa API (UUIDv4, không phải mật khẩu)"
   source: "97ec806e0e5a"

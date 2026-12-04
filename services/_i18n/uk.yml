@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Repocket дає змогу отримувати пасивний дохід, ділячись невикористаним інтернет-трафіком. Найбільше заробляють домашні IP; IP VPS і дата-центрів приймаються за нижчими ставками. Максимум 5 пристроїв і 5 активних сесій на акаунт. Docker-контейнер автентифікується за допомогою електронної пошти вашого акаунта та API-ключа з панелі Repocket (а не пароля).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Share Internet (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-ключ (UUIDv4, не пароль)"
   source: "97ec806e0e5a"

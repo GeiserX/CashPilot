@@ -2448,7 +2448,7 @@ repocket.cashout.notes:
   source: "4257bc89db22"
 repocket.collector.credential_hint:
   text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account (dezelfde als op <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Nog geen account? Meld je aan via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "3512375c4c8d"
+  source: "e85805687565"
 repocket.description:
   text: "Met Repocket verdien je passief inkomen door je ongebruikte internetbandbreedte te delen. Residentiële IP-adressen verdienen het meest; IP-adressen van VPS'en/datacenters worden geaccepteerd tegen lagere tarieven. Max. 5 apparaten en 5 actieve sessies per account. De Docker-container authenticeert met het e-mailadres van je account en een API-sleutel uit het Repocket-dashboard (niet je wachtwoord).\n"
   source: "23f07d968c4a"
@@ -2469,7 +2469,7 @@ repocket.disclosure.third_party_traffic:
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
   text: "Je Repocket-API-sleutel — log in op <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> en kopieer de API-sleutel die op de pagina Share Internet staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "aee9c20af748"
+  source: "43f5e599db3b"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-sleutel (UUIDv4, niet je wachtwoord)"
   source: "97ec806e0e5a"
