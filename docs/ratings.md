@@ -915,7 +915,7 @@ What a cited con or pro may rest on:
 **Cons**
 
 - Salad requires written permission to run its earning app in a virtual machine or emulator. [Source](https://salad.com/terms/chefs/), checked 2026-12-03.
-- Unredeemed Salad rewards expire after 12 months without signing in or running the app. [Source](https://support.salad.com/faq/your-account/salad-balance-expiration/), checked 2026-12-03.
+- If an account earns no Reward Points for 12 months in a row, its unredeemed balance may expire. [Source](https://salad.com/terms/chefs/), checked 2026-12-05.
 - Salad blocks redemptions when an account is suspended or terminated. [Source](https://salad.com/terms/chefs/), checked 2026-12-03.
 - Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers. [Source](https://support.salad.com/faq/jobs/what-is-bandwidth-sharing/), checked 2026-12-03.
 - Salad collects a persistent device identifier, hardware details, workloads, and performance data. [Source](https://salad.com/privacy/), checked 2026-12-03.

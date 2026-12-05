@@ -77,7 +77,7 @@ obligations:
     when: {since: last_increase, days: 365}
     warn_days: [90, 30, 7]
     source: https://salad.com/terms/chefs/
-    checked: "2026-11-24"
+    checked: "2026-12-05"
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -115,11 +115,12 @@ rating:
     kind: terms
     source: https://salad.com/terms/chefs/
     checked_on: "2026-12-03"
-  - text: Unredeemed Salad rewards expire after 12 months without signing in or running the app.
+  - text: If an account earns no Reward Points for 12 months in a row, its unredeemed balance may
+      expire.
     criterion: payout_terms
     kind: terms
-    source: https://support.salad.com/faq/your-account/salad-balance-expiration/
-    checked_on: "2026-12-03"
+    source: https://salad.com/terms/chefs/
+    checked_on: "2026-12-05"
   - text: Salad blocks redemptions when an account is suspended or terminated.
     criterion: account_safety
     kind: terms

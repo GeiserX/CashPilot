@@ -82,7 +82,7 @@ cashpilot/
       js/app.js         # Vanilla JS, CP namespace, Chart.js, wizard state machine
   services/             # YAML service definitions (SINGLE SOURCE OF TRUTH)
     _schema.yml         # Schema documentation
-    bandwidth/          # <!-- n:bandwidth -->18<!-- /n --> live services (honeygain, iproyal, earnapp, etc.)
+    bandwidth/          # <!-- n:bandwidth -->18<!-- /n --> live services (honeygain, earnapp, etc.)
     depin/              # <!-- n:depin -->16<!-- /n --> live services (grass, teneo, nodepay, etc.)
     storage/            # <!-- n:storage -->3<!-- /n --> live services (storj, sia-hostd)
     compute/            # <!-- n:compute -->7<!-- /n --> live services (vast-ai, salad, nosana, golem, etc.)
