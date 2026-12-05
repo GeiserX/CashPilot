@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Memulai { #getting-started }
 
@@ -255,6 +255,9 @@ Lihat [apa yang ditolak proxy](security-defaults.md#docker-socket-proxy).
 
 **Langkah 1: hapus image yang menggantung.** Image yang menggantung tidak memiliki tag. `docker image prune` mempertahankan image yang digunakan kontainer, baik yang berjalan maupun yang berhenti. Pembaruan tag yang dapat berubah seperti `X.Y` atau `latest` bisa menyisakan image yang menggantung.
 
+Perintah ini menghapus image yang menggantung di seluruh host Docker, termasuk milik
+beban kerja lain. Tinjau lebih dulu dengan `docker image ls --filter dangling=true`.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ versi persisnya sebelum Anda memperbarui (bagian bawah bilah samping menampilkan
 Anda bisa menarik `drumsergio/cashpilot:<X.Y.Z>` lagi. Atau kunci file compose ke
 tag `X.Y.Z` yang persis; maka image lama tetap punya tag dan langkah 2 berlaku.
 
-Perintah ini menghapus image yang menggantung di seluruh host Docker, termasuk milik
-beban kerja lain. Tinjau lebih dulu dengan `docker image ls --filter dangling=true`. Di
-cron, `--force` melewati konfirmasi.
+Di cron, `--force` melewati konfirmasi.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -296,7 +297,7 @@ Cari dengan `docker image ls --digests`, pastikan tidak ada kontainer yang
 menggunakannya, lalu hapus referensi tersebut dengan `docker image rm repo@sha256:<old-digest>`.
 
 Simpan tag saat ini dan sebelumnya untuk pemulihan.
-Tampilkan tag yang tidak dipakai kontainer mana pun. Contoh ini untuk image worker.
+Tampilkan tag yang bisa dipertimbangkan untuk dihapus. Kontainer masih bisa memakai image yang sama melalui ID atau tag lain. Contoh ini untuk image worker.
 Untuk repositori lain dari tabel, ubah `repo`:
 
 ```bash

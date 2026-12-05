@@ -253,6 +253,10 @@ See [what the proxy refuses](security-defaults.md#docker-socket-proxy).
 
 **Step 1: remove dangling images.** A dangling image has no tag. Docker keeps images used by running or stopped containers when you run `docker image prune`. Updating a moving tag such as `X.Y` or `latest` can leave dangling images behind.
 
+This prunes dangling images across the whole Docker host, including images
+from other workloads. Run `docker image ls --filter dangling=true` to review
+them before you prune.
+
 ```bash
 docker image prune
 ```
@@ -263,10 +267,7 @@ down the exact version before you update (the foot of the sidebar shows it), so
 you can pull `drumsergio/cashpilot:<X.Y.Z>` again. Or pin the compose file to
 an exact `X.Y.Z` tag; then the old image keeps its tag and step 2 applies.
 
-This prunes dangling images across the whole Docker host, including images
-from other workloads. Run `docker image ls --filter dangling=true` to review
-them before scheduling cleanup. In a cron entry, `--force` skips the
-confirmation prompt.
+In a cron entry, `--force` skips the confirmation prompt.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -298,7 +299,8 @@ checking that no container uses it, remove the exact reference with
 `docker image rm repo@sha256:<old-digest>`.
 
 Keep the tag you run now and the tag you ran before it so you can roll back.
-List the tags no container uses. This example is for the worker image.
+List candidate tags for removal. A container can still use the image by ID or
+under another tag. This example is for the worker image.
 For another repository from the table, change `repo`:
 
 ```bash

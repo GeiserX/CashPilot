@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Erste Schritte { #getting-started }
 
@@ -255,6 +255,9 @@ Siehe [was der Proxy ablehnt](security-defaults.md#docker-socket-proxy).
 
 **Schritt 1: Dangling Images entfernen.** Ein Dangling Image hat kein Tag. `docker image prune` behält Images, die ein laufender oder gestoppter Container verwendet. Bei einem Update über ein bewegliches Tag wie `X.Y` oder `latest` können Dangling Images zurückbleiben.
 
+Der Befehl entfernt Dangling Images auf dem gesamten Docker-Host, auch die anderer
+Anwendungen. Prüfe sie vorab mit `docker image ls --filter dangling=true`.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ vor dem Update die genaue Version (unten in der Seitenleiste steht sie), damit
 du `drumsergio/cashpilot:<X.Y.Z>` erneut laden kannst. Oder lege die Compose-Datei auf
 ein genaues Tag `X.Y.Z` fest; dann behält das alte Image sein Tag, und Schritt 2 gilt.
 
-Der Befehl entfernt Dangling Images auf dem gesamten Docker-Host, auch die anderer
-Anwendungen. Prüfe sie vorab mit `docker image ls --filter dangling=true`. Im
-Cron-Eintrag überspringt `--force` die Rückfrage.
+Im Cron-Eintrag überspringt `--force` die Rückfrage.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -296,7 +297,7 @@ mit `docker image ls --digests` an. Wenn kein Container sie verwendet, entferne 
 gezielt mit `docker image rm repo@sha256:<old-digest>`.
 
 Behalte für die Rückkehr das aktuelle und das vorherige Tag.
-Liste die Tags auf, die kein Container verwendet. Dieses Beispiel gilt für das Worker-Image.
+Liste die Tags auf, die zum Entfernen infrage kommen. Ein Container kann das Image weiterhin über seine ID oder ein anderes Tag verwenden. Dieses Beispiel gilt für das Worker-Image.
 Für ein anderes Repository aus der Tabelle änderst du `repo`:
 
 ```bash

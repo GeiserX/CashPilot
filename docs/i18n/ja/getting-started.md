@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # はじめに { #getting-started }
 
@@ -252,6 +252,8 @@ docker system df
 
 **ステップ 1: ダングリングイメージを削除する。** ダングリングイメージにはタグがありません。`docker image prune` は実行中または停止中のコンテナが使用しているイメージを残します。`X.Y` や `latest` などの可変タグを更新すると、ダングリングイメージが残ることがあります。
 
+このコマンドは Docker ホスト全体のダングリングイメージを削除します。他のワークロードのイメージも対象です。削除する前に `docker image ls --filter dangling=true` で対象を確認してください。
+
 ```bash
 docker image prune
 ```
@@ -262,7 +264,7 @@ docker image prune
 `drumsergio/cashpilot:<X.Y.Z>` をもう一度取得できます。または compose ファイルを
 正確な `X.Y.Z` タグに固定します。その場合、古いイメージはタグを保ち、ステップ 2 が当てはまります。
 
-このコマンドは Docker ホスト全体のダングリングイメージを削除します。他のワークロードのイメージも対象です。定期実行を設定する前に `docker image ls --filter dangling=true` で対象を確認してください。cron では `--force` で確認を省略します。
+cron では `--force` で確認を省略します。
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -288,7 +290,7 @@ docker image prune
 イメージストアでは古い参照が残ることがあります。`docker image ls --digests` で参照を探し、使用中のコンテナがないことを確認してから、`docker image rm repo@sha256:<old-digest>` でその参照を削除してください。
 
 元に戻せるよう、現在と直前のタグを残してください。
-どのコンテナも使っていないタグを一覧表示します。この例はワーカーのイメージ用です。
+削除候補のタグを一覧表示します。コンテナがイメージを ID や別のタグで使用している場合があります。この例はワーカーのイメージ用です。
 表のほかのリポジトリでは `repo` を変えてください。
 
 ```bash

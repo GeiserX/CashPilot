@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -255,6 +255,9 @@ Zobacz [co odrzuca proxy](security-defaults.md#docker-socket-proxy).
 
 **Krok 1: usuń wiszące obrazy.** Wiszący obraz nie ma tagu. Polecenie `docker image prune` zachowuje obrazy używane przez uruchomione lub zatrzymane kontenery. Aktualizacja za pomocą zmiennego tagu, np. `X.Y` lub `latest`, może pozostawić wiszące obrazy.
 
+Polecenie usuwa wiszące obrazy na całym hoście Dockera, także obrazy innych aplikacji.
+Przed usunięciem obrazów sprawdź je poleceniem `docker image ls --filter dangling=true`.
+
 ```bash
 docker image prune
 ```
@@ -265,8 +268,7 @@ dokładną wersję przed aktualizacją (pokazuje ją stopka paska bocznego), że
 móc znowu pobrać `drumsergio/cashpilot:<X.Y.Z>`. Albo przypnij plik compose do
 dokładnego tagu `X.Y.Z`; wtedy stary obraz zachowuje swój tag i dotyczy go krok 2.
 
-Polecenie usuwa wiszące obrazy na całym hoście Dockera, także obrazy innych aplikacji.
-Przed zaplanowaniem czyszczenia sprawdź je poleceniem `docker image ls --filter dangling=true`. W cronie `--force` pomija potwierdzenie.
+W cronie `--force` pomija potwierdzenie.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -294,7 +296,7 @@ Magazyn containerd może zachować starą referencję. Znajdź ją za pomocą `d
 poleceniem `docker image rm repo@sha256:<old-digest>`.
 
 Zachowaj obecny i poprzedni tag, by móc przywrócić poprzednią wersję.
-Wylistuj tagi, których nie używa żaden kontener. Ten przykład dotyczy obrazu workera.
+Wyświetl tagi, które mogą nadawać się do usunięcia. Kontener może nadal używać obrazu przez jego identyfikator lub pod innym tagiem. Ten przykład dotyczy obrazu workera.
 Dla innego repozytorium z tabeli zmień `repo`:
 
 ```bash

@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Başlarken { #getting-started }
 
@@ -255,6 +255,10 @@ Bkz. [proxy'nin neleri reddettiği](security-defaults.md#docker-socket-proxy).
 
 **Adım 1: sarkan (dangling) imajları kaldırın.** Sarkan bir imajın etiketi yoktur. `docker image prune`, çalışan veya durmuş bir konteynerin kullandığı imajları korur. `X.Y` veya `latest` gibi değişebilen bir etiketle güncelleme yapmak sarkan imajlar bırakabilir.
 
+Bu komut, diğer iş yüklerininkiler de dahil olmak üzere tüm Docker sunucusundaki sarkan
+imajları siler. İmajları silmeden önce `docker image ls --filter dangling=true`
+ile bunları inceleyin.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +269,7 @@ güncellemeden önce tam sürümü not edin (kenar çubuğunun altı onu göster
 `drumsergio/cashpilot:<X.Y.Z>` imajını yeniden çekebilirsiniz. Ya da compose dosyasını
 tam bir `X.Y.Z` etiketine sabitleyin; o zaman eski imaj etiketini korur ve 2. adım geçerli olur.
 
-Bu komut, diğer iş yüklerininkiler de dahil olmak üzere tüm Docker sunucusundaki sarkan
-imajları siler. Temizliği zamanlamadan önce `docker image ls --filter dangling=true`
-ile bunları inceleyin. Cron girdisinde `--force` onayı atlar.
+Cron girdisinde `--force` onayı atlar.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -295,7 +297,7 @@ containerd deposu eski referansı tutabilir. `docker image ls --digests` ile ref
 bulun, hiçbir konteynerin kullanmadığını doğrulayın ve `docker image rm repo@sha256:<old-digest>` ile o referansı kaldırın.
 
 Geri dönebilmek için geçerli ve önceki etiketi saklayın.
-Hiçbir konteynerin kullanmadığı etiketleri listeleyin. Bu örnek worker imajı içindir.
+Kaldırmayı değerlendirebileceğiniz etiketleri listeleyin. Bir konteyner imajı hâlâ kimliğiyle veya başka bir etiketle kullanıyor olabilir. Bu örnek worker imajı içindir.
 Tablodaki başka bir depo için `repo` değerini değiştirin:
 
 ```bash

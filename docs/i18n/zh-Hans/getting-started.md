@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # 快速入门 { #getting-started }
 
@@ -253,6 +253,8 @@ socket 代理访问 Docker。对于镜像，代理只允许它拉取一个镜像
 
 **第 1 步：删除悬空镜像。** 悬空镜像没有标签。`docker image prune` 会保留运行中或已停止的容器所使用的镜像。更新 `X.Y` 或 `latest` 等可变标签后，可能留下悬空镜像。
 
+此命令会删除整个 Docker 主机上的悬空镜像，包括其他工作负载的镜像。删除镜像前，先用 `docker image ls --filter dangling=true` 查看清单。
+
 ```bash
 docker image prune
 ```
@@ -263,7 +265,7 @@ docker image prune
 你可以再次拉取 `drumsergio/cashpilot:<X.Y.Z>`。或者把 compose 文件固定到
 一个确切的 `X.Y.Z` 标签；这样旧镜像会保留它的标签，适用第 2 步。
 
-此命令会删除整个 Docker 主机上的悬空镜像，包括其他工作负载的镜像。设定定时任务前，先用 `docker image ls --filter dangling=true` 查看清单。在 cron 中，`--force` 会跳过确认。
+在 cron 中，`--force` 会跳过确认。
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -290,7 +292,7 @@ docker image prune
 找到它，确认没有容器使用它，再用 `docker image rm repo@sha256:<old-digest>` 删除这个引用。
 
 请保留当前和上一个标签以便回滚。
-列出没有任何容器使用的标签。这个示例针对工作节点镜像。
+列出可考虑删除的标签。容器仍可能通过镜像 ID 或其他标签使用同一个镜像。这个示例针对工作节点镜像。
 对于表格中的其他仓库，请修改 `repo`：
 
 ```bash

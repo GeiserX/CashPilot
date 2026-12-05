@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Bắt đầu { #getting-started }
 
@@ -255,6 +255,9 @@ Xem [những gì proxy từ chối](security-defaults.md#docker-socket-proxy).
 
 **Bước 1: xóa các image lơ lửng (dangling).** Image lơ lửng không có tag. `docker image prune` giữ lại các image mà container đang chạy hoặc đã dừng đang sử dụng. Khi cập nhật qua một tag thay đổi như `X.Y` hoặc `latest`, các image lơ lửng có thể còn lại.
 
+Lệnh này xóa các image lơ lửng trên toàn bộ máy chủ Docker, kể cả image của ứng dụng
+khác. Hãy xem danh sách bằng `docker image ls --filter dangling=true` trước khi xóa image.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ lại phiên bản chính xác trước khi cập nhật (chân thanh bên hiể
 bạn có thể kéo lại `drumsergio/cashpilot:<X.Y.Z>`. Hoặc ghim file compose vào
 một tag `X.Y.Z` chính xác; khi đó image cũ giữ tag của nó và áp dụng bước 2.
 
-Lệnh này xóa các image lơ lửng trên toàn bộ máy chủ Docker, kể cả image của ứng dụng
-khác. Hãy xem danh sách bằng `docker image ls --filter dangling=true` trước khi lên
-lịch dọn dẹp. Trong cron, `--force` bỏ qua bước xác nhận.
+Trong cron, `--force` bỏ qua bước xác nhận.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -295,7 +296,7 @@ Kho image containerd có thể giữ lại tham chiếu cũ. Tìm tham chiếu b
 bằng `docker image rm repo@sha256:<old-digest>`.
 
 Giữ tag hiện tại và tag trước đó để có thể quay lại.
-Liệt kê các tag mà không container nào dùng. Ví dụ này dành cho image worker.
+Liệt kê các tag có thể cân nhắc xóa. Container vẫn có thể dùng image qua ID hoặc tag khác. Ví dụ này dành cho image worker.
 Với một kho khác trong bảng, hãy đổi `repo`:
 
 ```bash

@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Aan de slag { #getting-started }
 
@@ -255,6 +255,9 @@ Zie [wat de proxy weigert](security-defaults.md#docker-socket-proxy).
 
 **Stap 1: verwijder zwevende images.** Een zwevende image heeft geen tag. `docker image prune` bewaart images die door een draaiende of gestopte container worden gebruikt. Een update via een veranderlijke tag als `X.Y` of `latest` kan zwevende images achterlaten.
 
+De opdracht verwijdert zwevende images op de hele Docker-host, ook die van andere
+toepassingen. Bekijk ze eerst met `docker image ls --filter dangling=true`.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ dan de exacte versie voordat je bijwerkt (onderaan de zijbalk staat hij), zodat
 je `drumsergio/cashpilot:<X.Y.Z>` opnieuw kunt ophalen. Of pin het compose-bestand op
 een exacte tag `X.Y.Z`; dan houdt de oude image zijn tag en geldt stap 2.
 
-De opdracht verwijdert zwevende images op de hele Docker-host, ook die van andere
-toepassingen. Bekijk ze eerst met `docker image ls --filter dangling=true`. In cron
-slaat `--force` de bevestiging over.
+In cron slaat `--force` de bevestiging over.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -296,7 +297,7 @@ imageopslag. De containerd-imageopslag kan de oude referentie bewaren. Zoek die 
 specifieke referentie met `docker image rm repo@sha256:<old-digest>`.
 
 Bewaar de huidige en vorige tag voor een rollback.
-Toon de tags die geen container gebruikt. Dit voorbeeld is voor de worker-image.
+Toon de tags die je mogelijk kunt verwijderen. Een container kan de image nog gebruiken via de ID of een andere tag. Dit voorbeeld is voor de worker-image.
 Verander `repo` voor een andere repository uit de tabel:
 
 ```bash

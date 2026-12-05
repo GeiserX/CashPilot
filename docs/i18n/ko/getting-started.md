@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # 시작하기 { #getting-started }
 
@@ -251,6 +251,8 @@ Docker에 접근합니다. 이미지에 대해 프록시는 이름으로 이미�
 
 **1단계: 댕글링 이미지 제거.** 댕글링 이미지에는 태그가 없습니다. `docker image prune`은 실행 중이거나 중지된 컨테이너가 사용하는 이미지를 보존합니다. `X.Y` 또는 `latest`처럼 변경되는 태그를 업데이트하면 댕글링 이미지가 남을 수 있습니다.
 
+이 명령은 다른 작업의 이미지까지 포함해 Docker 호스트 전체의 댕글링 이미지를 삭제합니다. 이미지를 삭제하기 전에 `docker image ls --filter dangling=true`로 대상을 확인하세요.
+
 ```bash
 docker image prune
 ```
@@ -261,7 +263,7 @@ docker image prune
 `drumsergio/cashpilot:<X.Y.Z>`를 다시 가져올 수 있습니다. 또는 compose 파일을
 정확한 `X.Y.Z` 태그로 고정하십시오. 그러면 이전 이미지가 태그를 유지하므로 2단계가 적용됩니다.
 
-이 명령은 다른 작업의 이미지까지 포함해 Docker 호스트 전체의 댕글링 이미지를 삭제합니다. 정기 실행을 설정하기 전에 `docker image ls --filter dangling=true`로 대상을 확인하세요. cron에서 `--force`는 확인 질문을 건너뜁니다.
+cron에서 `--force`는 확인 질문을 건너뜁니다.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -288,7 +290,7 @@ docker image prune
 있습니다. `docker image ls --digests`로 참조를 찾고, 사용하는 컨테이너가 없는지 확인한 뒤 `docker image rm repo@sha256:<old-digest>`로 그 참조를 삭제하세요.
 
 롤백을 위해 현재 태그와 이전 태그를 보관하세요.
-어떤 컨테이너도 사용하지 않는 태그를 나열합니다. 이 예시는 워커 이미지용입니다.
+삭제 후보 태그를 나열하세요. 컨테이너가 이미지 ID나 다른 태그로 같은 이미지를 사용 중일 수 있습니다. 이 예시는 워커 이미지용입니다.
 표의 다른 저장소에는 `repo`를 바꾸십시오:
 
 ```bash
