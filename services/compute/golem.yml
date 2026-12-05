@@ -43,7 +43,7 @@ earnings:
   monthly_high: 50
   currency: USD
   per: "device"
-  notes: "Earnings depend on hardware, pricing, and task demand. CPU-only nodes earn less. GPU nodes earn more but require NVIDIA. Run the Yagna provider agent (not Docker image). Payments on Polygon in GLM tokens."
+  notes: "Earnings depend on hardware, pricing, and task demand. CPU-only nodes earn less. GPU nodes earn more but require NVIDIA. Set up the Yagna provider agent on Linux outside CashPilot, using Golem's Docker image or a direct installation. Payments on Polygon in GLM tokens."
 
 cashout:
   method: redirect

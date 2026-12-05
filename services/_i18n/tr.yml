@@ -815,8 +815,8 @@ golem.short_description:
   text: "Merkeziyetsiz işlem gücü pazarı - Yagna aracısıyla GLM token"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Kazanç donanıma, fiyatlandırmaya ve görev talebine bağlıdır. Yalnızca CPU'lu düğümler daha az kazanır. GPU düğümleri daha çok kazanır ama NVIDIA gerektirir. Yagna sağlayıcı aracısını çalıştırın (Docker imajı değil). Ödemeler Polygon üzerinde GLM token olarak yapılır."
-  source: "07287d437d51"
+  text: "Kazanç donanıma, fiyatlandırmaya ve görev talebine bağlıdır. Yalnızca CPU'lu düğümler daha az kazanır. GPU düğümleri daha çok kazanır ama NVIDIA gerektirir. Yagna sağlayıcı aracısını Linux'ta CashPilot dışında kurun. Golem'in Docker imajını kullanabilir veya doğrudan kurulum yapabilirsiniz. Ödemeler Polygon üzerinde GLM token olarak yapılır."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Her görev tamamlandığında"
   source: "1036d0c453bb"
@@ -1283,7 +1283,7 @@ kryptex-conflux.mining.pool_fee_note:
   text: "Madenci ücreti 2%. Kryptex havuz ücreti 1% (PPS+)."
   source: "938b926dbe45"
 kryptex-conflux.rating.cons.0.text:
-  text: "Kryptex, bir yıl boyunca oturum açılmayan veya madencilik yapılmayan hesapları silebilir. Şartları, fonların kaybedilebileceğini belirtir."
+  text: "Kryptex, kesintisiz bir yıl boyunca ne oturum açılan ne de madencilik yapılan hesapları silebilir. Şartları, fonların kaybedilebileceğini belirtir."
   source: "0db9298f665a"
 kryptex-conflux.rating.cons.1.text:
   text: "Kryptex, hesaptan ödeme almak için kripto para ve Volet seçeneklerini listeler. Ücret tablosunda geleneksel banka havaleleri ve PayPal yer almaz."
@@ -1430,7 +1430,7 @@ kryptex-nexa.mining.pool_fee_note:
   text: "Madenci ücreti 2%. Kryptex havuz ücreti 3% (PPS+)."
   source: "5bf3c1d9f9d8"
 kryptex-nexa.rating.cons.0.text:
-  text: "Kryptex, bir yıl boyunca oturum açılmayan veya madencilik yapılmayan hesapları silebilir. Şartları, fonların kaybedilebileceğini belirtir."
+  text: "Kryptex, kesintisiz bir yıl boyunca ne oturum açılan ne de madencilik yapılan hesapları silebilir. Şartları, fonların kaybedilebileceğini belirtir."
   source: "0db9298f665a"
 kryptex-nexa.rating.cons.1.text:
   text: "Kryptex, hesaptan ödeme almak için kripto para ve Volet seçeneklerini listeler. Ücret tablosunda geleneksel banka havaleleri ve PayPal yer almaz."
@@ -1925,7 +1925,7 @@ kryptex-tari-randomx.mining.pool_fee_note:
   text: "Madenci ücreti 1%. Kryptex havuz ücreti 2% (PROP)."
   source: "df21faa72d0f"
 kryptex-tari-randomx.rating.cons.0.text:
-  text: "Kryptex, bir yıl boyunca oturum açılmayan veya madencilik yapılmayan hesapları silebilir. Şartları, fonların kaybedilebileceğini belirtir."
+  text: "Kryptex, kesintisiz bir yıl boyunca ne oturum açılan ne de madencilik yapılan hesapları silebilir. Şartları, fonların kaybedilebileceğini belirtir."
   source: "0db9298f665a"
 kryptex-tari-randomx.rating.cons.1.text:
   text: "Kryptex, hesaptan ödeme almak için kripto para ve Volet seçeneklerini listeler. Ücret tablosunda geleneksel banka havaleleri ve PayPal yer almaz."
@@ -2744,7 +2744,7 @@ proxybase.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 proxybase.cashout.notes:
-  text: "Site $0.20 minimum belirtir. Bir talep her zaman bakiyenin tamamını, Polygon üzerinde USDC, POL veya Litecoin olarak, yazdığınız bir adrese çeker. Ağ ücretini ProxyBase karşılar."
+  text: "Site $0.20 minimum belirtir. Bir talep her zaman bakiyenin tamamını, Polygon üzerinde USDC olarak, POL olarak veya Litecoin olarak, yazdığınız bir adrese çeker. Ağ ücretini ProxyBase karşılar."
   source: "6711efcb34bb"
 proxybase.payout.notes:
   text: "Kazançlar, Access Token'ın ait olduğu ProxyBase HESABINDA birikir ve talep üzerine panodan çekilir. Eş istemcisi cüzdan tutmaz ve konteyner hiçbir durum saklamaz -- docker.volumes boştur. Gerçekten yerel bir cüzdan oluşturan ve bunu kritik bir birim olarak bildiren proxybase-xyz (ProxyBase Markets, aynı kuruluş) ile karıştırılmamalıdır."
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "Düğüm panosunun 14002 portundaki URL'si; localhost yerine sunucunun LAN IP'siyle, örneğin <b>http://192.168.1.10:14002</b>. Birden fazla düğüm için URL'lerini virgülle ayırarak listeleyin: CashPilot bunları toplar."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Aynı /24 alt ağındaki Storj düğümleri veri tahsisini paylaşır, bu da düğüm başına kazancı azaltır."
-  source: "02fc05656d59"
+  text: "Storj, gelen veriler için aynı genel /24 alt ağındaki düğümleri tek bir düğüm olarak değerlendirir."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps yükleme"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Bu, sorumluluktan çok bir veri kotası meselesidir: bir düğüm sürekli olarak müşteri verisi sunar ve alır; bu da hattınızda gerçek ve sürekli bir trafik demektir. Ancak bir proxy veya relay'den farklı olarak, kaynağı sizmişsiniz gibi size atfedilen anonimleştirilmiş üçüncü taraf trafiği değildir; bu yüzden onların çektiği kötüye kullanım şikâyetlerini çekmez."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Sınırsız düğüm; ancak aynı /24 alt ağındaki düğümler tahsisi paylaşır, bu yüzden tek bir bağlantıdaki birden fazla düğümün her biri daha az kazanır."
-  source: "ff520ffe859f"
+  text: "Storj'un Düğüm Operatörü Şartları, aynı genel IP adresinin arkasında birden fazla depolama düğümü çalıştırmayı yasaklar."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk, 27 Temmuz 2026'da Storj Labs'in Chapter 11 iflas koruması başvurusunda bulunduğunu bildirdi."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "Arkadaş başına günde 3 GiB ücretsiz UR verisi, en fazla 20 arkadaş (para değil, veri)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "Katıldıktan sonraki 90 gün içinde 2 gün boyunca uygulama üzerinden en az 10 MiB kullandığınızda günde 3 GiB ücretsiz UR verisi; aksi halde referans sona erer"
-  source: "a1453cf73091"
+  text: "Katıldıktan sonraki 90 gün içinde iki ayrı günün her birinde uygulama üzerinden en az 10 MiB veri kullanırsanız günde 3 GiB ücretsiz UR verisi alırsınız. Aksi hâlde referans sona erer."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork'ün eski adı BringYour'dı; arşivlenmiş teknik belgesi (whitepaper) eski adı taşıyor."
   source: "117e18fed61e"

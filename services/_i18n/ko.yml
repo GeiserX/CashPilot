@@ -815,8 +815,8 @@ golem.short_description:
   text: "탈중앙화 컴퓨팅 마켓플레이스 - Yagna 에이전트로 GLM 토큰 적립"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "수익은 하드웨어, 가격, 작업 수요에 따라 다릅니다. CPU 전용 노드는 덜 법니다. GPU 노드는 더 많이 벌지만 NVIDIA가 필요합니다. Docker 이미지가 아닌 Yagna 제공자 에이전트를 실행합니다. 지급은 Polygon에서 GLM 토큰으로 이루어집니다."
-  source: "07287d437d51"
+  text: "수익은 하드웨어, 가격, 작업 수요에 따라 다릅니다. CPU 전용 노드는 덜 법니다. GPU 노드는 더 많이 벌지만 NVIDIA가 필요합니다. CashPilot 외부의 Linux 환경에서 Yagna 제공자 에이전트를 설정합니다. Golem의 Docker 이미지를 사용하거나 직접 설치할 수 있습니다. 지급은 Polygon에서 GLM 토큰으로 이루어집니다."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "작업 완료 시마다"
   source: "1036d0c453bb"
@@ -2744,7 +2744,7 @@ proxybase.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 proxybase.cashout.notes:
-  text: "사이트에는 최소 $0.20으로 나와 있습니다. 요청하면 항상 전체 잔액이 Polygon의 USDC, POL 또는 Litecoin으로, 직접 입력한 주소로 출금됩니다. 네트워크 수수료는 ProxyBase가 부담합니다."
+  text: "사이트에는 최소 $0.20으로 나와 있습니다. 요청하면 항상 전체 잔액이 USDC(Polygon 네트워크), POL 또는 Litecoin으로, 직접 입력한 주소로 출금됩니다. 네트워크 수수료는 ProxyBase가 부담합니다."
   source: "6711efcb34bb"
 proxybase.payout.notes:
   text: "수익은 Access Token이 속한 ProxyBase 계정에 쌓이며, 요청 시 대시보드에서 출금합니다. 피어 클라이언트에는 지갑이 없고 컨테이너는 상태를 저장하지 않습니다 -- docker.volumes가 비어 있습니다. 실제로 로컬 지갑을 생성하고 이를 중요 볼륨으로 선언하는 proxybase-xyz(같은 조직의 ProxyBase Markets)와 혼동하지 마십시오."
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "포트 14002의 노드 대시보드 URL로, localhost 대신 서버의 LAN IP를 사용합니다. 예: <b>http://192.168.1.10:14002</b>. 노드가 여러 개라면 URL을 쉼표로 구분하여 나열하십시오: CashPilot이 합산합니다."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "같은 /24 서브넷의 Storj 노드는 데이터 할당을 나눠 가지므로 노드당 수익이 줄어듭니다."
-  source: "02fc05656d59"
+  text: "Storj는 수신 데이터를 배정할 때 같은 공인 /24 서브넷의 노드들을 하나의 노드로 취급합니다."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "업로드 5 Mbps"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "책임 문제라기보다는 주로 데이터 한도 문제입니다: 노드는 고객 데이터를 계속 주고받으므로 회선에 실제로 지속적인 트래픽이 발생합니다. 다만 프록시나 릴레이와 달리 사용자가 출처로 간주되는 익명화된 제3자 트래픽은 아니므로, 그런 서비스가 받는 남용 신고를 받지 않습니다."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "노드 수 제한은 없지만, 같은 /24 서브넷의 노드는 할당을 나눠 가지므로 한 연결에 여러 노드를 두면 각자 덜 법니다."
-  source: "ff520ffe859f"
+  text: "Storj의 노드 운영자 약관은 같은 공인 IP 주소 뒤에서 스토리지 노드를 두 개 이상 운영하는 것을 금지합니다."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk는 2026년 7월 27일 Storj Labs가 Chapter 11 파산 보호를 신청했다고 보도했습니다."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "친구 한 명당 하루 3 GiB의 무료 UR 데이터, 최대 친구 20명(돈이 아닌 데이터)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "가입 후 90일 이내에 2일 동안 앱으로 최소 10 MiB를 사용하면 하루 3 GiB의 무료 UR 데이터. 그렇지 않으면 추천이 종료됩니다"
-  source: "a1453cf73091"
+  text: "가입 후 90일 이내에 서로 다른 두 날에 앱으로 각각 10 MiB 이상의 데이터를 사용하면 하루 3 GiB의 무료 UR 데이터를 받습니다. 조건을 충족하지 않으면 추천이 종료됩니다."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork의 이전 이름은 BringYour이며, 보관된 백서에는 이전 이름이 남아 있습니다."
   source: "117e18fed61e"

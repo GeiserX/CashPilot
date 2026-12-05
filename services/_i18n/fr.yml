@@ -815,8 +815,8 @@ golem.short_description:
   text: "Place de marché de calcul décentralisée - jetons GLM via l'agent Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Les gains dépendent du matériel, des prix et de la demande de tâches. Les nœuds CPU seul gagnent moins. Les nœuds GPU gagnent plus mais nécessitent NVIDIA. Faites tourner l'agent fournisseur Yagna (pas une image Docker). Paiements sur Polygon en jetons GLM."
-  source: "07287d437d51"
+  text: "Les gains dépendent du matériel, des prix et de la demande de tâches. Les nœuds CPU seul gagnent moins. Les nœuds GPU gagnent plus mais nécessitent NVIDIA. Configurez l’agent fournisseur Yagna sous Linux en dehors de CashPilot, avec l’image Docker de Golem ou par une installation directe. Paiements sur Polygon en jetons GLM."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "À chaque tâche terminée"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "L'URL du tableau de bord du nœud sur le port 14002, avec l'IP locale du serveur plutôt que localhost, par exemple <b>http://192.168.1.10:14002</b>. Pour plusieurs nœuds, listez leurs URL séparées par des virgules : CashPilot les additionne."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Les nœuds Storj d'un même sous-réseau /24 se partagent l'allocation de données, ce qui réduit les gains par nœud."
-  source: "02fc05656d59"
+  text: "Pour les données entrantes, Storj traite les nœuds d’un même sous-réseau public /24 comme un seul nœud."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps en envoi"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Surtout une question de plafond de données plutôt que de responsabilité : un nœud envoie et reçoit en continu des données de clients, ce qui représente un trafic réel et soutenu sur votre ligne. Contrairement à un proxy ou à un relais, en revanche, ce n'est pas du trafic anonymisé de tiers qui vous est attribué comme s'il venait de vous : il n'attire donc pas les plaintes pour abus que ceux-ci attirent."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Nœuds illimités, mais les nœuds d'un même sous-réseau /24 se partagent l'allocation : plusieurs nœuds sur une même connexion gagnent donc moins chacun."
-  source: "ff520ffe859f"
+  text: "Les conditions de Storj applicables aux opérateurs de nœuds interdisent d’exploiter plus d’un nœud de stockage derrière une même adresse IP publique."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk a rapporté le 27 juillet 2026 que Storj Labs s'était placé sous la protection du Chapter 11 de la loi sur les faillites."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB par jour de données UR gratuites par ami, jusqu'à 20 amis (des données, pas de l'argent)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB par jour de données UR gratuites dès que vous utilisez au moins 10 MiB via l'app sur 2 jours dans les 90 jours suivant votre inscription ; sinon, le parrainage prend fin"
-  source: "a1453cf73091"
+  text: "3 GiB de données UR gratuites par jour dès que vous utilisez au moins 10 MiB via l’app sur chacun de deux jours distincts dans les 90 jours suivant votre inscription. Sinon, le parrainage prend fin."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork s'appelait auparavant BringYour ; son livre blanc archivé porte l'ancien nom."
   source: "117e18fed61e"

@@ -815,8 +815,8 @@ golem.short_description:
   text: "去中心化算力市场 - 通过 Yagna 代理赚取 GLM 代币"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "收益取决于硬件、定价和任务需求。仅有 CPU 的节点收益较低。GPU 节点收益更高，但需要 NVIDIA。运行 Yagna 提供者代理（不是 Docker 镜像）。在 Polygon 上以 GLM 代币付款。"
-  source: "07287d437d51"
+  text: "收益取决于硬件、定价和任务需求。仅有 CPU 的节点收益较低。GPU 节点收益更高，但需要 NVIDIA。在 Linux 上独立于 CashPilot 设置 Yagna 提供者代理，可使用 Golem 的 Docker 镜像或直接安装。在 Polygon 上以 GLM 代币付款。"
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "每完成一个任务"
   source: "1036d0c453bb"
@@ -1283,7 +1283,7 @@ kryptex-conflux.mining.pool_fee_note:
   text: "挖矿软件费 2%. Kryptex 矿池费 1% (PPS+)."
   source: "938b926dbe45"
 kryptex-conflux.rating.cons.0.text:
-  text: "Kryptex 可删除一年内未登录或未挖矿的账户。其条款提醒，账户中的资金可能因此损失。"
+  text: "Kryptex 可删除连续一年既未登录也未挖矿的账户。其条款提醒，账户中的资金可能因此损失。"
   source: "0db9298f665a"
 kryptex-conflux.rating.cons.1.text:
   text: "Kryptex 列出的账户提现方式有加密货币和 Volet。费率表未列出常规银行转账或 PayPal。"
@@ -1430,7 +1430,7 @@ kryptex-nexa.mining.pool_fee_note:
   text: "挖矿软件费 2%. Kryptex 矿池费 3% (PPS+)."
   source: "5bf3c1d9f9d8"
 kryptex-nexa.rating.cons.0.text:
-  text: "Kryptex 可删除一年内未登录或未挖矿的账户。其条款提醒，账户中的资金可能因此损失。"
+  text: "Kryptex 可删除连续一年既未登录也未挖矿的账户。其条款提醒，账户中的资金可能因此损失。"
   source: "0db9298f665a"
 kryptex-nexa.rating.cons.1.text:
   text: "Kryptex 列出的账户提现方式有加密货币和 Volet。费率表未列出常规银行转账或 PayPal。"
@@ -1925,7 +1925,7 @@ kryptex-tari-randomx.mining.pool_fee_note:
   text: "挖矿软件费 1%. Kryptex 矿池费 2% (PROP)."
   source: "df21faa72d0f"
 kryptex-tari-randomx.rating.cons.0.text:
-  text: "Kryptex 可删除一年内未登录或未挖矿的账户。其条款提醒，账户中的资金可能因此损失。"
+  text: "Kryptex 可删除连续一年既未登录也未挖矿的账户。其条款提醒，账户中的资金可能因此损失。"
   source: "0db9298f665a"
 kryptex-tari-randomx.rating.cons.1.text:
   text: "Kryptex 列出的账户提现方式有加密货币和 Volet。费率表未列出常规银行转账或 PayPal。"
@@ -2744,7 +2744,7 @@ proxybase.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 proxybase.cashout.notes:
-  text: "网站列出的最低额为 $0.20。每次申请总是提取全部余额，以 Polygon 上的 USDC、POL 或 Litecoin 的形式发送到你输入的地址。网络手续费由 ProxyBase 承担。"
+  text: "网站列出的最低额为 $0.20。每次申请总是提取全部余额，以 USDC（Polygon 网络）、POL 或 Litecoin 的形式发送到你输入的地址。网络手续费由 ProxyBase 承担。"
   source: "6711efcb34bb"
 proxybase.payout.notes:
   text: "收益累积在 Access Token 所属的 ProxyBase 账户中，按需从仪表板提现。对等客户端不持有钱包，容器也不保存任何状态 -- docker.volumes 为空。不要与 proxybase-xyz（ProxyBase Markets，同一组织）混淆，后者确实会创建本地钱包，并将其声明为关键卷。"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "节点仪表板在端口 14002 上的 URL，使用服务器的局域网 IP 而不是 localhost，例如 <b>http://192.168.1.10:14002</b>。有多个节点时，请用逗号分隔列出它们的 URL：CashPilot 会把它们加总。"
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "同一 /24 子网中的 Storj 节点共享数据分配，会降低每个节点的收益。"
-  source: "02fc05656d59"
+  text: "分配传入数据时，Storj 将同一公网 /24 子网内的节点视为一个节点。"
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "上行 5 Mbps"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "主要是流量上限的问题，而不是法律责任问题：节点会持续地提供和接收客户数据，这在你的线路上是真实而持续的流量。但与代理或中继不同，它不是以你为来源的匿名第三方流量，因此不会像那些服务一样招来滥用投诉。"
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "节点数量不限，但同一 /24 子网中的节点共享分配，因此同一网络连接上的多个节点各自收益更少。"
-  source: "ff520ffe859f"
+  text: "Storj 的节点运营条款禁止在同一个公网 IP 地址后运行多个存储节点。"
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk 于 2026 年 7 月 27 日报道，Storj Labs 已申请 Chapter 11 破产保护。"
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "每位好友每天 3 GiB 免费 UR 流量，最多 20 位好友（是流量，不是钱）"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "加入后 90 天内有 2 天通过应用使用至少 10 MiB，即可每天获得 3 GiB 免费 UR 流量；否则推荐关系终止"
-  source: "a1453cf73091"
+  text: "加入后 90 天内，在两个不同的日子里各通过应用使用至少 10 MiB 流量，即可每天获得 3 GiB 免费 UR 流量。否则推荐关系终止。"
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork 原名 BringYour；其存档的白皮书仍使用旧名称。"
   source: "117e18fed61e"

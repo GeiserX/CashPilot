@@ -153,7 +153,7 @@ docker:
 
 requirements:
   residential_ip: false
-  note: "Storj nodes on the same /24 subnet share data allocation, reducing per-node earnings."
+  note: "Storj treats nodes on the same public /24 subnet as one node for incoming data."
   note_column: devices_per_ip
   min_bandwidth: "5 Mbps upload"
   gpu: false
@@ -213,8 +213,8 @@ disclosure:
     traffic attributed to you as its origin, so it does not attract the abuse
     complaints those do.
   account_rules: >-
-    Unlimited nodes, but nodes on the same /24 subnet share allocation, so
-    several on one connection earn less each.
+    Storj's Node Operator Terms prohibit running more than one storage node
+    behind the same public IP address.
 
 payout:
   model: external

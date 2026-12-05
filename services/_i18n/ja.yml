@@ -815,8 +815,8 @@ golem.short_description:
   text: "分散型コンピュートマーケットプレイス - Yagna エージェントで GLM トークン"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "収益はハードウェア、価格設定、タスクの需要によって決まります。CPU のみのノードは収益が少なめです。GPU ノードは収益が多いですが、NVIDIA が必要です。Yagna プロバイダーエージェントを動かします(Docker イメージではありません)。支払いは Polygon 上の GLM トークンです。"
-  source: "07287d437d51"
+  text: "収益はハードウェア、価格設定、タスクの需要によって決まります。CPU のみのノードは収益が少なめです。GPU ノードは収益が多いですが、NVIDIA が必要です。CashPilot を介さずに Linux 上で Yagna プロバイダーエージェントをセットアップします。Golem の Docker イメージを使うか、直接インストールします。支払いは Polygon 上の GLM トークンです。"
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "タスク完了ごと"
   source: "1036d0c453bb"
@@ -2744,7 +2744,7 @@ proxybase.payment.frequency:
   text: "申請時"
   source: "be820103712e"
 proxybase.cashout.notes:
-  text: "サイトには最低額 $0.20 と記載されています。申請すると常に残高の全額が、Polygon 上の USDC、POL、または Litecoin で、入力したアドレスに出金されます。ネットワーク手数料は ProxyBase が負担します。"
+  text: "サイトには最低額 $0.20 と記載されています。申請すると常に残高の全額が、USDC（Polygon ネットワーク）、POL、または Litecoin で、入力したアドレスに出金されます。ネットワーク手数料は ProxyBase が負担します。"
   source: "6711efcb34bb"
 proxybase.payout.notes:
   text: "収益は Access Token が属する ProxyBase のアカウントに貯まり、申請に応じてダッシュボードから出金されます。ピアクライアントはウォレットを持たず、コンテナは状態を保存しません -- docker.volumes は空です。proxybase-xyz(ProxyBase Markets、同じ組織)と混同しないでください。こちらは実際にローカルのウォレットを生成し、それを重要なボリュームとして宣言しています。"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "ポート 14002 のノードダッシュボードの URL です。localhost ではなくサーバーの LAN IP を使ってください。例: <b>http://192.168.1.10:14002</b>。複数のノードがある場合は、URL をカンマ区切りで並べてください。CashPilot が合計します。"
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "同じ /24 サブネット上の Storj ノードはデータの割り当てを共有するため、ノードごとの収益が減ります。"
-  source: "02fc05656d59"
+  text: "Storj は受信データの割り当てにおいて、同じパブリック /24 サブネット上のノードを 1 つのノードとして扱います。"
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "アップロード 5 Mbps"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "法的責任よりも、主にデータ通信量の上限の問題です。ノードは顧客データを常に送受信するため、回線に継続的な実トラフィックが発生します。ただし、プロキシやリレーと違い、あなたが発信元と見なされる匿名化された第三者のトラフィックではないため、それらのような不正利用の苦情は招きません。"
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "ノード数に制限はありませんが、同じ /24 サブネット上のノードは割り当てを共有するため、1 つの回線に複数置くと、それぞれの収益は少なくなります。"
-  source: "ff520ffe859f"
+  text: "Storj のノード運営者規約では、同じパブリック IP アドレスの背後で複数のストレージノードを運用することを禁止しています。"
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk は 2026 年 7 月 27 日、Storj Labs が Chapter 11 による破産保護を申請したと報じました。"
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "友だち 1 人につき 1 日 3 GiB の無料 UR データ、最大 20 人まで(お金ではなくデータ)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "参加から 90 日以内に、2 日間アプリで 10 MiB 以上使うと、1 日 3 GiB の無料 UR データ。そうでない場合、紹介は終了します"
-  source: "a1453cf73091"
+  text: "参加後 90 日以内に、異なる 2 日にアプリでそれぞれ 10 MiB 以上のデータを使うと、毎日 3 GiB の無料 UR データを受け取れます。条件を満たさない場合は、紹介が終了します。"
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork の旧名は BringYour で、アーカイブされたホワイトペーパーには旧名が記載されています。"
   source: "117e18fed61e"

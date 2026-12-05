@@ -18,7 +18,7 @@ Golem Network is a decentralized compute marketplace where you share CPU and GPU
 | Payout frequency | Per task completion |
 | Payment methods | Crypto |
 
-> Earnings depend on hardware, pricing, and task demand. CPU-only nodes earn less. GPU nodes earn more but require NVIDIA. Run the Yagna provider agent (not Docker image). Payments on Polygon in GLM tokens.
+> Earnings depend on hardware, pricing, and task demand. CPU-only nodes earn less. GPU nodes earn more but require NVIDIA. Payments on Polygon in GLM tokens.
 
 ## Requirements
 
@@ -38,7 +38,7 @@ Sign up at [Golem Network](https://golem.network).
 
 ### 2. Run it outside CashPilot
 
-CashPilot cannot deploy Golem Network. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run Golem's Yagna provider agent on a Linux machine. CashPilot does not read Golem Network earnings either, so check them in the provider's dashboard.
+CashPilot cannot deploy Golem Network. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Set up the Yagna provider agent on Linux using Golem's Docker image or a direct installation. See the [Golem provider installation guide](https://docs.golem.network/docs/providers/provider-installation). CashPilot does not read Golem Network earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

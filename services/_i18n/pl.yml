@@ -815,8 +815,8 @@ golem.short_description:
   text: "Zdecentralizowany rynek mocy obliczeniowej - tokeny GLM przez agenta Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Zarobki zależą od sprzętu, cen i popytu na zadania. Węzły tylko z CPU zarabiają mniej. Węzły z GPU zarabiają więcej, ale wymagają karty NVIDIA. Uruchamiasz agenta dostawcy Yagna (nie obraz Docker). Płatności w sieci Polygon w tokenach GLM."
-  source: "07287d437d51"
+  text: "Zarobki zależą od sprzętu, cen i popytu na zadania. Węzły tylko z CPU zarabiają mniej. Węzły z GPU zarabiają więcej, ale wymagają karty NVIDIA. Skonfiguruj agenta dostawcy Yagna w systemie Linux poza CashPilotem, korzystając z obrazu Docker od Golem lub instalując go bezpośrednio. Płatności w sieci Polygon w tokenach GLM."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Po ukończeniu każdego zadania"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "URL panelu węzła na porcie 14002, z adresem IP serwera w sieci LAN zamiast localhost, na przykład <b>http://192.168.1.10:14002</b>. Przy kilku węzłach podaj ich URL-e rozdzielone przecinkami: CashPilot je zsumuje."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Węzły Storj w tej samej podsieci /24 dzielą przydział danych, co obniża zarobki każdego węzła."
-  source: "02fc05656d59"
+  text: "Przy przydzielaniu danych przychodzących Storj traktuje węzły w tej samej publicznej podsieci /24 jak jeden węzeł."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps wysyłania"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Głównie kwestia limitu danych, a nie odpowiedzialności: węzeł bez przerwy wysyła i przyjmuje dane klientów, co oznacza realny, stały ruch na Twoim łączu. W przeciwieństwie do proxy lub przekaźnika nie jest to jednak zanonimizowany ruch osób trzecich przypisywany Tobie jako źródłu, więc nie ściąga skarg na nadużycia, jak tamte."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Bez limitu węzłów, ale węzły w tej samej podsieci /24 dzielą przydział, więc kilka węzłów na jednym łączu zarabia każdy mniej."
-  source: "ff520ffe859f"
+  text: "Warunki Storj dla operatorów węzłów zabraniają uruchamiania więcej niż jednego węzła pamięci masowej za tym samym publicznym adresem IP."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk podał 27 lipca 2026, że Storj Labs złożył wniosek o ochronę przed wierzycielami w ramach Chapter 11."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB dziennie darmowych danych UR za każdego znajomego, do 20 znajomych (dane, nie pieniądze)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB dziennie darmowych danych UR, gdy w ciągu 90 dni od dołączenia przez 2 dni zużyjesz w aplikacji co najmniej 10 MiB; w przeciwnym razie polecenie wygasa"
-  source: "a1453cf73091"
+  text: "3 GiB darmowych danych UR dziennie, jeśli w ciągu 90 dni od dołączenia zużyjesz w aplikacji co najmniej 10 MiB każdego z dwóch różnych dni. W przeciwnym razie polecenie wygasa."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork nazywał się wcześniej BringYour; jego zarchiwizowany whitepaper nosi starą nazwę."
   source: "117e18fed61e"
