@@ -48,13 +48,13 @@ def _field(row, key):
 
 
 class TestMoney4bandJson:
-    def test_every_app_lands_on_its_catalog_fields(self):
+    def test_deployable_apps_land_on_their_catalog_fields(self):
         rows = _rows(_preview(_files("money4band/user-config.json")))
         assert rows["honeygain"]["env"] == {
             "HONEYGAIN_EMAIL": "hg@example.com",
             "HONEYGAIN_PASSWORD": "fake-pass-honeygain",
         }
-        assert rows["iproyal"]["env"]["IPROYALPAWNS_EMAIL"] == "ip@example.com"
+        assert rows["bitping"]["env"]["BITPING_EMAIL"] == "bp@example.com"
         assert rows["earnapp"]["env"] == {"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"}
         assert rows["repocket"]["env"] == {
             "RP_EMAIL": "rp@example.com",
@@ -68,8 +68,12 @@ class TestMoney4bandJson:
 
     def test_a_dollar_in_json_is_the_real_value(self):
         """JSON is what the user typed; only a shell or Compose would expand it."""
-        rows = _rows(_preview(_files("money4band/user-config.json")))
-        assert rows["iproyal"]["env"]["IPROYALPAWNS_PASSWORD"] == "fake-pass-$iproyal"
+        files = _files("money4band/user-config.json")
+        data = json.loads(files[0]["content"])
+        data["apps"]["honeygain"]["password"] = "fake-pass-$dollar"
+        files[0]["content"] = json.dumps(data)
+        rows = _rows(_preview(files))
+        assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-$dollar"
 
     def test_an_app_turned_off_comes_in_unticked(self):
         row = _rows(_preview(_files("money4band/user-config.json")))["earnfm"]
@@ -87,7 +91,9 @@ class TestMoney4bandJson:
         assert rows["proxybase"]["state"] == "unusable"
         assert rows["grass"]["state"] == "unusable"
         assert rows["peer2profit"]["state"] == "not_deployable"
-        assert not any(r["selected"] for s, r in rows.items() if s in ("proxybase", "grass", "peer2profit"))
+        assert rows["iproyal"]["state"] == "not_deployable"
+        assert rows["iproyal"]["fields"] == [] and rows["iproyal"]["env"] == {}
+        assert all(not rows[slug]["selected"] for slug in ("proxybase", "grass", "peer2profit", "iproyal"))
 
     def test_what_is_left_out_is_listed_by_name(self):
         preview = _preview(_files("money4band/user-config.json"))
@@ -117,9 +123,13 @@ class TestMoney4bandEnv:
         assert rows["bitping"]["env"]["BITPING_PASSWORD"] == "fake-pass-bitping"
 
     def test_a_command_substitution_is_never_imported(self):
-        row = _rows(_preview(_files("money4band/v3.env")))["iproyal"]
-        assert _field(row, "IPROYALPAWNS_PASSWORD")["state"] == "retype"
-        assert "IPROYALPAWNS_PASSWORD" not in row["env"]
+        files = _files("money4band/v3.env")
+        files[0]["content"] = files[0]["content"].replace(
+            "BITPING_PASSWD=fake-pass-bitping", "BITPING_PASSWD=fake-pass-$(whoami)"
+        )
+        row = _rows(_preview(files))["bitping"]
+        assert _field(row, "BITPING_PASSWORD")["state"] == "retype"
+        assert "BITPING_PASSWORD" not in row["env"]
         assert row["state"] == "missing_fields"
 
     def test_an_untouched_template_imports_nothing(self):
@@ -226,7 +236,7 @@ class TestCashFactory:
         rows = _rows(_preview(_files("cashfactory/.env.sample")))
         assert rows["repocket"]["env"]["RP_EMAIL"] == "rp@example.com"
         assert rows["traffmonetizer"]["env"]["TRAFFMONETIZER_TOKEN"] == "fake-token-traffmonetizer"
-        assert rows["iproyal"]["env"]["IPROYALPAWNS_PASSWORD"] == "fake-pass-iproyal"
+        assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-honeygain"
 
     def test_the_template_placeholders_are_unset(self):
         assert _preview(_files("cashfactory/template.env"))["rows"] == []
@@ -265,7 +275,7 @@ class TestInternetIncome:
 
     def test_single_quotes_keep_a_literal_dollar(self):
         rows = _rows(_preview(_files(*self.FILES)))
-        assert rows["iproyal"]["env"]["IPROYALPAWNS_PASSWORD"] == "fake-pass-$dollar"
+        assert rows["traffmonetizer"]["env"]["TRAFFMONETIZER_TOKEN"] == "fake-token-$dollar"
 
     def test_an_unquoted_variable_is_marked_for_retyping(self):
         row = _rows(_preview(_files(*self.FILES)))["honeygain"]
