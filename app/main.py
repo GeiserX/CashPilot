@@ -2316,6 +2316,15 @@ async def _run_collection() -> None:
             logger.info("Collection already in progress, skipping")
         return
     async with _collection_lock:
+        # Clear any earlier success before starting. A failed or interrupted run
+        # can then be restored even if SQLite cannot accept another write.
+        try:
+            await database.record_collection_attempt(False)
+        except Exception as exc:  # noqa: BLE001 - skip collection if its start cannot be saved
+            logger.warning("Could not save the start of collection: %s", type(exc).__name__)
+            _set_collection_bell_alert("Collection could not start — see server logs")
+            return
+
         success = True
         start_time = 0.0
         # Set before the try: a cancel is not an Exception, so neither branch
@@ -2635,10 +2644,11 @@ async def _run_collection() -> None:
             # the age keeps growing through exactly the failure the skip line
             # used to disguise as routine.
             _last_collection_finished = time.monotonic()
-            try:
-                await database.record_collection_attempt(success)
-            except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
-                logger.warning("Could not save the last collection attempt: %s", type(exc).__name__)
+            if success:
+                try:
+                    await database.record_collection_attempt(True)
+                except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
+                    logger.warning("Could not save the successful collection attempt: %s", type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------

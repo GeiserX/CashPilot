@@ -213,6 +213,34 @@ class TestCollectionAfterRestart:
                 await shared.rollback()
 
     @pytest.mark.asyncio
+    async def test_a_failed_attempt_replaces_an_earlier_success_even_when_sqlite_is_locked(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        db_path = tmp_path / "cashpilot.db"
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", db_path)
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        await main.database.init_db()
+        await main.database.record_collection_attempt(True)
+
+        async with aiosqlite.connect(db_path) as writer:
+
+            async def fail_with_database_locked():
+                await writer.execute("BEGIN IMMEDIATE")
+                raise RuntimeError("collection failed")
+
+            monkeypatch.setattr(main.database, "get_deployments", fail_with_database_locked)
+            await main._run_collection()
+            assert writer.in_transaction
+
+        await main.database.close_shared()
+        main._collection_has_run = False
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
+        assert any(alert["platform"] == "collection" for alert in main._collector_alerts)
+
+    @pytest.mark.asyncio
     async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch, _isolated_collection_state):
         monkeypatch.setattr(main, "_collection_has_run", False)
         monkeypatch.setattr(main.database, "list_alerts", AsyncMock(side_effect=RuntimeError("alerts unavailable")))
