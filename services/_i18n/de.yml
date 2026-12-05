@@ -815,8 +815,8 @@ golem.short_description:
   text: "Dezentraler Marktplatz für Rechenleistung - GLM-Token über den Yagna-Agenten"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Die Einnahmen hängen von Hardware, Preisgestaltung und Nachfrage nach Aufgaben ab. Nodes nur mit CPU verdienen weniger. GPU-Nodes verdienen mehr, brauchen aber NVIDIA. Betreibe den Yagna-Provider-Agenten (kein Docker-Image). Zahlungen auf Polygon in GLM-Token."
-  source: "07287d437d51"
+  text: "Die Einnahmen hängen von Hardware, Preisgestaltung und Nachfrage nach Aufgaben ab. Nodes nur mit CPU verdienen weniger. GPU-Nodes verdienen mehr, brauchen aber NVIDIA. Richte den Yagna-Provider-Agenten unter Linux außerhalb von CashPilot ein, entweder mit dem Docker-Image von Golem oder per direkter Installation. Zahlungen auf Polygon in GLM-Token."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Pro abgeschlossener Aufgabe"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "Die URL des Node-Dashboards auf Port 14002, mit der LAN-IP des Servers statt localhost, zum Beispiel <b>http://192.168.1.10:14002</b>. Bei mehreren Nodes gib ihre URLs kommagetrennt an: CashPilot zählt sie zusammen."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Storj-Nodes im selben /24-Subnetz teilen sich die Datenzuteilung, was die Einnahmen pro Node verringert."
-  source: "02fc05656d59"
+  text: "Storj behandelt Nodes im selben öffentlichen /24-Subnetz für eingehende Daten wie einen einzigen Node."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps Upload"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Vor allem eine Frage des Datenvolumens, weniger der Haftung: Ein Node liefert und empfängt ständig Kundendaten, was echten dauerhaften Datenverkehr auf deiner Leitung bedeutet. Anders als bei einem Proxy oder einem Relay ist es aber kein anonymisierter Datenverkehr Dritter, der dir als Ursprung zugeordnet wird, daher zieht er nicht die Missbrauchsbeschwerden an, die diese anziehen."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Unbegrenzt viele Nodes, aber Nodes im selben /24-Subnetz teilen sich die Zuteilung, mehrere an einem Anschluss verdienen also jeweils weniger."
-  source: "ff520ffe859f"
+  text: "Storjs Bedingungen für Node-Betreiber verbieten es, mehr als einen Storage-Node hinter derselben öffentlichen IP-Adresse zu betreiben."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk berichtete am 27. Juli 2026, dass Storj Labs Gläubigerschutz nach Chapter 11 beantragt hatte."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB pro Tag kostenlose UR-Daten pro Freund, bis zu 20 Freunde (Daten, kein Geld)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB pro Tag kostenlose UR-Daten, sobald du innerhalb von 90 Tagen nach dem Beitritt an 2 Tagen mindestens 10 MiB über die App nutzt; sonst endet die Empfehlung"
-  source: "a1453cf73091"
+  text: "3 GiB kostenlose UR-Daten pro Tag, sobald du innerhalb von 90 Tagen nach dem Beitritt an zwei verschiedenen Tagen jeweils mindestens 10 MiB über die App nutzt. Andernfalls endet die Empfehlung."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork hieß früher BringYour; sein archiviertes Whitepaper trägt noch den alten Namen."
   source: "117e18fed61e"

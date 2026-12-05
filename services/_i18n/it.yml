@@ -815,8 +815,8 @@ golem.short_description:
   text: "Marketplace di calcolo decentralizzato - token GLM tramite l'agente Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "I guadagni dipendono dall'hardware, dai prezzi e dalla domanda di attività. I nodi solo CPU guadagnano meno. I nodi GPU guadagnano di più ma richiedono NVIDIA. Esegui l'agente provider Yagna (non un'immagine Docker). Pagamenti su Polygon in token GLM."
-  source: "07287d437d51"
+  text: "I guadagni dipendono dall'hardware, dai prezzi e dalla domanda di attività. I nodi solo CPU guadagnano meno. I nodi GPU guadagnano di più ma richiedono NVIDIA. Configura l’agente provider Yagna su Linux al di fuori di CashPilot, usando l’immagine Docker di Golem o un’installazione diretta. Pagamenti su Polygon in token GLM."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "A ogni attività completata"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "L'URL della dashboard del nodo sulla porta 14002, con l'IP LAN del server invece di localhost, per esempio <b>http://192.168.1.10:14002</b>. Per più nodi, elenca i loro URL separati da virgole: CashPilot li somma."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "I nodi Storj sulla stessa sottorete /24 si dividono l'assegnazione dei dati, riducendo i guadagni di ogni nodo."
-  source: "02fc05656d59"
+  text: "Per i dati in ingresso, Storj tratta i nodi della stessa sottorete pubblica /24 come un unico nodo."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps in upload"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "È soprattutto una questione di limiti di traffico più che di responsabilità: un nodo serve e riceve dati dei clienti di continuo, quindi c'è traffico reale e costante sulla tua linea. A differenza di un proxy o di un relay, però, non è traffico anonimo di terzi attribuito a te come origine, quindi non attira le segnalazioni di abuso che attirano quelli."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Nodi illimitati, ma i nodi sulla stessa sottorete /24 si dividono l'assegnazione, quindi se ne hai diversi su una sola connessione ciascuno guadagna meno."
-  source: "ff520ffe859f"
+  text: "I termini di Storj per gli operatori dei nodi vietano di gestire più di un nodo di archiviazione dietro lo stesso indirizzo IP pubblico."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk ha riportato il 27 luglio 2026 che Storj Labs aveva presentato istanza di protezione fallimentare Chapter 11."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB al giorno di dati UR gratuiti per ogni amico, fino a 20 amici (dati, non denaro)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB al giorno di dati UR gratuiti quando usi almeno 10 MiB tramite l'app in 2 giorni entro 90 giorni dall'iscrizione; altrimenti il referral termina"
-  source: "a1453cf73091"
+  text: "3 GiB al giorno di dati UR gratuiti se, entro 90 giorni dall’iscrizione, usi almeno 10 MiB tramite l’app in ciascuno di due giorni distinti. Altrimenti il referral termina."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork in passato si chiamava BringYour; il suo whitepaper archiviato porta il vecchio nome."
   source: "117e18fed61e"

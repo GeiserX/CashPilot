@@ -815,8 +815,8 @@ golem.short_description:
   text: "Gedecentraliseerde marktplaats voor rekenkracht - GLM-tokens via de Yagna-agent"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "De inkomsten hangen af van hardware, prijzen en de vraag naar taken. Nodes met alleen CPU verdienen minder. GPU-nodes verdienen meer, maar vereisen NVIDIA. Draai de Yagna-provideragent (geen Docker-image). Betalingen op Polygon in GLM-tokens."
-  source: "07287d437d51"
+  text: "De inkomsten hangen af van hardware, prijzen en de vraag naar taken. Nodes met alleen CPU verdienen minder. GPU-nodes verdienen meer, maar vereisen NVIDIA. Stel de Yagna-provideragent op Linux buiten CashPilot in, met de Docker-image van Golem of via een directe installatie. Betalingen op Polygon in GLM-tokens."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Per voltooide taak"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "De URL van het nodedashboard op poort 14002, met het LAN-IP-adres van de server in plaats van localhost, bijvoorbeeld <b>http://192.168.1.10:14002</b>. Bij meerdere nodes geef je hun URL's op, gescheiden door komma's: CashPilot telt ze bij elkaar op."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Storj-nodes in hetzelfde /24-subnet delen de datatoewijzing, wat de inkomsten per node verlaagt."
-  source: "02fc05656d59"
+  text: "Voor inkomende data behandelt Storj nodes op hetzelfde openbare /24-subnet als één node."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps upload"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Vooral een kwestie van datalimieten, niet van aansprakelijkheid: een node levert en ontvangt voortdurend klantdata, wat echt langdurig verkeer op je lijn is. Anders dan bij een proxy of relay is het echter geen geanonimiseerd verkeer van derden dat aan jou als bron wordt toegeschreven, dus het trekt niet de misbruikklachten aan die die wel krijgen."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Onbeperkt aantal nodes, maar nodes in hetzelfde /24-subnet delen de toewijzing, dus meerdere nodes op één verbinding verdienen elk minder."
-  source: "ff520ffe859f"
+  text: "De voorwaarden van Storj voor nodebeheerders verbieden het om meer dan één opslagnode achter hetzelfde openbare IP-adres te draaien."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk meldde op 27 juli 2026 dat Storj Labs faillissementsbescherming onder Chapter 11 had aangevraagd."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB gratis UR-data per dag per vriend, tot 20 vrienden (data, geen geld)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB gratis UR-data per dag zodra je binnen 90 dagen na aanmelding op 2 dagen minstens 10 MiB via de app gebruikt; anders vervalt de doorverwijzing"
-  source: "a1453cf73091"
+  text: "3 GiB gratis UR-data per dag zodra je binnen 90 dagen na aanmelding op twee verschillende dagen telkens minstens 10 MiB via de app gebruikt. Anders vervalt de doorverwijzing."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork heette vroeger BringYour; de gearchiveerde whitepaper draagt nog de oude naam."
   source: "117e18fed61e"

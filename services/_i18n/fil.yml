@@ -815,8 +815,8 @@ golem.short_description:
   text: "Decentralized compute marketplace - GLM token sa pamamagitan ng Yagna agent"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Nakadepende ang kita sa hardware, presyo at demand sa mga task. Mas maliit ang kita ng mga CPU-only node. Mas malaki ang kita ng mga GPU node pero kailangan ng NVIDIA. Patakbuhin ang Yagna provider agent (hindi Docker image). Bayad sa Polygon gamit ang GLM token."
-  source: "07287d437d51"
+  text: "Nakadepende ang kita sa hardware, presyo at demand sa mga task. Mas maliit ang kita ng mga CPU-only node. Mas malaki ang kita ng mga GPU node pero kailangan ng NVIDIA. I-set up ang Yagna provider agent sa Linux sa labas ng CashPilot, gamit ang Docker image ng Golem o sa pamamagitan ng direktang pag-install. Bayad sa Polygon gamit ang GLM token."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Kada natapos na task"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "Ang URL ng node dashboard sa port 14002, gamit ang LAN IP ng server sa halip na localhost, halimbawa <b>http://192.168.1.10:14002</b>. Para sa maraming node, ilista ang mga URL nila na pinaghihiwalay ng kuwit: pagsasamahin ng CashPilot ang mga ito."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Naghahati sa data allocation ang mga Storj node sa parehong /24 subnet, kaya bumababa ang kita kada node."
-  source: "02fc05656d59"
+  text: "Itinuturing ng Storj na iisang node ang mga node sa parehong pampublikong /24 subnet para sa papasok na data."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps na upload"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Kadalasan ay tanong ito ng data cap kaysa ng pananagutan: tuloy-tuloy na nagbibigay at tumatanggap ng data ng customer ang node, na totoong tuloy-tuloy na traffic sa linya mo. Pero hindi tulad ng proxy o relay, hindi ito anonymised na third-party traffic na iniuugnay sa iyo bilang pinagmulan, kaya hindi ito umaakit ng mga abuse complaint na gaya ng sa mga iyon."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Walang limitasyon sa dami ng node, pero naghahati sa allocation ang mga node sa parehong /24 subnet, kaya mas maliit ang kita ng bawat isa kapag marami sa iisang koneksyon."
-  source: "ff520ffe859f"
+  text: "Ipinagbabawal ng mga tuntunin ng Storj para sa mga operator ng node ang pagpapatakbo ng higit sa isang storage node sa likod ng parehong pampublikong IP address."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "Iniulat ng CoinDesk noong 27 Hulyo 2026 na nag-file ang Storj Labs para sa Chapter 11 bankruptcy protection."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB kada araw ng libreng UR data kada kaibigan, hanggang 20 kaibigan (data, hindi pera)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB kada araw ng libreng UR data kapag nakagamit ka ng hindi bababa sa 10 MiB sa app sa loob ng 2 araw sa unang 90 araw mula nang sumali; kung hindi, matatapos ang referral"
-  source: "a1453cf73091"
+  text: "Makakakuha ka ng 3 GiB kada araw na libreng UR data kapag nakagamit ka ng hindi bababa sa 10 MiB sa app sa bawat isa sa dalawang magkahiwalay na araw sa unang 90 araw mula nang sumali. Kung hindi, matatapos ang referral."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "Dating BringYour ang URnetwork; dala pa ng naka-archive nitong whitepaper ang lumang pangalan."
   source: "117e18fed61e"

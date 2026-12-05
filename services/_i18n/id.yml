@@ -815,8 +815,8 @@ golem.short_description:
   text: "Marketplace komputasi terdesentralisasi - token GLM melalui agen Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Penghasilan bergantung pada perangkat keras, harga, dan permintaan tugas. Node yang hanya CPU menghasilkan lebih sedikit. Node GPU menghasilkan lebih banyak tetapi memerlukan NVIDIA. Jalankan agen penyedia Yagna (bukan image Docker). Pembayaran di Polygon dalam token GLM."
-  source: "07287d437d51"
+  text: "Penghasilan bergantung pada perangkat keras, harga, dan permintaan tugas. Node yang hanya CPU menghasilkan lebih sedikit. Node GPU menghasilkan lebih banyak tetapi memerlukan NVIDIA. Siapkan agen penyedia Yagna di Linux di luar CashPilot, dengan image Docker Golem atau melalui instalasi langsung. Pembayaran di Polygon dalam token GLM."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Per penyelesaian tugas"
   source: "1036d0c453bb"
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "URL dasbor node di port 14002, dengan IP LAN server, bukan localhost, misalnya <b>http://192.168.1.10:14002</b>. Untuk beberapa node, cantumkan URL-nya dipisahkan koma: CashPilot menjumlahkannya."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Node Storj di subnet /24 yang sama berbagi alokasi data, sehingga mengurangi penghasilan per node."
-  source: "02fc05656d59"
+  text: "Untuk data masuk, Storj memperlakukan node di subnet publik /24 yang sama sebagai satu node."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "Unggah 5 Mbps"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Terutama soal batas kuota data, bukan soal tanggung jawab hukum: node terus-menerus melayani dan menerima data pelanggan, yang merupakan lalu lintas nyata dan berkelanjutan di jaringan Anda. Namun, tidak seperti proxy atau relay, ini bukan lalu lintas pihak ketiga yang dianonimkan dan dikaitkan dengan Anda sebagai asalnya, sehingga tidak mengundang keluhan penyalahgunaan seperti keduanya."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Node tak terbatas, tetapi node di subnet /24 yang sama berbagi alokasi, jadi beberapa node di satu koneksi masing-masing menghasilkan lebih sedikit."
-  source: "ff520ffe859f"
+  text: "Ketentuan operator node Storj melarang pengoperasian lebih dari satu node penyimpanan di balik alamat IP publik yang sama."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk melaporkan pada 27 Juli 2026 bahwa Storj Labs telah mengajukan perlindungan kepailitan Chapter 11."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB data UR gratis per hari per teman, hingga 20 teman (data, bukan uang)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB data UR gratis per hari begitu Anda memakai setidaknya 10 MiB melalui aplikasi pada 2 hari dalam 90 hari sejak bergabung; jika tidak, referal berakhir"
-  source: "a1453cf73091"
+  text: "Anda mendapat 3 GiB data UR gratis per hari setelah menggunakan setidaknya 10 MiB melalui aplikasi pada masing-masing dari dua hari berbeda dalam 90 hari sejak bergabung. Jika tidak, referal berakhir."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork dulunya bernama BringYour; whitepaper yang diarsipkan masih memakai nama lama."
   source: "117e18fed61e"

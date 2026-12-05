@@ -815,8 +815,8 @@ golem.short_description:
   text: "Chợ điện toán phi tập trung - token GLM qua agent Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Thu nhập phụ thuộc vào phần cứng, giá đặt và nhu cầu tác vụ. Nút chỉ có CPU kiếm ít hơn. Nút GPU kiếm nhiều hơn nhưng cần NVIDIA. Chạy agent nhà cung cấp Yagna (không phải image Docker). Thanh toán trên Polygon bằng token GLM."
-  source: "07287d437d51"
+  text: "Thu nhập phụ thuộc vào phần cứng, giá đặt và nhu cầu tác vụ. Nút chỉ có CPU kiếm ít hơn. Nút GPU kiếm nhiều hơn nhưng cần NVIDIA. Thiết lập agent nhà cung cấp Yagna trên Linux bên ngoài CashPilot, bằng image Docker của Golem hoặc cài đặt trực tiếp. Thanh toán trên Polygon bằng token GLM."
+  source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Mỗi khi hoàn thành tác vụ"
   source: "1036d0c453bb"
@@ -1283,7 +1283,7 @@ kryptex-conflux.mining.pool_fee_note:
   text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 1% (PPS+)."
   source: "938b926dbe45"
 kryptex-conflux.rating.cons.0.text:
-  text: "Kryptex có thể xóa tài khoản sau một năm không đăng nhập hoặc đào. Điều khoản cảnh báo rằng người dùng có thể mất tiền."
+  text: "Kryptex có thể xóa tài khoản sau một năm liên tục không có lượt đăng nhập và cũng không có hoạt động đào. Điều khoản cảnh báo rằng người dùng có thể mất tiền."
   source: "0db9298f665a"
 kryptex-conflux.rating.cons.1.text:
   text: "Kryptex liệt kê tiền mã hóa và Volet làm phương thức rút tiền từ tài khoản. Biểu phí không có chuyển khoản ngân hàng thông thường hoặc PayPal."
@@ -1430,7 +1430,7 @@ kryptex-nexa.mining.pool_fee_note:
   text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 3% (PPS+)."
   source: "5bf3c1d9f9d8"
 kryptex-nexa.rating.cons.0.text:
-  text: "Kryptex có thể xóa tài khoản sau một năm không đăng nhập hoặc đào. Điều khoản cảnh báo rằng người dùng có thể mất tiền."
+  text: "Kryptex có thể xóa tài khoản sau một năm liên tục không có lượt đăng nhập và cũng không có hoạt động đào. Điều khoản cảnh báo rằng người dùng có thể mất tiền."
   source: "0db9298f665a"
 kryptex-nexa.rating.cons.1.text:
   text: "Kryptex liệt kê tiền mã hóa và Volet làm phương thức rút tiền từ tài khoản. Biểu phí không có chuyển khoản ngân hàng thông thường hoặc PayPal."
@@ -1925,7 +1925,7 @@ kryptex-tari-randomx.mining.pool_fee_note:
   text: "Phí phần mềm đào 1%. Phí nhóm đào Kryptex 2% (PROP)."
   source: "df21faa72d0f"
 kryptex-tari-randomx.rating.cons.0.text:
-  text: "Kryptex có thể xóa tài khoản sau một năm không đăng nhập hoặc đào. Điều khoản cảnh báo rằng người dùng có thể mất tiền."
+  text: "Kryptex có thể xóa tài khoản sau một năm liên tục không có lượt đăng nhập và cũng không có hoạt động đào. Điều khoản cảnh báo rằng người dùng có thể mất tiền."
   source: "0db9298f665a"
 kryptex-tari-randomx.rating.cons.1.text:
   text: "Kryptex liệt kê tiền mã hóa và Volet làm phương thức rút tiền từ tài khoản. Biểu phí không có chuyển khoản ngân hàng thông thường hoặc PayPal."
@@ -3476,8 +3476,8 @@ storj.collector.credential_hint:
   text: "URL bảng điều khiển của nút ở cổng 14002, dùng IP LAN của máy chủ thay vì localhost, ví dụ <b>http://192.168.1.10:14002</b>. Với nhiều nút, hãy liệt kê URL của chúng, phân tách bằng dấu phẩy: CashPilot sẽ cộng chúng lại."
   source: "e582f1e74baa"
 storj.requirements.note:
-  text: "Các nút Storj cùng một subnet /24 chia sẻ lượng dữ liệu được phân bổ, làm giảm thu nhập của mỗi nút."
-  source: "02fc05656d59"
+  text: "Khi phân bổ dữ liệu đến, Storj coi các nút trong cùng một mạng con công cộng /24 là một nút."
+  source: "04fcb6c34704"
 storj.requirements.min_bandwidth:
   text: "5 Mbps tải lên"
   source: "0ad43a8f48e5"
@@ -3497,8 +3497,8 @@ storj.disclosure.isp_risk:
   text: "Chủ yếu là vấn đề giới hạn dữ liệu hơn là trách nhiệm pháp lý: một nút liên tục gửi và nhận dữ liệu khách hàng, đó là lưu lượng thật và liên tục trên đường truyền của bạn. Tuy nhiên, khác với proxy hay relay, đây không phải lưu lượng ẩn danh của bên thứ ba bị quy cho bạn là nguồn gốc, nên nó không bị khiếu nại lạm dụng như các loại đó."
   source: "8ea3292ea827"
 storj.disclosure.account_rules:
-  text: "Không giới hạn số nút, nhưng các nút cùng subnet /24 chia sẻ phần phân bổ, nên nhiều nút trên một kết nối sẽ kiếm ít hơn mỗi nút."
-  source: "ff520ffe859f"
+  text: "Điều khoản của Storj dành cho nhà vận hành nút cấm chạy nhiều hơn một nút lưu trữ sau cùng một địa chỉ IP công cộng."
+  source: "180904f7a748"
 storj.rating.cons.0.text:
   text: "CoinDesk đưa tin ngày 27 tháng 7 năm 2026 rằng Storj Labs đã nộp đơn xin bảo hộ phá sản theo Chapter 11."
   source: "64be355f8a0c"
@@ -4094,8 +4094,8 @@ urnetwork.referral.bonus.referrer:
   text: "3 GiB dữ liệu UR miễn phí mỗi ngày cho mỗi người bạn, tối đa 20 người (là dữ liệu, không phải tiền)"
   source: "30d98f243d0b"
 urnetwork.referral.bonus.referee:
-  text: "3 GiB dữ liệu UR miễn phí mỗi ngày khi bạn dùng ít nhất 10 MiB qua ứng dụng trong 2 ngày trong vòng 90 ngày kể từ khi tham gia; nếu không, việc giới thiệu sẽ kết thúc"
-  source: "a1453cf73091"
+  text: "Bạn nhận 3 GiB dữ liệu UR miễn phí mỗi ngày nếu dùng ít nhất 10 MiB qua ứng dụng vào mỗi ngày trong hai ngày khác nhau, trong vòng 90 ngày kể từ khi tham gia. Nếu không, việc giới thiệu sẽ kết thúc."
+  source: "f1440c6a5706"
 urnetwork.rating.cons.0.text:
   text: "URnetwork trước đây là BringYour; whitepaper đã lưu trữ của họ vẫn mang tên cũ."
   source: "117e18fed61e"
