@@ -426,18 +426,21 @@ def build(only_codes: list[str]) -> int:
         project["edit_uri"] = f"edit/main/docs/i18n/{code}/"
         project["nav"] = translate_nav(cfg["nav"], strings.get("nav", {}))
         theme = dict(cfg.get("theme", {}))
+        custom_dir = theme.get("custom_dir", "overrides")
+        if "custom_dir" in theme:
+            shutil.copytree(ROOT / custom_dir, work / custom_dir)
         language = THEME_LANGUAGE.get(code, code)
         theme["language"] = language
         if language != code:
             # The theme's file sets <html lang>: make it our BCP 47 code (pt-BR, zh-Hans, fil).
-            over = work / "overrides" / "partials" / "languages"
-            over.mkdir(parents=True)
+            over = work / custom_dir / "partials" / "languages"
+            over.mkdir(parents=True, exist_ok=True)
             (over / f"{code}.html").write_text(
                 f'{{% import "partials/languages/{language}.html" as base %}}\n'
                 f'{{% macro t(key) %}}{{% if key == "language" %}}{code}{{% else %}}{{{{ base.t(key) }}}}{{% endif %}}{{% endmacro %}}\n',
                 encoding="utf-8",
             )
-            theme["custom_dir"] = "overrides"
+            theme["custom_dir"] = custom_dir
             theme["language"] = code
         project["theme"] = theme
         plugins = dict(cfg.get("plugins", {}))
