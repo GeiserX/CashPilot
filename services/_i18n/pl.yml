@@ -3017,8 +3017,8 @@ salad.short_description:
   text: "Udostępnianie GPU dla AI - tylko Windows, wypłata w kartach podarunkowych lub gotówce"
   source: "4665796e0965"
 salad.rating.cons.1.text:
-  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
-  source: "e3b0c44298fc"
+  text: "Jeśli konto nie zarobi żadnych Reward Points przez 12 miesięcy z rzędu, jego niewymienione saldo może wygasnąć."
+  source: "d5d6383270a0"
 salad.rating.cons.2.text:
   text: "Salad blocks redemptions when an account is suspended or terminated."
   source: "e3b0c44298fc"

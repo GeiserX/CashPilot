@@ -3017,8 +3017,8 @@ salad.short_description:
   text: "Berbagi GPU untuk AI - hanya Windows, pembayaran kartu hadiah atau tunai"
   source: "4665796e0965"
 salad.rating.cons.1.text:
-  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
-  source: "e3b0c44298fc"
+  text: "Jika sebuah akun tidak mendapatkan Reward Points selama 12 bulan berturut-turut, saldo yang belum ditukarkan dapat kedaluwarsa."
+  source: "d5d6383270a0"
 salad.rating.cons.2.text:
   text: "Salad blocks redemptions when an account is suspended or terminated."
   source: "e3b0c44298fc"

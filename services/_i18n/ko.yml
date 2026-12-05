@@ -3017,8 +3017,8 @@ salad.short_description:
   text: "AI용 GPU 공유 - Windows 전용, 기프트 카드 또는 현금 지급"
   source: "4665796e0965"
 salad.rating.cons.1.text:
-  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
-  source: "e3b0c44298fc"
+  text: "계정이 12개월 연속으로 Reward Points를 적립하지 않으면 교환하지 않은 잔액이 만료될 수 있습니다."
+  source: "d5d6383270a0"
 salad.rating.cons.2.text:
   text: "Salad blocks redemptions when an account is suspended or terminated."
   source: "e3b0c44298fc"

@@ -3017,8 +3017,8 @@ salad.short_description:
   text: "面向 AI 的 GPU 共享 - 仅限 Windows，礼品卡或现金付款"
   source: "4665796e0965"
 salad.rating.cons.1.text:
-  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
-  source: "e3b0c44298fc"
+  text: "如果账户连续 12 个月没有赚到任何 Reward Points，其未兑换的余额可能会过期。"
+  source: "d5d6383270a0"
 salad.rating.cons.2.text:
   text: "Salad blocks redemptions when an account is suspended or terminated."
   source: "e3b0c44298fc"

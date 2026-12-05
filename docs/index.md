@@ -102,7 +102,7 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 
 ## What it runs
 
-- **<!-- n:docker -->30<!-- /n --> services run in Docker**, started by the worker from the catalog: no compose file to write. Bandwidth sharing (Honeygain, EarnApp, IPRoyal Pawns, PacketStream, Repocket, Traffmonetizer, ProxyRack, and more), MystNodes, Anyone Protocol, Storj and Sia (hostd).
+- **<!-- n:docker -->30<!-- /n --> services run in Docker**, started by the worker from the catalog: no compose file to write. Bandwidth sharing (Honeygain, EarnApp, PacketStream, Repocket, Traffmonetizer, ProxyRack, and more), MystNodes, Anyone Protocol, Storj and Sia (hostd).
 - **<!-- n:extension -->19<!-- /n --> services run as browser extensions, apps, or self-managed nodes** (Grass, Nodepay, Dawn, Helium, Blockcast BEACON, and more). CashPilot lists them with signup links and reads their balances where a collector exists.
 - **Proxied copies**: an extra copy of a deployed service that leaves through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one box earns on several IPs ([Proxied copies](proxies.md)).
 - **<!-- n:gpu -->7<!-- /n --> GPU compute services** (Salad, Vast.ai, Clore.ai, io.net, Nosana, Golem, Flux) run on their own software, and Salad, Vast.ai, Clore.ai, io.net and Nosana need a GPU; CashPilot tracks them the same way.

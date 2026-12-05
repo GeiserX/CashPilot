@@ -1037,7 +1037,7 @@ salad.obligations.earn-within-12-months.title: "Earn some Salad Reward Points, o
 salad.obligations.earn-within-12-months.loss: "If an account earns no Reward Points for 12 months in a row, its unredeemed balance may expire."
 salad.obligations.earn-within-12-months.how: "Run the Salad app until it earns, or spend the whole balance in the Salad Storefront. Spending only part of it does not reset the 12 months."
 salad.rating.cons.0.text: "Salad requires written permission to run its earning app in a virtual machine or emulator."
-salad.rating.cons.1.text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
+salad.rating.cons.1.text: "If an account earns no Reward Points for 12 months in a row, its unredeemed balance may expire."
 salad.rating.cons.2.text: "Salad blocks redemptions when an account is suspended or terminated."
 salad.rating.cons.3.text: "Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers."
 salad.rating.cons.4.text: "Salad collects a persistent device identifier, hardware details, workloads, and performance data."
