@@ -440,6 +440,23 @@ class TestWorkerSideDetection:
         monkeypatch.setattr(worker_api, "_DMI_PATHS", (str(tmp_path / "missing"), str(vendor)))
         assert worker_api._detect_network_type() == egress.HOSTING
 
+    def test_oracle_cloud_asset_tag_is_read_from_production_dmi_paths(self, monkeypatch):
+        from app import worker_api
+
+        monkeypatch.delenv("CASHPILOT_WORKER_NETWORK", raising=False)
+        dmi_values = {
+            "/sys/class/dmi/id/sys_vendor": "Oracle Corporation\n",
+            "/sys/class/dmi/id/chassis_asset_tag": "OracleCloud.com\n",
+        }
+
+        def read_dmi(path, *args, **kwargs):
+            if str(path) not in dmi_values:
+                raise FileNotFoundError(str(path))
+            return dmi_values[str(path)]
+
+        monkeypatch.setattr(worker_api.Path, "read_text", read_dmi)
+        assert worker_api._detect_network_type() == egress.HOSTING
+
     def test_a_home_server_vendor_is_not_flagged_as_hosting(self, monkeypatch, tmp_path):
         """Verified against the real reference fleet, which reports this string."""
         from app import worker_api
