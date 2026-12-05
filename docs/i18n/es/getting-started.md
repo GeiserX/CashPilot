@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Primeros pasos { #getting-started }
 
@@ -255,6 +255,9 @@ Consulta [qué rechaza el proxy](security-defaults.md#docker-socket-proxy).
 
 **Paso 1: elimina las imágenes huérfanas.** Una imagen huérfana carece de etiqueta. `docker image prune` conserva las imágenes que usa algún contenedor, esté en ejecución o detenido. Al actualizar una etiqueta móvil como `X.Y` o `latest` pueden quedar imágenes huérfanas.
 
+El comando elimina imágenes huérfanas en todo el host de Docker, incluidas las de otras
+aplicaciones. Revísalas con `docker image ls --filter dangling=true` antes de eliminar las imágenes.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ la versión exacta antes de actualizar (aparece al pie de la barra lateral), par
 poder volver a descargar `drumsergio/cashpilot:<X.Y.Z>`. O fija el archivo compose a
 una etiqueta exacta `X.Y.Z`; así la imagen antigua conserva su etiqueta y se aplica el paso 2.
 
-El comando elimina imágenes huérfanas en todo el host de Docker, incluidas las de otras
-aplicaciones. Revísalas con `docker image ls --filter dangling=true` antes de
-programarlo. En cron, `--force` omite la confirmación.
+En cron, `--force` omite la confirmación.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -295,7 +296,7 @@ almacén de containerd puede conservar la referencia antigua. Búscala con `dock
 `docker image rm repo@sha256:<old-digest>`.
 
 Conserva las etiquetas actual y anterior para poder volver atrás.
-Lista las etiquetas que no usa ningún contenedor. Este ejemplo es para la imagen del worker.
+Lista las etiquetas que podrían eliminarse. Un contenedor aún puede usar la imagen por su ID o con otra etiqueta. Este ejemplo es para la imagen del worker.
 Para otro repositorio de la tabla, cambia `repo`:
 
 ```bash

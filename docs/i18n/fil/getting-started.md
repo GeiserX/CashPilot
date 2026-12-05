@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Pagsisimula { #getting-started }
 
@@ -255,6 +255,9 @@ Tingnan ang [ano ang tinatanggihan ng proxy](security-defaults.md#docker-socket-
 
 **Hakbang 1: alisin ang mga dangling image.** Walang tag ang dangling image. Pinapanatili ng `docker image prune` ang mga image na ginagamit ng tumatakbo o nakahintong container. Maaaring may maiwang dangling image kapag nag-update ka gamit ang gumagalaw na tag gaya ng `X.Y` o `latest`.
 
+Inaalis nito ang mga dangling image sa buong Docker host, kabilang ang sa ibang
+workload. Suriin muna ang mga ito gamit ang `docker image ls --filter dangling=true`.
+
 ```bash
 docker image prune
 ```
@@ -265,8 +268,6 @@ ang eksaktong bersyon bago ka mag-update (ipinapakita ito sa ibaba ng sidebar), 
 makuha mo ulit ang `drumsergio/cashpilot:<X.Y.Z>`. O i-pin ang compose file sa
 eksaktong tag na `X.Y.Z`; sa ganoon, nananatili ang tag ng lumang image at hakbang 2 ang angkop.
 
-Inaalis nito ang mga dangling image sa buong Docker host, kabilang ang sa ibang
-workload. Suriin muna ang mga ito gamit ang `docker image ls --filter dangling=true`.
 Nilalaktawan ng `--force` ang kumpirmasyon sa cron.
 
 ```cron
@@ -296,7 +297,7 @@ ang `docker image ls --digests`, tiyaking walang container na gumagamit nito, at
 ang mismong reference gamit ang `docker image rm repo@sha256:<old-digest>`.
 
 Panatilihin ang kasalukuyan at dating tag para makabalik.
-Ilista ang mga tag na hindi ginagamit ng kahit anong container. Para sa image ng worker ang halimbawang ito.
+Ilista ang mga tag na posibleng alisin. Maaaring ginagamit pa ng isang container ang image sa pamamagitan ng ID o ibang tag. Para sa image ng worker ang halimbawang ito.
 Para sa ibang repository mula sa talahanayan, palitan ang `repo`:
 
 ```bash

@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Premiers pas { #getting-started }
 
@@ -255,6 +255,9 @@ Consultez [ce que le proxy refuse](security-defaults.md#docker-socket-proxy).
 
 **Étape 1 : supprimer les images orphelines (dangling).** Une image orpheline n’a pas de tag. La commande `docker image prune` conserve les images utilisées par un conteneur, actif ou arrêté. Une mise à jour via un tag mobile comme `X.Y` ou `latest` peut laisser des images orphelines.
 
+La commande supprime les images orphelines sur tout l’hôte Docker, y compris celles des
+autres applications. Vérifiez-les avec `docker image ls --filter dangling=true` avant de supprimer les images.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ la version exacte avant de mettre à jour (le bas de la barre latérale l'affich
 de pouvoir télécharger à nouveau `drumsergio/cashpilot:<X.Y.Z>`. Ou épinglez le fichier compose sur
 un tag exact `X.Y.Z` ; l'ancienne image garde alors son tag et l'étape 2 s'applique.
 
-La commande supprime les images orphelines sur tout l’hôte Docker, y compris celles des
-autres applications. Vérifiez-les avec `docker image ls --filter dangling=true` avant
-de planifier le nettoyage. Dans cron, `--force` saute la confirmation.
+Dans cron, `--force` saute la confirmation.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -296,7 +297,7 @@ orpheline. Le magasin containerd peut conserver l’ancienne référence. Repér
 cette référence avec `docker image rm repo@sha256:<old-digest>`.
 
 Gardez le tag actuel et le précédent pour pouvoir revenir en arrière.
-Listez les tags qu'aucun conteneur n'utilise. Cet exemple porte sur l'image du worker.
+Listez les tags dont vous pouvez envisager la suppression. Un conteneur peut encore utiliser l’image par son identifiant ou sous un autre tag. Cet exemple porte sur l'image du worker.
 Pour un autre dépôt du tableau, changez `repo` :
 
 ```bash

@@ -1,5 +1,5 @@
 ---
-source_hash: 056353e756b1
+source_hash: 394dce27a20d
 ---
 # Primeiros passos { #getting-started }
 
@@ -255,6 +255,9 @@ Veja [o que o proxy recusa](security-defaults.md#docker-socket-proxy).
 
 **Passo 1: remova as imagens dangling.** Uma imagem dangling não tem tag. `docker image prune` mantém as imagens usadas por contêineres em execução ou parados. Uma atualização por uma tag móvel como `X.Y` ou `latest` pode deixar imagens dangling.
 
+O comando remove imagens dangling em todo o host Docker, incluindo as de outras
+aplicações. Confira a lista com `docker image ls --filter dangling=true` antes de remover as imagens.
+
 ```bash
 docker image prune
 ```
@@ -265,9 +268,7 @@ a versão exata antes de atualizar (o rodapé da barra lateral a mostra), para
 poder baixar `drumsergio/cashpilot:<X.Y.Z>` de novo. Ou fixe o arquivo compose em
 uma tag exata `X.Y.Z`; aí a imagem antiga mantém a tag e o passo 2 se aplica.
 
-O comando remove imagens dangling em todo o host Docker, incluindo as de outras
-aplicações. Confira a lista com `docker image ls --filter dangling=true` antes de
-agendar a limpeza. No cron, `--force` pula a confirmação.
+No cron, `--force` pula a confirmação.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -295,7 +296,7 @@ armazenamento do containerd pode manter a referência antiga. Localize-a com `do
 `docker image rm repo@sha256:<old-digest>`.
 
 Guarde a tag atual e a anterior para voltar de versão.
-Liste as tags que nenhum contêiner usa. Este exemplo é para a imagem do worker.
+Liste as tags que você pode considerar remover. Um contêiner ainda pode usar a imagem pelo ID ou por outra tag. Este exemplo é para a imagem do worker.
 Para outro repositório da tabela, mude `repo`:
 
 ```bash
