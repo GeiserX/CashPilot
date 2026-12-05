@@ -283,7 +283,7 @@ To fix it, give the box an `https://` address (a reverse proxy with a certificat
 
 The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT`, default `8443`). It speaks TLS 1.3 only and answers only `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`, with the same keys as on `8080`. Every other path answers `404`, so the dashboard is never on it.
 
-- **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. It is there so boxes and phones can check it on the fleet port. No worker or Desktop checks it in this release (that comes with step 2b), so for them it does not yet stop another machine posing as your UI. A phone checks it when you give it the key ([A phone on the fleet port](#a-phone-on-the-fleet-port)). The certificate is self-signed on purpose: the id is the check, not a certificate authority.
+- **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. It is there so boxes and phones can check it on the fleet port. No worker or Desktop checks it in this release (that comes with step 2b), so for them it does not yet stop another machine posing as your UI. From the Android app release after 1.1.0, a phone checks it when you give it the key ([A phone on the fleet port](#a-phone-on-the-fleet-port)). The certificate is self-signed on purpose: the id is the check, not a certificate authority.
 - **Back up the key file.** Keep `/data/.identity_key` with your other UI backups ([Backing up and restoring](backup-restore.md)). A UI restored with it keeps its id. A UI without it makes a new id, and every box that checks the id must be given the new one.
 - **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilot never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilot cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. So does a key file other users can read when CashPilot cannot make it private: run `chmod 600` on it, or `chown` it to the user CashPilot runs as, and restart. The dashboard and `8080` keep working.
 - **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
@@ -303,13 +303,13 @@ The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT
 
 The [Android app](https://github.com/GeiserX/CashPilot-android) checks the UI's key from the release after 1.1.0 on. In the app's server settings:
 
-- **Server address:** the `CASHPILOT_UI_FLEET_URL` line from **Add a box**, for example `https://192.168.1.10:8443`.
+- **Server address:** the value after `CASHPILOT_UI_FLEET_URL=` from **Add a box**, with `<this host>` replaced by the server's LAN or Tailscale address, for example `https://192.168.1.10:8443`.
 - **API key:** the shared key, as before.
-- **Server key:** the `CASHPILOT_UI_KEY` line.
+- **Server key:** the value after `CASHPILOT_UI_KEY=`.
 
 The phone then talks TLS 1.3 to the fleet port and sends a report only after the UI's certificate chain proves it holds that key. It needs no certificate authority and checks no host name, so a LAN address works.
 
-The phone must reach the port. `CASHPILOT_BIND_ADDR` defaults to `127.0.0.1`, which no phone can reach: set it to the server's LAN or Tailscale address, as for remote workers. A phone away from home reaches it over a VPN back to that address, such as Tailscale or WireGuard.
+The phone must reach the port. `CASHPILOT_BIND_ADDR` defaults to `127.0.0.1`, which no phone can reach: set it to the server's LAN or Tailscale address in `.env`, as for remote workers, then run `docker compose up -d` so the UI container is recreated with it. A phone away from home reaches it over a VPN back to that address, such as Tailscale or WireGuard.
 
 Port `8080` keeps answering the two box routes too, so workers and phones that use `CASHPILOT_UI_URL` work as before. The design and what comes next are in [Fleet transport](fleet-transport.md).
 
