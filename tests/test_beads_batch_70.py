@@ -154,10 +154,12 @@ class TestTheThingsTheResearchEstablished:
         assert block["model"] == "internal"
         assert "chain" not in block
 
-    def test_urnetwork_warns_that_unclaimed_epochs_expire(self):
-        """A user who never claims LOSES the money. Under the USDC sweep that
-        was a 30-day forfeit; since the SN25α switch it is claim expiry."""
-        assert "expire" in self._payout("urnetwork").get("notes", "").lower()
+    def test_urnetwork_explains_settlement_v2_credit_and_claim_fees(self):
+        # GET /sn/claim-relay: https://ur.io/docs/api/other
+        notes = self._payout("urnetwork")["notes"].lower()
+        assert "settlement v2 credits accumulate without expiry" in notes
+        assert "urnetwork covers fees for automatic payouts and eligible claim now requests" in notes
+        assert "self-claims use an evm gas key funded with tao" in notes
 
     def test_the_minted_services_are_marked_for_tier_three(self):
         """CORRECTED. This originally asserted `proxybase` was minted, which

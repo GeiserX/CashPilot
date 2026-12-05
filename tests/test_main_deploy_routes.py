@@ -475,7 +475,7 @@ class TestDesktopWalletDeploys:
             ("honeygain", {**_HONEYGAIN_ENV, "HONEYGAIN_PASSWORD": _BAD_CHECKSUM}, True),
             ("honeygain", {**_HONEYGAIN_ENV, "HONEYGAIN_PASSWORD": _LONG_TEXT}, False),
             ("honeygain", {**_HONEYGAIN_ENV, "HONEYGAIN_PASSWORD": "abandon " * 10 + "about"}, True),
-            ("iproyal", {"IPROYALPAWNS_EMAIL": "owner@example.test", "IPROYALPAWNS_PASSWORD": _LONG_TEXT}, False),
+            ("bitping", {"BITPING_EMAIL": "owner@example.test", "BITPING_PASSWORD": _LONG_TEXT}, False),
             ("packetstream", {"CID": "review-fixture"}, True),
             ("traffmonetizer", {"TRAFFMONETIZER_TOKEN": "review-fixture"}, False),
         ],
@@ -1254,14 +1254,14 @@ class TestApiDeploy:
             resp = client.post("/api/deploy/grass", json={})
             assert resp.status_code == 400
 
-    def test_deploy_dead_service(self, client):
-        svc = {"slug": "peer2profit", "name": "Peer2Profit", "status": "dead", "docker": {"image": "x"}}
+    @pytest.mark.parametrize("slug", ["peer2profit", "iproyal"])
+    def test_deploy_dead_service(self, client, slug):
+        assert catalog.get_service(slug)["status"] == "dead"
         with (
             _auth_owner(),
             patch("app.main.database.list_workers", new_callable=AsyncMock, return_value=[_online_worker()]),
-            patch("app.main.catalog.get_service", return_value=svc),
         ):
-            resp = client.post("/api/deploy/peer2profit", json={})
+            resp = client.post(f"/api/deploy/{slug}", json={})
             assert resp.status_code == 410
             assert "no longer available" in resp.json()["detail"]
 
@@ -2095,11 +2095,14 @@ class TestWorkerCommand:
         # Refused before the worker was ever contacted.
         mock_client.post.assert_not_called()
 
-    def test_command_stop_still_allowed_for_broken_service(self, client):
-        # You must still be able to STOP a running service that has since been
-        # marked broken — only deploy is gated.
+    @pytest.mark.parametrize(("slug", "status"), [("speedshare", "broken"), ("iproyal", "dead")])
+    def test_command_stop_still_allowed_for_unavailable_service(self, client, slug, status):
+        # Retirement blocks deployment. An existing container still needs to be stopped.
         worker, mock_client = self._setup()
-        svc = {"slug": "speedshare", "name": "SpeedShare", "status": "broken", "docker": {"image": "x"}}
+        svc = catalog.get_service(slug)
+        if slug == "speedshare":
+            svc = {**svc, "status": "broken"}
+        assert svc["status"] == status
         with (
             _auth_writer(),
             patch("app.main.catalog.get_service", return_value=svc),
@@ -2108,12 +2111,12 @@ class TestWorkerCommand:
             patch("app.main.httpx.AsyncClient", return_value=mock_client),
             patch("app.main.FLEET_API_KEY", "test-key"),
         ):
-            resp = client.post("/api/workers/1/command", json={"command": "stop", "slug": "speedshare"})
+            resp = client.post("/api/workers/1/command", json={"command": "stop", "slug": slug})
             assert resp.status_code == 200
         # A 200 alone would also pass if the route silently did nothing, so assert
         # the stop actually reached the worker at the right path.
         assert mock_client.post.call_count == 1
-        assert mock_client.post.call_args.args[0].endswith("/api/containers/speedshare/stop")
+        assert mock_client.post.call_args.args[0].endswith(f"/api/containers/{slug}/stop")
 
     def test_command_unknown(self, client):
         worker, mock_client = self._setup()

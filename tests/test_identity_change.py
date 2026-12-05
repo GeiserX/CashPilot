@@ -219,21 +219,30 @@ class TestWhichRows:
         assert isinstance(answer, HTTPException) and answer.status_code == 409, answer
         assert _deploys(sent) == []
 
-    def test_a_service_the_catalog_no_longer_deploys_has_no_change(self, db):
-        """SpeedShare is dead in the catalog: _deploy refuses it, so a Change button could only ever fail."""
-        record = {"image": "speedshare/speedshare", "env": {"CODE": "abc", "SPEEDSHARE_UUID": UUID_A}}
-        asyncio.run(database.save_deployment("speedshare", "c1", spec=record, worker_id=1))
-        asyncio.run(database.record_identities("speedshare", 1, {"1": record["env"]}))
-        row = _row("speedshare", 1, "SPEEDSHARE_UUID", UUID_A)
-        assert main.catalog.get_service("speedshare")["status"] in main._UNDEPLOYABLE_STATUSES
+    @pytest.mark.parametrize(
+        ("slug", "key", "value", "replacement"),
+        [
+            ("speedshare", "SPEEDSHARE_UUID", UUID_A, UUID_B),
+            ("iproyal", "IPROYALPAWNS_DEVICE_NAME", "old-name", "new-name"),
+        ],
+    )
+    def test_a_service_the_catalog_no_longer_deploys_has_no_change(self, db, slug, key, value, replacement):
+        svc = main.catalog.get_service(slug)
+        assert svc["status"] in main._UNDEPLOYABLE_STATUSES
+        record = {"image": svc["docker"]["image"], "env": {key: value}}
+        asyncio.run(database.save_deployment(slug, "c1", spec=record, worker_id=1))
+        asyncio.run(database.record_identities(slug, 1, {"1": record["env"]}))
+        row = _row(slug, 1, key, value)
 
         with patch.object(auth, "get_current_user", return_value=OWNER):
             listed = TestClient(main.app).get("/api/identities").json()
         [view] = [r for r in listed if r["id"] == row["id"]]
         assert view["changeable"] is False
-        answer, sent = _change(row["id"], UUID_B)
+        answer, sent = _change(row["id"], replacement)
         assert answer.status_code == 409 and "Only an id" in answer.detail, answer.detail
         assert _deploys(sent) == []
+        assert _active()[(slug, 1, "1", key)] == value
+        assert asyncio.run(database.get_deployment_spec(slug, worker_id=1))["env"][key] == value
 
     def test_an_unknown_row_is_404(self, db):
         answer, sent = _change(999, UUID_B)
@@ -393,22 +402,15 @@ class TestTheChange:
         assert _active()[("honeygain", 1, "1", "HONEYGAIN_DEVICE_NAME")] == "living-room"
 
     def test_a_second_name_of_the_same_service_is_left_alone(self, db):
-        """IPRoyal has a device name and a device id, both made from the box: changing one keeps the other."""
-        legacy = f"cashpilot-{main.HOSTNAME_PREFIX}"
-        env = {
-            "IPROYALPAWNS_EMAIL": "me@example.com",
-            "IPROYALPAWNS_PASSWORD": "pw",
-            "IPROYALPAWNS_DEVICE_NAME": legacy,
-            "IPROYALPAWNS_DEVICE_ID": legacy,
-        }
-        asyncio.run(database.save_deployment("iproyal", "c1", spec={"image": "x", "env": env}, worker_id=1))
-        asyncio.run(database.record_identities("iproyal", 1, {"1": env}))
-        row = _row("iproyal", 1, "IPROYALPAWNS_DEVICE_NAME", legacy)
+        """Changing the ProxyRack name preserves its UUID even when the old values match."""
+        _deploy("proxyrack", {"UUID": RACK_A, "DEVICE_NAME": RACK_A}, 1)
+        row = _row("proxyrack", 1, "DEVICE_NAME", RACK_A)
         answer, sent = _change(row["id"], "living-room")
         assert answer["status"] == "deployed"
         [deploy] = _deploys(sent)
-        assert deploy["json"]["env"]["IPROYALPAWNS_DEVICE_NAME"] == "living-room"
-        assert deploy["json"]["env"]["IPROYALPAWNS_DEVICE_ID"] == legacy
+        assert deploy["json"]["env"]["DEVICE_NAME"] == "living-room"
+        assert deploy["json"]["env"]["UUID"] == RACK_A
+        assert _active()[("proxyrack", 1, "1", "UUID")] == RACK_A
 
     def test_a_route_the_worker_remembers_asks_for_the_password_and_then_goes_through(self, db):
         """The UI lost the box's route record; the worker still refuses a direct deploy (route_locked).
