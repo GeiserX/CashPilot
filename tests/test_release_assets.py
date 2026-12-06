@@ -516,17 +516,28 @@ def test_older_draft_is_published_without_changing_latest(tagged_release):
     assert (remote / "latest").read_text() == "v99.2.0"
 
 
-@pytest.mark.parametrize(("state", "expected_id"), [("draft", "10"), ("no-release", ""), ("duplicate", None)])
-def test_publish_job_resolves_one_release_id(release, state, expected_id):
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("draft", {"id": "10", "draft": "true"}),
+        ("published", {"id": "10", "draft": "false"}),
+        ("no-release", {"id": "", "draft": "false"}),
+        ("duplicate", None),
+    ],
+)
+def test_publish_job_resolves_one_release_id(release, state, expected):
     tmp_path, remote = release
-    (remote / state).touch()
+    if state == "published":
+        (remote / "draft").unlink()
+    elif state != "draft":
+        (remote / state).touch()
     proc = _run(release, _step("publish", id="release-state")["run"], TAG="v99.1.0")
-    if expected_id is None:
+    if expected is None:
         assert proc.returncode != 0
         assert "Multiple releases for v99.1.0" in proc.stderr
     else:
         assert proc.returncode == 0, proc.stdout + proc.stderr
-        assert (tmp_path / "output").read_text() == f"id={expected_id}\n"
+        assert dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines()) == expected
         draft = _step("publish", name="Create GitHub Release draft")
         ship = _step("publish", name="Upload the assets, then check them as a user would")
         assert draft["id"] == "draft"

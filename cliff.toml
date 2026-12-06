@@ -2,11 +2,9 @@
 #
 # WHY THIS EXISTS
 # ---------------
-# ~200 tags over ~430 commits is roughly two commits per release. GitHub already
-# renders per-release notes (release.yml sets generate_release_notes: true, and
-# it works), but there was no AGGREGATE: upgrading 1.10.1 -> 1.13.0 meant opening
-# thirty release pages that each contained one PR title. This produces the single
-# file that answers "what changed between the version I run and the one I want".
+# This renders the release history in one file, so an upgrade across many tags
+# does not require opening each release page. release.yml also takes the notes
+# for the current tag from this file.
 #
 # WHY git-cliff AND NOT THE ALTERNATIVES
 # --------------------------------------

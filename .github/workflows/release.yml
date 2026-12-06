@@ -500,28 +500,19 @@ jobs:
           GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes" \
             git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
 
-      # The tag and images are available before the release is announced.
-      # The draft becomes public after its downloaded assets verify.
-      # If an asset upload fails, use "Re-run all jobs" or "Re-run failed jobs"
-      # to finish the interrupted release. A re-run can create a missing draft.
-      #
-      # The generated notes list PR titles only, so a release that needs a
-      # manual step would not say so. The action puts `body` first and the
-      # generated notes after it. `append_body` stays unset: on a re-run, when
-      # the release already exists, it would keep the old body and add the
-      # line and the notes a second time.
-      #
-      # A major (X.0.0) links its own "## X.0:" section of UPGRADING.md, so its
-      # notes open on what changed and how to upgrade; any other release links
-      # the top of the file (scripts/release_upgrade_link.py).
-      - name: Release notes header
-        id: notes
-        # Assign first: inside echo's argument a failed script would not stop the
-        # step, and the release would go out with no UPGRADING.md line.
+      # Render at the tagged commit with full history. The release notes and
+      # the changelog delivered to main both use this file.
+      - name: Render CHANGELOG.md
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: --verbose
+        env:
+          OUTPUT: ${{ runner.temp }}/CHANGELOG.md
+
+      - name: Extract release notes from CHANGELOG.md
         run: |
-          line=$(python3 scripts/release_upgrade_link.py "$TAG")
-          [ -n "$line" ]
-          echo "body=$line" >> "$GITHUB_OUTPUT"
+          python3 scripts/release_notes.py "$TAG" "$RUNNER_TEMP/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Check whether a release already exists
         id: release-state
@@ -530,20 +521,32 @@ jobs:
         run: |
           release=$(.github/scripts/release-assets.sh find "$TAG")
           id=$(jq -r '.id // empty' <<< "$release")
+          draft=$(jq -r '.draft // false' <<< "$release")
           echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
 
+      # The draft becomes public after its downloaded assets verify. A re-run
+      # can create a missing draft or refresh the notes on an existing draft.
       - name: Create GitHub Release draft
         id: draft
         if: "!steps.release-state.outputs.id"
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ env.TAG }}
-          body: ${{ steps.notes.outputs.body }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
           draft: true
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refresh notes on an existing draft
+        if: steps.release-state.outputs.draft == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release-state.outputs.id }}
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            --field "body=@$RUNNER_TEMP/release-notes.md" --silent
 
       # The three compose files as release assets, so an install can take
       # them from releases/latest/download/ and check them against SHA256SUMS.
@@ -569,24 +572,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ steps.release-state.outputs.id || steps.draft.outputs.id }}
         run: .github/scripts/release-assets.sh ship "$TAG" "$RELEASE_ID" "$RUNNER_TEMP/assets" "$BUNDLE"
-
-      # CHANGELOG.md is the aggregate: "what changed between the version I run
-      # and the one I want" in one file, where GitHub's release pages hold one
-      # version each. Rendered here, at the tagged commit, so it lists released
-      # versions only and never an "Unreleased" section for what merged while
-      # the images were building. Written outside the tree and copied onto main
-      # by the last step. Full history and tags: the checkout above has both, and
-      # a shallow clone renders only the newest release, without an error.
-      - name: Render CHANGELOG.md
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        # The release has shipped. A failed render must not turn it red: the
-        # last step finds no whole file and leaves the changelog alone.
-        continue-on-error: true
-        with:
-          config: cliff.toml
-          args: --verbose
-        env:
-          OUTPUT: ${{ runner.temp }}/CHANGELOG.md
 
       # The changelog and the pins land on main itself, not on the tagged commit:
       # main may have moved while the images were building.
