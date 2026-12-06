@@ -31,7 +31,7 @@ def workflow(name):
 def test_release_announces_only_after_the_gated_build():
     release = workflow("release")["jobs"]
     assert release["build"]["uses"] == "./.github/workflows/build.yml"
-    assert release["build"]["needs"] == "release"
+    assert release["build"]["needs"] == ["release", "notes"]
     assert release["build"]["with"]["version"] == "${{ needs.release.outputs.new_tag }}"
     assert "build" in release["publish"]["needs"]
     assert "always()" not in release["publish"]["if"]

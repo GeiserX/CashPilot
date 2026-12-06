@@ -90,6 +90,7 @@ jobs:
             exit 0
           fi
           # Compare with the last stable release in this checkout's history.
+          # A fresh run after a notes fix still sees the unreleased app changes.
           LAST_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' | head -1 || true)
           if [ -z "$LAST_TAG" ]; then
             echo "No release yet: everything is pending."
@@ -360,9 +361,50 @@ jobs:
             exit 0
           done
 
+  # Build waits for valid notes before it can publish any image tag. A full
+  # re-run also renders notes for a tag this run already pushed.
+  notes:
+    name: Prepare release notes
+    needs: [pending, release]
+    if: >-
+      ${{ !cancelled() && needs.pending.result == 'success' &&
+          ((needs.release.result == 'success' && needs.release.outputs.new_tag) ||
+           (needs.release.result == 'skipped' && needs.pending.outputs.resume_tag)) }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.new_tag || needs.pending.outputs.resume_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # --tag labels this checkout's unreleased commits without creating a ref.
+      - name: Render CHANGELOG.md
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: --verbose --tag ${{ env.TAG }}
+        env:
+          OUTPUT: ${{ runner.temp }}/CHANGELOG.md
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python3 scripts/release_notes.py "$TAG" "$RUNNER_TEMP/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Save validated release notes and changelog
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes-${{ env.TAG }}
+          path: |
+            ${{ runner.temp }}/CHANGELOG.md
+            ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+
   # Build once and scan the resulting digest before assigning release tags.
   build:
-    needs: release
+    needs: [release, notes]
     if: needs.release.outputs.new_tag
     # The build jobs sign and attest each scanned digest (keyless Sigstore).
     # A called workflow gets no more than its caller grants.
@@ -409,9 +451,9 @@ jobs:
   # partial failure works rather than erroring on a tag it created itself.
   # (CashPilot-85s)
   publish:
-    needs: [pending, release, build]
+    needs: [pending, release, notes, build]
     if: >-
-      ${{ !cancelled() && needs.pending.result == 'success' &&
+      ${{ !cancelled() && needs.pending.result == 'success' && needs.notes.result == 'success' &&
           ((needs.build.result == 'success' && needs.release.outputs.new_tag) ||
            (needs.build.result == 'skipped' && needs.pending.outputs.resume_tag)) }}
     name: Tag and announce
@@ -434,6 +476,12 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Restore validated release notes and changelog
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes-${{ env.TAG }}
+          path: ${{ runner.temp }}
 
       # A failed-job re-run retains the successful build result. A full
       # re-run checks the same immutable version tags that promotion reads back.
@@ -499,20 +547,6 @@ jobs:
           curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/meta | jq -er '.ssh_keys[] | "github.com " + .' > "$hosts"
           GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes" \
             git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
-
-      # Render at the tagged commit with full history. The release notes and
-      # the changelog delivered to main both use this file.
-      - name: Render CHANGELOG.md
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        with:
-          config: cliff.toml
-          args: --verbose
-        env:
-          OUTPUT: ${{ runner.temp }}/CHANGELOG.md
-
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          python3 scripts/release_notes.py "$TAG" "$RUNNER_TEMP/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Check whether a release already exists
         id: release-state

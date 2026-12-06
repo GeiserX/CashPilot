@@ -188,6 +188,7 @@ def release(tmp_path):
         pytest.param("schedule", "1", "no-release", {"any": "false"}, id="fresh-tag-only"),
         pytest.param("schedule", "2", "duplicate", None, id="two-drafts"),
         pytest.param("schedule", "1", "untagged", {"any": "true"}, id="new-commit"),
+        pytest.param("workflow_dispatch", "1", "guide-fix", {"any": "true"}, id="retry-after-guide-only-fix"),
         pytest.param("schedule", "2", "older", {"any": "false"}, id="superseded-commit"),
     ],
 )
@@ -205,6 +206,10 @@ def test_pending_release(release, event, attempt, state, expected):
         _git(tmp_path, "commit", "-qam", "newer release")
         _git(tmp_path, "tag", "v99.2.0")
         _git(tmp_path, "checkout", "-q", previous)
+    elif state == "guide-fix":
+        (tmp_path / "UPGRADING.md").write_text("## 100.0: Upgrade the UI\n")
+        _git(tmp_path, "add", "UPGRADING.md")
+        _git(tmp_path, "commit", "-qm", "docs: add the missing upgrade section")
     elif state != "untagged":
         _git(tmp_path, "tag", "-am", "Release v99.1.0", "v99.1.0")
     if state == "published":
@@ -309,17 +314,21 @@ def test_publish_requires_a_successful_build_or_registry_evidence(
 ):
     jobs = _jobs()
     publish = jobs["publish"]
-    assert {"pending", "release", "build"} <= set(publish["needs"])
+    assert {"pending", "release", "notes", "build"} <= set(publish["needs"])
     assert "!needs.pending.outputs.resume_tag" in jobs["ci"]["if"]
     values = {
         "cancelled()": cancelled,
         "needs.pending.result": "success",
         "needs.pending.outputs.resume_tag": resume_tag,
         "needs.build.result": build,
+        "needs.release.result": "skipped" if inspect else "success",
         "needs.release.outputs.new_tag": new_tag,
+        "needs.notes.result": "success",
     }
     assert _condition(publish["if"], values) is allowed
     if allowed:
+        assert _condition(jobs["notes"]["if"], values)
+        assert not _condition(publish["if"], {**values, "needs.notes.result": "failure"})
         assert publish["env"]["TAG"] == "${{ needs.release.outputs.new_tag || needs.pending.outputs.resume_tag }}"
         steps = publish["steps"]
         verify = _step("publish", id="recovery-images")
