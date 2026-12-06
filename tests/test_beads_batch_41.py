@@ -130,6 +130,7 @@ class TestTheFlagSurvivesARestart:
 
         with (
             patch.object(main, "_collection_has_run", False),
+            patch.object(main.database, "last_collection_attempt", AsyncMock(return_value=None)),
             patch.object(main.database, "list_alerts", AsyncMock(return_value=stored_alerts)),
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=earnings)),
         ):
@@ -157,6 +158,7 @@ class TestTheFlagSurvivesARestart:
 
         with (
             patch.object(main, "_collection_has_run", False),
+            patch.object(main.database, "last_collection_attempt", AsyncMock(return_value=None)),
             patch.object(main.database, "list_alerts", AsyncMock(return_value=[])),
             patch.object(main.database, "get_earnings_summary", AsyncMock(side_effect=Exception("locked"))),
         ):

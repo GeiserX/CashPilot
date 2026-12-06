@@ -7,6 +7,7 @@ and the database layer.
 import asyncio
 import json
 import os
+import shlex
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import quote, quote_plus
@@ -1255,11 +1256,16 @@ class TestApiDeploy:
             assert resp.status_code == 400
 
     @pytest.mark.parametrize("slug", ["peer2profit", "iproyal"])
-    def test_deploy_dead_service(self, client, slug):
+    @pytest.mark.parametrize("num_workers", [0, 1, 2])
+    def test_deploy_dead_service(self, client, slug, num_workers):
         assert catalog.get_service(slug)["status"] == "dead"
         with (
             _auth_owner(),
-            patch("app.main.database.list_workers", new_callable=AsyncMock, return_value=[_online_worker()]),
+            patch(
+                "app.main.database.list_workers",
+                new_callable=AsyncMock,
+                return_value=[_online_worker(wid=i + 1) for i in range(num_workers)],
+            ),
         ):
             resp = client.post(f"/api/deploy/{slug}", json={})
             assert resp.status_code == 410
@@ -1536,7 +1542,8 @@ class TestApiDeploy:
             assert captured["spec"]["env"]["BITPING_EMAIL"] == "a@b.c"
             assert captured["spec"]["env"]["BITPING_PASSWORD"] == "pw"
 
-    def test_deploy_urnetwork_real_catalog_authenticates_via_auth_provide(self, client, deploy_capture):
+    @pytest.mark.parametrize("password", ["pw", "pa'ss", 'ab"cd"ef', r"pa\ss", "pa ss", "p $word"])
+    def test_deploy_urnetwork_real_catalog_authenticates_via_auth_provide(self, client, deploy_capture, password):
         """Guard for issue #344: the provider binary reads NO environment variables.
 
         The retired UR_AUTH_TOKEN spec deployed containers that simply ran
@@ -1565,10 +1572,14 @@ class TestApiDeploy:
 
             resp = client.post(
                 "/api/deploy/urnetwork",
-                json={"env": {"UR_USER_AUTH": "a@b.c", "UR_PASSWORD": "pw"}},
+                json={"env": {"UR_USER_AUTH": "a@b.c", "UR_PASSWORD": password}},
             )
             assert resp.status_code == 200, resp.text
-            assert captured["spec"]["command"] == "auth-provide --user_auth=a@b.c --password=pw"
+            assert shlex.split(captured["spec"]["command"]) == [
+                "auth-provide",
+                "--user_auth=a@b.c",
+                f"--password={password}",
+            ]
 
 
 # ---------------------------------------------------------------------------
@@ -2432,6 +2443,19 @@ class TestRedeployTakesTheCatalogCommand:
             client, self.CREDENTIAL_SVC, self.CREDENTIAL_RECORD, {"env": {"HG_PASSWORD": "pw2"}}
         )
         assert sent["command"] == "-tou-accept -email me@example.com -pass pw2"
+
+    def test_equivalent_recorded_command_quoting_does_not_report_a_change(self, client):
+        password = "fake!value#1"
+        recorded = {
+            **self.CREDENTIAL_RECORD,
+            "env": {**self.CREDENTIAL_RECORD["env"], "HG_PASSWORD": password},
+            "command": f"-tou-accept -email me@example.com -pass {password}",
+        }
+
+        data, sent = self._redeploy(client, self.CREDENTIAL_SVC, recorded, {"env": {}})
+
+        assert shlex.split(sent["command"])[-1] == password
+        assert not any(line.startswith("command:") for line in data.get("kept_from_previous_deployment", []))
 
     def test_a_retyped_password_is_not_a_changed_command(self, client):
         """The filled command differs, but the catalog's command did not change: nothing to report."""

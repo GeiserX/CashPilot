@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
-from app import egress, gpu
+from app import egress, gpu, orchestrator
 from app.constants import PROXIED_FORBIDDEN_CAPS, PROXIED_ISOLATED_CAPS, PROXIED_ISOLATED_DEVICES
 from app.i18n import join_and, t
 
@@ -450,7 +450,7 @@ def earner_spec(recorded: dict[str, Any], docker_conf: dict[str, Any], proxy_id:
     if recorded.get("resources"):
         spec["resources"] = recorded["resources"]
     if recorded.get("command") and docker_conf.get("command"):
-        spec["command"] = re.sub(r"\$\{(\w+)\}", lambda m: env.get(m.group(1), m.group(0)), docker_conf["command"])
+        spec["command"] = orchestrator.filled_catalog_command(docker_conf["command"], env)
     elif recorded.get("command"):
         spec["command"] = rename(recorded["command"])
     return spec

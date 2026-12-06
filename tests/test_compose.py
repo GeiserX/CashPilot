@@ -358,6 +358,20 @@ class TestCommandAndVolumeSubstitution:
     credential — a compose file that could never authenticate (issue #343).
     """
 
+    @pytest.mark.parametrize("password", ["pa'ss", 'ab"cd"ef', r"pa\ss", "pa ss", "p $word"])
+    def test_urnetwork_password_is_one_literal_compose_argument(self, password):
+        from app.catalog import get_service
+
+        result = compose_generator._service_to_compose(
+            get_service("urnetwork"),
+            env_vars={"UR_USER_AUTH": "a@b.c", "UR_PASSWORD": password},
+        )
+        assert result["command"] == [
+            "auth-provide",
+            "--user_auth=a@b.c",
+            "--password=" + password.replace("$", "$$"),
+        ]
+
     def test_command_placeholders_are_filled_from_supplied_values(self):
         svc = _mock_service(
             env=[
@@ -367,7 +381,7 @@ class TestCommandAndVolumeSubstitution:
             command="${ID} ${NAME}",
         )
         result = compose_generator._service_to_compose(svc, env_vars={"ID": "tok123", "NAME": "mydev"})
-        assert result["command"] == "tok123 mydev"
+        assert result["command"] == ["tok123", "mydev"]
 
     def test_command_placeholders_fall_back_to_defaults_and_labels(self):
         svc = _mock_service(
@@ -378,14 +392,14 @@ class TestCommandAndVolumeSubstitution:
             command="${ID} ${NAME}",
         )
         result = compose_generator._service_to_compose(svc, hostname="pi4")
-        assert result["command"] == "<Access Token> dev-pi4"
+        assert result["command"] == ["<Access Token>", "dev-pi4"]
 
     def test_unknown_placeholder_is_still_escaped_for_compose(self):
         # proxyrack's default carries ${UUID}, which is no catalog env key —
         # values CashPilot does not hold keep the escape-as-template behavior.
         svc = _mock_service(command="start ${NOT_A_CATALOG_KEY}")
         result = compose_generator._service_to_compose(svc)
-        assert result["command"] == "start $${NOT_A_CATALOG_KEY}"
+        assert result["command"] == ["start", "$${NOT_A_CATALOG_KEY}"]
 
     def test_volume_host_paths_are_filled_from_supplied_values(self):
         svc = _mock_service(
@@ -406,7 +420,7 @@ class TestCommandAndVolumeSubstitution:
         with patch("app.compose_generator.get_service", return_value=proxybase):
             output = compose_generator.generate_compose_single("proxybase", env_vars={"ID": "tok123", "NAME": "mydev"})
         parsed = yaml.safe_load("\n".join(line for line in output.split("\n") if not line.startswith("#")))
-        assert parsed["services"]["cashpilot-proxybase"]["command"] == "tok123 mydev"
+        assert parsed["services"]["cashpilot-proxybase"]["command"] == ["tok123", "mydev"]
         assert "${ID}" not in output
 
     def test_a_credential_containing_a_dollar_survives_compose_interpolation(self):
@@ -418,7 +432,7 @@ class TestCommandAndVolumeSubstitution:
             command="${ID} fixed",
         )
         result = compose_generator._service_to_compose(svc, env_vars={"ID": "tok$word"})
-        assert result["command"] == "tok$$word fixed"
+        assert result["command"] == ["tok$$word", "fixed"]
         assert result["environment"]["ID"] == "tok$$word"
 
     def test_dollar_escape_applies_to_volume_paths_too(self):
@@ -437,7 +451,7 @@ class TestCommandAndVolumeSubstitution:
             command="${ID}",
         )
         result = compose_generator._service_to_compose(svc, env_vars={"ID": "we${ird}"})
-        assert result["command"] == "we$${ird}"
+        assert result["command"] == ["we$${ird}"]
 
     def test_the_real_honeygain_export_carries_credentials(self):
         from app.catalog import load_services
@@ -454,5 +468,4 @@ class TestCommandAndVolumeSubstitution:
             )
         parsed = yaml.safe_load("\n".join(line for line in output.split("\n") if not line.startswith("#")))
         cmd = parsed["services"]["cashpilot-honeygain"]["command"]
-        assert "-email a@b.c" in cmd
-        assert "${HONEYGAIN_EMAIL}" not in cmd
+        assert cmd == ["-tou-accept", "-email", "a@b.c", "-pass", "pw", "-device", "dev1"]

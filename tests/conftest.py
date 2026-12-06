@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import os
 import sqlite3
@@ -26,6 +27,20 @@ os.environ.setdefault("CASHPILOT_ISOLATION", "off")
 os.environ["CASHPILOT_FLEET_PORT"] = "off"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _initialize_default_db():
+    """Mirror startup for tests that exercise collection without the app lifespan."""
+    from app import database
+
+    async def initialize():
+        try:
+            await database.init_db()
+        finally:
+            await database.close_shared()
+
+    asyncio.run(initialize())
 
 
 @pytest.fixture

@@ -68,7 +68,7 @@ HOSTING_VENDOR_HINTS = (
     "hetzner",
     "linode",
     "openstack",
-    "oracle",
+    "oraclecloud.com",
     "ovh",
     "scaleway",
     "vultr",

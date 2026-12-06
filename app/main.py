@@ -81,6 +81,7 @@ from app import (
     notify_prefs,
     obligations,
     onchain,
+    orchestrator,
     payout_findings,
     payout_receipts,
     payout_registry,
@@ -2027,12 +2028,14 @@ async def _warm_collector_alerts() -> None:
     Without this, a restart clears the bell while the collector is still broken, and
     the operator is told everything is fine until the next hourly run.
     """
-    global _collector_alerts
+    global _collector_alerts, _collection_has_run
+    alert_read_failed = False
     try:
         stored = await database.list_alerts(limit=100)
     except Exception as exc:
         logger.warning("Could not restore persisted alerts: %s", exc)
-        return
+        stored = []
+        alert_read_failed = True
     # Newest-first, keeping only the most recent row per subject: a normal run puts
     # exactly one entry per failing platform in this list, and the restored bell must
     # look the same rather than showing one row per historical message.
@@ -2096,6 +2099,8 @@ async def _warm_collector_alerts() -> None:
     # cap still holds; the alerts table only says it once did.
     restored.extend(await _proxy_cap_alerts())
     _collector_alerts = _with_account_disabled(restored)
+    if alert_read_failed:
+        _collector_alerts.append({"platform": "alerts", "error": "Could not restore saved alerts. See server logs."})
     # The collection rebuild re-adds _missing_bell, not the restored list, so a
     # restored missing alert goes there too, with no scope: until the next
     # health check names its boxes, the bell offers no Forget for it.
@@ -2114,16 +2119,24 @@ async def _warm_collector_alerts() -> None:
             e["platform"] = subject.rpartition("@")[0] or subject
             e["focus_target"] = subject
             (_proxied_bell if e["kind"] == "proxied" else _stall_bell).setdefault(subject, e)
-    # A restart must not make the bell claim nothing has ever been checked. Any
-    # stored alert, or any earnings row, is proof that a collection ran.
-    global _collection_has_run
+    # Keep the bell's checked state across restarts, including runs with no
+    # earnings or alerts. Older databases can still infer it from either.
+    try:
+        last_attempt = await database.last_collection_attempt()
+        if last_attempt is not None:
+            _collection_has_run = True
+            if not last_attempt:
+                _set_collection_bell_alert("Collection run failed — see server logs")
+            return
+    except Exception as exc:  # noqa: BLE001 - fall back to earnings
+        logger.warning("Could not restore the last collection attempt: %s", exc)
     if restored:
         _collection_has_run = True
-    else:
-        try:
-            _collection_has_run = bool(await database.get_earnings_summary())
-        except Exception as exc:  # noqa: BLE001 - a warm-up must not block startup
-            logger.warning("Could not tell whether a collection has run before: %s", exc)
+        return
+    try:
+        _collection_has_run = bool(await database.get_earnings_summary())
+    except Exception as exc:  # noqa: BLE001 - a warm-up must not block startup
+        logger.warning("Could not tell whether a collection has run before: %s", exc)
 
 
 async def _track_fully_configured_services() -> int:
@@ -2466,6 +2479,15 @@ async def _run_collection() -> None:
             logger.info("Collection already in progress, skipping")
         return
     async with _collection_lock:
+        # Clear any earlier success before starting. A failed or interrupted run
+        # can then be restored even if SQLite cannot accept another write.
+        try:
+            await database.record_collection_attempt(False)
+        except Exception as exc:  # noqa: BLE001 - skip collection if its start cannot be saved
+            logger.warning("Could not save the start of collection: %s", type(exc).__name__)
+            _set_collection_bell_alert("Collection could not start — see server logs")
+            return
+
         success = True
         start_time = 0.0
         # Set before the try: a cancel is not an Exception, so neither branch
@@ -2821,6 +2843,11 @@ async def _run_collection() -> None:
             # the age keeps growing through exactly the failure the skip line
             # used to disguise as routine.
             _last_collection_finished = time.monotonic()
+            if success:
+                try:
+                    await database.record_collection_attempt(True)
+                except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
+                    logger.warning("Could not save the successful collection attempt: %s", type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -5079,14 +5106,8 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
         return 1, t("api.keeps_data_volume_host_directory", name=name)
     if docker_conf.get("ports"):
         return 1, t("api.publishes_port_host_which_two", name=name)
-    link = svc.get("device_link")
-    if isinstance(link, dict) and link.get("id_env"):
-        # Copies get the same env, so they would all report one device id.
-        label = next(
-            (v.get("label") or link["id_env"] for v in docker_conf.get("env", []) if v.get("key") == link["id_env"]),
-            link["id_env"],
-        )
-        return 1, t("api.knows_each_device_which_two", name=name, label=label)
+    if reason := orchestrator.device_link_limit_reason(svc):
+        return 1, reason
     return MAX_INSTANCES, ""
 
 
@@ -5220,7 +5241,7 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
     if spec.get("command") and docker_conf.get("command"):
-        copy["command"] = re.sub(r"\$\{(\w+)\}", lambda m: env.get(m.group(1), m.group(0)), docker_conf["command"])
+        copy["command"] = orchestrator.filled_catalog_command(docker_conf["command"], env)
     elif spec.get("command"):
         copy["command"] = rename(spec["command"])
     return copy
@@ -5258,13 +5279,6 @@ _custom_deploying: collections.Counter[str] = collections.Counter()
 _custom_deleting: collections.Counter[str] = collections.Counter()
 
 
-def _filled_command(template: str | None, env: dict[str, Any]) -> str | None:
-    """The catalog's command template with each ``${VAR}`` taken from ``env`` (an unknown one is left as written)."""
-    if not template:
-        return None
-    return re.sub(r"\$\{(\w+)\}", lambda m: str(env.get(m.group(1), m.group(0))), template)
-
-
 async def _deploy(
     slug: str,
     body: DeployRequest,
@@ -5286,7 +5300,6 @@ async def _deploy(
     # list, and FastAPI validates the response against this annotation AFTER
     # the deploy has run and persisted — a stricter type turns the successful
     # deployments that had something to report into 500s.
-    worker_id = await _resolve_worker_id(worker_id)
     svc = checked_svc or catalog.get_service(slug) or await _custom_service(slug, reveal=True)
     if not svc:
         raise HTTPException(status_code=404, detail=t("api.service_not_found", slug=slug))
@@ -5309,6 +5322,7 @@ async def _deploy(
             detail=t("api.service_no_longer_available_deployment", slug=slug, status=status),
         )
 
+    worker_id = await _resolve_worker_id(worker_id)
     docker_conf = svc.get("docker", {})
     image = docker_conf.get("image")
     if not image:
@@ -5523,6 +5537,12 @@ async def _deploy(
     # to it always reaches the redeploy instead of losing to the record.
     if recorded and not is_custom:
         spec, divergence = _merge_recorded_spec(spec, recorded, typed_env, keys_by_target)
+        # Old or imported records may have a blank port range. Use the default
+        # for both the command and the published ports in that case.
+        for var in docker_conf.get("env", []):
+            key = var["key"]
+            if var.get("port_range") and var.get("default") and not str(spec["env"].get(key, "")).strip():
+                spec["env"][key] = env[key]
         # The record can bring back another SERIAL_DEVICE than the form's
         # default: map the device the merged env names, not the default.
         spec["devices"] = _build_deploy_devices(docker_conf, spec.get("env") or {})
@@ -5581,14 +5601,25 @@ async def _deploy(
         spec = await _fence_gated_spec(spec, docker_conf, merged_env, worker_id, slug, divergence, custom_image)
 
     if raw_command:
-        spec["command"] = _filled_command(raw_command, merged_env)
+        try:
+            spec["command"] = orchestrator.filled_catalog_command(raw_command, merged_env)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail=t("api.invalid_value", invalid=t("app.custom.command"))
+            ) from None
     else:
         spec.pop("command", None)
     if is_custom:
         # What the worker labels the container with, so it reads as user-supplied
         # wherever it shows up. _instance_spec carries it to every copy.
         spec["labels"] = {constants.LABEL_CUSTOM: "true"}
-    elif recorded and "command" in recorded and recorded.get("command") != _filled_command(raw_command, recorded_env):
+    elif (
+        recorded
+        and "command" in recorded
+        and not drift.same_docker_command(
+            recorded.get("command"), orchestrator.filled_catalog_command(raw_command, recorded_env)
+        )
+    ):
         # Only a catalog command that changed since the last deploy. Compared
         # with the current template filled from the RECORDED env, so a value on
         # the command line that changed on purpose (a device name, a retyped
@@ -11959,10 +11990,12 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     if remaining > 0:
         # Retrying a rejected login in a tight loop is how accounts get flagged,
         # and a button invites exactly that.
-        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=round(remaining))
+        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=math.ceil(remaining))
 
     config = await database.get_config() or {}
     collector, missing = collectors.build_one(slug, config)
+    if missing is None:
+        return credential_test.result(credential_test.CHECK_FAILED, name)
     if collector is None:
         outcome = credential_test.NOT_CONFIGURED if missing else credential_test.UNSUPPORTED
         return credential_test.result(outcome, name)
@@ -11977,7 +12010,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     # them and the window is closed without needing a lock.
     remaining = credential_test.cooldown_remaining(slug)
     if remaining > 0:
-        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=round(remaining))
+        return credential_test.result(credential_test.RATE_LIMITED, name, retry_after=math.ceil(remaining))
     credential_test.note_attempt(slug)
     try:
         await _attach_node_readings(collector)

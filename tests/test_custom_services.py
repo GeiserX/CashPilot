@@ -518,6 +518,15 @@ def _deploy(body_env=None, body_image=None, recorded=None, **definition):
 
 
 class TestTheDeploy:
+    def test_an_existing_malformed_command_returns_a_validation_error(self, db):
+        with pytest.raises(HTTPException) as error:
+            _deploy(
+                command="run --token=${TOKEN} --message=it's", env=[{"key": "TOKEN", "value": SECRET, "secret": True}]
+            )
+
+        assert error.value.status_code == 400
+        assert SECRET not in error.value.detail
+
     def test_the_spec_is_the_definition_with_the_catalog_hardening(self, db):
         sent, recorded, _ = _deploy(
             image="example/node:1.2",

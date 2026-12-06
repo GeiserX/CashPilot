@@ -122,6 +122,31 @@ class TestEndpointAuthRejection:
 
 
 class TestValidateDeploySpecRejections:
+    def test_a_device_link_service_cannot_deploy_as_an_extra_copy(self):
+        from app import catalog
+
+        svc = catalog.get_service("proxyrack")
+        with patch.object(worker_api, "_catalog_get_services", return_value=[svc]):
+            spec = DeploySpec(image=svc["docker"]["image"], env={"UUID": "example-device-id"})
+            _validate_deploy_spec(spec, slug="proxyrack")
+            with pytest.raises(HTTPException) as error:
+                _validate_deploy_spec(spec.model_copy(update={"instance": 2}), slug="proxyrack")
+        assert error.value.status_code == 400
+        assert "device" in error.value.detail
+
+    def test_a_checked_replacement_can_keep_a_legacy_device_link_slot(self):
+        from app import catalog
+
+        svc = catalog.get_service("proxyrack")
+        with patch.object(worker_api, "_catalog_get_services", return_value=[svc]):
+            spec = worker_api.CheckedDeploySpec(
+                image=svc["docker"]["image"],
+                instance=2,
+                expected_container="a" * 64,
+                env={"UUID": "example-device-id"},
+            )
+            _validate_deploy_spec(spec, slug="proxyrack")
+
     def test_privileged_rejected(self):
         spec = DeploySpec(image="x", privileged=True)
         with pytest.raises(HTTPException) as ei:

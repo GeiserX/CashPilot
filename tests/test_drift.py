@@ -166,6 +166,21 @@ class TestOtherFields:
     def test_a_container_built_from_the_spec_matches(self):
         assert drift.container_drift(self.SVC, _shape(self._spec()), self._spec()) == []
 
+    def test_a_quoted_credential_is_not_reported_as_command_drift(self):
+        recorded = self._spec(command="run --token 'fake token' --mode fast")
+        recorded["env"]["TOKEN"] = "fake token"
+
+        assert drift.container_drift(self.SVC, _shape(recorded), recorded) == []
+
+    def test_a_malformed_command_does_not_hide_other_drift(self):
+        service = {
+            **self.SVC,
+            "docker": {**self.SVC["docker"], "command": "run --token=${TOKEN} --message=it's"},
+        }
+        recorded = self._spec()
+        found = drift.container_drift(service, _shape(self._spec(devices=[])), recorded)
+        assert any("/dev/net/tun" in finding for finding in found)
+
     def test_a_missing_device_mount_port_and_env_key_are_each_named(self):
         shape = _shape(self._spec(devices=[], volumes={}, ports={}, env={"TOKEN": "t"}))
         found = " | ".join(drift.container_drift(self.SVC, shape, self._spec()))

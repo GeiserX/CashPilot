@@ -25,6 +25,8 @@ import re
 import time
 from typing import Any
 
+from app.i18n import t
+
 logger = logging.getLogger(__name__)
 
 OK = "ok"
@@ -39,6 +41,7 @@ PROVIDER_RATE_LIMITED = "provider_rate_limited"
 # The provider answered with a server error (5xx): its problem, not the credentials'.
 PROVIDER_DOWN = "provider_down"
 UNSUPPORTED = "unsupported"
+CHECK_FAILED = "check_failed"
 ACCOUNT_DISABLED = "account_disabled"
 
 # One test per service per this many seconds. Generous enough to be useless as a
@@ -202,6 +205,8 @@ def message(
         )
     if outcome == UNSUPPORTED:
         return f"CashPilot has no earnings collector for {service_name}, so there is nothing to test."
+    if outcome == CHECK_FAILED:
+        return t("app.cred.unverified")
     return (
         f"{service_name} answered in a way CashPilot did not understand. The credentials may still be fine — "
         "this usually means the provider changed its API."
@@ -221,7 +226,9 @@ def note_attempt(slug: str, now: float | None = None) -> None:
     _last_attempt[slug] = time.monotonic() if now is None else now
 
 
-def result(outcome: str, service_name: str, *, payout_address: bool = False, **extra: Any) -> dict[str, Any]:
+def result(
+    outcome: str, service_name: str, *, payout_address: bool = False, retry_after: int | None = None, **extra: Any
+) -> dict[str, Any]:
     """The response body. Deliberately has no field that could carry a secret."""
     return {
         "ok": outcome == OK,
@@ -229,5 +236,6 @@ def result(outcome: str, service_name: str, *, payout_address: bool = False, **e
         "message": message(
             outcome, service_name, extra.get("balance"), extra.get("currency", ""), payout_address=payout_address
         ),
+        **({"retry_after": retry_after} if outcome == RATE_LIMITED and isinstance(retry_after, int) else {}),
         **{k: v for k, v in extra.items() if k in {"balance", "currency"}},
     }
