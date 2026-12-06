@@ -15,9 +15,12 @@ RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 UPGRADING_URL = "https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md"
 
 
-def publish_steps() -> dict[str, dict]:
-    jobs = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]
-    return {step["name"]: step for step in jobs["publish"]["steps"] if "name" in step}
+def workflow_jobs() -> dict:
+    return yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]
+
+
+def named_steps(job: str) -> dict[str, dict]:
+    return {step["name"]: step for step in workflow_jobs()[job]["steps"] if "name" in step}
 
 
 def notes_for(tag: str, changelog: Path, *args: Path) -> subprocess.CompletedProcess:
@@ -29,27 +32,48 @@ def notes_for(tag: str, changelog: Path, *args: Path) -> subprocess.CompletedPro
     )
 
 
-def test_the_draft_uses_notes_from_the_changelog_render():
-    steps = publish_steps()
+def test_the_build_waits_for_validated_notes():
+    jobs = workflow_jobs()
+    assert jobs["notes"]["needs"] == ["pending", "release"]
+    assert jobs["build"]["needs"] == ["release", "notes"]
+    steps = named_steps("notes")
     names = list(steps)
     assert (
         names.index("Render CHANGELOG.md")
         < names.index("Extract release notes from CHANGELOG.md")
+        < names.index("Save validated release notes and changelog")
+    )
+    assert steps["Extract release notes from CHANGELOG.md"].get("continue-on-error", False) is False
+
+
+def test_publish_reuses_the_validated_changelog_and_notes():
+    prepare = named_steps("notes")
+    steps = named_steps("publish")
+    names = list(steps)
+    assert (
+        names.index("Restore validated release notes and changelog")
+        < names.index("Create and push tag")
         < names.index("Create GitHub Release draft")
         < names.index("Upload the assets, then check them as a user would")
     )
     assert (
-        steps["Render CHANGELOG.md"]["env"]["OUTPUT"]
+        prepare["Render CHANGELOG.md"]["env"]["OUTPUT"]
         == steps["Push the changelog and the pins to main"]["env"]["RENDERED"]
         == "${{ runner.temp }}/CHANGELOG.md"
     )
     draft = steps["Create GitHub Release draft"]["with"]
     assert draft["body_path"] == "${{ runner.temp }}/release-notes.md"
     assert not draft.get("generate_release_notes")
+    saved = prepare["Save validated release notes and changelog"]["with"]
+    restored = steps["Restore validated release notes and changelog"]["with"]
+    assert saved["name"] == restored["name"] == "release-notes-${{ env.TAG }}"
+    assert workflow_jobs()["notes"]["env"]["TAG"] == workflow_jobs()["publish"]["env"]["TAG"]
+    assert restored["path"] == "${{ runner.temp }}"
+    assert saved["path"].splitlines() == ["${{ runner.temp }}/CHANGELOG.md", draft["body_path"]]
 
 
 def test_a_retry_replaces_the_body_only_on_an_existing_draft():
-    steps = publish_steps()
+    steps = named_steps("publish")
     refresh = steps["Refresh notes on an existing draft"]
     assert refresh["if"] == "steps.release-state.outputs.draft == 'true'"
     assert refresh["env"]["RELEASE_ID"] == "${{ steps.release-state.outputs.id }}"
@@ -99,7 +123,7 @@ def test_a_major_opens_with_its_upgrade_section(tmp_path, tag, fragment):
 def test_missing_or_empty_entry_stops_the_workflow_step(tmp_path, entry):
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text(entry + "## [3.5.0] - 2026-12-04\n\n- Prior release\n", encoding="utf-8")
-    step = publish_steps()["Extract release notes from CHANGELOG.md"]
+    step = named_steps("notes")["Extract release notes from CHANGELOG.md"]
 
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],

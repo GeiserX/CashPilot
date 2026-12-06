@@ -152,9 +152,6 @@ class TestRegenerationCannotLoopOrLoseTheFile:
     def _step(self, name: str) -> dict:
         return next(s for s in self._steps() if s.get("name") == name)
 
-    def _names(self) -> list[str]:
-        return [s.get("name") or s.get("uses") or "" for s in self._steps()]
-
     def test_merging_the_changelog_does_not_trigger_a_release(self):
         """Otherwise: release -> regenerate -> push -> release, forever."""
         paths = self._release_paths()
@@ -177,21 +174,14 @@ class TestRegenerationCannotLoopOrLoseTheFile:
         next to the release's own push."""
         assert not (ROOT / ".github" / "workflows" / "changelog.yml").exists()
 
-    def test_it_renders_at_the_tag_from_full_history(self):
-        """A shallow clone yields a changelog with one release and no error, and
-        rendering on main would add an "Unreleased" section for whatever merged
-        while the images were building."""
-        checkout = next(s for s in self._steps() if "actions/checkout" in str(s.get("uses", "")))
+    def test_it_renders_the_candidate_tag_from_full_history(self):
+        """A shallow clone can silently lose older release entries."""
+        steps = self._release()["jobs"]["notes"]["steps"]
+        checkout = next(s for s in steps if "actions/checkout" in str(s.get("uses", "")))
+        render = next(s for s in steps if s.get("name") == "Render CHANGELOG.md")
         assert checkout["with"]["fetch-depth"] == 0
-        names = self._names()
-        assert (
-            names.index("Create and push tag")
-            < names.index("Render CHANGELOG.md")
-            < names.index("Start from the newest main")
-        ), names
-
-    def test_a_failed_render_blocks_the_release(self):
-        assert not self._step("Render CHANGELOG.md").get("continue-on-error")
+        assert "--tag ${{ env.TAG }}" in render["with"]["args"]
+        assert not render.get("continue-on-error")
 
     def test_it_refuses_to_commit_a_truncated_changelog(self):
         """Committing an empty render would silently delete the file."""
