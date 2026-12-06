@@ -1,8 +1,7 @@
 """CashPilot-3xg: ~200 releases, and no way to see what changed across them.
 
 The hand-written ``CHANGELOG.md`` stopped at **0.2.49** while the project shipped
-**1.13.0**. GitHub already renders per-release notes (``release.yml`` sets
-``generate_release_notes: true``, and it works), but at roughly two commits per
+**1.13.0**. GitHub already rendered per-release notes, but at roughly two commits per
 release, upgrading 1.10.1 → 1.13.0 meant opening thirty release pages that each
 held one PR title. The gap was never "no release notes" — it was no **aggregate**.
 
@@ -191,9 +190,8 @@ class TestRegenerationCannotLoopOrLoseTheFile:
             < names.index("Start from the newest main")
         ), names
 
-    def test_a_failed_render_does_not_turn_the_release_red(self):
-        """The tag, the images and the GitHub Release exist by then."""
-        assert self._step("Render CHANGELOG.md").get("continue-on-error") is True
+    def test_a_failed_render_blocks_the_release(self):
+        assert not self._step("Render CHANGELOG.md").get("continue-on-error")
 
     def test_it_refuses_to_commit_a_truncated_changelog(self):
         """Committing an empty render would silently delete the file."""
