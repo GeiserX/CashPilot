@@ -77,7 +77,7 @@ services:
   # Same service, same policy as the repository's docker-compose.yml;
   # scripts/socket_proxy_policy.py writes the policy into both.
   cashpilot-socket-proxy:
-    image: codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e
+    image: codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
     container_name: cashpilot-socket-proxy
     # Root with no capabilities: uid 0 opens the root-owned host socket, and
     # group 1000 (the worker's) lets it give the worker its socket.
