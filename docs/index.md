@@ -163,6 +163,10 @@ graph LR
 
 The signup links in CashPilot and in these docs are referral links. If you sign up through one, the maintainer may earn a commission, at no cost to you.
 
+## Support CashPilot
+
+Signing up through CashPilot's links costs you nothing and is the simplest way to help. [Support CashPilot](support.md) also lists hosting, hardware and tax tools, and direct sponsorship.
+
 ## License
 
 CashPilot is released under the [GPL-3.0-or-later](https://github.com/GeiserX/CashPilot/blob/main/LICENSE) license.

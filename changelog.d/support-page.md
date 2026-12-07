@@ -1,0 +1,1 @@
+- Add a Support CashPilot docs page with hosting, hardware and tax-tool links, point the footer Sponsor link at it, and show the README referral disclosure in normal text.

@@ -86,7 +86,7 @@ Open [http://localhost:8080](http://localhost:8080). Get the one-time token from
 
 <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->24<!-- /n --> in beta, <!-- n:catalogued -->75<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
 
-<sub>**Disclosure.** Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the CashPilot maintainer may earn a commission from them. Using them is the simplest way to [support CashPilot](#support-cashpilot).</sub>
+**Disclosure.** Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the CashPilot maintainer may earn a commission from them. Using them is the simplest way to [support CashPilot](#support-cashpilot).
 
 <!-- BEGIN GENERATED: docker-services -->
 **Run in Docker by CashPilot (19):** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [Repocket](https://link.repocket.com/b1zM), [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
@@ -144,6 +144,13 @@ CashPilot is free, GPL-licensed, and built and maintained by a single developer.
 Are you an AI agent that helps someone set up CashPilot? Read [For AI agents](https://geiserx.github.io/CashPilot/for-ai-agents/) first. It says to ask the person before you use a referral link.
 
 If you already have accounts everywhere, a star on GitHub helps other people find the project, and [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) and [Buy Me a Coffee](https://www.buymeacoffee.com/geiser) are there too.
+
+**Disclosure.** The hosting, hardware and tax links below are affiliate links too: if you sign up or buy through them, the maintainer earns a commission at no extra cost to you.
+
+- **A server for CashPilot:** [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (20% off your first plan, code `ZETQINFOOMAB`) or [Railway](https://railway.com?referralCode=QfZlHJ) ($20 of starter credit). Most bandwidth-sharing earners need a residential IP and ban or do not pay datacenter IPs, so use a VPS for the dashboard itself and for the compute, storage, mining and DePIN earners that accept datacenter IPs.
+- **Hardware and taxes:** [Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn) for single-board computers and small nodes, [FreshMiners](https://freshminers.com/?ref=35) for homelab and network hardware, [CoinTracking](https://cointracking.info?ref=G962413) (10% off paid plans) and [Koinly](https://koinly.io/?via=FFF185D5) for crypto tax reports, [Ledger](https://shop.ledger.com/?r=338845272f7e) and [BitBox](https://bitbox.swiss/?ref=zqjjajhn) for hardware wallets.
+
+Every offer is listed, with what you get from each, on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/) and on the [Support CashPilot](https://geiserx.github.io/CashPilot/support/) page.
 
 ## License
 
