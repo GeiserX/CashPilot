@@ -17,8 +17,8 @@ commission at no extra cost to you.
 
 | Provider | Good for | What you get |
 |---|---|---|
-| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | a VPS for the CashPilot dashboard and the earners that accept datacenter IPs | 20% off your first plan with the code `ZETQINFOOMAB` |
-| [Railway](https://railway.com?referralCode=QfZlHJ) | running the CashPilot dashboard as a managed service, no server to look after | $20 of starter credit |
+| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | a VPS for the CashPilot dashboard and the earners that accept datacenter IPs | up to 20% off your first plan of 12 months or more, with the code `ZETQINFOOMAB` |
+| [Railway](https://railway.com?referralCode=QfZlHJ) | running the CashPilot dashboard as a managed service, no server to look after | $20 of credit once you upgrade to a paid plan |
 
 Most bandwidth-sharing earners need a residential IP. On a datacenter IP they ban the account, pay nothing or pay
 far less. Keep those on hardware at home. A VPS suits the CashPilot dashboard itself and the compute, storage,
