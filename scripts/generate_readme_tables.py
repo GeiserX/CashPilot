@@ -54,6 +54,7 @@ COUNTED_FILES = [
     *sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "docs/i18n").glob("*/getting-started.md")),
 ]
 _COUNT = re.compile(r"<!-- n:(\w+) -->\d*<!-- /n -->")
+_MARKER_FIRST = re.compile(r" {0,3}<!-- n:")
 
 
 def _link(service: dict) -> str:
@@ -159,10 +160,11 @@ def counts() -> dict[str, int]:
 
 
 def render_counts(text: str, values: dict[str, int], name: str) -> str:
-    # A line that opens with an HTML comment is a raw HTML block in CommonMark,
-    # so GitHub shows its Markdown links as literal text. Put a word first.
+    # A line that opens with an HTML comment (after up to three spaces) is a raw
+    # HTML block in CommonMark, so GitHub shows its Markdown links as literal
+    # text. Put a word first.
     for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith("<!-- n:"):
+        if _MARKER_FIRST.match(line):
             raise SystemExit(f"{name}:{number}: a line must not start with a count marker; put a word before it")
 
     def _sub(match: re.Match) -> str:
