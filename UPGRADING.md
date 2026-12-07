@@ -21,6 +21,37 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
+## After 3.5.0: move the socket proxy to sockguard 3.0.0
+
+**Affects you if** your worker runs behind `cashpilot-socket-proxy`. Your
+compose file pins the proxy, and the in-app update never recreates it, so
+pulling new CashPilot images leaves the old proxy running.
+
+**Why move.** sockguard 2.4.10 refuses a container that clears Docker's list
+of masked or read-only paths, but not one that replaces the list with its own.
+Docker then protects only the paths in the new list, so a compromised worker
+could start a root container with `/proc/sys` writable, a known way to root
+on the host. sockguard 3.0.0 refuses any such list. CashPilot never sends one.
+
+**Your settings stay as they are.** sockguard 3.0.0 reads the same policy and
+the same `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` entries, by
+the same rules.
+
+**What to do**, on every host that runs a worker:
+
+1. In your compose file, set the proxy's image to
+   `codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a`,
+   or take the compose file of this release. On Unraid, edit the
+   cashpilot-socket-proxy app, set **Repository** to that line, and apply.
+2. Run `docker compose up -d cashpilot-socket-proxy`, with the same `-f` and
+   `--env-file` options you started CashPilot with. The worker reconnects to
+   the new proxy by itself.
+3. Check with `docker inspect -f '{{.Config.Image}}' cashpilot-socket-proxy`.
+   If the proxy keeps restarting, `docker logs cashpilot-socket-proxy` says
+   why.
+
+---
+
 ## After 3.4.0: updates from the dashboard are opt-in per server
 
 **Affects you if** you update CashPilot with the button in **Settings**,

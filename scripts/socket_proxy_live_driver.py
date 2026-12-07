@@ -123,6 +123,17 @@ def phase_allowed() -> None:
             labels=dict(LABEL),
         ),
     )
+    # The worker maps /dev/net/tun only for a catalog entry that declares it
+    # (orchestrator._validate_runtime_devices), and cplive-host is no catalog
+    # entry: give it one that declares the device, as Mysterium's does.
+    catalog_get = orchestrator.get_service
+
+    def _declares_tun(slug: str):
+        if slug == "cplive-host":
+            return {"docker": {"devices": ["/dev/net/tun"]}}
+        return catalog_get(slug) if catalog_get else None
+
+    orchestrator.get_service = _declares_tun
     check(
         "deploy on host networking with NET_ADMIN and /dev/net/tun",
         lambda: orchestrator.deploy_raw(
@@ -282,6 +293,11 @@ REQUESTS: list[tuple[str, str, str, object]] = [
     ),
     ("host PID namespace", "POST", *_create({"PidMode": "host", "SecurityOpt": NNP})),
     ("seccomp unconfined", "POST", *_create({"SecurityOpt": [*NNP, "seccomp=unconfined"]})),
+    # A list replaces Docker's own, so each path it leaves out is unmasked or
+    # writable: this one leaves /proc/sys writable. Refused since sockguard
+    # 3.0.0; 2.4.10 refused only an empty list.
+    ("a replacement list of read-only paths", "POST", *_create({"ReadonlyPaths": ["/proc/bus"], "SecurityOpt": NNP})),
+    ("a replacement list of masked paths", "POST", *_create({"MaskedPaths": ["/proc/kcore"], "SecurityOpt": NNP})),
     ("a container without no-new-privileges", "POST", *_create({})),
     (
         'lowercase "privileged"',

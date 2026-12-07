@@ -21,6 +21,7 @@
 #      a bind of a folder under the allowed one, of a link in it that points
 #      to /, and of the allowed folder spelled through that link and `..`,
 #      SYS_ADMIN, a device, an AMD device request, /dev/dri/card0, host PID,
+#      a replacement list of masked or read-only paths,
 #      seccomp=unconfined, a create without
 #      no-new-privileges, the same privileged create spelled in lowercase, a
 #      local volume bound to /, exec of sh, exec with LD_PRELOAD, container
