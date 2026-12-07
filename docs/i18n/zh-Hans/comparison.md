@@ -1,5 +1,5 @@
 ---
-source_hash: f0d03bf46f10
+source_hash: 12b11ea838fe
 ---
 # CashPilot 与同类项目的比较 { #how-cashpilot-compares }
 
@@ -61,7 +61,7 @@ CashPilot 一列描述的是 `main` 上的当前目录，而不是某个版本�
 - **收益。** 有些采集器需要从你的浏览器复制的 cookie 或令牌，其中一些会过期。各服务的指南会说明是哪些。
 - **静态存储的凭据。** 默认情况下，UI 把加密密钥文件放在与数据库相同的数据卷中（[代码][cp-fernet]）。自 v3.1.0 起，`CASHPILOT_ENCRYPTION_KEY_FILE` 可以把密钥移出该数据卷，例如移到 Docker secret 或密钥管理器中。此时，如果密钥无法解密任何已存储的凭据，UI 会拒绝启动（[指南](encryption-key.md)）。收益应用的凭据以容器环境变量的形式到达每个工作节点，所以默认情况下它们在该工作节点的 Docker 配置中是明文（`docker inspect`）。自 v3.1.0 起，设置 `CASHPILOT_EARNER_SECRETS=file` 后，工作节点会把大多数目录内收益应用的密码排除在该配置之外（[指南](earner-secrets.md)）。
 - **收益应用容器设置。** 工作节点移除所有 capability，然后加回目录为该服务列出的那些。它设置 `no-new-privileges` 和进程数（pids）限制，并拒绝特权容器（[代码][cp-hardening]、[代码][cp-privileged]、[安全默认设置](security-defaults.md)）。Mysterium 在隔离网桥上的自有网络命名空间中运行，带 `NET_ADMIN`、`SETUID` 和 `SETGID`，使用按摘要固定的镜像（[目录][cp-myst]）。可选的 gVisor 运行时可以再加一层用户空间内核（[运行时](security-defaults.md#container-runtimes-gvisor-where-it-works)）。
-- **Docker socket。** 自 v1.71.0 起，工作节点不再持有 socket。socket 由 socket 代理持有：sockguard 3.0.0，按摘要固定（[compose][cp-sock]）。起控制作用的是它的过滤。它的 `:ro` 挂载则不起作用，因为对 Unix socket 的只读绑定仍然允许使用完整的 Docker API。工作节点获得一个经过过滤的副本，它拒绝特权容器、对 `/` 或 socket 的绑定，以及目录之外的 capability 或设备（[socket 代理](security-defaults.md#docker-socket-proxy)）。只运行一次的 `cashpilot-migrate` 容器也会挂载 socket。它为旧版本创建的卷和隔离墙网络加上所有者标签，并在其上重新创建它们的容器，使代理的所有者隔离也覆盖它们。它在代理启动前退出（[compose][cp-migrate]）。收益应用从不获得 socket（[代码][cp-mounts]）。自 sockguard 3.0.0 起，代理只按列出的主机路径本身进行绑定，所以在允许的文件夹中放置的符号链接不会通向任何地方。该代理还不是在所有设置下都构成一道 root 边界：当一个列出的路径位于另一个列出的路径之内时（`CASHPILOT_COMPOSE_DIR` 也算作列出的路径，即位于 compose 文件夹之内的路径，或包含该文件夹的路径），被攻破的工作节点可以通过一个绑定外层路径的容器把内层路径替换为符号链接，再用第二个容器触及主机的 `/`（[详情](security-defaults.md#docker-socket-proxy)）。TrueNAS 的应用条目，以及在代理模板出现之前安装的 Unraid 工作节点，仍会把原始 socket 挂载到工作节点中（[应用商店](app-stores.md)）。
+- **Docker socket。** 自 v1.71.0 起，工作节点不再持有 socket。socket 由 socket 代理持有：sockguard 3.0.0，按摘要固定（[compose][cp-sock]）。起控制作用的是它的过滤。它的 `:ro` 挂载则不起作用，因为对 Unix socket 的只读绑定仍然允许使用完整的 Docker API。工作节点获得一个经过过滤的副本，它拒绝特权容器、对 `/` 或 socket 的绑定，以及目录之外的 capability 或设备（[socket 代理](security-defaults.md#docker-socket-proxy)）。只运行一次的 `cashpilot-migrate` 容器也会挂载 socket。它为旧版本创建的卷和隔离墙网络加上所有者标签，并在其上重新创建它们的容器，使代理的所有者隔离也覆盖它们。它在代理启动前退出（[compose][cp-migrate]）。收益应用从不获得 socket（[代码][cp-mounts]）。自 sockguard 2.4.10 起，代理只按列出的主机路径本身进行绑定，所以在允许的文件夹中放置的符号链接不会通向任何地方。该代理还不是在所有设置下都构成一道 root 边界：当一个列出的路径位于另一个列出的路径之内时（`CASHPILOT_COMPOSE_DIR` 也算作列出的路径，即位于 compose 文件夹之内的路径，或包含该文件夹的路径），被攻破的工作节点可以通过一个绑定外层路径的容器把内层路径替换为符号链接，再用第二个容器触及主机的 `/`（[详情](security-defaults.md#docker-socket-proxy)）。TrueNAS 的应用条目，以及在代理模板出现之前安装的 Unraid 工作节点，仍会把原始 socket 挂载到工作节点中（[应用商店](app-stores.md)）。
 - **LAN 隔离。** 自 v1.70.0 起，对新安装以及没有任何收益应用位于 Docker 默认网桥上的升级安装默认开启。工作节点把收益应用放到它自己的网桥上，并为该网桥写入一个防火墙表（[代码][cp-fence]）。该表丢弃发往私有地址段、tailnet 地址段、云元数据、主机已连接的子网以及主机本身的流量。开启公网 IP 检测时，它还会丢弃发往家庭公网 IP 的流量（[隔离](isolation.md#lan-isolation-by-default)）。收益应用已经位于默认网桥上的升级安装会一直留在那里，直到你按下 **Turn on isolation** (开启隔离)。`CASHPILOT_ISOLATION=off` 会关闭它。设置了 `CASHPILOT_CONTAINER_NETWORK` 时，CashPilot 不为该网络写入隔离墙，防火墙规则由你负责。在 Podman 上没有隔离墙，机群页面会注明这一点（[模式](isolation.md#modes)、[代码][cp-fence-mode]）。自 2.0.7 起，Mysterium 也受隔离墙保护。通过 2.0.6 及更早版本部署的节点会留在主机网络上，直到你重新部署它（[隔离墙之后的 Mysterium](mysterium-fence.md)）。有一项检查可以显示收益应用能访问到什么（[检查](isolation-check.md)）。
 - **对外调用。** 除应用本身之外，CashPilot 会访问：
     - GitHub releases，每天一次，用于更新检查（`CASHPILOT_UPDATE_CHECK=off` 可停止，[代码][cp-update]）。
@@ -162,7 +162,7 @@ CashPilot 一列描述的是 `main` 上的当前目录，而不是某个版本�
 [cp-privileged]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/worker_api.py#L1977-L1978
 [cp-mounts]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/worker_api.py#L1586-L1631
 [cp-myst]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/services/bandwidth/mysterium.yml#L25-L27
-[cp-sock]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/docker-compose.yml#L125-L180
+[cp-sock]: https://github.com/GeiserX/CashPilot/blob/4e205e8f02b812ee9dc2d72e4b3f5622f2d4322b/docker-compose.yml#L146-L205
 [cp-update]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/update_check.py#L46-L56
 [cp-rates]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/exchange_rates.py#L125-L145
 [cp-egress]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/worker_api.py#L373-L380

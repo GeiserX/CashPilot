@@ -43,9 +43,12 @@ the same rules.
    `codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a`,
    or take the compose file of this release. On Unraid, edit the
    cashpilot-socket-proxy app, set **Repository** to that line, and apply.
-2. Run `docker compose up -d cashpilot-socket-proxy`, with the same `-f` and
-   `--env-file` options you started CashPilot with. The worker reconnects to
-   the new proxy by itself.
+2. With Compose, run `docker compose up -d cashpilot-socket-proxy` with the
+   same `-p` (or `COMPOSE_PROJECT_NAME`), `-f` and `--env-file` options you
+   started CashPilot with. Another project name makes `up` fail on the proxy's
+   fixed container name and leaves the old proxy running. On Unraid, applying
+   the app in step 1 already recreated the proxy, so skip to step 3. Either
+   way, the worker reconnects to the new proxy by itself.
 3. Check with `docker inspect -f '{{.Config.Image}}' cashpilot-socket-proxy`.
    If the proxy keeps restarting, `docker logs cashpilot-socket-proxy` says
    why.
