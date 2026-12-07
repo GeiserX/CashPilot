@@ -65,6 +65,11 @@ class TestTheReadmeCannotDriftFromTheCatalog:
         with pytest.raises(SystemExit, match="markers"):
             gen.render("# CashPilot\n\nNo markers here.\n")
 
+    def test_it_refuses_a_line_that_starts_with_a_count_marker(self):
+        # GitHub renders such a line as raw HTML, so its links show as text.
+        with pytest.raises(SystemExit, match="must not start with a count marker"):
+            gen.render_counts("<!-- n:active -->1<!-- /n --> services. See [guide](x).\n", {"active": 1}, "README.md")
+
     def test_prose_outside_the_markers_is_untouched(self):
         current = README.read_text(encoding="utf-8")
         rendered = gen.render(current)
@@ -227,7 +232,7 @@ class TestGeneratedCounts:
 
     def test_an_unknown_marker_fails_rather_than_staying_stale(self):
         with pytest.raises(SystemExit, match="unknown count marker n:dockr"):
-            gen.render_counts("<!-- n:dockr -->17<!-- /n -->", {"docker": 17}, "x.md")
+            gen.render_counts("Runs <!-- n:dockr -->17<!-- /n -->", {"docker": 17}, "x.md")
 
     def test_the_counts_add_up(self):
         c = gen.counts()

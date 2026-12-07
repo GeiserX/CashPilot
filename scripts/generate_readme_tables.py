@@ -159,6 +159,12 @@ def counts() -> dict[str, int]:
 
 
 def render_counts(text: str, values: dict[str, int], name: str) -> str:
+    # A line that opens with an HTML comment is a raw HTML block in CommonMark,
+    # so GitHub shows its Markdown links as literal text. Put a word first.
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("<!-- n:"):
+            raise SystemExit(f"{name}:{number}: a line must not start with a count marker; put a word before it")
+
     def _sub(match: re.Match) -> str:
         key = match.group(1)
         if key not in values:
