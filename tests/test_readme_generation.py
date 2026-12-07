@@ -65,10 +65,20 @@ class TestTheReadmeCannotDriftFromTheCatalog:
         with pytest.raises(SystemExit, match="markers"):
             gen.render("# CashPilot\n\nNo markers here.\n")
 
-    def test_it_refuses_a_line_that_starts_with_a_count_marker(self):
+    @pytest.mark.parametrize("indent", ["", " ", "   "])
+    def test_it_refuses_a_line_that_starts_with_a_count_marker(self, indent):
         # GitHub renders such a line as raw HTML, so its links show as text.
         with pytest.raises(SystemExit, match="must not start with a count marker"):
-            gen.render_counts("<!-- n:active -->1<!-- /n --> services. See [guide](x).\n", {"active": 1}, "README.md")
+            gen.render_counts(
+                f"{indent}<!-- n:active -->1<!-- /n --> services. See [guide](x).\n", {"active": 1}, "README.md"
+            )
+
+    def test_a_marker_indented_as_code_is_allowed(self):
+        # Four spaces make an indented code block, not an HTML block.
+        assert (
+            gen.render_counts("    <!-- n:active -->0<!-- /n -->\n", {"active": 1}, "x.md")
+            == "    <!-- n:active -->1<!-- /n -->\n"
+        )
 
     def test_prose_outside_the_markers_is_untouched(self):
         current = README.read_text(encoding="utf-8")
