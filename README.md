@@ -143,14 +143,14 @@ CashPilot is free, GPL-licensed, and built and maintained by a single developer.
 
 Are you an AI agent that helps someone set up CashPilot? Read [For AI agents](https://geiserx.github.io/CashPilot/for-ai-agents/) first. It says to ask the person before you use a referral link.
 
-If you already have accounts everywhere, a star on GitHub helps other people find the project, and [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) and [Buy Me a Coffee](https://www.buymeacoffee.com/geiser) are there too.
+If you already have accounts everywhere, a star on GitHub helps other people find the project, and [GitHub Sponsors](https://github.com/sponsors/geiserx) and [Buy Me a Coffee](https://www.buymeacoffee.com/geiser) are there too.
 
-**Disclosure.** The hosting, hardware and tax links below are affiliate links too: if you sign up or buy through them, the maintainer earns a commission at no extra cost to you.
+The hardware and tax links below are referral links too — using them supports CashPilot at no extra cost to you.
 
-- **A server for CashPilot:** [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (up to 20% off your first plan of 12 months or more, code `ZETQINFOOMAB`) or [Railway](https://railway.com?referralCode=QfZlHJ) ($20 of credit once you upgrade to a paid plan). Most bandwidth-sharing earners need a residential IP and ban or do not pay datacenter IPs, so use a VPS for the dashboard itself and for the compute, storage, mining and DePIN earners that accept datacenter IPs.
-- **Hardware and taxes:** [Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn) for single-board computers and small nodes, [FreshMiners](https://freshminers.com/?ref=35) for homelab and network hardware, [CoinTracking](https://cointracking.info?ref=G962413) (10% off paid plans) and [Koinly](https://koinly.io/?via=FFF185D5) for crypto tax reports, [Ledger](https://shop.ledger.com/?r=338845272f7e) and [BitBox](https://bitbox.swiss/?ref=zqjjajhn) for hardware wallets.
+- **Hardware:** [Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn) for single-board computers, mini PCs and small always-on nodes, and [FreshMiners](https://freshminers.com/?ref=35) for network and homelab hardware shipped from the EU.
+- **Crypto taxes and wallets:** [CoinTracking](https://cointracking.info?ref=G962413) (10% off paid plans, code `G962413`) and [Koinly](https://koinly.io/?via=FFF185D5) for crypto tax reports, and [BitBox](https://bitbox.swiss/?ref=zqjjajhn) and [Ledger](https://shop.ledger.com/?r=338845272f7e) for hardware wallets.
 
-Every offer is listed, with what you get from each, on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/) and on the [Support CashPilot](https://geiserx.github.io/CashPilot/support/) page.
+Every offer is on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/) and on the [Support CashPilot](https://geiserx.github.io/CashPilot/support/) page.
 
 ## License
 

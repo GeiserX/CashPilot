@@ -165,7 +165,7 @@ The signup links in CashPilot and in these docs are referral links. If you sign 
 
 ## Support CashPilot
 
-Signing up through CashPilot's links costs you nothing and is the simplest way to help. [Support CashPilot](support.md) also lists hosting, hardware and tax tools, and direct sponsorship.
+Signing up through CashPilot's links costs you nothing and is the simplest way to help. [Support CashPilot](support.md) also lists hardware and tax tools, and direct sponsorship.
 
 ## License
 
