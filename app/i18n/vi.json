@@ -5979,9 +5979,9 @@
     "text": "Mã nguồn",
     "source": "0e570ca6fabe"
   },
-  "base.foot.sponsor": {
-    "text": "Tài trợ",
-    "source": "fd6e874f43f8"
+  "base.foot.tools": {
+    "text": "Công cụ và ưu đãi",
+    "source": "1900151c214d"
   },
   "base.home": {
     "text": "Trang chủ CashPilot",
@@ -6152,8 +6152,8 @@
     "source": "a3db9d9707af"
   },
   "catalog.referral_note": {
-    "text": "Các liên kết Truy cập và Đăng ký tới những nhà cung cấp có chương trình giới thiệu là liên kết giới thiệu: người duy trì CashPilot có thể nhận hoa hồng từ chúng. Dùng chúng không tốn của bạn đồng nào, đôi khi giúp bạn nhận thưởng đăng ký, và là cách đơn giản nhất để ủng hộ CashPilot.",
-    "source": "5af387749299"
+    "text": "Các liên kết Truy cập và Đăng ký có thể là liên kết giới thiệu: người duy trì có thể nhận hoa hồng, bạn không mất thêm chi phí nào.",
+    "source": "9efb8cf51f1e"
   },
   "catalog.search": {
     "text": "Tìm dịch vụ",
@@ -11346,6 +11346,10 @@
   "payouts.income.title": {
     "text": "Thu nhập để khai thuế",
     "source": "20510f2d0f2f"
+  },
+  "payouts.income.tools_html": {
+    "text": "Công cụ thuế tiền mã hóa cho các file này, một số có giảm giá: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Công cụ và ưu đãi</a>.",
+    "source": "bbf7b6daccfb"
   },
   "payouts.lede_html": {
     "text": "Mọi dịch vụ trong danh mục, các máy chạy nó và địa chỉ mà nó thanh toán vào. <em>Chạy trên</em> lấy từ báo cáo riêng của từng máy, không phải từ những gì CashPilot từng triển khai. Địa chỉ được đọc từ cấu hình mà từng máy <em>thực sự được triển khai</em> với, hoặc từ container đang chạy khi địa chỉ được đặt bên trong nó, nên những gì bạn thấy ở đây là những gì các máy của bạn thực sự đang dùng. Các dịch vụ bạn chưa triển khai được thu gọn ở dưới cùng: thời điểm để biết một dịch vụ cần ví là <em>trước khi</em> bạn triển khai nó.",

@@ -5979,9 +5979,9 @@
     "text": "ソースコード",
     "source": "0e570ca6fabe"
   },
-  "base.foot.sponsor": {
-    "text": "スポンサー",
-    "source": "fd6e874f43f8"
+  "base.foot.tools": {
+    "text": "ツールと割引",
+    "source": "1900151c214d"
   },
   "base.home": {
     "text": "CashPilot ホーム",
@@ -6152,8 +6152,8 @@
     "source": "a3db9d9707af"
   },
   "catalog.referral_note": {
-    "text": "紹介プログラムのあるプロバイダーへの「開く」と「登録」のリンクは紹介リンクです。CashPilot のメンテナーは、これらのリンクから手数料を得る場合があります。利用しても費用はかからず、登録ボーナスがもらえることもあり、CashPilot を支援する最も簡単な方法です。",
-    "source": "5af387749299"
+    "text": "「開く」と「登録」のリンクは紹介リンクの場合があります。メンテナーが手数料を得ることがありますが、追加の費用はかかりません。",
+    "source": "9efb8cf51f1e"
   },
   "catalog.search": {
     "text": "サービスを検索",
@@ -11346,6 +11346,10 @@
   "payouts.income.title": {
     "text": "税務用の所得",
     "source": "20510f2d0f2f"
+  },
+  "payouts.income.tools_html": {
+    "text": "これらのファイルに使える暗号資産の税務ツール（一部は割引あり）：<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">ツールと割引</a>。",
+    "source": "bbf7b6daccfb"
   },
   "payouts.lede_html": {
     "text": "カタログのすべてのサービスと、それを実行しているマシン、そして支払い先のアドレスです。<em>実行場所</em>は、CashPilot が以前デプロイした内容ではなく、各マシン自身の報告に基づきます。アドレスは、各マシンが<em>実際にデプロイされた</em>ときの仕様から、またはアドレスがコンテナ内で設定されている場合は実行中のコンテナから読み取ります。そのため、ここに表示される内容は、マシンが実際に使っているものです。デプロイしていないサービスは下にまとめてあります: サービスにウォレットが必要だと知るべきタイミングは、デプロイする<em>前</em>です。",

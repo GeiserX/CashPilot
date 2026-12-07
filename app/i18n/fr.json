@@ -5979,9 +5979,9 @@
     "text": "Code source",
     "source": "0e570ca6fabe"
   },
-  "base.foot.sponsor": {
-    "text": "Sponsoriser",
-    "source": "fd6e874f43f8"
+  "base.foot.tools": {
+    "text": "Outils et réductions",
+    "source": "1900151c214d"
   },
   "base.home": {
     "text": "Accueil CashPilot",
@@ -6152,8 +6152,8 @@
     "source": "a3db9d9707af"
   },
   "catalog.referral_note": {
-    "text": "Les liens Visiter et S'inscrire vers les fournisseurs qui ont un programme de parrainage sont des liens de parrainage : le mainteneur de CashPilot peut toucher une commission grâce à eux. Les utiliser ne vous coûte rien, vous donne parfois un bonus d'inscription, et c'est la façon la plus simple de soutenir CashPilot.",
-    "source": "5af387749299"
+    "text": "Les liens Visiter et S'inscrire peuvent être des liens de parrainage : le mainteneur peut toucher une commission, sans frais supplémentaires pour vous.",
+    "source": "9efb8cf51f1e"
   },
   "catalog.search": {
     "text": "Rechercher des services",
@@ -11346,6 +11346,10 @@
   "payouts.income.title": {
     "text": "Revenus pour les impôts",
     "source": "20510f2d0f2f"
+  },
+  "payouts.income.tools_html": {
+    "text": "Outils fiscaux crypto pour ces fichiers, certains avec une réduction : <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Outils et réductions</a>.",
+    "source": "bbf7b6daccfb"
   },
   "payouts.lede_html": {
     "text": "Chaque service du catalogue, les machines qui le font tourner et l'adresse vers laquelle il paie. <em>Tourne sur</em> provient du rapport propre de chaque machine, et non de ce que CashPilot a déployé un jour. Les adresses sont lues dans la spécification avec laquelle chaque machine a été <em>réellement déployée</em>, ou dans le conteneur en marche lorsque l'adresse y est définie : ce que vous voyez ici est donc ce que vos machines utilisent vraiment. Les services que vous n'avez pas déployés sont repliés en bas : le moment d'apprendre qu'un service a besoin d'un portefeuille, c'est <em>avant</em> de le déployer.",

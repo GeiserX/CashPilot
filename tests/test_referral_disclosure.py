@@ -118,11 +118,17 @@ def test_the_note_only_states_the_commission():
 
 
 def test_the_readme_discloses_before_the_first_list_of_links():
+    """A small-text note right above the generated lists says they hold referral links."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    disclosure = readme.find("**Disclosure.**")
     first_list = readme.find("<!-- BEGIN GENERATED: docker-services -->")
-    assert 0 <= disclosure < first_list
+    assert first_list >= 0
+    disclosure = readme.rfind("<sub>", 0, first_list)
+    assert disclosure >= 0, "no <sub> note above the lists"
     assert first_list - disclosure < 600, "the disclosure must sit right above the lists, not somewhere earlier"
+    note = readme[disclosure : readme.index("</sub>", disclosure)]
+    assert "referral links" in note
+    assert "commission" in note
+    assert "no extra cost" in note
 
 
 def test_the_app_note_only_appears_for_a_referral_code():

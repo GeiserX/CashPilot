@@ -611,7 +611,7 @@ img { max-width: 100%; }
 /* ----- Forms ----- */
 
 /* Smaller and muted, but next to the link it describes, never only in a footer. */
-.referral-note { margin: 12px 0; font-size: var(--fs-2); color: var(--text-muted); }
+.referral-note { margin: 6px 0; font-size: var(--fs-1); color: var(--text-muted); }
 .referral-code { margin: 12px 0 0; }
 .referral-code code { user-select: all; }
 .referral-code .btn { margin-left: 6px; }
@@ -2214,6 +2214,7 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 
 .income-export-note { color: var(--text-secondary); font-size: var(--fs-2); margin: 8px 0 12px; }
 .income-export-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.income-export-tools { color: var(--text-muted); font-size: var(--fs-1); margin: 12px 0 0; }
 
 /* ----- Settings ----- */
 .settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }

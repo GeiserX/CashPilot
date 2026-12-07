@@ -5979,9 +5979,9 @@
     "text": "Código-fonte",
     "source": "0e570ca6fabe"
   },
-  "base.foot.sponsor": {
-    "text": "Patrocinar",
-    "source": "fd6e874f43f8"
+  "base.foot.tools": {
+    "text": "Ferramentas e descontos",
+    "source": "1900151c214d"
   },
   "base.home": {
     "text": "Início do CashPilot",
@@ -6152,8 +6152,8 @@
     "source": "a3db9d9707af"
   },
   "catalog.referral_note": {
-    "text": "Os links Visitar e Cadastrar-se dos provedores com programa de indicação são links de indicação: o mantenedor do CashPilot pode ganhar uma comissão com eles. Usá-los não custa nada para você, às vezes rende um bônus de cadastro e é a forma mais simples de apoiar o CashPilot.",
-    "source": "5af387749299"
+    "text": "Os links Visitar e Cadastrar-se podem ser links de indicação: o mantenedor pode ganhar uma comissão, sem custo extra para você.",
+    "source": "9efb8cf51f1e"
   },
   "catalog.search": {
     "text": "Pesquisar serviços",
@@ -11346,6 +11346,10 @@
   "payouts.income.title": {
     "text": "Renda para impostos",
     "source": "20510f2d0f2f"
+  },
+  "payouts.income.tools_html": {
+    "text": "Ferramentas de impostos sobre cripto para estes arquivos, algumas com desconto: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Ferramentas e descontos</a>.",
+    "source": "bbf7b6daccfb"
   },
   "payouts.lede_html": {
     "text": "Todos os serviços do catálogo, as máquinas que os executam e o endereço para o qual pagam. <em>Roda em</em> vem do relato de cada máquina, não do que o CashPilot implantou um dia. Os endereços são lidos da especificação com que cada máquina foi <em>realmente implantada</em>, ou do contêiner em execução quando o endereço é definido dentro dele, então o que você vê aqui é o que suas máquinas estão usando de fato. Os serviços que você não implantou ficam recolhidos no final: o momento de descobrir que um serviço precisa de uma carteira é <em>antes</em> de implantá-lo.",
