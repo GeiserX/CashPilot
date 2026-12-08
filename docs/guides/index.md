@@ -105,7 +105,7 @@ Setup and configuration for every service CashPilot supports.
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
 | [Sia (hostd)](sia-hostd.md) | Storage 256GB | Docker | $0 | active |
-| [Storj](storj.md) | Storage 550GB, 5 Mbps upload | Docker | 4x the Ethereum transaction fee, smaller balances roll over | active |
+| [Storj](storj.md) | Storage 550GB, 5 Mbps upload | Docker | 4x the Ethereum transaction fee, smaller unpaid earnings roll over | active |
 | [Swarm (Bee)](swarm-bee.md) | Storage 64GB | Docker | $0 | beta |
 
 ## Mining
