@@ -10,6 +10,72 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.6.0] - 2026-12-08
+
+### CI
+
+- Install the Docker SDK so the README count check runs again
+
+### Dependencies
+
+- Move the Docker socket proxy to sockguard 3.0.0
+
+### Documentation
+
+- Regenerate the guide index for Storj's reworded minimum
+- Credit symlink-safe binds to sockguard 2.4.10 and make the proxy upgrade step Compose-specific
+- Render the guide link in Supported Services as a link
+- Give phone owners the exact values and the recreate step
+- Say how a phone reaches and checks the fleet port
+- Clarify image cleanup before pruning
+- Keep the last running image tag for rollback
+- Verify old image tags are unused before removal
+- Correct payout, image cleanup, and Desktop setup guidance
+
+### Features
+
+- Count visits with self-hosted Umami (#1165)
+
+### Fixes
+
+- Name unpaid earnings in Storj's minimum and narrow Vast.ai's support pro to one reported claim
+- Correct five translations, Storj's payout threshold, Bytelixir's buyer checks and Vast.ai's support evidence
+- Also refuse count markers indented by up to three spaces
+- Validate notes before publishing version tags
+- Keep GitHub Release notes in sync with the changelog
+- Correct catalog facts across locales
+- Update 19 languages to the changed English, so none shows old text
+- Preserve drift checks and allow approved legacy replacements
+- Report malformed catalog commands as validation errors
+- Keep quoted arguments in proxied copies and drift checks
+- Preserve command arguments and apply catalog validation
+- Clear stale success before a new run
+- Restore failed attempts beside saved alerts
+- Restore the last attempt and its outcome
+- Isolate collection marker writes
+- Keep and report credential and collection status
+- Update Pawns examples and Salad expiry
+- Align verdicts with provider evidence
+- Give providers credit for verified payouts
+
+### Maintenance
+
+- Raise image revision for the alpine 3.25 base
+
+### Packaging
+
+- Bump alpine from 3.24 to 3.25 in /images/xmrig
+- Bump astral-sh/uv from 0.13.10 to 0.13.13
+- Bump tailscale/tailscale from v1.106.3 to v1.106.4 (#1177)
+
+### Testing
+
+- Guard Oracle Cloud production DMI detection
+- Use the shared command tokenizer in catalog tests
+- Isolate the persisted attempt in restart tests
+- Expect a distinct constructor failure
+- Use active fixtures and cover retired Pawns
+
 ## [3.5.0] - 2026-12-04
 
 ### CI

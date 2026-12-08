@@ -2,7 +2,7 @@
 <Container version="2">
   <Name>cashpilot-worker</Name>
   <!-- Release automation updates this exact tag. See unraid/README.md for the Community Applications mirror. -->
-  <Repository>drumsergio/cashpilot-worker:3.5.0</Repository>
+  <Repository>drumsergio/cashpilot-worker:3.6.0</Repository>
   <Registry>https://hub.docker.com/r/drumsergio/cashpilot-worker</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
