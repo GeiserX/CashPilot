@@ -246,6 +246,10 @@
 #     image's ENTRYPOINT. Read by the worker from its own catalog, never from a
 #     deploy request. Keep it a thin wrapper that ends by exec-ing the image's
 #     own entrypoint, and make it degrade to exactly that if its tweak fails.
+#   init: true (optional, default true) whether to run Docker's init (tini) as
+#     PID 1 so orphaned children are reaped. Set to false for an image whose main
+#     process breaks behind docker-init (for example, ProxyLite's dotnet builds
+#     write /mnt/app/process.pid and SIGKILL the same low PID on restart).
 #   secrets_in_file: true (optional, default true) whether a worker with
 #     CASHPILOT_EARNER_SECRETS=file may keep this service's secret variables in
 #     a file instead of Docker's container config (app/secret_env.py). Set it to

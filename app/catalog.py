@@ -222,6 +222,8 @@ def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:
             errors.append(f"{name}: docker.ui_port must name a docker.env key and a port 1-65535")
     if "fence_gated" in docker and not isinstance(docker["fence_gated"], bool):
         errors.append(f"{name}: docker.fence_gated must be a boolean")
+    if "init" in docker and not isinstance(docker["init"], bool):
+        errors.append(f"{name}: docker.init must be a boolean")
     runtime = docker.get("runtime")
     if runtime is not None and (not isinstance(runtime, str) or not runtime.strip()):
         errors.append(f"{name}: docker.runtime must be a runtime name")
