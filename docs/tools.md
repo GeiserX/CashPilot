@@ -34,4 +34,4 @@ All curated tools and discounts across GeiserX projects: **[geiserx.github.io/re
 If CashPilot saves you time, star the repo on [GitHub](https://github.com/GeiserX/CashPilot) or back development
 directly on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
-<sub>Some links on this page are affiliate links: if you use them, the author may earn a small commission at no extra cost to you, which helps keep CashPilot maintained. The Sign Up buttons in CashPilot and the signup links in the [service guides](guides/index.md) are referral links too.</sub>
+<sub>Some links on this page are affiliate links: if you use them, the author may earn a small commission at no extra cost to you, which helps keep CashPilot maintained. Some Sign Up buttons in CashPilot and some signup links in the [service guides](guides/index.md) are referral links too.</sub>
