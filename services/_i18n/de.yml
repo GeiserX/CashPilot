@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Bandbreite. Bytelixir verkauft die ungenutzte Bandbreite deines privaten Internetanschlusses über sein Proxy-Netzwerk."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Ja. Käufer leiten Datenverkehr über deine IP-Adresse; Bytelixir veröffentlicht weder eine Liste der Käufer noch Angaben dazu, wie sie geprüft werden."
-  source: "77e2fb49a824"
+  text: "Ja. Käufer leiten Datenverkehr über deine IP-Adresse. Bytelixir veröffentlicht keine Liste seiner Käufer, aber laut seiner Richtlinie zur ethischen Nutzung muss jeder Käufer einen amtlichen Ausweis, seine Unternehmensregistrierung und den geplanten Verwendungszweck vorlegen, bevor er Zugang erhält."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Deine Kontoanmeldung, IP-Adresse und das Datenverkehrsvolumen. Für Auszahlungen brauchst du eine verifizierte Telefonnummer. Bei Auszahlungen über 50 US-Dollar ist zusätzlich eine Identitätsprüfung erforderlich. Die Clients für Windows und Android sind nicht quelloffen."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Das Monitoring von Mysterium markiert den Node auf ${WORKER_NAME} als fehlgeschlagen, daher fehlt er in der Node-Liste, aus der die meisten Käufer wählen, selbst wenn seine eigene Prüfung sagt, dass jeder Port erreichbar ist. Stelle zuerst sicher, dass der Node /dev/net/tun und SETUID/SETGID hat, deren Fehlen ihn auf die gleiche Weise scheitern lässt: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Ist das vorhanden, ist eine häufige Ursache, dass der Router vor ${WORKER_NAME} den UDP-Quellport der Antworten des Nodes umschreibt, sobald ein Paket von außen diesen Port erreicht hat. Siehe den Test in der Anleitung: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "Die letzten fünf VPN-Sitzungen des Nodes auf ${WORKER_NAME} endeten jeweils nach etwa einer Minute, ohne Daten zu übertragen, daher verdient er nichts, obwohl er online wirkt. Die wahrscheinliche Ursache ist der Router vor ${WORKER_NAME}: Sobald ein Paket von außen einen Port erreicht, schreibt er den Quellport der späteren Antworten des Nodes von diesem Port um, und jede Sitzung beginnt mit einem solchen Paket (der eigenen Portprüfung des Nodes), also verwerfen Käufer die Antworten des Nodes. Ein breiterer Portbereich hilft nicht. Siehe den Test und die Lösungen in der Anleitung: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Die Meldung verschwindet, sobald eine Sitzung Daten überträgt."
   source: "bfb5d5c77bf3"
@@ -3434,7 +3434,7 @@ storj.docker.env.EMAIL.description:
   text: "E-Mail-Adresse für Benachrichtigungen an den Betreiber"
   source: "7ff1fa835a7b"
 storj.docker.env.ADDRESS.description:
-  text: "DDNS-Hostname mit Port (z. B. mynode.ddns.net:28967) -- einer festen IP klar vorzuziehen, denn mit einer festen IP ist der Node an dem Tag nicht mehr erreichbar, an dem dein Internetanbieter sie stillschweigend neu vergibt. Port 28967 muss weitergeleitet sein (TCP+UDP)"
+  text: "DDNS-Hostname mit Port (z. B. mynode.ddns.net:28967) -- einer direkt eingetragenen IP-Adresse klar vorzuziehen, denn mit ihr ist der Node an dem Tag nicht mehr erreichbar, an dem dein Internetanbieter sie stillschweigend neu vergibt. Port 28967 muss weitergeleitet sein (TCP+UDP)"
   source: "408df4211220"
 storj.docker.env.STORAGE.description:
   text: "Maximaler Speicherplatz, der zugewiesen wird (z. B. 2TB). Verwende Festplatten (HDD), keine SSD"
@@ -3455,7 +3455,7 @@ storj.docker.critical_volumes.1.holds:
   text: "Gespeicherte Kundendaten und der einbehaltene Betrag des Nodes. Gehen sie verloren, wird der Node disqualifiziert und das einbehaltene Guthaben verfällt."
   source: "82eec0646b75"
 storj.docker.health_signals.0.means:
-  text: "Das Storj-Netzwerk kann deinen Node unter seiner angegebenen ADDRESS nicht zurückrufen, daher zählen die Satelliten ihn als offline: Es kommen keine neuen Daten mehr an, die Egress-Einnahmen stocken, und längere Offline-Zeit führt zur Sperrung. Prüfe, ob ADDRESS zu deiner AKTUELLEN öffentlichen IP passt (verwende einen DDNS-Hostnamen, keine feste IP, damit eine Neuvergabe durch den Internetanbieter den Node nicht abschneidet) und ob Port 28967 TCP+UDP an diesen Rechner weitergeleitet ist."
+  text: "Das Storj-Netzwerk kann deinen Node unter seiner angegebenen ADDRESS nicht zurückrufen, daher zählen die Satelliten ihn als offline: Es kommen keine neuen Daten mehr an, die Egress-Einnahmen stocken, und längere Offline-Zeit führt zur Sperrung. Prüfe, ob ADDRESS zu deiner AKTUELLEN öffentlichen IP passt (verwende einen DDNS-Hostnamen, keine direkt eingetragene IP-Adresse, damit eine Neuvergabe durch den Internetanbieter den Node nicht abschneidet) und ob Port 28967 TCP+UDP an diesen Rechner weitergeleitet ist."
   source: "dae57f7f1fd0"
 storj.earnings.notes:
   text: "$1.35/TB gespeichert + $1/TB Egress + $1/TB Audit/Reparatur seit 1. September 2026. Die Einnahmen steigen mit der gespeicherten Datenmenge und dem Alter des Nodes. In den ersten 9 Monaten werden 75%, dann 50%, dann 25% der Einnahmen einbehalten; die Hälfte des einbehaltenen Betrags kommt im 16. Monat zurück, der Rest beim geordneten Ausstieg (Graceful Exit). Port 28967 muss weitergeleitet sein."
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Monatlich"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Monatliche Auszahlung in USDC im Ethereum-Mainnet, sobald das Wallet-Guthaben mindestens das Vierfache der aktuellen Transaktionsgebühr beträgt; kleinere Guthaben werden in den nächsten Monat übertragen. Bis zur Auszahlung im September 2026 im STORJ-Token. Dashboard auf Port 14002."
-  source: "6208f04947d2"
+  text: "Monatliche Auszahlung in USDC im Ethereum-Mainnet, sobald die noch nicht ausgezahlten Einnahmen für diese Wallet mindestens das Vierfache der aktuellen Transaktionsgebühr betragen; kleinere Beträge werden in den nächsten Monat übertragen. Bis zur Auszahlung im September 2026 im STORJ-Token. Dashboard auf Port 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Monatliche Auszahlung in USDC im Ethereum-Mainnet an die Adresse in WALLET, sobald das Guthaben das gebührenabhängige Minimum überschreitet. Bis zur Auszahlung im September 2026 im STORJ-Token; Auszahlungen über zkSync Era endeten am 1. September 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai wurde 2016 gegründet und startete den Marktplatz 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Vier Trustpilot-Rezensenten, die als Host auf Vast.ai vermieten, berichten von Juli bis September 2026, dass der Support geantwortet und ihre Probleme gelöst hat, etwa eine Rechnerverifizierung und die Einrichtung der Host-Software. Einer schreibt, dass es bis zur ersten Antwort etwas hin und her ging."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter ist eine Plattform zum Teilen von Bandbreite für Windows, Mac, Linux und Android. Sie gibt an, bis zu $1/GB geteilter Bandbreite zu zahlen, mit einer Mindestauszahlung von $20. Die Plattform funktioniert ähnlich wie klassische Apps zum Teilen von Bandbreite und leitet legitimen Datenverkehr über private Anschlüsse.\n"
   source: "4c6a5b747327"

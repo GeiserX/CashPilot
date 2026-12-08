@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Banda. Bytelixir vende la banda inutilizzata della tua connessione internet residenziale attraverso la sua rete proxy."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Sì. Gli acquirenti instradano traffico attraverso il tuo indirizzo IP; Bytelixir non pubblica un elenco pubblico degli acquirenti né dettagli su come vengono verificati."
-  source: "77e2fb49a824"
+  text: "Sì. Gli acquirenti instradano traffico attraverso il tuo indirizzo IP. Bytelixir non pubblica l'elenco dei suoi acquirenti, ma la sua politica di uso etico dice che ogni acquirente deve presentare un documento d'identità ufficiale, la registrazione della propria impresa e l'uso previsto prima di ottenere l'accesso."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Le credenziali di accesso, l’indirizzo IP e il volume di traffico. I prelievi richiedono un numero di telefono verificato. Per i prelievi superiori a 50 USD è richiesta anche la verifica dell’identità. I client per Windows e Android sono a codice chiuso."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Il monitoraggio di Mysterium segna come guasto il nodo su ${WORKER_NAME}, quindi viene escluso dall'elenco di nodi da cui sceglie la maggior parte degli acquirenti, anche quando il suo stesso controllo dice che tutte le porte sono raggiungibili. Per prima cosa assicurati che il nodo abbia /dev/net/tun e SETUID/SETGID, la cui mancanza lo fa fallire allo stesso modo: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Se questi ci sono, una causa comune è il router davanti a ${WORKER_NAME}, che riscrive la porta UDP di origine delle risposte del nodo dopo che un pacchetto dall'esterno ha raggiunto quella porta. Vedi il test nella guida: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "Le ultime cinque sessioni VPN del nodo su ${WORKER_NAME} sono terminate ciascuna dopo circa un minuto senza aver trasferito dati, quindi non guadagna nulla pur sembrando online. La causa probabile è il router davanti a ${WORKER_NAME}: dopo che un pacchetto dall'esterno raggiunge una porta, riscrive la porta di origine delle risposte successive del nodo da quella porta, e ogni sessione inizia proprio con un pacchetto del genere (il controllo delle porte del nodo stesso), quindi gli acquirenti scartano le risposte del nodo. Un intervallo di porte più ampio non aiuta. Vedi il test e le soluzioni nella guida: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports L'avviso sparisce appena una sessione trasferisce dati."
   source: "bfb5d5c77bf3"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Mensile"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Pagato ogni mese in USDC su Ethereum mainnet quando il saldo del wallet è almeno quattro volte la commissione di transazione attuale; i saldi più piccoli passano al mese successivo. In token STORJ fino al pagamento di settembre 2026. Dashboard sulla porta 14002."
-  source: "6208f04947d2"
+  text: "Pagato ogni mese in USDC su Ethereum mainnet quando i guadagni non ancora pagati per questo wallet sono almeno quattro volte la commissione di transazione attuale; gli importi più piccoli passano al mese successivo. In token STORJ fino al pagamento di settembre 2026. Dashboard sulla porta 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Pagato ogni mese in USDC su Ethereum mainnet all'indirizzo in WALLET quando il saldo supera il minimo che dipende dalle commissioni. In token STORJ fino al pagamento di settembre 2026; i pagamenti su zkSync Era sono terminati il 1 settembre 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai è stata costituita nel 2016 e ha lanciato il marketplace nel 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Quattro recensori su Trustpilot che ospitano macchine su Vast.ai riferiscono, da luglio a settembre 2026, che il supporto ha risposto e ha risolto i loro problemi, come la verifica di una macchina e la configurazione del software host. Uno dice che per la prima risposta ci sono voluti alcuni scambi."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter è una piattaforma di condivisione di banda disponibile su Windows, Mac, Linux e Android. Dichiara di pagare fino a $1/GB di banda condivisa, con una soglia minima di pagamento di $20. La piattaforma funziona in modo simile alle classiche app di condivisione di banda, facendo passare traffico legittimo dalle connessioni residenziali.\n"
   source: "4c6a5b747327"

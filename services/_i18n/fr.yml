@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "De la bande passante. Bytelixir vend la bande passante inutilisée de votre connexion internet résidentielle via son réseau de proxys."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Oui. Des acheteurs font passer du trafic par votre adresse IP ; Bytelixir ne publie ni liste publique de ses acheteurs ni détails sur leur vérification."
-  source: "77e2fb49a824"
+  text: "Oui. Des acheteurs font passer du trafic par votre adresse IP. Bytelixir ne publie pas la liste de ses acheteurs, mais sa politique d'utilisation éthique indique que chaque acheteur doit fournir une pièce d'identité officielle, l'immatriculation de son entreprise et l'usage prévu avant d'obtenir l'accès."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Vos identifiants de connexion, votre adresse IP et le volume du trafic. Les retraits nécessitent un numéro de téléphone vérifié. Au-delà de 50 USD, une vérification d’identité est aussi nécessaire. Les clients Windows et Android sont à code source fermé."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "La surveillance de Mysterium marque le nœud sur ${WORKER_NAME} comme en échec : il est donc exclu de la liste de nœuds dans laquelle la plupart des acheteurs choisissent, même quand sa propre vérification indique que tous les ports sont joignables. Assurez-vous d'abord que le nœud dispose de /dev/net/tun et de SETUID/SETGID, dont l'absence le fait échouer de la même façon : https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Une fois ces points réglés, une cause fréquente est que le routeur devant ${WORKER_NAME} réécrit le port source UDP des réponses du nœud dès qu'un paquet venu de l'extérieur a atteint ce port. Voir le test dans le guide : https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "Les cinq dernières sessions VPN du nœud sur ${WORKER_NAME} se sont toutes terminées au bout d'environ une minute sans transférer de données : il ne gagne donc rien tout en semblant en ligne. La cause probable est le routeur devant ${WORKER_NAME} : dès qu'un paquet venu de l'extérieur atteint un port, il réécrit le port source des réponses suivantes du nœud depuis ce port, et chaque session commence par un tel paquet (la vérification de port du nœud lui-même), si bien que les acheteurs rejettent les réponses du nœud. Une plage de ports plus large n'aide pas. Voir le test et les correctifs dans le guide : https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Ce message disparaît dès qu'une session transfère des données."
   source: "bfb5d5c77bf3"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Mensuelle"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Payé chaque mois en USDC sur le réseau principal Ethereum dès que le solde du portefeuille atteint au moins quatre fois les frais de transaction actuels ; les soldes plus petits sont reportés au mois suivant. En jeton STORJ jusqu'au paiement de septembre 2026. Tableau de bord sur le port 14002."
-  source: "6208f04947d2"
+  text: "Payé chaque mois en USDC sur le réseau principal Ethereum dès que les gains non encore payés pour ce portefeuille atteignent au moins quatre fois les frais de transaction actuels ; les montants plus petits sont reportés au mois suivant. En jeton STORJ jusqu'au paiement de septembre 2026. Tableau de bord sur le port 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Payé chaque mois en USDC sur le réseau principal Ethereum à l'adresse indiquée dans WALLET, dès que le solde dépasse le minimum lié aux frais. En jeton STORJ jusqu'au paiement de septembre 2026 ; les paiements sur zkSync Era ont pris fin le 1er septembre 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai a été constitué en société en 2016 et a lancé la place de marché en 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Quatre auteurs d'avis sur Trustpilot qui hébergent des machines sur Vast.ai rapportent, de juillet à septembre 2026, que le support leur a répondu et a réglé leurs problèmes, comme la vérification d'une machine ou la configuration du logiciel d'hôte. L'un d'eux précise que la première réponse a demandé quelques allers-retours."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter est une plateforme de partage de bande passante disponible sur Windows, Mac, Linux et Android. Elle affirme payer jusqu'à $1/GB de bande passante partagée, avec un seuil de paiement minimum de $20. La plateforme fonctionne comme les apps classiques de partage de bande passante, en faisant passer du trafic légitime par des connexions résidentielles.\n"
   source: "4c6a5b747327"

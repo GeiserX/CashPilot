@@ -88,8 +88,10 @@ disclosure:
     Bandwidth. Bytelixir sells your unused residential internet bandwidth
     through its proxy network.
   third_party_traffic: >-
-    Yes. Buyers route traffic through your IP address; Bytelixir does not
-    publish a public list of buyers or vetting details.
+    Yes. Buyers route traffic through your IP address. Bytelixir does not
+    publish a list of its buyers, but its ethical use policy says each buyer
+    must show a government ID, its business registration and its intended use
+    before it gets access.
   data_collected: >-
     Your account login, IP address, and traffic volume. Withdrawals require a
     verified phone number. Withdrawals above $50 also require identity verification.

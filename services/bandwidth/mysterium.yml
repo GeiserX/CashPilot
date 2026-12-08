@@ -231,7 +231,7 @@ docker:
           Mysterium's monitoring marks the node on ${WORKER_NAME} as failed, so
           it is left out of the node list most buyers pick from, even when its
           own check says every port is reachable. First make sure the node has
-          /dev/net/tun and SETUID/SETGID, which fail it the same way:
+          /dev/net/tun and SETUID/SETGID, because without them it fails the same way:
           https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0
           With those in place, a common cause is the router in front of
           ${WORKER_NAME} rewriting the UDP source port of the node's answers

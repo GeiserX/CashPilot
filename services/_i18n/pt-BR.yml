@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Largura de banda. A Bytelixir vende a largura de banda ociosa da sua internet residencial por meio da própria rede de proxies."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Sim. Compradores roteiam tráfego pelo seu endereço IP; a Bytelixir não publica uma lista pública de compradores nem detalhes de como eles são avaliados."
-  source: "77e2fb49a824"
+  text: "Sim. Compradores roteiam tráfego pelo seu endereço IP. A Bytelixir não publica a lista dos seus compradores, mas a sua política de uso ético diz que cada comprador precisa apresentar um documento de identidade oficial, o registro da sua empresa e o uso pretendido antes de obter acesso."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Seus dados de login, endereço IP e volume de tráfego. Os saques exigem um número de telefone verificado. Saques acima de 50 USD também exigem verificação de identidade. Os clientes para Windows e Android têm código fechado."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "O monitoramento do Mysterium marca o nó em ${WORKER_NAME} como com falha, então ele fica fora da lista de nós que a maioria dos compradores usa para escolher, mesmo quando a própria verificação dele diz que todas as portas estão acessíveis. Primeiro, confirme que o nó tem /dev/net/tun e SETUID/SETGID, cuja falta o derruba da mesma forma: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Com isso resolvido, uma causa comum é o roteador na frente de ${WORKER_NAME} reescrever a porta UDP de origem das respostas do nó depois que um pacote vindo de fora chega a essa porta. Veja o teste no guia: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "As últimas cinco sessões de VPN do nó em ${WORKER_NAME} terminaram, cada uma, depois de cerca de um minuto sem transferir dados, então ele não ganha nada enquanto parece online. A causa provável é o roteador na frente de ${WORKER_NAME}: depois que um pacote vindo de fora chega a uma porta, ele reescreve a porta de origem das respostas seguintes do nó a partir dessa porta, e toda sessão começa com um pacote assim (a verificação de porta do próprio nó), então os compradores descartam as respostas do nó. Uma faixa de portas maior não ajuda. Veja o teste e as correções no guia: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Este aviso some quando uma sessão transferir dados."
   source: "bfb5d5c77bf3"
@@ -3434,7 +3434,7 @@ storj.docker.env.EMAIL.description:
   text: "Endereço de e-mail para notificações ao operador"
   source: "7ff1fa835a7b"
 storj.docker.env.ADDRESS.description:
-  text: "Hostname DDNS com porta (por exemplo, mynode.ddns.net:28967) -- muito preferível a um IP fixo, que deixa o nó inacessível no dia em que o seu provedor de internet trocar o IP sem avisar. A porta 28967 precisa estar encaminhada (TCP+UDP)"
+  text: "Hostname DDNS com porta (por exemplo, mynode.ddns.net:28967) -- muito preferível a um IP digitado diretamente, que deixa o nó inacessível no dia em que o seu provedor de internet trocar o IP sem avisar. A porta 28967 precisa estar encaminhada (TCP+UDP)"
   source: "408df4211220"
 storj.docker.env.STORAGE.description:
   text: "Espaço máximo em disco a alocar (por exemplo, 2TB). Use discos rígidos (HDD), não SSD"
@@ -3455,7 +3455,7 @@ storj.docker.critical_volumes.1.holds:
   text: "Dados armazenados dos clientes e o valor retido do nó. Perdê-los desqualifica o nó e faz você perder o saldo retido."
   source: "82eec0646b75"
 storj.docker.health_signals.0.means:
-  text: "A rede Storj não consegue se conectar de volta ao seu nó no ADDRESS anunciado, então os satélites o consideram offline: novos dados param de chegar, a renda de egress para e um tempo prolongado offline leva à suspensão. Confira se ADDRESS corresponde ao seu IP público ATUAL (use um hostname DDNS, não um IP fixo, para que uma troca de IP pelo provedor de internet não deixe o nó inacessível) e se a porta 28967 TCP+UDP está encaminhada para esta máquina."
+  text: "A rede Storj não consegue se conectar de volta ao seu nó no ADDRESS anunciado, então os satélites o consideram offline: novos dados param de chegar, a renda de egress para e um tempo prolongado offline leva à suspensão. Confira se ADDRESS corresponde ao seu IP público ATUAL (use um hostname DDNS, não um IP digitado diretamente, para que uma troca de IP pelo provedor de internet não deixe o nó inacessível) e se a porta 28967 TCP+UDP está encaminhada para esta máquina."
   source: "dae57f7f1fd0"
 storj.earnings.notes:
   text: "$1.35/TB armazenado + $1/TB de egress + $1/TB de auditoria/reparo desde 1 de setembro de 2026. Os ganhos aumentam com os dados armazenados e a idade do nó. Nos primeiros 9 meses, são retidos 75%, depois 50% e depois 25% dos ganhos; metade do valor retido volta no mês 16 e o restante na saída voluntária (graceful exit). A porta 28967 precisa estar encaminhada."
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Mensal"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Pago mensalmente em USDC na mainnet da Ethereum assim que o saldo da carteira for pelo menos quatro vezes a taxa de transação atual; saldos menores passam para o mês seguinte. Token STORJ até o pagamento de setembro de 2026. Painel na porta 14002."
-  source: "6208f04947d2"
+  text: "Pago mensalmente em USDC na mainnet da Ethereum assim que os ganhos ainda não pagos desta carteira forem pelo menos quatro vezes a taxa de transação atual; valores menores passam para o mês seguinte. Token STORJ até o pagamento de setembro de 2026. Painel na porta 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Pago mensalmente em USDC na mainnet da Ethereum para o endereço em WALLET assim que o saldo passar do mínimo baseado nas taxas. Token STORJ até o pagamento de setembro de 2026; os pagamentos na zkSync Era terminaram em 1 de setembro de 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "A Vast.ai foi constituída em 2016 e lançou o marketplace em 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Quatro avaliadores do Trustpilot que hospedam máquinas na Vast.ai relatam, de julho a setembro de 2026, que o suporte respondeu e resolveu os problemas deles, como a verificação de uma máquina e a configuração do software de host. Um diz que a primeira resposta exigiu algumas idas e vindas."
+  source: "41c27a68711c"
 wipter.description:
   text: "O Wipter é uma plataforma de compartilhamento de largura de banda disponível para Windows, Mac, Linux e Android. Afirma pagar até $1/GB de largura de banda compartilhada, com um limite mínimo de pagamento de $20. A plataforma funciona de forma parecida com os apps tradicionais de compartilhamento de largura de banda, encaminhando tráfego legítimo por conexões residenciais.\n"
   source: "4c6a5b747327"

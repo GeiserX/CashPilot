@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "帯域。Bytelixir は、使われていない住宅回線の帯域を自社のプロキシネットワークを通じて販売します。"
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "はい。購入者はあなたの IP アドレスを経由してトラフィックを流します。Bytelixir は購入者の公開リストや審査の詳細を公表していません。"
-  source: "77e2fb49a824"
+  text: "はい。購入者はあなたの IP アドレスを経由してトラフィックを流します。Bytelixir は購入者の一覧を公表していませんが、倫理的利用ポリシーでは、すべての購入者がアクセスを得る前に、政府発行の身分証明書、事業登録、利用目的を示す必要があるとしています。"
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "アカウントのログイン情報、IPアドレス、通信量。出金には認証済みの電話番号が必要です。50米ドルを超える出金には本人確認も必要です。WindowsとAndroidのクライアントはクローズドソースです。"
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Mysterium のモニタリングが ${WORKER_NAME} 上のノードを失敗と判定しているため、ノード自身のチェックではすべてのポートに到達できると出ていても、多くの購入者が選ぶノード一覧から外されています。まず、ノードに /dev/net/tun と SETUID/SETGID があることを確認してください。これらがないと同じように失敗します: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 これらが揃っている場合、よくある原因は、${WORKER_NAME} の前にあるルーターが、外部からのパケットがそのポートに届いた後、ノードの応答の UDP 送信元ポートを書き換えることです。ガイドのテストを参照してください: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME} 上のノードの直近 5 回の VPN セッションは、いずれもデータを送らないまま約 1 分で終了しました。そのため、オンラインに見えても何も稼いでいません。考えられる原因は ${WORKER_NAME} の前にあるルーターです。外部からのパケットがあるポートに届くと、ルーターはそのポートからのノードの以降の応答の送信元ポートを書き換えます。どのセッションもそうしたパケット(ノード自身のポートチェック)から始まるため、購入者はノードの応答を破棄してしまいます。ポート範囲を広げても効果はありません。ガイドのテストと対処法を参照してください: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports セッションがデータを運ぶと、この表示は消えます。"
   source: "bfb5d5c77bf3"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "毎月"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "ウォレットの残高が現在のトランザクション手数料の 4 倍以上になると、毎月 Ethereum メインネット上の USDC で支払われます。それ未満の残高は翌月に繰り越されます。2026 年 9 月の支払いまでは STORJ トークンでした。ダッシュボードはポート 14002 です。"
-  source: "6208f04947d2"
+  text: "このウォレットへの未払いの収益が現在のトランザクション手数料の 4 倍以上になると、毎月 Ethereum メインネット上の USDC で支払われます。それ未満の金額は翌月に繰り越されます。2026 年 9 月の支払いまでは STORJ トークンでした。ダッシュボードはポート 14002 です。"
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "残高が手数料に基づく最低額を超えると、毎月 Ethereum メインネット上の USDC で、WALLET のアドレスに支払われます。2026 年 9 月の支払いまでは STORJ トークンでした。zkSync Era での支払いは 2026 年 9 月 1 日に終了しました。"
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai は 2016 年に法人化し、2018 年にマーケットプレイスを開始しました。"
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Vast.ai でホストをしている Trustpilot のレビュアー 4 人が、2026 年 7 月から 9 月にかけて、サポートが返答して問題を解決してくれたと報告しています。マシンの認証やホストソフトウェアのセットアップなどです。1 人は、最初の返答までに何度かやり取りが必要だったと書いています。"
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter は、Windows、Mac、Linux、Android で利用できる帯域共有プラットフォームです。共有した帯域に対して最大 $1/GB を支払うとしており、最低支払額は $20 です。従来の帯域共有アプリと同様に、正当なトラフィックを家庭用回線経由で送ります。\n"
   source: "4c6a5b747327"
