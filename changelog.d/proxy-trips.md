@@ -1,1 +1,0 @@
-- Keep proxy watchdog holds in effect when a tunnel start is retried, a copy is moved, or an interrupted move is recovered.

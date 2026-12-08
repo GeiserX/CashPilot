@@ -1,3 +1,0 @@
-- Give services time to shut down before removal so retained volumes can be flushed.
-- Preserve the saved deployment spec when a tracking update has no usable spec.
-- Clear SQLite rollback diagnostics when closing a shared connection.

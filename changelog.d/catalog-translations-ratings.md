@@ -1,4 +1,0 @@
-- Storj's payout note now says the minimum applies to a wallet's unpaid earnings, not to money already in the wallet.
-- ByteLixir's disclosure now says that buyers must show ID, business registration and intended use, while the buyer list stays unpublished.
-- Vast.ai's support rating now cites hosts who report that support answered them.
-- Fix translations that reversed or blurred the English: Theta Edge leaving beta (Filipino), Mysterium's missing tun device and capabilities (Dutch), and Storj's advice against typing an IP address directly (German, Korean, Dutch, Portuguese, Vietnamese, Chinese).

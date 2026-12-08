@@ -1,2 +1,0 @@
-- Correct device limits for EarnApp, PacketStream, ProxyBase Peer and Repocket, and point Repocket users to the current API key page.
-- Update Nodepay and Titan setup and rewards information, and correct the collection methods for ByteLixir, Teneo and Titan.

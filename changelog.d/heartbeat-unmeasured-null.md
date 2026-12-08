@@ -1,1 +1,0 @@
-- Phones no longer show $0.00 for a platform nothing has measured yet. A platform with one reading, or only readings that cannot be priced, now comes back as no reading in the heartbeat reply, so the app shows a dash.

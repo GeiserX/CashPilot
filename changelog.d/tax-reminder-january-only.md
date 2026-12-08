@@ -1,1 +1,0 @@
-- The yearly income-export reminder appears in the bell and sends at most one notification in January, when the previous calendar year is complete.

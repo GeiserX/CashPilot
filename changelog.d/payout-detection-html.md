@@ -1,2 +1,0 @@
-- Use the latest closing balance to see whether an overdue payout balance grew, and refresh pending payout conversions when the dashboard currency changes.
-- Report an error if PacketStream’s account balance is missing or invalid.

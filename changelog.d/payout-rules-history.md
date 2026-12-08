@@ -1,2 +1,0 @@
-- Apply Bitping’s strict cash-out threshold and Repocket’s lower minimum after the first payout.
-- Record Grass Stage 2 claims in USDC, ask for the currency of an earlier Grass payout, and show the current P2P ticker for Sentinel payouts.

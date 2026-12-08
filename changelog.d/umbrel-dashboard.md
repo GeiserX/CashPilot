@@ -1,1 +1,0 @@
-- Add an Umbrel dashboard package that connects to CashPilot workers on separate Linux systems.
