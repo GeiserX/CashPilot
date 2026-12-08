@@ -9,6 +9,7 @@ they pay.
 |---|---|---|
 | [Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn) | Single-board computers, mini PCs and small low-power boxes that run CashPilot and its earners around the clock | — |
 | [FreshMiners](https://freshminers.com/?ref=35) | DePIN hardware such as GEODNET GNSS receivers and YOM nodes, shipped from the Netherlands, for the DePIN services CashPilot tracks | — |
+| [Unraid](https://unraid.net/pricing?via=b4de8c) | NAS and Docker/VM OS for the home server that runs CashPilot and its earners; CashPilot, its worker and its socket proxy install from the Community Applications tab via `GeiserX/docker-templates` | — |
 
 ## Crypto taxes and wallets
 

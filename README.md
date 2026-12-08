@@ -144,6 +144,7 @@ If you run CashPilot on home hardware and keep what it pays, these tools and dis
 
 - **[Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn)** — single-board computers, mini PCs and small low-power boxes that run CashPilot and its earners around the clock.
 - **[FreshMiners](https://freshminers.com/?ref=35)** — DePIN hardware such as GEODNET GNSS receivers and YOM nodes, shipped from the Netherlands, for the DePIN services CashPilot tracks.
+- **[Unraid](https://unraid.net/pricing?via=b4de8c)** — NAS and Docker/VM OS for the home server that runs CashPilot and its earners; CashPilot, its worker and its socket proxy install from the Community Applications tab via `GeiserX/docker-templates`.
 - **[CoinTracking](https://cointracking.info?ref=G962413)** — crypto tax reports and portfolio tracking for the coins your services pay out; **10% off** with code `G962413`.
 - **[CoinLedger](https://coinledger.io?fpr=yzipn7)** — crypto tax reports from your wallets and exchanges; **10% off** with code `CRYPTOTAX10`.
 - **[Koinly](https://koinly.io/?via=FFF185D5)** — crypto tax reports; CashPilot's [income export](https://geiserx.github.io/CashPilot/income-export/) writes a file that Koinly imports as it is.
