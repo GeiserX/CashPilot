@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Bandwidth. Bytelixir menjual bandwidth internet residensial Anda yang tidak terpakai melalui jaringan proxy-nya."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Ya. Pembeli merutekan lalu lintas melalui alamat IP Anda; Bytelixir tidak memublikasikan daftar pembeli atau rincian penyaringan pembeli secara publik."
-  source: "77e2fb49a824"
+  text: "Ya. Pembeli merutekan lalu lintas melalui alamat IP Anda. Bytelixir tidak memublikasikan daftar pembelinya, tetapi kebijakan penggunaan etisnya menyebutkan bahwa setiap pembeli harus menunjukkan identitas resmi dari pemerintah, registrasi usahanya, dan tujuan penggunaannya sebelum mendapat akses."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Informasi login akun, alamat IP, dan volume lalu lintas Anda. Penarikan memerlukan nomor telepon yang sudah diverifikasi. Penarikan di atas 50 USD juga memerlukan verifikasi identitas. Klien Windows dan Android bersumber tertutup."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Pemantauan Mysterium menandai node di ${WORKER_NAME} sebagai gagal, sehingga node tidak masuk daftar node yang dipilih sebagian besar pembeli, bahkan saat pemeriksaan node itu sendiri menyatakan semua port dapat dijangkau. Pertama, pastikan node memiliki /dev/net/tun dan SETUID/SETGID, karena tanpa itu node gagal dengan cara yang sama: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Jika itu sudah ada, penyebab umumnya adalah router di depan ${WORKER_NAME} yang menulis ulang port sumber UDP dari jawaban node begitu paket dari luar mencapai port tersebut. Lihat pengujiannya di panduan: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "Lima sesi VPN terakhir dari node di ${WORKER_NAME} masing-masing berakhir setelah sekitar satu menit tanpa memindahkan data, sehingga node tidak menghasilkan apa pun meskipun terlihat online. Kemungkinan penyebabnya adalah router di depan ${WORKER_NAME}: begitu paket dari luar mencapai sebuah port, router menulis ulang port sumber dari jawaban node berikutnya dari port itu, dan setiap sesi dimulai dengan paket seperti itu (pemeriksaan port oleh node itu sendiri), sehingga pembeli membuang jawaban node. Rentang port yang lebih lebar tidak membantu. Lihat pengujian dan perbaikannya di panduan: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Peringatan ini hilang begitu ada sesi yang membawa data."
   source: "bfb5d5c77bf3"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Bulanan"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Dibayar bulanan dalam USDC di mainnet Ethereum begitu saldo dompet setidaknya empat kali biaya transaksi saat ini; saldo yang lebih kecil dibawa ke bulan berikutnya. Token STORJ hingga pembayaran September 2026. Dasbor di port 14002."
-  source: "6208f04947d2"
+  text: "Dibayar bulanan dalam USDC di mainnet Ethereum begitu penghasilan yang belum dibayarkan untuk dompet ini setidaknya empat kali biaya transaksi saat ini; jumlah yang lebih kecil dibawa ke bulan berikutnya. Token STORJ hingga pembayaran September 2026. Dasbor di port 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Dibayar bulanan dalam USDC di mainnet Ethereum ke alamat di WALLET begitu saldo melewati minimum berbasis biaya. Token STORJ hingga pembayaran September 2026; pembayaran zkSync Era berakhir 1 September 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai berdiri sebagai perusahaan pada 2016 dan meluncurkan marketplace-nya pada 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Empat pengulas Trustpilot yang menjadi host di Vast.ai melaporkan, dari Juli hingga September 2026, bahwa tim dukungan menjawab dan memperbaiki masalah mereka, seperti verifikasi mesin dan penyiapan perangkat lunak host. Satu orang mengatakan jawaban pertama butuh beberapa kali bolak-balik."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter adalah platform berbagi bandwidth yang tersedia di Windows, Mac, Linux, dan Android. Platform ini mengklaim membayar hingga $1/GB bandwidth yang dibagikan dengan ambang pembayaran minimum $20. Platform ini bekerja mirip dengan aplikasi berbagi bandwidth tradisional, meneruskan lalu lintas yang sah melalui koneksi residensial.\n"
   source: "4c6a5b747327"

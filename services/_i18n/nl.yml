@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Bandbreedte. Bytelixir verkoopt je ongebruikte residentiële internetbandbreedte via zijn proxynetwerk."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Ja. Kopers sturen verkeer via jouw IP-adres; Bytelixir publiceert geen openbare lijst van kopers en geen details over hoe ze worden gescreend."
-  source: "77e2fb49a824"
+  text: "Ja. Kopers sturen verkeer via jouw IP-adres. Bytelixir publiceert geen lijst van zijn kopers, maar volgens zijn beleid voor ethisch gebruik moet elke koper een officieel identiteitsbewijs, zijn bedrijfsregistratie en het beoogde gebruik tonen voordat hij toegang krijgt."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Je inloggegevens, IP-adres en verkeersvolume. Voor uitbetalingen is een geverifieerd telefoonnummer vereist. Bij uitbetalingen boven 50 USD moet je ook je identiteit verifiëren. De Windows- en Android-clients hebben gesloten broncode."
   source: "ff865a587075"
@@ -2180,8 +2180,8 @@ mysterium.docker.health_signals.1.means:
   text: "Geen enkele VPN-sessie in de afgelopen 6 uur bereikte deze node rechtstreeks. Elke sessie viel terug op hole punching, en veel kopers krijgen op die manier geen verbinding, dus de node verdient minder. De UDP-poorten zijn niet bereikbaar vanaf het internet. Stuur op je router het UDP-poortbereik ${UDP_PORTS} (start:end, aan beide kanten hetzelfde bereik) door naar ${HOST_ADDRESS}. Dit verdwijnt vanzelf zodra een sessie rechtstreeks verbinding maakt."
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
-  text: "De monitoring van Mysterium markeert de node op ${WORKER_NAME} als mislukt, waardoor hij niet in de nodelijst staat waaruit de meeste kopers kiezen, zelfs als zijn eigen controle zegt dat elke poort bereikbaar is. Controleer eerst of de node /dev/net/tun en SETUID/SETGID heeft, want die laten hem op dezelfde manier mislukken: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Als die in orde zijn, is een veelvoorkomende oorzaak dat de router vóór ${WORKER_NAME} de UDP-bronpoort van de antwoorden van de node herschrijft zodra een pakket van buitenaf die poort heeft bereikt. Zie de test in de handleiding: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  text: "De monitoring van Mysterium markeert de node op ${WORKER_NAME} als mislukt, waardoor hij niet in de nodelijst staat waaruit de meeste kopers kiezen, zelfs als zijn eigen controle zegt dat elke poort bereikbaar is. Controleer eerst of de node /dev/net/tun en SETUID/SETGID heeft, want het ontbreken daarvan veroorzaakt dezelfde fout: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Als die in orde zijn, is een veelvoorkomende oorzaak dat de router vóór ${WORKER_NAME} de UDP-bronpoort van de antwoorden van de node herschrijft zodra een pakket van buitenaf die poort heeft bereikt. Zie de test in de handleiding: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "De laatste vijf VPN-sessies van de node op ${WORKER_NAME} eindigden elk na ongeveer een minuut zonder dat er data was verplaatst, dus hij verdient niets terwijl hij online lijkt. De waarschijnlijke oorzaak is de router vóór ${WORKER_NAME}: zodra een pakket van buitenaf een poort bereikt, herschrijft die de bronpoort van de latere antwoorden van de node vanaf die poort, en elke sessie begint met zo'n pakket (de eigen poortcontrole van de node), dus kopers negeren de antwoorden van de node. Een groter poortbereik helpt niet. Zie de test en de oplossingen in de handleiding: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Dit verdwijnt zodra een sessie data overdraagt."
   source: "bfb5d5c77bf3"
@@ -3434,7 +3434,7 @@ storj.docker.env.EMAIL.description:
   text: "E-mailadres voor meldingen aan de operator"
   source: "7ff1fa835a7b"
 storj.docker.env.ADDRESS.description:
-  text: "DDNS-hostnaam met poort (bijv. mynode.ddns.net:28967) -- sterk aan te raden boven een vast IP-adres, waardoor de node onbereikbaar wordt op de dag dat je internetprovider je ongemerkt een nieuw adres geeft. Poort 28967 moet worden doorgestuurd (TCP+UDP)"
+  text: "DDNS-hostnaam met poort (bijv. mynode.ddns.net:28967) -- sterk aan te raden boven een rechtstreeks ingevuld IP-adres, waardoor de node onbereikbaar wordt op de dag dat je internetprovider je ongemerkt een nieuw adres geeft. Poort 28967 moet worden doorgestuurd (TCP+UDP)"
   source: "408df4211220"
 storj.docker.env.STORAGE.description:
   text: "Maximale schijfruimte om toe te wijzen (bijv. 2TB). Gebruik draaiende schijven (HDD), geen SSD"
@@ -3455,7 +3455,7 @@ storj.docker.critical_volumes.1.holds:
   text: "Opgeslagen klantdata en het ingehouden bedrag van de node. Als je die kwijtraakt, wordt de node gediskwalificeerd en verlies je het ingehouden saldo."
   source: "82eec0646b75"
 storj.docker.health_signals.0.means:
-  text: "Het Storj-netwerk kan je node niet terugbellen op het opgegeven ADDRESS, dus satellieten tellen hem als offline: er komt geen nieuwe data meer binnen, de egress-inkomsten vallen stil en langdurige offline tijd leidt tot schorsing. Controleer of ADDRESS overeenkomt met je HUIDIGE openbare IP-adres (gebruik een DDNS-hostnaam, geen vast IP-adres, zodat een nieuw adres van je internetprovider de node niet onbereikbaar kan maken) en of poort 28967 TCP+UDP naar deze machine wordt doorgestuurd."
+  text: "Het Storj-netwerk kan je node niet terugbellen op het opgegeven ADDRESS, dus satellieten tellen hem als offline: er komt geen nieuwe data meer binnen, de egress-inkomsten vallen stil en langdurige offline tijd leidt tot schorsing. Controleer of ADDRESS overeenkomt met je HUIDIGE openbare IP-adres (gebruik een DDNS-hostnaam, geen rechtstreeks ingevuld IP-adres, zodat een nieuw adres van je internetprovider de node niet onbereikbaar kan maken) en of poort 28967 TCP+UDP naar deze machine wordt doorgestuurd."
   source: "dae57f7f1fd0"
 storj.earnings.notes:
   text: "$1.35/TB opgeslagen + $1/TB egress + $1/TB audit/reparatie sinds 1 september 2026. De inkomsten groeien met de opgeslagen data en de leeftijd van de node. In de eerste 9 maanden wordt 75%, daarna 50% en daarna 25% van de inkomsten ingehouden; de helft van het ingehouden bedrag komt terug in maand 16 en de rest bij een graceful exit. Poort 28967 moet worden doorgestuurd."
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Maandelijks"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Maandelijks uitbetaald in USDC op het Ethereum-mainnet zodra het walletsaldo minstens vier keer de actuele transactiekosten is; kleinere saldi schuiven door naar de volgende maand. STORJ-token tot en met de uitbetaling van september 2026. Dashboard op poort 14002."
-  source: "6208f04947d2"
+  text: "Maandelijks uitbetaald in USDC op het Ethereum-mainnet zodra de nog niet uitbetaalde inkomsten voor deze wallet minstens vier keer de actuele transactiekosten zijn; kleinere bedragen schuiven door naar de volgende maand. STORJ-token tot en met de uitbetaling van september 2026. Dashboard op poort 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Maandelijks uitbetaald in USDC op het Ethereum-mainnet naar het adres in WALLET zodra het saldo boven het minimum uitkomt dat van de transactiekosten afhangt. STORJ-token tot en met de uitbetaling van september 2026; uitbetalingen via zkSync Era zijn op 1 september 2026 gestopt."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai werd in 2016 opgericht en lanceerde de marktplaats in 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Vier reviewers op Trustpilot die machines op Vast.ai hosten, melden van juli tot september 2026 dat de support antwoordde en hun problemen oploste, zoals de verificatie van een machine en het instellen van de hostsoftware. Eén schrijft dat het eerste antwoord wat heen en weer kostte."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter is een platform voor het delen van bandbreedte, beschikbaar voor Windows, Mac, Linux en Android. Het beweert tot $1/GB gedeelde bandbreedte te betalen, met een minimale uitbetalingsdrempel van $20. Het platform werkt vergelijkbaar met traditionele apps voor het delen van bandbreedte en stuurt legitiem verkeer via residentiële verbindingen.\n"
   source: "4c6a5b747327"

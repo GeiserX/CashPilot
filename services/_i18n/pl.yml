@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Przepustowość. Bytelixir sprzedaje niewykorzystaną przepustowość Twojego domowego łącza internetowego przez swoją sieć proxy."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Tak. Kupujący kierują ruch przez Twój adres IP; Bytelixir nie publikuje publicznej listy kupujących ani szczegółów ich weryfikacji."
-  source: "77e2fb49a824"
+  text: "Tak. Kupujący kierują ruch przez Twój adres IP. Bytelixir nie publikuje listy swoich kupujących, ale jego zasady etycznego korzystania mówią, że każdy kupujący musi przedstawić urzędowy dokument tożsamości, rejestrację swojej firmy i zamierzony sposób użycia, zanim otrzyma dostęp."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Dane logowania do konta, adres IP i wielkość ruchu. Wypłaty wymagają zweryfikowanego numeru telefonu. Przy wypłatach powyżej 50 USD wymagana jest też weryfikacja tożsamości. Klienci dla Windows i Androida mają zamknięty kod źródłowy."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Monitoring Mysterium oznacza węzeł na ${WORKER_NAME} jako niesprawny, więc nie trafia on na listę węzłów, z której wybiera większość kupujących, nawet gdy jego własna kontrola mówi, że każdy port jest osiągalny. Najpierw upewnij się, że węzeł ma /dev/net/tun oraz SETUID/SETGID, bo ich brak daje taki sam błąd: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Gdy to jest w porządku, częstą przyczyną jest router przed ${WORKER_NAME}, który przepisuje port źródłowy UDP odpowiedzi węzła, gdy tylko pakiet z zewnątrz dotrze do tego portu. Zobacz test w przewodniku: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "Ostatnie pięć sesji VPN węzła na ${WORKER_NAME} kończyło się po około minucie bez przesłania danych, więc węzeł nic nie zarabia, choć wygląda na aktywny. Prawdopodobną przyczyną jest router przed ${WORKER_NAME}: gdy pakiet z zewnątrz dotrze do portu, router przepisuje port źródłowy kolejnych odpowiedzi węzła z tego portu, a każda sesja zaczyna się od takiego pakietu (własnej kontroli portów węzła), więc kupujący odrzucają odpowiedzi węzła. Szerszy zakres portów nie pomoże. Zobacz test i rozwiązania w przewodniku: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Komunikat zniknie, gdy jakaś sesja prześle dane."
   source: "bfb5d5c77bf3"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Co miesiąc"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Wypłacane co miesiąc w USDC w sieci głównej Ethereum, gdy saldo portfela wynosi co najmniej czterokrotność bieżącej opłaty transakcyjnej; mniejsze salda przechodzą na kolejny miesiąc. Do wypłaty za wrzesień 2026 w tokenie STORJ. Panel na porcie 14002."
-  source: "6208f04947d2"
+  text: "Wypłacane co miesiąc w USDC w sieci głównej Ethereum, gdy niewypłacone zarobki dla tego portfela wynoszą co najmniej czterokrotność bieżącej opłaty transakcyjnej; mniejsze kwoty przechodzą na kolejny miesiąc. Do wypłaty za wrzesień 2026 w tokenie STORJ. Panel na porcie 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Wypłacane co miesiąc w USDC w sieci głównej Ethereum na adres z WALLET, gdy saldo przekroczy minimum zależne od opłat. Do wypłaty za wrzesień 2026 w tokenie STORJ; wypłaty przez zkSync Era zakończyły się 1 września 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai zarejestrowano jako spółkę w 2016 roku, a rynek uruchomiono w 2018 roku."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Czterech recenzentów na Trustpilot, którzy udostępniają maszyny na Vast.ai, pisze od lipca do września 2026, że wsparcie odpowiedziało i rozwiązało ich problemy, takie jak weryfikacja maszyny czy konfiguracja oprogramowania hosta. Jeden pisze, że do pierwszej odpowiedzi trzeba było kilka razy wymienić wiadomości."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter to platforma udostępniania przepustowości dostępna na Windows, Mac, Linuksa i Androida. Deklaruje wypłatę do $1/GB udostępnionej przepustowości przy minimalnym progu wypłaty $20. Platforma działa podobnie jak klasyczne aplikacje udostępniania przepustowości, kierując legalny ruch przez łącza domowe.\n"
   source: "4c6a5b747327"

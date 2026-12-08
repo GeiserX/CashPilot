@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Băng thông. Bytelixir bán băng thông internet dân cư chưa dùng đến của bạn qua mạng proxy của mình."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Có. Người mua định tuyến lưu lượng qua địa chỉ IP của bạn; Bytelixir không công bố danh sách người mua hay chi tiết về cách thẩm định họ."
-  source: "77e2fb49a824"
+  text: "Có. Người mua định tuyến lưu lượng qua địa chỉ IP của bạn. Bytelixir không công bố danh sách người mua của mình, nhưng chính sách sử dụng có đạo đức của họ nói rằng mỗi người mua phải xuất trình giấy tờ tùy thân do nhà nước cấp, đăng ký kinh doanh và mục đích sử dụng trước khi được cấp quyền truy cập."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Thông tin đăng nhập tài khoản, địa chỉ IP và lưu lượng truy cập của bạn. Bạn cần số điện thoại đã xác minh để rút tiền. Khoản rút trên 50 USD cũng yêu cầu xác minh danh tính. Ứng dụng khách cho Windows và Android có mã nguồn đóng."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Hệ thống giám sát của Mysterium đánh dấu nút trên ${WORKER_NAME} là thất bại, nên nút bị loại khỏi danh sách nút mà hầu hết người mua chọn, kể cả khi lần kiểm tra của chính nút cho biết mọi cổng đều truy cập được. Trước tiên hãy đảm bảo nút có /dev/net/tun và SETUID/SETGID, vì thiếu chúng cũng gây lỗi y như vậy: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Khi đã có những thứ đó, nguyên nhân thường gặp là router phía trước ${WORKER_NAME} ghi đè cổng nguồn UDP trong các phản hồi của nút sau khi một gói tin từ bên ngoài đã tới cổng đó. Xem bài kiểm tra trong hướng dẫn: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "Năm phiên VPN gần nhất của nút trên ${WORKER_NAME} đều kết thúc sau khoảng một phút mà không truyền dữ liệu nào, nên nút không kiếm được gì dù trông như đang trực tuyến. Nguyên nhân có thể là router phía trước ${WORKER_NAME}: khi một gói tin từ bên ngoài tới một cổng, nó ghi đè cổng nguồn trong các phản hồi sau đó của nút từ cổng này, và mọi phiên đều bắt đầu bằng một gói tin như vậy (lần kiểm tra cổng của chính nút), nên người mua bỏ qua các phản hồi của nút. Dải cổng rộng hơn không giúp được gì. Xem bài kiểm tra và cách khắc phục trong hướng dẫn: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Cảnh báo này biến mất khi có một phiên truyền dữ liệu."
   source: "bfb5d5c77bf3"
@@ -3434,7 +3434,7 @@ storj.docker.env.EMAIL.description:
   text: "Địa chỉ email để nhận thông báo dành cho người vận hành"
   source: "7ff1fa835a7b"
 storj.docker.env.ADDRESS.description:
-  text: "Tên máy DDNS kèm cổng (ví dụ mynode.ddns.net:28967) -- rất nên dùng thay cho IP cố định, vì IP cố định sẽ khiến nút mất kết nối vào ngày ISP âm thầm cấp lại IP. Cổng 28967 phải được chuyển tiếp (TCP+UDP)"
+  text: "Tên máy DDNS kèm cổng (ví dụ mynode.ddns.net:28967) -- rất nên dùng thay cho địa chỉ IP trực tiếp, vì địa chỉ IP trực tiếp sẽ khiến nút mất kết nối vào ngày ISP âm thầm cấp lại IP. Cổng 28967 phải được chuyển tiếp (TCP+UDP)"
   source: "408df4211220"
 storj.docker.env.STORAGE.description:
   text: "Dung lượng đĩa tối đa cấp phát (ví dụ 2TB). Dùng ổ cứng cơ (HDD), không dùng SSD"
@@ -3455,7 +3455,7 @@ storj.docker.critical_volumes.1.holds:
   text: "Dữ liệu khách hàng đã lưu và khoản tiền bị giữ của nút. Mất nó khiến nút bị loại và mất số dư đang bị giữ."
   source: "82eec0646b75"
 storj.docker.health_signals.0.means:
-  text: "Mạng Storj không kết nối ngược lại được tới nút của bạn tại ADDRESS đã công bố, nên các satellite coi nó là ngoại tuyến: dữ liệu mới ngừng đến, thu nhập từ lưu lượng ra đứng yên, và ngoại tuyến kéo dài sẽ dẫn đến bị tạm ngưng. Hãy kiểm tra ADDRESS khớp với IP công khai HIỆN TẠI của bạn (dùng tên máy DDNS, không dùng IP cố định, để việc ISP cấp lại IP không làm nút mất kết nối) và cổng 28967 TCP+UDP được chuyển tiếp tới máy này."
+  text: "Mạng Storj không kết nối ngược lại được tới nút của bạn tại ADDRESS đã công bố, nên các satellite coi nó là ngoại tuyến: dữ liệu mới ngừng đến, thu nhập từ lưu lượng ra đứng yên, và ngoại tuyến kéo dài sẽ dẫn đến bị tạm ngưng. Hãy kiểm tra ADDRESS khớp với IP công khai HIỆN TẠI của bạn (dùng tên máy DDNS, không dùng địa chỉ IP trực tiếp, để việc ISP cấp lại IP không làm nút mất kết nối) và cổng 28967 TCP+UDP được chuyển tiếp tới máy này."
   source: "dae57f7f1fd0"
 storj.earnings.notes:
   text: "$1.35/TB lưu trữ + $1/TB lưu lượng ra + $1/TB kiểm tra/sửa chữa từ ngày 1 tháng 9 năm 2026. Thu nhập tăng theo dữ liệu lưu trữ và tuổi của nút. Trong 9 tháng đầu, 75%, rồi 50%, rồi 25% thu nhập bị giữ lại; một nửa khoản bị giữ được trả lại vào tháng thứ 16 và phần còn lại khi rời mạng đúng quy trình. Cổng 28967 phải được chuyển tiếp."
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Hằng tháng"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Trả hằng tháng bằng USDC trên Ethereum mainnet khi số dư ví đạt ít nhất bốn lần phí giao dịch hiện tại; số dư nhỏ hơn được chuyển sang tháng sau. Token STORJ cho đến kỳ thanh toán tháng 9 năm 2026. Bảng điều khiển ở cổng 14002."
-  source: "6208f04947d2"
+  text: "Trả hằng tháng bằng USDC trên Ethereum mainnet khi thu nhập chưa được trả cho ví này đạt ít nhất bốn lần phí giao dịch hiện tại; số tiền nhỏ hơn được chuyển sang tháng sau. Token STORJ cho đến kỳ thanh toán tháng 9 năm 2026. Bảng điều khiển ở cổng 14002."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Trả hằng tháng bằng USDC trên Ethereum mainnet vào địa chỉ trong WALLET khi số dư vượt mức tối thiểu dựa trên phí. Token STORJ cho đến kỳ thanh toán tháng 9 năm 2026; thanh toán qua zkSync Era đã kết thúc ngày 1 tháng 9 năm 2026."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai thành lập công ty năm 2016 và ra mắt chợ năm 2018."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Bốn người đánh giá trên Trustpilot là chủ máy trên Vast.ai cho biết, từ tháng 7 đến tháng 9 năm 2026, bộ phận hỗ trợ đã trả lời và xử lý vấn đề của họ, chẳng hạn như xác minh máy và cài đặt phần mềm chủ máy. Một người nói để có câu trả lời đầu tiên phải trao đổi qua lại vài lần."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter là một nền tảng chia sẻ băng thông có trên Windows, Mac, Linux và Android. Họ tuyên bố trả tới $1/GB băng thông chia sẻ với ngưỡng thanh toán tối thiểu $20. Nền tảng hoạt động tương tự các ứng dụng chia sẻ băng thông truyền thống, định tuyến lưu lượng hợp pháp qua các kết nối dân cư.\n"
   source: "4c6a5b747327"

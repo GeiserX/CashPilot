@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "대역폭. Bytelixir는 사용하지 않는 가정용 인터넷 대역폭을 자사 프록시 네트워크를 통해 판매합니다."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "예. 구매자가 사용자의 IP 주소를 통해 트래픽을 보내며, Bytelixir는 구매자 목록이나 심사 세부 정보를 공개하지 않습니다."
-  source: "77e2fb49a824"
+  text: "예. 구매자가 사용자의 IP 주소를 통해 트래픽을 보냅니다. Bytelixir는 구매자 목록을 공개하지 않지만, 윤리적 사용 정책에 따르면 모든 구매자는 접근 권한을 받기 전에 정부 발급 신분증, 사업자 등록, 사용 목적을 제시해야 합니다."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "계정 로그인 정보, IP 주소, 트래픽 사용량입니다. 출금하려면 인증된 전화번호가 필요합니다. 50달러를 초과하는 출금에는 본인 확인도 필요합니다. Windows 및 Android 클라이언트는 비공개 소스입니다."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Mysterium의 모니터링이 ${WORKER_NAME}의 노드를 실패로 표시하여, 노드 자체 점검에서 모든 포트에 접근할 수 있다고 나오더라도 대부분의 구매자가 고르는 노드 목록에서 제외됩니다. 먼저 노드에 /dev/net/tun과 SETUID/SETGID가 있는지 확인하십시오. 이것이 없어도 같은 방식으로 실패합니다: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 이것들이 갖춰져 있다면, 흔한 원인은 외부 패킷이 포트에 도달한 뒤 ${WORKER_NAME} 앞의 라우터가 노드 응답의 UDP 출발지 포트를 다시 쓰는 것입니다. 가이드의 테스트를 참조하십시오: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME}의 노드에서 마지막 VPN 세션 다섯 개가 모두 데이터를 전혀 전송하지 않은 채 약 1분 뒤에 끝났으므로, 온라인으로 보이는 동안에도 아무것도 벌지 못합니다. 가능성이 높은 원인은 ${WORKER_NAME} 앞의 라우터입니다: 외부 패킷이 포트에 도달하면 그 포트에서 나가는 노드의 이후 응답의 출발지 포트를 다시 쓰는데, 모든 세션은 그런 패킷(노드 자체의 포트 점검)으로 시작하므로 구매자가 노드의 응답을 버립니다. 포트 범위를 넓혀도 도움이 되지 않습니다. 가이드의 테스트와 해결 방법을 참조하십시오: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports 세션이 데이터를 전송하면 이 메시지는 사라집니다."
   source: "bfb5d5c77bf3"
@@ -3434,7 +3434,7 @@ storj.docker.env.EMAIL.description:
   text: "운영자 알림을 받을 이메일 주소"
   source: "7ff1fa835a7b"
 storj.docker.env.ADDRESS.description:
-  text: "포트가 포함된 DDNS 호스트 이름(예: mynode.ddns.net:28967) -- 고정 IP보다 강력히 권장합니다. 고정 IP를 쓰면 ISP가 예고 없이 IP를 바꾸는 날 노드가 연결되지 않습니다. 포트 28967을 포워딩해야 합니다(TCP+UDP)"
+  text: "포트가 포함된 DDNS 호스트 이름(예: mynode.ddns.net:28967) -- IP 주소를 직접 입력하는 것보다 강력히 권장합니다. IP 주소를 직접 입력하면 ISP가 예고 없이 IP를 바꾸는 날 노드가 연결되지 않습니다. 포트 28967을 포워딩해야 합니다(TCP+UDP)"
   source: "408df4211220"
 storj.docker.env.STORAGE.description:
   text: "할당할 최대 디스크 공간(예: 2TB). SSD가 아닌 회전식 디스크(HDD)를 사용하십시오"
@@ -3455,7 +3455,7 @@ storj.docker.critical_volumes.1.holds:
   text: "저장된 고객 데이터와 노드의 보류 금액입니다. 이를 잃으면 노드가 실격되고 보류된 잔액을 몰수당합니다."
   source: "82eec0646b75"
 storj.docker.health_signals.0.means:
-  text: "Storj 네트워크가 공지된 ADDRESS로 노드에 다시 연결할 수 없어 위성이 노드를 오프라인으로 집계합니다: 새 데이터가 들어오지 않고, 이그레스 수입이 멈추며, 오프라인 상태가 오래 지속되면 정지됩니다. ADDRESS가 현재 공개 IP와 일치하는지(ISP가 IP를 바꿔도 노드가 끊기지 않도록 고정 IP가 아닌 DDNS 호스트 이름을 사용), 그리고 포트 28967 TCP+UDP가 이 머신으로 포워딩되는지 확인하십시오."
+  text: "Storj 네트워크가 공지된 ADDRESS로 노드에 다시 연결할 수 없어 위성이 노드를 오프라인으로 집계합니다: 새 데이터가 들어오지 않고, 이그레스 수입이 멈추며, 오프라인 상태가 오래 지속되면 정지됩니다. ADDRESS가 현재 공개 IP와 일치하는지(ISP가 IP를 바꿔도 노드가 끊기지 않도록 IP 주소를 직접 입력하지 말고 DDNS 호스트 이름을 사용), 그리고 포트 28967 TCP+UDP가 이 머신으로 포워딩되는지 확인하십시오."
   source: "dae57f7f1fd0"
 storj.earnings.notes:
   text: "2026년 9월 1일부터 저장 $1.35/TB + 이그레스 $1/TB + 감사/복구 $1/TB. 수익은 저장된 데이터와 노드 연차에 따라 늘어납니다. 처음 9개월 동안 수익의 75%, 이어서 50%, 25%가 보류되며, 보류 금액의 절반은 16개월째에, 나머지는 정상 탈퇴(graceful exit) 시에 돌려받습니다. 포트 28967을 포워딩해야 합니다."
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "매월"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "지갑 잔액이 현재 거래 수수료의 최소 네 배가 되면 매월 Ethereum 메인넷의 USDC로 지급되며, 그보다 적은 잔액은 다음 달로 이월됩니다. 2026년 9월 지급까지는 STORJ 토큰이었습니다. 대시보드는 포트 14002에 있습니다."
-  source: "6208f04947d2"
+  text: "이 지갑의 아직 지급되지 않은 수익이 현재 거래 수수료의 최소 네 배가 되면 매월 Ethereum 메인넷의 USDC로 지급되며, 그보다 적은 금액은 다음 달로 이월됩니다. 2026년 9월 지급까지는 STORJ 토큰이었습니다. 대시보드는 포트 14002에 있습니다."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "잔액이 수수료 기반 최소 금액을 넘으면 매월 Ethereum 메인넷의 USDC로 WALLET의 주소에 지급됩니다. 2026년 9월 지급까지는 STORJ 토큰이었으며, zkSync Era 지급은 2026년 9월 1일에 종료되었습니다."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai는 2016년에 법인을 설립했고 2018년에 마켓플레이스를 출시했습니다."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Vast.ai에서 호스트로 활동하는 Trustpilot 리뷰어 4명이 2026년 7월부터 9월 사이에 지원팀이 답변하고 머신 인증, 호스트 소프트웨어 설정 같은 문제를 해결해 주었다고 보고합니다. 한 명은 첫 답변을 받기까지 몇 차례 주고받아야 했다고 말합니다."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter는 Windows, Mac, Linux, Android에서 사용할 수 있는 대역폭 공유 플랫폼입니다. 공유한 대역폭에 대해 최대 $1/GB를 지급한다고 주장하며, 최소 지급 기준액은 $20입니다. 이 플랫폼은 전통적인 대역폭 공유 앱과 비슷하게 작동하며, 정당한 트래픽을 가정용 연결로 보냅니다.\n"
   source: "4c6a5b747327"

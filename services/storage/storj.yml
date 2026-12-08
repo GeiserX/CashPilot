@@ -181,7 +181,7 @@ cashout:
   # so the threshold moves with gas (roughly $50 to $70 in the docs' examples)
   # and anything below it rolls into the next month.
   currency: USD
-  notes: "Paid monthly in USDC on Ethereum mainnet once the wallet balance is at least four times the current transaction fee; smaller balances roll into the next month. STORJ token until the September 2026 payout. Dashboard at port 14002."
+  notes: "Paid monthly in USDC on Ethereum mainnet once the unpaid earnings for this wallet are at least four times the current transaction fee; smaller amounts roll into the next month. STORJ token until the September 2026 payout. Dashboard at port 14002."
 
 platforms: [docker, windows, linux]
 

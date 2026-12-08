@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "带宽。Bytelixir 通过其代理网络出售你闲置的住宅网络带宽。"
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "是。买家通过你的 IP 地址转发流量；Bytelixir 没有公开买家名单或审核细节。"
-  source: "77e2fb49a824"
+  text: "是。买家通过你的 IP 地址转发流量。Bytelixir 没有公开买家名单，但其道德使用政策规定，每个买家在获得访问权限之前都必须出示政府签发的身份证件、企业注册信息和预期用途。"
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "您的账户登录信息、IP 地址和流量用量。提现需要已验证的电话号码。提现超过 50 美元时还需验证身份。Windows 和 Android 客户端均为闭源软件。"
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Mysterium 的监控将 ${WORKER_NAME} 上的节点标记为失败，因此它不会出现在大多数买家挑选节点所用的列表中，即使节点自身的检查显示所有端口都可访问。请先确认节点拥有 /dev/net/tun 和 SETUID/SETGID，缺少它们也会导致同样的失败：https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 这些都没问题时，一个常见原因是 ${WORKER_NAME} 前面的路由器：一旦有来自外部的数据包到达该端口，它就会改写节点应答的 UDP 源端口。请参阅指南中的测试方法：https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME} 上节点最近的五个 VPN 会话，每个都在约一分钟后结束且没有传输任何数据，因此它看起来在线，却没有收益。可能的原因是 ${WORKER_NAME} 前面的路由器：一旦有来自外部的数据包到达某个端口，它就会改写节点之后从该端口发出的应答的源端口，而每个会话都以这样的数据包开始（节点自己的端口检查），所以买家会丢弃节点的应答。扩大端口范围没有帮助。请参阅指南中的测试和修复方法：https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports 一旦有会话传输了数据，此提示就会消失。"
   source: "bfb5d5c77bf3"
@@ -3434,7 +3434,7 @@ storj.docker.env.EMAIL.description:
   text: "用于接收运营者通知的电子邮件地址"
   source: "7ff1fa835a7b"
 storj.docker.env.ADDRESS.description:
-  text: "带端口的 DDNS 主机名（例如 mynode.ddns.net:28967）-- 强烈建议使用它而不是固定 IP，否则网络运营商哪天悄悄更换了你的 IP，节点就会失联。端口 28967 必须转发（TCP+UDP）"
+  text: "带端口的 DDNS 主机名（例如 mynode.ddns.net:28967）-- 强烈建议使用它而不是直接填写的 IP 地址，否则网络运营商哪天悄悄更换了你的 IP，节点就会失联。端口 28967 必须转发（TCP+UDP）"
   source: "408df4211220"
 storj.docker.env.STORAGE.description:
   text: "要分配的最大磁盘空间（例如 2TB）。请使用机械硬盘（HDD），不要用 SSD"
@@ -3455,7 +3455,7 @@ storj.docker.critical_volumes.1.holds:
   text: "已存储的客户数据和节点的暂扣金额。丢失它会导致节点被取消资格，并失去暂扣的余额。"
   source: "82eec0646b75"
 storj.docker.health_signals.0.means:
-  text: "Storj 网络无法通过你公布的 ADDRESS 回连你的节点，因此卫星节点将其视为离线：新数据不再进来，出站流量收入停滞，长时间离线会导致暂停。请检查 ADDRESS 是否与你当前的公网 IP 一致（使用 DDNS 主机名而不是固定 IP，这样网络运营商更换 IP 时节点不会失联），并确认端口 28967 TCP+UDP 已转发到这台机器。"
+  text: "Storj 网络无法通过你公布的 ADDRESS 回连你的节点，因此卫星节点将其视为离线：新数据不再进来，出站流量收入停滞，长时间离线会导致暂停。请检查 ADDRESS 是否与你当前的公网 IP 一致（使用 DDNS 主机名而不是直接填写的 IP 地址，这样网络运营商更换 IP 时节点不会失联），并确认端口 28967 TCP+UDP 已转发到这台机器。"
   source: "dae57f7f1fd0"
 storj.earnings.notes:
   text: "2026 年 9 月 1 日起：每 TB 存储 $1.35 + 每 TB 出站流量 $1 + 每 TB 审计/修复 $1。收益随存储的数据量和节点运行时长增加。前 9 个月依次暂扣 75%、50% 和 25% 的收益；暂扣金额的一半在第 16 个月退还，其余在正常退出（graceful exit）时退还。端口 28967 必须转发。"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "每月"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "当钱包余额至少为当前交易手续费的四倍时，按月在以太坊主网上以 USDC 支付；更少的余额顺延到下个月。2026 年 9 月那次付款之前为 STORJ 代币。仪表板位于端口 14002。"
-  source: "6208f04947d2"
+  text: "当这个钱包的未付收益至少为当前交易手续费的四倍时，按月在以太坊主网上以 USDC 支付；更少的金额顺延到下个月。2026 年 9 月那次付款之前为 STORJ 代币。仪表板位于端口 14002。"
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "余额超过基于手续费的最低额后，按月在以太坊主网上以 USDC 支付到 WALLET 中的地址。2026 年 9 月那次付款之前为 STORJ 代币；zkSync Era 付款已于 2026 年 9 月 1 日停止。"
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai 于 2016 年成立公司，并于 2018 年推出该市场。"
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "四位在 Vast.ai 上做托管方的 Trustpilot 评论者表示，在 2026 年 7 月至 9 月间，客服回复并解决了他们的问题，例如机器验证和托管软件的设置。其中一位说，第一次答复前来回沟通了几次。"
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter 是一个带宽共享平台，支持 Windows、Mac、Linux 和 Android。它声称每共享 1 GB 带宽最多支付 $1，最低付款门槛为 $20。该平台的运作方式与传统带宽共享应用类似，通过住宅网络转发合法流量。\n"
   source: "4c6a5b747327"

@@ -350,8 +350,8 @@ bytelixir.disclosure.sells:
   text: "Bant genişliği. Bytelixir, kullanmadığınız ev internet bant genişliğinizi proxy ağı üzerinden satar."
   source: "e5ef205f49f9"
 bytelixir.disclosure.third_party_traffic:
-  text: "Evet. Alıcılar trafiği IP adresiniz üzerinden yönlendirir; Bytelixir, alıcıların herkese açık bir listesini veya nasıl denetlendiklerine dair ayrıntıları yayımlamaz."
-  source: "77e2fb49a824"
+  text: "Evet. Alıcılar trafiği IP adresiniz üzerinden yönlendirir. Bytelixir alıcılarının listesini yayımlamaz, ancak etik kullanım politikasına göre her alıcı erişim almadan önce resmî bir kimlik belgesi, şirket kaydını ve kullanım amacını göstermek zorundadır."
+  source: "8999a2fae5f6"
 bytelixir.disclosure.data_collected:
   text: "Hesap giriş bilgileriniz, IP adresiniz ve trafik hacminiz. Para çekmek için doğrulanmış bir telefon numarası gerekir. 50 ABD dolarının üzerindeki çekimler ayrıca kimlik doğrulaması gerektirir. Windows ve Android istemcileri kapalı kaynaklıdır."
   source: "ff865a587075"
@@ -2181,7 +2181,7 @@ mysterium.docker.health_signals.1.means:
   source: "86ff9f3ffbb4"
 mysterium.docker.health_probe.checks.0.means:
   text: "Mysterium'un izleme sistemi ${WORKER_NAME} üzerindeki düğümü başarısız olarak işaretliyor; bu yüzden düğüm, kendi kontrolü tüm portlara erişilebildiğini söylese bile çoğu alıcının seçim yaptığı düğüm listesinin dışında kalıyor. Önce düğümde /dev/net/tun ve SETUID/SETGID olduğundan emin olun; bunların eksikliği de aynı şekilde başarısızlığa yol açar: https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0 Bunlar yerindeyse yaygın bir neden, ${WORKER_NAME} önündeki yönlendiricinin, dışarıdan bir paket o porta ulaştıktan sonra düğümün yanıtlarının UDP kaynak portunu değiştirmesidir. Rehberdeki teste bakın: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports"
-  source: "f73f26fa929b"
+  source: "2b5655876243"
 mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME} üzerindeki düğümün son beş VPN oturumunun her biri, hiç veri aktarmadan yaklaşık bir dakika sonra sona erdi; bu yüzden düğüm çevrimiçi görünürken hiçbir şey kazanmıyor. Olası neden ${WORKER_NAME} önündeki yönlendiricidir: dışarıdan bir paket bir porta ulaştığında, düğümün o porttan verdiği sonraki yanıtların kaynak portunu değiştirir ve her oturum böyle bir paketle (düğümün kendi port kontrolüyle) başlar; bu yüzden alıcılar düğümün yanıtlarını düşürür. Daha geniş bir port aralığı işe yaramaz. Rehberdeki teste ve çözümlere bakın: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Bir oturum veri taşıdığında bu uyarı kalkar."
   source: "bfb5d5c77bf3"
@@ -3467,8 +3467,8 @@ storj.payment.frequency:
   text: "Aylık"
   source: "9b11f6b707d2"
 storj.cashout.notes:
-  text: "Cüzdan bakiyesi güncel işlem ücretinin en az dört katı olduğunda Ethereum ana ağında USDC olarak aylık ödenir; daha küçük bakiyeler bir sonraki aya devreder. Eylül 2026 ödemesine kadar STORJ token ile ödeniyordu. Pano 14002 portundadır."
-  source: "6208f04947d2"
+  text: "Bu cüzdan için henüz ödenmemiş kazanç güncel işlem ücretinin en az dört katı olduğunda Ethereum ana ağında USDC olarak aylık ödenir; daha küçük tutarlar bir sonraki aya devreder. Eylül 2026 ödemesine kadar STORJ token ile ödeniyordu. Pano 14002 portundadır."
+  source: "3fcb9bba9aa2"
 storj.payout.notes:
   text: "Bakiye ücrete dayalı minimumu aştığında, WALLET'taki adrese Ethereum ana ağında USDC olarak aylık ödenir. Eylül 2026 ödemesine kadar STORJ token ile ödeniyordu; zkSync Era ödemeleri 1 Eylül 2026'da sona erdi."
   source: "40cd2cdd19a1"
@@ -4183,6 +4183,9 @@ vast-ai.rating.pros.2.text:
 vast-ai.rating.pros.3.text:
   text: "Vast.ai 2016'da şirket olarak kuruldu ve pazarı 2018'de başlattı."
   source: "1e272b09755a"
+vast-ai.rating.pros.4.text:
+  text: "Vast.ai'de ev sahipliği yapan dört Trustpilot yorumcusu, Temmuz-Eylül 2026 arasında desteğin yanıt verdiğini ve bir makine doğrulaması ile ev sahibi yazılımının kurulumu gibi sorunlarını çözdüğünü bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
+  source: "41c27a68711c"
 wipter.description:
   text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Paylaşılan bant genişliği için GB başına $1'a kadar ödeme yaptığını ve minimum ödeme eşiğinin $20 olduğunu iddia eder. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
   source: "4c6a5b747327"
