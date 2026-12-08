@@ -65,7 +65,7 @@ ruff format app/
 
 Use conventional commits: `type(scope): description`
 
-The release builds CHANGELOG.md from commit subjects with git-cliff (`cliff.toml`), so the commit title is the changelog entry. Write it for a reader. Do not edit CHANGELOG.md by hand, and do not add changelog fragment files: nothing reads them.
+The release builds CHANGELOG.md from commit subjects with git-cliff (`cliff.toml`), so the commit title is the changelog entry. The changelog drops the `(scope)`, so name the component in the description itself (`fix(collector): handle missing fields in the Bitping collector`, not just `handle missing fields`). Do not edit CHANGELOG.md by hand, and do not add changelog fragment files: nothing reads them.
 
 Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
 
