@@ -732,7 +732,7 @@ What a cited con or pro may rest on:
 | Traffic transparency | Fair | Vast.ai describes how customers rent GPUs. Its marketplace guide does not explain how it screens renters. |
 | Privacy | Fair | Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code. |
 | Identity checks | Fair | Verification requirements depend on the payout provider and country. |
-| Support | Fair | Hosts on Trustpilot report that support answers and fixes hosting problems, sometimes after a slow first reply. Two hosts report payout problems that support had not solved. |
+| Support | Fair | Three hosts on Trustpilot report that support answered a problem with their machine, once after a slow first reply. Two hosts report payout problems that support had not solved. |
 | Earnings realism | Fair | Earns only while rented, depends on rental type and reliability |
 | Longevity | Good | Vast.ai incorporated in 2016 and launched the marketplace in 2018. |
 
@@ -751,7 +751,7 @@ What a cited con or pro may rest on:
 - Payouts go by Wise, PayPal or Stripe from a $20 minimum, invoiced weekly; a smaller balance rolls forward to the next week. [Source](https://docs.vast.ai/host/payment), checked 2026-11-06.
 - Vast.ai documents hosting from a Linux server. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
 - Vast.ai incorporated in 2016 and launched the marketplace in 2018. [Source](https://vast.ai/about), checked 2026-12-03.
-- Four Trustpilot reviewers who host on Vast.ai report, from July to September 2026, that support answered and fixed their problems, such as a machine verification and a host software setup. One says the first answer took some back and forth. [Source](https://www.trustpilot.com/review/vast.ai), checked 2026-12-08.
+- Three Trustpilot reviewers who host on Vast.ai report, in July and August 2026, that support answered them about a problem with a hosted machine. One says the first answer took some back and forth. [Source](https://www.trustpilot.com/review/vast.ai), checked 2026-12-08.
 
 <a id="flux"></a>
 

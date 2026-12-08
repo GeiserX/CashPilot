@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB almacenado + $1/TB de salida + $1/TB de auditoría/reparación desde el 1 de septiembre de 2026. Las ganancias crecen con los datos almacenados y la antigüedad del nodo. Durante los primeros 9 meses se retiene el 75%, luego el 50% y luego el 25% de las ganancias; la mitad de lo retenido se devuelve en el mes 16 y el resto al salir de forma ordenada (graceful exit). El puerto 28967 debe estar redirigido."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4 veces la comisión de transacción de Ethereum; los saldos menores pasan al mes siguiente"
-  source: "29ecc25530cd"
+  text: "4 veces la comisión de transacción de Ethereum; las ganancias pendientes de pago menores pasan al mes siguiente"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Mensual"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai se constituyó en 2016 y lanzó el mercado en 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Cuatro usuarios de Trustpilot que alojan máquinas en Vast.ai cuentan, de julio a septiembre de 2026, que el soporte les respondió y les resolvió sus problemas, como la verificación de una máquina o la configuración del software de anfitrión. Uno dice que la primera respuesta llevó algo de ida y vuelta."
-  source: "41c27a68711c"
+  text: "Tres usuarios de Trustpilot que alojan máquinas en Vast.ai cuentan, en julio y agosto de 2026, que el soporte les respondió sobre un problema con una máquina alojada. Uno dice que la primera respuesta llevó algo de ida y vuelta."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter es una plataforma de ancho de banda compartido disponible en Windows, Mac, Linux y Android. Asegura pagar hasta $1/GB de ancho de banda compartido, con un umbral de pago mínimo de $20. La plataforma funciona de forma parecida a las apps clásicas de ancho de banda compartido y envía tráfico legítimo a través de conexiones residenciales.\n"
   source: "4c6a5b747327"

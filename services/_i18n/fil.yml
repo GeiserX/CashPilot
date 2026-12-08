@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB na naka-imbak + $1/TB na egress + $1/TB na audit/repair mula 1 Setyembre 2026. Tumataas ang kita ayon sa data na naka-imbak at sa edad ng node. Sa unang 9 na buwan, pinipigilan ang 75%, pagkatapos ay 50%, pagkatapos ay 25% ng kita; ibinabalik ang kalahati ng nakatabing halaga sa ika-16 na buwan at ang natitira sa graceful exit. Dapat naka-forward ang port 28967."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4x ng Ethereum transaction fee, ipinapasa sa susunod ang mas maliliit na balanse"
-  source: "29ecc25530cd"
+  text: "4x ng Ethereum transaction fee, ipinapasa sa susunod ang mas maliit na hindi pa nababayarang kita"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Buwanan"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Na-incorporate ang Vast.ai noong 2016 at inilunsad nito ang marketplace noong 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Apat na reviewer sa Trustpilot na nagho-host sa Vast.ai ang nag-ulat, mula Hulyo hanggang Setyembre 2026, na sumagot ang support at inayos ang mga problema nila, gaya ng verification ng isang makina at ng setup ng host software. Sabi ng isa, kinailangan ng ilang balikan bago dumating ang unang sagot."
-  source: "41c27a68711c"
+  text: "Tatlong reviewer sa Trustpilot na nagho-host sa Vast.ai ang nag-ulat, noong Hulyo at Agosto 2026, na sinagot sila ng support tungkol sa problema sa isang naka-host na makina. Sabi ng isa, kinailangan ng ilang balikan bago dumating ang unang sagot."
+  source: "e7d528f59830"
 wipter.description:
   text: "Ang Wipter ay isang bandwidth sharing platform na available sa Windows, Mac, Linux at Android. Sinasabi nitong nagbabayad ito ng hanggang $1/GB ng shine-share na bandwidth na may $20 na minimum payout threshold. Gumagana ang platform na katulad ng mga tradisyonal na bandwidth sharing app, na nagdadaan ng lehitimong traffic sa mga residential na koneksyon.\n"
   source: "4c6a5b747327"

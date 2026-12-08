@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB stocké + $1/TB en sortie + $1/TB d'audit/réparation depuis le 1er septembre 2026. Les gains augmentent avec les données stockées et l'ancienneté du nœud. Pendant les 9 premiers mois, 75 %, puis 50 %, puis 25 % des gains sont retenus ; la moitié du montant retenu revient au 16e mois et le reste lors d'une sortie en bonne et due forme. Le port 28967 doit être redirigé."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4x les frais de transaction Ethereum, les soldes plus petits sont reportés"
-  source: "29ecc25530cd"
+  text: "4x les frais de transaction Ethereum, les gains non encore payés plus petits sont reportés"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Mensuelle"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai a été constitué en société en 2016 et a lancé la place de marché en 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Quatre auteurs d'avis sur Trustpilot qui hébergent des machines sur Vast.ai rapportent, de juillet à septembre 2026, que le support leur a répondu et a réglé leurs problèmes, comme la vérification d'une machine ou la configuration du logiciel d'hôte. L'un d'eux précise que la première réponse a demandé quelques allers-retours."
-  source: "41c27a68711c"
+  text: "Trois auteurs d'avis sur Trustpilot qui hébergent des machines sur Vast.ai rapportent, en juillet et août 2026, que le support leur a répondu au sujet d'un problème sur une machine hébergée. L'un d'eux précise que la première réponse a demandé quelques allers-retours."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter est une plateforme de partage de bande passante disponible sur Windows, Mac, Linux et Android. Elle affirme payer jusqu'à $1/GB de bande passante partagée, avec un seuil de paiement minimum de $20. La plateforme fonctionne comme les apps classiques de partage de bande passante, en faisant passer du trafic légitime par des connexions résidentielles.\n"
   source: "4c6a5b747327"

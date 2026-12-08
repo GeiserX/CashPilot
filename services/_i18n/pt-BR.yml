@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB armazenado + $1/TB de egress + $1/TB de auditoria/reparo desde 1 de setembro de 2026. Os ganhos aumentam com os dados armazenados e a idade do nó. Nos primeiros 9 meses, são retidos 75%, depois 50% e depois 25% dos ganhos; metade do valor retido volta no mês 16 e o restante na saída voluntária (graceful exit). A porta 28967 precisa estar encaminhada."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4x a taxa de transação da Ethereum; saldos menores passam para o mês seguinte"
-  source: "29ecc25530cd"
+  text: "4x a taxa de transação da Ethereum; ganhos ainda não pagos menores passam para o mês seguinte"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Mensal"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "A Vast.ai foi constituída em 2016 e lançou o marketplace em 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Quatro avaliadores do Trustpilot que hospedam máquinas na Vast.ai relatam, de julho a setembro de 2026, que o suporte respondeu e resolveu os problemas deles, como a verificação de uma máquina e a configuração do software de host. Um diz que a primeira resposta exigiu algumas idas e vindas."
-  source: "41c27a68711c"
+  text: "Três avaliadores do Trustpilot que hospedam máquinas na Vast.ai relatam, em julho e agosto de 2026, que o suporte respondeu a eles sobre um problema com uma máquina hospedada. Um diz que a primeira resposta exigiu algumas idas e vindas."
+  source: "e7d528f59830"
 wipter.description:
   text: "O Wipter é uma plataforma de compartilhamento de largura de banda disponível para Windows, Mac, Linux e Android. Afirma pagar até $1/GB de largura de banda compartilhada, com um limite mínimo de pagamento de $20. A plataforma funciona de forma parecida com os apps tradicionais de compartilhamento de largura de banda, encaminhando tráfego legítimo por conexões residenciais.\n"
   source: "4c6a5b747327"

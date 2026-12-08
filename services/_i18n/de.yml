@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB gespeichert + $1/TB Egress + $1/TB Audit/Reparatur seit 1. September 2026. Die Einnahmen steigen mit der gespeicherten Datenmenge und dem Alter des Nodes. In den ersten 9 Monaten werden 75%, dann 50%, dann 25% der Einnahmen einbehalten; die Hälfte des einbehaltenen Betrags kommt im 16. Monat zurück, der Rest beim geordneten Ausstieg (Graceful Exit). Port 28967 muss weitergeleitet sein."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "Das 4-Fache der Ethereum-Transaktionsgebühr, kleinere Guthaben werden übertragen"
-  source: "29ecc25530cd"
+  text: "Das 4-Fache der Ethereum-Transaktionsgebühr, kleinere noch nicht ausgezahlte Einnahmen werden übertragen"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Monatlich"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai wurde 2016 gegründet und startete den Marktplatz 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vier Trustpilot-Rezensenten, die als Host auf Vast.ai vermieten, berichten von Juli bis September 2026, dass der Support geantwortet und ihre Probleme gelöst hat, etwa eine Rechnerverifizierung und die Einrichtung der Host-Software. Einer schreibt, dass es bis zur ersten Antwort etwas hin und her ging."
-  source: "41c27a68711c"
+  text: "Drei Trustpilot-Rezensenten, die als Host auf Vast.ai vermieten, berichten im Juli und August 2026, dass der Support ihnen zu einem Problem mit einem gehosteten Rechner geantwortet hat. Einer schreibt, dass es bis zur ersten Antwort etwas hin und her ging."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter ist eine Plattform zum Teilen von Bandbreite für Windows, Mac, Linux und Android. Sie gibt an, bis zu $1/GB geteilter Bandbreite zu zahlen, mit einer Mindestauszahlung von $20. Die Plattform funktioniert ähnlich wie klassische Apps zum Teilen von Bandbreite und leitet legitimen Datenverkehr über private Anschlüsse.\n"
   source: "4c6a5b747327"

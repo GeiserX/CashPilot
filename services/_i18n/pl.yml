@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB przechowywania + $1/TB transferu wychodzącego + $1/TB audytu/naprawy od 1 września 2026. Zarobki rosną wraz z ilością przechowywanych danych i wiekiem węzła. Przez pierwsze 9 miesięcy wstrzymywane jest 75%, potem 50%, potem 25% zarobków; połowa wstrzymanej kwoty wraca w 16. miesiącu, a reszta przy kontrolowanym wyjściu (graceful exit). Port 28967 musi być przekierowany."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4x opłata transakcyjna Ethereum, mniejsze salda przechodzą na kolejny miesiąc"
-  source: "29ecc25530cd"
+  text: "4x opłata transakcyjna Ethereum, mniejsze niewypłacone zarobki przechodzą na kolejny miesiąc"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Co miesiąc"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai zarejestrowano jako spółkę w 2016 roku, a rynek uruchomiono w 2018 roku."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Czterech recenzentów na Trustpilot, którzy udostępniają maszyny na Vast.ai, pisze od lipca do września 2026, że wsparcie odpowiedziało i rozwiązało ich problemy, takie jak weryfikacja maszyny czy konfiguracja oprogramowania hosta. Jeden pisze, że do pierwszej odpowiedzi trzeba było kilka razy wymienić wiadomości."
-  source: "41c27a68711c"
+  text: "Trzech recenzentów na Trustpilot, którzy udostępniają maszyny na Vast.ai, pisze w lipcu i sierpniu 2026, że wsparcie odpowiedziało im w sprawie problemu z udostępnianą maszyną. Jeden pisze, że do pierwszej odpowiedzi trzeba było kilka razy wymienić wiadomości."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter to platforma udostępniania przepustowości dostępna na Windows, Mac, Linuksa i Androida. Deklaruje wypłatę do $1/GB udostępnionej przepustowości przy minimalnym progu wypłaty $20. Platforma działa podobnie jak klasyczne aplikacje udostępniania przepustowości, kierując legalny ruch przez łącza domowe.\n"
   source: "4c6a5b747327"

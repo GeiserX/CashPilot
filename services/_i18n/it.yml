@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB archiviato + $1/TB in uscita + $1/TB per audit/riparazione dal 1 settembre 2026. I guadagni crescono con i dati archiviati e l'età del nodo. Nei primi 9 mesi viene trattenuto il 75%, poi il 50%, poi il 25% dei guadagni; metà dell'importo trattenuto viene restituita al mese 16 e il resto con un'uscita regolare (graceful exit). La porta 28967 deve essere inoltrata."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4 volte la commissione di transazione Ethereum, i saldi più piccoli passano al mese successivo"
-  source: "29ecc25530cd"
+  text: "4 volte la commissione di transazione Ethereum, i guadagni non ancora pagati più piccoli passano al mese successivo"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Mensile"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai è stata costituita nel 2016 e ha lanciato il marketplace nel 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Quattro recensori su Trustpilot che ospitano macchine su Vast.ai riferiscono, da luglio a settembre 2026, che il supporto ha risposto e ha risolto i loro problemi, come la verifica di una macchina e la configurazione del software host. Uno dice che per la prima risposta ci sono voluti alcuni scambi."
-  source: "41c27a68711c"
+  text: "Tre recensori su Trustpilot che ospitano macchine su Vast.ai riferiscono, a luglio e agosto 2026, che il supporto ha risposto loro su un problema con una macchina ospitata. Uno dice che per la prima risposta ci sono voluti alcuni scambi."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter è una piattaforma di condivisione di banda disponibile su Windows, Mac, Linux e Android. Dichiara di pagare fino a $1/GB di banda condivisa, con una soglia minima di pagamento di $20. La piattaforma funziona in modo simile alle classiche app di condivisione di banda, facendo passare traffico legittimo dalle connessioni residenziali.\n"
   source: "4c6a5b747327"
