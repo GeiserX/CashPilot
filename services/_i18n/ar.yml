@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "البريد الإلكتروني لحسابك في Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing تحت «Use this API key with Docker» (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "عناوين IP المنزلية تكسب أكثر. تُقبل عناوين IP لخوادم VPS ومراكز البيانات لكن بأسعار أقل."

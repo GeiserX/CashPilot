@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "你的 Repocket 账户邮箱"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>，复制 Bandwidth sharing 页面上显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
+  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>，复制 Bandwidth sharing 页面上“Use this API key with Docker”下显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心 IP，但费率较低。"

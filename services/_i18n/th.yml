@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "อีเมลบัญชี Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับ IP ของ VPS/ศูนย์ข้อมูลแต่ในอัตราที่ต่ำกว่า"

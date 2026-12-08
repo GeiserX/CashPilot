@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket hesabınızın e-posta adresi"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API anahtarınız: <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Bandwidth sharing sayfasında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
+  text: "Repocket API anahtarınız: <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Bandwidth sharing sayfasında \"Use this API key with Docker\" altında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Ev IP'leri daha çok kazanır. VPS/veri merkezi IP'leri kabul edilir ancak daha düşük ücretlerle."

@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket アカウントのメールアドレス"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket の API キーです — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Bandwidth sharing ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
+  text: "Repocket の API キーです — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "住宅用 IP のほうが多く稼ぎます。VPS/データセンターの IP も受け付けられますが、料率は低くなります。"
