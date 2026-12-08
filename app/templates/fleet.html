@@ -1082,6 +1082,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
       line = `<span class="text-warn">${t('fleet.fence.outside', { names: esc(outside.join(', ')) })}</span>${button(t('fleet.fence.move'))}${stoppedNote}`;
     } else if (iso.mode === 'on' && stopped.length) {
       line = stoppedNote.trim();
+    } else if (iso.mode === 'operator' && outside.length) {
+      // The operator's network carries their own rules, so there is no switch
+      // to offer (the worker refuses it): a redeploy is what moves each one.
+      line = `<span class="text-warn">${t('fleet.fence.outside_operator', { network: esc(iso.network || ''), names: esc(outside.join(', ')) })}</span>${stoppedNote}`;
+    } else if (iso.mode === 'operator' && stopped.length) {
+      line = stoppedNote.trim();
     } else if (iso.mode === 'off' && outside.length === 0 && fence.state === 'reduced') {
       line = `<span class="muted">${t('fleet.fence.off')}</span>`;
     }

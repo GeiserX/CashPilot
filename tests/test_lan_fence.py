@@ -951,9 +951,29 @@ class TestReconcile:
         assert state["mode"] == "legacy" and state["earners_outside"] == ["earnapp"]
 
     def test_on_names_earners_still_off_the_network(self):
-        earners = [_container("cashpilot-earnapp"), _container("cashpilot-honeygain", nets=(lan_fence.NETWORK_NAME,))]
+        earners = [
+            _container("cashpilot-earnapp"),
+            _container("cashpilot-honeygain", lan_fence.NETWORK_NAME, (lan_fence.NETWORK_NAME,)),
+        ]
         state, _helper = _reconcile(_docker(_network(), earners=earners), "auto")
         assert state["earners_outside"] == ["earnapp"]
+
+    def test_operator_names_an_earner_created_for_the_default_bridge(self):
+        """Moved by hand onto the operator's network, it still has NetworkMode=bridge.
+
+        Docker puts it back on the default bridge when it starts with no network
+        left, and a recreate from its settings lands it there: seen on a live
+        worker after a Docker migration recreated a hand-moved earner.
+        """
+        earners = [
+            _container("cashpilot-proxyrack", "bridge", ("my-net",)),
+            _container("cashpilot-honeygain", "my-net", ("my-net",)),
+            _container("cashpilot-earnapp", "bridge", ("bridge",)),
+            _container("cashpilot-repocket-p3", "container:abc", ()),
+        ]
+        state, _helper = _reconcile(_docker(earners=earners), "auto", operator="my-net")
+        assert state["mode"] == "operator" and state["network"] == "my-net"
+        assert state["earners_outside"] == ["earnapp", "proxyrack"]
 
     def test_no_docker_no_helper(self):
         with (
@@ -1474,6 +1494,15 @@ class TestOutsideAndHelperOwnership:
         found = lan_fence._outside_containers(_docker(_network(), earners=[both, only]), lan_fence.NETWORK_NAME)
         assert [c.name for c in found] == ["cashpilot-repocket"]
 
+    def test_an_earner_on_our_network_but_created_for_the_bridge_is_outside(self):
+        moved = _container("cashpilot-proxyrack", "bridge", (lan_fence.NETWORK_NAME,))
+        default = _container("cashpilot-earnfm", "default", (lan_fence.NETWORK_NAME,))
+        only = _container("cashpilot-honeygain", lan_fence.NETWORK_NAME, (lan_fence.NETWORK_NAME,))
+        found = lan_fence._outside_containers(
+            _docker(_network(), earners=[moved, default, only]), lan_fence.NETWORK_NAME
+        )
+        assert [c.name for c in found] == ["cashpilot-proxyrack", "cashpilot-earnfm"]
+
     def test_a_foreign_container_by_the_helpers_name_is_left_alone(self):
         foreign = MagicMock(labels={})
         client = MagicMock()
@@ -1891,6 +1920,8 @@ const out = {
   old: renderFence({id: 3, name: 'box'}, {features: [], isolation: {mode: 'legacy', fence: {}, earners_outside: ['earnapp']}}),
   stopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'legacy', fence: {state: 'n/a'}, earners_outside: ['earnapp'], earners_outside_stopped: ['storj']}}),
   onlyStopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'on', fence: {state: 'applied'}, earners_outside: [], earners_outside_stopped: ['storj']}}),
+  operator: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: ['proxyrack'], earners_outside_stopped: ['storj']}}),
+  operatorQuiet: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: []}}),
 };
 await enableFence(3, 'box');
 out.calls = calls;
@@ -1930,6 +1961,14 @@ class TestTheFleetPage:
 
     def test_a_holding_fence_says_nothing(self):
         assert self._render()["quiet"] == ""
+
+    def test_an_operator_worker_names_earners_off_its_network(self):
+        """No switch there (the worker refuses it on the operator's network): a redeploy moves each one."""
+        out = self._render()
+        assert "not set up on my-net" in out["operator"] and "proxyrack" in out["operator"]
+        assert "Redeploy each one" in out["operator"] and "storj" in out["operator"]
+        assert "btn-fence-on" not in out["operator"]
+        assert out["operatorQuiet"] == ""
 
     def test_the_switch_moves_each_earner_in_turn(self):
         out = self._render()
