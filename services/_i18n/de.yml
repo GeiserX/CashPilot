@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Einer unserer Nodes hat von September bis November 2026 acht automatische Settlements ohne Fehlschlag abgeschlossen."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 sammelt Marktprognosen und Nutzerstimmungen. Teilnehmende verdienen Punkte und Token-Belohnungen über Signale und Kampagnen. Der Empfehlungslink stammt aus V1, und ob er in V2 zugeordnet wird, ist nicht bestätigt.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 sammelt Marktprognosen und Nutzerstimmungen. Teilnehmende verdienen Punkte und Token-Belohnungen über Signale und Kampagnen.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Signale zu Marktstimmung und Prognosen"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Die E-Mail-Adresse deines Repocket-Kontos"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Dein Repocket-API-Schlüssel — melde dich bei <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> an und kopiere den API-Schlüssel, der auf der Seite Share Internet angezeigt wird (das ist NICHT das Passwort deines Kontos). Noch kein Konto? Registriere dich über <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Dein Repocket-API-Schlüssel — melde dich bei <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> an und kopiere den API-Schlüssel, der auf der Seite Bandwidth sharing angezeigt wird (das ist NICHT das Passwort deines Kontos). Noch kein Konto? Registriere dich über <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Residential-IPs verdienen mehr. VPS-/Rechenzentrums-IPs werden akzeptiert, aber zu niedrigeren Sätzen."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Das Guthaben hält Repocket; Abhebung auf Anfrage."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Verwende die E-Mail-Adresse und das Passwort deines Repocket-Kontos (dieselben wie bei <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Noch kein Konto? Registriere dich über <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Verwende die E-Mail-Adresse und das Passwort deines Repocket-Kontos (dieselben wie bei <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Noch kein Konto? Registriere dich über <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2, sobald der Geworbene $7 verdient hat, danach 5% seiner Einnahmen, lebenslang"
   source: "cac3b7365190"

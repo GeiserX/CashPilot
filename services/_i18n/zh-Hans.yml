@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "我们的一个节点在 2026 年 9 月至 11 月间完成了八次自动结算，没有一次失败。"
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 收集市场预测和用户情绪。参与者通过信号和活动赚取积分和代币奖励。推荐链接来自 V1，其在 V2 中的归属尚未核实。\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 收集市场预测和用户情绪。参与者通过信号和活动赚取积分和代币奖励。\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "市场情绪与预测信号"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "你的 Repocket 账户邮箱"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a>，复制 Share Internet 页面上显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
-  source: "43f5e599db3b"
+  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>，复制 Bandwidth sharing 页面上显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心 IP，但费率较低。"
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "余额由 Repocket 保管；按需提现。"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "使用你的 Repocket 账户邮箱和密码（与 <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> 相同）。还没有账户？请通过 <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> 注册。"
-  source: "e85805687565"
+  text: "使用你的 Repocket 账户邮箱和密码（与 <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> 相同）。还没有账户？请通过 <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> 注册。"
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "被推荐人赚到 $7 后奖励 $2，之后终身获得其收益的 5%"
   source: "cac3b7365190"

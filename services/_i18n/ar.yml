@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "أتمّت إحدى عقدنا ثماني تسويات تلقائية من سبتمبر إلى نوفمبر 2026، دون أي إخفاق."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "يجمع Nodepay V2 توقعات السوق وآراء المستخدمين. يكسب المشاركون نقاطًا ومكافآت بالرموز عبر الإشارات والحملات. رابط الإحالة من V1، ولم يُتحقَّق من احتسابه في V2.\n"
-  source: "d386a5d97397"
+  text: "يجمع Nodepay V2 توقعات السوق وآراء المستخدمين. يكسب المشاركون نقاطًا ومكافآت بالرموز عبر الإشارات والحملات.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "إشارات آراء السوق والتوقعات"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "البريد الإلكتروني لحسابك في Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Share Internet (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "عناوين IP المنزلية تكسب أكثر. تُقبل عناوين IP لخوادم VPS ومراكز البيانات لكن بأسعار أقل."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "يحتفظ Repocket بالرصيد؛ ويُسحب عند الطلب."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket (نفس بيانات <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). تحتاج إلى حساب؟ سجّل عبر <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket (نفس بيانات <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). تحتاج إلى حساب؟ سجّل عبر <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 بمجرد أن يكسب الشخص المحال $7، ثم 5% من أرباحه مدى الحياة"
   source: "cac3b7365190"

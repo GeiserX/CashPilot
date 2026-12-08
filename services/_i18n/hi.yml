@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "हमारे एक नोड ने सितंबर से नवंबर 2026 तक आठ स्वचालित सेटलमेंट पूरे किए, एक भी विफलता के बिना।"
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 बाज़ार के पूर्वानुमान और उपयोगकर्ताओं का रुझान (सेंटिमेंट) इकट्ठा करता है। प्रतिभागी सिग्नल और कैंपेन के ज़रिए पॉइंट और टोकन इनाम कमाते हैं। रेफ़रल लिंक V1 का है और V2 में इसके एट्रिब्यूशन की पुष्टि नहीं हुई है।\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 बाज़ार के पूर्वानुमान और उपयोगकर्ताओं का रुझान (सेंटिमेंट) इकट्ठा करता है। प्रतिभागी सिग्नल और कैंपेन के ज़रिए पॉइंट और टोकन इनाम कमाते हैं।\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "बाज़ार सेंटिमेंट और पूर्वानुमान सिग्नल"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "आपके Repocket खाते का ईमेल"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "आपकी Repocket API कुंजी — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> पर लॉग इन करें और Share Internet पेज पर दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
-  source: "43f5e599db3b"
+  text: "आपकी Repocket API कुंजी — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> पर लॉग इन करें और Bandwidth sharing पेज पर दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "आवासीय IP ज़्यादा कमाते हैं। VPS/डेटासेंटर IP स्वीकार, पर कम दरों पर।"
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "बैलेंस Repocket के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)। खाता चाहिए? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> से साइन अप करें।"
-  source: "e85805687565"
+  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)। खाता चाहिए? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> से साइन अप करें।"
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति के $7 कमाने पर $2, फिर उनकी कमाई का 5% जीवन भर"
   source: "cac3b7365190"

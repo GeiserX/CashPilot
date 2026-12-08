@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Um dos nossos nós concluiu oito liquidações automáticas de setembro a novembro de 2026, sem nenhuma falha."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "O Nodepay V2 reúne previsões de mercado e o sentimento dos usuários. Os participantes ganham pontos e recompensas em tokens por meio de sinais e campanhas. O link de indicação é da V1 e a atribuição dele na V2 não foi verificada.\n"
-  source: "d386a5d97397"
+  text: "O Nodepay V2 reúne previsões de mercado e o sentimento dos usuários. Os participantes ganham pontos e recompensas em tokens por meio de sinais e campanhas.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Sinais de sentimento e previsão de mercado"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "O e-mail da sua conta Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "A sua chave de API do Repocket — faça login em <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> e copie a chave de API exibida na página Share Internet (ela NÃO é a senha da sua conta). Precisa de uma conta? Cadastre-se em <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "A sua chave de API do Repocket — faça login em <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> e copie a chave de API exibida na página Bandwidth sharing (ela NÃO é a senha da sua conta). Precisa de uma conta? Cadastre-se em <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "IPs residenciais ganham mais. IPs de VPS/data center são aceitos, mas com taxas mais baixas."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Saldo mantido pelo Repocket; sacado sob solicitação."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Use o e-mail e a senha da sua conta Repocket (os mesmos de <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Precisa de uma conta? Cadastre-se em <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Use o e-mail e a senha da sua conta Repocket (os mesmos de <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Precisa de uma conta? Cadastre-se em <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 quando o indicado tiver ganhado $7, depois 5% dos ganhos dele para sempre"
   source: "cac3b7365190"

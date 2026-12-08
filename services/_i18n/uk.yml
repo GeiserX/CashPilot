@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Один із наших вузлів виконав вісім автоматичних розрахунків із вересня по листопад 2026 року без жодного збою."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 збирає ринкові прогнози та настрої користувачів. Учасники заробляють бали й винагороди в токенах через сигнали та кампанії. Реферальне посилання походить із V1, і його зарахування у V2 не перевірено.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 збирає ринкові прогнози та настрої користувачів. Учасники заробляють бали й винагороди в токенах через сигнали та кампанії.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Сигнали ринкових настроїв і прогнозів"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Електронна пошта вашого акаунта Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Share Internet (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Домашні IP заробляють більше. IP VPS і дата-центрів приймаються, але за нижчими ставками."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Баланс зберігає Repocket; виводиться за запитом."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2, коли реферал заробить $7, а потім 5% його заробітку довічно"
   source: "cac3b7365190"
