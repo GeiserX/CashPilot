@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB lưu trữ + $1/TB lưu lượng ra + $1/TB kiểm tra/sửa chữa từ ngày 1 tháng 9 năm 2026. Thu nhập tăng theo dữ liệu lưu trữ và tuổi của nút. Trong 9 tháng đầu, 75%, rồi 50%, rồi 25% thu nhập bị giữ lại; một nửa khoản bị giữ được trả lại vào tháng thứ 16 và phần còn lại khi rời mạng đúng quy trình. Cổng 28967 phải được chuyển tiếp."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "Gấp 4 lần phí giao dịch Ethereum, số dư nhỏ hơn được chuyển sang kỳ sau"
-  source: "29ecc25530cd"
+  text: "Gấp 4 lần phí giao dịch Ethereum, thu nhập chưa được trả nhỏ hơn được chuyển sang kỳ sau"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Hằng tháng"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai thành lập công ty năm 2016 và ra mắt chợ năm 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Bốn người đánh giá trên Trustpilot là chủ máy trên Vast.ai cho biết, từ tháng 7 đến tháng 9 năm 2026, bộ phận hỗ trợ đã trả lời và xử lý vấn đề của họ, chẳng hạn như xác minh máy và cài đặt phần mềm chủ máy. Một người nói để có câu trả lời đầu tiên phải trao đổi qua lại vài lần."
-  source: "41c27a68711c"
+  text: "Ba người đánh giá trên Trustpilot là chủ máy trên Vast.ai cho biết, vào tháng 7 và tháng 8 năm 2026, bộ phận hỗ trợ đã trả lời họ về sự cố với một máy đang cho thuê. Một người nói để có câu trả lời đầu tiên phải trao đổi qua lại vài lần."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter là một nền tảng chia sẻ băng thông có trên Windows, Mac, Linux và Android. Họ tuyên bố trả tới $1/GB băng thông chia sẻ với ngưỡng thanh toán tối thiểu $20. Nền tảng hoạt động tương tự các ứng dụng chia sẻ băng thông truyền thống, định tuyến lưu lượng hợp pháp qua các kết nối dân cư.\n"
   source: "4c6a5b747327"

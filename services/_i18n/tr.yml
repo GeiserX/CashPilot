@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "1 Eylül 2026'dan beri depolanan TB başına $1.35 + çıkış trafiği TB başına $1 + denetim/onarım TB başına $1. Kazanç, depolanan veriye ve düğümün yaşına göre artar. İlk 9 ayda kazançların önce %75'i, sonra %50'si, sonra %25'i alıkonur; alıkonan tutarın yarısı 16. ayda, kalanı düzgün çıkışta (graceful exit) iade edilir. 28967 portu yönlendirilmelidir."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "Ethereum işlem ücretinin 4 katı; daha küçük bakiyeler devreder"
-  source: "29ecc25530cd"
+  text: "Ethereum işlem ücretinin 4 katı; daha küçük ödenmemiş kazançlar devreder"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Aylık"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai 2016'da şirket olarak kuruldu ve pazarı 2018'de başlattı."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vast.ai'de ev sahipliği yapan dört Trustpilot yorumcusu, Temmuz-Eylül 2026 arasında desteğin yanıt verdiğini ve bir makine doğrulaması ile ev sahibi yazılımının kurulumu gibi sorunlarını çözdüğünü bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
-  source: "41c27a68711c"
+  text: "Vast.ai'de ev sahipliği yapan üç Trustpilot yorumcusu, Temmuz ve Ağustos 2026'da desteğin barındırdıkları bir makinedeki sorunla ilgili kendilerine yanıt verdiğini bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Paylaşılan bant genişliği için GB başına $1'a kadar ödeme yaptığını ve minimum ödeme eşiğinin $20 olduğunu iddia eder. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
   source: "4c6a5b747327"

@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB opgeslagen + $1/TB egress + $1/TB audit/reparatie sinds 1 september 2026. De inkomsten groeien met de opgeslagen data en de leeftijd van de node. In de eerste 9 maanden wordt 75%, daarna 50% en daarna 25% van de inkomsten ingehouden; de helft van het ingehouden bedrag komt terug in maand 16 en de rest bij een graceful exit. Poort 28967 moet worden doorgestuurd."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4x de Ethereum-transactiekosten, kleinere saldi schuiven door"
-  source: "29ecc25530cd"
+  text: "4x de Ethereum-transactiekosten, kleinere nog niet uitbetaalde inkomsten schuiven door"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Maandelijks"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai werd in 2016 opgericht en lanceerde de marktplaats in 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vier reviewers op Trustpilot die machines op Vast.ai hosten, melden van juli tot september 2026 dat de support antwoordde en hun problemen oploste, zoals de verificatie van een machine en het instellen van de hostsoftware. Eén schrijft dat het eerste antwoord wat heen en weer kostte."
-  source: "41c27a68711c"
+  text: "Drie reviewers op Trustpilot die machines op Vast.ai hosten, melden in juli en augustus 2026 dat de support hun antwoordde over een probleem met een gehoste machine. Eén schrijft dat het eerste antwoord wat heen en weer kostte."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter is een platform voor het delen van bandbreedte, beschikbaar voor Windows, Mac, Linux en Android. Het beweert tot $1/GB gedeelde bandbreedte te betalen, met een minimale uitbetalingsdrempel van $20. Het platform werkt vergelijkbaar met traditionele apps voor het delen van bandbreedte en stuurt legitiem verkeer via residentiële verbindingen.\n"
   source: "4c6a5b747327"

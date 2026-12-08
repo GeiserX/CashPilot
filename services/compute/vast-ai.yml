@@ -97,7 +97,7 @@ rating:
     privacy: Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software
       source code.
     identity_checks: Verification requirements depend on the payout provider and country.
-    support: Hosts on Trustpilot report that support answers and fixes hosting problems, sometimes after
+    support: Three hosts on Trustpilot report that support answered a problem with their machine, once after
       a slow first reply. Two hosts report payout problems that support had not solved.
     earnings_realism: Earns only while rented, depends on rental type and reliability
     longevity: Vast.ai incorporated in 2016 and launched the marketplace in 2018.
@@ -157,9 +157,8 @@ rating:
     kind: terms
     source: https://vast.ai/about
     checked_on: "2026-12-03"
-  - text: Four Trustpilot reviewers who host on Vast.ai report, from July to September 2026, that support
-      answered and fixed their problems, such as a machine verification and a host software setup. One says
-      the first answer took some back and forth.
+  - text: Three Trustpilot reviewers who host on Vast.ai report, in July and August 2026, that support
+      answered them about a problem with a hosted machine. One says the first answer took some back and forth.
     criterion: support
     kind: user_reports
     source: https://www.trustpilot.com/review/vast.ai

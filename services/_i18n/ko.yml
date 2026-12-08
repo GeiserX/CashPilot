@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "2026년 9월 1일부터 저장 $1.35/TB + 이그레스 $1/TB + 감사/복구 $1/TB. 수익은 저장된 데이터와 노드 연차에 따라 늘어납니다. 처음 9개월 동안 수익의 75%, 이어서 50%, 25%가 보류되며, 보류 금액의 절반은 16개월째에, 나머지는 정상 탈퇴(graceful exit) 시에 돌려받습니다. 포트 28967을 포워딩해야 합니다."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "Ethereum 거래 수수료의 4x, 그보다 적은 잔액은 이월"
-  source: "29ecc25530cd"
+  text: "Ethereum 거래 수수료의 4x, 그보다 적은 미지급 수익은 이월"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "매월"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai는 2016년에 법인을 설립했고 2018년에 마켓플레이스를 출시했습니다."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vast.ai에서 호스트로 활동하는 Trustpilot 리뷰어 4명이 2026년 7월부터 9월 사이에 지원팀이 답변하고 머신 인증, 호스트 소프트웨어 설정 같은 문제를 해결해 주었다고 보고합니다. 한 명은 첫 답변을 받기까지 몇 차례 주고받아야 했다고 말합니다."
-  source: "41c27a68711c"
+  text: "Vast.ai에서 호스트로 활동하는 Trustpilot 리뷰어 3명이 2026년 7월과 8월에 호스팅 중인 머신의 문제에 대해 지원팀의 답변을 받았다고 보고합니다. 한 명은 첫 답변을 받기까지 몇 차례 주고받아야 했다고 말합니다."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter는 Windows, Mac, Linux, Android에서 사용할 수 있는 대역폭 공유 플랫폼입니다. 공유한 대역폭에 대해 최대 $1/GB를 지급한다고 주장하며, 최소 지급 기준액은 $20입니다. 이 플랫폼은 전통적인 대역폭 공유 앱과 비슷하게 작동하며, 정당한 트래픽을 가정용 연결로 보냅니다.\n"
   source: "4c6a5b747327"

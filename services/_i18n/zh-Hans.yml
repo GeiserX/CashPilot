@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "2026 年 9 月 1 日起：每 TB 存储 $1.35 + 每 TB 出站流量 $1 + 每 TB 审计/修复 $1。收益随存储的数据量和节点运行时长增加。前 9 个月依次暂扣 75%、50% 和 25% 的收益；暂扣金额的一半在第 16 个月退还，其余在正常退出（graceful exit）时退还。端口 28967 必须转发。"
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "以太坊交易手续费的 4 倍，更少的余额顺延"
-  source: "29ecc25530cd"
+  text: "以太坊交易手续费的 4 倍，更少的未付收益顺延"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "每月"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai 于 2016 年成立公司，并于 2018 年推出该市场。"
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "四位在 Vast.ai 上做托管方的 Trustpilot 评论者表示，在 2026 年 7 月至 9 月间，客服回复并解决了他们的问题，例如机器验证和托管软件的设置。其中一位说，第一次答复前来回沟通了几次。"
-  source: "41c27a68711c"
+  text: "三位在 Vast.ai 上做托管方的 Trustpilot 评论者表示，在 2026 年 7 月和 8 月，客服就他们托管机器的问题给了答复。其中一位说，第一次答复前来回沟通了几次。"
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter 是一个带宽共享平台，支持 Windows、Mac、Linux 和 Android。它声称每共享 1 GB 带宽最多支付 $1，最低付款门槛为 $20。该平台的运作方式与传统带宽共享应用类似，通过住宅网络转发合法流量。\n"
   source: "4c6a5b747327"

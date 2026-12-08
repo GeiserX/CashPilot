@@ -3461,8 +3461,8 @@ storj.earnings.notes:
   text: "$1.35/TB disimpan + $1/TB egress + $1/TB audit/perbaikan sejak 1 September 2026. Penghasilan meningkat seiring data yang disimpan dan usia node. Sembilan bulan pertama menahan 75%, lalu 50%, lalu 25% dari penghasilan; separuh jumlah yang ditahan kembali di bulan ke-16 dan sisanya saat keluar dengan benar (graceful exit). Port 28967 harus diteruskan."
   source: "c2edb0df32bc"
 storj.payment.minimum_payout:
-  text: "4x biaya transaksi Ethereum, saldo yang lebih kecil dibawa ke bulan berikutnya"
-  source: "29ecc25530cd"
+  text: "4x biaya transaksi Ethereum, penghasilan belum dibayar yang lebih kecil dibawa ke bulan berikutnya"
+  source: "2c1a9cb591de"
 storj.payment.frequency:
   text: "Bulanan"
   source: "9b11f6b707d2"
@@ -4184,8 +4184,8 @@ vast-ai.rating.pros.3.text:
   text: "Vast.ai berdiri sebagai perusahaan pada 2016 dan meluncurkan marketplace-nya pada 2018."
   source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Empat pengulas Trustpilot yang menjadi host di Vast.ai melaporkan, dari Juli hingga September 2026, bahwa tim dukungan menjawab dan memperbaiki masalah mereka, seperti verifikasi mesin dan penyiapan perangkat lunak host. Satu orang mengatakan jawaban pertama butuh beberapa kali bolak-balik."
-  source: "41c27a68711c"
+  text: "Tiga pengulas Trustpilot yang menjadi host di Vast.ai melaporkan, pada Juli dan Agustus 2026, bahwa tim dukungan menjawab mereka tentang masalah pada mesin yang mereka host. Satu orang mengatakan jawaban pertama butuh beberapa kali bolak-balik."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter adalah platform berbagi bandwidth yang tersedia di Windows, Mac, Linux, dan Android. Platform ini mengklaim membayar hingga $1/GB bandwidth yang dibagikan dengan ambang pembayaran minimum $20. Platform ini bekerja mirip dengan aplikasi berbagi bandwidth tradisional, meneruskan lalu lintas yang sah melalui koneksi residensial.\n"
   source: "4c6a5b747327"
