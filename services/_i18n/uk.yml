@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Електронна пошта вашого акаунта Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing у розділі «Use this API key with Docker» (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Домашні IP заробляють більше. IP VPS і дата-центрів приймаються, але за нижчими ставками."

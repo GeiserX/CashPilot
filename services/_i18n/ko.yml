@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket 계정 이메일"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API 키 — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Bandwidth sharing 페이지에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
+  text: "Repocket API 키 — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Bandwidth sharing 페이지의 \"Use this API key with Docker\" 아래에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "가정용 IP가 더 많이 법니다. VPS/데이터 센터 IP는 허용되지만 요율이 더 낮습니다."

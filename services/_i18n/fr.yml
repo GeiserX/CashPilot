@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "L'e-mail de votre compte Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Votre clé d'API Repocket — connectez-vous sur <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> et copiez la clé d'API affichée sur la page Bandwidth sharing (ce n'est PAS le mot de passe de votre compte). Pas encore de compte ? Inscrivez-vous via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "Votre clé d'API Repocket — connectez-vous sur <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> et copiez la clé d'API affichée sur la page Bandwidth sharing, sous « Use this API key with Docker » (ce n'est PAS le mot de passe de votre compte). Pas encore de compte ? Inscrivez-vous via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Les IP résidentielles gagnent plus. Les IP de VPS/centre de données sont acceptées, mais à des tarifs plus bas."

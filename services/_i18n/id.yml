@@ -2987,7 +2987,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Email akun Repocket Anda"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Kunci API Repocket Anda — masuk di <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  text: "Kunci API Repocket Anda — masuk di <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di bawah \"Use this API key with Docker\" di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "IP residensial menghasilkan lebih banyak. IP VPS/pusat data diterima tetapi dengan tarif lebih rendah."
