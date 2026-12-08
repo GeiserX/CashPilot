@@ -246,10 +246,11 @@ def _service_to_compose(
 
     # Docker's init as PID 1, as the worker starts it (orchestrator.deploy_raw).
     # Some programs misbehave as PID 1: SRBMiner-Multi exits at once with an
-    # empty log. The export cannot read the image's own ENTRYPOINT, so it skips
+    # empty log. Others break behind docker-init and opt out with docker.init: false
+    # (ProxyLite). The export cannot read the image's own ENTRYPOINT, so it skips
     # only an init the catalog names itself. An image whose ENTRYPOINT is tini
     # still runs behind Docker's init, which only adds a warning from tini.
-    if not orchestrator._brings_own_init(
+    if docker_conf.get("init") is not False and not orchestrator._brings_own_init(
         {}, entrypoint if isinstance(entrypoint, list) else None, docker_conf.get("command")
     ):
         compose_svc["init"] = True

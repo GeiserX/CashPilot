@@ -1931,8 +1931,9 @@ def deploy_raw(
         # earner is PID 1, and most never wait on children they did not start:
         # each `timeout` watchdog our health probe leaves behind through docker
         # exec stays a zombie, and Mysterium filled pids_limit at two an hour.
-        # An image that starts its own init already reaps; see _brings_own_init.
-        init=not _brings_own_init(image_config, entrypoint, command),
+        # An image that starts its own init already reaps (see _brings_own_init),
+        # and a catalog entry may opt out with docker.init: false (see _get_init).
+        init=_get_init(slug) and not _brings_own_init(image_config, entrypoint, command),
         # From the worker's own catalog (see _get_entrypoint), like the stop
         # timeout below: neither is something the deploy request can set.
         entrypoint=secrets_plan.entrypoint if secrets_plan else entrypoint,
@@ -3033,6 +3034,14 @@ def _get_entrypoint(slug: str) -> list[str] | None:
     if isinstance(raw, list) and raw and all(isinstance(part, str) for part in raw):
         return list(raw)
     return None
+
+
+def _get_init(slug: str) -> bool:
+    """Whether the catalog allows Docker's init (tini) as PID 1 for ``slug``."""
+    if not get_service:
+        return True
+    svc = get_service(slug)
+    return ((svc or {}).get("docker") or {}).get("init") is not False
 
 
 def _get_stop_timeout(slug: str) -> int:
