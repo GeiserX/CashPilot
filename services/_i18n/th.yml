@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "โหนดหนึ่งของเราชำระอัตโนมัติสำเร็จแปดครั้งตั้งแต่เดือนกันยายนถึงพฤศจิกายน 2026 โดยไม่มีครั้งใดล้มเหลว"
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 รวบรวมการคาดการณ์ตลาดและความรู้สึกของผู้ใช้ ผู้เข้าร่วมได้รับคะแนนและรางวัลเป็นโทเค็นผ่านสัญญาณและแคมเปญ ลิงก์แนะนำมาจาก V1 และยังไม่ได้ยืนยันว่าการแนะนำจะถูกนับใน V2 หรือไม่\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 รวบรวมการคาดการณ์ตลาดและความรู้สึกของผู้ใช้ ผู้เข้าร่วมได้รับคะแนนและรางวัลเป็นโทเค็นผ่านสัญญาณและแคมเปญ\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "สัญญาณการคาดการณ์และความรู้สึกของตลาด"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "อีเมลบัญชี Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า Share Internet (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับ IP ของ VPS/ศูนย์ข้อมูลแต่ในอัตราที่ต่ำกว่า"
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Repocket เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
-  source: "e85805687565"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 เมื่อผู้ที่ได้รับการแนะนำมีรายได้ $7 จากนั้น 5% ของรายได้ของเขาตลอดชีพ"
   source: "cac3b7365190"

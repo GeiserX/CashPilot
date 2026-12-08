@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Nakumpleto ng isa sa mga node namin ang walong awtomatikong settlement mula Setyembre hanggang Nobyembre 2026, nang walang pumalya."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nangangalap ang Nodepay V2 ng mga market prediction at sentimyento ng mga user. Kumikita ang mga kalahok ng points at token reward sa pamamagitan ng mga signal at campaign. Galing sa V1 ang referral link at hindi pa beripikado ang attribution nito sa V2.\n"
-  source: "d386a5d97397"
+  text: "Nangangalap ang Nodepay V2 ng mga market prediction at sentimyento ng mga user. Kumikita ang mga kalahok ng points at token reward sa pamamagitan ng mga signal at campaign.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Mga signal ng market sentiment at prediction"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Ang email ng iyong Repocket account"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ang iyong Repocket API key — mag-log in sa <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> at kopyahin ang API key na ipinapakita sa Share Internet page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Ang iyong Repocket API key — mag-log in sa <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> at kopyahin ang API key na ipinapakita sa Bandwidth sharing page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter IP pero sa mas mababang rate."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Hawak ng Repocket ang balanse; iwi-withdraw kapag hiniling."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong Repocket account (pareho sa <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Kailangan ng account? Mag-sign up gamit ang <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Gamitin ang email at password ng iyong Repocket account (pareho sa <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Kailangan ng account? Mag-sign up gamit ang <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 kapag kumita na ng $7 ang ni-refer, pagkatapos ay 5% ng kanilang kita habambuhay"
   source: "cac3b7365190"

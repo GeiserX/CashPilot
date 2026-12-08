@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Uno dei nostri nodi ha completato otto settlement automatici da settembre a novembre 2026, senza errori."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 raccoglie previsioni di mercato e il sentiment degli utenti. I partecipanti guadagnano punti e ricompense in token tramite segnali e campagne. Il link referral proviene da V1 e la sua attribuzione in V2 non è verificata.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 raccoglie previsioni di mercato e il sentiment degli utenti. I partecipanti guadagnano punti e ricompense in token tramite segnali e campagne.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Segnali di sentiment e previsioni di mercato"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "L'email del tuo account Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "La tua chiave API di Repocket: accedi a <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Share Internet (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "La tua chiave API di Repocket: accedi a <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Bandwidth sharing (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Gli IP residenziali guadagnano di più. Gli IP di VPS/data center sono accettati ma a tariffe più basse."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Saldo conservato da Repocket; prelevato su richiesta."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Usa l'email e la password del tuo account Repocket (le stesse di <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Ti serve un account? Registrati con <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Usa l'email e la password del tuo account Repocket (le stesse di <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Ti serve un account? Registrati con <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 quando la persona invitata ha guadagnato $7, poi il 5% dei suoi guadagni a vita"
   source: "cac3b7365190"

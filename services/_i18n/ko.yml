@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "저희 노드 중 하나는 2026년 9월부터 11월까지 자동 정산 8회를 실패 없이 완료했습니다."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2는 시장 예측과 사용자 심리를 수집합니다. 참여자는 시그널과 캠페인을 통해 포인트와 토큰 보상을 받습니다. 추천 링크는 V1의 것이며, V2에서 추천 실적이 인정되는지는 확인되지 않았습니다.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2는 시장 예측과 사용자 심리를 수집합니다. 참여자는 시그널과 캠페인을 통해 포인트와 토큰 보상을 받습니다.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "시장 심리 및 예측 시그널"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket 계정 이메일"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API 키 — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Share Internet 페이지에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
-  source: "43f5e599db3b"
+  text: "Repocket API 키 — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Bandwidth sharing 페이지에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "가정용 IP가 더 많이 법니다. VPS/데이터 센터 IP는 허용되지만 요율이 더 낮습니다."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "잔액은 Repocket이 보유하며, 요청 시 출금합니다."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
-  source: "e85805687565"
+  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "추천한 사용자가 $7을 벌면 $2, 이후 그 사용자 수익의 5%, 평생"
   source: "cac3b7365190"

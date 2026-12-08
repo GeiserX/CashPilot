@@ -5,12 +5,11 @@ status: beta
 website: https://nodepay.ai
 description: >
   Nodepay V2 gathers market predictions and user sentiment. Participants earn
-  points and token rewards through signals and campaigns. The referral link
-  is from V1 and its attribution in V2 is unverified.
+  points and token rewards through signals and campaigns.
 short_description: Market sentiment and prediction signals
 
 referral:
-  signup_url: "https://app.nodepay.ai/register?ref=0wzzyznen64j9zx"
+  signup_url: "https://nodepay.ai/ref/0wzzyznen64j9zx"
   code: "0wzzyznen64j9zx"
 
 docker:

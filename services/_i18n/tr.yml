@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Düğümlerimizden biri, Eylül-Kasım 2026 arasında hiç başarısız olmadan sekiz otomatik mutabakat tamamladı."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2, piyasa tahminlerini ve kullanıcı duyarlılığını toplar. Katılımcılar sinyaller ve kampanyalar aracılığıyla puan ve token ödülleri kazanır. Referans bağlantısı V1'e aittir ve V2'de referansın hesaba işlenip işlenmediği doğrulanmamıştır.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2, piyasa tahminlerini ve kullanıcı duyarlılığını toplar. Katılımcılar sinyaller ve kampanyalar aracılığıyla puan ve token ödülleri kazanır.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Piyasa duyarlılığı ve tahmin sinyalleri"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket hesabınızın e-posta adresi"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API anahtarınız: <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Share Internet sayfasında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
-  source: "43f5e599db3b"
+  text: "Repocket API anahtarınız: <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Bandwidth sharing sayfasında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Ev IP'leri daha çok kazanır. VPS/veri merkezi IP'leri kabul edilir ancak daha düşük ücretlerle."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Bakiye Repocket'te tutulur; talep üzerine çekilir."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
-  source: "e85805687565"
+  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "Davet edilen kişi $7 kazandığında $2, ardından ömür boyu kazancının %5'i"
   source: "cac3b7365190"

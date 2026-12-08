@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Salah satu node kami menyelesaikan delapan settlement otomatis dari September hingga November 2026, tanpa kegagalan."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 mengumpulkan prediksi pasar dan sentimen pengguna. Peserta mendapatkan poin dan reward token melalui sinyal dan kampanye. Tautan referal berasal dari V1 dan atribusinya di V2 belum diverifikasi.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 mengumpulkan prediksi pasar dan sentimen pengguna. Peserta mendapatkan poin dan reward token melalui sinyal dan kampanye.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Sinyal sentimen dan prediksi pasar"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Email akun Repocket Anda"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Kunci API Repocket Anda — masuk di <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di halaman Share Internet (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Kunci API Repocket Anda — masuk di <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "IP residensial menghasilkan lebih banyak. IP VPS/pusat data diterima tetapi dengan tarif lebih rendah."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Saldo disimpan oleh Repocket; ditarik sesuai permintaan."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 begitu orang yang diajak menghasilkan $7, lalu 5% dari penghasilan mereka seumur hidup"
   source: "cac3b7365190"

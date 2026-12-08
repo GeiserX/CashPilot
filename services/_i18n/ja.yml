@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "私たちのノードの 1 つは、2026 年 9 月から 11 月にかけて 8 回の自動精算を、失敗なく完了しました。"
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 は、市場予測とユーザーのセンチメントを収集します。参加者は、シグナルやキャンペーンを通じてポイントとトークン報酬を獲得します。紹介リンクは V1 のもので、V2 で紹介として計上されるかは確認されていません。\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 は、市場予測とユーザーのセンチメントを収集します。参加者は、シグナルやキャンペーンを通じてポイントとトークン報酬を獲得します。\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "市場センチメントと予測シグナル"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket アカウントのメールアドレス"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket の API キーです — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Share Internet ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
-  source: "43f5e599db3b"
+  text: "Repocket の API キーです — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Bandwidth sharing ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "住宅用 IP のほうが多く稼ぎます。VPS/データセンターの IP も受け付けられますが、料率は低くなります。"
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "残高は Repocket が保有し、申請時に出金されます。"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
-  source: "e85805687565"
+  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "紹介された人が $7 稼いだ時点で $2、その後はその人の収益の 5% を生涯にわたって"
   source: "cac3b7365190"

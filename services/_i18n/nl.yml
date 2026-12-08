@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Een van onze nodes voltooide van september tot en met november 2026 acht automatische afrekeningen, zonder fouten."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 verzamelt marktvoorspellingen en het sentiment van gebruikers. Deelnemers verdienen punten en tokenbeloningen via signalen en campagnes. De doorverwijzingslink is van V1 en of die in V2 wordt toegerekend, is niet geverifieerd.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 verzamelt marktvoorspellingen en het sentiment van gebruikers. Deelnemers verdienen punten en tokenbeloningen via signalen en campagnes.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Marktsentiment en voorspellingssignalen"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Het e-mailadres van je Repocket-account"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Je Repocket-API-sleutel — log in op <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> en kopieer de API-sleutel die op de pagina Share Internet staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Je Repocket-API-sleutel — log in op <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> en kopieer de API-sleutel die op de pagina Bandwidth sharing staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. IP-adressen van VPS'en/datacenters worden geaccepteerd, maar tegen lagere tarieven."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Het saldo wordt door Repocket aangehouden; opgenomen op aanvraag."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account (dezelfde als op <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Nog geen account? Meld je aan via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account (dezelfde als op <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Nog geen account? Meld je aan via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 zodra de doorverwezen gebruiker $7 heeft verdiend, daarna levenslang 5% van hun inkomsten"
   source: "cac3b7365190"

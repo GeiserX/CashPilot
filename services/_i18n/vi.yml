@@ -2258,8 +2258,8 @@ mysterium.rating.pros.5.text:
   text: "Một nút của chúng tôi đã hoàn tất tám lần quyết toán tự động từ tháng 9 đến tháng 11 năm 2026, không lần nào thất bại."
   source: "1d8ce67189d4"
 nodepay.description:
-  text: "Nodepay V2 thu thập dự đoán thị trường và tâm lý người dùng. Người tham gia kiếm điểm và phần thưởng token qua các tín hiệu và chiến dịch. Liên kết giới thiệu là từ V1 và việc ghi nhận giới thiệu của nó trong V2 chưa được xác minh.\n"
-  source: "d386a5d97397"
+  text: "Nodepay V2 thu thập dự đoán thị trường và tâm lý người dùng. Người tham gia kiếm điểm và phần thưởng token qua các tín hiệu và chiến dịch.\n"
+  source: "0dd6d5136c0a"
 nodepay.short_description:
   text: "Tín hiệu tâm lý và dự đoán thị trường"
   source: "d36c6ad6cc43"
@@ -2987,8 +2987,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Email tài khoản Repocket của bạn"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Khóa API Repocket của bạn — đăng nhập tại <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> và sao chép khóa API hiển thị trên trang Share Internet (đây KHÔNG phải mật khẩu tài khoản). Cần tài khoản? Đăng ký tại <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Khóa API Repocket của bạn — đăng nhập tại <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> và sao chép khóa API hiển thị trên trang Bandwidth sharing (đây KHÔNG phải mật khẩu tài khoản). Cần tài khoản? Đăng ký tại <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.earnings.notes:
   text: "IP dân cư kiếm nhiều hơn. IP VPS/trung tâm dữ liệu được chấp nhận nhưng với mức trả thấp hơn."
   source: "aca747392709"
@@ -3005,8 +3005,8 @@ repocket.payout.notes:
   text: "Số dư do Repocket giữ; rút theo yêu cầu."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản Repocket của bạn (giống với <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Cần tài khoản? Đăng ký tại <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Dùng email và mật khẩu tài khoản Repocket của bạn (giống với <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Cần tài khoản? Đăng ký tại <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.referral.bonus.referrer:
   text: "$2 khi người được giới thiệu kiếm được $7, sau đó 5% thu nhập của họ trọn đời"
   source: "cac3b7365190"
