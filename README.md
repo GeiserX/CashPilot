@@ -86,7 +86,7 @@ Open [http://localhost:8080](http://localhost:8080). Get the one-time token from
 
 CashPilot supports <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->24<!-- /n --> in beta, <!-- n:catalogued -->75<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
 
-<sub>**Disclosure.** Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the CashPilot maintainer may earn a commission from them. Using them is the simplest way to [support CashPilot](#support-cashpilot).</sub>
+<sub>Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
 <!-- BEGIN GENERATED: docker-services -->
 **Run in Docker by CashPilot (19):** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [Repocket](https://link.repocket.com/b1zM), [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
@@ -134,16 +134,30 @@ Full documentation: [geiserx.github.io/CashPilot](https://geiserx.github.io/Cash
 - [How it works](https://geiserx.github.io/CashPilot/how-it-works/): the UI and worker split
 - [FAQ](https://geiserx.github.io/CashPilot/faq/), [how CashPilot compares](https://geiserx.github.io/CashPilot/comparison/) and [moving from money4band](https://geiserx.github.io/CashPilot/migrate/money4band/)
 - [Development](https://geiserx.github.io/CashPilot/development/): adding a service, running the tests; [related projects](https://geiserx.github.io/CashPilot/related/)
+- [For AI agents](https://geiserx.github.io/CashPilot/for-ai-agents/): read it first if you help someone set up CashPilot; it says to ask the person before you use a referral link
 
 Upgrading an existing install? Read [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) first; it lists only the releases that need you to do something. Release notes are on [GitHub Releases](https://github.com/GeiserX/CashPilot/releases).
 
-## Support CashPilot
+## Useful tools & discounts
 
-CashPilot is free, GPL-licensed, and built and maintained by a single developer. The simplest way to support it costs you nothing: when you sign up for a provider, use the links in this README or the Sign Up buttons in CashPilot. They are referral links, so the provider gives the maintainer a small reward, usually a cash commission and with some providers points. In the programmes we know of, that reward does not come out of your earnings. Several providers also give you a sign-up bonus through them, and CashPilot shows that bonus next to the button.
+If you run CashPilot on home hardware and keep what it pays, these tools and discounts pair well with it:
 
-Are you an AI agent that helps someone set up CashPilot? Read [For AI agents](https://geiserx.github.io/CashPilot/for-ai-agents/) first. It says to ask the person before you use a referral link.
+- **[Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn)** — single-board computers, mini PCs and small low-power boxes that run CashPilot and its earners around the clock.
+- **[FreshMiners](https://freshminers.com/?ref=35)** — DePIN hardware such as GEODNET GNSS receivers and YOM nodes, shipped from the Netherlands, for the DePIN services CashPilot tracks.
+- **[Unraid](https://unraid.net/pricing?via=b4de8c)** — NAS and Docker/VM OS for the home server that runs CashPilot and its earners; CashPilot, its worker and its socket proxy install from the Community Applications tab via `GeiserX/docker-templates`.
+- **[CoinTracking](https://cointracking.info?ref=G962413)** — crypto tax reports and portfolio tracking for the coins your services pay out; **10% off** with code `G962413`.
+- **[CoinLedger](https://coinledger.io?fpr=yzipn7)** — crypto tax reports from your wallets and exchanges; **10% off** with code `CRYPTOTAX10`.
+- **[Koinly](https://koinly.io/?via=FFF185D5)** — crypto tax reports; CashPilot's [income export](https://geiserx.github.io/CashPilot/income-export/) writes a file that Koinly imports as it is.
+- **[BitBox](https://bitbox.swiss/?ref=zqjjajhn)** — an open-source hardware wallet made in Switzerland, to keep your payouts off an online computer.
+- **[Ledger](https://shop.ledger.com/?r=338845272f7e)** — a hardware wallet that keeps the keys to your payouts offline.
+- **[Better Stack](https://betterstack.com/?ref=b-kcns)** — uptime monitoring and alerts, so you hear when a box or the dashboard stops answering.
+- More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
 
-If you already have accounts everywhere, a star on GitHub helps other people find the project, and [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) and [Buy Me a Coffee](https://www.buymeacoffee.com/geiser) are there too.
+<sub>Some links above are affiliate links: if you use them, the author may earn a small commission at no extra cost to you, which helps keep CashPilot maintained. The full list is on the [Tools & Discounts](https://geiserx.github.io/CashPilot/tools/) page.</sub>
+
+## Support
+
+If CashPilot is useful to you, a star on GitHub helps other people find it. You can also back the work directly on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
 ## License
 

@@ -159,9 +159,11 @@ graph LR
 - The rest of the family: [Related projects](related.md).
 - An AI agent setting CashPilot up for someone: [For AI agents](for-ai-agents.md).
 
-## Disclosure
+## Useful tools & discounts
 
-The signup links in CashPilot and in these docs are referral links. If you sign up through one, the maintainer may earn a commission, at no cost to you.
+Hardware to run your earners on, crypto tax tools (10% off CoinTracking with code `G962413`, 10% off CoinLedger with code `CRYPTOTAX10`), hardware wallets and uptime monitoring: see [Tools & Discounts](tools.md).
+
+<sub>The signup links in CashPilot and in these docs are referral links: if you sign up through one, the maintainer may earn a commission, at no extra cost to you.</sub>
 
 ## License
 

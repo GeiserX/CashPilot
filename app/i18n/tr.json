@@ -5979,9 +5979,9 @@
     "text": "Kaynak kod",
     "source": "0e570ca6fabe"
   },
-  "base.foot.sponsor": {
-    "text": "Sponsor ol",
-    "source": "fd6e874f43f8"
+  "base.foot.tools": {
+    "text": "Araçlar ve indirimler",
+    "source": "1900151c214d"
   },
   "base.home": {
     "text": "CashPilot ana sayfası",
@@ -6152,8 +6152,8 @@
     "source": "a3db9d9707af"
   },
   "catalog.referral_note": {
-    "text": "Referans programı olan sağlayıcılara giden Ziyaret et ve Kaydol bağlantıları referans bağlantılarıdır: CashPilot'un bakımını yapan geliştirici bunlardan komisyon kazanabilir. Bunları kullanmak size hiçbir şeye mal olmaz, bazen size kayıt bonusu kazandırır ve CashPilot'u desteklemenin en basit yoludur.",
-    "source": "5af387749299"
+    "text": "Ziyaret et ve Kaydol bağlantıları referans bağlantısı olabilir: bakımı yapan geliştirici komisyon kazanabilir, size ek bir maliyeti yoktur.",
+    "source": "9efb8cf51f1e"
   },
   "catalog.search": {
     "text": "Hizmetlerde ara",
@@ -11346,6 +11346,10 @@
   "payouts.income.title": {
     "text": "Vergiler için gelir",
     "source": "20510f2d0f2f"
+  },
+  "payouts.income.tools_html": {
+    "text": "Bu dosyalar için kripto vergi araçları, bazıları indirimli: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Araçlar ve indirimler</a>.",
+    "source": "bbf7b6daccfb"
   },
   "payouts.lede_html": {
     "text": "Katalogdaki her hizmet, onu çalıştıran makineler ve ödeme yaptığı adres. <em>Çalıştığı yer</em>, CashPilot'un bir zamanlar neyi dağıttığından değil, her makinenin kendi bildiriminden gelir. Adresler, her makinenin <em>gerçekten dağıtıldığı</em> belirtimden ya da adres konteynerin içinde ayarlıysa çalışan konteynerden okunur; yani burada gördüğünüz, makinelerinizin gerçekten kullandığı şeydir. Dağıtmadığınız hizmetler en altta katlanmış durur: bir hizmetin cüzdan gerektirdiğini öğrenmenin zamanı, onu dağıtmadan <em>önce</em>dir.",

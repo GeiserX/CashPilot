@@ -192,6 +192,7 @@ nav = [
       { "Provider ratings" = "ratings.md" },
       { "Discontinued services" = "discontinued-services.md" },
       { "Related projects" = "related.md" },
+      { "Tools & Discounts" = "tools.md" },
       { "For AI agents" = "for-ai-agents.md" },
       { Research = [
           { "What \"idle\" looks like on the wire" = "research/idle-network-traffic.md" },
