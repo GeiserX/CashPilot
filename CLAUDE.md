@@ -219,6 +219,8 @@ filtered on `service` silently matched nothing in production. Use
 
 Runs once a day (03:17 UTC), not on each merge, and releases everything merged since the last tag in one version. It ends early when nothing a release is built from changed (`app/`, `services/`, `tunnel/`, `Dockerfile*`, `entrypoint.sh`, `pyproject.toml`, `uv.lock`). An urgent fix does not wait for the daily run: `gh workflow run release.yml` releases `main` as it is. Chooses the version bump from conventional-commit markers since the last tag — **major** on a `BREAKING CHANGE` footer or `type!:` subject, **minor** on `feat:`, else **patch** — then creates an annotated git tag + GitHub Release.
 
+The release also renders CHANGELOG.md from commit subjects with git-cliff (`cliff.toml`) and pushes it to `main`. The commit title is the changelog entry, so write it for a reader. Never edit CHANGELOG.md by hand and never add `changelog.d/` fragments: nothing reads them.
+
 **CRITICAL: NEVER manually create tags or GitHub releases.** The workflow handles version bumping automatically. Manual tags cause `already_exists` conflicts and skip Docker builds.
 
 ### `build.yml` — Docker Build & Push

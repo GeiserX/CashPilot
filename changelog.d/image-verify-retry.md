@@ -1,1 +1,0 @@
-- Release builds wait up to a minute for Docker Hub to show a new image's signature and attestation before they fail the check.

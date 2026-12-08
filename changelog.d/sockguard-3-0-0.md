@@ -1,1 +1,0 @@
-- Move the Docker socket proxy to sockguard 3.0.0 in every compose file, the app-store listings and the Unraid template. It refuses a container that brings its own list of masked or read-only paths, which 2.4.10 let through. The policy and the bind mount settings stay as they are.

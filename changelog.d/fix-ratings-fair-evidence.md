@@ -1,1 +1,0 @@
-- Provider grades use more verified evidence, including our own payout and support history. Where CashPilot leaves setup to you, the rating explains how you run the provider and grades its own terms.

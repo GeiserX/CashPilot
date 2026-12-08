@@ -1,1 +1,0 @@
-- Unraid templates pin the dashboard, worker and policy command to one CashPilot release. To upgrade an installed container, set its new image tag before recreating it.

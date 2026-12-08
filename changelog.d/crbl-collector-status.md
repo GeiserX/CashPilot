@@ -1,2 +1,0 @@
-- Keep the bell's collection status across restarts, including runs that produce no earnings or alerts. Restore the failure alert even if SQLite is locked when collection fails.
-- Report credential checks that could not start without logging credential values, and include the cooldown in rate-limited replies.

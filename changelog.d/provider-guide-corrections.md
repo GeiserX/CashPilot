@@ -1,1 +1,0 @@
-- Explain where to claim Nodle rewards, which networks received the final URnetwork USDC payout, and which traffic a router DMZ exposes on a Mysterium host.

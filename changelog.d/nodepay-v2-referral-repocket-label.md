@@ -1,1 +1,0 @@
-- Point Nodepay signups to the Nodepay V2 referral link, and name Repocket's API key page by its current dashboard label, Bandwidth sharing.
