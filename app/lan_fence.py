@@ -1706,7 +1706,12 @@ def _outside_containers(client: Any, network: str) -> list[Any]:
             continue
         nets = set(((attrs.get("NetworkSettings") or {}).get("Networks") or {}).keys())
         # On our network and another one: it reaches whatever the other reaches.
-        if nets != {network}:
+        # On our network alone but created for another one (its NetworkMode):
+        # an earner moved by hand with docker network connect and disconnect,
+        # or recreated from such a container's settings. Docker puts it back on
+        # that network whenever it starts with no network left, and a recreate
+        # from its settings lands it there too. A redeploy creates it on ours.
+        if nets != {network} or mode != network:
             found.append(c)
     return found
 

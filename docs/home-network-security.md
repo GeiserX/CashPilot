@@ -121,6 +121,14 @@ Published ports move with it and survive a restart. A service that holds a
 long-lived connection may keep trying the old one for a while; Bitping did, and a
 `docker restart` of that one service fixed it.
 
+A container moved this way is still set up for Docker's default bridge
+(`docker inspect` shows `"NetworkMode": "bridge"`). Docker puts it back on that
+bridge if it ever starts with no network attached, and any tool that recreates it
+from its own settings, such as a Docker data migration, lands it there too. So
+treat the move as a stopgap and redeploy each service from CashPilot when you
+can. Until then the worker's Fleet row names it, with every other earner not set
+up on your network.
+
 If you run the services from an exported compose file instead, add
 `networks: [cashpilot-isolated]` to each service and declare the network as
 `external: true` at the bottom of the file.

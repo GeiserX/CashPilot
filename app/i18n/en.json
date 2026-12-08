@@ -2160,6 +2160,7 @@
   "fleet.fence.on_moved": "Isolation is on. Moved {names}.",
   "fleet.fence.on_partial": "{done} Could not move: {failed}. Redeploy or remove each from its service page.",
   "fleet.fence.outside": "These earners are still outside the isolated network and can reach your LAN: {names}.",
+  "fleet.fence.outside_operator": "These earners are not set up on {network}, the network this worker runs earners under: {names}. An earner on another network can reach whatever that network reaches, and one moved there by hand goes back to its old network when it is recreated. Redeploy each one from its service page to put it on {network}.",
   "fleet.fence.podman": "This worker runs on Podman, which CashPilot cannot fence yet, so its earners sit on Podman's default network and can reach your LAN and this host.",
   "fleet.fence.still_outside": "{slug} (an instance is still running outside the isolated network)",
   "fleet.fence.stopped": "Stopped, so left alone: {names}. Each moves when you next deploy it; starting it as it is keeps it on the old network.",
