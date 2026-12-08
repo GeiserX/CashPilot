@@ -45,10 +45,10 @@ class TestProxyliteDisablesDockerInit:
         kwargs = _run_kwargs(slug="honeygain", image="honeygain/honeygain")
         assert kwargs["init"] is True
 
-    def test_compose_export_omits_init_for_proxylite(self):
+    def test_compose_export_sets_init_false_for_proxylite(self):
         exported = yaml.safe_load(compose_generator.generate_compose_single("proxylite"))
         svc = exported["services"]["cashpilot-proxylite"]
-        assert svc.get("init") is not True
+        assert svc.get("init") is False
 
     def test_compose_export_keeps_init_for_other_services(self):
         exported = yaml.safe_load(compose_generator.generate_compose_single("honeygain"))
