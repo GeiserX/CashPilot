@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Run the pytest suites behind each security control and write verified.json.
+
+Each control maps to one or more pytest node IDs. Every control runs in its own
+pytest invocation so a failure in one control is recorded accurately without
+hiding the results of the others. Exits 0 only when every control passes with at
+least one executed test; exits 1 otherwise so CI goes red when a control breaks.
+
+Output schema (one top-level key per control):
+    {
+      "<control>": {
+        "test_ids": ["tests/...::..."],
+        "passed": true,
+        "verified_at": "YYYY-MM-DD",
+        "commit": "<40-char git SHA>"
+      }
+    }
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+CONTROL_TESTS: dict[str, list[str]] = {
+    "socket_proxy": [
+        "tests/test_socket_proxy.py::test_the_worker_has_no_socket_and_reaches_docker_through_the_proxy",
+        "tests/test_socket_proxy.py::test_the_shipped_policy_has_no_problems",
+        "tests/test_socket_proxy.py::test_the_sockguard_digest_matches_the_documented_one",
+        "tests/test_worker_api_coverage.py::TestValidateDeploySpecRejections::test_privileged_rejected",
+    ],
+    "lan_fence": [
+        "tests/test_lan_fence.py::TestTheRuleset",
+        "tests/test_lan_fence.py::TestModes",
+    ],
+    "min_capabilities": [
+        "tests/test_worker_resources.py::TestDeployRawHardening",
+        "tests/test_worker_resources.py::TestCapabilitiesArePerSlug",
+    ],
+    "digest_pinning": [
+        "tests/test_catalog_image_pins.py::test_active_and_beta_catalog_images_are_digest_pinned",
+    ],
+    "encrypted_logins": [
+        "tests/test_encryption_key.py::test_generates_and_persists_a_key_when_none_exists",
+        "tests/test_encryption_key.py::test_key_file_wins_over_the_data_folder_and_the_variable",
+        "tests/test_encryption_key.py::test_a_wrong_key_file_in_the_data_folder_is_refused",
+    ],
+}
+
+_PASSED_RE = re.compile(r"\b(\d+)\s+passed\b")
+
+
+def resolve_commit(repo_root: Path) -> str:
+    """Return the current HEAD commit SHA, or 'unknown' outside a git checkout."""
+    proc = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    sha = proc.stdout.strip()
+    return sha if proc.returncode == 0 and sha else "unknown"
+
+
+def run_control(
+    control: str,
+    test_ids: list[str],
+    *,
+    repo_root: Path = REPO_ROOT,
+    python_exe: str = sys.executable,
+    commit: str | None = None,
+    verified_at: str | None = None,
+) -> tuple[dict[str, object], str]:
+    """Run pytest for one control and return (record, combined_output)."""
+    if not test_ids:
+        raise ValueError(f"Control {control!r} has no test_ids configured")
+
+    cmd = [python_exe, "-m", "pytest", "-q", "--no-header", "--tb=short", *test_ids]
+    proc = subprocess.run(
+        cmd,
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    match = _PASSED_RE.search(output)
+    passed_count = int(match.group(1)) if match else 0
+    # Require exit 0 AND at least one test actually passed (guards against
+    # exit 5 / deselected / empty node IDs ever being stamped as passed).
+    passed = proc.returncode == 0 and passed_count > 0
+
+    record: dict[str, object] = {
+        "test_ids": list(test_ids),
+        "passed": passed,
+        "verified_at": verified_at or dt.datetime.now(dt.UTC).strftime("%Y-%m-%d"),
+        "commit": commit or resolve_commit(repo_root),
+    }
+    return record, output
+
+
+def verify_all(
+    controls: dict[str, list[str]] | None = None,
+    *,
+    repo_root: Path = REPO_ROOT,
+    python_exe: str = sys.executable,
+    commit: str | None = None,
+    verified_at: str | None = None,
+) -> tuple[dict[str, dict[str, object]], list[str]]:
+    """Run all configured controls and return (stamp_map, failed_control_names)."""
+    mapping = controls if controls is not None else CONTROL_TESTS
+    sha = commit or resolve_commit(repo_root)
+    stamp_date = verified_at or dt.datetime.now(dt.UTC).strftime("%Y-%m-%d")
+    results: dict[str, dict[str, object]] = {}
+    failed: list[str] = []
+
+    for name, node_ids in mapping.items():
+        record, output = run_control(
+            name,
+            node_ids,
+            repo_root=repo_root,
+            python_exe=python_exe,
+            commit=sha,
+            verified_at=stamp_date,
+        )
+        results[name] = record
+        status = "PASS" if record["passed"] else "FAIL"
+        print(f"[{status}] {name} ({len(node_ids)} test target(s))")
+        if not record["passed"]:
+            failed.append(name)
+            print(output.rstrip(), file=sys.stderr)
+
+    return results, failed
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify security controls via pytest and write a verified.json stamp.",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("verified.json"),
+        help="Path to write the JSON stamp (default: verified.json).",
+    )
+    parser.add_argument(
+        "--control",
+        action="append",
+        dest="controls",
+        help="Run only the named control(s). May be repeated.",
+    )
+    parser.add_argument(
+        "--commit",
+        default=None,
+        help="Override the recorded commit SHA (defaults to git rev-parse HEAD).",
+    )
+    args = parser.parse_args(argv)
+
+    if args.controls:
+        unknown = [c for c in args.controls if c not in CONTROL_TESTS]
+        if unknown:
+            print(f"Unknown control(s): {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        selected = {c: CONTROL_TESTS[c] for c in args.controls}
+    else:
+        selected = CONTROL_TESTS
+
+    results, failed = verify_all(selected, commit=args.commit)
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Wrote {args.output} ({len(results) - len(failed)}/{len(results)} controls passed)")
+
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

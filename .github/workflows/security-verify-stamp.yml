@@ -1,0 +1,48 @@
+name: Security Control Verification Stamp
+
+# Runs the pytest targets behind each documented security control on every push
+# to main, pull request, and weekly schedule, producing verified.json without
+# committing back to main. Exits non-zero if any control test fails.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-controls:
+    name: verify security controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        run: pip install uv --quiet
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
+      - name: Verify security controls and write verified.json
+        run: uv run python scripts/verify_security_controls.py --output verified.json
+
+      - name: Upload verified.json artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-verified-stamp
+          path: verified.json
+          if-no-files-found: warn
+          retention-days: 30
