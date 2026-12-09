@@ -1431,6 +1431,10 @@
     "text": "프록시 사본이 중지되어 있습니다.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "목록을 \"text\" 필드가 있는 JSON으로 보내십시오.",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "이 프록시가 한도에 도달했습니다",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "유형은 socks5, http 또는 tailscale이어야 합니다",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub이 이 줄에서 호스트와 사용자 이름을 구분할 수 없습니다. URL 형식으로 작성하십시오: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "호스트가 호스트 이름이나 IPv4 주소가 아닙니다.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "유형을 지정하지 않은 줄에 사용할 유형으로 SOCKS5 또는 HTTP를 선택하십시오.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// 프록시는 지원되지 않습니다. 제공업체의 SOCKS5 또는 HTTP 주소를 사용하십시오.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "터널이 IPv4에서 동작하므로 IPv6 주소는 지원되지 않습니다. 제공업체의 IPv4 주소나 호스트 이름을 사용하십시오.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "포트를 찾을 수 없습니다. 줄을 host:port 형식으로 작성하십시오.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "이 줄에는 비밀번호는 있지만 사용자 이름이 없습니다.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "프록시 주소는 포트에서 끝납니다. 그 뒤에 경로, 쿼리, 프래그먼트를 붙일 수 없습니다.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4는 지원되지 않습니다. 제공업체의 SOCKS5 주소를 사용하십시오.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "목록이 너무 깁니다. 한 번에 최대 {n}자까지 붙여 넣으십시오.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "목록에 프록시가 {n}개를 넘습니다. 한 번에 최대 {n}개까지 추가하십시오.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "알 수 없는 프록시 유형입니다. socks5://, socks5h:// 또는 http://를 사용하십시오.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub이 이 줄을 읽을 수 없습니다. host:port, host:port:user:password, user:password@host:port 또는 URL을 사용하십시오.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "이 프록시의 터널에 대한 다른 변경이 {leftover}초 전에 시작되었으며 아직 실행 중일 수 있습니다. 몇 분 후 다시 시도하십시오.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "사용자가 저장되어 있습니다.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {프록시 #개 추가}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {프록시 #개를 추가했습니다}}. 각 프록시를 테스트한 다음 그 프록시를 통해 사본을 실행하십시오.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "목록 붙여넣기",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "목록 확인",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "확인",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "유형",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "유형이 없는 줄의 유형",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "{line}번째 줄과 같음",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "이미 {name}(으)로 추가됨",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "또는 파일 읽기",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "한 줄에 프록시 하나: socks5://, socks5h:// 또는 http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, 또는 쉼표나 탭으로 구분한 호스트, 포트, 사용자, 비밀번호. #으로 시작하는 줄은 건너뜁니다.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "프록시 판매자가 준 목록이나 다른 도구의 proxies.txt를 붙여 넣으십시오. CashPilotClub은 먼저 각 줄을 확인하며, 확정하기 전에는 아무것도 추가하지 않습니다.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "없음",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "추가할 항목 없음",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "이름",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "각 프록시의 이름은 이 이름 뒤에 번호를 붙여 정해집니다: isp 1, isp 2. 비워 두면 각 프록시의 호스트와 포트로 이름을 정합니다.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "준비됨",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "사용자와 비밀번호는 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "설정됨",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "목록의 모든 프록시에 적용",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "준비됨 {ok}개, 이미 있음 {dup}개, 수정 필요 {bad}개.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "일부 서비스는 약관에서 프록시와 VPN을 금지합니다. CashPilotClub은 그런 서비스의 사본을 거부하며, 계정이 정지될 수 있는 서비스는 계정 위험을 감수하는지 확인을 요청합니다.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "프록시",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "프록시 여러 개 추가",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "여기 플릿에서 제거되며 보고를 멈춥니다. 저절로 다시 연결되지 않습니다. 해당 컴퓨터에서 설정을 열고 여기서 모두 실행을 선택한 다음 내 CashPilot에 연결을 선택하십시오.",

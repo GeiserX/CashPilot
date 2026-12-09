@@ -1431,6 +1431,10 @@
     "text": "Proxy kopyası durdurulmuş durumda.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Listeyi \"text\" alanı olan bir JSON olarak gönderin.",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Bu proxy sınırına ulaştı",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "Tür socks5, http veya tailscale olmalıdır",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub bu satırda ana makineyi kullanıcı adından ayırt edemiyor. Satırı URL olarak yazın: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Ana makine, bir ana makine adı veya IPv4 adresi değil.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Tür belirtmeyen satırlar için tür olarak SOCKS5 veya HTTP seçin.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// proxy'si desteklenmez. Sağlayıcının SOCKS5 veya HTTP adresini kullanın.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Tünel IPv4 üzerinde çalıştığı için IPv6 adresleri desteklenmez. Sağlayıcının IPv4 adresini veya ana makine adını kullanın.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Bağlantı noktası bulunamadı. Satırı host:port olarak yazın.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Bu satırda parola var ama kullanıcı adı yok.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Bir proxy adresi bağlantı noktasında biter: ardından yol, sorgu veya parça gelmez.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 desteklenmez. Sağlayıcının SOCKS5 adresini kullanın.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Liste çok uzun. Tek seferde en fazla {n} karakter yapıştırın.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Listede {n} taneden fazla proxy var. Tek seferde en fazla {n} tane ekleyin.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Bilinmeyen proxy türü. socks5://, socks5h:// veya http:// kullanın.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub bu satırı okuyamıyor. host:port, host:port:user:password, user:password@host:port veya bir URL kullanın.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Bu proxy'nin tünelinde başka bir değişiklik {leftover} sn önce başladı ve hâlâ sürüyor olabilir. Birkaç dakika sonra yeniden deneyin.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "Bir kullanıcı kayıtlı.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# proxy ekle} other {# proxy ekle}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# proxy eklendi} other {# proxy eklendi}}. Kopyaları üzerinden çalıştırmadan önce her birini test edin.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Liste yapıştır",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Listeyi kontrol et",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Kontrol",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Tür",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Türü olmayan satırlar için tür",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "{line}. satırla aynı",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Zaten {name} olarak eklendi",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Ya da bir dosyadan okuyun",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Her satıra bir proxy: socks5://, socks5h:// veya http:// URL'leri, user:password@host:port, host:port, host:port:user:password, user:password:host:port ya da virgül veya sekmeyle ayrılmış ana makine, bağlantı noktası, kullanıcı ve parola. # ile başlayan satırlar atlanır.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Proxy satıcınızın verdiği listeyi veya başka bir aracın proxies.txt dosyasını yapıştırın. CashPilotClub önce her satırı kontrol eder ve siz onaylayana kadar hiçbir şey eklemez.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "yok",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Eklenecek bir şey yok",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Ad",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Her proxy'ye bu ad ve bir numara verilir: isp 1, isp 2. Boş bırakılırsa her biri kendi ana makinesi ve bağlantı noktasıyla adlandırılır.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Hazır",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Kullanıcılar ve parolalar şifrelenmiş olarak saklanır ve bir daha asla gösterilmez.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "ayarlı",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Listedeki her proxy için",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} hazır, {dup} zaten var, {bad} düzeltilmeli.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Bazı hizmetler koşullarında proxy ve VPN kullanımını yasaklar. CashPilotClub bunların kopyalarını reddeder; hesabınızı askıya alabilecek olanlar için ise hesap riskini kabul etmenizi ister.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy'ler",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Çok sayıda proxy ekle",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Burada filodan kaldırılır ve bildirim göndermeyi bırakır. Kendiliğinden yeniden katılmaz: o bilgisayarda Ayarlar'ı açın, Her şeyi burada çalıştır'ı, ardından CashPilot'uma katıl'ı seçin.",

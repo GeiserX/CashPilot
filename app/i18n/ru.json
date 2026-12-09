@@ -1431,6 +1431,10 @@
     "text": "Копия через прокси остановлена.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Отправьте список как JSON с полем \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Этот прокси достиг своего лимита",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "Тип должен быть socks5, http или tailscale",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub не может отличить хост от имени пользователя в этой строке. Запишите её как URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Хост не является ни именем хоста, ни адресом IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Выберите SOCKS5 или HTTP как тип для строк, где он не указан.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Прокси https:// не поддерживается. Используйте адрес SOCKS5 или HTTP провайдера.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Адреса IPv6 не поддерживаются, потому что туннель работает по IPv4. Используйте адрес IPv4 или имя хоста провайдера.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Порт не найден. Запишите строку как host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "В этой строке есть пароль, но нет имени пользователя.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Адрес прокси заканчивается портом: после него не должно быть пути, запроса или фрагмента.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 не поддерживается. Используйте адрес SOCKS5 провайдера.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Список слишком длинный. Вставляйте не более {n} символов за раз.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "В списке больше {n} прокси. Добавляйте не более {n} за раз.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Неизвестный тип прокси. Используйте socks5://, socks5h:// или http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub не может прочитать эту строку. Используйте host:port, host:port:user:password, user:password@host:port или URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Другое изменение туннеля этого прокси началось {leftover} с назад и, возможно, ещё выполняется. Повторите попытку через несколько минут.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "Пользователь сохранён.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Добавить # прокси} few {Добавить # прокси} many {Добавить # прокси} other {Добавить # прокси}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {Добавлен # прокси} few {Добавлено # прокси} many {Добавлено # прокси} other {Добавлено # прокси}}. Проверьте каждый, прежде чем запускать через него копии.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Вставить список",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Проверить список",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Проверка",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Тип",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Тип для строк без типа",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Совпадает со строкой {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Уже добавлен как {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Или прочитать из файла",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Один прокси на строку: URL вида socks5://, socks5h:// или http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port или хост, порт, пользователь и пароль через запятую или табуляцию. Строки, начинающиеся с #, пропускаются.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Вставьте список, который дал вам продавец прокси, или proxies.txt из другой программы. CashPilotClub сначала проверяет каждую строку и ничего не добавляет, пока вы не подтвердите.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "нет",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Нечего добавить",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Имя",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Каждый прокси получает это имя с номером: isp 1, isp 2. Если поле пустое, каждый называется по своему хосту и порту.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Готово",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Пользователи и пароли хранятся в зашифрованном виде и больше никогда не показываются.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "задан",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Для всех прокси в списке",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "Готово: {ok}, уже есть: {dup}, нужно исправить: {bad}.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Некоторые сервисы запрещают прокси и VPN в своих условиях. CashPilotClub отклоняет копии таких сервисов, а для тех, что могут приостановить ваш аккаунт, просит вас принять риск для аккаунта.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Прокси",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Добавить много прокси",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Он удаляется из парка здесь и перестаёт отправлять отчёты. Сам он заново не подключится: на том компьютере откройте «Настройки», выберите «Всё запускать здесь», затем «Подключиться к моему CashPilot».",

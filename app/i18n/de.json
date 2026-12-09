@@ -1431,6 +1431,10 @@
     "text": "Die Proxy-Kopie ist gestoppt.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Sende die Liste als JSON mit einem Feld \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Dieser Proxy hat sein Limit erreicht",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "Der Typ muss socks5, http oder tailscale sein",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub kann in dieser Zeile den Host nicht vom Benutzernamen unterscheiden. Schreib sie als URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Der Host ist weder ein Hostname noch eine IPv4-Adresse.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Wähle SOCKS5 oder HTTP als Typ für Zeilen, die keinen angeben.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Ein https://-Proxy wird nicht unterstützt. Nutze die SOCKS5- oder HTTP-Adresse des Anbieters.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "IPv6-Adressen werden nicht unterstützt, weil der Tunnel über IPv4 läuft. Nutze die IPv4-Adresse oder den Hostnamen des Anbieters.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Kein Port gefunden. Schreib die Zeile als host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Diese Zeile hat ein Passwort, aber keinen Benutzernamen.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Eine Proxy-Adresse endet beim Port: kein Pfad, keine Query und kein Fragment danach.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 wird nicht unterstützt. Nutze die SOCKS5-Adresse des Anbieters.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Die Liste ist zu lang. Füge höchstens {n} Zeichen auf einmal ein.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Die Liste enthält mehr als {n} Proxys. Füge höchstens {n} auf einmal hinzu.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Unbekannter Proxy-Typ. Nutze socks5://, socks5h:// oder http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub kann diese Zeile nicht lesen. Nutze host:port, host:port:user:password, user:password@host:port oder eine URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Eine andere Änderung am Tunnel dieses Proxys hat vor {leftover} s begonnen und läuft möglicherweise noch. Versuche es in ein paar Minuten erneut.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "Ein Benutzer ist gespeichert.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# Proxy hinzufügen} other {# Proxys hinzufügen}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# Proxy hinzugefügt} other {# Proxys hinzugefügt}}. Teste jeden, bevor du Kopien darüber laufen lässt.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Liste einfügen",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Liste prüfen",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Prüfung",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Typ",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Typ für Zeilen ohne Typ",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Wie Zeile {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Schon hinzugefügt als {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Oder eine Datei einlesen",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Ein Proxy pro Zeile: URLs mit socks5://, socks5h:// oder http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port oder Host, Port, Benutzer und Passwort, getrennt durch Kommas oder Tabs. Zeilen, die mit # beginnen, werden übersprungen.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Füge die Liste ein, die dir dein Proxy-Verkäufer gibt, oder die proxies.txt eines anderen Tools. CashPilotClub prüft zuerst jede Zeile und fügt nichts hinzu, bis du bestätigst.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "nicht gesetzt",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Nichts hinzuzufügen",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Name",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Jeder Proxy bekommt diesen Namen mit einer Nummer: isp 1, isp 2. Bleibt das Feld leer, wird jeder nach seinem Host und Port benannt.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Bereit",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Benutzer und Passwörter werden verschlüsselt gespeichert und nie wieder angezeigt.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "gesetzt",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Für jeden Proxy in der Liste",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} bereit, {dup} schon vorhanden, {bad} zu korrigieren.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Manche Dienste verbieten in ihren Bedingungen Proxys und VPNs. CashPilotClub lehnt Kopien dieser Dienste ab und bittet dich, das Kontorisiko für die zu akzeptieren, die dein Konto sperren könnten.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxys",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Viele Proxys hinzufügen",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Er wird hier aus der Flotte entfernt und hört auf, sich zu melden. Er wird nicht von selbst wieder aufgenommen: Öffne auf diesem Computer die Einstellungen, wähle „Alles hier ausführen“ und dann „Mit meinem CashPilot verbinden“.",

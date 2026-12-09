@@ -1431,6 +1431,10 @@
     "text": "النسخة عبر بروكسي متوقفة.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "أرسل القائمة بصيغة JSON في حقل \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "بلغ هذا البروكسي حدّه الأقصى",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "يجب أن يكون النوع socks5 أو http أو tailscale",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "لا يستطيع CashPilotClub تمييز المضيف من اسم المستخدم في هذا السطر. اكتبه بصيغة URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "المضيف ليس اسم مضيف ولا عنوان IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "اختر SOCKS5 أو HTTP نوعًا للأسطر التي لا تذكر نوعًا.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "بروكسي https:// غير مدعوم. استخدم عنوان SOCKS5 أو HTTP لدى المزوّد.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "عناوين IPv6 غير مدعومة، لأن النفق يعمل على IPv4. استخدم عنوان IPv4 لدى المزوّد أو اسم المضيف.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "لم يُعثر على منفذ. اكتب السطر بصيغة host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "يحتوي هذا السطر على كلمة مرور دون اسم مستخدم.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "ينتهي عنوان البروكسي عند المنفذ: لا مسار ولا استعلام ولا مقطع بعده.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 غير مدعوم. استخدم عنوان SOCKS5 لدى المزوّد.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "القائمة طويلة جدًا. الصق {n} حرفًا على الأكثر في كل مرة.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "تحتوي القائمة على أكثر من {n} بروكسي. أضف {n} على الأكثر في كل مرة.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "نوع بروكسي غير معروف. استخدم socks5:// أو socks5h:// أو http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "لا يستطيع CashPilotClub قراءة هذا السطر. استخدم host:port أو host:port:user:password أو user:password@host:port أو عنوان URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "بدأ تغيير آخر على نفق هذا البروكسي قبل {leftover} ث وقد يكون ما زال جاريًا. حاول مرة أخرى بعد بضع دقائق.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "يوجد مستخدم محفوظ.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, zero {إضافة # بروكسي} one {إضافة بروكسي واحد} two {إضافة بروكسيَين} few {إضافة # بروكسيات} many {إضافة # بروكسي} other {إضافة # بروكسي}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, zero {أُضيف # بروكسي} one {أُضيف بروكسي واحد} two {أُضيف بروكسيان} few {أُضيفت # بروكسيات} many {أُضيف # بروكسي} other {أُضيف # بروكسي}}. اختبر كل واحد منها قبل أن تشغّل نسخًا عبره.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "لصق قائمة",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "فحص القائمة",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "الفحص",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "النوع",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "النوع للأسطر التي لا تذكره",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "مطابق للسطر {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "مضاف بالفعل باسم {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "أو اقرأ ملفًا",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "بروكسي واحد في كل سطر: عناوين URL من نوع socks5:// أو socks5h:// أو http://، أو user:password@host:port، أو host:port، أو host:port:user:password، أو user:password:host:port، أو المضيف والمنفذ والمستخدم وكلمة المرور مفصولة بفواصل أو علامات جدولة. تُتخطّى الأسطر التي تبدأ بـ #.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "الصق القائمة التي يعطيك إياها بائع البروكسي، أو ملف proxies.txt من أداة أخرى. يفحص CashPilotClub كل سطر أولًا ولا يضيف شيئًا حتى تؤكّد.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "لا يوجد",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "لا شيء لإضافته",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "الاسم",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "يُسمّى كل بروكسي بهذا الاسم متبوعًا برقم: isp 1، isp 2. إن تركته فارغًا، يُسمّى كل بروكسي باسم مضيفه ومنفذه.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "جاهز",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "تُخزَّن أسماء المستخدمين وكلمات المرور مشفّرة ولا تُعرض مرة أخرى أبدًا.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "مُعيَّن",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "لكل بروكسي في القائمة",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} جاهز، {dup} موجود بالفعل، {bad} يحتاج إلى إصلاح.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "تحظر بعض الخدمات البروكسيات وشبكات VPN في شروطها. يرفض CashPilotClub نسخ تلك الخدمات، ويطلب منك قبول خطر الحساب للخدمات التي قد تعلّق حسابك.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "البروكسيات",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "إضافة عدة بروكسيات",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "يُزال من الأسطول هنا ويتوقف عن الإبلاغ. ولا ينضم مجددًا من تلقاء نفسه: على ذلك الكمبيوتر، افتح «الإعدادات»، واختر «تشغيل كل شيء هنا»، ثم «الانضمام إلى CashPilot الخاص بي».",

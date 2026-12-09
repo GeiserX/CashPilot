@@ -1431,6 +1431,10 @@
     "text": "プロキシ経由のコピーは停止しています。",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "リストは \"text\" フィールドを持つ JSON として送信してください。",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "このプロキシは上限に達しました",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "種類は socks5、http、tailscale のいずれかにする必要があります",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub はこの行でホストとユーザー名を区別できません。URL 形式で書いてください: socks5://user:password@host:port",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "ホストがホスト名でも IPv4 アドレスでもありません。",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "種類が書かれていない行に使う種類として、SOCKS5 か HTTP を選んでください。",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// のプロキシには対応していません。プロバイダーの SOCKS5 または HTTP のアドレスを使ってください。",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "トンネルは IPv4 で動作するため、IPv6 アドレスには対応していません。プロバイダーの IPv4 アドレスまたはホスト名を使ってください。",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "ポートが見つかりません。行を host:port の形式で書いてください。",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "この行にはパスワードがありますが、ユーザー名がありません。",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "プロキシのアドレスはポートで終わります。その後ろにパス、クエリ、フラグメントは付けられません。",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 には対応していません。プロバイダーの SOCKS5 アドレスを使ってください。",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "リストが長すぎます。一度に貼り付けられるのは {n} 文字までです。",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "リストのプロキシが {n} 個を超えています。一度に追加できるのは {n} 個までです。",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "不明なプロキシの種類です。socks5://、socks5h://、http:// のいずれかを使ってください。",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub はこの行を読み取れません。host:port、host:port:user:password、user:password@host:port、または URL を使ってください。",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "このプロキシのトンネルに対する別の変更が {leftover} 秒前に始まっており、まだ実行中の可能性があります。数分後にもう一度お試しください。",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "ユーザーが保存されています。",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {# 個のプロキシを追加}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {# 個のプロキシを追加しました}}。各プロキシをテストしてから、そのプロキシ経由でコピーを実行してください。",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "リストを貼り付け",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "リストを確認",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "確認",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "種類",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "種類が書かれていない行の種類",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "{line} 行目と同じ",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "{name} として追加済み",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "またはファイルを読み込む",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "1 行に 1 つのプロキシ: socks5://、socks5h://、http:// の URL、user:password@host:port、host:port、host:port:user:password、user:password:host:port、またはカンマかタブで区切ったホスト、ポート、ユーザー、パスワード。# で始まる行はスキップされます。",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "プロキシの販売元から渡されたリストか、別のツールの proxies.txt を貼り付けてください。CashPilotClub はまず各行を確認し、確定するまで何も追加しません。",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "なし",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "追加するものはありません",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "名前",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "各プロキシには、この名前に番号を付けた名前が付きます: isp 1、isp 2。空欄の場合は、それぞれのホストとポートから名前を付けます。",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "準備完了",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "ユーザーとパスワードは暗号化して保存され、二度と表示されません。",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "設定済み",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "リスト内のすべてのプロキシに適用",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "準備完了 {ok} 件、追加済み {dup} 件、要修正 {bad} 件。",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "一部のサービスは、利用規約でプロキシや VPN を禁止しています。CashPilotClub はそうしたサービスのコピーを拒否し、アカウントが停止される可能性のあるサービスについては、そのアカウントのリスクを受け入れるよう求めます。",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "プロキシ",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "プロキシをまとめて追加",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "ここでフリートから削除され、報告を停止します。自動では再参加しません: そのコンピューターで「設定」を開き、「すべてをここで実行」を選んでから、「自分の CashPilot に参加」を選んでください。",

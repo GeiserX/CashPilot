@@ -1431,6 +1431,10 @@
     "text": "Salinan via proxy sedang berhenti.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Kirim daftar sebagai JSON dengan kolom \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Proxy ini sudah mencapai batasnya",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "Jenisnya harus socks5, http, atau tailscale",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub tidak dapat membedakan host dari nama pengguna di baris ini. Tulis sebagai URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Host bukan nama host atau alamat IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Pilih SOCKS5 atau HTTP sebagai jenis untuk baris yang tidak menyebutkan jenisnya.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Proxy https:// tidak didukung. Gunakan alamat SOCKS5 atau HTTP dari penyedia.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Alamat IPv6 tidak didukung, karena terowongan berjalan di IPv4. Gunakan alamat IPv4 atau nama host dari penyedia.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Port tidak ditemukan. Tulis baris sebagai host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Baris ini memiliki kata sandi tetapi tidak memiliki nama pengguna.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Alamat proxy berakhir di port: tidak boleh ada path, query, atau fragment setelahnya.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 tidak didukung. Gunakan alamat SOCKS5 dari penyedia.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Daftar terlalu panjang. Tempel paling banyak {n} karakter sekaligus.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Daftar berisi lebih dari {n} proxy. Tambahkan paling banyak {n} sekaligus.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Jenis proxy tidak dikenal. Gunakan socks5://, socks5h://, atau http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub tidak dapat membaca baris ini. Gunakan host:port, host:port:user:password, user:password@host:port, atau URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Perubahan lain pada terowongan proxy ini dimulai {leftover} detik lalu dan mungkin masih berjalan. Coba lagi dalam beberapa menit.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "Pengguna tersimpan.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {Tambahkan # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {# proxy ditambahkan}}. Uji masing-masing sebelum Anda menjalankan salinan melaluinya.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Tempel daftar",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Periksa daftar",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Pemeriksaan",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Jenis",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Jenis untuk baris tanpa jenis",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Sama dengan baris {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Sudah ditambahkan sebagai {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Atau baca dari file",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Satu proxy per baris: URL socks5://, socks5h://, atau http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, atau host, port, pengguna, dan kata sandi yang dipisahkan koma atau tab. Baris yang diawali # dilewati.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Tempel daftar dari penjual proxy Anda, atau proxies.txt dari alat lain. CashPilotClub memeriksa setiap baris terlebih dahulu dan tidak menambahkan apa pun sampai Anda mengonfirmasi.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "tidak ada",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Tidak ada yang bisa ditambahkan",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Nama",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Setiap proxy diberi nama ini diikuti nomor: isp 1, isp 2. Jika kosong, setiap proxy diberi nama sesuai host dan port-nya.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Siap",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Pengguna dan kata sandi disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "diisi",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Untuk setiap proxy dalam daftar",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} siap, {dup} sudah ada, {bad} perlu diperbaiki.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Beberapa layanan melarang proxy dan VPN dalam ketentuannya. CashPilotClub menolak salinan layanan tersebut, dan meminta Anda menerima risiko akun untuk layanan yang dapat menangguhkan akun Anda.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Tambahkan banyak proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Komputer itu dihapus dari armada di sini dan berhenti melapor. Komputer itu tidak bergabung lagi dengan sendirinya: di komputer itu, buka Pengaturan, pilih Jalankan semuanya di sini, lalu Gabung ke CashPilot saya.",
