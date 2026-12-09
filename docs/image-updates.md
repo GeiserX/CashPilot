@@ -157,7 +157,7 @@ These are known limits of this release:
 
 ## What CashPilot does not update
 
-- **An image pinned by digest.** Some catalog entries pin one exact build, such
+- **An image pinned by digest.** Every catalog app that the worker deploys pins one exact build, such
   as `image@sha256:...`. A CashPilot release moves those pins, and a redeploy
   then installs the new build.
 - **A box with an older worker.** Update the worker first. The Fleet page says
