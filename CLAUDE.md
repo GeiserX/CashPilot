@@ -49,7 +49,7 @@ Three long-running containers in `docker-compose.yml`: `cashpilot-ui` (port 8080
 
 ### Adding a New Service
 
-1. Create `services/{category}/{slug}.yml` following `_schema.yml`
+1. Run `python scripts/new_service.py {category} {slug} --name "Name" [--image name:semver@sha256:digest]`. It writes the entry with every required field marked `TODO(scaffold)`, a guide stub and a test stub. Fill every marker, then `python scripts/check_catalog_intake.py`: CI fails a new entry with a floating or `:latest` image, a referral programme but no code, or no `terms` block with its VM verdict
 2. **Include a `cashout` section** in the YAML — every service must define how users can cash out (API endpoint, redirect URL, or manual instructions). This is mandatory.
 3. Write `docs/guides/{slug}.md` (`scripts/new_service_stub.py {slug}` drafts it), then run `scripts/generate_readme_tables.py` and `scripts/sync_docs_nav.py`: they regenerate the README lists, every service count in the docs, and the guide nav
 4. Add a collector in `app/collectors/{slug}.py` and register it in `__init__.py`

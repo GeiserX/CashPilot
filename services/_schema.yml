@@ -54,6 +54,20 @@
 #            account is needed. tests/test_catalog_account.py checks the setup
 #            card text for statements that there is no account.
 
+# terms: the provider's own terms, as a person read them. Required on every entry
+#   added after the intake rules (scripts/check_catalog_intake.py); the entries
+#   listed in scripts/catalog_intake_baseline.txt predate them.
+#     url: "https://provider.example/terms"   the provider's own page, https
+#     checked: "2026-12-09"                   quoted date it was read
+#     vm: allowed | refused | ambiguous       the VM verdict:
+#         refused    the terms ban virtual machines or virtualisation. CashPilot
+#                    never places the provider in a Secure VM.
+#         ambiguous  the wording could mean either. Kept in the catalogue and
+#                    listed for a person to decide.
+#         allowed    no such ban was found. A residential-IP rule, or "no servers,
+#                    VPNs or proxies", is NOT a VM ban.
+#     vm_quote: "..."   the clause word for word; required for refused and ambiguous
+
 # docker:
 #   image: Docker Hub image
 #   official: true (optional, default true) set to false when the image is
