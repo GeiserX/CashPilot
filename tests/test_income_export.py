@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 from contextlib import aclosing
@@ -792,12 +793,14 @@ async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
     assert "## Koinly file" in guide
     assert "This export is not tax advice." in guide
     assert "https://koinly.io/?via=FFF185D5" in guide
-    # Never a plain koinly.io link beside the referral one, in English or any translation.
-    assert "(https://koinly.io)" not in guide
-    for page in sorted((Path(__file__).resolve().parents[1] / "docs" / "i18n").glob("*/income-export.md")):
-        translated = page.read_text()
-        assert "(https://koinly.io)" not in translated, page
-        assert "https://koinly.io/?via=FFF185D5" in translated, page
+    # Never a plain koinly.io link beside the referral one, in English or any translation:
+    # every koinly.io URL (Koinly's support site aside) must be the referral link.
+    translated_pages = sorted((Path(__file__).resolve().parents[1] / "docs" / "i18n").glob("*/income-export.md"))
+    assert translated_pages
+    for page_text, page in [(guide, "docs/income-export.md")] + [(p.read_text(), p) for p in translated_pages]:
+        links = re.findall(r"https?://(?:www\.)?koinly\.io[^\s)\]>\"']*", page_text)
+        assert links, page
+        assert all(u == "https://koinly.io/?via=FFF185D5" for u in links), (page, links)
     assert "https://cointracking.info?ref=G962413" in guide
 
 

@@ -20,7 +20,7 @@ Docker прямо в воркер.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Для Unraid нужна лицензия. Если у вас её ещё нет, вы можете купить её по нашей [реферальной ссылке](https://unraid.net/pricing?via=b4de8c). Реферальная ссылка: CashPilotClub получает 10% стоимости лицензии, для вас это ничего не стоит.
+Для Unraid нужна лицензия. Если у вас её ещё нет, вы можете купить её по нашей [реферальной ссылке](https://unraid.net/pricing?via=b4de8c). Реферальная ссылка: CashPilotClub получает 10% стоимости лицензии, без дополнительных затрат для вас.
 
 Найдите **CashPilot** на вкладке Apps и установите три шаблона:
 `cashpilot` (панель), `cashpilot-socket-proxy` и `cashpilot-worker`.
