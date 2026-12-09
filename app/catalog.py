@@ -854,7 +854,10 @@ def _registrable_domain(url: object) -> str | None:
     """
     if not isinstance(url, str) or not url.startswith("https://"):
         return None
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:  # "https://[acme.io": a broken URL is no domain, not a crash
+        return None
     labels = [label for label in host.split(".") if label]
     if len(labels) < 2:
         return None
