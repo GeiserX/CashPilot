@@ -15,6 +15,9 @@ short_description: ProxyBase - bandwidth sharing, crypto payout, Access Token au
 referral:
   signup_url: "https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO"
   code: "nXzS3c6iTO"
+  bonus:
+    referrer: "None published"
+    referee: "None published"
 
 docker:
   # Index digest of tag v2.0.3 (their v2.0.x tags re-package the same client, which

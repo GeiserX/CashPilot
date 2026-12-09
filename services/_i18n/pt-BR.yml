@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Os termos do Dawn não garantem aos pontos de validador nenhum caminho para resgate nem para uma distribuição de tokens."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% do que cada indicado ganha, por toda a vida, mais 5% das pessoas que ele indicar; a eBesucher paga isso à parte"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Os termos permitem que o eBesucher congele ganhos ou recupere créditos pagos se encontrar uma violação das regras."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "A Grass OpCo Ltd. é a entidade jurídica identificada do app."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "A Helium é uma rede sem fio descentralizada já consolidada. Começou com hotspots LoRaWAN e agora se expandiu para o 5G. Requer hardware dedicado ($500+). Ganha tokens HNT/MOBILE. O retorno sobre o investimento caiu muito - em geral $4-8/mês.\n"
-  source: "18a56f04dce4"
+  text: "A Helium é uma rede sem fio descentralizada já consolidada. Começou com hotspots LoRaWAN e agora se expandiu para o 5G. Requer hardware dedicado ($500+). Ganha tokens HNT/MOBILE. O retorno sobre o investimento caiu muito.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Rede sem fio descentralizada - requer hardware, tokens HNT"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% do que o indicado ganha, pagos pelo IdlePay como adicional, sem data de término, assim que 3 indicados tiverem ganhado $1 cada"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nada extra; o bônus nunca reduz o que o indicado ganha"
-  source: "b6b6374e2363"
+  text: "Sem bônus de cadastro; a parte de quem indica nunca reduz o que o indicado ganha"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "O IdlePay aceita endereços de data center e de VPS a $0.05/GB, metade da taxa residencial, e com menos tráfego. As regras dele proíbem fazer um endereço de data center passar por residencial."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Abra o app do Nodepay e faça o check-in diário."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "A documentação atual da Nodepay vincula as recompensas por sinais a contribuições ativas, como responder a perguntas e compartilhar sinais."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Os ganhos se acumulam na CONTA ProxyBase à qual o Access Token pertence e são sacados pelo painel sob solicitação. O cliente peer não tem carteira e o contêiner não guarda estado -- docker.volumes está vazio. Não confundir com o proxybase-xyz (ProxyBase Markets, da mesma organização), que de fato cria uma carteira local e a declara como volume crítico."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "O ProxyBase trocou de cliente peer em 2026 e desligou o backend antigo, então os contêineres com a imagem antiga continuaram rodando e pararam de ganhar."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "Faça login em seu painel do ProxyRack, pressione F12 → Network, encontre qualquer requisição de API e copie o valor do cabeçalho <b>Api-Key</b>."
   source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "A Proxyrack documenta um limite de 500 dispositivos por CONTA e nenhum limite por IP. IPs de data center são aceitos, mas reclassificados para uma taxa mais baixa."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "A rede de testes Galileo da Titan pagava as recompensas dos nós em TNT4. Um nó online sem nenhuma tarefa atribuída não ganhava nada."
   source: "ff1b6fe92d90"
@@ -4090,6 +4126,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Abra o app UpRock em cada dispositivo e faça o check-in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% dos ganhos de mineração do indicado na primeira semana, depois 1% enquanto ele minerar, em UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Nada publicado"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "A UpRock impede que servidores e máquinas virtuais ganhem a taxa base residencial do app."
   source: "73d4e14c0225"
@@ -4169,11 +4211,11 @@ urnetwork.rating.pros.4.text:
   text: "A URnetwork paga a taxa de rede quando resgata em seu nome as recompensas do settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "A Vast.ai é um marketplace de nuvem de GPUs onde você aluga a sua GPU NVIDIA para pesquisadores e desenvolvedores de IA/ML. É uma plataforma nativa em Docker na qual você define os seus próprios preços por hora. Uma RTX 3090 costuma ganhar $0.20-0.40/h quando alugada. Requer uma GPU NVIDIA com drivers recentes e uma conexão de internet estável. A receita depende muito do modelo da GPU, da estratégia de preços e da demanda do mercado.\n"
-  source: "27599d9c6362"
+  text: "A Vast.ai é um marketplace de nuvem de GPUs onde você aluga a sua GPU NVIDIA para pesquisadores e desenvolvedores de IA/ML. É uma plataforma nativa em Docker na qual você define os seus próprios preços por hora. Requer uma GPU NVIDIA com drivers recentes e uma conexão de internet estável. A receita depende muito do modelo da GPU, da estratégia de preços e da demanda do mercado.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "Marketplace de GPUs - defina os seus próprios preços, RTX 3090 ~$0.20-0.40/h"
-  source: "74bf0bdf465f"
+  text: "Marketplace de GPUs - defina os seus próprios preços"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "Chave de API"
   source: "23189d55f697"

@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Ketentuan Dawn tidak memberikan jalur yang dijamin bagi poin validator untuk ditukarkan atau untuk distribusi token."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% dari penghasilan setiap referal, seumur hidup, ditambah 5% dari orang yang mereka referensikan; eBesucher membayarnya sebagai tambahan"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Ketentuannya mengizinkan eBesucher membekukan penghasilan atau menarik kembali kredit yang telah dibayarkan jika menemukan pelanggaran aturan."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. adalah badan hukum yang disebutkan untuk aplikasi ini."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium adalah jaringan nirkabel terdesentralisasi yang sudah mapan. Awalnya hotspot LoRaWAN, kini diperluas ke 5G. Memerlukan perangkat keras khusus ($500+). Mendapatkan token HNT/MOBILE. ROI sudah turun drastis - biasanya $4-8/bulan.\n"
-  source: "18a56f04dce4"
+  text: "Helium adalah jaringan nirkabel terdesentralisasi yang sudah mapan. Awalnya hotspot LoRaWAN, kini diperluas ke 5G. Memerlukan perangkat keras khusus ($500+). Mendapatkan token HNT/MOBILE. ROI sudah turun drastis.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Jaringan nirkabel terdesentralisasi - memerlukan perangkat keras, token HNT"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% dari penghasilan orang yang direferensikan, dibayar tambahan oleh IdlePay, tanpa batas waktu, setelah 3 orang yang direferensikan masing-masing menghasilkan $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Tidak ada tambahan; bonus ini tidak pernah mengurangi penghasilan orang yang direferensikan"
-  source: "b6b6374e2363"
+  text: "Tidak ada bonus pendaftaran; bagian perujuk tidak pernah mengurangi penghasilan orang yang dirujuk"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay menerima alamat pusat data dan VPS dengan tarif $0.05/GB, setengah dari tarif rumah, dan dengan lalu lintas yang lebih sedikit. Aturannya melarang menyamarkan alamat pusat data sebagai alamat rumah."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Buka aplikasi Nodepay dan selesaikan check-in harian."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Dokumentasi Nodepay saat ini mengaitkan reward sinyal dengan kontribusi aktif seperti menjawab prompt dan membagikan sinyal."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Penghasilan terkumpul di AKUN ProxyBase pemilik Access Token, dan ditarik dari dasbor sesuai permintaan. Klien peer tidak menyimpan dompet dan kontainer tidak menyimpan state -- docker.volumes kosong. Jangan tertukar dengan proxybase-xyz (ProxyBase Markets, organisasi yang sama), yang memang membuat dompet lokal dan menyatakannya sebagai volume penting."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase mengganti klien peer pada 2026 dan mematikan backend lama, sehingga kontainer dengan image lama tetap berjalan tetapi berhenti menghasilkan."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "Masuk di dasbor ProxyRack, tekan F12 → Network, cari permintaan API mana pun dan salin nilai header <b>Api-Key</b>."
   source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack mendokumentasikan batas 500 perangkat per AKUN dan tanpa batas per IP. IP pusat data diterima tetapi diklasifikasikan ulang ke tarif lebih rendah."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Testnet Galileo milik Titan membayar imbalan node dalam TNT4. Node yang online tidak memperoleh apa pun jika tidak mendapat tugas."
   source: "ff1b6fe92d90"
@@ -4090,6 +4126,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Buka aplikasi UpRock di setiap perangkat dan lakukan check-in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% dari penghasilan mining referal pada minggu pertama, lalu 1% selama mereka masih mining, dalam UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock melarang server dan mesin virtual mendapatkan tarif dasar residensial aplikasi."
   source: "73d4e14c0225"
@@ -4169,11 +4211,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork membayar biaya jaringan saat mengklaim reward settlement v2 atas nama Anda."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai adalah marketplace cloud GPU tempat Anda menyewakan GPU NVIDIA Anda kepada peneliti dan pengembang AI/ML. Platform berbasis Docker tempat Anda menetapkan sendiri harga per jam. RTX 3090 biasanya menghasilkan $0.20-0.40/jam saat disewa. Memerlukan GPU NVIDIA dengan driver terbaru dan koneksi internet yang stabil. Pendapatan sangat bergantung pada model GPU, strategi harga, dan permintaan pasar.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai adalah marketplace cloud GPU tempat Anda menyewakan GPU NVIDIA Anda kepada peneliti dan pengembang AI/ML. Platform berbasis Docker tempat Anda menetapkan sendiri harga per jam. Memerlukan GPU NVIDIA dengan driver terbaru dan koneksi internet yang stabil. Pendapatan sangat bergantung pada model GPU, strategi harga, dan permintaan pasar.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "Marketplace GPU - tetapkan harga sendiri, RTX 3090 ~$0.20-0.40/jam"
-  source: "74bf0bdf465f"
+  text: "Marketplace GPU - tetapkan harga sendiri"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "Kunci API"
   source: "23189d55f697"

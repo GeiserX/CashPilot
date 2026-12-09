@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn'ın koşulları, doğrulayıcı puanlarının paraya çevrilmesi ya da bir token dağıtımı için garantili bir yol sunmaz."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "Davet ettiğiniz her kişinin kazancının ömür boyu %8'i, onların davet ettiklerinden de %5; eBesucher bunu ayrıca öder"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Kullanım koşulları, eBesucher'e bir kural ihlali tespit ederse kazançları dondurma veya ödenmiş kredileri geri alma hakkı verir."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd., uygulamanın adı belirtilen tüzel kişiliğidir."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium, köklü bir merkeziyetsiz kablosuz ağdır. Başlangıçta LoRaWAN hotspot'larıydı, şimdi 5G'ye genişledi. Özel donanım gerektirir ($500+). HNT/MOBILE token kazandırır. Yatırım getirisi önemli ölçüde düştü - tipik olarak ayda $4-8.\n"
-  source: "18a56f04dce4"
+  text: "Helium, köklü bir merkeziyetsiz kablosuz ağdır. Başlangıçta LoRaWAN hotspot'larıydı, şimdi 5G'ye genişledi. Özel donanım gerektirir ($500+). HNT/MOBILE token kazandırır. Yatırım getirisi önemli ölçüde düştü.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Merkeziyetsiz kablosuz ağ - donanım gerektirir, HNT token"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "Davet edilenin kazandığının %10'u; IdlePay tarafından ayrıca ve süre sınırı olmadan ödenir, davet edilen 3 kişinin her biri $1 kazandıktan sonra başlar"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Ek bir şey yok; bonus davet edilenin kazancını asla azaltmaz"
-  source: "b6b6374e2363"
+  text: "Kayıt bonusu yok; davet edenin payı davet edilenin kazancını hiçbir zaman azaltmaz"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay veri merkezi ve VPS adreslerini ev ücretinin yarısı olan $0.05/GB ücretle ve daha az trafikle kabul eder. Kuralları bir veri merkezi adresini ev adresi gibi göstermeyi yasaklar."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Nodepay uygulamasını açın ve günlük check-in'i tamamlayın."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay'in güncel belgeleri, sinyal ödüllerini istemleri yanıtlamak ve sinyal paylaşmak gibi etkin katkılara bağlar."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Kazançlar, Access Token'ın ait olduğu ProxyBase HESABINDA birikir ve talep üzerine panodan çekilir. Eş istemcisi cüzdan tutmaz ve konteyner hiçbir durum saklamaz -- docker.volumes boştur. Gerçekten yerel bir cüzdan oluşturan ve bunu kritik bir birim olarak bildiren proxybase-xyz (ProxyBase Markets, aynı kuruluş) ile karıştırılmamalıdır."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase 2026'da eş istemcisini değiştirdi ve eski arka ucu kapattı; bu yüzden eski imajdaki konteynerler çalışmaya devam etti ama kazanmayı bıraktı."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "ProxyRack panelinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın."
   source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack, HESAP başına 500 cihaz sınırı belgeler ve IP başına bir sınır belirtmez. Veri merkezi IP'leri kabul edilir ancak daha düşük bir ücret sınıfına alınır."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Titan'ın Galileo test ağı, düğüm ödüllerini TNT4 olarak ödedi. Çevrimiçi olan bir düğüm, kendisine görev atanmadığında hiçbir şey kazanmadı."
   source: "ff1b6fe92d90"
@@ -4090,6 +4126,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "UpRock uygulamasını her cihazda açın ve check-in yapın."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "Davet ettiğiniz kişinin ilk haftasındaki madencilik kazancının %10'u, ardından madencilik yaptığı sürece %1, UPT olarak"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock, sunucuların ve sanal makinelerin uygulamanın ev IP'si için geçerli temel oranını kazanmasını yasaklar."
   source: "73d4e14c0225"
@@ -4169,11 +4211,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork, settlement v2 ödüllerini sizin adınıza talep ederken ağ ücretini kendisi öder."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai, NVIDIA GPU'nuzu AI/ML araştırmacılarına ve geliştiricilerine kiraya verdiğiniz bir GPU bulut pazarıdır. Saatlik fiyatlarınızı kendiniz belirlediğiniz, Docker tabanlı bir platformdur. Bir RTX 3090 kiralandığında tipik olarak saatte $0.20-0.40 kazanır. Güncel sürücülere sahip bir NVIDIA GPU ve sabit bir internet bağlantısı gerektirir. Gelir büyük ölçüde GPU modeline, fiyatlandırma stratejisine ve piyasa talebine bağlıdır.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai, NVIDIA GPU'nuzu AI/ML araştırmacılarına ve geliştiricilerine kiraya verdiğiniz bir GPU bulut pazarıdır. Saatlik fiyatlarınızı kendiniz belirlediğiniz, Docker tabanlı bir platformdur. Güncel sürücülere sahip bir NVIDIA GPU ve sabit bir internet bağlantısı gerektirir. Gelir büyük ölçüde GPU modeline, fiyatlandırma stratejisine ve piyasa talebine bağlıdır.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU pazarı - fiyatlarınızı kendiniz belirleyin, RTX 3090 saatte ~$0.20-0.40"
-  source: "74bf0bdf465f"
+  text: "GPU pazarı - fiyatlarınızı kendiniz belirleyin"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API Anahtarı"
   source: "23189d55f697"

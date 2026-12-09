@@ -15,6 +15,9 @@ referral:
   signup_url: "https://infrastructure.finance/validator-extension?code=2QLQV97F"
   code: "2QLQV97F"
   code_entry: "2QLQV97F"
+  bonus:
+    referrer: "None published"
+    referee: "None published"
 
 docker:
   image: ""

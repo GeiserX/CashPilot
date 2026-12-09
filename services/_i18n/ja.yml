@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "公表なし"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn の規約では、バリデーターポイントの交換やトークン配布への道筋は保証されていません。"
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "紹介した人の収益の8%を生涯、さらにその人が紹介した人からの5%。eBesucherが上乗せで支払います"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "利用規約では、ルール違反が見つかった場合、eBesucher は収益を凍結したり、支払い済みのクレジットを取り戻したりできます。"
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. がアプリの法人として明記されています。"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium は定評のある分散型ワイヤレスネットワークです。当初は LoRaWAN ホットスポットでしたが、現在は 5G にも広がっています。専用のハードウェア($500+)が必要です。HNT/MOBILE トークンを獲得します。ROI は大きく下がっており、一般的には $4-8/月です。\n"
-  source: "18a56f04dce4"
+  text: "Helium は定評のある分散型ワイヤレスネットワークです。当初は LoRaWAN ホットスポットでしたが、現在は 5G にも広がっています。専用のハードウェア($500+)が必要です。HNT/MOBILE トークンを獲得します。ROI は大きく下がっています。\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "分散型ワイヤレスネットワーク - ハードウェアが必要、HNT トークン"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "紹介した 3 人がそれぞれ $1 を稼いだ後、紹介した人の収益の 10% が IdlePay から上乗せで、期限なしで支払われます"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "特典はありません。ボーナスによって紹介された人の収益が減ることはありません"
-  source: "b6b6374e2363"
+  text: "登録ボーナスはありません。紹介者の取り分が紹介された人の収益を減らすことはありません"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay はデータセンターと VPS のアドレスを $0.05/GB で受け付けますが、これは家庭用レートの半分で、トラフィックも少なくなります。規約では、データセンターのアドレスを家庭用と偽ることを禁じています。"
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Nodepay アプリを開き、毎日のチェックインを完了してください。"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "公表なし"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay の現在のドキュメントでは、シグナル報酬は、プロンプトへの回答やシグナルの共有といった能動的な貢献に結び付けられています。"
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "収益は Access Token が属する ProxyBase のアカウントに貯まり、申請に応じてダッシュボードから出金されます。ピアクライアントはウォレットを持たず、コンテナは状態を保存しません -- docker.volumes は空です。proxybase-xyz(ProxyBase Markets、同じ組織)と混同しないでください。こちらは実際にローカルのウォレットを生成し、それを重要なボリュームとして宣言しています。"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "公表なし"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase は 2026 年にピアクライアントを切り替えて古いバックエンドを停止したため、古いイメージのコンテナは動き続けたまま収益が止まりました。"
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "ProxyRack のダッシュボードにログインし、F12 → Network を開いて、任意の API リクエストの <b>Api-Key</b> ヘッダーの値をコピーしてください。"
   source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "公表なし"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack は、アカウントごとに 500 デバイスの上限があり、IP ごとの上限はないと文書化しています。データセンターの IP も受け付けられますが、低い料率に再分類されます。"
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "公表なし"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Titan の Galileo テストネットでは、ノードの報酬は TNT4 で支払われました。ノードがオンラインでも、タスクが割り当てられなければ報酬は得られませんでした。"
   source: "ff1b6fe92d90"
@@ -4090,6 +4126,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "各デバイスで UpRock アプリを開き、チェックインしてください。"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "紹介した人の最初の1週間のマイニング収益の10%、その後はマイニングを続ける限り1%（UPTで支払い）"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "公表なし"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock は、サーバーと仮想マシンがアプリの住宅用基本レートで報酬を得ることを禁止しています。"
   source: "73d4e14c0225"
@@ -4169,11 +4211,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork は、あなたに代わって settlement v2 の報酬を受け取る際に、ネットワーク手数料を負担します。"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai は、NVIDIA GPU を AI/ML の研究者や開発者に貸し出す GPU クラウドのマーケットプレイスです。Docker ネイティブのプラットフォームで、時間単価は自分で設定します。RTX 3090 は貸し出されたとき、通常 $0.20-0.40/時間を稼ぎます。最新ドライバーを入れた NVIDIA GPU と、安定したインターネット接続が必要です。収益は GPU のモデル、価格戦略、市場の需要に大きく左右されます。\n"
-  source: "27599d9c6362"
+  text: "Vast.ai は、NVIDIA GPU を AI/ML の研究者や開発者に貸し出す GPU クラウドのマーケットプレイスです。Docker ネイティブのプラットフォームで、時間単価は自分で設定します。最新ドライバーを入れた NVIDIA GPU と、安定したインターネット接続が必要です。収益は GPU のモデル、価格戦略、市場の需要に大きく左右されます。\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU マーケットプレイス - 価格は自分で設定、RTX 3090 ~$0.20-0.40/時間"
-  source: "74bf0bdf465f"
+  text: "GPU マーケットプレイス - 価格は自分で設定"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API キー"
   source: "23189d55f697"

@@ -12,6 +12,9 @@ short_description: Browser extension and native nodes for resource sharing
 referral:
   signup_url: "https://edge.titannet.info/signup?inviteCode=2GKKJ495"
   code: "2GKKJ495"
+  bonus:
+    referrer: "None published"
+    referee: "None published"
 
 docker:
   image: ""
