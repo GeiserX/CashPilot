@@ -6271,6 +6271,78 @@
     "text": "सेवाएँ",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "शेयर करें",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "पोस्ट करने के लिए एक तस्वीर बनाएं, नमूना संख्याओं या अपनी राउंड की हुई संख्याओं के साथ",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, one {# मशीन} other {# मशीनों}} पर {earners, plural, one {# कमाई ऐप} other {# कमाई ऐप}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "मेरी सेल्फ-होस्टेड पैसिव इनकम",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "इस महीने",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "अन्य",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "नमूना संख्याएं",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "मुफ़्त और ओपन सोर्स। आपके अपने हार्डवेयर पर चलता है।",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG डाउनलोड करें",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "आपकी संख्याएं पढ़ी नहीं जा सकीं, इसलिए कार्ड नमूना दिखा रहा है।",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "किसी पोस्ट के लिए 1200×630 की तस्वीर। इसे आपका ब्राउज़र बनाता है, और जब तक आप खुद इसे सेव करके पोस्ट न करें, इस मशीन से कुछ बाहर नहीं जाता।",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "मेरी संख्याएं, सिर्फ़ प्रतिशत में",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "मेरी संख्याएं, एक सीमा के रूप में",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "नमूना संख्याएं",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "आपकी संख्याएं एक सीमा में राउंड होती हैं या प्रतिशत के रूप में दिखती हैं। कार्ड कभी सटीक राशि, अकाउंट का नाम या मशीन का नाम नहीं दिखाता।",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "कार्ड कौन-सी संख्याएं दिखाता है",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "कार्ड का पूर्वावलोकन",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "कार्ड शेयर करें",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "डैशबोर्ड - CashPilot",
     "source": "91edd9180b19"

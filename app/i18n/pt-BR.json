@@ -6271,6 +6271,78 @@
     "text": "Serviços",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Compartilhar",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Crie uma imagem para postar, com números de exemplo ou os seus, arredondados",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# app de renda} other {# apps de renda}} em {boxes, plural, one {# máquina} other {# máquinas}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Minha renda passiva auto-hospedada",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "este mês",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Outros",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "NÚMEROS DE EXEMPLO",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Livre e de código aberto. Roda no seu próprio hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Baixar PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Não foi possível ler seus números, então o cartão mostra o exemplo.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Uma imagem de 1200×630 para uma postagem. Seu navegador a desenha, e nada sai deste computador a menos que você a salve e a publique.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Meus números, só como porcentagens",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Meus números, como faixa",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Números de exemplo",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Seus números são arredondados para uma faixa ou mostrados como porcentagens. O cartão nunca mostra um valor exato, um nome de conta nem o nome de um computador.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Quais números o cartão mostra",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Prévia do cartão",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Compartilhar um cartão",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Painel - CashPilot",
     "source": "91edd9180b19"

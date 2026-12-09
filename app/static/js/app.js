@@ -1340,6 +1340,119 @@ const CP = (() => {
     }
   }
 
+  // ---- Share card (app/static/js/share_card.js) ----------------------------
+  // Sample numbers by default. The user's own only when they pick them, and
+  // then as a rounded range or as percentages, never an exact amount or a name.
+  // The PNG is drawn here and saved by the user: nothing is sent anywhere.
+  let _shareLogo = null;
+  let _shareReal = null;
+
+  function _shareUsd(amount, currency) {
+    const v = Number(amount);
+    if (!Number.isFinite(v)) return null;
+    const cur = String(currency || 'USD').toUpperCase();
+    if (cur === 'USD') return v;
+    const crypto = _exchangeRates.crypto_usd && _exchangeRates.crypto_usd[cur];
+    if (crypto) return v * crypto;
+    const fiat = _exchangeRates.fiat && _exchangeRates.fiat[cur];
+    return fiat ? v / fiat : null;
+  }
+
+  async function _shareRealData() {
+    const [summary, deployed, fleet] = await Promise.all([
+      api('/api/earnings/summary'),
+      api('/api/services/deployed'),
+      api('/api/fleet/summary'),
+    ]);
+    const rows = Array.isArray(deployed) ? deployed : [];
+    const byCategory = {};
+    rows.forEach((row) => {
+      if (!row || !row.balance_known || !(Number(row.balance) > 0)) return;
+      const usd = _shareUsd(row.balance, row.currency);
+      if (usd == null || !(usd > 0)) return;
+      const cat = row.category || 'other';
+      byCategory[cat] = (byCategory[cat] || 0) + usd;
+    });
+    return {
+      monthUsd: Number(summary && summary.month) || 0,
+      earners: rows.length,
+      boxes: Number(fleet && fleet.total_workers) || 0,
+      byCategory,
+    };
+  }
+
+  function _shareText() {
+    const lang = document.documentElement.lang || 'en';
+    const money = new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    const pct = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 });
+    return {
+      headline: t('dashboard.share.card.headline'),
+      month: t('dashboard.share.card.month'),
+      fleet: (earners, boxes) => t('dashboard.share.card.fleet', { earners, boxes }),
+      sample: t('dashboard.share.card.sample'),
+      tagline: t('dashboard.share.card.tagline'),
+      category: (c) => (c === 'other' ? t('dashboard.share.card.other') : categoryLabel(c, true)),
+      money: (usd) => money.format(usd),
+      percent: (n) => pct.format(n / 100),
+    };
+  }
+
+  async function renderShareCard() {
+    const canvas = document.getElementById('share-canvas');
+    const card = window.CPShareCard;
+    if (!canvas || !card) return;
+    const picked = document.querySelector('input[name="share-mode"]:checked');
+    let mode = picked ? picked.value : 'sample';
+    const error = document.getElementById('share-error');
+    if (error) error.hidden = true;
+    if (mode !== 'sample') {
+      try {
+        _shareReal = _shareReal || await _shareRealData();
+      } catch (err) {
+        // Never a half-real card: the sample, and the reason.
+        mode = 'sample';
+        if (error) error.hidden = false;
+      }
+    }
+    if (!_shareLogo) {
+      const logo = new Image();
+      logo.src = '/static/favicon.svg';
+      try { await logo.decode(); _shareLogo = logo; } catch (err) { _shareLogo = null; }
+    }
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    card.draw(canvas.getContext('2d'), card.model(mode, _shareReal), _shareText(), _shareLogo);
+  }
+
+  function openShareCard() {
+    // Every open starts on the sample: real numbers are picked each time.
+    const sample = document.querySelector('input[name="share-mode"][value="sample"]');
+    if (sample) sample.checked = true;
+    _shareReal = null;
+    openModal('share-modal');
+    renderShareCard();
+  }
+
+  function downloadShareCard() {
+    const canvas = document.getElementById('share-canvas');
+    if (!canvas) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cashpilotclub-card.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+
+  document.addEventListener('change', (event) => {
+    const el = event.target;
+    if (el && el.name === 'share-mode') renderShareCard();
+  });
+
   async function loadDashboardStats() {
     try {
       const data = await api('/api/earnings/summary');
@@ -8969,6 +9082,8 @@ const CP = (() => {
     closeModal,
     closeAllModals,
     loadEarningsChart,
+    openShareCard,
+    downloadShareCard,
     loadUsagePanel,
     setUsageDays,
     restartService,

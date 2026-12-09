@@ -6271,6 +6271,78 @@
     "text": "서비스",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "공유",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "게시할 이미지를 만듭니다. 예시 숫자나 반올림한 내 숫자를 씁니다",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, other {머신 #대}}에서 {earners, plural, other {수익 앱 #개}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "내 셀프 호스팅 패시브 인컴",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "이번 달",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "기타",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "예시 숫자",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "무료 오픈 소스. 내 하드웨어에서 실행됩니다.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG 다운로드",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "내 숫자를 읽지 못해 카드에 예시가 표시됩니다.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "게시용 1200×630 이미지입니다. 브라우저가 그리며, 직접 저장해 게시하지 않는 한 이 기기에서 아무것도 나가지 않습니다.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "내 숫자, 비율로만",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "내 숫자, 범위로",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "예시 숫자",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "내 숫자는 범위로 반올림하거나 비율로 표시합니다. 카드에는 정확한 금액, 계정 이름, 기기 이름이 절대 나오지 않습니다.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "카드에 표시할 숫자",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "카드 미리보기",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "카드 공유",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "대시보드 - CashPilot",
     "source": "91edd9180b19"

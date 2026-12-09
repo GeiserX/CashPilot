@@ -6271,6 +6271,78 @@
     "text": "Dịch vụ",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Chia sẻ",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Tạo ảnh để đăng, với số liệu mẫu hoặc số của bạn đã làm tròn",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {# ứng dụng kiếm tiền}} trên {boxes, plural, other {# máy}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Thu nhập thụ động tự lưu trữ của tôi",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "tháng này",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Khác",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "SỐ LIỆU MẪU",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Miễn phí và mã nguồn mở. Chạy trên phần cứng của chính bạn.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Tải PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Không đọc được số của bạn, nên thẻ hiển thị ví dụ.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Một ảnh 1200×630 để đăng bài. Trình duyệt của bạn vẽ nó, và không gì rời khỏi máy này trừ khi bạn tự lưu và đăng.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Số của tôi, chỉ dạng phần trăm",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Số của tôi, dạng khoảng",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Số liệu mẫu",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Số của bạn được làm tròn thành khoảng hoặc hiển thị dạng phần trăm. Thẻ không bao giờ hiển thị số tiền chính xác, tên tài khoản hay tên máy.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Thẻ hiển thị số liệu nào",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Xem trước thẻ",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Chia sẻ thẻ",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Bảng điều khiển - CashPilot",
     "source": "91edd9180b19"

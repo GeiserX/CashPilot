@@ -6271,6 +6271,78 @@
     "text": "الخدمات",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "مشاركة",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "أنشئ صورة للنشر بأرقام تجريبية أو بأرقامك بعد تقريبها",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, zero {لا تطبيقات ربح} one {تطبيق ربح واحد} two {تطبيقا ربح} few {# تطبيقات ربح} many {# تطبيقًا للربح} other {# تطبيق ربح}} على {boxes, plural, zero {لا آلات} one {آلة واحدة} two {آلتين} few {# آلات} many {# آلة} other {# آلة}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "دخلي السلبي المستضاف ذاتيًا",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "هذا الشهر",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "أخرى",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "أرقام تجريبية",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "مجاني ومفتوح المصدر. يعمل على أجهزتك الخاصة.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "تنزيل PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "تعذّرت قراءة أرقامك، لذا تعرض البطاقة المثال.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "صورة بحجم 1200×630 لمنشور. يرسمها متصفحك، ولا يغادر شيء هذا الجهاز ما لم تحفظها وتنشرها بنفسك.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "أرقامي، كنسب مئوية فقط",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "أرقامي، كنطاق",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "أرقام تجريبية",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "تُقرَّب أرقامك إلى نطاق أو تُعرض كنسب مئوية. لا تعرض البطاقة أبدًا مبلغًا دقيقًا أو اسم حساب أو اسم جهاز.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "الأرقام التي تعرضها البطاقة",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "معاينة البطاقة",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "مشاركة بطاقة",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "لوحة التحكم - CashPilot",
     "source": "91edd9180b19"

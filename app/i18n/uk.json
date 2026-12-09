@@ -6271,6 +6271,78 @@
     "text": "Сервіси",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Поділитися",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Створити зображення для публікації — з прикладовими цифрами або вашими, округленими",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# застосунок для заробітку} few {# застосунки для заробітку} many {# застосунків для заробітку} other {# застосунку для заробітку}} на {boxes, plural, one {# машині} few {# машинах} many {# машинах} other {# машини}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Мій пасивний дохід на власному залізі",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "цього місяця",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Інше",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ПРИКЛАДОВІ ЦИФРИ",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Безкоштовно й з відкритим кодом. Працює на вашому залізі.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Завантажити PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Не вдалося прочитати ваші цифри, тож картка показує приклад.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Зображення 1200×630 для допису. Його малює ваш браузер, і ніщо не залишає цю машину, доки ви самі не збережете й не опублікуєте його.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Мої цифри, лише у відсотках",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Мої цифри, діапазоном",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Прикладові цифри",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Ваші цифри округлюються до діапазону або показуються у відсотках. Картка ніколи не показує точну суму, назву облікового запису чи назву машини.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Які цифри показує картка",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Попередній перегляд картки",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Поділитися карткою",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Панель - CashPilot",
     "source": "91edd9180b19"

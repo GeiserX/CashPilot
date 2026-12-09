@@ -6271,6 +6271,78 @@
     "text": "Servicios",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Compartir",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Crea una imagen para publicar, con números de ejemplo o los tuyos, redondeados",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# app de ingresos} other {# apps de ingresos}} en {boxes, plural, one {# equipo} other {# equipos}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mis ingresos pasivos autoalojados",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "este mes",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Otros",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "NÚMEROS DE EJEMPLO",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Libre y de código abierto. Funciona en tu propio hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Descargar PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "No se pudieron leer tus números, así que la tarjeta muestra el ejemplo.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Una imagen de 1200×630 para una publicación. La dibuja tu navegador, y nada sale de este equipo a menos que la guardes y la publiques tú.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Mis números, solo como porcentajes",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Mis números, como rango",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Números de ejemplo",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Tus números se redondean a un rango o se muestran como porcentajes. La tarjeta nunca muestra un importe exacto, un nombre de cuenta ni el nombre de un equipo.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Qué números muestra la tarjeta",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Vista previa de la tarjeta",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Compartir una tarjeta",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Panel - CashPilot",
     "source": "91edd9180b19"

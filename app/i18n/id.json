@@ -6271,6 +6271,78 @@
     "text": "Layanan",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Bagikan",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Buat gambar untuk diposting, dengan angka contoh atau angka Anda sendiri yang dibulatkan",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {# aplikasi penghasil}} di {boxes, plural, other {# mesin}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Penghasilan pasif self-hosted saya",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "bulan ini",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Lainnya",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ANGKA CONTOH",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Gratis dan sumber terbuka. Berjalan di perangkat keras Anda sendiri.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Unduh PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Angka Anda tidak dapat dibaca, jadi kartu menampilkan contoh.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Gambar 1200×630 untuk sebuah postingan. Browser Anda yang menggambarnya, dan tidak ada yang keluar dari mesin ini kecuali Anda menyimpan dan mempostingnya sendiri.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Angka saya, hanya sebagai persentase",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Angka saya, sebagai rentang",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Angka contoh",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Angka Anda dibulatkan menjadi rentang atau ditampilkan sebagai persentase. Kartu tidak pernah menampilkan jumlah persis, nama akun, atau nama mesin.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Angka yang ditampilkan kartu",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Pratinjau kartu",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Bagikan kartu",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Dasbor - CashPilot",
     "source": "91edd9180b19"

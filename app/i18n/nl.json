@@ -6271,6 +6271,78 @@
     "text": "Diensten",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Delen",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Maak een afbeelding om te posten, met voorbeeldcijfers of je eigen cijfers, afgerond",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# verdien-app} other {# verdien-apps}} op {boxes, plural, one {# machine} other {# machines}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mijn zelfgehoste passieve inkomen",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "deze maand",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Overig",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "VOORBEELDCIJFERS",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Gratis en open source. Draait op je eigen hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG downloaden",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Je cijfers konden niet worden gelezen, dus de kaart toont het voorbeeld.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Een afbeelding van 1200×630 voor een bericht. Je browser tekent hem, en er verlaat niets deze machine tenzij je hem zelf opslaat en post.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Mijn cijfers, alleen als percentages",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Mijn cijfers, als bereik",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Voorbeeldcijfers",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Je eigen cijfers worden afgerond op een bereik of als percentages getoond. De kaart toont nooit een exact bedrag, een accountnaam of de naam van een machine.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Welke cijfers de kaart toont",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Voorbeeld van de kaart",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Kaart delen",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilot",
     "source": "91edd9180b19"
