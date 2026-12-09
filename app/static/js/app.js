@@ -47,7 +47,7 @@ const CP = (() => {
           return api(path, { ...opts, sharedOk: true, body: { ...opts.body, allow_shared_identity: true } });
         }
         if (asked && asked.error === 'confirm_deploy_targets' && opts.body
-            && !opts.body.expected_containers && window.confirm(prompt(asked.message))) {
+            && !opts.body.expected_containers && (opts.targetsConfirmed || window.confirm(prompt(asked.message)))) {
           return api(path, { ...opts, body: { ...opts.body, expected_containers: asked.expected_containers } });
         }
         // detail can be a structured refusal ({error, message, ...}); surface
@@ -7396,7 +7396,8 @@ const CP = (() => {
       _earnerSwitch[id] = { busy: t('app.es.switch.moving', { slug, i: i + 1, n: slugs.length }) };
       render();
       try {
-        await api(`/api/deploy/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(id)}`, { method: 'POST', body: { replace_existing: true } });
+        // The owner confirmed the redeploys with the switch: no second prompt per earner.
+        await api(`/api/deploy/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(id)}`, { method: 'POST', body: { replace_existing: true }, targetsConfirmed: true });
         moved.push(slug);
       } catch (err) {
         failed.push(t('app.es.switch.failed_item', { slug, error: err.message }));

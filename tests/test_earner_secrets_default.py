@@ -135,6 +135,12 @@ class TestAnUpgradedInstall:
         )
         assert secret_env.resolve([_earner("optout")], service_of) == "file"
 
+    def test_an_optional_secret_left_blank_does_not_count(self):
+        """Every catalog variable reaches Docker, a blank one as ``KEY=``: no credential, and plan() moves nothing."""
+        blank = _earner(env=("HONEYGAIN_EMAIL=me@example.com", "HONEYGAIN_PASSWORD="))
+        assert not secret_env.in_config(blank.attrs, service_of)
+        assert secret_env.resolve([blank], service_of) == "file"
+
     def test_a_custom_service_does_not_count(self):
         assert secret_env.resolve([_earner("my-own", env=("PASSWORD=x",))], service_of) == "file"
 
@@ -175,6 +181,22 @@ class TestTheSettingWins:
         secret_env.switch_to_file()
         monkeypatch.setenv(secret_env.MODE_ENV, "env")
         assert secret_env.mode() == "env"
+
+    def test_env_undoes_the_switch_for_good(self, monkeypatch):
+        """As the fence's ``off``: removing the setting later must not bring file mode back."""
+        secret_env.switch_to_file()
+        monkeypatch.setenv(secret_env.MODE_ENV, "env")
+        assert secret_env.resolve([_earner()], service_of) == "env"
+        assert not secret_env.FILE_MARKER.exists()
+        monkeypatch.delenv(secret_env.MODE_ENV)
+        _restart()
+        assert secret_env.resolve([_earner()], service_of) == "env"
+
+    def test_env_undoes_it_at_the_deploys_own_check_too(self, monkeypatch):
+        secret_env.switch_to_file()
+        monkeypatch.setenv(secret_env.MODE_ENV, "env")
+        orchestrator.resolve_earner_secrets(MagicMock())
+        assert not secret_env.FILE_MARKER.exists()
 
     def test_file_on_an_upgraded_install(self, monkeypatch):
         monkeypatch.setenv(secret_env.MODE_ENV, "file")
@@ -283,7 +305,7 @@ const spec = JSON.parse(input);
 const calls = [];
 const reports = spec.reports.slice();
 const api = async (url, opts) => {
-  calls.push([opts && opts.method || 'GET', url, opts && opts.body || null]);
+  calls.push([opts && opts.method || 'GET', url, opts && opts.body || null, !!(opts && opts.targetsConfirmed)]);
   if (url === '/api/settings/earner-secrets') return spec.rows;
   if (url.includes('/earner-secrets')) return reports.shift();
   if (spec.fail && url.includes(spec.fail)) throw new Error('refused');
@@ -372,6 +394,7 @@ class TestTheSettingsCard:
             ["POST", "/api/workers/3/earner-secrets"],
         ]
         assert all(c[2] == {"replace_existing": True} for c in result["calls"][1:3])
+        assert all(c[3] for c in result["calls"][1:3]), "one confirmation for the switch, not one per earner"
         done = result["state"]["3"]["done"]
         assert "honeygain, iproyal" in done and "storj" in done
 

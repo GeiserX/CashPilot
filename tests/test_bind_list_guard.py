@@ -123,6 +123,14 @@ class TestNestedEntries:
         proxied(binds=f"{real},{link}/storj")
         assert "sits inside" in (orchestrator.bind_list_problem() or "")
 
+    def test_a_link_cannot_make_a_nested_pair_look_like_one_folder(self, proxied, tmp_path):
+        """<d>/a/sub -> <d>/a resolves to <d>/a in the worker's view, but the proxy reads two paths, one inside the other."""
+        outer = tmp_path / "a"
+        outer.mkdir()
+        (outer / "sub").symlink_to(outer)
+        proxied(binds=f"{outer},{outer}/sub")
+        assert "sits inside" in (orchestrator.bind_list_problem() or "")
+
     def test_apart_folders_start(self, proxied):
         proxied(compose="/srv/cashpilot", binds="/storage/storj,/storage/data/,/srv/cashpilot-data")
         assert orchestrator.bind_list_problem() is None
