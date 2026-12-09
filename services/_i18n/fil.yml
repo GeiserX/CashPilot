@@ -2207,8 +2207,8 @@ mysterium.referral.bonus.referrer:
   text: "1% hanggang 5% ng buwanang kita ng mga kwalipikado mong kaibigan, depende sa level (kwalipikado ang kaibigan kapag 14 na araw na naka-online sa buwan; residential IP lang)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5% bonus sa kita mo sa unang buwan"
-  source: "b9c71e6e8f68"
+  text: "5% bonus sa kita mo sa unang buwan (residential IP lang)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "I-claim ang MystNodes reward noong nakaraang buwan"
   source: "2d467a0c60a5"

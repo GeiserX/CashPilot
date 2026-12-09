@@ -2207,8 +2207,8 @@ mysterium.referral.bonus.referrer:
   text: "1% đến 5% thu nhập hằng tháng của bạn bè đủ điều kiện, tùy theo cấp (bạn bè đủ điều kiện khi hoạt động 14 ngày trong tháng; chỉ IP dân cư)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "Thưởng 5% trên thu nhập của bạn trong tháng đầu tiên"
-  source: "b9c71e6e8f68"
+  text: "Thưởng 5% trên thu nhập của bạn trong tháng đầu tiên (chỉ IP dân cư)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Nhận phần thưởng MystNodes của tháng trước"
   source: "2d467a0c60a5"

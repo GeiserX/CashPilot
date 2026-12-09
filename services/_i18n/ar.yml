@@ -2207,8 +2207,8 @@ mysterium.referral.bonus.referrer:
   text: "من 1% إلى 5% من أرباح أصدقائك المؤهلين الشهرية، حسب المستوى (يتأهل الصديق بعد 14 يومًا من التشغيل في الشهر؛ عناوين IP السكنية فقط)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "مكافأة 5% على أرباحك في شهرك الأول"
-  source: "b9c71e6e8f68"
+  text: "مكافأة 5% على أرباحك في شهرك الأول (عناوين IP السكنية فقط)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "طالب بمكافآت MystNodes للشهر الماضي"
   source: "2d467a0c60a5"

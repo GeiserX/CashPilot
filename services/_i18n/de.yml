@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "Verwende die E-Mail-Adresse und das Passwort deines MystNodes-Kontos (dieselben wie bei <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "1 % bis 5 % der monatlichen Einnahmen deiner qualifizierten Freunde, je nach Level (ein Freund qualifiziert sich mit 14 Tagen Laufzeit im Monat; nur private IPs)"
+  text: "1 % bis 5 % der monatlichen Einnahmen deiner qualifizierten Freunde, je nach Level (ein Freund qualifiziert sich mit 14 Tagen Laufzeit im Monat; nur Residential-IPs)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 % Bonus auf deine Einnahmen im ersten Monat"
-  source: "b9c71e6e8f68"
+  text: "5 % Bonus auf deine Einnahmen im ersten Monat (nur Residential-IPs)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Hol die MystNodes-Belohnungen des letzten Monats ab"
   source: "2d467a0c60a5"

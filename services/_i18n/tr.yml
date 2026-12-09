@@ -2207,8 +2207,8 @@ mysterium.referral.bonus.referrer:
   text: "Nitelikli arkadaşlarınızın aylık kazancının seviyeye göre %1 ile %5'i (bir arkadaş ayda 14 gün çalışınca nitelik kazanır; yalnızca konut IP'leri)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "İlk ayınızdaki kazancınıza %5 bonus"
-  source: "b9c71e6e8f68"
+  text: "İlk ayınızdaki kazancınıza %5 bonus (yalnızca konut IP'leri)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Geçen ayın MystNodes ödüllerini talep edin"
   source: "2d467a0c60a5"

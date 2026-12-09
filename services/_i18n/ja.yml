@@ -2207,8 +2207,8 @@ mysterium.referral.bonus.referrer:
   text: "条件を満たした友達の月間収益の1%〜5%（レベルによる。その月に14日間稼働すると条件を満たします。住宅用IPのみ）"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "最初の1か月の収益に5%のボーナス"
-  source: "b9c71e6e8f68"
+  text: "最初の1か月の収益に5%のボーナス（住宅用IPのみ）"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "先月の MystNodes 報酬を受け取ってください"
   source: "2d467a0c60a5"
