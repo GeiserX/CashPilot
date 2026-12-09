@@ -6355,6 +6355,78 @@
     "text": "Сервисы",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Поделиться",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Создать картинку для публикации — с примерными цифрами или вашими, округлёнными",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# приложение для заработка} few {# приложения для заработка} many {# приложений для заработка} other {# приложения для заработка}} на {boxes, plural, one {# машине} few {# машинах} many {# машинах} other {# машины}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Мой пассивный доход на своём железе",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "в этом месяце",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Другое",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ПРИМЕРНЫЕ ЦИФРЫ",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Бесплатно и с открытым кодом. Работает на вашем железе.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Скачать PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Не удалось прочитать ваши цифры, поэтому карточка показывает пример.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Картинка 1200×630 для поста. Её рисует ваш браузер, и ничего не покидает эту машину, пока вы сами не сохраните и не опубликуете её.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Мои цифры, только в процентах",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Мои цифры, диапазоном",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Примерные цифры",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Ваши цифры округляются до диапазона или показываются в процентах. Карточка никогда не показывает точную сумму, имя аккаунта или имя машины.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Какие цифры показывает карточка",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Предпросмотр карточки",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Поделиться карточкой",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Панель — CashPilot",
     "source": "91edd9180b19"

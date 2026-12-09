@@ -6355,6 +6355,78 @@
     "text": "サービス",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "共有",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "投稿用の画像を作ります。サンプルの数値か、丸めた自分の数値を使います",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, other {# 台のマシン}}で {earners, plural, other {# 個の収益アプリ}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "自分のサーバーで得る不労所得",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "今月",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "その他",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "サンプルの数値",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "無料でオープンソース。自分のハードウェアで動きます。",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG をダウンロード",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "数値を読み取れなかったため、カードはサンプルを表示しています。",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "投稿用の 1200×630 の画像です。ブラウザーが描画し、自分で保存して投稿しない限り、このマシンから何も出ていきません。",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "自分の数値（割合のみ）",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "自分の数値（範囲）",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "サンプルの数値",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "自分の数値は範囲に丸めるか、割合で表示します。正確な金額、アカウント名、マシン名がカードに出ることはありません。",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "カードに表示する数値",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "カードのプレビュー",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "カードを共有",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "ダッシュボード - CashPilot",
     "source": "91edd9180b19"

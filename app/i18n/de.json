@@ -6355,6 +6355,78 @@
     "text": "Dienste",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Teilen",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Ein Bild zum Posten erstellen, mit Beispielzahlen oder deinen eigenen, gerundet",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# Verdienst-App} other {# Verdienst-Apps}} auf {boxes, plural, one {# Rechner} other {# Rechnern}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mein selbst gehostetes passives Einkommen",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "diesen Monat",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Sonstige",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "BEISPIELZAHLEN",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Frei und quelloffen. Läuft auf deiner eigenen Hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG herunterladen",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Deine Zahlen konnten nicht gelesen werden, deshalb zeigt die Karte das Beispiel.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Ein Bild in 1200×630 für einen Beitrag. Dein Browser zeichnet es, und nichts verlässt diese Box, außer du speicherst und postest es selbst.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Meine Zahlen, nur als Prozente",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Meine Zahlen, als Spanne",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Beispielzahlen",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Deine Zahlen werden auf eine Spanne gerundet oder als Prozente gezeigt. Die Karte zeigt nie einen genauen Betrag, einen Kontonamen oder den Namen einer Box.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Welche Zahlen die Karte zeigt",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Vorschau der Karte",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Karte teilen",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilot",
     "source": "91edd9180b19"

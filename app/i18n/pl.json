@@ -6355,6 +6355,78 @@
     "text": "Usługi",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Udostępnij",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Utwórz obraz do opublikowania, z przykładowymi liczbami lub Twoimi, zaokrąglonymi",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# aplikacja zarobkowa} few {# aplikacje zarobkowe} many {# aplikacji zarobkowych} other {# aplikacji zarobkowej}} na {boxes, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mój samohostowany dochód pasywny",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "w tym miesiącu",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Inne",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "PRZYKŁADOWE LICZBY",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Darmowy i otwartoźródłowy. Działa na Twoim sprzęcie.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Pobierz PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Nie udało się odczytać Twoich liczb, więc karta pokazuje przykład.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Obraz 1200×630 do posta. Rysuje go Twoja przeglądarka i nic nie opuszcza tej maszyny, chyba że sam go zapiszesz i opublikujesz.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Moje liczby, tylko jako procenty",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Moje liczby, jako zakres",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Przykładowe liczby",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Twoje liczby są zaokrąglane do zakresu lub pokazywane jako procenty. Karta nigdy nie pokazuje dokładnej kwoty, nazwy konta ani nazwy maszyny.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Jakie liczby pokazuje karta",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Podgląd karty",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "Udostępnij kartę",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Panel - CashPilot",
     "source": "91edd9180b19"

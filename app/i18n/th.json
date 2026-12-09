@@ -6355,6 +6355,78 @@
     "text": "บริการ",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "แชร์",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "สร้างภาพไว้โพสต์ ด้วยตัวเลขตัวอย่างหรือตัวเลขของคุณที่ปัดเศษแล้ว",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {แอปหารายได้ # แอป}} บน {boxes, plural, other {# เครื่อง}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "รายได้แบบพาสซีฟที่โฮสต์เองของฉัน",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "เดือนนี้",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "อื่น ๆ",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ตัวเลขตัวอย่าง",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "ฟรีและโอเพนซอร์ส ทำงานบนฮาร์ดแวร์ของคุณเอง",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "ดาวน์โหลด PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "อ่านตัวเลขของคุณไม่ได้ การ์ดจึงแสดงตัวอย่าง",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "ภาพขนาด 1200×630 สำหรับโพสต์ เบราว์เซอร์ของคุณเป็นผู้วาด และไม่มีอะไรออกจากเครื่องนี้เว้นแต่คุณจะบันทึกและโพสต์เอง",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "ตัวเลขของฉัน เป็นเปอร์เซ็นต์เท่านั้น",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "ตัวเลขของฉัน เป็นช่วง",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "ตัวเลขตัวอย่าง",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "ตัวเลขของคุณจะถูกปัดเป็นช่วงหรือแสดงเป็นเปอร์เซ็นต์ การ์ดไม่แสดงจำนวนเงินที่แน่นอน ชื่อบัญชี หรือชื่อเครื่องเลย",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "ตัวเลขที่การ์ดแสดง",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "ตัวอย่างการ์ด",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.title": {
+    "text": "แชร์การ์ด",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "แดชบอร์ด - CashPilot",
     "source": "91edd9180b19"
