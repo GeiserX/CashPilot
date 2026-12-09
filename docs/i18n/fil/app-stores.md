@@ -20,6 +20,8 @@ ang socket, katumbas iyon ng root sa host.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Kailangan ng Unraid ng lisensya. Kung wala ka pa nito, mabibili mo ito sa aming [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: kumikita ang CashPilotClub ng 10% ng lisensya, nang walang dagdag na gastos sa iyo.
+
 Hanapin ang **CashPilot** sa Apps tab at i-install ang tatlong template:
 `cashpilot` (ang dashboard), `cashpilot-socket-proxy` at `cashpilot-worker`.
 

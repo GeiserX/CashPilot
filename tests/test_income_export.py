@@ -778,6 +778,11 @@ async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
     assert '<option value="koinly-cash">' in response.text
     assert '<option value="koinly-accrual">' in response.text
     assert "This export is not tax advice." in response.text
+    # The tax tools sit at the download button, as referral links with their disclosure.
+    assert "https://koinly.io/?via=FFF185D5" in response.text
+    assert "https://coinledger.io?fpr=yzipn7" in response.text
+    assert "https://cointracking.info?ref=G962413" in response.text
+    assert "CashPilotClub earns a commission on paid plans, at no extra cost to you." in response.text
     assert (
         f'<p class="income-export-note" id="koinly-window-note" data-retention-days="{database.RETENTION_DAYS}"'
         ' aria-live="polite" hidden></p>'
@@ -787,7 +792,12 @@ async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
     assert "## Koinly file" in guide
     assert "This export is not tax advice." in guide
     assert "https://koinly.io/?via=FFF185D5" in guide
-    assert "[koinly.io](https://koinly.io)" in guide
+    # Never a plain koinly.io link beside the referral one, in English or any translation.
+    assert "(https://koinly.io)" not in guide
+    for page in sorted((Path(__file__).resolve().parents[1] / "docs" / "i18n").glob("*/income-export.md")):
+        translated = page.read_text()
+        assert "(https://koinly.io)" not in translated, page
+        assert "https://koinly.io/?via=FFF185D5" in translated, page
     assert "https://cointracking.info?ref=G962413" in guide
 
 

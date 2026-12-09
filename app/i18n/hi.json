@@ -11716,8 +11716,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "इन फ़ाइलों के लिए क्रिप्टो टैक्स टूल, कुछ छूट के साथ: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">टूल और छूट</a>।",
-    "source": "bbf7b6daccfb"
+    "text": "इस फ़ाइल के लिए क्रिप्टो टैक्स टूल: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (कोड <code>CRYPTOTAX10</code> से 10% छूट), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (कोड <code>G962413</code> से 10% छूट) और <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">अन्य</a>। रेफ़रल लिंक: सशुल्क प्लान पर CashPilotClub को कमीशन मिलता है, इससे आपको कोई अतिरिक्त ख़र्च नहीं होता।",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "कैटलॉग की हर सेवा, उसे चलाने वाली मशीनें और वह पता जिस पर वह भुगतान करती है। <em>किस पर चलता है</em> हर मशीन की अपनी रिपोर्ट से आता है, इससे नहीं कि CashPilot ने कभी क्या डिप्लॉय किया था। पते उस spec से पढ़े जाते हैं जिससे हर मशीन <em>असल में डिप्लॉय</em> हुई थी, या जब पता कंटेनर के अंदर सेट हो तो चल रहे कंटेनर से, इसलिए यहाँ आप जो देखते हैं वही आपकी मशीनें सच में इस्तेमाल कर रही हैं। जो सेवाएँ आपने डिप्लॉय नहीं कीं, वे नीचे समेटी हुई हैं: यह जानने का समय कि किसी सेवा को वॉलेट चाहिए, उसे डिप्लॉय करने से <em>पहले</em> है।",

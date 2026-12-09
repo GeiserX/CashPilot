@@ -11716,8 +11716,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "이 파일에 쓸 수 있는 암호화폐 세금 도구(일부 할인): <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">도구 및 할인</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "이 파일에 쓸 수 있는 암호화폐 세금 도구: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a>(코드 <code>CRYPTOTAX10</code>로 10% 할인), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a>(코드 <code>G962413</code>로 10% 할인), <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">더 보기</a>. 추천 링크: 유료 요금제에 대해 CashPilotClub이 수수료를 받으며, 사용자에게는 추가 비용이 없습니다.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "카탈로그의 모든 서비스, 이를 실행하는 머신, 그리고 지급받는 주소입니다. <em>실행 위치</em>는 CashPilot이 예전에 배포한 내용이 아니라 각 머신의 보고에서 가져옵니다. 주소는 각 머신이 <em>실제로 배포된</em> 사양에서 읽거나, 주소가 컨테이너 안에서 설정된 경우 실행 중인 컨테이너에서 읽으므로, 여기에 보이는 것이 머신이 실제로 사용하는 값입니다. 배포하지 않은 서비스는 아래쪽에 접혀 있습니다. 서비스에 지갑이 필요하다는 사실은 배포하기 <em>전에</em> 알아야 합니다.",
