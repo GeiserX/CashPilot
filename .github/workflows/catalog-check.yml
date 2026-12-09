@@ -18,6 +18,7 @@ on:
       - "docs/index.md"
       - "docs/getting-started.md"
       - "docs/comparison.md"
+      - "docs/i18n/*/getting-started.md"
       - "CLAUDE.md"
       - "ROADMAP.md"
       - "app/collectors/__init__.py"
