@@ -59,7 +59,8 @@ async def test_owner_download_headers_and_audit(client, db):
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert (
-        response.headers["content-disposition"] == f'attachment; filename="cashpilot-income-{EARLIER}_{MONDAY}-USD.csv"'
+        response.headers["content-disposition"]
+        == f'attachment; filename="income-{EARLIER}_{MONDAY}-USD-cashpilotclub.csv"'
     )
     assert response.headers["cache-control"] == "no-store"
     assert response.content == (",".join(income_export.HEADER) + "\r\n").encode()
@@ -102,7 +103,7 @@ async def test_blank_dates_use_oldest_income_and_today(client, db):
     response = await client.get(EXPORT, params={"start": "", "end": ""})
     assert csv_rows(response)[0]["kind"] == "payout"
     today = datetime.now(UTC).date().isoformat()
-    assert response.headers["content-disposition"].endswith(f'{EARLIER}_{today}-USD.csv"')
+    assert response.headers["content-disposition"].endswith(f'{EARLIER}_{today}-USD-cashpilotclub.csv"')
 
 
 async def test_export_explains_history_limits(client):
@@ -240,7 +241,7 @@ async def test_fiat_rates_only_need_to_cover_saved_history(client, db, monkeypat
     response = await client.get(EXPORT, params={"start": "1998-12-30", "end": MONDAY, "currency": "EUR"})
     (earned,) = csv_rows(response)
     assert earned["local_value"] == "1.82"
-    assert response.headers["content-disposition"].endswith(f'1998-12-30_{MONDAY}-EUR.csv"')
+    assert response.headers["content-disposition"].endswith(f'1998-12-30_{MONDAY}-EUR-cashpilotclub.csv"')
     fetch.assert_awaited_once_with("EUR", MONDAY, MONDAY)
 
 
@@ -460,7 +461,7 @@ async def test_payout_confirmed_before_the_stream_opens_is_exported(client, db, 
         (MONDAY, "honeygain", "0.91"),
     ]
     fetch.assert_awaited_once_with("EUR", SATURDAY, MONDAY)
-    assert response.headers["content-disposition"].endswith(f'{EARLIER}_{MONDAY}-EUR.csv"')
+    assert response.headers["content-disposition"].endswith(f'{EARLIER}_{MONDAY}-EUR-cashpilotclub.csv"')
 
 
 KOINLY = Path(__file__).resolve().parent / "fixtures" / "koinly"
@@ -505,8 +506,11 @@ async def test_koinly_universal_matches_golden(client, db, monkeypatch, export_f
     assert response.status_code == 200, response.text
     assert response.content == _golden(golden)
     assert response.headers["content-disposition"] == (
-        f'attachment; filename="cashpilot-{export_format}-2025-11-01_2025-12-31-EUR.csv"'
+        f'attachment; filename="{export_format}-2025-11-01_2025-12-31-EUR-cashpilotclub.csv"'
     )
+    # The brand is in the filename only: the golden comparison above keeps every
+    # byte of the file as it was, so no row was added for it.
+    assert b"cashpilotclub" not in response.content.lower()
     (event,) = await db.get_audit_events()
     assert (event["target"], event["detail"]) == ("2025-11-01..2025-12-31", f"EUR {export_format}")
 

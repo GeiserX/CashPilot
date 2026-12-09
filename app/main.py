@@ -12625,11 +12625,14 @@ async def api_income_csv(
         await chunks.aclose()
         raise
     name = "income" if format == "cashpilot" else format
+    # The brand goes in the filename only, never in a row: a comment or footer
+    # row breaks importers that read every line as data (Koinly's Universal
+    # template, KOINLY_HEADER in app/income_export.py).
     return StreamingResponse(
         income_export.resume(first, chunks),
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="cashpilot-{name}-{start}_{end}-{currency}.csv"',
+            "Content-Disposition": f'attachment; filename="{name}-{start}_{end}-{currency}-cashpilotclub.csv"',
             "Cache-Control": "no-store",
         },
     )
