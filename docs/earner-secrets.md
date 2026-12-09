@@ -21,11 +21,15 @@ earner keeping a password in Docker's config counts as new. It then writes
 
 A worker that already ran earners before this release keeps their passwords
 where they are, in Docker's config, so an update changes nothing on its own.
+It stays that way while one of its earners keeps a password there. Once none
+does (you removed the last one), the worker counts as new and picks file mode
+at its next start or deploy.
 **Settings > Earner credentials** shows such a worker with a **Switch to file
 mode** button. One click records file mode on the worker and redeploys each
 running earner that still keeps a password in Docker's config, one at a time.
-Each one restarts once. A stopped earner moves the next time you deploy it,
-and a proxied copy when it is rebuilt from its proxy. The card then asks the
+Each one restarts once. A stopped earner, and a service with a stopped copy,
+move the next time you deploy them, so the switch never starts what you
+stopped. A proxied copy moves when it is rebuilt from its proxy. The card then asks the
 worker again and names any earner that is still not in a file.
 
 The button needs the worker's `/data` to be writable and the standard worker

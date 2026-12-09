@@ -1546,19 +1546,23 @@ def resolve_earner_secrets(client: Any) -> str:
 def earner_secrets_report(client: Any) -> dict[str, Any]:
     """The mode, where it came from, and the earners that still keep a credential in Docker's config.
 
-    ``in_config`` are the services with a running container of their own: a
-    redeploy from the dashboard moves each one. ``in_config_stopped`` move the
-    next time they are deployed, and ``in_config_copies`` (proxied copies) when
-    the copy is rebuilt from its proxy.
+    ``in_config`` are the services whose own containers all run: a redeploy
+    from the dashboard moves each one. ``in_config_stopped`` move the next time
+    they are deployed, and so does a service with any stopped copy, because a
+    redeploy rebuilds and starts every copy. ``in_config_copies`` (proxied
+    copies) move when the copy is rebuilt from its proxy.
     """
     running: set[str] = set()
     stopped: set[str] = set()
     copies: set[str] = set()
+    has_stopped: set[str] = set()
     for container in client.containers.list(all=True, filters={"label": f"{LABEL_MANAGED}=true"}):
+        labels = container.labels or {}
+        if not labels.get(LABEL_PROXY) and container.status != "running" and labels.get(LABEL_SERVICE):
+            has_stopped.add(str(labels.get(LABEL_SERVICE)))
         attrs = container.attrs if isinstance(getattr(container, "attrs", None), dict) else {}
         if not secret_env.in_config(attrs, get_service):
             continue
-        labels = container.labels or {}
         if labels.get(LABEL_PROXY):
             copies.add(str(container.name))
         elif container.status == "running":
@@ -1568,8 +1572,8 @@ def earner_secrets_report(client: Any) -> dict[str, Any]:
     return {
         "mode": secret_env.mode() if secret_env.shim_available() else "unavailable",
         "source": secret_env.source(),
-        "in_config": sorted(running),
-        "in_config_stopped": sorted(stopped - running),
+        "in_config": sorted(running - has_stopped),
+        "in_config_stopped": sorted((stopped | running) - (running - has_stopped)),
         "in_config_copies": sorted(copies),
     }
 
@@ -6423,30 +6427,35 @@ def bind_list_problem(mounts: tuple[str, ...] | list[str] = (), docker_root: str
     return None
 
 
+class BindListUnchecked(Exception):
+    """Docker answered, but could not say what bind_list_problem_from_docker needs. Ask again later."""
+
+
 def bind_list_problem_from_docker(client: Any) -> str | None:
     """bind_list_problem with what only Docker knows: this worker's own host folders and the engine's.
 
-    None when nothing is listed, or when Docker cannot say; the checks that
-    need no Docker ran at start already.
+    None when nothing is listed or the list is safe. Raises BindListUnchecked
+    when Docker cannot say yet: an empty answer would pass an entry inside a
+    folder the worker mounts, so the caller keeps the check pending instead.
     """
     if not (os.getenv(COMPOSE_DIR_ENV, "") or os.getenv(BIND_MOUNTS_ENV, "")):
         return None
-    mounts: list[str] = []
-    docker_root = ""
     try:
         me = _self_container(client)
-        if me is not None:
-            mounts = [
-                str(m.get("Source") or "")
-                for m in (me.attrs or {}).get("Mounts") or []
-                if isinstance(m, dict) and m.get("Type") == "bind"
-            ]
-    except Exception as exc:  # noqa: BLE001 - the start's own check already ran
-        logger.info("Could not read this worker's own mounts to check the bind list: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - any failure means "not known yet"
+        raise BindListUnchecked(f"could not read this worker's own container: {exc}") from exc
+    if me is None:
+        # _self_container also answers None when Docker refused the lookup.
+        raise BindListUnchecked("could not find this worker's own container")
+    mounts = [
+        str(m.get("Source") or "")
+        for m in (me.attrs or {}).get("Mounts") or []
+        if isinstance(m, dict) and m.get("Type") == "bind"
+    ]
     try:
         docker_root = str((client.info() or {}).get("DockerRootDir") or "")
     except Exception as exc:  # noqa: BLE001 - same
-        logger.info("Could not read Docker's data folder to check the bind list: %s", exc)
+        raise BindListUnchecked(f"could not read Docker's data folder: {exc}") from exc
     return bind_list_problem(mounts, docker_root)
 
 

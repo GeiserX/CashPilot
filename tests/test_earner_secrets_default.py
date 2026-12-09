@@ -252,6 +252,31 @@ class TestTheOneClickSwitch:
         finally:
             SERVICES.pop("iproyal", None)
 
+    def test_a_service_with_a_stopped_copy_is_left_for_its_next_deploy(self):
+        """A redeploy rebuilds and starts every copy: the switch must not start the one the owner stopped."""
+        first, second = _earner(), _earner(status="exited")
+        second.name = "cashpilot-honeygain-2"
+        report = _post({"enable": True}, self._client(first, second)).json()
+        assert report["in_config"] == []
+        assert report["in_config_stopped"] == ["honeygain"]
+
+    def test_a_stopped_copy_already_in_a_file_still_holds_its_service_back(self):
+        stopped = _shimmed()
+        stopped.status, stopped.name = "exited", "cashpilot-honeygain-2"
+        report = _post({"enable": True}, self._client(_earner(), stopped)).json()
+        assert report["in_config"] == [] and report["in_config_stopped"] == ["honeygain"]
+
+    def test_a_docker_error_after_the_record_is_not_blamed_on_the_data_folder(self):
+        """requests' errors are OSErrors: they must not read as "Make /data writable"."""
+        import requests
+
+        client = MagicMock()
+        client.containers.list.side_effect = requests.exceptions.ConnectionError("proxy gone")
+        resp = _post({"enable": True}, client)
+        assert resp.status_code == 503, resp.text
+        assert "writable" not in resp.json()["detail"]
+        assert secret_env.FILE_MARKER.is_file(), "the choice itself was recorded"
+
     def test_once_redeployed_nothing_is_left_to_redeploy(self):
         assert _post({"enable": True}, self._client(_earner())).json()["in_config"] == ["honeygain"]
         assert _post({"enable": True}, self._client(_shimmed())).json()["in_config"] == []
@@ -313,13 +338,13 @@ const api = async (url, opts) => {
 };
 global.confirm = () => spec.confirm;
 const fns = new Function('t', 'escapeHtml', 'api', 'settingsNote',
-  `${card}\nreturn { earnerSecretsHtml, switchEarnerSecrets, rows: v => { _earnerRows = v; }, state: () => _earnerSwitch };`)(
+  `${card}\nreturn { earnerSecretsHtml, switchEarnerSecrets, rows: v => { _earnerRows = v; }, current: () => _earnerRows, state: () => _earnerSwitch };`)(
   window.t, escapeHtml, api, () => {});
 (async () => {
   fns.rows(spec.rows);
   const before = fns.earnerSecretsHtml(spec.rows);
   if (spec.click) await fns.switchEarnerSecrets(spec.rows[0].worker_id);
-  console.log(JSON.stringify({ before, calls, state: fns.state() }));
+  console.log(JSON.stringify({ before, calls, state: fns.state(), after: fns.earnerSecretsHtml(fns.current()) }));
 })();
 """
 
@@ -397,6 +422,14 @@ class TestTheSettingsCard:
         assert all(c[3] for c in result["calls"][1:3]), "one confirmation for the switch, not one per earner"
         done = result["state"]["3"]["done"]
         assert "honeygain, iproyal" in done and "storj" in done
+
+    def test_the_card_does_not_go_back_to_the_last_heartbeat_after_the_switch(self):
+        """The rows still say env until the worker's next heartbeat: the card shows the worker's own answer."""
+        first = {"mode": "file", "in_config": ["honeygain"]}
+        after = {"mode": "file", "in_config": []}
+        html = _ui([_row()], click=True, reports=[first, after])["after"]
+        assert "switchEarnerSecrets" not in html and "Container settings" not in html
+        assert "File mode is on" in html and "not reported" in html
 
     def test_an_earner_still_in_the_config_after_its_redeploy_is_named(self):
         first = {"mode": "file", "in_config": ["honeygain"]}

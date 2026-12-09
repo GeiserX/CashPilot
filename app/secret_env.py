@@ -29,7 +29,8 @@ Which mode a worker runs in (resolve()):
 
 * ``CASHPILOT_EARNER_SECRETS=file`` or ``=env``: that, always.
 * Unset: ``file`` on a new install, the same rule the LAN fence uses
-  (``env`` also deletes the record below, so unsetting it later keeps ``env``). The
+  (``env`` also deletes the record below, so unsetting it later keeps ``env``
+  while an earner keeps a password in Docker's config). The
   worker writes /data/.earner_secrets_file the first time it resolves to
   ``file``, and from then on keeps it. A worker with no earner whose
   credentials sit in Docker's config counts as new. An upgraded worker with
@@ -167,7 +168,9 @@ def decided() -> bool:
     """Whether the mode is settled without looking at the earners: the setting, or ``file`` on record.
 
     CASHPILOT_EARNER_SECRETS=env also deletes the record, as the LAN fence's
-    ``off`` does, so removing the setting later does not bring ``file`` back.
+    ``off`` does, so removing the setting later does not bring ``file`` back
+    while an earner keeps a password in Docker's config. With none, nothing is
+    left to protect, and the worker counts as new again.
     """
     chosen = setting()
     if chosen == MODE_ENV_VALUE:

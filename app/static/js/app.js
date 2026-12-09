@@ -7916,6 +7916,17 @@ const CP = (() => {
     if (later.length) done += ` ${t('app.es.switch.later', { names: later.join(', ') })}`;
     _earnerSwitch[id] = failed.length ? { error: t('app.es.switch.on_partial', { done, failed: failed.join('; ') }) } : { done };
     await loadEarnerSecrets();
+    // The rows come from the worker's last heartbeat, which can predate the
+    // switch and the redeploys: this box shows the mode from the worker's own
+    // answer, and no counts until its next heartbeat brings them.
+    const fresh = Array.isArray(_earnerRows) ? _earnerRows.find(r => String(r.worker_id) === id) : null;
+    if (fresh) {
+      if (['file', 'env', 'unavailable'].includes(report.mode)) fresh.mode = report.mode;
+      fresh.in_file = null;
+      fresh.in_config = null;
+      render();
+      settingsNote('earners', _earnerRows);
+    }
   }
 
   function toggleEarnerSteps(workerId) {
