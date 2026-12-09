@@ -68,6 +68,17 @@ jobs:
           fi
           # A full re-run can finish publishing the original checkout's tag.
           HEAD_TAG=$(git tag -l 'v*.*.*' --points-at HEAD --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' | head -1 || true)
+          # The tag goes on a commit that pins the install files, one step above
+          # the checkout (publish, "Pin the install files in the tagged commit").
+          if [ -z "$HEAD_TAG" ]; then
+            for candidate in $(git tag -l 'v*.*.*' --contains HEAD --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' || true); do
+              if [ "$(git rev-parse "$candidate^{commit}^")" = "$(git rev-parse HEAD)" ] &&
+                  git log -1 --format=%s "$candidate^{commit}" | grep -q '^chore(release): pin the install files to '; then
+                HEAD_TAG=$candidate
+                break
+              fi
+            done
+          fi
           if [ -n "$HEAD_TAG" ]; then
             if (( GITHUB_RUN_ATTEMPT > 1 )); then
               release=$(.github/scripts/release-assets.sh find "$HEAD_TAG")
@@ -145,7 +156,7 @@ jobs:
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
       # The pin-drift test is left out here, and only here. A minor release
-      # moves the compose pins to its series in its publish job, after the tag,
+      # moves the compose pins to its series in its publish job, with the tag,
       # and when that push fails it only warns, so the pins can stay one series
       # behind until the next release. Gating the release on the drift would
       # block the release that fixes it (#574 waited for v1.70.0 when the pins
@@ -498,6 +509,27 @@ jobs:
             fi
           done
 
+      # The tag's own install files pin this release (G20). Before this, the
+      # pins moved on main only after the tag, so every tag's docker-compose.yml
+      # installed the previous series: v3.6.0's pinned 3.5. Two commits on the
+      # checkout: the tag commit pins docker-compose.yml, docker-compose.fleet.yml
+      # and the Unraid templates; the commit for main also moves
+      # docker-compose.worker.yml and its hash in scripts/cashpilot-vm. Those two
+      # stay as built in the tag: the UI image bakes scripts/cashpilot-vm and
+      # checks the tag's copy against it (app/layer_scripts.py).
+      #
+      # Main still never pins a series that has no tag (CashPilot-9fg): the next
+      # step pushes the tag and main in ONE atomic push, and when that push is
+      # refused (main moved, no deploy key) the tag goes on the checkout as
+      # before and the pins follow after it. Any failure here only warns.
+      - name: Pin the install files in the tagged commit
+        id: pins
+        run: |
+          if ! python3 .github/scripts/release_pins.py tag-commit "$TAG"; then
+            echo "::warning::could not pin the install files before tagging $TAG; the tag goes on the build commit"
+            git reset -q --hard "$GITHUB_SHA"
+          fi
+
       # The tag goes out with the deploy key, not GITHUB_TOKEN. GitHub refuses
       # a ref that GITHUB_TOKEN creates on a commit whose .github/workflows/
       # differs from main ("without `workflows` permission"), and GITHUB_TOKEN
@@ -510,10 +542,26 @@ jobs:
           DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
           # Only to read GitHub's host keys, as in the last step.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD: ${{ steps.pins.outputs.build }}
+          MAIN: ${{ steps.pins.outputs.main }}
         run: |
           set -euo pipefail
           checkout=$(git rev-parse HEAD)
+          build=${BUILD:-$checkout}
+          main=${MAIN:-$checkout}
+          # Without the deploy key main cannot take the pin commits, so the tag
+          # goes on the commit the images were built from.
+          if [ -z "$DEPLOY_KEY" ] && [ "$checkout" != "$build" ]; then
+            git checkout -q --detach "$build"
+            checkout=$build
+          fi
           if remote_commit=$(.github/scripts/release-assets.sh remote-tag "$TAG"); then
+            # An earlier attempt may have tagged the build commit (its push to
+            # main was refused); that tag stands.
+            if [ "$remote_commit" = "$build" ] && [ "$checkout" != "$build" ]; then
+              git checkout -q --detach "$build"
+              checkout=$build
+            fi
             if [ "$remote_commit" != "$checkout" ]; then
               echo "::error::Remote tag $TAG points to $remote_commit, expected $checkout"
               exit 1
@@ -545,8 +593,20 @@ jobs:
           hosts="$RUNNER_TEMP/tag_known_hosts"
           (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$key")
           curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/meta | jq -er '.ssh_keys[] | "github.com " + .' > "$hosts"
-          GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes" \
-            git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          # The tag and the pins land together or not at all, so main never
+          # pins a series whose tag is missing. Refused when main moved while
+          # the images built: then the tag goes on the build commit, as before.
+          if [ "$main" != "$build" ]; then
+            if git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main" "refs/tags/$TAG"; then
+              echo "Pushed $TAG on $checkout and its pins to main ($main)."
+              exit 0
+            fi
+            echo "::warning::main moved while $TAG was built, so $TAG goes on the build commit and its pins follow after the release"
+            git checkout -q --detach "$build"
+            git tag -f -a "$TAG" -m "Release $TAG" "$build"
+          fi
+          git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
 
       - name: Check whether a release already exists
         id: release-state
