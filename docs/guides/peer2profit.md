@@ -7,6 +7,10 @@
 >
 > **Website:** peer2profit.com (no longer resolves, not linked)
 
+> **What to run instead.** Peer2Profit no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)), [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
+>
+> <small>Referral links: the CashPilot maintainer may earn a commission from them.</small>
+
 ## Description
 
 Peer2Profit monetizes unused internet bandwidth by routing legitimate traffic through your connection. Works on both residential and datacenter IPs, which is a differentiator from most bandwidth services. Registration via Telegram bot or website. Payouts via PayPal or crypto (MATIC).
