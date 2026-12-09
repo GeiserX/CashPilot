@@ -1635,6 +1635,10 @@
     "text": "{slug} masih berjalan di {names}. Hapus di sana saja.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Ini bukan kunci pendukung yang valid. Tempel seluruh kunci yang Anda terima.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilot tidak menjalankannya melalui proxy.",
     "source": "bb4eaad9630d"
@@ -5234,6 +5238,30 @@
   "app.stepup.default": {
     "text": "Masukkan kata sandi Anda untuk melanjutkan.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Tidak dapat membaca kunci pendukung: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Pendukung — terima kasih!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Pendukung — terima kasih, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Kunci dihapus.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Kunci disimpan. Terima kasih atas dukungan Anda.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Kunci yang tersimpan tidak valid. Tempel lagi atau hapus.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {gagal memulai ulang: {error}} stop {gagal menghentikan: {error}} start {gagal memulai: {error}} other {{action} gagal: {error}}}",
@@ -11962,6 +11990,26 @@
   "settings.about.sum": {
     "text": "Versi yang dijalankan setiap server, dan tombol yang memperbaruinya untuk Anda.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Jika Anda mendukung CashPilotClub, tempel kunci yang Anda terima di sini. Kunci ini hanya menambahkan tanda terima kasih di halaman ini. Tidak ada di CashPilotClub yang terkunci tanpanya, dan server ini memeriksanya secara offline.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Kunci Anda",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Hapus kunci",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Simpan kunci",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Kunci pendukung",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Tentang dan pembaruan",

@@ -1635,6 +1635,10 @@
     "text": "{slug} ยังทำงานอยู่บน {names} โปรดลบที่นั่นแทน",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "นี่ไม่ใช่คีย์ผู้สนับสนุนที่ถูกต้อง วางคีย์ที่ได้รับมาทั้งหมด",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "ข้อกำหนดของ {name} ห้ามเรียกใช้ใน Docker เครื่องเสมือน หรือบริการโฮสติ้ง CashPilot จึงไม่เรียกใช้ผ่านพร็อกซี",
     "source": "bb4eaad9630d"
@@ -5234,6 +5238,30 @@
   "app.stepup.default": {
     "text": "โปรดป้อนรหัสผ่านเพื่อดำเนินการต่อ",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "อ่านคีย์ผู้สนับสนุนไม่ได้: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "ผู้สนับสนุน — ขอบคุณ!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "ผู้สนับสนุน — ขอบคุณ {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "ลบคีย์แล้ว",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "บันทึกคีย์แล้ว ขอบคุณสำหรับการสนับสนุน",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "คีย์ที่บันทึกไว้ไม่ถูกต้อง วางใหม่อีกครั้งหรือลบออก",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {รีสตาร์ตไม่สำเร็จ: {error}} stop {หยุดไม่สำเร็จ: {error}} start {เริ่มไม่สำเร็จ: {error}} other {{action} ไม่สำเร็จ: {error}}}",
@@ -11962,6 +11990,26 @@
   "settings.about.sum": {
     "text": "เวอร์ชันที่แต่ละเซิร์ฟเวอร์ใช้งาน และปุ่มที่อัปเดตให้คุณ",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "หากสนับสนุน CashPilotClub ให้วางคีย์ที่ได้รับไว้ที่นี่ คีย์นี้เพียงเพิ่มเครื่องหมายขอบคุณในหน้านี้ ไม่มีสิ่งใดใน CashPilotClub ถูกล็อกไว้หากไม่มีคีย์ และเซิร์ฟเวอร์นี้ตรวจสอบคีย์แบบออฟไลน์",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "คีย์",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "ลบคีย์",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "บันทึกคีย์",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "คีย์ผู้สนับสนุน",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "เกี่ยวกับและการอัปเดต",

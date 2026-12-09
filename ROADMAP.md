@@ -227,7 +227,7 @@ Transform CashPilot into a passive income operating system.
 - **Backup/restore**: export and import CashPilot configuration + credentials
 - **Home Assistant add-on**: deploy CashPilot as an HA Supervisor add-on
 - **P2P fleet management**: one image runs on every box, and control is distributed across the fleet, so managing it does not depend on one central UI
-- **Supporter key**: an optional key for people who want to fund the project. Nothing in CashPilot is locked behind it. The price is not set
+- **Supporter key** (built; how supporters get one is not set yet): an optional key for people who want to fund the project. Pasted in Settings > About, it shows a thank-you mark and nothing else, and CashPilotClub checks it offline. Nothing in CashPilotClub is locked behind it
 
 ---
 

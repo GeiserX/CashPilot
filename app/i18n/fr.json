@@ -1635,6 +1635,10 @@
     "text": "{slug} tourne encore sur {names}. Supprimez-le plutôt à cet endroit.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Ce n'est pas une clé de soutien valide. Collez la clé complète que vous avez reçue.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Les conditions de {name} interdisent de l'exécuter dans Docker, dans une machine virtuelle ou chez un service d'hébergement, CashPilot ne l'exécute donc pas via un proxy.",
     "source": "bb4eaad9630d"
@@ -5234,6 +5238,30 @@
   "app.stepup.default": {
     "text": "Saisissez votre mot de passe pour continuer.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Impossible de lire la clé de soutien : {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Soutien — merci !",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Soutien — merci, {name} !",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Clé supprimée.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Clé enregistrée. Merci pour votre soutien.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "La clé enregistrée n'est pas valide. Collez-la à nouveau ou supprimez-la.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {échec du redémarrage : {error}} stop {échec de l'arrêt : {error}} start {échec du démarrage : {error}} other {échec de {action} : {error}}}",
@@ -11962,6 +11990,26 @@
   "settings.about.sum": {
     "text": "La version exécutée par chaque serveur, et un bouton qui la met à jour pour vous.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Si vous soutenez CashPilotClub, collez ici la clé que vous avez reçue. Elle ajoute seulement une marque de remerciement à cette page. Rien dans CashPilotClub n'est réservé à ceux qui l'ont, et ce serveur la vérifie hors ligne.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Votre clé",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Supprimer la clé",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Enregistrer la clé",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Clé de soutien",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "À propos et mises à jour",
