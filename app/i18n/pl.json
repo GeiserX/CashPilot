@@ -5940,8 +5940,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Masz już konto? <a href=\"/login\">Zaloguj się</a>",
-    "source": "e625f802c68e"
+    "text": "Masz już konto? <a href=\"{base}/login\">Zaloguj się</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Zaloguj się do swojej instancji CashPilot",
@@ -11248,8 +11248,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Te usługi przechowują na dysku tożsamość węzła, magazyn kluczy lub portfel i nic innego nie ma ich kopii. CashPilot odmawia usunięcia tych woluminów, ale nie ochroni ich przed wyczyszczonym dyskiem, przebudowaną maszyną ani poleceniem <code>docker volume rm</code>. Trzymaj kopię gdzie indziej, a potem oznacz każdą maszynę jako mającą kopię zapasową. Strona zapyta ponownie, gdy wolumin się zmieni, i po sześciu miesiącach. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Jak przywrócić</a> albo <a href=\"/settings#set-restore\">przywróć z Ustawień</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Te usługi przechowują na dysku tożsamość węzła, magazyn kluczy lub portfel i nic innego nie ma ich kopii. CashPilot odmawia usunięcia tych woluminów, ale nie ochroni ich przed wyczyszczonym dyskiem, przebudowaną maszyną ani poleceniem <code>docker volume rm</code>. Trzymaj kopię gdzie indziej, a potem oznacz każdą maszynę jako mającą kopię zapasową. Strona zapyta ponownie, gdy wolumin się zmieni, i po sześciu miesiącach. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Jak przywrócić</a> albo <a href=\"{base}/settings#set-restore\">przywróć z Ustawień</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Zrób ich kopię zapasową",
@@ -11914,6 +11914,10 @@
   "secure_vm.cmd.same_name": {
     "text": "Dwa workery nazywają się {name}. Zmień nazwę jednego z nich, aby Secure VM mogła rozpoznać, który komputer jest jej hostem.",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM nie może połączyć się z UI przez Home Assistant. Otwórz CashPilotClub pod jego własnym adresem (domyślnie port 8080), aby uzyskać polecenie instalacji.",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Jak działa Secure VM",
@@ -12596,8 +12600,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Przechodzisz z money4band, CashFactory lub InternetIncome? <a href=\"/import\">Przenieś swoje ustawienia</a> zamiast wpisywać je ponownie.",
-    "source": "88f175d3c7cf"
+    "text": "Przechodzisz z money4band, CashFactory lub InternetIncome? <a href=\"{base}/import\">Przenieś swoje ustawienia</a> zamiast wpisywać je ponownie.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Wybierz jedną lub więcej. W następnym kroku pojawią się pasujące usługi.",

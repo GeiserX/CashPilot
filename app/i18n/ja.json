@@ -5940,8 +5940,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "アカウントをお持ちですか? <a href=\"/login\">サインイン</a>",
-    "source": "e625f802c68e"
+    "text": "アカウントをお持ちですか? <a href=\"{base}/login\">サインイン</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "CashPilot インスタンスにサインイン",
@@ -11248,8 +11248,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "これらのサービスはノードの識別情報、キーストア、またはウォレットをディスク上に保持しており、そのコピーは他のどこにもありません。CashPilot はこれらのボリュームの削除を拒否しますが、ディスクの消去、マシンの再構築、<code>docker volume rm</code> からは守れません。どこか別の場所にコピーを保管してから、各マシンをバックアップ済みとしてマークしてください。ボリュームが変更されたとき、そして 6 か月後に、このページはもう一度確認を求めます。<a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">復元方法</a>、または<a href=\"/settings#set-restore\">設定から復元</a>。",
-    "source": "0ea0f2fe135a"
+    "text": "これらのサービスはノードの識別情報、キーストア、またはウォレットをディスク上に保持しており、そのコピーは他のどこにもありません。CashPilot はこれらのボリュームの削除を拒否しますが、ディスクの消去、マシンの再構築、<code>docker volume rm</code> からは守れません。どこか別の場所にコピーを保管してから、各マシンをバックアップ済みとしてマークしてください。ボリュームが変更されたとき、そして 6 か月後に、このページはもう一度確認を求めます。<a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">復元方法</a>、または<a href=\"{base}/settings#set-restore\">設定から復元</a>。",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "バックアップしてください",
@@ -11914,6 +11914,10 @@
   "secure_vm.cmd.same_name": {
     "text": "{name} という名前のワーカーが 2 つあります。Secure VM がどのコンピューターが自分のホストかを判別できるよう、どちらかの名前を変更してください。",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM は Home Assistant 経由では UI に接続できません。インストールコマンドを取得するには、CashPilotClub を専用のアドレス（既定ではポート 8080）で開いてください。",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Secure VM の仕組み",
@@ -12596,8 +12600,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "money4band、CashFactory、InternetIncome から移行しますか? 設定を入力し直す代わりに、<a href=\"/import\">設定を引き継ぎましょう</a>。",
-    "source": "88f175d3c7cf"
+    "text": "money4band、CashFactory、InternetIncome から移行しますか? 設定を入力し直す代わりに、<a href=\"{base}/import\">設定を引き継ぎましょう</a>。",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "1 つ以上選んでください。次のステップで、当てはまるサービスが一覧表示されます。",

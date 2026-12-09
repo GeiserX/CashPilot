@@ -5940,8 +5940,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "May account ka na? <a href=\"/login\">Mag-sign in</a>",
-    "source": "e625f802c68e"
+    "text": "May account ka na? <a href=\"{base}/login\">Mag-sign in</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Mag-sign in sa CashPilot instance mo",
@@ -11248,8 +11248,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Nag-iingat ang mga serbisyong ito ng node identity, keystore o wallet sa disk, at walang ibang may hawak ng kopya. Tumatanggi ang CashPilot na burahin ang mga volume na ito, pero hindi nito sila maipagtatanggol sa nabura na disk, muling binuong makina o <code>docker volume rm</code>. Mag-ingat ng kopya sa ibang lugar, saka markahan ang bawat makina bilang may backup. Magtatanong muli ang page kapag nagbago ang volume, at pagkalipas ng anim na buwan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Paano mag-restore</a>, o <a href=\"/settings#set-restore\">mag-restore mula sa Settings</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Nag-iingat ang mga serbisyong ito ng node identity, keystore o wallet sa disk, at walang ibang may hawak ng kopya. Tumatanggi ang CashPilot na burahin ang mga volume na ito, pero hindi nito sila maipagtatanggol sa nabura na disk, muling binuong makina o <code>docker volume rm</code>. Mag-ingat ng kopya sa ibang lugar, saka markahan ang bawat makina bilang may backup. Magtatanong muli ang page kapag nagbago ang volume, at pagkalipas ng anim na buwan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Paano mag-restore</a>, o <a href=\"{base}/settings#set-restore\">mag-restore mula sa Settings</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "I-backup ang mga ito",
@@ -11914,6 +11914,10 @@
   "secure_vm.cmd.same_name": {
     "text": "Dalawang worker ang may pangalang {name}. Palitan ang pangalan ng isa, para malaman ng isang Secure VM kung aling computer ang host nito.",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Hindi maaabot ng isang Secure VM ang UI sa pamamagitan ng Home Assistant. Buksan ang CashPilotClub sa sarili nitong address (port 8080 bilang default) para makuha ang install command.",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Paano gumagana ang Secure VM",
@@ -12596,8 +12600,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Galing ka ba sa money4band, CashFactory o InternetIncome? <a href=\"/import\">Ilipat ang mga setting mo</a> sa halip na i-type muli ang mga ito.",
-    "source": "88f175d3c7cf"
+    "text": "Galing ka ba sa money4band, CashFactory o InternetIncome? <a href=\"{base}/import\">Ilipat ang mga setting mo</a> sa halip na i-type muli ang mga ito.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Pumili ng isa o higit pa. Ililista ng susunod na hakbang ang mga serbisyong akma.",

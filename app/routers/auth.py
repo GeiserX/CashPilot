@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 # setup_token is aliased because it is ALSO a Form parameter name inside
 # do_register, so importing it bare would be shadowed exactly where it is used.
 from app import auth as auth_module
-from app import captcha, database, deps, i18n, login_rate_limit, metrics
+from app import base_path, captcha, database, deps, i18n, login_rate_limit, metrics
 from app import setup_token as setup_token_module
 from app.users import USERNAME_PATTERN
 
@@ -112,10 +112,10 @@ def _login_page(request: Request, error: str = "", status_code: int = 200):
 async def page_login(request: Request):
     # If no users exist, redirect to onboarding
     if not await database.has_any_users():
-        return RedirectResponse("/onboarding", status_code=303)
+        return RedirectResponse(base_path.url(request, "/onboarding"), status_code=303)
     # If already logged in, go to dashboard
     if auth_module.get_current_user(request):
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(base_path.url(request, "/"), status_code=303)
     return _login_page(request)
 
 
@@ -164,7 +164,7 @@ async def do_login(
     login_rate_limit.clear(rate_key)
     metrics.record_login(success=True)
     token = auth_module.create_session_token(user["id"], user["username"], user["role"])
-    response = RedirectResponse("/", status_code=303)
+    response = RedirectResponse(base_path.url(request, "/"), status_code=303)
     return auth_module.set_session_cookie(response, token, request)
 
 
@@ -175,7 +175,7 @@ async def page_register(request: Request):
     if not is_first:
         user = auth_module.get_current_user(request)
         if not user or user.get("r") != "owner":
-            return RedirectResponse("/login", status_code=303)
+            return RedirectResponse(base_path.url(request, "/login"), status_code=303)
     # The GET page is gated only by the network check so the operator can reach the
     # form; the setup token is entered into a form field and verified on POST (never
     # via URL, which would leak it into access logs / browser history).
@@ -337,10 +337,10 @@ async def do_register(
         # Only the first-run owner gets signed in here, which is the case this
         # code was written for.
         # There is no users page, so the form returns to Settings (/users was a 404).
-        return RedirectResponse("/settings", status_code=303)
+        return RedirectResponse(base_path.url(request, "/settings"), status_code=303)
 
     token = auth_module.create_session_token(user_id, username, role)
-    response = RedirectResponse("/setup", status_code=303)
+    response = RedirectResponse(base_path.url(request, "/setup"), status_code=303)
     return auth_module.set_session_cookie(response, token, request)
 
 
@@ -360,8 +360,8 @@ async def do_logout(request: Request):
         revoked_at = time.time()
         await database.revoke_user_sessions(user["uid"], revoked_at)
         auth_module.set_user_pwd_epoch(user["uid"], revoked_at)
-    response = RedirectResponse("/login", status_code=303)
-    return auth_module.clear_session_cookie(response)
+    response = RedirectResponse(base_path.url(request, "/login"), status_code=303)
+    return auth_module.clear_session_cookie(response, request)
 
 
 def onboarding_signup_providers() -> list[dict[str, object]]:
@@ -424,7 +424,7 @@ def onboarding_signup_providers() -> list[dict[str, object]]:
 @router.get("/onboarding", response_class=HTMLResponse)
 async def page_onboarding(request: Request):
     if await database.has_any_users():
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(base_path.url(request, "/login"), status_code=303)
     return deps.templates.TemplateResponse(
         request,
         "onboarding.html",

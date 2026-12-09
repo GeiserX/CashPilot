@@ -358,5 +358,5 @@ services:
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/import.js?v={{ app_version() }}"></script>
+<script src="{{ base }}/static/js/import.js?v={{ app_version() }}"></script>
 {% endblock %}

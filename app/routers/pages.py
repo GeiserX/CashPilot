@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import auth as auth_module
-from app import database, deps, i18n, themes
+from app import base_path, database, deps, i18n, themes
 from app.i18n import t
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,9 @@ async def _page(request: Request, template: str, user: dict, extra: dict | None 
         },
     )
     if saved_language == locale and request.cookies.get(i18n.COOKIE) != locale:
-        response.set_cookie(i18n.COOKIE, locale, max_age=i18n.COOKIE_MAX_AGE, samesite="lax", path="/")
+        response.set_cookie(
+            i18n.COOKIE, locale, max_age=i18n.COOKIE_MAX_AGE, samesite="lax", path=base_path.cookie_path(request)
+        )
     return response
 
 
@@ -77,8 +79,8 @@ async def page_dashboard(request: Request):
     user = auth_module.get_current_user(request)
     if not user:
         if not await database.has_any_users():
-            return RedirectResponse("/onboarding", status_code=303)
-        return RedirectResponse("/login", status_code=303)
+            return RedirectResponse(base_path.url(request, "/onboarding"), status_code=303)
+        return RedirectResponse(base_path.url(request, "/login"), status_code=303)
     return await _page(request, "dashboard.html", user)
 
 
@@ -86,7 +88,7 @@ async def page_dashboard(request: Request):
 async def page_setup(request: Request):
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     return await _page(request, "setup.html", user)
 
 
@@ -94,7 +96,7 @@ async def page_setup(request: Request):
 async def page_catalog(request: Request):
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     return await _page(request, "catalog.html", user)
 
 
@@ -102,7 +104,7 @@ async def page_catalog(request: Request):
 async def page_settings(request: Request):
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     if not auth_module.require_role(user, "owner"):
         raise HTTPException(status_code=403, detail=t("api.owner_access_required"))
     return await _page(request, "settings.html", user)
@@ -116,10 +118,12 @@ async def page_import(request: Request):
     """
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     if not auth_module.require_role(user, "owner"):
         raise HTTPException(status_code=403, detail=t("api.owner_access_required"))
-    return RedirectResponse("/settings#set-import", status_code=307, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(
+        base_path.url(request, "/settings#set-import"), status_code=307, headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.get("/payouts", response_class=HTMLResponse)
@@ -133,7 +137,7 @@ async def page_payouts(request: Request):
     """
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     if not auth_module.require_role(user, "owner"):
         raise HTTPException(status_code=403, detail=t("api.owner_access_required"))
     return await _page(request, "payouts.html", user)
@@ -148,7 +152,7 @@ async def page_activity(request: Request):
     """
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     if not auth_module.require_role(user, "owner"):
         raise HTTPException(status_code=403, detail=t("api.owner_access_required"))
     return await _page(request, "activity.html", user)
@@ -158,5 +162,5 @@ async def page_activity(request: Request):
 async def page_fleet(request: Request):
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     return await _page(request, "fleet.html", user)

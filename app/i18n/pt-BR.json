@@ -5940,8 +5940,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Já tem uma conta? <a href=\"/login\">Entrar</a>",
-    "source": "e625f802c68e"
+    "text": "Já tem uma conta? <a href=\"{base}/login\">Entrar</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Entre na sua instância do CashPilot",
@@ -11248,8 +11248,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Estes serviços guardam uma identidade de nó, um keystore ou uma carteira em disco, e nada mais tem uma cópia. O CashPilot se recusa a excluir esses volumes, mas não consegue protegê-los de um disco apagado, de uma máquina reconstruída ou de <code>docker volume rm</code>. Guarde uma cópia em outro lugar e depois marque cada máquina como tendo backup. A página pergunta de novo quando o volume muda, e depois de seis meses. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Como restaurar</a>, ou <a href=\"/settings#set-restore\">restaure em Configurações</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Estes serviços guardam uma identidade de nó, um keystore ou uma carteira em disco, e nada mais tem uma cópia. O CashPilot se recusa a excluir esses volumes, mas não consegue protegê-los de um disco apagado, de uma máquina reconstruída ou de <code>docker volume rm</code>. Guarde uma cópia em outro lugar e depois marque cada máquina como tendo backup. A página pergunta de novo quando o volume muda, e depois de seis meses. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Como restaurar</a>, ou <a href=\"{base}/settings#set-restore\">restaure em Configurações</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Faça backup destes",
@@ -11914,6 +11914,10 @@
   "secure_vm.cmd.same_name": {
     "text": "Dois workers se chamam {name}. Renomeie um deles para que uma Secure VM saiba qual computador é o host dela.",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Uma Secure VM não consegue acessar a UI pelo Home Assistant. Abra o CashPilotClub no próprio endereço dele (porta 8080 por padrão) para obter o comando de instalação.",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Como a Secure VM funciona",
@@ -12596,8 +12600,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Vem do money4band, do CashFactory ou do InternetIncome? <a href=\"/import\">Traga suas configurações</a> em vez de digitá-las de novo.",
-    "source": "88f175d3c7cf"
+    "text": "Vem do money4band, do CashFactory ou do InternetIncome? <a href=\"{base}/import\">Traga suas configurações</a> em vez de digitá-las de novo.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Escolha uma ou mais. A próxima etapa lista os serviços que se encaixam.",
