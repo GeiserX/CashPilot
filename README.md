@@ -29,6 +29,7 @@ CashPilot runs closed-source apps from third parties on your machines, so it sta
 - Drops every capability a service does not declare, and sets `no-new-privileges` and a process limit on every earner.
 - Encrypts every provider login at rest. In Docker Compose the dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs.
 - Sends no telemetry, takes no fee of its own, holds no key on a server and offers no key recovery.
+- Signs its release images with Sigstore cosign and ships them with SLSA build provenance and an SBOM, so you can check that an image was built by this repository's workflow before you run it ([verify an image](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image)).
 
 [Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilot never does, and scores it against money4band, income-generator, InternetIncome, earning-machine and CashFactory. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. To report a vulnerability, use a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new) ([SECURITY.md](SECURITY.md)).
 
