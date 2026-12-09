@@ -1921,6 +1921,7 @@ const out = {
   stopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'legacy', fence: {state: 'n/a'}, earners_outside: ['earnapp'], earners_outside_stopped: ['storj']}}),
   onlyStopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'on', fence: {state: 'applied'}, earners_outside: [], earners_outside_stopped: ['storj']}}),
   operator: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: ['proxyrack'], earners_outside_stopped: ['storj']}}),
+  operatorOnlyStopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: [], earners_outside_stopped: ['storj']}}),
   operatorQuiet: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: []}}),
 };
 await enableFence(3, 'box');
@@ -1969,6 +1970,8 @@ class TestTheFleetPage:
         assert "Redeploy each one" in out["operator"] and "storj" in out["operator"]
         assert "btn-fence-on" not in out["operator"]
         assert out["operatorQuiet"] == ""
+        only = out["operatorOnlyStopped"]
+        assert "not set up on my-net" in only and "storj" in only and "Redeploy each one" in only
 
     def test_the_switch_moves_each_earner_in_turn(self):
         out = self._render()
