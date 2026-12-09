@@ -1639,6 +1639,10 @@
     "text": "{slug}은(는) 아직 {names}에서 실행되고 있습니다. 대신 그곳에서 제거하십시오.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "유효한 후원자 키가 아닙니다. 받은 키 전체를 붙여 넣으십시오.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "{name}의 약관은 Docker, 가상 머신 또는 호스팅 서비스에서의 실행을 금지하므로, CashPilot은 이를 프록시를 통해 실행하지 않습니다.",
     "source": "bb4eaad9630d"
@@ -4387,13 +4391,13 @@
     "text": "캐시된 {currency} 환율을 사용하고 있습니다 — 마지막 새로 고침이 실패했으므로 환산 금액이 최신이 아닐 수 있습니다.",
     "source": "b9c3310c3fab"
   },
-  "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">출처</a>, {date} 확인",
-    "source": "5b1efa632ea7"
-  },
   "app.rating.checked": {
     "text": "{date} 확인",
     "source": "a0264cd54509"
+  },
+  "app.rating.cited_html": {
+    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">출처</a>, {date} 확인",
+    "source": "5b1efa632ea7"
   },
   "app.rating.how": {
     "text": "등급 산정 방법",
@@ -5326,6 +5330,30 @@
   "app.stepup.default": {
     "text": "계속하려면 비밀번호를 입력하십시오.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "후원자 키를 읽지 못했습니다: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "후원자 — 감사합니다",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "후원자 — {name} 님, 감사합니다",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "키를 삭제했습니다.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "키를 저장했습니다. 후원해 주셔서 감사합니다.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "저장된 키가 유효하지 않습니다. 다시 붙여 넣거나 삭제하십시오.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {다시 시작 실패: {error}} stop {중지 실패: {error}} start {시작 실패: {error}} other {{action} 실패: {error}}}",
@@ -12334,6 +12362,26 @@
   "settings.about.sum": {
     "text": "각 서버가 실행하는 버전과, 업데이트를 대신 해 주는 버튼입니다.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "CashPilotClub을 후원하셨다면 받은 키를 여기에 붙여 넣으십시오. 이 페이지에 감사 표시만 추가됩니다. CashPilotClub의 어떤 기능도 키 없이 잠기지 않으며, 이 서버가 오프라인으로 키를 확인합니다.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "키",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "키 삭제",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "키 저장",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "후원자 키",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "정보 및 업데이트",

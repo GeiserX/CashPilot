@@ -1639,6 +1639,10 @@
     "text": "{slug} todavía se ejecuta en {names}. Elimínalo allí.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Esta no es una clave de apoyo válida. Pega la clave completa que te enviaron.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Las condiciones de {name} prohíben ejecutarlo en Docker, en una máquina virtual o en un servicio de hosting, así que CashPilot no lo ejecuta a través de un proxy.",
     "source": "bb4eaad9630d"
@@ -4387,13 +4391,13 @@
     "text": "Se usan tipos de cambio de {currency} en caché: la última actualización falló, así que las cifras convertidas pueden estar desactualizadas.",
     "source": "b9c3310c3fab"
   },
-  "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">fuente</a>, comprobada el {date}",
-    "source": "5b1efa632ea7"
-  },
   "app.rating.checked": {
     "text": "comprobado el {date}",
     "source": "a0264cd54509"
+  },
+  "app.rating.cited_html": {
+    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">fuente</a>, comprobada el {date}",
+    "source": "5b1efa632ea7"
   },
   "app.rating.how": {
     "text": "Cómo calificamos",
@@ -5326,6 +5330,30 @@
   "app.stepup.default": {
     "text": "Introduce tu contraseña para continuar.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "No se pudo leer la clave de apoyo: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Colaborador — ¡gracias!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Colaborador — ¡gracias, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Clave quitada.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Clave guardada. Gracias por tu apoyo.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "La clave guardada no es válida. Pégala de nuevo o quítala.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {no se pudo reiniciar: {error}} stop {no se pudo detener: {error}} start {no se pudo iniciar: {error}} other {{action} falló: {error}}}",
@@ -12334,6 +12362,26 @@
   "settings.about.sum": {
     "text": "La versión que ejecuta cada servidor y un botón que la actualiza por ti.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Si apoyas CashPilotClub, pega aquí la clave que te enviaron. Solo añade una marca de agradecimiento a esta página. Nada de CashPilotClub queda bloqueado sin ella, y este servidor la comprueba sin conexión.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Tu clave",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Quitar clave",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Guardar clave",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Clave de apoyo",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Acerca de y actualizaciones",

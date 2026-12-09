@@ -1639,6 +1639,10 @@
     "text": "Tumatakbo pa ang {slug} sa {names}. Doon na lang ito alisin.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Hindi ito valid na supporter key. I-paste ang buong key na ipinadala sa iyo.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy.",
     "source": "bb4eaad9630d"
@@ -4387,13 +4391,13 @@
     "text": "Gumagamit ng naka-cache na exchange rate ng {currency} — nabigo ang huling pag-refresh, kaya maaaring luma na ang mga na-convert na halaga.",
     "source": "b9c3310c3fab"
   },
-  "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">pinagmulan</a>, nasuri noong {date}",
-    "source": "5b1efa632ea7"
-  },
   "app.rating.checked": {
     "text": "nasuri noong {date}",
     "source": "a0264cd54509"
+  },
+  "app.rating.cited_html": {
+    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">pinagmulan</a>, nasuri noong {date}",
+    "source": "5b1efa632ea7"
   },
   "app.rating.how": {
     "text": "Paano kami nagbibigay ng grado",
@@ -5326,6 +5330,30 @@
   "app.stepup.default": {
     "text": "Ilagay ang password mo para magpatuloy.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Hindi mabasa ang supporter key: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Supporter — salamat!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Supporter — salamat, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Naalis ang key.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Na-save ang key. Salamat sa suporta mo.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Hindi valid ang naka-save na key. I-paste ulit o alisin ito.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {nabigo ang restart: {error}} stop {nabigo ang paghinto: {error}} start {nabigo ang pagsisimula: {error}} other {nabigo ang {action}: {error}}}",
@@ -12334,6 +12362,26 @@
   "settings.about.sum": {
     "text": "Ang version na pinapatakbo ng bawat server, at isang button na nag-a-update nito para sa iyo.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Kung sinusuportahan mo ang CashPilotClub, i-paste dito ang key na ipinadala sa iyo. Nagdadagdag lang ito ng marka ng pasasalamat sa page na ito. Walang naka-lock sa CashPilotClub kung wala ito, at offline itong sinusuri ng server na ito.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ang key mo",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Alisin ang key",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "I-save ang key",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Supporter key",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Tungkol at mga update",

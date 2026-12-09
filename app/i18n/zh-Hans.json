@@ -1639,6 +1639,10 @@
     "text": "{slug} 仍在 {names} 上运行。请改为在那里移除它。",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "这不是有效的支持者密钥。请粘贴收到的完整密钥。",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilot 不会通过代理运行它。",
     "source": "bb4eaad9630d"
@@ -4387,13 +4391,13 @@
     "text": "正在使用缓存的 {currency} 汇率——上次刷新失败，因此换算后的数字可能已过时。",
     "source": "b9c3310c3fab"
   },
-  "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">来源</a>，检查于 {date}",
-    "source": "5b1efa632ea7"
-  },
   "app.rating.checked": {
     "text": "检查于 {date}",
     "source": "a0264cd54509"
+  },
+  "app.rating.cited_html": {
+    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">来源</a>，检查于 {date}",
+    "source": "5b1efa632ea7"
   },
   "app.rating.how": {
     "text": "我们的评级方法",
@@ -5326,6 +5330,30 @@
   "app.stepup.default": {
     "text": "请输入你的密码以继续。",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "无法读取支持者密钥：{error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "支持者 — 谢谢你！",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "支持者 — 谢谢你，{name}！",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "密钥已移除。",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "密钥已保存。感谢你的支持。",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "已保存的密钥无效。请重新粘贴或移除它。",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {重启失败：{error}} stop {停止失败：{error}} start {启动失败：{error}} other {{action} 失败：{error}}}",
@@ -12334,6 +12362,26 @@
   "settings.about.sum": {
     "text": "每台服务器运行的版本，以及一个替你更新的按钮。",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "如果你支持 CashPilotClub，请把收到的密钥粘贴到这里。它只会在此页面加上一个感谢标记。CashPilotClub 的任何功能都不需要它，此服务器会离线校验它。",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "密钥",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "移除密钥",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "保存密钥",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "支持者密钥",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "关于与更新",

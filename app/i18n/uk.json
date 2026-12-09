@@ -1639,6 +1639,10 @@
     "text": "{slug} досі працює на {names}. Видаліть його там.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Це недійсний ключ підтримки. Вставте отриманий ключ повністю.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Умови {name} забороняють запускати його в Docker, у віртуальній машині чи на хостингу, тож CashPilot не запускає його через проксі.",
     "source": "bb4eaad9630d"
@@ -4387,13 +4391,13 @@
     "text": "Використовуються кешовані курси {currency} — останнє оновлення не вдалося, тому перераховані суми можуть бути застарілими.",
     "source": "b9c3310c3fab"
   },
-  "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">джерело</a>, перевірено {date}",
-    "source": "5b1efa632ea7"
-  },
   "app.rating.checked": {
     "text": "перевірено {date}",
     "source": "a0264cd54509"
+  },
+  "app.rating.cited_html": {
+    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">джерело</a>, перевірено {date}",
+    "source": "5b1efa632ea7"
   },
   "app.rating.how": {
     "text": "Як ми оцінюємо",
@@ -5326,6 +5330,30 @@
   "app.stepup.default": {
     "text": "Введіть пароль, щоб продовжити.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Не вдалося прочитати ключ підтримки: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Прихильник — дякуємо!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Прихильник — дякуємо, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Ключ видалено.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Ключ збережено. Дякуємо за підтримку.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Збережений ключ недійсний. Вставте його знову або видаліть.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {не вдалося перезапустити: {error}} stop {не вдалося зупинити: {error}} start {не вдалося запустити: {error}} other {не вдалося виконати {action}: {error}}}",
@@ -12334,6 +12362,26 @@
   "settings.about.sum": {
     "text": "Версія, яку запущено на кожному сервері, і кнопка, що оновлює її за вас.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Якщо ви підтримуєте CashPilotClub, вставте сюди отриманий ключ. Він лише додає на цю сторінку знак подяки. Нічого в CashPilotClub не закрито без нього, і цей сервер перевіряє його офлайн.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ваш ключ",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Видалити ключ",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Зберегти ключ",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Ключ підтримки",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Про програму й оновлення",

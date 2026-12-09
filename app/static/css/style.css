@@ -3098,6 +3098,9 @@ body.gate { display: flex; flex-direction: column; }
 .about-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-color); margin-bottom: 4px; }
 .about-grid > div { padding: 8px 12px; border-right: 1px solid var(--border-color); min-width: 0; }
 .about-grid > div:last-child { border-right: none; }
+/* Settings > About: the optional supporter key's thank-you mark (app/supporter_key.py). */
+.supporter-mark { margin: 8px 0 0; color: var(--success); font-size: var(--fs-2); }
+.supporter-key-input { width: 100%; font-family: var(--font-mono, monospace); font-size: var(--fs-2); margin-bottom: 8px; resize: vertical; }
 .about-k { font-size: var(--fs-1); color: var(--text-muted); }
 .about-v { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--text-primary); margin-top: 2px; overflow-wrap: anywhere; }
 #key-status { overflow-wrap: anywhere; }
