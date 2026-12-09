@@ -12363,6 +12363,10 @@
     "text": "每台服务器运行的版本，以及一个替你更新的按钮。",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "喜欢 CashPilotClub？欢迎通过 <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> 或 <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a> 支持它。",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.supporter.body": {
     "text": "如果你支持 CashPilotClub，请把收到的密钥粘贴到这里。它只会在此页面加上一个感谢标记。CashPilotClub 的任何功能都不需要它，此服务器会离线校验它。",
     "source": "0a9800f32353"

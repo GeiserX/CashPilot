@@ -12363,6 +12363,10 @@
     "text": "Phiên bản mà mỗi máy chủ đang chạy, và một nút cập nhật nó giúp bạn.",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "Bạn thích CashPilotClub? Hãy ủng hộ qua <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> hoặc <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.supporter.body": {
     "text": "Nếu bạn ủng hộ CashPilotClub, hãy dán khóa bạn nhận được vào đây. Khóa chỉ thêm một dấu cảm ơn vào trang này. Không có gì trong CashPilotClub bị khóa nếu thiếu nó, và máy chủ này kiểm tra khóa ngoại tuyến.",
     "source": "0a9800f32353"
