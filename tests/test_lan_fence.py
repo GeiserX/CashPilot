@@ -1972,6 +1972,7 @@ class TestTheFleetPage:
         assert out["operatorQuiet"] == ""
         only = out["operatorOnlyStopped"]
         assert "not set up on my-net" in only and "storj" in only and "Redeploy each one" in only
+        assert "Stopped, so left alone: storj" in only
 
     def test_the_switch_moves_each_earner_in_turn(self):
         out = self._render()

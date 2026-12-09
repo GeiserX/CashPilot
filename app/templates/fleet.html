@@ -1085,9 +1085,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
     } else if (iso.mode === 'operator' && (outside.length || stopped.length)) {
       // The operator's network carries their own rules, so there is no switch
       // to offer (the worker refuses it): a redeploy is what moves each one,
-      // stopped or not, so stopped ones alone still get the warning.
+      // stopped or not, so stopped ones alone still get the warning. The
+      // stopped note says which are stopped and that each moves when next deployed.
       const names = outside.length ? outside : stopped;
-      line = `<span class="text-warn">${t('fleet.fence.outside_operator', { network: esc(iso.network || ''), names: esc(names.join(', ')) })}</span>${outside.length ? stoppedNote : ''}`;
+      line = `<span class="text-warn">${t('fleet.fence.outside_operator', { network: esc(iso.network || ''), names: esc(names.join(', ')) })}</span>${stoppedNote}`;
     } else if (iso.mode === 'off' && outside.length === 0 && fence.state === 'reduced') {
       line = `<span class="muted">${t('fleet.fence.off')}</span>`;
     }
