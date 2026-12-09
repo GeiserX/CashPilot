@@ -93,3 +93,41 @@ def test_cli_exits_nonzero_on_failure_and_writes_json(tmp_path: Path, monkeypatc
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["boom"]["passed"] is False
     assert data["boom"]["commit"] == "d" * 40
+
+
+def test_a_skipped_test_is_never_stamped_passed(tmp_path: Path):
+    # pytest exits 0 when one test passes and another is skipped. The control
+    # was not fully run, so it must not be stamped as verified.
+    test_file = tmp_path / "test_skip.py"
+    test_file.write_text(
+        "import pytest\n\n"
+        "def test_runs():\n    assert True\n\n"
+        "@pytest.mark.skip(reason='not run')\n"
+        "def test_skipped():\n    assert True\n",
+        encoding="utf-8",
+    )
+
+    results, failed = vsc.verify_all(
+        {"skip_control": [f"{test_file}::test_runs", f"{test_file}::test_skipped"]},
+        repo_root=tmp_path,
+        python_exe=sys.executable,
+        commit="e" * 40,
+        verified_at="2026-12-09",
+    )
+
+    assert failed == ["skip_control"]
+    assert results["skip_control"]["passed"] is False
+
+
+def test_summary_counts_reads_every_outcome_that_means_not_run():
+    line = "3 passed, 1 skipped, 2 deselected, 1 xfailed, 1 xpassed, 2 errors, 4 warnings in 1.20s"
+    assert vsc.summary_counts("noise\n" + line + "\n") == {
+        "passed": 3,
+        "skipped": 1,
+        "deselected": 2,
+        "xfailed": 1,
+        "xpassed": 1,
+        "error": 2,
+    }
+    assert vsc.summary_counts("12 passed, 2 warnings in 99.44s (0:01:39)") == {"passed": 12}
+    assert vsc.summary_counts("ERROR: not found: tests/x.py::nope") == {}
