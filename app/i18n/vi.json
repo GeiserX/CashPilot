@@ -1635,6 +1635,10 @@
     "text": "{slug} vẫn chạy trên {names}. Hãy gỡ nó ở đó.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Đây không phải là khóa người ủng hộ hợp lệ. Hãy dán toàn bộ khóa bạn nhận được.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilot không chạy dịch vụ này qua proxy.",
     "source": "bb4eaad9630d"
@@ -5234,6 +5238,30 @@
   "app.stepup.default": {
     "text": "Hãy nhập mật khẩu để tiếp tục.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Không đọc được khóa người ủng hộ: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Người ủng hộ — cảm ơn bạn!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Người ủng hộ — cảm ơn {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Đã gỡ khóa.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Đã lưu khóa. Cảm ơn bạn đã ủng hộ.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Khóa đã lưu không hợp lệ. Hãy dán lại hoặc gỡ nó.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {khởi động lại thất bại: {error}} stop {dừng thất bại: {error}} start {khởi động thất bại: {error}} other {{action} thất bại: {error}}}",
@@ -11962,6 +11990,26 @@
   "settings.about.sum": {
     "text": "Phiên bản mà mỗi máy chủ đang chạy, và một nút cập nhật nó giúp bạn.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Nếu bạn ủng hộ CashPilotClub, hãy dán khóa bạn nhận được vào đây. Khóa chỉ thêm một dấu cảm ơn vào trang này. Không có gì trong CashPilotClub bị khóa nếu thiếu nó, và máy chủ này kiểm tra khóa ngoại tuyến.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Khóa của bạn",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Gỡ khóa",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Lưu khóa",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Khóa người ủng hộ",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Giới thiệu và cập nhật",

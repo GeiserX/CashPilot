@@ -1635,6 +1635,10 @@
     "text": "{slug} всё ещё работает на {names}. Удалите его там.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Это недействительный ключ поддержки. Вставьте полученный ключ целиком.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Условия {name} запрещают запускать его в Docker, в виртуальной машине или на хостинге, поэтому CashPilot не запускает его через прокси.",
     "source": "bb4eaad9630d"
@@ -5234,6 +5238,30 @@
   "app.stepup.default": {
     "text": "Введите пароль, чтобы продолжить.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Не удалось прочитать ключ поддержки: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Сторонник — спасибо!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Сторонник — спасибо, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Ключ удалён.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Ключ сохранён. Спасибо за поддержку.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Сохранённый ключ недействителен. Вставьте его снова или удалите.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {Не удалось перезапустить: {error}} stop {Не удалось остановить: {error}} start {Не удалось запустить: {error}} other {Не удалось выполнить {action}: {error}}}",
@@ -11962,6 +11990,26 @@
   "settings.about.sum": {
     "text": "Версия, которую запускает каждый сервер, и кнопка, которая обновит её за вас.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Если вы поддерживаете CashPilotClub, вставьте сюда полученный ключ. Он только добавляет на эту страницу знак благодарности. Ничего в CashPilotClub не закрыто без него, и этот сервер проверяет его офлайн.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ваш ключ",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Удалить ключ",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Сохранить ключ",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Ключ поддержки",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "О программе и обновления",

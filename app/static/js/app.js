@@ -7684,6 +7684,54 @@ const CP = (() => {
     }
   }
 
+  // Settings > About: the optional supporter key. It is checked on the server,
+  // offline (app/supporter_key.py), and only shows a thank-you mark here.
+  function renderSupporterKey(st, note) {
+    const mark = document.getElementById('supporter-mark');
+    const remove = document.getElementById('supporter-key-remove');
+    const status = document.getElementById('supporter-key-status');
+    if (mark) {
+      mark.hidden = !st.supporter;
+      mark.textContent = st.supporter
+        ? (st.name ? t('app.supporter.mark_named', { name: st.name }) : t('app.supporter.mark'))
+        : '';
+    }
+    if (remove) remove.hidden = !st.stored;
+    if (status) status.textContent = note || (st.stored && !st.supporter ? t('app.supporter.stored_invalid') : '');
+  }
+
+  async function loadSupporterKey() {
+    if (!document.getElementById('supporter-key')) return;
+    try {
+      renderSupporterKey(await api('/api/supporter-key'));
+    } catch (err) {
+      const status = document.getElementById('supporter-key-status');
+      if (status) status.textContent = t('app.supporter.load_failed', { error: err.message });
+    }
+  }
+
+  async function saveSupporterKey() {
+    const input = document.getElementById('supporter-key-input');
+    const status = document.getElementById('supporter-key-status');
+    if (!input) return;
+    try {
+      const st = await api('/api/supporter-key', { method: 'PUT', body: { key: input.value } });
+      input.value = '';
+      renderSupporterKey(st, t('app.supporter.saved'));
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
+  }
+
+  async function removeSupporterKey() {
+    const status = document.getElementById('supporter-key-status');
+    try {
+      renderSupporterKey(await api('/api/supporter-key', { method: 'DELETE' }), t('app.supporter.removed'));
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
+  }
+
   function selectUpdateWorker(sel) {
     updateCardWorkerId = parseInt(sel.value, 10);
     loadUpdateCard();
@@ -8927,6 +8975,7 @@ const CP = (() => {
         // Once, here, not in loadSettings: a credential save or clear calls
         // loadSettings again, and that must not redraw unsaved Notifications edits.
         loadNotifications();
+        loadSupporterKey();
         const restoreFile = document.getElementById('restore-file');
         if (restoreFile) restoreFile.addEventListener('change', restoreFileChanged);
         // Auto-open collector section if ?highlight= param present
@@ -9036,6 +9085,8 @@ const CP = (() => {
     copyEncryptionKey,
     hideEncryptionKey,
     removeEncryptionKeyCopy,
+    saveSupporterKey,
+    removeSupporterKey,
     encryptionKeyStatusHtml,
     loadEarnerSecrets,
     earnerSecretsHtml,

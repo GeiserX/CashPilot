@@ -1635,6 +1635,10 @@
     "text": "{slug} ainda roda em {names}. Remova-o de lá.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Esta não é uma chave de apoiador válida. Cole a chave completa que você recebeu.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Os termos de {name} proíbem executá-lo no Docker, em uma máquina virtual ou em um serviço de hospedagem, então o CashPilot não o executa por meio de um proxy.",
     "source": "bb4eaad9630d"
@@ -5234,6 +5238,30 @@
   "app.stepup.default": {
     "text": "Digite sua senha para continuar.",
     "source": "5c0cb6434704"
+  },
+  "app.supporter.load_failed": {
+    "text": "Não foi possível ler a chave de apoiador: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Apoiador — obrigado!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Apoiador — obrigado, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Chave removida.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Chave salva. Obrigado pelo seu apoio.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "A chave salva não é válida. Cole-a novamente ou remova-a.",
+    "source": "ed01f0fc531d"
   },
   "app.svc.action_failed": {
     "text": "{action, select, restart {falha ao reiniciar: {error}} stop {falha ao parar: {error}} start {falha ao iniciar: {error}} other {falha em {action}: {error}}}",
@@ -11962,6 +11990,26 @@
   "settings.about.sum": {
     "text": "A versão que cada servidor executa e um botão que a atualiza para você.",
     "source": "730a12526944"
+  },
+  "settings.about.supporter.body": {
+    "text": "Se você apoia o CashPilotClub, cole aqui a chave que recebeu. Ela só adiciona uma marca de agradecimento a esta página. Nada no CashPilotClub fica bloqueado sem ela, e este servidor a verifica offline.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Sua chave",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Remover chave",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Salvar chave",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Chave de apoiador",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Sobre e atualizações",
