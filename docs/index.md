@@ -115,7 +115,7 @@ The [Service guides](guides/index.md) table shows, for every service, what it ne
 
 ```mermaid
 graph LR
-    A[You, in a browser] -->|Configure and deploy| B[CashPilot UI<br>port 8080, loopback]
+    A[You, in a browser] -->|Configure and deploy| B[CashPilot UI<br>port 8080, loopback in Compose]
     B -->|Container specs| C[CashPilot worker<br>one per server]
     C -->|Filtered Docker API| P[Socket proxy<br>one per server]
     P -->|Docker socket| D[Service containers]
@@ -136,14 +136,14 @@ graph LR
 - It does not run the browser and desktop apps. It lists them, links their signup, and reads their balances where a collector exists.
 - It does not collect in real time. Collectors run every 60 minutes by default (`CASHPILOT_COLLECT_INTERVAL`).
 - It does not count a balance drop as a payout on its own. The dashboard asks you to confirm each one, because a drop can also be a provider correction.
-- It does not fence every earner off your LAN. New installs fence them by default. An upgraded install whose earners sit on Docker's default bridge stays unfenced until you press **Turn on isolation**. A network you name in `CASHPILOT_CONTAINER_NETWORK` gets your own rules only ([Network isolation](isolation.md#modes)). Since 2.0.7 Mysterium runs behind the fence too, but a node deployed through 2.0.6 stays on the host's network, unfenced, until you redeploy it ([Mysterium behind the fence](mysterium-fence.md)).
+- It does not fence every earner off your LAN. New Docker installs fence them by default, and Podman gets no fence. An upgraded install whose earners sit on Docker's default bridge stays unfenced until you press **Turn on isolation**. A network you name in `CASHPILOT_CONTAINER_NETWORK` gets your own rules only ([Network isolation](isolation.md#modes)). Since 2.0.7 Mysterium runs behind the fence too, but a node deployed through 2.0.6 stays on the host's network, unfenced, until you redeploy it ([Mysterium behind the fence](mysterium-fence.md)).
 - It cannot promise earnings. What a setup makes depends on your country, your connection, your hardware and the services you run, and it can be zero; see the [FAQ](faq.md).
 
 ## Security
 
 - Every service container runs with all Linux capabilities dropped (a few services add back only the ones they declare), `no-new-privileges` set and a PID limit.
 - Stored credentials are encrypted at rest with a Fernet key at `/data/.fernet_key`. Back that file up: without it nothing can be decrypted. `CASHPILOT_ENCRYPTION_KEY` is used only when that file is absent, so on an instance that already has a key the variable changes nothing. To keep the key outside the data folder, see [Encryption key outside the data folder](encryption-key.md). It is not `CASHPILOT_SECRET_KEY`, which only signs login sessions.
-- With the shipped Compose files, the worker reaches Docker through the socket proxy. The migration container also mounts the socket while it runs. In the Runtipi package, it then sleeps with the socket still mounted because Runtipi treats an exited service as a stopped app. The migration runs with no network or added capabilities. See [Security defaults](security-defaults.md) and [App stores](app-stores.md). The UI is published on loopback by default, and the worker's port 8081 is never published, because either could start containers on the host.
+- With the shipped Compose files, the worker reaches Docker through the socket proxy. The migration container also mounts the socket while it runs. In the Runtipi package, it then sleeps with the socket still mounted because Runtipi treats an exited service as a stopped app. The migration runs with no network or added capabilities. See [Security defaults](security-defaults.md) and [App stores](app-stores.md). In `docker-compose.yml` the UI is published on loopback by default and the worker's port 8081 is not published, because either could start containers on the host. The Unraid templates publish both.
 - The proxy also limits the worker to the containers, volumes and networks it created, so a compromised worker cannot read the UI's `/data`, its encryption key or the keys in its environment ([owner isolation](security-defaults.md#docker-socket-proxy)).
 - A redeploy replaces only the container you approved: the UI shows the container IDs it will replace, and the worker refuses if a container changed in the meantime. Proxied copies get the same check.
 - [Security defaults](security-defaults.md) lists what ships enabled, [Protecting your home network](home-network-security.md) and [Network isolation](isolation.md) show how to keep the earners away from your LAN, router and host.

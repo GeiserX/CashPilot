@@ -5,9 +5,9 @@ Packages with a local worker install the dashboard (`drumsergio/cashpilot`) and 
 (`drumsergio/cashpilot-worker`), which starts and stops the service
 containers. The Unraid templates and the CasaOS and Runtipi packages also
 install the Docker socket proxy from `docker-compose.yml`, so their worker
-never holds the raw Docker socket. The TrueNAS app and the package in the open
-CasaOS app store pull request still mount the Docker socket in the worker
-directly.
+never holds the raw Docker socket. The TrueNAS app, the Cosmos listing and the
+package in the open CasaOS app store pull request still mount the Docker socket
+in the worker directly.
 
 Whichever store you use, keep the dashboard on your LAN or VPN. It can command
 the worker, and the worker drives Docker on the host. Where the worker holds
@@ -42,7 +42,7 @@ the proxy finds no policy and serves no socket.
    folder `/var/run/cashpilot-docker`, where the proxy serves the filtered
    socket.
 
-The worker fences its earners off your LAN by default (**LAN isolation** is
+On a new install, the worker fences its earners off your LAN by default (**LAN isolation** is
 `auto`). Set **Settings**, **Docker**, **Preserve user defined networks** to
 **Yes**, or the earners stay down after each reboot until the worker moves
 them back.
@@ -116,6 +116,22 @@ The app definition is maintained at
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot and pins
 an exact image digest. TrueNAS's own bots move it to new releases, so it can be
 a few releases behind the newest CashPilot.
+
+### Cosmos
+
+CashPilotClub is in the Cosmos ServApps market under the name **CashPilot**.
+The listing lives in the market's own repository, at
+https://github.com/azukaar/cosmos-servapps-official/tree/master/servapps/CashPilot,
+and it is behind our other installs today:
+
+- It runs `drumsergio/cashpilot:latest` and `drumsergio/cashpilot-worker:latest`,
+  so an install gets whatever build those tags point to at the time.
+- It mounts `/var/run/docker.sock` in the worker directly, with no socket
+  proxy. There the worker holds root on the host.
+
+A pull request that adds the socket proxy and pins the image tags is waiting
+for review (PR pending). Until it is merged, install with Docker Compose
+instead ([Getting started](getting-started.md)).
 
 ### Umbrel
 

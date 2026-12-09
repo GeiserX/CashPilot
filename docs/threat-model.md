@@ -25,20 +25,37 @@ This page says what CashPilot protects, who it protects it from, and where the b
 
 ## Trust boundaries
 
+The diagram shows one host that runs the UI and a worker, as the Docker Compose install does. The numbers on the arrows are the boundaries in the table under it.
+
 ```mermaid
-flowchart LR
-  B[Browser] -->|session cookie| UI[CashPilot UI]
-  UI -->|per-worker key| W[Worker]
-  W -->|filtered socket| P[Socket proxy]
-  P -->|calls its policy allows| D[Docker on the host]
-  M[One-shot migration] -->|raw socket, at each compose up| D
-  D --> E[Earner containers]
-  E -->|fenced bridge| I[Internet]
-  E -.->|dropped| L[LAN, host, tailnet, metadata]
-  E -->|shared namespace| T[Tunnel sidecar]
-  T --> X[Your proxy]
-  C[Isolated copy] -->|internal network| G[Gate]
-  G --> X
+flowchart TB
+  BR["Your browser"]
+  subgraph HOST["The host"]
+    UI["CashPilot UI"]
+    DATA[("/data: database, key")]
+    W["Worker"]
+    P["Socket proxy"]
+    MIG["One-shot migration"]
+    D["Docker engine (root)"]
+    subgraph FENCE["Fenced earner networks"]
+      E["Earner containers"]
+    end
+  end
+  NET["Internet"]
+  LAN["LAN, host, tailnet, metadata"]
+  PX["Your proxy"]
+  BR -->|"1: sign-in and actions"| UI
+  UI <-->|"encrypted logins"| DATA
+  UI -->|"2: commands, worker key"| W
+  W -->|"2: heartbeats"| UI
+  UI -->|"balance reads"| NET
+  W -->|"3: filtered API calls"| P
+  P -->|"3: allowed calls only"| D
+  MIG -->|"raw socket, at compose up"| D
+  D -->|"4: hardened containers"| E
+  E -->|"5: earner traffic"| NET
+  E -.->|"5: dropped by the fence"| LAN
+  E -->|"6: proxied copy, via tunnel"| PX
 ```
 
 | Boundary | Between | What crosses it |
@@ -103,7 +120,7 @@ flowchart LR
 
 | Threat | Control | Enforced in |
 |---|---|---|
-| An earner, or a customer of the provider, reaches your LAN, router or other devices | New installs put earners on `cashpilot-isolated`, behind a firewall table that drops the private ranges, Tailscale's range, link-local and the host itself | [app/lan_fence.py][fence] |
+| An earner, or a customer of the provider, reaches your LAN, router or other devices | New Docker installs put earners on `cashpilot-isolated`, behind a firewall table that drops the private ranges, Tailscale's range, link-local and the host itself | [app/lan_fence.py][fence] |
 | The firewall table goes missing after a reboot or a flush | The internet route (the masquerade) lives in the same table as the drops. Without the table the earners go offline, not onto the LAN. Three exceptions apply until the worker writes the table again: the host itself stays reachable, a masquerade rule of the host's own that covers the bridge lets earners out unfiltered, and one-way UDP to a LAN device still leaves ([isolation](isolation.md#lan-isolation-by-default)) | [app/lan_fence.py][fence-closed] |
 | An earner reaches cloud metadata on a VPS | `169.254.0.0/16` is one of the dropped ranges | [app/lan_fence.py][fence] |
 
@@ -122,10 +139,10 @@ flowchart LR
 We list the gaps so that you can decide with all the facts. The details are in [security defaults](security-defaults.md#docker-socket-proxy).
 
 - The socket proxy is not yet a full root boundary in every setup. Since sockguard 2.4.10 it binds a listed host path only as itself, so a symlink planted in a listed folder leads nowhere. But when one listed path sits inside another, counting `CASHPILOT_COMPOSE_DIR` as listed (a path inside the compose folder, or a path that holds it), a compromised worker can replace the inner one with a symlink and reach the host's `/`. With both unset, no host folder can be bound.
-- The raw socket still reaches two places. The one-shot `cashpilot-migrate` holds it as root, with no network and every capability dropped, each time `docker compose up` runs. It starts before the proxy and exits ([docker-compose.yml][compose-migrate]). The TrueNAS app does not ship the proxy yet, so there the worker gets the raw socket ([app stores](app-stores.md)).
+- The raw socket still reaches two places. The one-shot `cashpilot-migrate` holds it as root, with no network and every capability dropped, each time `docker compose up` runs. It starts before the proxy and exits ([docker-compose.yml][compose-migrate]). The TrueNAS app and the Cosmos listing do not ship the proxy yet, so there the worker gets the raw socket. So does an Unraid worker installed before the proxy template ([app stores](app-stores.md)).
 - A compromised worker controls its own earners. It can stop them, read their logs and environment, and delete their volumes, including the critical ones, through Docker directly.
 - A compromised worker can start a container on host networking with `NET_ADMIN`. That container can change the host's network settings and take an earner off the fence. The owner label does not stop it, because the LAN fence's own helper needs the same rights.
-- An isolated copy can still send DNS lookups from the box's own IP. This happens on Docker engines before 25.0.5 (23.0.11 on the 23 line), when the host's own resolver is a loopback address, such as a Pi-hole on `127.0.0.1`. This is moby [CVE-2024-29018](https://github.com/moby/moby/security/advisories/GHSA-mq39-4gv4-mvpx). The fix is [#977](https://github.com/GeiserX/CashPilot/pull/977), which is not shipped yet.
+- Fixed in v3.5.0: an isolated copy could send DNS lookups from the box's own IP. This happened on Docker engines before 25.0.5 (23.0.11 on the 23 line), when the host's own resolver is a loopback address, such as a Pi-hole on `127.0.0.1`. This is moby [CVE-2024-29018](https://github.com/moby/moby/security/advisories/GHSA-mq39-4gv4-mvpx). The fix ([961bd59](https://github.com/GeiserX/CashPilot/commit/961bd598a69b4d30b2ef0e3c5fea44beb2462d81)) gives the copy's tunnel its own resolver and drops other traffic to Docker's resolver ([proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw)). An isolated copy made by v3.2.1 gets the fix when the worker replaces its tunnel.
 - The UI and a worker on one host share that host. For a stronger boundary, run the UI on a machine with no worker ([fleet](fleet.md)).
 - The encryption key sits beside the database by default. A leaked database file alone does not reveal the stored logins, but it shows your earnings data. Moving the key out protects copies of the data folder, such as backups. A compromised UI reads the key in both cases, because the UI loads it to decrypt the logins ([encryption key](encryption-key.md)).
 - UI to worker traffic is plain HTTP by default. Keep it on your LAN or in a VPN. Neither side sends its key over plain HTTP to a public address, but the check trusts private names such as `.lan` without a DNS lookup.

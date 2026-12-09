@@ -45,7 +45,7 @@ Apps 탭에서 **CashPilot**을 검색하고 세 템플릿을 설치하십시오
    폴더 `/var/run/cashpilot-docker`를 공유하며, 프록시는 이곳에서 필터링된
    소켓을 제공합니다.
 
-워커는 기본적으로 수익 앱을 LAN으로부터 차단벽으로 격리합니다(**LAN isolation**이
+새 설치에서는 워커가 수익 앱을 LAN으로부터 차단벽으로 격리합니다(**LAN isolation**이
 `auto`). **Settings**, **Docker**, **Preserve user defined networks**를
 **Yes**로 설정하십시오. 그렇지 않으면 재부팅할 때마다 워커가 수익 앱을 다시 옮길 때까지
 수익 앱이 중단된 상태로 남습니다.

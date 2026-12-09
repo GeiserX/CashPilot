@@ -10,7 +10,7 @@ So the goal is narrow: earners may reach the internet, and nothing else. Not
 your LAN, not the host, not your VPN or overlay network (Tailscale, ZeroTier,
 WireGuard), not cloud metadata.
 
-A CashPilot worker fences its earners by default
+On Docker, a CashPilot worker fences its earners by default
 ([LAN isolation by default](isolation.md#lan-isolation-by-default)). The
 platform notes below are for running your own rules with
 `CASHPILOT_CONTAINER_NETWORK`, for upgraded installs not switched over yet, and

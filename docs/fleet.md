@@ -129,7 +129,7 @@ docker compose -f docker-compose.worker.yml up -d
 ```
 
 `CASHPILOT_UI_URL` is the UI's published host port (`CASHPILOT_UI_PORT`).
-The worker must reach the UI, and the default UI listens only on 127.0.0.1.
+The worker must reach the UI, and in Docker Compose the UI listens only on 127.0.0.1 by default.
 On the main server, set `CASHPILOT_BIND_ADDR` to its LAN or Tailscale
 address ([configuration](configuration.md#compose-level)).
 `CASHPILOT_WORKER_BIND_ADDR` is this server's private or VPN address, never

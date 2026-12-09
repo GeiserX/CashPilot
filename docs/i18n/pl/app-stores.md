@@ -45,7 +45,7 @@ proxy nie znajdzie polityki i nie udostępni gniazda.
    `/var/run/cashpilot-docker`, w którym proxy udostępnia filtrowane
    gniazdo.
 
-Worker domyślnie odgradza barierą swoje aplikacje zarobkowe od twojej sieci LAN (**LAN isolation** ma wartość
+W nowej instalacji worker odgradza barierą swoje aplikacje zarobkowe od twojej sieci LAN (**LAN isolation** ma wartość
 `auto`). Ustaw **Settings**, **Docker**, **Preserve user defined networks** na
 **Yes**, inaczej po każdym restarcie aplikacje zarobkowe pozostaną wyłączone, dopóki worker
 ich nie przeniesie z powrotem.

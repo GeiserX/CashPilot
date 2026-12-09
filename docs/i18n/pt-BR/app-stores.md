@@ -45,7 +45,7 @@ o proxy não encontra nenhuma política e não serve nenhum socket.
    do host `/var/run/cashpilot-docker`, onde o proxy serve o socket
    filtrado.
 
-Por padrão, o worker coloca uma barreira entre os apps de renda dele e a sua LAN (**LAN isolation** é
+Em uma instalação nova, o worker coloca uma barreira entre os apps de renda dele e a sua LAN (**LAN isolation** é
 `auto`). Defina **Settings**, **Docker**, **Preserve user defined networks** como
 **Yes**, senão os apps de renda ficam parados após cada reinicialização até o worker
 movê-los de volta.
