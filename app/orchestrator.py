@@ -1533,7 +1533,7 @@ def resolve_earner_secrets(client: Any) -> str:
     Never raises: the deploy calls it after the old earner is stopped. A list
     Docker refuses leaves the mode as it was, which is "env" until resolved.
     """
-    if secret_env.setting() is not None or secret_env.FILE_MARKER.is_file():
+    if secret_env.decided():
         return secret_env.mode()
     try:
         containers = client.containers.list(all=True, filters={"label": f"{LABEL_MANAGED}=true"})
@@ -6279,15 +6279,17 @@ _BIND_NEVER = (
 _BIND_NEVER_HOLD = ("/root", "/home")
 
 
-def _bind_views(path: str) -> set[str]:
+def _bind_views(path: str, resolve: bool = True) -> set[str]:
     """The spellings of one listed path to compare, all case-folded (a deny check).
 
     ``/var/run`` is a link to ``/run`` on nearly every host, so a path under
     either is compared under both. The worker's own realpath is added too: it
     cannot see the host's links, but a refusal costs nothing when it agrees.
+    ``resolve=False`` leaves the realpath out, for the checks that let a pair
+    through: a link must only ever add refusals.
     """
     plain = os.path.normpath("/" + path.lstrip("/"))
-    views = {plain, os.path.realpath(plain)}
+    views = {plain, os.path.realpath(plain)} if resolve else {plain}
     for view in list(views):
         if view == "/var/run" or view.startswith("/var/run/"):
             views.add("/run" + view[len("/var/run") :])
@@ -6385,7 +6387,7 @@ def bind_list_problem(mounts: tuple[str, ...] | list[str] = (), docker_root: str
     for i, (raw_a, env_a) in enumerate(entries):
         for raw_b, env_b in entries[i + 1 :]:
             views_a, views_b = _bind_views(raw_a), _bind_views(raw_b)
-            if views_a & views_b:
+            if _bind_views(raw_a, resolve=False) & _bind_views(raw_b, resolve=False):
                 continue  # the same folder listed twice opens nothing more
             for outer, outer_env, inner, inner_env, outer_views, inner_views in (
                 (raw_a, env_a, raw_b, env_b, views_a, views_b),
@@ -6405,7 +6407,7 @@ def bind_list_problem(mounts: tuple[str, ...] | list[str] = (), docker_root: str
         mine = _bind_views(str(source))
         for raw, env in entries:
             views = _bind_views(raw)
-            if views & mine:
+            if _bind_views(raw, resolve=False) & _bind_views(str(source), resolve=False):
                 continue
             if any(_holds(m, v) for m in mine for v in views):
                 return (

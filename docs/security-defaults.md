@@ -281,8 +281,11 @@ that way. One two-step way was left when you list nested paths:
   under the null device, where Docker cannot create a folder, so nothing can
   be planted there.
 
-The worker now refuses to start behind the proxy with such a list, so a
-compromised worker never runs with one. Its log names the two entries. It
+The worker now refuses to start behind the proxy with such a list. Its log
+names the two entries. It checks the list in its own `CASHPILOT_COMPOSE_DIR`
+and `CASHPILOT_PROXY_BIND_MOUNTS`: the shipped compose files hand the proxy
+the same two values, and on Unraid the worker's *Proxy bind mounts* must
+match the proxy's *Allowed bind mounts*, or the proxy's list goes unchecked. It
 compares each spelling the proxy could read differently: a trailing slash,
 upper and lower case, `/var/run` as `/run`, and the links it can see. It also
 refuses an entry that is `/`, holds the Docker socket or Docker's data folder,

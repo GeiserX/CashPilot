@@ -28,7 +28,8 @@ the container config and every copy of that config.
 Which mode a worker runs in (resolve()):
 
 * ``CASHPILOT_EARNER_SECRETS=file`` or ``=env``: that, always.
-* Unset: ``file`` on a new install, the same rule the LAN fence uses. The
+* Unset: ``file`` on a new install, the same rule the LAN fence uses
+  (``env`` also deletes the record below, so unsetting it later keeps ``env``). The
   worker writes /data/.earner_secrets_file the first time it resolves to
   ``file``, and from then on keeps it. A worker with no earner whose
   credentials sit in Docker's config counts as new. An upgraded worker with
@@ -147,7 +148,31 @@ def in_config(attrs: dict[str, Any], service_of: Any) -> bool:
     if not covers(service, slug):
         return False
     keys = set(secret_keys(service))
-    return any(str(item).split("=", 1)[0] in keys for item in config.get("Env") or [])
+    # An optional secret left blank is no credential: plan() would not move it either.
+    for item in config.get("Env") or []:
+        key, _, value = str(item).partition("=")
+        if key in keys and value:
+            return True
+    return False
+
+
+def _forget() -> None:
+    try:
+        FILE_MARKER.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("Could not remove %s (%s).", FILE_MARKER, exc)
+
+
+def decided() -> bool:
+    """Whether the mode is settled without looking at the earners: the setting, or ``file`` on record.
+
+    CASHPILOT_EARNER_SECRETS=env also deletes the record, as the LAN fence's
+    ``off`` does, so removing the setting later does not bring ``file`` back.
+    """
+    chosen = setting()
+    if chosen == MODE_ENV_VALUE:
+        _forget()
+    return chosen is not None or _remembered()
 
 
 def resolve(containers: list[Any], service_of: Any) -> str:
@@ -159,7 +184,7 @@ def resolve(containers: list[Any], service_of: Any) -> str:
     otherwise: an upgraded install keeps what it has until the owner switches.
     """
     global _resolved
-    if setting() is not None or _remembered():
+    if decided():
         return mode()
     legacy = any(
         in_config(c.attrs if isinstance(getattr(c, "attrs", None), dict) else {}, service_of) for c in containers

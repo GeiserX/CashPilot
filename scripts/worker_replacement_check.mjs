@@ -141,3 +141,21 @@ for (const accept of [true, false]) {
     if (accept) assert.deepEqual(posts[1].expected_containers, expected);
   });
 }
+
+test('a caller the owner already confirmed takes the targets without a second prompt', async () => {
+  // The Settings switch to file mode redeploys every earner after one confirmation.
+  const expected = { '1': 'c'.repeat(64) };
+  const posts = [];
+  const fetch = async (_path, config) => {
+    posts.push(JSON.parse(config.body));
+    if (posts.length > 1) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    return { ok: false, status: 409, json: async () => ({
+      detail: { error: 'confirm_deploy_targets', message: 'Replace instance 1?', expected_containers: expected },
+    }) };
+  };
+  const window = { confirm: () => { throw new Error('asked again'); } };
+  const api = new Function('fetch', 'window', `${extract(app, 'api')}\nreturn api;`)(fetch, window);
+  await api('/api/deploy/demo?worker_id=1', { method: 'POST', body: { replace_existing: true }, targetsConfirmed: true });
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1].expected_containers, expected);
+});
