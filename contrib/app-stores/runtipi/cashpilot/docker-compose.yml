@@ -31,9 +31,17 @@ services:
   # is retried three times and then shows the app as stopped. While it sleeps
   # it keeps the raw socket mounted, but it runs nothing else, it has no network
   # and no capabilities, and it has no owner label, so the worker cannot reach it.
+  # Once its log ends in "Migration complete", add CASHPILOT_MIGRATE_ON_UP=0 to
+  # the app's user config (app.env): Runtipi then never starts it, and only
+  # the proxy holds the socket. 4.0 makes 0 the default (UPGRADING.md).
   cashpilot-migrate:
     image: drumsergio/cashpilot-worker:3.2.1
     container_name: cashpilot-migrate
+    # Both keys, one value: Compose 2.17 to 2.23 reads only replicas, and
+    # with scale alone at 0 it starts this anyway and stops waiting for it.
+    scale: ${CASHPILOT_MIGRATE_ON_UP:-1}
+    deploy:
+      replicas: ${CASHPILOT_MIGRATE_ON_UP:-1}
     user: "0:0"
     entrypoint: ["sh", "-c", "rm -f /state/.done && if [ ! -e /state/.imported ]; then cp -a /legacy-state/. /state/ && touch /state/.imported; fi && python -m app.owner_migrate && touch /state/.done && exec sleep infinity"]
     volumes:
