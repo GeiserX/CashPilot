@@ -120,6 +120,7 @@ class TestHeartbeatClientId:
                         name="My Phone",
                         url="",
                         client_id="android-abc123",
+                        new_client_id="",
                         containers=[],
                         apps=[{"slug": "honeygain", "running": True}],
                         system_info={"device_type": "android"},
@@ -145,7 +146,15 @@ class TestHeartbeatClientId:
                 replies[kind] = _run(
                     api_worker_heartbeat(
                         _request(),
-                        SimpleNamespace(name=kind, url="", client_id=kind, containers=[], apps=[], system_info=info),
+                        SimpleNamespace(
+                            name=kind,
+                            url="",
+                            client_id=kind,
+                            new_client_id="",
+                            containers=[],
+                            apps=[],
+                            system_info=info,
+                        ),
                     )
                 )
         assert "desktop_commands" in replies["desktop"]["features"]
@@ -165,6 +174,7 @@ class TestHeartbeatClientId:
                         name="charlie",
                         url="",
                         client_id="",
+                        new_client_id="",
                         containers=[{"slug": "honeygain", "status": "running"}],
                         apps=[],
                         system_info={"docker_available": True},
@@ -193,6 +203,7 @@ class TestHeartbeatClientId:
                         name="Samsung S24",
                         url="",
                         client_id="device-aaa",
+                        new_client_id="",
                         containers=[],
                         apps=[],
                         system_info={},
@@ -206,6 +217,7 @@ class TestHeartbeatClientId:
                         name="Samsung S24",
                         url="",
                         client_id="device-bbb",
+                        new_client_id="",
                         containers=[],
                         apps=[],
                         system_info={},
