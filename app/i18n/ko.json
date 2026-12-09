@@ -11963,6 +11963,10 @@
     "text": "각 서버가 실행하는 버전과, 업데이트를 대신 해 주는 버튼입니다.",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "CashPilotClub이 마음에 드십니까? <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> 또는 <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>에서 후원할 수 있습니다.",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.title": {
     "text": "정보 및 업데이트",
     "source": "a8b2209e311f"

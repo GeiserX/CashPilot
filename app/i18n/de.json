@@ -11963,6 +11963,10 @@
     "text": "Die Version, die jeder Server ausführt, und eine Schaltfläche, die sie für dich aktualisiert.",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "Dir gefällt CashPilotClub? Unterstütze es über <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> oder <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.title": {
     "text": "Info und Updates",
     "source": "a8b2209e311f"

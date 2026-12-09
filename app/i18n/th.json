@@ -11963,6 +11963,10 @@
     "text": "เวอร์ชันที่แต่ละเซิร์ฟเวอร์ใช้งาน และปุ่มที่อัปเดตให้คุณ",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "ชอบ CashPilotClub ไหม สนับสนุนได้ทาง <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> หรือ <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.title": {
     "text": "เกี่ยวกับและการอัปเดต",
     "source": "a8b2209e311f"
