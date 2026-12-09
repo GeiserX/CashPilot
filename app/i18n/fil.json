@@ -11891,6 +11891,34 @@
     "text": "CashPilotClub: {n, plural, one {# bagay} other {# bagay}} na dapat gawin bago ka mawalan ng pera",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Nakopya na",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopyahin",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "Kayang i-push ng CashPilotClub ang mga problema at tanong tungkol sa payout sa ntfy, isang webhook o Telegram, para malaman mo ang mga ito nang hindi binubuksan ang dashboard. Itinatakda ang channel sa .env file ng server. Puwede mo itong laktawan at i-set up mamaya.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Gumawa ng pribadong ntfy topic",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Idagdag ang linyang ito sa <code>.env</code> file na katabi ng <code>docker-compose.yml</code>, patakbuhin ang <code>docker compose up -d</code>, at mag-subscribe sa parehong topic sa ntfy app. Random ang pangalan at ginawa sa browser na ito, kaya ang may hawak lang nito ang makakabasa ng iyong mga alerto.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Webhook o Telegram na lang? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Paano mag-set up ng channel</a>. Piliin kung ano ang ipu-push sa <a href=\"{base}/settings#set-notifications\">Settings &gt; Mga notification</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Tumanggap ng mga alerto sa iyong phone (opsyonal)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Bumalik",
     "source": "76900f1bfd16"

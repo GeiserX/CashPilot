@@ -11891,6 +11891,34 @@
     "text": "CashPilotClub: {n, plural, one {# rzecz} few {# rzeczy} many {# rzeczy} other {# rzeczy}} do zrobienia, zanim stracisz pieniądze",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Skopiowano",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopiuj",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub może wysyłać problemy i pytania o wypłaty do ntfy, webhooka lub Telegrama, więc dowiesz się o nich bez otwierania panelu. Kanał ustawia się w pliku .env na serwerze. Możesz to pominąć i skonfigurować później.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Utwórz prywatny temat ntfy",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Dodaj ten wiersz do pliku <code>.env</code> obok <code>docker-compose.yml</code>, uruchom <code>docker compose up -d</code>, a potem zasubskrybuj ten sam temat w aplikacji ntfy. Nazwa jest losowa i powstała w tej przeglądarce, więc twoje alerty przeczytają tylko osoby, które ją znają.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Wolisz webhook lub Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Jak skonfigurować kanał</a>. Co jest wysyłane, wybierzesz w <a href=\"{base}/settings#set-notifications\">Ustawienia &gt; Powiadomienia</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Otrzymuj alerty na telefon (opcjonalnie)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Wstecz",
     "source": "76900f1bfd16"

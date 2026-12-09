@@ -11891,6 +11891,34 @@
     "text": "CashPilotClub: {n, plural, one {# справа, яку треба виконати} few {# справи, які треба виконати} many {# справ, які треба виконати} other {# справи, які треба виконати}}, перш ніж ви втратите гроші",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Скопійовано",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Копіювати",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub може надсилати проблеми й питання про виплати в ntfy, на вебхук або в Telegram, щоб ви дізнавалися про них, не відкриваючи панель. Канал задається у файлі .env на сервері. Цей крок можна пропустити й налаштувати пізніше.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Створити закриту тему ntfy",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Додайте цей рядок у файл <code>.env</code> поруч із <code>docker-compose.yml</code>, виконайте <code>docker compose up -d</code>, а потім підпишіться на ту саму тему в застосунку ntfy. Назва випадкова й створена в цьому браузері, тож ваші сповіщення зможуть читати лише ті, хто її знає.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Потрібен вебхук або Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Як налаштувати канал</a>. Що надсилати, виберіть у розділі <a href=\"{base}/settings#set-notifications\">Налаштування &gt; Сповіщення</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Сповіщення на телефон (необов'язково)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Назад",
     "source": "76900f1bfd16"
