@@ -1894,7 +1894,6 @@ const _fenceSwitch = {};
 const _movedBehindFence = new Set();
 const calls = [];
 const loadFleet = () => {};
-const confirm = () => true;
 const failOn = process.argv[process.argv.length - 1];
 // "left:<slug>": that service's deploy passes but an instance stays outside.
 const leftOn = failOn.startsWith('left:') ? failOn.slice(5) : '';
@@ -1909,7 +1908,7 @@ const CP = {api: async (url, opts) => {
   }
   if (failOn && !leftOn && failOn !== 'recount' && url.includes(failOn)) throw new Error('worker said no');
   return {status: 'deployed'};
-}};
+}, askConfirm: async () => true};
 const renderFence = eval('(' + extract('renderFence') + ')');
 const enableFence = eval('(async ' + extract('enableFence') + ')');
 const feat = ['isolation_default'];

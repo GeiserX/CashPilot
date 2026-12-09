@@ -71,7 +71,7 @@ const api = async (url, opts = {}) => {
 const stubs = {
   populateCurrencyDropdown() {}, loadUpdateCard() {}, loadIdentities() {}, loadEncryptionKey() {},
   loadEarnerSecrets() {}, renderEnvVars() {}, renderCollectors() {}, loadCredentialHealth() {},
-  settingsPanelsFailed() {}, toast() {}, closeModal() {}, confirm: () => true,
+  settingsPanelsFailed() {}, toast() {}, closeModal() {}, askConfirm: async () => true,
   loadNotifications() { notifyLoads++; }, notifyKindsFromForm: () => ({}), renderNotifications() {},
   loadCollectorAlerts() {}, settingsNote() {}, drawCollectors() { collectorDraws++; }, inlineConfirm: async () => true,
   settingsLoadFailureMessage: () => '', escapeHtml: s => String(s), CSS: { escape: s => s },

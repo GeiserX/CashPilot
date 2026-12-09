@@ -824,6 +824,36 @@ img { max-width: 100%; }
   opacity: 0.8;
 }
 
+/* ----- The yes/no dialog (askConfirm in app.js) -----
+   A native <dialog> in the top layer, above any open .modal-overlay. Its
+   colours are the modal's, so every theme in app/themes.json carries over. */
+.ask-dialog {
+  /* The page's reset zeroes every margin; a modal dialog centres on auto. */
+  margin: auto;
+  width: min(92vw, 480px);
+  max-height: 85vh;
+  padding: 0;
+  overflow: auto;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: 2px;
+}
+.ask-dialog.ask-danger { border-top: 2px solid var(--error); }
+.ask-dialog::backdrop { background: rgba(0, 0, 0, 0.62); }
+.ask-form { display: flex; flex-direction: column; gap: 12px; padding: 16px; margin: 0; }
+.ask-title { margin: 0; font-size: var(--fs-4, 16px); font-weight: 600; }
+/* The questions carry their own line breaks (one volume or box per line). */
+.ask-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
+.ask-typed { display: flex; flex-direction: column; gap: 6px; }
+.ask-typed[hidden] { display: none; }
+.ask-typed-label code { padding: 0 4px; background: var(--bg-tertiary); border: 1px solid var(--border-light); border-radius: 2px; }
+.ask-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ask-dialog .btn:focus-visible,
+.ask-dialog .ask-typed-input:focus-visible { outline: 2px solid var(--accent-secondary, var(--text-primary)); outline-offset: 2px; }
+.ask-dialog .btn-danger:not(:disabled) { color: var(--error); border-color: var(--error); }
+.ask-dialog .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
 /* ----- Logs Viewer ----- */
 .log-viewer {
   padding: 12px;

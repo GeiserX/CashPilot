@@ -1887,6 +1887,18 @@
     "text": "Error de red: ¿está en marcha el servidor?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "Eliminar",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "Aceptar",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Para confirmar, escribe {name}",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "Equipos",
     "source": "5509dc678c23"

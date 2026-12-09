@@ -112,7 +112,7 @@ const apiSrc = slice('async function api(', '// One prompt at a time');
 // which scripts/critical_delete_review_check.mjs runs.
 const confirmSrc = 'const _detailWorkers = [];\n'
   + slice('function isDesktopWorker(', 'function workerCheckboxList(')
-  + slice('function confirmCriticalVolumes(', 'async function removeService(');
+  + slice('async function confirmCriticalVolumes(', 'async function removeService(');
 const removeSrc = confirmSrc + slice('async function removeService(', '// Log viewer');
 // With stepUp the stub server is the real one's rule: a delete of critical
 // data without the owner's password is answered step_up_required, and api()
@@ -150,13 +150,13 @@ function runRemove({owner, answers, refusal = 'restore_unfinished', box = {worke
   const toasts = [];
   const reopened = [];
   const fetch = stubServer({refusal, box, failed, stepUp, critical, sent, bodies});
-  const confirm = (text) => { asked.push(text); return answers.shift(); };
+  const askConfirm = async ({text}) => { asked.push(text); return answers.shift(); };
   const toast = (text, kind) => toasts.push(`${kind}: ${text}`);
   const askStepUp = async (text) => { prompted.push(text); return password; };
   const {removeService} = new Function(
-    'fetch', 'confirm', 'toast', 'loadServicesTable', 'openServiceDetail', '_isOwner', 'window', 'askStepUp',
+    'fetch', 'askConfirm', 'toast', 'loadServicesTable', 'openServiceDetail', '_isOwner', 'askStepUp',
     `${apiSrc}\n${removeSrc}\nreturn {removeService};`,
-  )(fetch, confirm, toast, () => {}, (slug) => reopened.push(slug), owner, {confirm}, askStepUp);
+  )(fetch, askConfirm, toast, () => {}, (slug) => reopened.push(slug), owner, askStepUp);
   return removeService('mysterium', ...args).then(() => ({sent, bodies, asked, prompted, toasts, reopened}));
 }
 
@@ -283,12 +283,12 @@ async function runCustomRemove({answers, password}) {
   const prompted = [];
   const toasts = [];
   const fetch = stubServer({refusal: null, box: {}, failed: [], stepUp: true, critical: true, sent, bodies});
-  const confirm = (text) => answers.shift();
+  const askConfirm = async () => answers.shift();
   const {removeCustomFromBox} = new Function(
-    'fetch', 'toast', 'openServiceDetail', '_isOwner', 'window', 'askStepUp', 'confirm',
+    'fetch', 'toast', 'openServiceDetail', '_isOwner', 'askStepUp', 'askConfirm',
     `${apiSrc}\n${customSrc}\nreturn {removeCustomFromBox};`,
-  )(fetch, (text, kind) => toasts.push(`${kind}: ${text}`), () => {}, true, {confirm},
-    async (text) => { prompted.push(text); return password; }, confirm);
+  )(fetch, (text, kind) => toasts.push(`${kind}: ${text}`), () => {}, true,
+    async (text) => { prompted.push(text); return password; }, askConfirm);
   await removeCustomFromBox('mine', 3, 'box-c');
   return {sent, bodies, prompted, toasts};
 }

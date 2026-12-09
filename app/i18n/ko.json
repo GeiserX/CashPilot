@@ -1887,6 +1887,18 @@
     "text": "네트워크 오류 — 서버가 실행 중입니까?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "삭제",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "확인",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "확인하려면 {name}을(를) 입력하세요",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "머신",
     "source": "5509dc678c23"

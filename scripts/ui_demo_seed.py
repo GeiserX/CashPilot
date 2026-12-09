@@ -518,7 +518,9 @@ def main_cli() -> None:
     if args.serve:
         with tempfile.TemporaryDirectory(prefix="cashpilot-demo-") as ready_dir:
             companions = []
-            deadline = time.monotonic() + 20
+            # A loaded machine (a CI runner, a shared box) can take longer than
+            # the default to import the app twice; the browser tests raise it.
+            deadline = time.monotonic() + float(os.environ.get("CASHPILOT_DEMO_START_TIMEOUT") or 20)
             starting = True
             terminated = False
 

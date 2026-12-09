@@ -1887,6 +1887,18 @@
     "text": "Error sa network — tumatakbo ba ang server?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "Burahin",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Para kumpirmahin, i-type ang {name}",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "Mga makina",
     "source": "5509dc678c23"

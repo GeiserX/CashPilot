@@ -1887,6 +1887,18 @@
     "text": "ข้อผิดพลาดเครือข่าย — เซิร์ฟเวอร์ทำงานอยู่หรือไม่?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "ลบ",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "ตกลง",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "พิมพ์ {name} เพื่อยืนยัน",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "เครื่อง",
     "source": "5509dc678c23"
