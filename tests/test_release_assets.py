@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
 SUBJECTS = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml", "SHA256SUMS")
 BUNDLE = "attestation.sigstore.json"
+PROVENANCE = "cashpilot-99.1.0.intoto.jsonl"
 
 FAKE_GH = """#!/usr/bin/env python3
 import hashlib
@@ -408,7 +410,25 @@ def tagged_release(release):
     return release
 
 
-def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
+def _bundle(files, **extra):
+    """A Sigstore bundle shaped like the one actions/attest writes: a DSSE
+    envelope around an in-toto statement with SLSA provenance. The top-level
+    keys are what the stand-in `gh attestation verify` reads."""
+    statement = {
+        "_type": "https://in-toto.io/Statement/v1",
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "subject": [{"name": name, "digest": {"sha256": digest}} for name, digest in sorted(files.items())],
+        "predicate": {"buildDefinition": {"buildType": "https://actions.github.io/buildtypes/workflow/v1"}},
+    }
+    envelope = {
+        "payload": base64.b64encode(json.dumps(statement).encode()).decode(),
+        "payloadType": "application/vnd.in-toto+json",
+        "signatures": [{"sig": base64.b64encode(json.dumps(extra).encode()).decode()}],
+    }
+    return {**files, **extra, "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "dsseEnvelope": envelope}
+
+
+def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None, files_override=None):
     tmp_path, _ = release
     checkout = _git(tmp_path, "rev-parse", "HEAD")
     runner = tmp_path / "runner"
@@ -422,7 +442,10 @@ def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
     )
     files = {name: hashlib.sha256((assets / name).read_bytes()).hexdigest() for name in SUBJECTS}
     bundle = runner / "bundle.json"
-    bundle.write_text(json.dumps({**files, "test-instance": bundle_extra, "source-sha": bundle_sha or checkout}))
+    attested = {**files, **(files_override or {})}
+    bundle.write_text(
+        json.dumps({**_bundle(attested, **{"test-instance": bundle_extra}), "source-sha": bundle_sha or checkout})
+    )
     return _run(
         release,
         _step("publish", name="Upload the assets, then check them as a user would")["run"],
@@ -474,7 +497,7 @@ def test_failed_upload_leaves_draft_and_retry_reuses_assets(tagged_release):
             "--silent",
         ]
     ]
-    assert {f.name for f in (remote / "assets").iterdir()} == {*SUBJECTS, BUNDLE}
+    assert {f.name for f in (remote / "assets").iterdir()} == {*SUBJECTS, BUNDLE, PROVENANCE}
 
 
 def test_bad_existing_asset_blocks_publish_and_is_preserved(tagged_release):
@@ -647,3 +670,76 @@ def test_a_leading_zero_tag_never_counts_as_a_release(release):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (tmp_path / "output").read_text().strip() == "any=true"
+
+
+def test_the_release_ships_its_slsa_provenance_as_intoto_jsonl(tagged_release):
+    """Provenance tools find a release's provenance by the .intoto.jsonl name.
+    The asset is the bundle's own signed envelope, one line, and it names every
+    released file with the digest a user downloads."""
+    _, remote = tagged_release
+    proc = _ship(tagged_release)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lines = (remote / "assets" / PROVENANCE).read_text().splitlines()
+    assert len(lines) == 1
+    envelope = json.loads(lines[0])
+    assert envelope == json.loads((remote / "assets" / BUNDLE).read_text())["dsseEnvelope"]
+    statement = json.loads(base64.b64decode(envelope["payload"]))
+    assert statement["predicateType"] == "https://slsa.dev/provenance/v1"
+    released = {s["name"]: s["digest"]["sha256"] for s in statement["subject"]}
+    for name in SUBJECTS:
+        assert released[name] == hashlib.sha256((remote / "assets" / name).read_bytes()).hexdigest()
+
+
+def test_provenance_that_misses_a_released_file_blocks_publication(tagged_release):
+    _, remote = tagged_release
+    proc = _ship(tagged_release, files_override={"docker-compose.worker.yml": "0" * 64})
+    assert proc.returncode != 0
+    assert "does not cover docker-compose.worker.yml" in proc.stdout + proc.stderr
+    assert (remote / "draft").exists()
+    assert not any(_publishes(call) for call in _calls(remote))
+
+
+def test_a_provenance_asset_that_is_not_the_bundles_blocks_publication(tagged_release):
+    _, remote = tagged_release
+    (remote / "assets" / PROVENANCE).write_text('{"payload": "e30=", "payloadType": "application/vnd.in-toto+json"}\n')
+    proc = _ship(tagged_release)
+    assert proc.returncode != 0
+    assert f"{PROVENANCE} is not the provenance in {BUNDLE}" in proc.stdout + proc.stderr
+    assert (remote / "draft").exists()
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("payloadType", "text/plain", "no in-toto DSSE envelope"),
+        ("predicateType", "https://example.invalid/other", "not SLSA provenance"),
+    ],
+)
+def test_the_provenance_command_refuses_a_bundle_without_slsa_provenance(tmp_path, field, value, error):
+    """A dry run of the release step on a fake release dir: no GitHub involved."""
+    assets = tmp_path / "assets"
+    subprocess.run(
+        ["bash", ".github/scripts/release-assets.sh", "render", "v99.1.0", str(assets)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    files = {name: hashlib.sha256((assets / name).read_bytes()).hexdigest() for name in SUBJECTS}
+    bundle = _bundle(files)
+    run = ["bash", ".github/scripts/release-assets.sh", "provenance", str(tmp_path / "b.json"), str(assets)]
+    out = tmp_path / PROVENANCE
+    (tmp_path / "b.json").write_text(json.dumps(bundle))
+    good = subprocess.run([*run, str(out)], cwd=ROOT, capture_output=True, text=True)
+    assert good.returncode == 0, good.stdout + good.stderr
+    assert json.loads(out.read_text()) == bundle["dsseEnvelope"]
+
+    if field == "payloadType":
+        bundle["dsseEnvelope"]["payloadType"] = value
+    else:
+        statement = json.loads(base64.b64decode(bundle["dsseEnvelope"]["payload"]))
+        statement[field] = value
+        bundle["dsseEnvelope"]["payload"] = base64.b64encode(json.dumps(statement).encode()).decode()
+    (tmp_path / "b.json").write_text(json.dumps(bundle))
+    bad = subprocess.run([*run, str(tmp_path / "bad.jsonl")], cwd=ROOT, capture_output=True, text=True)
+    assert bad.returncode != 0
+    assert error in bad.stdout + bad.stderr
