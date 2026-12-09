@@ -1887,6 +1887,18 @@
     "text": "Kesalahan jaringan — apakah server sedang berjalan?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "Hapus",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Untuk mengonfirmasi, ketik {name}",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "Mesin",
     "source": "5509dc678c23"

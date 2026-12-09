@@ -1887,6 +1887,18 @@
     "text": "Ошибка сети — сервер запущен?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "Удалить",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "ОК",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Для подтверждения введите {name}",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "Машины",
     "source": "5509dc678c23"

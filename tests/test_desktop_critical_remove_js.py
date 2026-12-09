@@ -35,7 +35,7 @@ const toasts = [];
 const env = {
   _detailWorkers: [{ id: 5, name: 'mac', system_info: deviceType ? { device_type: deviceType } : {} }],
   _isOwner: true,
-  confirm: () => true,
+  askConfirm: async () => true,
   toast: (m, kind) => toasts.push([m, kind]),
   removed: () => calls.push('removed'),
   confirmCriticalVolumes: () => { calls.push('review'); return 'critical_set='; },

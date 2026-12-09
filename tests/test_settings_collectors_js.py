@@ -202,6 +202,8 @@ const body = `
     renderSettingsOverview();
   };
   const toast = (msg, kind) => toasts.push([msg, kind]);
+  // The in-app yes/no dialog: each scenario sets global.answerAsk to answer it.
+  const askConfirm = async (asked) => global.answerAsk(typeof asked === 'string' ? asked : asked.text);
   const openCollectorSection = () => {};
   let _finishCollectionAnchor = null;
   const credentialHealthHtml = rows => rows.map(r => r.service).join(',');
@@ -606,7 +608,7 @@ const scenarios = {
   },
   async switching_boxes_disables_the_previous_update() {
     const questions = [];
-    global.confirm = message => { questions.push(message); return true; };
+    global.answerAsk = message => { questions.push(message); return true; };
     const info = { known: true, latest: '3.1.0', current_display: 'v3.1.0', upgrade_mode: 'managed' };
     const first = cp.loadUpdateCard();
     await settle();
@@ -800,7 +802,7 @@ const scenarios = {
     ];
     config = { alpha_email: 'a@example.com' };
     cp.renderCollectors(meta, config);
-    global.confirm = () => true;
+    global.answerAsk = () => true;
     // A failed DELETE leaves what was typed.
     field('alpha_pass').value = 'typed-1';
     failDelete = true;
@@ -983,8 +985,8 @@ global.CP = {
 };
 if (mode === 'deploy_conflict') {
   const app = fs.readFileSync(appPath, 'utf8');
-  CP.api = new Function('t', `${app.slice(app.indexOf('  async function api('), app.indexOf('  // One prompt at a time'))}; return api;`)(t);
-  window.confirm = message => { prompts.push(message); events.push('confirm beta'); return true; };
+  const askConfirm = async ({ text }) => { prompts.push(text); events.push('confirm beta'); return true; };
+  CP.api = new Function('t', 'askConfirm', `${app.slice(app.indexOf('  async function api('), app.indexOf('  // One prompt at a time'))}; return api;`)(t, askConfirm);
   global.fetch = async (url, opts) => {
     const slug = url.split('/')[4];
     const body = JSON.parse(opts.body);

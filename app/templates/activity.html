@@ -316,8 +316,10 @@
   };
 
   window.activityDelete = function (wid, name) {
-    if (!window.confirm(t('activity.delete_confirm', {name: name}))) return;
-    api('POST', '/api/activity/delete', { worker_id: Number(wid) }).then(load).catch(function (e) { window.alert(e.message); });
+    CP.askConfirm({ text: t('activity.delete_confirm', {name: name}), danger: true }).then(function (yes) {
+      if (!yes) return;
+      api('POST', '/api/activity/delete', { worker_id: Number(wid) }).then(load).catch(function (e) { window.alert(e.message); });
+    });
   };
 
   window.activityAsnRefresh = function () {
@@ -330,11 +332,11 @@
       state.days = Number(ev.target.value) || 1;
       load();
     });
-    document.getElementById('activity-workers').addEventListener('change', function (ev) {
+    document.getElementById('activity-workers').addEventListener('change', async function (ev) {
       var box = ev.target.closest('.activity-toggle');
       if (!box) return;
       var on = box.checked;
-      if (!on && !window.confirm(t('activity.off_confirm'))) {
+      if (!on && !await CP.askConfirm({ text: t('activity.off_confirm'), danger: true })) {
         box.checked = true;
         return;
       }

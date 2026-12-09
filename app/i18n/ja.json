@@ -1887,6 +1887,18 @@
     "text": "ネットワーク エラーです。サーバーは動作していますか?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "削除",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "確認のため {name} と入力してください",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "マシン",
     "source": "5509dc678c23"

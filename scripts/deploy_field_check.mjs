@@ -60,14 +60,14 @@ test('a failed risk request leaves a visible warning', async () => {
 
 const warnings = [];
 const confirmPreflight = new Function(
-  'api', '_instancesFor', 'window', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+  'api', '_instancesFor', 'askConfirm', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
 )(
   async () => ({ blocking: false, findings: [
     { verdict: 'check_these', message: 'Routine advice' },
     { verdict: 'check_these', kind: 'hosting_note', message: 'Check your hosting terms.' },
   ] }),
   () => undefined,
-  { confirm: text => { warnings.push(text); return true; } },
+  async ({ text }) => { warnings.push(text); return true; },
 );
 assert.equal(await confirmPreflight('xmrig', [1]), true);
 assert.equal(warnings.length, 1);
@@ -78,7 +78,7 @@ console.log('The deploy confirmation shows the hosting terms and lets the user p
 const partialWarnings = [];
 const requested = [];
 const confirmPartialPreflight = new Function(
-  'api', '_instancesFor', 'window', 'console', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+  'api', '_instancesFor', 'askConfirm', 'console', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
 )(
   async path => {
     const params = new URL(path, 'https://example.com').searchParams;
@@ -87,7 +87,7 @@ const confirmPartialPreflight = new Function(
     return {findings: [{verdict: 'will_earn_nothing', message: 'Box 2 would earn nothing.'}]};
   },
   (_slug, id) => id === 2 ? 3 : undefined,
-  {confirm: text => { partialWarnings.push(text); return false; }},
+  async ({text}) => { partialWarnings.push(text); return false; },
   {warn() {}},
 );
 test('a warning from the available box reaches the user', async () => {
@@ -103,7 +103,7 @@ test('a warning from the available box reaches the user', async () => {
 test('a pending preflight request cannot stall the other findings', async () => {
   const notices = [];
   const assess = new Function(
-    'api', '_instancesFor', 'window', 'console', 'AbortSignal',
+    'api', '_instancesFor', 'askConfirm', 'console', 'AbortSignal',
     `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
   )(
     async (path, {signal} = {}) => {
@@ -113,7 +113,7 @@ test('a pending preflight request cannot stall the other findings', async () => 
       return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
     },
     () => undefined,
-    {confirm: text => { notices.push(text); return false; }},
+    async ({text}) => { notices.push(text); return false; },
     {warn() {}},
     {timeout: ms => {
       assert.equal(ms, 5000);
@@ -131,11 +131,11 @@ test('a pending preflight request cannot stall the other findings', async () => 
 test('preflight assesses the counts the caller passes, not the form', async () => {
   const sent = [];
   const assess = new Function(
-    'api', '_instancesFor', 'window', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+    'api', '_instancesFor', 'askConfirm', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
   )(
     async path => { sent.push(new URL(path, 'https://example.com').searchParams.get('instances')); return {}; },
     () => 9,
-    {confirm: () => true},
+    async () => true,
   );
   assert.equal(await assess('sample', [1, 2], new Map([[1, 2], [2, undefined]])), true);
   assert.deepEqual(sent, ['2', null]);

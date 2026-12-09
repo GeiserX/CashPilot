@@ -190,9 +190,9 @@ async function runApi(answers, confirmAnswer) {
     const [status, body] = answers[Math.min(calls.length - 1, answers.length - 1)];
     return {ok: status < 400, status, json: async () => body};
   };
-  const window = {confirm: () => { asked++; return confirmAnswer; }};
+  const askConfirm = async () => { asked++; return confirmAnswer; };
   const askStepUp = async () => null;
-  const api = new Function('fetch', 'window', 'askStepUp', `${apiFn}; return api;`)(fetch, window, askStepUp);
+  const api = new Function('fetch', 'askConfirm', 'askStepUp', `${apiFn}; return api;`)(fetch, askConfirm, askStepUp);
   let error = null;
   try {
     await api('/api/deploy/earnapp?worker_id=2', {method: 'POST', body: {env: {EARNAPP_UUID: 'x'}}});
@@ -223,8 +223,8 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
   const document = {querySelectorAll: (sel) => (sel.startsWith('input') ? [input] : [])};
   const pending = {};
   const reveal = (id) => new Promise(resolve => { pending[id] = resolve; });
-  const useIdentity = new Function('document', 'window', '_revealIdentity', 'toast', '_identityPicks',
-    `${useFn}; return useIdentity;`)(document, {confirm: () => true}, reveal, () => {}, () => []);
+  const useIdentity = new Function('document', 'askConfirm', '_revealIdentity', 'toast', '_identityPicks',
+    `${useFn}; return useIdentity;`)(document, async () => true, reveal, () => {}, () => []);
   const first = useIdentity('earnapp', 'EARNAPP_UUID', 7, '');
   const second = useIdentity('earnapp', 'EARNAPP_UUID', 8, '');
   pending[8]('id-of-8');
