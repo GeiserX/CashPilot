@@ -1875,6 +1875,50 @@
     "text": "Worker URL'si bir loopback/link-local/belirtilmemiş adresi gösteriyor",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "İstek gövdesi",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# işlem.} other {# işlem.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json indir",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Betikler ve ajanlar aynı şemayı yönetici API anahtarıyla alır:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Sayfalar ve oturum açma",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API başvurusu",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Uç nokta grupları",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Bu CashPilotClub sunucusunun yanıtladığı her uç nokta, OpenAPI şemasından okunur. Bu sayfayı ve şemayı yalnızca sahip ve yönetici API anahtarı açabilir.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parametreler",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "zorunlu",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API başvurusu - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Yine de dağıtılsın mı?",
     "source": "816a7b90cc85"
@@ -11950,6 +11994,14 @@
   "service_detail.plain_link_title": {
     "text": "Sağlayıcı web sitesini referans kodu olmadan aç",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "API başvurusu",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Her uç nokta ve betiklerin yönetici API anahtarıyla aldığı OpenAPI şeması.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Daha fazla bilgi: güncelleme düğmesi ne yapar",

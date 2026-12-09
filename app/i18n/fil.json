@@ -1875,6 +1875,50 @@
     "text": "Tumuturo ang URL ng worker sa isang loopback/link-local/unspecified na address",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Body ng request",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# operasyon.} other {# na operasyon.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "I-download ang openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Kinukuha ng mga script at agent ang parehong schema gamit ang admin API key:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Mga page at pag-sign in",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Sanggunian ng API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Mga grupo ng endpoint",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Bawat endpoint na sinasagot ng CashPilotClub server na ito, binasa mula sa OpenAPI schema nito. Ang may-ari at ang admin API key lang ang makakapagbukas ng page na ito at ng schema.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Mga parameter",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "kailangan",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Sanggunian ng API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "I-deploy pa rin?",
     "source": "816a7b90cc85"
@@ -11950,6 +11994,14 @@
   "service_detail.plain_link_title": {
     "text": "Buksan ang website ng provider nang walang referral code",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "Sanggunian ng API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Bawat endpoint, at ang OpenAPI schema na kinukuha ng mga script gamit ang admin API key.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Alamin pa: kung ano ang ginagawa ng update button",

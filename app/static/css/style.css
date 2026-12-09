@@ -3126,3 +3126,36 @@ body.gate { display: flex; flex-direction: column; }
   .codebox .btn { align-self: flex-end; order: -1; }
   .meter-fig { font-size: var(--fs-5); }
 }
+
+/* API reference (/api/docs, owner-only): the schema as plain HTML, no script. */
+.api-index { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 16px; font-family: var(--font-mono); font-size: var(--fs-2); }
+.api-index a { color: var(--text-secondary); text-decoration: none; }
+.api-index a:hover { color: var(--text-primary); }
+.api-group .s-title { margin-bottom: 8px; }
+.api-op { border-top: 1px solid var(--border-color); }
+.api-op:first-child { border-top: none; }
+.api-op > summary, .api-op-plain { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; min-width: 0; }
+.api-op > summary { cursor: pointer; list-style: none; }
+.api-op > summary::-webkit-details-marker { display: none; }
+.api-op > summary:hover .api-path { color: var(--text-primary); }
+.api-method { flex: none; width: 58px; font-family: var(--font-mono); font-size: var(--fs-1); font-weight: 600; text-align: center;
+  border: 1px solid currentColor; line-height: 20px; }
+.api-m-get { color: var(--success); }
+.api-m-post { color: var(--series-1); }
+.api-m-put, .api-m-patch { color: var(--warning); }
+.api-m-delete { color: var(--error); }
+.api-path { flex: none; font-size: var(--fs-2); color: var(--text-primary); overflow-wrap: anywhere; }
+.api-sum { min-width: 0; color: var(--text-secondary); font-size: var(--fs-2); }
+.api-op-body { padding: 2px 0 10px 68px; max-width: 96ch; }
+.api-desc { white-space: pre-line; color: var(--text-secondary); font-size: var(--fs-2); line-height: 1.5; margin: 0 0 8px; }
+.api-op-body .sub-h { margin: 6px 0 2px; }
+.api-fields { margin: 0 0 6px; padding-left: 18px; font-size: var(--fs-2); }
+.api-fields li { margin-bottom: 2px; }
+.api-body-name { margin: 0 0 4px; font-size: var(--fs-2); }
+.api-req { color: var(--warning); font-size: var(--fs-1); }
+@media (max-width: 768px) {
+  .api-op > summary, .api-op-plain { flex-wrap: wrap; gap: 4px 10px; }
+  .api-path { flex: 1 1 auto; }
+  .api-sum { flex-basis: 100%; }
+  .api-op-body { padding-left: 0; }
+}

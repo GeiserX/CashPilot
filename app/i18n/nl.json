@@ -1875,6 +1875,50 @@
     "text": "De worker-URL verwijst naar een loopback-, link-local- of niet-gespecificeerd adres",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Request-body",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# bewerking.} other {# bewerkingen.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json downloaden",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Scripts en agents halen hetzelfde schema op met de admin-API-sleutel:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Pagina's en aanmelden",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API-referentie",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Endpointgroepen",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Elk endpoint waarop deze CashPilotClub-server antwoordt, gelezen uit zijn OpenAPI-schema. Alleen de eigenaar en de admin-API-sleutel kunnen deze pagina en het schema openen.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parameters",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "verplicht",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API-referentie - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Toch uitrollen?",
     "source": "816a7b90cc85"
@@ -11950,6 +11994,14 @@
   "service_detail.plain_link_title": {
     "text": "Open de website van de aanbieder zonder verwijzingscode",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "API-referentie",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Elk endpoint, en het OpenAPI-schema dat scripts ophalen met de admin-API-sleutel.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Meer weten: wat de updateknop doet",

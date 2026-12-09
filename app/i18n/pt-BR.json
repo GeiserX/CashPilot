@@ -1875,6 +1875,50 @@
     "text": "A URL do worker aponta para um endereço loopback/link-local/não especificado",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Corpo da requisição",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# operação.} other {# operações.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Baixar openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Scripts e agentes obtêm o mesmo esquema com a chave de API de administrador:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Páginas e login",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Referência da API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Grupos de endpoints",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Todos os endpoints que este servidor CashPilotClub responde, lidos do seu esquema OpenAPI. Só o proprietário e a chave de API de administrador podem abrir esta página e o esquema.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parâmetros",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "obrigatório",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Referência da API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Implantar mesmo assim?",
     "source": "816a7b90cc85"
@@ -11950,6 +11994,14 @@
   "service_detail.plain_link_title": {
     "text": "Abrir o site do provedor sem código de indicação",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "Referência da API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Todos os endpoints, e o esquema OpenAPI que os scripts obtêm com a chave de API de administrador.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Saiba mais: o que o botão de atualização faz",

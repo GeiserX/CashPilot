@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-async def _page(request: Request, template: str, user: dict) -> HTMLResponse:
+async def _page(request: Request, template: str, user: dict, extra: dict | None = None) -> HTMLResponse:
     """Render a signed-in page with the user's saved theme and language.
 
     The server decides the theme of a signed-in page, so it paints right from the
@@ -35,6 +35,8 @@ async def _page(request: Request, template: str, user: dict) -> HTMLResponse:
     and the browser's Accept-Language, and is copied into the cookie so the
     sign-in page and the API's messages match it. Never chosen means the cookie
     or the browser decides.
+
+    ``extra`` adds a page's own values to the template context.
     """
     prefs = None
     try:
@@ -58,7 +60,12 @@ async def _page(request: Request, template: str, user: dict) -> HTMLResponse:
     response = deps.templates.TemplateResponse(
         request,
         template,
-        {"user": user, "saved_theme": theme, "saved_language": saved_language if saved_language == locale else None},
+        {
+            **(extra or {}),
+            "user": user,
+            "saved_theme": theme,
+            "saved_language": saved_language if saved_language == locale else None,
+        },
     )
     if saved_language == locale and request.cookies.get(i18n.COOKIE) != locale:
         response.set_cookie(i18n.COOKIE, locale, max_age=i18n.COOKIE_MAX_AGE, samesite="lax", path="/")

@@ -1875,6 +1875,50 @@
     "text": "URL worker trỏ tới địa chỉ loopback/link-local/không xác định",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Nội dung yêu cầu",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {# thao tác.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Tải xuống openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Script và agent lấy cùng lược đồ này bằng khóa API quản trị:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Trang và đăng nhập",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Tài liệu tham khảo API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Nhóm endpoint",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Mọi endpoint mà máy chủ CashPilotClub này phản hồi, đọc từ lược đồ OpenAPI của nó. Chỉ chủ sở hữu và khóa API quản trị mới mở được trang này và lược đồ.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Tham số",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "bắt buộc",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Tài liệu tham khảo API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Vẫn triển khai?",
     "source": "816a7b90cc85"
@@ -11950,6 +11994,14 @@
   "service_detail.plain_link_title": {
     "text": "Mở trang web nhà cung cấp không kèm mã giới thiệu",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "Tài liệu tham khảo API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Mọi endpoint, và lược đồ OpenAPI mà script lấy bằng khóa API quản trị.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Tìm hiểu thêm: nút cập nhật làm gì",
