@@ -6271,6 +6271,18 @@
     "text": "服务",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "关闭",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "在 GitHub 上点星",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "你的第一笔付款已到账。如果 CashPilotClub 对你有帮助，在 GitHub 上点一颗星能让更多人找到它。",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "仪表板 - CashPilot",
     "source": "91edd9180b19"

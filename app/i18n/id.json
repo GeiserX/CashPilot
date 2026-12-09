@@ -6271,6 +6271,18 @@
     "text": "Layanan",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Tutup",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Beri bintang di GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Pembayaran pertama Anda sudah masuk. Jika CashPilotClub membantu, bintang di GitHub membantu orang lain menemukannya.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Dasbor - CashPilot",
     "source": "91edd9180b19"

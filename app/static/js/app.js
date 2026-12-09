@@ -420,6 +420,7 @@ const CP = (() => {
       loadPayoutQueue(),
       loadMoneyWaiting(),
       loadUsagePanel(),
+      loadStarPrompt(),
     ]);
 
     // Auto-refresh every hour
@@ -1318,13 +1319,42 @@ const CP = (() => {
 
   async function confirmPayout(payoutId, platform) {
     try {
-      await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
+      const res = await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
       toast(platform ? t('app.payq.confirmed', { platform }) : t('app.payq.confirmed_generic'), 'success');
+      showStarPrompt(Boolean(res && res.star_prompt));
       // The totals move as a direct result, so refresh them alongside the queue
       // rather than leaving the user to wonder whether it took effect.
       await Promise.all([loadPayoutQueue(), loadDashboardStats(), loadCollectorAlerts()]);
     } catch (err) {
       toast(err.message, 'error');
+    }
+  }
+
+  // The one-time star note (app/routers/star_prompt.py). The first payout
+  // someone confirms arms it; the link or the cross ends it for the install.
+  // It is only on the Dashboard, and only for people who can confirm payouts.
+  function showStarPrompt(show) {
+    const note = document.getElementById('star-note');
+    if (note) note.hidden = !show;
+  }
+
+  async function loadStarPrompt() {
+    if (!_canWrite || !document.getElementById('star-note')) return;
+    try {
+      showStarPrompt(Boolean((await api('/api/star-prompt')).show));
+    } catch (err) {
+      // A note that cannot load stays hidden; it is never worth an error.
+      showStarPrompt(false);
+    }
+  }
+
+  async function starPromptDone(action) {
+    // Hide first: the link still opens GitHub in a new tab whatever the save does.
+    showStarPrompt(false);
+    try {
+      await api('/api/star-prompt', { method: 'POST', body: { action } });
+    } catch (err) {
+      console.warn('Could not save the star note state:', err);
     }
   }
 
@@ -9057,6 +9087,7 @@ const CP = (() => {
     loadDeployRisk,
     confirmPayout,
     rejectPayout,
+    starPromptDone,
     obligationDone,
     obligationSnooze,
     obligationMute,

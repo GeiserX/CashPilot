@@ -6271,6 +6271,18 @@
     "text": "Serviços",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Dispensar",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Dar uma estrela no GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Seu primeiro pagamento chegou. Se o CashPilotClub ajudou, uma estrela no GitHub ajuda outras pessoas a encontrá-lo.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Painel - CashPilot",
     "source": "91edd9180b19"

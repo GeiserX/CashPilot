@@ -6271,6 +6271,18 @@
     "text": "Mga serbisyo",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Isara",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Mag-star sa GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Dumating na ang una mong payout. Kung nakatulong ang CashPilotClub, ang isang star sa GitHub ay tumutulong sa ibang tao na mahanap ito.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilot",
     "source": "91edd9180b19"

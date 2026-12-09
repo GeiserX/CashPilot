@@ -6271,6 +6271,18 @@
     "text": "Services",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Masquer",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Ajouter une étoile sur GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Votre premier paiement est arrivé. Si CashPilotClub vous a aidé, une étoile sur GitHub aide d'autres personnes à le trouver.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Tableau de bord - CashPilot",
     "source": "91edd9180b19"

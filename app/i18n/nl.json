@@ -6271,6 +6271,18 @@
     "text": "Diensten",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Sluiten",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Ster geven op GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Je eerste uitbetaling is binnen. Heeft CashPilotClub je geholpen? Een ster op GitHub helpt anderen het te vinden.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilot",
     "source": "91edd9180b19"

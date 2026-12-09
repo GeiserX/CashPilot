@@ -6271,6 +6271,18 @@
     "text": "Сервіси",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Приховати",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Поставити зірку на GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Перша виплата надійшла. Якщо CashPilotClub допоміг, зірка на GitHub допоможе іншим його знайти.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Панель - CashPilot",
     "source": "91edd9180b19"

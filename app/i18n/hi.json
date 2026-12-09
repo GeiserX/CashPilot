@@ -6271,6 +6271,18 @@
     "text": "सेवाएँ",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "हटाएँ",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub पर स्टार दें",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "आपका पहला भुगतान आ गया है। अगर CashPilotClub से आपको मदद मिली, तो GitHub पर एक स्टार दूसरों को इसे ढूँढने में मदद करता है।",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "डैशबोर्ड - CashPilot",
     "source": "91edd9180b19"
