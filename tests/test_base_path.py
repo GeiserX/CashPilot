@@ -165,6 +165,7 @@ class TestFormsAndLinksUnderThePrefix:
         [
             ("auth.have_account_html", "/login"),
             ("payouts.critical.desc_html", "/settings#set-restore"),
+            ("onboarding.welcome.import_html", "/import"),
             ("setup.categories.import_html", "/import"),
         ],
     )

@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "แสดงหนึ่งครั้งในบันทึกของคอนเทนเนอร์เมื่อ CashPilotClub เริ่มทำงานครั้งแรก ในบรรทัดที่ขึ้นต้นด้วย &ldquo;Setup token to create the owner account&rdquo; รัน <code>docker logs cashpilot-ui</code> เพื่อดู โทเค็นนี้พิสูจน์ว่าคุณเป็นผู้ติดตั้งระบบนี้ เพื่อไม่ให้ผู้อื่นอ้างสิทธิ์บัญชีเจ้าของได้ก่อน",
-    "source": "0c564fc16ad9"
+    "text": "แสดงหนึ่งครั้งในบันทึกของคอนเทนเนอร์เมื่อ CashPilotClub เริ่มทำงานครั้งแรก ในบรรทัดที่ขึ้นต้นด้วย &ldquo;{marker}&rdquo; รัน <code>docker logs cashpilot-ui</code> เพื่อดู โทเค็นนี้พิสูจน์ว่าคุณเป็นผู้ติดตั้งระบบนี้ เพื่อไม่ให้ผู้อื่นอ้างสิทธิ์บัญชีเจ้าของได้ก่อน",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "ต้องมีโทเค็นการตั้งค่า ดูได้ในบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) ในบรรทัดที่ขึ้นต้นด้วย “Setup token to create the owner account”",
-    "source": "84fba3115830"
+    "text": "ต้องมีโทเค็นการตั้งค่า ดูได้ในบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) ในบรรทัดที่ขึ้นต้นด้วย “{marker}”",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "พิมพ์ไว้ในบันทึกของเซิร์ฟเวอร์เมื่อเริ่มครั้งแรก",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "ไม่ยอมรับโทเค็นการตั้งค่านั้น โปรดคัดลอกจากบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) — บรรทัดที่ขึ้นต้นด้วย “Setup token to create the owner account”",
-    "source": "4c24173c90c2"
+    "text": "ไม่ยอมรับโทเค็นการตั้งค่านั้น โปรดคัดลอกจากบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) — บรรทัดที่ขึ้นต้นด้วย “{marker}”",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "สร้างบัญชีเจ้าของ",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "ย้ายมาจาก money4band, CashFactory หรือ InternetIncome ใช่ไหม สร้างบัญชีเจ้าของก่อน แล้ว<a href=\"{base}/import\">นำการตั้งค่าของคุณมา</a>",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "รันบริการแบนด์วิดท์ พื้นที่จัดเก็บ และการประมวลผลบนเครื่องของคุณเอง แล้วดูรายได้ของแต่ละบริการได้ในที่เดียว",

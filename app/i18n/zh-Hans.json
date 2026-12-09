@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub 首次启动时会在容器日志中显示一次，所在行以&ldquo;Setup token to create the owner account&rdquo;开头。运行 <code>docker logs cashpilot-ui</code> 即可查看。它证明你就是安装此程序的人，这样其他人就无法抢先占用所有者账户。",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub 首次启动时会在容器日志中显示一次，所在行以&ldquo;{marker}&rdquo;开头。运行 <code>docker logs cashpilot-ui</code> 即可查看。它证明你就是安装此程序的人，这样其他人就无法抢先占用所有者账户。",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "需要设置令牌。请在服务器日志（docker logs cashpilot-ui）中以“Setup token to create the owner account”开头的那一行找到它。",
-    "source": "84fba3115830"
+    "text": "需要设置令牌。请在服务器日志（docker logs cashpilot-ui）中以“{marker}”开头的那一行找到它。",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "首次启动时打印在服务器日志中",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "该设置令牌未被接受。请从服务器日志（docker logs cashpilot-ui）中复制它——就是以“Setup token to create the owner account”开头的那一行。",
-    "source": "4c24173c90c2"
+    "text": "该设置令牌未被接受。请从服务器日志（docker logs cashpilot-ui）中复制它——就是以“{marker}”开头的那一行。",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "创建所有者账户",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "从 money4band、CashFactory 或 InternetIncome 迁移过来？请先创建所有者账户，然后<a href=\"{base}/import\">导入你的设置</a>。",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "在你自己的机器上运行带宽、存储和算力服务，并在一个地方查看每个服务的收益。",

@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Показується один раз у журналах контейнера під час першого запуску CashPilotClub, у рядку, що починається з &ldquo;Setup token to create the owner account&rdquo;. Виконайте <code>docker logs cashpilot-ui</code>, щоб побачити його. Він доводить, що саме ви встановили цей екземпляр, тож ніхто інший не зможе першим зайняти акаунт власника.",
-    "source": "0c564fc16ad9"
+    "text": "Показується один раз у журналах контейнера під час першого запуску CashPilotClub, у рядку, що починається з &ldquo;{marker}&rdquo;. Виконайте <code>docker logs cashpilot-ui</code>, щоб побачити його. Він доводить, що саме ви встановили цей екземпляр, тож ніхто інший не зможе першим зайняти акаунт власника.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Потрібен токен налаштування. Знайдіть його в журналах сервера (docker logs cashpilot-ui) у рядку, що починається з «Setup token to create the owner account».",
-    "source": "84fba3115830"
+    "text": "Потрібен токен налаштування. Знайдіть його в журналах сервера (docker logs cashpilot-ui) у рядку, що починається з «{marker}».",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Виводиться в журналах сервера під час першого запуску",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Цей токен налаштування не прийнято. Скопіюйте його з журналів сервера (docker logs cashpilot-ui) — з рядка, що починається з «Setup token to create the owner account».",
-    "source": "4c24173c90c2"
+    "text": "Цей токен налаштування не прийнято. Скопіюйте його з журналів сервера (docker logs cashpilot-ui) — з рядка, що починається з «{marker}».",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Створити акаунт власника",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Переходите з money4band, CashFactory чи InternetIncome? Спершу створіть обліковий запис власника, а потім <a href=\"{base}/import\">перенесіть свої налаштування</a>.",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "Запускайте сервіси трафіку, сховища й обчислень на власних машинах і бачте, скільки заробляє кожен, в одному місці.",

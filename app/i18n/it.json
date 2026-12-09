@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Mostrato una sola volta nei log del container al primo avvio di CashPilotClub, su una riga che inizia con &ldquo;Setup token to create the owner account&rdquo;. Esegui <code>docker logs cashpilot-ui</code> per vederlo. Dimostra che sei la persona che ha installato questa istanza, così nessun altro può prendersi per primo l'account proprietario.",
-    "source": "0c564fc16ad9"
+    "text": "Mostrato una sola volta nei log del container al primo avvio di CashPilotClub, su una riga che inizia con &ldquo;{marker}&rdquo;. Esegui <code>docker logs cashpilot-ui</code> per vederlo. Dimostra che sei la persona che ha installato questa istanza, così nessun altro può prendersi per primo l'account proprietario.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Il token di configurazione è obbligatorio. Lo trovi nei log del server (docker logs cashpilot-ui) sulla riga che inizia con \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "Il token di configurazione è obbligatorio. Lo trovi nei log del server (docker logs cashpilot-ui) sulla riga che inizia con \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Stampato nei log del server al primo avvio",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Quel token di configurazione non è stato accettato. Copialo dai log del server (docker logs cashpilot-ui): la riga che inizia con \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "Quel token di configurazione non è stato accettato. Copialo dai log del server (docker logs cashpilot-ui): la riga che inizia con \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Crea l'account proprietario",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Arrivi da money4band, CashFactory o InternetIncome? Crea prima l'account proprietario, poi <a href=\"{base}/import\">porta qui le tue impostazioni</a>.",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "Esegui servizi di banda, archiviazione e calcolo sulle tue macchine, e vedi quanto guadagna ciascuno in un unico posto.",

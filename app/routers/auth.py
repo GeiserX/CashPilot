@@ -66,10 +66,7 @@ async def _rearm_setup_token() -> None:
         setup_token_module.clear()
         await database.delete_config_keys(["_setup_token"])
         raise HTTPException(status_code=409, detail=i18n.t("auth.error.exists"))
-    logger.warning(
-        "FIRST-RUN SETUP: no account exists. Open /register and enter this one-time setup token to create the owner account: %s",
-        tok,
-    )
+    setup_token_module.announce(logger, tok)
     raise HTTPException(status_code=403, detail=i18n.t("auth.setup_token.written"))
 
 

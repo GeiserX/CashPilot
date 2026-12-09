@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub के पहली बार शुरू होने पर कंटेनर लॉग में एक बार दिखाया जाता है, उस पंक्ति में जो &ldquo;Setup token to create the owner account&rdquo; से शुरू होती है। इसे देखने के लिए <code>docker logs cashpilot-ui</code> चलाएँ। इससे साबित होता है कि आप ही वह व्यक्ति हैं जिसने इसे इंस्टॉल किया, ताकि कोई और पहले स्वामी खाते पर दावा न कर सके।",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub के पहली बार शुरू होने पर कंटेनर लॉग में एक बार दिखाया जाता है, उस पंक्ति में जो &ldquo;{marker}&rdquo; से शुरू होती है। इसे देखने के लिए <code>docker logs cashpilot-ui</code> चलाएँ। इससे साबित होता है कि आप ही वह व्यक्ति हैं जिसने इसे इंस्टॉल किया, ताकि कोई और पहले स्वामी खाते पर दावा न कर सके।",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "सेटअप टोकन ज़रूरी है। इसे सर्वर लॉग (docker logs cashpilot-ui) में उस पंक्ति में खोजें जो \"Setup token to create the owner account\" से शुरू होती है।",
-    "source": "84fba3115830"
+    "text": "सेटअप टोकन ज़रूरी है। इसे सर्वर लॉग (docker logs cashpilot-ui) में उस पंक्ति में खोजें जो \"{marker}\" से शुरू होती है।",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "पहली बार शुरू होने पर सर्वर लॉग में छपा होता है",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "वह सेटअप टोकन स्वीकार नहीं किया गया। इसे सर्वर लॉग (docker logs cashpilot-ui) से कॉपी करें — वह पंक्ति जो \"Setup token to create the owner account\" से शुरू होती है।",
-    "source": "4c24173c90c2"
+    "text": "वह सेटअप टोकन स्वीकार नहीं किया गया। इसे सर्वर लॉग (docker logs cashpilot-ui) से कॉपी करें — वह पंक्ति जो \"{marker}\" से शुरू होती है।",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "स्वामी खाता बनाएँ",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band, CashFactory या InternetIncome से आ रहे हैं? पहले स्वामी खाता बनाएँ, फिर <a href=\"{base}/import\">अपनी सेटिंग्स ले आएँ</a>।",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "अपनी मशीनों पर बैंडविड्थ, स्टोरेज और कंप्यूट सेवाएँ चलाएँ, और एक ही जगह देखें कि हर एक कितना कमाती है।",

@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;Setup token to create the owner account&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
-    "source": "0c564fc16ad9"
+    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;{marker}&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Được in trong nhật ký máy chủ ở lần khởi động đầu tiên",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Mã thiết lập đó không được chấp nhận. Hãy sao chép nó từ nhật ký máy chủ (docker logs cashpilot-ui) — dòng bắt đầu bằng “Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Mã thiết lập đó không được chấp nhận. Hãy sao chép nó từ nhật ký máy chủ (docker logs cashpilot-ui) — dòng bắt đầu bằng “{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Tạo tài khoản chủ sở hữu",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Chuyển từ money4band, CashFactory hoặc InternetIncome sang? Hãy tạo tài khoản chủ sở hữu trước, rồi <a href=\"{base}/import\">mang cài đặt của bạn sang</a>.",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "Chạy các dịch vụ băng thông, lưu trữ và điện toán trên chính máy của bạn, và xem mỗi dịch vụ kiếm được bao nhiêu tại một nơi.",

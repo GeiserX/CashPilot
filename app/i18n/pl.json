@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Wyświetlany raz w logach kontenera przy pierwszym uruchomieniu CashPilotClub, w wierszu zaczynającym się od &ldquo;Setup token to create the owner account&rdquo;. Uruchom <code>docker logs cashpilot-ui</code>, aby go zobaczyć. Dowodzi, że jesteś osobą, która to zainstalowała, więc nikt inny nie przejmie konta właściciela przed tobą.",
-    "source": "0c564fc16ad9"
+    "text": "Wyświetlany raz w logach kontenera przy pierwszym uruchomieniu CashPilotClub, w wierszu zaczynającym się od &ldquo;{marker}&rdquo;. Uruchom <code>docker logs cashpilot-ui</code>, aby go zobaczyć. Dowodzi, że jesteś osobą, która to zainstalowała, więc nikt inny nie przejmie konta właściciela przed tobą.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Token konfiguracji jest wymagany. Znajdziesz go w logach serwera (docker logs cashpilot-ui) w wierszu zaczynającym się od „Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Token konfiguracji jest wymagany. Znajdziesz go w logach serwera (docker logs cashpilot-ui) w wierszu zaczynającym się od „{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Wypisany w logach serwera przy pierwszym uruchomieniu",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Ten token konfiguracji nie został zaakceptowany. Skopiuj go z logów serwera (docker logs cashpilot-ui) – z wiersza zaczynającego się od „Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Ten token konfiguracji nie został zaakceptowany. Skopiuj go z logów serwera (docker logs cashpilot-ui) – z wiersza zaczynającego się od „{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Utwórz konto właściciela",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Przechodzisz z money4band, CashFactory lub InternetIncome? Najpierw utwórz konto właściciela, a potem <a href=\"{base}/import\">przenieś swoje ustawienia</a>.",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "Uruchamiaj usługi przepustowości, przestrzeni dyskowej i mocy obliczeniowej na własnych maszynach i sprawdzaj w jednym miejscu, ile zarabia każda z nich.",

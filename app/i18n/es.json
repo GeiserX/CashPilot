@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Aparece una sola vez en los registros del contenedor cuando CashPilotClub arrancó por primera vez, en una línea que empieza por &ldquo;Setup token to create the owner account&rdquo;. Ejecuta <code>docker logs cashpilot-ui</code> para verlo. Demuestra que eres quien instaló esto, para que nadie más pueda reclamar antes la cuenta de propietario.",
-    "source": "0c564fc16ad9"
+    "text": "Aparece una sola vez en los registros del contenedor cuando CashPilotClub arrancó por primera vez, en una línea que empieza por &ldquo;{marker}&rdquo;. Ejecuta <code>docker logs cashpilot-ui</code> para verlo. Demuestra que eres quien instaló esto, para que nadie más pueda reclamar antes la cuenta de propietario.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "El token de configuración es obligatorio. Búscalo en los registros del servidor (docker logs cashpilot-ui), en la línea que empieza por «Setup token to create the owner account».",
-    "source": "84fba3115830"
+    "text": "El token de configuración es obligatorio. Búscalo en los registros del servidor (docker logs cashpilot-ui), en la línea que empieza por «{marker}».",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Aparece en los registros del servidor en el primer arranque",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "No se aceptó ese token de configuración. Cópialo de los registros del servidor (docker logs cashpilot-ui): la línea que empieza por «Setup token to create the owner account».",
-    "source": "4c24173c90c2"
+    "text": "No se aceptó ese token de configuración. Cópialo de los registros del servidor (docker logs cashpilot-ui): la línea que empieza por «{marker}».",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Crear la cuenta de propietario",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "¿Vienes de money4band, CashFactory o InternetIncome? Crea primero la cuenta de propietario y luego <a href=\"{base}/import\">trae tu configuración</a>.",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "Ejecuta servicios de ancho de banda, almacenamiento y cómputo en tus propias máquinas, y ve lo que gana cada uno en un solo lugar.",

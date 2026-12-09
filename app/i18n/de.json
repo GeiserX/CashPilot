@@ -12000,24 +12000,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Wird einmal in den Container-Protokollen angezeigt, als CashPilotClub zum ersten Mal gestartet ist, in einer Zeile, die mit „Setup token to create the owner account“ beginnt. Führe <code>docker logs cashpilot-ui</code> aus, um ihn zu sehen. Er beweist, dass du die Person bist, die das installiert hat, damit niemand sonst das Eigentümerkonto vor dir beanspruchen kann.",
-    "source": "0c564fc16ad9"
+    "text": "Wird einmal in den Container-Protokollen angezeigt, als CashPilotClub zum ersten Mal gestartet ist, in einer Zeile, die mit „{marker}“ beginnt. Führe <code>docker logs cashpilot-ui</code> aus, um ihn zu sehen. Er beweist, dass du die Person bist, die das installiert hat, damit niemand sonst das Eigentümerkonto vor dir beanspruchen kann.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Das Einrichtungstoken ist erforderlich. Du findest es in den Server-Protokollen (docker logs cashpilot-ui) in der Zeile, die mit „Setup token to create the owner account“ beginnt.",
-    "source": "84fba3115830"
+    "text": "Das Einrichtungstoken ist erforderlich. Du findest es in den Server-Protokollen (docker logs cashpilot-ui) in der Zeile, die mit „{marker}“ beginnt.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Wird beim ersten Start in die Server-Protokolle geschrieben",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Dieses Einrichtungstoken wurde nicht akzeptiert. Kopiere es aus den Server-Protokollen (docker logs cashpilot-ui) – aus der Zeile, die mit „Setup token to create the owner account“ beginnt.",
-    "source": "4c24173c90c2"
+    "text": "Dieses Einrichtungstoken wurde nicht akzeptiert. Kopiere es aus den Server-Protokollen (docker logs cashpilot-ui) – aus der Zeile, die mit „{marker}“ beginnt.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Eigentümerkonto erstellen",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Du wechselst von money4band, CashFactory oder InternetIncome? Lege zuerst das Eigentümerkonto an, dann <a href=\"{base}/import\">übernimm deine Einstellungen</a>.",
+    "source": "b33d174687d7"
   },
   "onboarding.welcome.lede": {
     "text": "Betreibe Dienste für Bandbreite, Speicher und Rechenleistung auf deinen eigenen Rechnern und sieh an einem Ort, was jeder davon verdient.",

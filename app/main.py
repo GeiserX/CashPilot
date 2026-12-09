@@ -3761,12 +3761,7 @@ async def lifespan(app: FastAPI):
             _tok = setup_token.generate()
             await database.set_config("_setup_token", _tok)
         setup_token.set_active(_tok)
-        logger.warning(
-            "FIRST-RUN SETUP: no account exists yet. Open /register and enter this "
-            "one-time setup token to create the owner account: %s  (shown only here; "
-            "not embedded in any URL so it stays out of proxy logs and browser history)",
-            _tok,
-        )
+        setup_token.announce(logger, _tok)
     if not notify.is_enabled():
         # The push path exists so problems reach someone when nobody is
         # watching the dashboard — and a default install has never armed it.
