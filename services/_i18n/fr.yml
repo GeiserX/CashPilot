@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "Cette machine signale une connexion d'hébergement. Vérifiez les conditions de votre fournisseur avant de miner. Certains fournisseurs, dont Hetzner Cloud, l'interdisent. Vérifiez vos coûts d'électricité réels avant de vous fier à une estimation de profit."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable prélève 1 % de frais de plateforme. CashPilot ajoute son code de parrainage (#awk6-j1z0) après chaque nom de worker, ce qui réduit vos frais à 0.75 %. unMineable verse ensuite au mainteneur de CashPilot 0.25 % de vos récompenses de minage ; vous gardez 99.25 %. Chaque cryptomonnaie a son propre seuil de paiement, par exemple 0.03 XMR."
-  source: "009c367f43f9"
+  text: "unMineable prélève 1 % de frais de plateforme. CashPilot ajoute son code de parrainage (#cashpilot-club) après chaque nom de worker, ce qui réduit vos frais à 0.75 %. unMineable verse ensuite au mainteneur de CashPilot 0.25 % de vos récompenses de minage ; vous gardez 99.25 %. Chaque cryptomonnaie a son propre seuil de paiement, par exemple 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "calcul"
   source: "b04a12f6483e"
