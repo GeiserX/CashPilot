@@ -463,3 +463,22 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward). The
+# obligation above warns before the window closes; this block gives the Claim button.
+daily_reward:
+  exists: true
+  what: "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page."
+  how: "Open the Rewards page and press Claim Rewards before the month ends."
+  window: month
+  claim: dashboard
+  url: https://my.mystnodes.com/rewards
+  source: https://help.mystnodes.com/en/articles/13925332-mystnodes-rewards-system
+  checked: "2026-12-09"
+  auto_claim:
+    # No rule against bots, scripts or automation in the terms (read in full on
+    # 2026-12-09, twice re-checked). They cover the Network and do not mention
+    # the Rewards page at all, so this is "nothing forbids it", not a grant.
+    verdict: allowed
+    source: https://mystnodes.com/legal/terms-and-conditions
+    checked: "2026-12-09"

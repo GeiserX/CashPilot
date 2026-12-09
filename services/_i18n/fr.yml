@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding : les CLORE en staking rapportent des récompenses quotidiennes que vous réclamez 7 jours plus tard. Chacune expire 30 jours après."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Ouvrez la page Proof of Holding et cliquez sur Claim, environ une fois par semaine."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "Du temps de calcul GPU sur votre machine."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "Gardez un appareil en partage, ou demandez un paiement. En mode JumpTask, un solde qui ne bouge pas est normal : désactivez alors ce rappel."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot : un prix aléatoire en crédits une fois par jour, les jours où vous avez partagé au moins 1 MB."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Ouvrez le tableau de bord Honeygain et cliquez sur Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "De la bande passante. Honeygain fait passer par votre connexion du trafic de veille web, de diffusion de contenu et d'études de marché pour des clients professionnels."
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Ouvrez la page Rewards et échangez vos points contre des MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System : chaque mois, vos points deviennent une part d'une cagnotte de MYST, que vous réclamez sur la page Rewards."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Ouvrez la page Rewards et cliquez sur Claim Rewards avant la fin du mois."
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "De la bande passante. Votre connexion sert de nœud de sortie au réseau Mysterium, qui vend des services de VPN, de proxy ET de collecte de données. Le trafic de collecte qui sort d'une IP résidentielle est l'usage le plus susceptible de provoquer des plaintes, et vous ne pouvez pas choisir lequel des trois votre nœud transporte."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Pas encore déterminé : CashPilot n'a pas encore vérifié où ce service conserve vos gains."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Check-in quotidien dans l'application Nodepay."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Ouvrez l'application Nodepay et faites le check-in quotidien."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "La documentation actuelle de Nodepay lie les récompenses de signaux à des contributions actives, comme répondre à des questions et partager des signaux."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "15 % de leurs gains à vie"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "Cadeau quotidien : toutes les 24 heures, ouvrez le cadeau pour gagner au hasard des pièces, des parrainages ou une réduction."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "Ouvrez la page des bonus, cliquez deux fois sur le cadeau, puis cliquez sur Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "Le contrat de l'app ProxyLite lui permet de conserver les fonds du tableau de bord s'il résilie le contrat pour une violation de celui-ci ou du droit russe."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "Un seul Beacon gagne par connexion Internet. Les machines en centre de données ne gagnent que chez les hébergeurs que Teneo a activés, avec moitié moins de Fragments et sans points ni bonus de parrainage. Les connexions VPN ne gagnent jamais."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost : toutes les 8 heures, mettez vos Fragments de côté et augmentez le multiplicateur jusqu'à 3x. Une fenêtre manquée le fait baisser."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Ouvrez l'application Teneo Beacon et appuyez sur Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Les Fragments du Beacon ne rapportent des USDC que sous forme de lots lors de tirages saisonniers : le faire tourner ne rapporte donc pas un montant fixe."
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "Pas encore déterminé : CashPilot n'a pas encore vérifié où ce service conserve vos gains."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "Check-in quotidien : une fois toutes les 24 heures par appareil, faites le check-in et regardez trois courtes publicités pour gagner des UPT en plus."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "Ouvrez l'application UpRock sur chaque appareil et faites le check-in."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock exclut les serveurs et les machines virtuelles du taux de base résidentiel de l'app."
   source: "73d4e14c0225"

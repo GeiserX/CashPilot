@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding：质押的 CLORE 每天产生奖励，你在 7 天后领取。每笔奖励在此之后 30 天过期。"
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "打开 Proof of Holding 页面并点击 Claim，大约每周一次。"
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "你机器上的 GPU 算力时间。"
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "保持一台设备在共享，或申请付款。在 JumpTask 模式下余额不变是正常的，请将此提醒设为静音。"
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot：每天一次的随机积分奖品，前提是你当天至少分享了 1 MB。"
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "打开 Honeygain 仪表板并点击 Open Lucky Pot。"
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "带宽。Honeygain 通过你的网络为企业客户转发网络情报、内容分发和市场调研流量。"
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "打开 Rewards 页面，把你的积分兑换成 MYST。"
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System：每个月你的积分会变成 MYST 奖励池中的一份，你在 Rewards 页面领取。"
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "打开 Rewards 页面，在月底前点击 Claim Rewards。"
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "带宽。你的网络连接被用作 Mysterium 网络的出口节点，该网络出售 VPN、代理以及数据抓取服务。从住宅 IP 发出的抓取流量最容易招来投诉，而你无法选择节点承载这三者中的哪一种。"
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "在 Nodepay 应用中每日签到。"
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "打开 Nodepay 应用并完成每日签到。"
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Nodepay 当前的文档将信号奖励与主动贡献挂钩，例如回答提示和分享信号。"
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "终身获得其收益的 15%"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "每日礼物：每 24 小时打开一次礼物，随机获得金币、推荐或折扣。"
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "打开福利页面，点击礼物两次，然后点击 Activate。"
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "ProxyLite 的应用协议规定，如果它因违反协议或俄罗斯法律而终止协议，可以保留仪表板中的资金。"
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "每个网络连接只有一个 Beacon 产生收益。数据中心机器只在 Teneo 已启用的托管服务商上产生收益，Fragments 减半，且没有积分和推荐奖励。VPN 连接永远不会产生收益。"
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost：每 8 小时存下你的 Fragments，并把倍数提高到最多 3 倍。错过一个时间窗口会降低倍数。"
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "打开 Teneo Beacon 应用并点按 Claim and Boost。"
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon 的 Fragments 只以赛季抽奖奖品的形式支付 USDC，因此运行它不会带来固定的收益。"
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "每日签到：每台设备每 24 小时一次，签到并观看三条短广告，获得额外 UPT。"
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "在每台设备上打开 UpRock 应用并签到。"
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock 禁止服务器和虚拟机获得该应用的住宅基础费率。"
   source: "73d4e14c0225"

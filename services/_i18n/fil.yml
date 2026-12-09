@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: ang naka-stake na CLORE ay kumikita ng daily rewards na i-cla-claim mo pagkalipas ng 7 araw. Mag-e-expire ang bawat isa 30 araw pagkatapos noon."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Buksan ang Proof of Holding page at pindutin ang Claim, mga isang beses kada linggo."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "GPU compute time sa iyong makina."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "Panatilihing nagshe-share ang isang device, o mag-request ng payout. Sa JumpTask mode, normal na hindi gumagalaw ang balanse, kaya i-mute ang paalalang ito."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: isang random na premyong credits isang beses kada araw, sa araw na nag-share ka ng hindi bababa sa 1 MB."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Buksan ang Honeygain dashboard at pindutin ang Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "Bandwidth. Pinapadaan ng Honeygain sa iyong koneksyon ang web intelligence, content delivery, at market research traffic para sa mga business client."
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Buksan ang Rewards page at ipalit ang iyong points sa MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: bawat buwan, nagiging bahagi ng isang MYST pool ang points mo, na i-cla-claim mo sa Rewards page."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Buksan ang Rewards page at pindutin ang Claim Rewards bago matapos ang buwan."
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "Bandwidth. Ginagamit ang koneksyon mo bilang exit node ng Mysterium network, na nagbebenta ng VPN, proxy AT data-scraping service. Ang scraping traffic na lumalabas sa residential IP ang paggamit na pinakamalamang na umani ng reklamo, at hindi mo mapipili kung alin sa tatlo ang dadalhin ng node mo."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Daily check-in sa Nodepay app."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Buksan ang Nodepay app at kumpletuhin ang daily check-in."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Sa kasalukuyang dokumentasyon ng Nodepay, nakatali ang signal rewards sa aktibong kontribusyon gaya ng pagsagot sa mga prompt at pag-share ng mga signal."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "15% ng kanilang kita habambuhay"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "Daily gift: bawat 24 oras, buksan ang gift para sa random na premyo na coins, referrals o discount."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "Buksan ang bonus page, i-click nang dalawang beses ang gift, saka pindutin ang Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "Pinapayagan ng app agreement ng ProxyLite na panatilihin nito ang pondo sa dashboard kung tatapusin nito ang kasunduan dahil sa paglabag sa kasunduan o sa batas ng Russia."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "Isang Beacon lang ang kumikita kada internet connection. Kumikita lang ang mga datacentre machine sa mga hosting provider na in-enable ng Teneo, sa kalahati ng Fragments at walang points o referral bonus. Hindi kailanman kumikita ang mga VPN connection."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: bawat 8 oras, i-save ang Fragments mo at itaas ang multiplier hanggang 3x. Bababa ito kapag may na-miss kang window."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Buksan ang Teneo Beacon app at i-tap ang Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Nagbabayad lang ng USDC ang Fragments ng Beacon bilang premyo sa mga seasonal draw, kaya walang tiyak na halagang kinikita sa pagpapatakbo nito."
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "Daily check-in: isang beses bawat 24 oras kada device, mag-check in at manood ng tatlong maikling ad para sa dagdag na UPT."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "Buksan ang UpRock app sa bawat device at mag-check in."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "Hindi pinapayagan ng UpRock ang mga server at virtual machine na kumita ng residential base rate ng app."
   source: "73d4e14c0225"

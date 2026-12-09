@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: تكسب عملات CLORE المرهونة مكافآت يومية تطالب بها بعد 7 أيام. وتنتهي صلاحية كل مكافأة بعد 30 يومًا من ذلك."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "افتح صفحة Proof of Holding واضغط Claim، مرة في الأسبوع تقريبًا."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "وقت حوسبة GPU على جهازك."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "أبقِ جهازًا يشارك، أو اطلب دفعة. في وضع JumpTask يكون ثبات الرصيد أمرًا طبيعيًا، لذا اكتم هذا التذكير."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: جائزة رصيد عشوائية مرة يوميًا، في يوم شاركت فيه 1 MB على الأقل."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "افتح لوحة التحكم في Honeygain واضغط Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "عرض النطاق. تمرّر Honeygain حركة مرور استخبارات الويب وتوصيل المحتوى وأبحاث السوق لعملاء من الشركات عبر اتصالك."
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "افتح صفحة Rewards واستبدل نقاطك بـ MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: كل شهر تتحول نقاطك إلى حصة من مجمع MYST، وتطالب بها في صفحة Rewards."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "افتح صفحة Rewards واضغط Claim Rewards قبل نهاية الشهر."
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "عرض النطاق. يُستخدم اتصالك كعقدة خروج لشبكة Mysterium، التي تبيع خدمات VPN والبروكسي وجمع البيانات أيضًا. حركة مرور جمع البيانات الخارجة من عنوان IP منزلي هي الاستخدام الأكثر ترجيحًا لجلب الشكاوى، ولا يمكنك اختيار أي من الثلاثة تحمله عقدتك."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "تسجيل حضور يومي في تطبيق Nodepay."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "افتح تطبيق Nodepay وأكمل تسجيل الحضور اليومي."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "تربط وثائق Nodepay الحالية مكافآت الإشارات بالمساهمات النشطة مثل الإجابة عن الأسئلة ومشاركة الإشارات."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "15% من أرباحهم مدى الحياة"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "هدية يومية: كل 24 ساعة، افتح الهدية لتحصل على جائزة عشوائية من العملات أو الإحالات أو خصم."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "افتح صفحة المكافآت الإضافية، وانقر على الهدية مرتين، ثم اضغط Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "تسمح اتفاقية تطبيق ProxyLite له بالاحتفاظ بالأموال الموجودة في لوحة التحكم إذا أنهى الاتفاقية بسبب مخالفة للاتفاقية أو للقانون الروسي."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "يكسب Beacon واحد فقط لكل اتصال بالإنترنت. أجهزة مراكز البيانات لا تكسب إلا لدى مزوّدي الاستضافة الذين فعّلتهم Teneo، بنصف Fragments ودون نقاط أو مكافأة إحالة. اتصالات VPN لا تكسب أبدًا."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: كل 8 ساعات، احفظ Fragments الخاصة بك وارفع المضاعف حتى 3x. وتفويت أي نافذة يخفضه."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "افتح تطبيق Teneo Beacon واضغط Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "لا تدفع Fragments الخاصة بـ Beacon بعملة USDC إلا كجوائز في سحوبات موسمية، لذا لا يكسب تشغيله مبلغًا محددًا."
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "تسجيل حضور يومي: مرة كل 24 ساعة لكل جهاز، سجّل حضورك وشاهد ثلاثة إعلانات قصيرة لتحصل على UPT إضافية."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "افتح تطبيق UpRock على كل جهاز وسجّل حضورك."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "تمنع UpRock الخوادم والأجهزة الافتراضية من الحصول على المعدل الأساسي المنزلي للتطبيق."
   source: "73d4e14c0225"

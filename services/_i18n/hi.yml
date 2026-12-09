@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: स्टेक किए गए CLORE रोज़ इनाम कमाते हैं, जिन्हें आप 7 दिन बाद क्लेम करते हैं। हर इनाम उसके 30 दिन बाद एक्सपायर हो जाता है।"
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Proof of Holding पेज खोलें और लगभग हफ़्ते में एक बार Claim दबाएँ।"
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "आपकी मशीन पर GPU कंप्यूट समय।"
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "एक डिवाइस पर शेयरिंग चालू रखें, या भुगतान का अनुरोध करें। JumpTask मोड में बैलेंस का न बदलना सामान्य है, इसलिए इस रिमाइंडर को म्यूट करें।"
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: दिन में एक बार क्रेडिट का एक रैंडम इनाम, उस दिन जब आपने कम से कम 1 MB शेयर किया हो।"
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Honeygain डैशबोर्ड खोलें और Open Lucky Pot दबाएँ।"
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "बैंडविड्थ। Honeygain व्यावसायिक ग्राहकों के लिए वेब इंटेलिजेंस, कंटेंट डिलीवरी और बाज़ार अनुसंधान का ट्रैफ़िक आपके कनेक्शन के ज़रिए भेजता है।"
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Rewards पेज खोलें और अपने पॉइंट MYST से बदलें।"
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: हर महीने आपके पॉइंट एक MYST पूल के हिस्से में बदल जाते हैं, जिसे आप Rewards पेज पर क्लेम करते हैं।"
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Rewards पेज खोलें और महीना खत्म होने से पहले Claim Rewards दबाएँ।"
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "बैंडविड्थ। आपका कनेक्शन Mysterium नेटवर्क के लिए एग्ज़िट नोड के रूप में इस्तेमाल होता है, जो VPN, प्रॉक्सी और डेटा-स्क्रैपिंग सेवाएँ बेचता है। आवासीय IP से निकलने वाला स्क्रैपिंग ट्रैफ़िक वह इस्तेमाल है जिस पर शिकायतें आने की सबसे ज़्यादा संभावना है, और आप नहीं चुन सकते कि आपका नोड इन तीनों में से कौन सा ले जाए।"
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Nodepay ऐप में रोज़ाना चेक-इन।"
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Nodepay ऐप खोलें और रोज़ाना चेक-इन पूरा करें।"
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Nodepay के मौजूदा दस्तावेज़ सिग्नल इनाम को सक्रिय योगदान से जोड़ते हैं, जैसे प्रॉम्प्ट के जवाब देना और सिग्नल शेयर करना।"
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "उनकी कमाई का 15% जीवन भर"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "रोज़ाना गिफ़्ट: हर 24 घंटे में गिफ़्ट खोलें और सिक्कों, रेफ़रल या छूट का एक रैंडम इनाम पाएँ।"
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "बोनस पेज खोलें, गिफ़्ट पर दो बार क्लिक करें, फिर Activate दबाएँ।"
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "अगर ProxyLite समझौते या रूसी कानून के उल्लंघन के कारण समझौता खत्म करता है, तो उसका ऐप समझौता उसे डैशबोर्ड में जमा राशि अपने पास रखने देता है।"
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "प्रति इंटरनेट कनेक्शन एक Beacon कमाता है। डेटासेंटर मशीनें सिर्फ़ उन होस्टिंग प्रदाताओं पर कमाती हैं जिन्हें Teneo ने चालू किया है, आधे Fragments के साथ और बिना पॉइंट या रेफ़रल बोनस के। VPN कनेक्शन कभी नहीं कमाते।"
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: हर 8 घंटे में अपने Fragments सुरक्षित करें और मल्टीप्लायर को 3x तक बढ़ाएँ। कोई विंडो छूटने पर यह घट जाता है।"
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Teneo Beacon ऐप खोलें और Claim and Boost पर टैप करें।"
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon के Fragments सिर्फ़ सीज़नल ड्रॉ में इनाम के रूप में USDC देते हैं, इसलिए इसे चलाने से कोई तय राशि नहीं मिलती।"
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "रोज़ाना चेक-इन: हर डिवाइस पर 24 घंटे में एक बार चेक-इन करें और अतिरिक्त UPT के लिए तीन छोटे विज्ञापन देखें।"
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "हर डिवाइस पर UpRock ऐप खोलें और चेक-इन करें।"
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock सर्वर और वर्चुअल मशीनों को ऐप की आवासीय बेस दर कमाने से रोकता है।"
   source: "73d4e14c0225"

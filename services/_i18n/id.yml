@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: CLORE yang di-stake menghasilkan hadiah harian yang Anda klaim 7 hari kemudian. Setiap hadiah kedaluwarsa 30 hari setelah itu."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Buka halaman Proof of Holding dan tekan Claim, kira-kira seminggu sekali."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "Waktu komputasi GPU di mesin Anda."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "Biarkan perangkat tetap berbagi, atau ajukan pembayaran. Dalam mode JumpTask, saldo yang tidak berubah itu normal, jadi bisukan pengingat ini."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: hadiah kredit acak sekali sehari, pada hari Anda membagikan minimal 1 MB."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Buka dasbor Honeygain dan tekan Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "Bandwidth. Honeygain merutekan lalu lintas intelijen web, pengiriman konten, dan riset pasar untuk klien bisnis melalui koneksi Anda."
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Buka halaman Rewards dan tukar poin Anda dengan MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: setiap bulan poin Anda menjadi bagian dari pool MYST, yang Anda klaim di halaman Rewards."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Buka halaman Rewards dan tekan Claim Rewards sebelum akhir bulan."
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "Bandwidth. Koneksi Anda digunakan sebagai exit node untuk jaringan Mysterium, yang menjual layanan VPN, proxy, DAN pengambilan data (scraping). Lalu lintas scraping yang keluar dari IP residensial adalah penggunaan yang paling mungkin mengundang keluhan, dan Anda tidak dapat memilih mana dari ketiganya yang dibawa node Anda."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Check-in harian di aplikasi Nodepay."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Buka aplikasi Nodepay dan selesaikan check-in harian."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Dokumentasi Nodepay saat ini mengaitkan reward sinyal dengan kontribusi aktif seperti menjawab prompt dan membagikan sinyal."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "15% dari penghasilan mereka seumur hidup"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "Kado harian: setiap 24 jam, buka kadonya untuk hadiah acak berupa koin, referal, atau diskon."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "Buka halaman bonus, klik kado dua kali, lalu tekan Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "Perjanjian aplikasi ProxyLite mengizinkannya menahan dana di dasbor jika ProxyLite mengakhiri perjanjian karena pelanggaran terhadap perjanjian atau hukum Rusia."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "Hanya satu Beacon yang menghasilkan per koneksi internet. Mesin pusat data hanya menghasilkan di penyedia hosting yang telah diaktifkan Teneo, dengan separuh Fragments dan tanpa poin atau bonus referal. Koneksi VPN tidak pernah menghasilkan."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: setiap 8 jam, amankan Fragments Anda dan naikkan pengali hingga 3x. Jendela yang terlewat akan menurunkannya."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Buka aplikasi Teneo Beacon dan ketuk Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Fragments dari Beacon hanya membayar USDC sebagai hadiah dalam undian musiman, jadi menjalankannya tidak menghasilkan jumlah yang pasti."
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "Check-in harian: sekali setiap 24 jam per perangkat, lakukan check-in dan tonton tiga iklan pendek untuk UPT tambahan."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "Buka aplikasi UpRock di setiap perangkat dan lakukan check-in."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock melarang server dan mesin virtual mendapatkan tarif dasar residensial aplikasi."
   source: "73d4e14c0225"

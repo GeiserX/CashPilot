@@ -130,3 +130,19 @@ rating:
     kind: terms
     source: https://uprock.ai/acceptable-use-policy
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Daily check-in: once every 24 hours per device, check in and watch three short ads for extra UPT."
+  how: "Open the UpRock app on each device and check in."
+  window: rolling
+  hours: 24
+  claim: app
+  source: https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: forbidden
+    source: https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned
+    clause: "no Proxies, no Servers, no VMs, no Cloning, no Scripts, no bots, ETC) otherwise your account may be terminated"
+    checked: "2026-12-09"

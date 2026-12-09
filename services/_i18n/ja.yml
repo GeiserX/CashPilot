@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: ステーキングした CLORE が毎日報酬を生み、7 日後に受け取れます。各報酬はその 30 日後に失効します。"
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Proof of Holding ページを開き、週に 1 回ほど Claim を押してください。"
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "あなたのマシンの GPU 計算時間です。"
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "デバイスで共有を続けるか、支払いを申請してください。JumpTask モードでは残高が変わらないのは正常なので、このリマインダーをミュートしてください。"
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: 1 日 1 回のランダムなクレジット賞品です。その日に 1 MB 以上共有している必要があります。"
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Honeygain のダッシュボードを開き、Open Lucky Pot を押してください。"
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "帯域。Honeygain は、ビジネス顧客向けの Web インテリジェンス、コンテンツ配信、市場調査のトラフィックをあなたの回線経由で流します。"
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Rewards ページを開き、ポイントを MYST に交換してください。"
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: 毎月ポイントが MYST プールの分配分に変わり、Rewards ページで受け取ります。"
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Rewards ページを開き、月末までに Claim Rewards を押してください。"
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "帯域です。あなたの回線は Mysterium ネットワークの出口ノードとして使われ、このネットワークは VPN、プロキシ、そしてデータスクレイピングのサービスを販売しています。住宅用 IP から出ていくスクレイピングのトラフィックは最も苦情を招きやすい用途で、ノードがこの 3 つのどれを運ぶかは選べません。"
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Nodepay アプリでの毎日のチェックインです。"
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Nodepay アプリを開き、毎日のチェックインを完了してください。"
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Nodepay の現在のドキュメントでは、シグナル報酬は、プロンプトへの回答やシグナルの共有といった能動的な貢献に結び付けられています。"
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "紹介した人の収益の 15% を生涯にわたって"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "デイリーギフト: 24 時間ごとにギフトを開くと、コイン、紹介、割引のいずれかがランダムで当たります。"
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "ボーナスページを開き、ギフトを 2 回クリックしてから Activate を押してください。"
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "ProxyLite のアプリ契約では、契約またはロシアの法律への違反を理由に契約を終了した場合、ProxyLite がダッシュボードの資金を保持できるとされています。"
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "収益を得られる Beacon は、インターネット回線 1 つにつき 1 台です。データセンターのマシンは、Teneo が有効にしたホスティングプロバイダーでのみ収益を得られ、Fragments は半分で、ポイントや紹介ボーナスはありません。VPN 接続では一切収益を得られません。"
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: 8 時間ごとに Fragments を確保し、倍率を最大 3x まで上げます。受け取りの時間枠を逃すと倍率が下がります。"
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Teneo Beacon アプリを開き、Claim and Boost をタップしてください。"
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon の Fragments が USDC になるのはシーズンごとの抽選の賞金としてだけなので、動かしていても決まった額は得られません。"
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "デイリーチェックイン: デバイスごとに 24 時間に 1 回チェックインし、短い広告を 3 本見ると UPT が追加でもらえます。"
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "各デバイスで UpRock アプリを開き、チェックインしてください。"
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock は、サーバーと仮想マシンがアプリの住宅用基本レートで報酬を得ることを禁止しています。"
   source: "73d4e14c0225"
