@@ -1536,9 +1536,11 @@ def _bind_list_problem_from_docker() -> str | None:
 def _resolve_earner_secrets() -> None:
     """Choose where earner credentials go when CASHPILOT_EARNER_SECRETS is unset (secret_env.resolve). Never raises."""
     try:
+        mode = orchestrator.resolve_earner_secrets(orchestrator._get_client())
+        # Only the mode's name: a literal, so the log can never carry a value.
         logger.info(
             "Earner credentials: %s (%s)",
-            orchestrator.resolve_earner_secrets(orchestrator._get_client()),
+            "in a file" if mode == secret_env.MODE_FILE else "in Docker's config",
             "CASHPILOT_EARNER_SECRETS" if secret_env.source() == secret_env.SOURCE_SETTING else "chosen by the worker",
         )
     except Exception as exc:  # noqa: BLE001 - each deploy decides again
