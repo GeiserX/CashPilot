@@ -13,6 +13,7 @@ Services that were evaluated but are no longer listed in the catalog due to bein
 | Koii Network | Dead | The domain now serves an unrelated online-casino site | Nov 2026 |
 | Network3 | Dead | network3.io redirects to an unrelated site, and network3.ai no longer answers | Nov 2026 |
 | GagaNode | Dead | The domain is parked and the dashboard no longer answers | Nov 2026 |
+| IPRoyal Pawns | Dead | Pawns.app ended internet bandwidth sharing in 2026 ([source](https://pawns.app/llm-info/)). Its CLI has nothing left to earn from, so the catalog marks it dead and hides it | Dec 2026 |
 | BlockMesh (Perceptron) | Dropped | Rebranded, requires browser dev mode, shady | Mar 2026 |
 | Filecoin | Not viable | Enterprise-only (10 TiB min, datacenter infrastructure required) | Mar 2026 |
 | AntGain | Not listed (alive) | Alive with official image `pinors/antgain-cli`; kept out of the catalog pending referral terms verification and payout confirmation | Nov 2026 |
