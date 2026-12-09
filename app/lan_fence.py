@@ -1095,13 +1095,7 @@ def _gateway(net: Any) -> str | None:
 
 
 def _helper_image(client: Any) -> str:
-    me = _orchestrator()._self_container(client)
-    image = ((me.attrs or {}).get("Image") or None) if me is not None else None
-    if image:
-        return image
-    from app import version
-
-    return f"drumsergio/cashpilot-worker:{version.current()}"
+    return _orchestrator().helper_image(client)
 
 
 #: How long a helper that was just created or has just exited still belongs to

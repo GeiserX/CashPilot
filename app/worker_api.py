@@ -1609,12 +1609,16 @@ def jsonable_errors(errors: Any) -> Any:
 def _docker_access_text() -> str:
     if not orchestrator.proxied():
         return "direct socket (root on this host)"
-    mixed = orchestrator.raw_socket_mounted()
-    text = (
-        f"socket proxy, but {orchestrator.RAW_SOCKET} is also mounted: remove that path from the worker"
-        if mixed
-        else "socket proxy"
-    )
+    mixed = orchestrator.raw_socket_usable()
+    if mixed:
+        text = f"socket proxy, but {orchestrator.RAW_SOCKET} is also mounted: remove that path from the worker"
+    elif orchestrator.raw_socket_mounted():
+        text = (
+            f"socket proxy ({orchestrator.RAW_SOCKET} is in this container, but the worker's user cannot open it."
+            " If your install lets you, remove that path from the worker's container.)"
+        )
+    else:
+        text = "socket proxy"
     if fix := orchestrator.proxy_policy_fix():
         return f"{text}{'. And' if mixed else ':'} {orchestrator.proxy_policy_fix_text(fix)}"
     return text
