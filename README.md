@@ -32,7 +32,7 @@
 
 Earners are closed-source apps from third parties, so CashPilotClub treats each one as hostile:
 
-- **Your Docker host stays yours.** In the Docker Compose install and the Unraid templates, the worker never touches the raw Docker socket. A filtering proxy refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app does not ship the proxy yet.
+- **Your Docker host stays yours.** In the Docker Compose install and the Unraid templates, the worker never touches the raw Docker socket. A filtering proxy refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app does not ship the proxy yet, and an Unraid worker installed before the proxy keeps the raw socket until you [move it behind the proxy](https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications).
 - **Every earner gets the minimum.** No Linux capabilities except the ones its catalog entry declares, `no-new-privileges` and a process limit. Every catalog earner image is pinned to a version or a digest.
 - **Your LAN stays private.** New Docker installs fence earners off your LAN, the host, your tailnet and cloud metadata ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). An upgraded install turns the fence on from the Fleet page. You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
 - **Your logins stay on your disk**, encrypted. The dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs. No telemetry, no fee, no key server.
@@ -99,7 +99,7 @@ Open [http://localhost:8080](http://localhost:8080). Get the one-time token from
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->24<!-- /n --> in beta, <!-- n:catalogued -->75<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
+CashPilotClub supports <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->24<!-- /n --> in beta, <!-- n:catalogued -->75<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
 <sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
@@ -133,7 +133,7 @@ CashPilotClub supports <!-- n:active -->39<!-- /n --> active services and <!-- n
 
 **Is bandwidth sharing safe?** These services route other people's traffic (market research, ad verification, price checks) through your connection, so strangers use your IP. Read each provider's terms, and read [Protecting your home network](https://geiserx.github.io/CashPilot/home-network-security/) before running them on a LAN you care about. This is not legal advice.
 
-**Can I run it on a VPS?** The services marked residential-only will not pay, or will ban, a datacenter IP. The others run anywhere and are the way to add machines without more home hardware.
+**Can I run it on a VPS?** CashPilotClub itself runs anywhere. The services marked residential-only will not pay, or will ban, a datacenter IP. The ones whose guide says they run on a VPS are the way to add machines without more home hardware; for the rest the provider does not say.
 
 **Where are my credentials?** Encrypted at rest in SQLite with a key at `/data/.fernet_key`. Back that file up: without it nothing can be decrypted. More in the [FAQ](https://geiserx.github.io/CashPilot/faq/).
 
