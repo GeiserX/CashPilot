@@ -25,8 +25,18 @@ client with the Docker API can still read the file through ``docker cp`` (the
 archive endpoint) or ``docker exec``. It keeps them out of ``docker inspect``,
 the container config and every copy of that config.
 
-Off by default, so nothing changes until the owner sets the variable. A
-service can opt out with ``docker.secrets_in_file: false`` in its catalog
+Which mode a worker runs in (resolve()):
+
+* ``CASHPILOT_EARNER_SECRETS=file`` or ``=env``: that, always.
+* Unset: ``file`` on a new install, the same rule the LAN fence uses. The
+  worker writes /data/.earner_secrets_file the first time it resolves to
+  ``file``, and from then on keeps it. A worker with no earner whose
+  credentials sit in Docker's config counts as new. An upgraded worker with
+  such earners stays on ``env`` until the owner switches it from Settings
+  (enable()), which writes the same file; the dashboard then redeploys each
+  earner. Deleting the file, with no such earner left, changes nothing.
+
+A service can opt out with ``docker.secrets_in_file: false`` in its catalog
 entry. Custom services always keep the plain environment.
 """
 
@@ -45,10 +55,27 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: The worker's setting: "file" turns this on, anything else leaves it off.
+#: The worker's setting: "file" turns this on, any other value leaves it off,
+#: and no value lets the worker choose (resolve()).
 MODE_ENV = "CASHPILOT_EARNER_SECRETS"
 MODE_FILE = "file"
 MODE_ENV_VALUE = "env"
+
+#: Written in the worker's /data once it runs in ``file`` without the setting:
+#: a new install, or the owner's switch. Its presence keeps the worker there.
+FILE_MARKER = Path(os.getenv("CASHPILOT_DATA_DIR", "/data")) / ".earner_secrets_file"
+
+#: Where the mode came from: the setting, or the worker's own choice.
+SOURCE_SETTING = "setting"
+SOURCE_DEFAULT = "default"
+
+#: What resolve() last decided without the setting; None until it ran.
+_resolved: str | None = None
+
+
+class SwitchRefused(Exception):
+    """The switch to ``file`` cannot be made here; the message says what to do."""
+
 
 #: The folder in the earner. The socket proxy's container_archive rule allows
 #: writes here and nowhere else (app/socket_policy.py), the tunnel sidecar's too.
@@ -70,10 +97,106 @@ VOLUME_LABEL = "cashpilot.secret-env-for"
 VOLUME_PREFIX = "cashpilot-secret-"
 
 
-def mode() -> str:
-    """This worker's setting, read on each deploy."""
+def setting() -> str | None:
+    """The owner's CASHPILOT_EARNER_SECRETS, as "file" or "env", or None when it is not set."""
     value = os.getenv("CASHPILOT_EARNER_SECRETS", "").strip().lower()
+    if not value:
+        return None
     return MODE_FILE if value == MODE_FILE else MODE_ENV_VALUE
+
+
+def source() -> str:
+    """The mode's origin: "setting" when CASHPILOT_EARNER_SECRETS decides it, else "default"."""
+    return SOURCE_SETTING if setting() is not None else SOURCE_DEFAULT
+
+
+def _remembered() -> bool:
+    try:
+        return FILE_MARKER.is_file()
+    except OSError:
+        return False
+
+
+def _remember() -> None:
+    """Record ``file`` in /data. Raises OSError: the switch must not claim a mode it will lose."""
+    if not FILE_MARKER.is_file():
+        FILE_MARKER.parent.mkdir(parents=True, exist_ok=True)
+        FILE_MARKER.write_text("file\n")
+
+
+def mode() -> str:
+    """This worker's mode, as resolve() last decided it. Never calls Docker."""
+    chosen = setting()
+    if chosen is not None:
+        return chosen
+    if _remembered():
+        return MODE_FILE
+    return _resolved or MODE_ENV_VALUE
+
+
+def in_config(attrs: dict[str, Any], service_of: Any) -> bool:
+    """Whether a managed container keeps a catalog secret in Docker's config, from its attrs."""
+    config = attrs.get("Config") if isinstance(attrs.get("Config"), dict) else {}
+    labels = config.get("Labels") if isinstance(config.get("Labels"), dict) else {}
+    from app.constants import LABEL_SERVICE
+
+    slug = str(labels.get(LABEL_SERVICE) or "")
+    if not slug or is_shimmed(attrs):
+        return False
+    service = service_of(slug) if service_of else None
+    if not covers(service, slug):
+        return False
+    keys = set(secret_keys(service))
+    return any(str(item).split("=", 1)[0] in keys for item in config.get("Env") or [])
+
+
+def resolve(containers: list[Any], service_of: Any) -> str:
+    """Decide the mode with no setting, from the managed containers. Returns mode().
+
+    ``file`` when no container keeps a catalog secret in Docker's config (a
+    new install, or one whose earners are all in files already), and the
+    choice is written to /data so it holds once earners exist. ``env``
+    otherwise: an upgraded install keeps what it has until the owner switches.
+    """
+    global _resolved
+    if setting() is not None or _remembered():
+        return mode()
+    legacy = any(
+        in_config(c.attrs if isinstance(getattr(c, "attrs", None), dict) else {}, service_of) for c in containers
+    )
+    if legacy:
+        _resolved = MODE_ENV_VALUE
+        return mode()
+    try:
+        _remember()
+    except OSError as exc:
+        logger.warning(
+            "Could not record the earner credentials mode in %s (%s). Make /data writable: until then this worker "
+            "would go back to keeping credentials in Docker's config once it has earners.",
+            FILE_MARKER,
+            exc,
+        )
+    _resolved = MODE_FILE
+    return mode()
+
+
+def switch_to_file() -> None:
+    """The owner's one-click switch on an upgraded worker. Raises SwitchRefused or OSError."""
+    global _resolved
+    chosen = setting()
+    if chosen == MODE_FILE:
+        return
+    if chosen is not None:
+        raise SwitchRefused(
+            f"This worker has {MODE_ENV}={os.getenv(MODE_ENV, '').strip()}. Remove that setting and recreate the "
+            "worker's container (docker compose up -d), or set it to file, then try again."
+        )
+    if not shim_available():
+        raise SwitchRefused(
+            f"This worker image has no {SHIM_BINARY}, so it cannot keep credentials in a file. Update the worker first."
+        )
+    _remember()
+    _resolved = MODE_FILE
 
 
 def shim_available() -> bool:

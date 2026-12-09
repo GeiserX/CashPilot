@@ -24,6 +24,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import time
@@ -1017,6 +1018,11 @@ async def _send_heartbeat() -> None:
         # Docker's container config (app/secret_env.py); each container's shape
         # says whether it got that.
         payload["system_info"]["earner_secrets"] = secret_env.mode() if secret_env.shim_available() else "unavailable"
+        # "setting" when CASHPILOT_EARNER_SECRETS decides it, "default" when this
+        # worker chose (file on a new install, env on an upgraded one until the
+        # owner switches it from Settings: POST /api/earner-secrets).
+        payload["system_info"]["earner_secrets_source"] = secret_env.source()
+        payload["system_info"]["features"].append("earner_secrets_switch")
         payload["system_info"]["gpu_grants"] = {
             service["slug"]: grant
             for service in (_catalog_get_services() if _catalog_get_services else [])
@@ -1363,6 +1369,14 @@ async def _wait_for_docker_loop() -> None:
         "Docker: direct (%s, came back after start)",
         "through the socket proxy" if orchestrator.proxied() else "direct socket",
     )
+    if problem := await asyncio.to_thread(_bind_list_problem_from_docker):
+        # Too late to fail the start: stop the worker instead, before it does
+        # anything through Docker. Its restart policy brings it back to the
+        # start's own check, which then refuses with the same sentence.
+        logger.error("%s", _BIND_LIST_REFUSAL.format(problem=problem))
+        os.kill(os.getpid(), signal.SIGTERM)
+        return
+    await asyncio.to_thread(_resolve_earner_secrets)
     await _hold_direct_earners()
     lan_fence.set_egress_ip(await _detect_egress_ip())
     # The fence before the guard pass that may start a fence-gated node.
@@ -1510,12 +1524,59 @@ def _get_local_ip() -> str:
 # ---------------------------------------------------------------------------
 
 
+_BIND_LIST_REFUSAL = (
+    "The CashPilotClub worker will not start: {problem} "
+    "Change the setting, then recreate the worker and the socket proxy (docker compose up -d)."
+)
+
+
+def _bind_list_problem_from_docker() -> str | None:
+    """The bind-list check that needs Docker, behind the proxy only. Never raises."""
+    if not orchestrator.proxied():
+        return None
+    try:
+        return orchestrator.bind_list_problem_from_docker(orchestrator._get_client())
+    except Exception as exc:  # noqa: BLE001 - the start's own check already ran
+        logger.info("Could not check the bind list against Docker: %s", exc)
+        return None
+
+
+def _resolve_earner_secrets() -> None:
+    """Choose where earner credentials go when CASHPILOT_EARNER_SECRETS is unset (secret_env.resolve). Never raises."""
+    try:
+        logger.info(
+            "Earner credentials: %s (%s)",
+            orchestrator.resolve_earner_secrets(orchestrator._get_client()),
+            "CASHPILOT_EARNER_SECRETS" if secret_env.source() == secret_env.SOURCE_SETTING else "chosen by the worker",
+        )
+    except Exception as exc:  # noqa: BLE001 - each deploy decides again
+        logger.warning("Could not choose where earner credentials go: %s", exc)
+
+
+def _refuse_unsafe_bind_list(problem: str | None = None) -> None:
+    """Refuse to start behind the proxy with a bind list that lets a container reach the host's root.
+
+    The proxy compares bind paths as text, so the list itself decides whether
+    a compromised worker can climb to ``/`` (orchestrator.bind_list_problem).
+    A raw-socket worker is root on its host anyway, so it is not refused.
+    """
+    if problem is None and orchestrator.proxied():
+        problem = orchestrator.bind_list_problem()
+    if problem:
+        message = _BIND_LIST_REFUSAL.format(problem=problem)
+        logger.error("%s", message)
+        raise RuntimeError(message)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _heartbeat_task, _fence_task, _activity_task, _guard_task, _started_at
 
     _started_at = time.monotonic()
     logger.info("CashPilot Worker '%s' starting", WORKER_NAME)
+    # Before anything reaches Docker: a bind list the proxy would let a
+    # compromised worker climb to the host's root through (orchestrator.bind_list_problem).
+    _refuse_unsafe_bind_list()
     docker_mode = "direct" if await asyncio.to_thread(orchestrator.docker_available) else "monitor-only"
     logger.info(
         "Docker: %s (%s)", docker_mode, "through the socket proxy" if orchestrator.proxied() else "direct socket"
@@ -1531,6 +1592,8 @@ async def lifespan(app: FastAPI):
     # (docs/isolation.md). The public IP is looked up first (bounded by
     # _EGRESS_TOTAL_TIMEOUT), so the first table drops it unless that lookup fails.
     if docker_mode == "direct":
+        _refuse_unsafe_bind_list(await asyncio.to_thread(_bind_list_problem_from_docker))
+        await asyncio.to_thread(_resolve_earner_secrets)
         # First of all: Docker starts a direct earner again after a reboot, and on
         # a CASHPILOT_PROXIED_ONLY worker each second it runs is traffic from this
         # box's own IP (app/route_gate.py).
@@ -4037,6 +4100,35 @@ async def api_isolation(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    except (DockerException, requests.exceptions.RequestException):
+        raise HTTPException(status_code=503, detail=t("worker.worker_s_docker_daemon_did_2")) from None
+
+
+@app.post("/api/earner-secrets")
+async def api_earner_secrets(request: Request) -> dict[str, Any]:
+    """Keep earner credentials in a file from now on, on an upgraded worker (app/secret_env.py).
+
+    Records the choice in /data and answers with the services whose running
+    containers still keep a credential in Docker's config: the dashboard
+    redeploys each one. Asked again, it only answers. There is no way back
+    from here on purpose: CASHPILOT_EARNER_SECRETS=env on the worker is it.
+    """
+    _verify_api_key(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or body.get("enable") is not True:
+        raise HTTPException(status_code=400, detail='Send {"enable": true}. CASHPILOT_EARNER_SECRETS=env turns it off.')
+    try:
+        return await asyncio.to_thread(orchestrator.switch_earner_secrets)
+    except secret_env.SwitchRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except OSError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Could not record the choice in {secret_env.FILE_MARKER} ({exc}). Make /data writable.",
+        ) from None
     except (DockerException, requests.exceptions.RequestException):
         raise HTTPException(status_code=503, detail=t("worker.worker_s_docker_daemon_did_2")) from None
 

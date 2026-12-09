@@ -98,6 +98,19 @@ def _no_pending_worker_key():
 
 
 @pytest.fixture(autouse=True)
+def _earner_secrets_mode_per_test(monkeypatch, tmp_path):
+    """Each test starts with no earner-credentials mode chosen (app/secret_env.py).
+
+    The worker records "file" in its data folder, which the suite shares, so
+    without this one deploy's choice would hold for every test after it.
+    """
+    from app import secret_env
+
+    monkeypatch.setattr(secret_env, "FILE_MARKER", tmp_path / ".earner_secrets_file")
+    monkeypatch.setattr(secret_env, "_resolved", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_host_docker_socket(monkeypatch):
     """The worker reports a raw Docker socket beside the proxy; the test host's own socket is not one.
 

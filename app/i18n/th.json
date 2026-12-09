@@ -3539,6 +3539,62 @@
     "text": "ปกป้องแอปหารายได้บน {box}",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "Switch {box} to file mode? CashPilotClub then redeploys each earner on it that keeps a password in Docker's config, so each one restarts once. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "source": "000000000000"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "000000000000"
+  },
+  "app.es.switch.later": {
+    "text": "These move the next time they are deployed: {names}.",
+    "source": "000000000000"
+  },
+  "app.es.switch.move": {
+    "text": "Redeploy them now",
+    "source": "000000000000"
+  },
+  "app.es.switch.moving": {
+    "text": "Redeploying {slug} ({i} of {n})…",
+    "source": "000000000000"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "source": "000000000000"
+  },
+  "app.es.switch.offer": {
+    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "source": "000000000000"
+  },
+  "app.es.switch.on": {
+    "text": "File mode is on.",
+    "source": "000000000000"
+  },
+  "app.es.switch.on_failed": {
+    "text": "Could not switch to file mode: {error}",
+    "source": "000000000000"
+  },
+  "app.es.switch.on_moved": {
+    "text": "File mode is on. Redeployed: {names}.",
+    "source": "000000000000"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} Not done: {failed}",
+    "source": "000000000000"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "source": "000000000000"
+  },
+  "app.es.switch.turn_on": {
+    "text": "Switch to file mode",
+    "source": "000000000000"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Switching to file mode…",
+    "source": "000000000000"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, other {แอปหารายได้ # รายการที่ต้องติดตั้งใช้งานใหม่หลังขั้นตอนที่ 2}}",
     "source": "987f0a6aa92a"

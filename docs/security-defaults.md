@@ -90,7 +90,7 @@ docker exec cashpilot-ui cat /data/.fernet_key
 
 Restoring onto a fresh volume: pass the saved value as `CASHPILOT_ENCRYPTION_KEY`. An existing key file always wins over the environment variable, so setting it on a running instance is safe and changes nothing. A key that decrypts none of the stored credentials stops the start.
 
-The key file sits in the same volume as the database, so a copy of `/data` decrypts everything. To keep the key outside it (a Docker secret, Infisical, Vault, 1Password, Bitwarden), see [Encryption key outside the data folder](encryption-key.md). To keep earner passwords out of `docker inspect`, see [Earner credentials outside Docker](earner-secrets.md).
+The key file sits in the same volume as the database, so a copy of `/data` decrypts everything. To keep the key outside it (a Docker secret, Infisical, Vault, 1Password, Bitwarden), see [Encryption key outside the data folder](encryption-key.md). New installs keep earner passwords out of `docker inspect`; to move an upgraded install, see [Earner credentials outside Docker](earner-secrets.md).
 
 Note this is a **different key** from `CASHPILOT_SECRET_KEY`, which only signs login sessions.
 
@@ -270,17 +270,26 @@ binds an allowed folder could plant `evil -> /` in it, and a second container
 that binds `<folder>/evil` got the host's `/` and its socket. Now the proxy
 refuses `<folder>/evil`, a folder under an entry, and any spelling with a
 trailing slash, `//`, `.` or `..`. It refuses to start when an entry is spelled
-that way. One two-step way is left, and only when you list nested paths:
+that way. One two-step way was left when you list nested paths:
 
 - **A listed path inside another.** If one entry sits inside another, with
   your compose folder counted as an entry (a path inside it, or a path that
   holds it), a container that binds the outer one can
   replace the inner one with `evil -> /`, and a second container that binds
-  the inner one gets the host's `/`. Keep every entry apart from the others
-  and from your compose folder. With both variables unset, no host folder is
+  the inner one gets the host's `/`. With both variables unset, no host folder is
   bindable at all: the stand-ins the compose file uses for them are paths
   under the null device, where Docker cannot create a folder, so nothing can
   be planted there.
+
+The worker now refuses to start behind the proxy with such a list, so a
+compromised worker never runs with one. Its log names the two entries. It
+compares each spelling the proxy could read differently: a trailing slash,
+upper and lower case, `/var/run` as `/run`, and the links it can see. It also
+refuses an entry that is `/`, holds the Docker socket or Docker's data folder,
+is or sits under a system folder (`/etc`, `/usr`, `/proc` and the like), is or
+holds `/root` or `/home`, sits inside or holds a folder the worker mounts
+itself (its `/data`), or is empty (`/a,,/b`). A worker on the raw socket is not
+checked: it is root on its host already.
 
 What the worker itself enforces on top, for deploys sent through its API:
 

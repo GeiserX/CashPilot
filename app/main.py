@@ -15689,6 +15689,20 @@ async def api_worker_isolation(request: Request, worker_id: int) -> dict[str, An
     return await _proxy_to_worker(worker_id, "POST", "/api/isolation", json={"enable": True}, timeout=60)
 
 
+@app.post("/api/workers/{worker_id}/earner-secrets")
+async def api_worker_earner_secrets(request: Request, worker_id: int) -> dict[str, Any]:
+    """Keep a worker's earner credentials in a file from now on (app/secret_env.py).
+
+    Owner only. For an upgraded worker that still keeps them in Docker's
+    config because CASHPILOT_EARNER_SECRETS is unset. The worker records the
+    choice and answers with the services whose containers still hold a
+    credential in their config; the Settings page redeploys them. There is no
+    way back here on purpose: CASHPILOT_EARNER_SECRETS=env on the worker is it.
+    """
+    _require_owner(request)
+    return await _proxy_to_worker(worker_id, "POST", "/api/earner-secrets", json={"enable": True}, timeout=60)
+
+
 class WorkerRetire(BaseModel):
     client_id: str
 
