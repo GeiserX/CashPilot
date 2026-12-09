@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "Gebruik het e-mailadres en wachtwoord van je MystNodes-account (dezelfde als op <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST per vriend wiens node 5 MYST verdient (alleen residentiële IP-adressen)"
-  source: "5b851641f2a7"
+  text: "1% tot 5% van de maandelijkse inkomsten van je gekwalificeerde vrienden, afhankelijk van je level (een vriend kwalificeert zich met 14 dagen uptime in de maand; alleen residentiële IP's)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST zodra je node zijn eerste 5 MYST verdient (residentieel IP-adres, node geclaimd op mystnodes.com)"
-  source: "0368a5944c49"
+  text: "5% bonus op je inkomsten in je eerste maand"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Claim de MystNodes-beloningen van vorige maand"
   source: "2d467a0c60a5"

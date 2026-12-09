@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "Используйте эл. почту и пароль аккаунта MystNodes (те же, что и на <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST за каждого друга, чей узел заработает 5 MYST (только домашние IP)"
-  source: "5b851641f2a7"
+  text: "От 1% до 5% ежемесячного дохода ваших квалифицированных друзей, в зависимости от уровня (друг квалифицируется после 14 дней работы в месяце; только домашние IP)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST, когда ваш узел заработает первые 5 MYST (домашний IP, узел привязан на mystnodes.com)"
-  source: "0368a5944c49"
+  text: "Бонус 5% к вашему доходу в первый месяц"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Получите вознаграждения MystNodes за прошлый месяц"
   source: "2d467a0c60a5"

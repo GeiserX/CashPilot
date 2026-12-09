@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "ใช้อีเมลและรหัสผ่านบัญชี MystNodes (เหมือนกับ <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)"
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST ต่อเพื่อนหนึ่งคนที่โหนดได้รับ 5 MYST (IP ที่อยู่อาศัยเท่านั้น)"
-  source: "5b851641f2a7"
+  text: "1% ถึง 5% ของรายได้รายเดือนจากเพื่อนที่ผ่านเกณฑ์ ตามเลเวล (เพื่อนผ่านเกณฑ์เมื่อออนไลน์ 14 วันในเดือนนั้น; เฉพาะ IP ที่พักอาศัย)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST เมื่อโหนดได้รับ 5 MYST แรก (IP ที่อยู่อาศัย และเคลมโหนดบน mystnodes.com แล้ว)"
-  source: "0368a5944c49"
+  text: "โบนัส 5% จากรายได้ของคุณในเดือนแรก"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "เคลมรางวัล MystNodes ของเดือนที่แล้ว"
   source: "2d467a0c60a5"
