@@ -215,3 +215,9 @@ rating:
     kind: terms
     source: https://traffmonetizer.io/
     checked_on: "2026-12-03"
+
+incidents:
+  - date: "2026-11-02"
+    title: "Google names the Traffmonetizer SDK in the XCPE TV-box botnet"
+    source_url: "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet"
+    summary: "Google's threat intelligence team found the Traffmonetizer SDK started on infected Android TV boxes, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Traffmonetizer ran the botnet."

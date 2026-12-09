@@ -254,6 +254,10 @@ What a cited con or pro may rest on:
 - Honeygain's terms name market research, brand protection and web analytics companies as buyers. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-12-03.
 - Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use. [Source](https://support.honeygain.com/hc/en-us/articles/30688324352668-Is-Honeygain-safe), checked 2026-12-03.
 
+**Notable incidents**
+
+- **2026-11-02 — Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet**: Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet. [Source](https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet).
+
 <a id="kryptex-pearl"></a>
 
 ### Kryptex Pool (Pearl)
@@ -649,6 +653,10 @@ What a cited con or pro may rest on:
 - Earn.fm publishes its own Docker image, earnfm/earnfm-client. [Source](https://hub.docker.com/r/earnfm/earnfm-client), checked 2026-11-04.
 - Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-12-03.
 - TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
+
+**Notable incidents**
+
+- **2026-11-02 — Google names EarnFM's Fleet SDK in the XCPE TV-box botnet**: Google's threat intelligence team found EarnFM's Fleet SDK loaded on infected Android TV boxes by another proxy SDK, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say EarnFM ran the botnet. [Source](https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet).
 
 <a id="ocean"></a>
 
@@ -1233,6 +1241,10 @@ What a cited con or pro may rest on:
 - Traffmonetizer publishes its own Docker image, traffmonetizer/cli_v2. [Source](https://hub.docker.com/r/traffmonetizer/cli_v2), checked 2026-11-04.
 - Our USDT payout arrived on Arbitrum about two and a half days after we requested it. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
 - TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic. [Source](https://traffmonetizer.io/), checked 2026-12-03.
+
+**Notable incidents**
+
+- **2026-11-02 — Google names the Traffmonetizer SDK in the XCPE TV-box botnet**: Google's threat intelligence team found the Traffmonetizer SDK started on infected Android TV boxes, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Traffmonetizer ran the botnet. [Source](https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet).
 
 <a id="urnetwork"></a>
 
