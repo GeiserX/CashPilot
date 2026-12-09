@@ -110,11 +110,14 @@ def scan_one(trivy: str, ref: str, platform: str) -> dict:
     raise RuntimeError(f"{ref}: {last}")
 
 
-def verify(summary: dict, expected: dict[str, list[str]]) -> list[str]:
+def verify(summary: dict, expected: dict[str, dict]) -> list[str]:
     """Why the summary cannot be published, or an empty list."""
     problems = []
     if not expected:
         problems.append("the catalog has no pinned images: the catalog read is broken")
+    tool = summary.get("trivy")
+    if not isinstance(tool, dict) or not tool.get("version") or not tool.get("db_updated_at"):
+        problems.append("the summary has no Trivy version or DB date")
     images = summary.get("images")
     if not isinstance(images, list):
         return problems + ["the summary has no image list"]
@@ -139,7 +142,6 @@ def verify(summary: dict, expected: dict[str, list[str]]) -> list[str]:
 
 def scan(trivy: str, services_dir: Path, now: dt.datetime) -> dict:
     expected = pinned_images(services_dir)
-    tool = trivy_version(trivy)
     images = []
     for ref, pinned in expected.items():
         entry = {
@@ -163,6 +165,10 @@ def scan(trivy: str, services_dir: Path, now: dt.datetime) -> dict:
             # (a static binary on an empty base), so zero counts say nothing.
             entry["packages_found"] = bool(report.get("Results"))
         images.append(entry)
+    # Read Trivy's version after scanning: on a fresh runner, the VulnerabilityDB
+    # is downloaded during the first image scan, so calling `trivy version`
+    # beforehand leaves db_updated_at and db_version null.
+    tool = trivy_version(trivy)
     return {
         "schema": SCHEMA,
         "about": "Known CVEs in each upstream earner image the catalog pins, as reported by Trivy. "
