@@ -8643,6 +8643,10 @@
     "text": "Nasa labas pa ng isolated network ang mga earner app na ito at kaya nilang abutin ang LAN mo: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Hindi naka-set up sa {network} ang mga earner app na ito, ang network kung saan pinapatakbo ng worker na ito ang mga earner app: {names}. Naaabot ng earner app na nasa ibang network ang lahat ng naaabot ng network na iyon, at bumabalik sa dati nitong network ang inilipat nang mano-mano kapag ginawa itong muli. I-redeploy ang bawat isa mula sa page ng serbisyo nito para mailagay sa {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Tumatakbo sa Podman ang worker na ito, na hindi pa kayang lagyan ng bakod ng CashPilot, kaya nasa default network ng Podman ang mga earner app nito at kaya nilang abutin ang LAN mo at ang host na ito.",
     "source": "f264ec820120"

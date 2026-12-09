@@ -8643,6 +8643,10 @@
     "text": "Các ứng dụng kiếm tiền này vẫn nằm ngoài mạng cách ly và có thể truy cập LAN của bạn: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Các ứng dụng kiếm tiền này không được thiết lập trên {network}, mạng mà worker này chạy các ứng dụng kiếm tiền: {names}. Ứng dụng kiếm tiền trên mạng khác có thể truy cập mọi thứ mạng đó truy cập được, và ứng dụng được chuyển bằng tay sẽ quay về mạng cũ khi được tạo lại. Triển khai lại từng ứng dụng từ trang dịch vụ của nó để đưa nó vào {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Worker này chạy trên Podman, mà CashPilot chưa dựng hàng rào được, nên các ứng dụng kiếm tiền của nó nằm trên mạng mặc định của Podman và có thể truy cập LAN của bạn cũng như máy chủ này.",
     "source": "f264ec820120"

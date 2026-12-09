@@ -8643,6 +8643,10 @@
     "text": "Ces apps de gains sont encore hors du réseau isolé et peuvent joindre votre LAN : {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Ces apps de gains ne sont pas configurées sur {network}, le réseau sur lequel ce worker exécute les apps de gains : {names}. Une app de gains sur un autre réseau joint tout ce que ce réseau joint, et une app déplacée à la main revient sur son ancien réseau quand elle est recréée. Redéployez chacune depuis la page de son service pour la mettre sur {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Ce worker tourne sous Podman, que CashPilot ne sait pas encore entourer d'une barrière : ses apps de gains se trouvent donc sur le réseau par défaut de Podman et peuvent joindre votre LAN et cet hôte.",
     "source": "f264ec820120"

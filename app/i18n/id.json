@@ -8643,6 +8643,10 @@
     "text": "Aplikasi penghasil berikut masih di luar jaringan terisolasi dan dapat menjangkau LAN Anda: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Aplikasi penghasil berikut tidak disiapkan di {network}, jaringan tempat worker ini menjalankan aplikasi penghasil: {names}. Aplikasi penghasil di jaringan lain dapat menjangkau apa pun yang dijangkau jaringan itu, dan yang dipindahkan secara manual kembali ke jaringan lamanya saat dibuat ulang. Terapkan ulang masing-masing dari halaman layanannya untuk menempatkannya di {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Worker ini berjalan di Podman, yang belum dapat dipagari CashPilot, jadi aplikasi penghasilnya berada di jaringan bawaan Podman dan dapat menjangkau LAN Anda dan host ini.",
     "source": "f264ec820120"
