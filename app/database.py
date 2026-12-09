@@ -4304,10 +4304,11 @@ async def move_worker_client_id(row_id: int, old: str, new: str) -> bool:
     settings, and the phone can stop sending the old name.
 
     One transaction. It moves nothing when the row no longer has ``old`` or a
-    row with ``new`` exists, because two rows cannot share one id. What is keyed
+    row with ``new`` exists, because two rows cannot share one id. A row that
+    has ``new`` already counts as moved: a report that overlapped the move. What is keyed
     on the client id moves with the row: the per-worker settings
-    (``worker_<id>_<setting>``), a token's binding and earnings readings the
-    client pushed under its id. Every other table keys a worker on its row id.
+    (``worker_<id>_<setting>``), a token's binding, earnings readings the
+    client pushed under its id and its worker and Docker alerts. Every other table keys a worker on its row id.
     """
     if not old or not new or old == new:
         return False
@@ -4316,8 +4317,13 @@ async def move_worker_client_id(row_id: int, old: str, new: str) -> bool:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
         try:
-            cursor = await db.execute("SELECT 1 FROM workers WHERE id = ? AND client_id = ?", (row_id, old))
-            if await cursor.fetchone() is None:
+            cursor = await db.execute("SELECT client_id FROM workers WHERE id = ?", (row_id,))
+            found = await cursor.fetchone()
+            if found is not None and found["client_id"] == new:
+                # A report that overlapped the move: the row is where it asked.
+                await db.rollback()
+                return True
+            if found is None or found["client_id"] != old:
                 await db.rollback()
                 return False
             cursor = await db.execute("SELECT 1 FROM workers WHERE client_id = ?", (new,))
@@ -4327,6 +4333,11 @@ async def move_worker_client_id(row_id: int, old: str, new: str) -> bool:
             await db.execute("UPDATE workers SET client_id = ? WHERE id = ?", (new, row_id))
             await db.execute("UPDATE enrollment_tokens SET client_id = ? WHERE client_id = ?", (new, old))
             await db.execute("UPDATE earnings SET source = ? WHERE source = ?", (new, old))
+            # An offline alert stored under the old id would never clear, and
+            # would show the old name in the bell for good.
+            await db.execute(
+                "UPDATE alerts SET subject = ? WHERE kind IN ('worker', 'docker') AND subject = ?", (new, old)
+            )
             # Settings keys are "worker_<client id>_<setting>". substr, not LIKE,
             # because an old id may hold "_" or "%". A key that belongs to another
             # worker whose id starts with "<old>_" stays where it is.
