@@ -23,7 +23,8 @@ fi
 # If Docker socket exists, ensure the cashpilot user can access it. A worker
 # whose DOCKER_HOST is the socket proxy never uses the raw socket, so a raw
 # socket left mounted (an Unraid worker edited for the proxy that kept its
-# Docker Socket path) gets no group: the app reports the mix on its status page.
+# Docker Socket path) gets no group. The cashpilot user then cannot open it, and
+# the app reports "proxy" with a note on its status page.
 SOCK=/var/run/docker.sock
 case "${DOCKER_HOST:-}" in
   unix:///run/cashpilot-docker/*) SOCK= ;;

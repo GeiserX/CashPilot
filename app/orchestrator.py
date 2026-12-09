@@ -62,7 +62,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-from app import gpu, layers, route_gate, secret_env, socket_policy, version  # noqa: E402
+from app import custom_services, gpu, layers, route_gate, secret_env, socket_policy, version  # noqa: E402
 from app.constants import (  # noqa: E402
     CASHPILOT_DEPLOYED,
     CONTAINER_PREFIX,
@@ -310,17 +310,33 @@ def raw_socket_mounted() -> bool:
         return False
 
 
+def raw_socket_usable() -> bool:
+    """True when the raw socket is in this container and this process may open it.
+
+    A Unix socket answers connect() to whoever may write to its file, so the
+    file's owner, group and mode decide. A Home Assistant add-on always has the
+    host's socket (root, the docker group, 0660) at this path, while the worker
+    runs as a user outside that group and reaches Docker through the proxy.
+    Only the write bit is tested: a socket the user may write but not read
+    still connects (unix(7)), so asking for read too would call it unusable.
+    """
+    return raw_socket_mounted() and os.access(RAW_SOCKET, os.W_OK)
+
+
 def docker_access() -> str:
     """How the worker reaches Docker, for the status page and the heartbeat.
 
     "proxy" or "socket"; "proxy_and_socket" when DOCKER_HOST points at the proxy
-    but the raw socket is still mounted, as on an Unraid worker edited for the
-    proxy that kept its Docker Socket path. The worker does not use that socket,
-    but anything in the container could, so the proxy protects nothing yet.
+    but the worker's user can still open the raw socket. The worker does not use
+    that socket, but anything running as its user could, so the proxy protects
+    nothing yet. A raw socket the worker's user cannot open is reported as
+    "proxy", and the status page adds a note. That is the case on an Unraid
+    worker edited for the proxy that kept its Docker Socket path (the entrypoint
+    gives the worker's user no group for it) and on the Home Assistant add-on.
     """
     if not proxied():
         return "socket"
-    return "proxy_and_socket" if raw_socket_mounted() else "proxy"
+    return "proxy_and_socket" if raw_socket_usable() else "proxy"
 
 
 _policy_digest: str | None = None
@@ -5934,6 +5950,36 @@ def _self_container(client: docker.DockerClient):
         except (NotFound, APIError):
             continue
     return None
+
+
+#: The image to run the fence helper and the probes from when the worker cannot
+#: inspect its own container. The Home Assistant add-on hides its container from
+#: the worker on purpose (it holds the host's raw socket), so it names the worker
+#: image here, pinned by digest.
+HELPER_IMAGE_ENV = "CASHPILOT_HELPER_IMAGE"
+
+
+def helper_image(client: docker.DockerClient, fallback: bool = True) -> str | None:
+    """The image the worker's helpers and probes run from.
+
+    Its own container's image when it can see that container; else the image
+    CASHPILOT_HELPER_IMAGE names; else, with ``fallback``, the published worker
+    image of this version, which the fence helper has always fallen back to.
+    """
+    me = _self_container(client)
+    image = ((me.attrs or {}).get("Image") or None) if me is not None else None
+    if image:
+        return image
+    named = os.getenv("CASHPILOT_HELPER_IMAGE", "").strip()
+    if named:
+        if len(named) <= custom_services.IMAGE_MAX_LEN and custom_services.IMAGE_REF.fullmatch(named):
+            return named
+        logger.warning("%s=%r is not an image reference; ignored", HELPER_IMAGE_ENV, named)
+    if not fallback:
+        return None
+    from app import version
+
+    return f"drumsergio/cashpilot-worker:{version.current()}"
 
 
 def _compose_project(container: Any) -> dict[str, str]:
