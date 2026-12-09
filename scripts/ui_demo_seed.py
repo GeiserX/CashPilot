@@ -16,8 +16,8 @@ on cashpilot.club is exported from that account (scripts/ui_demo_export.mjs).
 
 The data dir is wiped first, but only if it is empty or was seeded by this
 script before (it carries a ``.cashpilot-ui-demo`` marker); anything else is
-refused. Expect a fenced fleet of three boxes (nas-01, pi-kitchen and a desktop
-with a GPU) running earners from six groups: bandwidth (Honeygain,
+refused. Expect a fenced fleet of three boxes (nas-01, pi-kitchen and a desktop)
+running earners from six groups: bandwidth (Honeygain,
 Traffmonetizer, MystNodes), storage (Storj), mining (XMRig, read through
 SupportXMR), sensors (onocoy), and Grass and Salad running outside the fleet.
 60 days of balance history in USD, MYST, XMR and GRASS points, two confirmed
@@ -132,14 +132,7 @@ WORKERS = {
     },
     "desktop": {
         "client_id": "demo-desktop",
-        "system_info": _fenced(
-            "desktop",
-            "Linux 6.8.0-49-generic",
-            "x86_64",
-            "198.51.100.23",
-            (412, 931),
-            {"available": True, "vendors": {"nvidia": {"render_nodes": ["/dev/dri/renderD128"]}}},
-        ),
+        "system_info": _fenced("desktop", "Linux 6.8.0-49-generic", "x86_64", "198.51.100.23", (412, 931), None),
         "containers": [
             ("honeygain", "running", 1.6, 34),
             ("xmrig", "running", 42.0, 280),
