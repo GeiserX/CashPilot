@@ -1431,6 +1431,10 @@
     "text": "Bản sao qua proxy đang dừng.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Gửi danh sách dưới dạng JSON với trường \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Proxy này đã đạt giới hạn",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "Loại phải là socks5, http hoặc tailscale",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub không phân biệt được máy chủ với tên người dùng trên dòng này. Hãy viết dưới dạng URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Máy chủ không phải tên máy chủ hay địa chỉ IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Hãy chọn SOCKS5 hoặc HTTP làm loại cho các dòng không ghi loại.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Không hỗ trợ proxy https://. Hãy dùng địa chỉ SOCKS5 hoặc HTTP của nhà cung cấp.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Không hỗ trợ địa chỉ IPv6, vì đường hầm chạy trên IPv4. Hãy dùng địa chỉ IPv4 hoặc tên máy chủ của nhà cung cấp.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Không tìm thấy cổng. Hãy viết dòng dưới dạng host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Dòng này có mật khẩu nhưng không có tên người dùng.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Địa chỉ proxy kết thúc ở cổng: không có đường dẫn, truy vấn hay phân đoạn phía sau.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "Không hỗ trợ SOCKS4. Hãy dùng địa chỉ SOCKS5 của nhà cung cấp.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Danh sách quá dài. Mỗi lần chỉ dán tối đa {n} ký tự.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Danh sách có hơn {n} proxy. Mỗi lần chỉ thêm tối đa {n}.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Loại proxy không xác định. Hãy dùng socks5://, socks5h:// hoặc http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub không đọc được dòng này. Hãy dùng host:port, host:port:user:password, user:password@host:port hoặc một URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Một thay đổi khác đối với đường hầm của proxy này đã bắt đầu {leftover} s trước và có thể vẫn đang chạy. Hãy thử lại sau vài phút.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "Đã lưu một người dùng.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {Thêm # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {Đã thêm # proxy}}. Hãy kiểm tra từng proxy trước khi chạy bản sao qua đó.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Dán danh sách",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Kiểm tra danh sách",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Kiểm tra",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Loại",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Loại cho dòng không ghi loại",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Trùng với dòng {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Đã được thêm với tên {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Hoặc đọc từ tệp",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Mỗi dòng một proxy: URL socks5://, socks5h:// hoặc http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, hoặc máy chủ, cổng, người dùng và mật khẩu cách nhau bằng dấu phẩy hoặc tab. Các dòng bắt đầu bằng # sẽ bị bỏ qua.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Dán danh sách mà người bán proxy đưa cho bạn, hoặc tệp proxies.txt của một công cụ khác. CashPilotClub kiểm tra từng dòng trước và không thêm gì cho đến khi bạn xác nhận.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "không có",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Không có gì để thêm",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Tên",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Mỗi proxy được đặt tên theo tên này kèm một số: isp 1, isp 2. Nếu để trống, mỗi proxy được đặt tên theo máy chủ và cổng của nó.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Sẵn sàng",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Người dùng và mật khẩu được lưu ở dạng mã hóa và không bao giờ hiển thị lại.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "đã đặt",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Cho mọi proxy trong danh sách",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} sẵn sàng, {dup} đã có, {bad} cần sửa.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Một số dịch vụ cấm proxy và VPN trong điều khoản. CashPilotClub từ chối bản sao của các dịch vụ đó, và yêu cầu bạn chấp nhận rủi ro tài khoản với những dịch vụ có thể đình chỉ tài khoản của bạn.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Thêm nhiều proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilot của tôi.",

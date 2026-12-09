@@ -1431,6 +1431,10 @@
     "text": "Nakahinto ang proxied copy.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Ipadala ang listahan bilang JSON na may field na \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Naabot na ng proxy na ito ang limit nito",
     "source": "7196fa5008fe"
@@ -7295,6 +7299,58 @@
     "text": "Dapat socks5, http o tailscale ang uri",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "Hindi matukoy ng CashPilotClub kung alin ang host at alin ang user name sa linyang ito. Isulat ito bilang URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Hindi host name o IPv4 address ang host.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Pumili ng SOCKS5 o HTTP bilang uri para sa mga linyang walang nakasaad na uri.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Hindi suportado ang https:// proxy. Gamitin ang SOCKS5 o HTTP address ng provider.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Hindi suportado ang mga IPv6 address, dahil tumatakbo sa IPv4 ang tunnel. Gamitin ang IPv4 address o host name ng provider.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Walang nakitang port. Isulat ang linya bilang host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "May password ang linyang ito pero walang user name.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Nagtatapos sa port ang proxy address: walang path, query o fragment pagkatapos nito.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "Hindi suportado ang SOCKS4. Gamitin ang SOCKS5 address ng provider.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Masyadong mahaba ang listahan. Mag-paste ng hanggang {n} character lang bawat beses.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Mahigit {n} proxy ang nasa listahan. Magdagdag ng hanggang {n} lang bawat beses.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Hindi kilalang uri ng proxy. Gumamit ng socks5://, socks5h:// o http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "Hindi mabasa ng CashPilotClub ang linyang ito. Gumamit ng host:port, host:port:user:password, user:password@host:port o URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "May ibang pagbabago sa tunnel ng proxy na ito na nagsimula {leftover} s na ang nakalipas at maaaring tumatakbo pa. Subukang muli pagkalipas ng ilang minuto.",
     "source": "3161d917b9ee"
@@ -9538,6 +9594,102 @@
   "fleet.proxy.user_stored": {
     "text": "May naka-save na user.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Magdagdag ng # proxy} other {Magdagdag ng # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {Nagdagdag ng # proxy} other {Nagdagdag ng # proxy}}. I-test ang bawat isa bago ka magpatakbo ng mga kopya sa pamamagitan nito.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Mag-paste ng listahan",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Suriin ang listahan",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Pagsusuri",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Uri",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Uri para sa mga linyang wala nito",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Kapareho ng linya {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Naidagdag na bilang {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "O magbasa ng file",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Isang proxy bawat linya: mga socks5://, socks5h:// o http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, o host, port, user at password na pinaghihiwalay ng mga kuwit o tab. Nilalaktawan ang mga linyang nagsisimula sa #.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "I-paste ang listahang ibinigay sa iyo ng nagbebenta ng proxy mo, o ang proxies.txt ng ibang tool. Sinusuri muna ng CashPilotClub ang bawat linya at walang idinadagdag hangga't hindi mo kinukumpirma.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "wala",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Walang maidadagdag",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Pangalan",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Ipapangalan ang bawat proxy dito kasama ang isang numero: isp 1, isp 2. Kapag blangko, ipapangalan ang bawat isa sa host at port nito.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Handa",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Naka-encrypt na sine-save ang mga user at password at hindi na muling ipapakita.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "naka-set",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Para sa bawat proxy sa listahan",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} handa na, {dup} naroon na, {bad} kailangang ayusin.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Ipinagbabawal ng ilang serbisyo ang mga proxy at VPN sa kanilang mga tuntunin. Tinatanggihan ng CashPilotClub ang mga kopya ng mga iyon, at hinihiling sa iyong tanggapin ang panganib sa account para sa mga maaaring mag-suspend sa iyo.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Mga proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Magdagdag ng maraming proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilot ko.",
