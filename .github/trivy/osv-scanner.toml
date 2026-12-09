@@ -1,0 +1,11 @@
+# critical-control.cdx.json is the Trivy gate's positive control (control.sh):
+# a made-up SBOM that lists log4j-core 2.14.1 so the scan has a known CRITICAL
+# to find. CashPilot does not ship or use log4j. OpenSSF Scorecard runs
+# osv-scanner over the whole repository and counted this fixture as live
+# vulnerabilities, so osv-scanner skips the package in this folder only.
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.apache.logging.log4j:log4j-core"
+version = "2.14.1"
+ignore = true
+reason = "Trivy positive-control fixture, never shipped (see control.sh)"
