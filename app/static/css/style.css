@@ -1461,6 +1461,14 @@ img { max-width: 100%; }
   display: none;
 }
 
+/* A release that fixes a security problem (issue #715). It skips the weekly
+   pause, so it is the one banner that may be urgent; the error tint and edge
+   say so without turning every release into an alarm. */
+.update-banner.update-banner-security {
+  background: var(--error-soft);
+  box-shadow: inset 4px 0 0 var(--error);
+}
+
 /* Tokens, not hardcoded blues. The previous #dbeafe text and #93c5fd link were
    picked for the dark theme and had no light-theme counterpart, so in light
    mode the banner was pale blue on pale lavender. */

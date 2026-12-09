@@ -2123,6 +2123,10 @@
     "text": "CashPilot {latest} が利用できます。現在のバージョンは {current} です。",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} はセキュリティの問題を修正します。現在 {current} を実行中です。",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "アカウントに追加",
     "source": "b19cccfa0ef7"
@@ -7662,6 +7666,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: デフォルトはいずれかのテーマにする必要があり、ID は一意である必要があります",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "応答にリリースの一覧がありません",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "応答にリリースタグがありません",

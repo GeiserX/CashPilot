@@ -293,9 +293,11 @@ Three things it deliberately does not do:
 - **It never says "up to date".** Offline, firewalled, disabled, or simply not
   run yet all produce *unknown*, and unknown renders nothing at all: no error,
   no spinner, and no reassurance it has not earned.
-- **It sends nothing about you.** One unauthenticated `GET` to the public
-  releases endpoint. No request body, no identifier, and your version is not
-  reported upstream. GitHub learns that an IP asked what the latest release is.
+- **It sends nothing about you.** A few unauthenticated `GET`s a day to the
+  public releases endpoints: the newest release, and the list of recent ones to
+  learn which fix a security problem. No request body, no identifier, and your
+  version is not reported upstream. GitHub learns that an IP asked which
+  releases exist.
 
 Turn it off entirely and no connection is made:
 
@@ -304,8 +306,25 @@ environment:
   - CASHPILOT_UPDATE_CHECK=off
 ```
 
-The banner is dismissible per version. Dismiss `v1.20.1` and it stays gone until
-there is a `v1.20.2`, so it cannot become wallpaper.
+Releases can come daily, so the banner cannot be allowed to become wallpaper.
+When you dismiss it, it stays hidden for a week, whatever new releases come out
+in that week. A version you dismissed stays dismissed.
+
+A release that fixes a security problem is the exception: its banner shows at
+once, with a red edge, even inside that week, and it names the security release
+even when a newer plain one exists. It also shows for a patch in the series you
+run, which a plain patch never does. Dismiss it and it stays hidden until a
+newer security release comes out. A release counts as a security release when
+its notes have a "Security" section, which a `security:` commit gives it (see
+[Contributing](#for-contributors-security-releases) below).
+
+### For contributors: security releases
+
+Type a commit that fixes a security problem `security:` (or `security(scope):`).
+git-cliff puts it under a `### Security` heading in that release's notes, the
+dashboard reads the heading, and every install that runs an older version shows
+that release's banner at once. Any other release shows at most once a week after
+a dismissal. `fix(security):` does not count: the type, not the scope, decides.
 
 ## Notifications
 

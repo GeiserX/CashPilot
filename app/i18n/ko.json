@@ -2123,6 +2123,10 @@
     "text": "CashPilot {latest}을(를) 사용할 수 있습니다 — 현재 {current}을(를) 실행하고 있습니다.",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version}에서 보안 문제가 수정되었습니다. 현재 {current}을(를) 실행 중입니다.",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "계정에 추가",
     "source": "b19cccfa0ef7"
@@ -7662,6 +7666,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: 기본값은 테마 중 하나여야 하며 ID는 고유해야 합니다",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "응답에 릴리스 목록이 없습니다",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "응답에 릴리스 태그가 없습니다",
