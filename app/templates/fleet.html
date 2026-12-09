@@ -86,6 +86,7 @@
       <span class="block-meta">{{ t('fleet.proxies.meta_html') }}</span>
       <button class="btn btn-link explain-show" type="button" id="copy-explain-show" aria-controls="copy-explain" aria-expanded="false" hidden>{{ t('fleet.copy.explain.show') }}</button>
       <button class="btn btn-ghost btn-sm" type="button" id="proxy-add-open">{{ t('fleet.proxy.add_button') }}</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="proxy-import-open">{{ t('fleet.proxy_import.button') }}</button>
     </span>
   </div>
 
@@ -148,6 +149,38 @@
           <dt>{{ t('fleet.proxy.help.cap_title') }}</dt><dd>{{ t('fleet.proxy.help.cap') }}</dd>
         </dl>
       </div>
+    </div>
+  </details>
+
+  {# Many proxies at once (app/proxy_import.py). The list is read in the
+     browser and sent as text; the answer never holds a user or a password,
+     so the preview shows only whether each line has one. #}
+  <details class="add-worker" id="proxy-import-box">
+    <summary>{{ t('fleet.proxy_import.title') }}</summary>
+    <div class="add-worker-body wide">
+      <p class="add-worker-text">{{ t('fleet.proxy_import.lead') }}</p>
+      <form id="proxy-import-form" autocomplete="off">
+        <label class="form-label" for="proxy-import-text">{{ t('fleet.proxy_import.text') }}</label>
+        <textarea class="form-input mono" id="proxy-import-text" rows="8" spellcheck="false" placeholder="socks5://user:password@gate.example.net:7000&#10;203.0.113.20:8080:user:password" aria-describedby="proxy-import-help"></textarea>
+        <p class="form-hint" id="proxy-import-help">{{ t('fleet.proxy_import.help') }}</p>
+        <div class="form-grid">
+          <div><label class="form-label" for="proxy-import-file">{{ t('fleet.proxy_import.file') }}</label><input class="form-input" id="proxy-import-file" type="file" accept=".txt,.csv,text/plain"></div>
+          <div><label class="form-label" for="proxy-import-kind">{{ t('fleet.proxy_import.default_kind') }}</label>
+            <select class="form-input" id="proxy-import-kind"><option value="socks5">SOCKS5</option><option value="http">HTTP CONNECT</option></select></div>
+          <div><label class="form-label" for="proxy-import-prefix">{{ t('fleet.proxy_import.prefix') }}</label><input class="form-input" id="proxy-import-prefix" maxlength="60" aria-describedby="proxy-import-prefix-hint">
+            <p class="form-hint" id="proxy-import-prefix-hint">{{ t('fleet.proxy_import.prefix_hint') }}</p></div>
+        </div>
+        <fieldset class="fs"><legend>{{ t('fleet.proxy_import.shared') }}</legend>
+          <div class="form-grid">
+            <div><label class="form-label" for="proxy-import-cap">{{ t('fleet.proxy.cap') }}</label><input class="form-input" id="proxy-import-cap" type="number" min="0" step="0.1" placeholder="{{ t('fleet.proxy.cap_none') }}"></div>
+            <div><label class="form-label" for="proxy-import-pct">{{ t('fleet.proxy.pct') }}</label><input class="form-input" id="proxy-import-pct" type="number" min="10" max="100" value="90"></div>
+            <div><label class="form-label" for="proxy-import-reset">{{ t('fleet.proxy.reset') }}</label><input class="form-input" id="proxy-import-reset" type="number" min="1" max="28" placeholder="{{ t('fleet.proxy.reset_hand') }}"></div>
+            <div class="field-check"><label class="check" for="proxy-import-rotating"><input type="checkbox" id="proxy-import-rotating"> {{ t('fleet.proxy.rotating') }}</label></div>
+          </div>
+        </fieldset>
+        <div class="form-actions"><button class="btn btn-ghost" type="submit">{{ t('fleet.proxy_import.check') }}</button></div>
+      </form>
+      <div id="proxy-import-preview" aria-live="polite"></div>
     </div>
   </details>
 
@@ -2671,6 +2704,75 @@ CASHPILOT_WORKER_NAME=server-name</code>
   document.getElementById('proxy-form-cancel').addEventListener('click', () => { editForm(null); document.getElementById('proxy-form-box').open = false; });
   document.getElementById('proxy-list').addEventListener('change', (ev) => {
     if (ev.target.dataset.testOn) _testOn[ev.target.dataset.testOn] = ev.target.value;
+  });
+
+  // Paste a list: Check asks for a dry run, Add sends the same list for real.
+  // The server reads the list again on Add, so what is added is what it checked.
+  function importBody(dryRun) {
+    const v = (id) => document.getElementById(id).value;
+    const body = {
+      text: v('proxy-import-text'), default_kind: v('proxy-import-kind'), name_prefix: v('proxy-import-prefix'),
+      rotating: document.getElementById('proxy-import-rotating').checked,
+      cap_threshold_pct: v('proxy-import-pct'), dry_run: dryRun,
+    };
+    if (v('proxy-import-cap')) body.cap_gb = v('proxy-import-cap');
+    if (v('proxy-import-reset')) body.reset_day = v('proxy-import-reset');
+    return body;
+  }
+
+  function importCheck(line) {
+    if (line.error) return `<span class="badge badge-error">${esc(line.error)}</span>`;
+    if (line.duplicate_of_line) return `<span class="badge badge-warning">${esc(t('fleet.proxy_import.dup_line', { line: line.duplicate_of_line }))}</span>`;
+    if (line.duplicate_of_proxy) {
+      const p = _proxies.find((x) => x.id === line.duplicate_of_proxy);
+      return `<span class="badge badge-warning">${esc(t('fleet.proxy_import.dup_proxy', { name: p ? p.name : `#${line.duplicate_of_proxy}` }))}</span>`;
+    }
+    return `<span class="badge badge-running">${esc(t('fleet.proxy_import.ready'))}</span>`;
+  }
+
+  function renderImport(out) {
+    const box = document.getElementById('proxy-import-preview');
+    const set = (v) => esc(v ? t('fleet.proxy_import.set') : t('fleet.proxy_import.none'));
+    // data-label: the stacked phone layout shows each cell's column name.
+    const col = {
+      type: esc(t('fleet.proxy_import.col.type')), host: esc(t('fleet.proxy.host')), port: esc(t('fleet.proxy.port')),
+      user: esc(t('fleet.proxy.user')), password: esc(t('fleet.proxy.password')), check: esc(t('fleet.proxy_import.col.check')),
+    };
+    const rows = out.lines.map((x) => `<tr><td data-label="#">${x.line}</td><td data-label="${col.type}">${esc(x.kind ? x.kind.toUpperCase() : '')}</td><td class="mono" data-label="${col.host}">${esc(x.host)}</td><td data-label="${col.port}">${x.port || ''}</td><td data-label="${col.user}">${set(x.has_user)}</td><td data-label="${col.password}">${set(x.has_password)}</td><td data-label="${col.check}">${importCheck(x)}</td></tr>`).join('');
+    const c = out.counts;
+    box.innerHTML = `
+      <p class="form-hint">${esc(t('fleet.proxy_import.summary', { ok: c.ok, dup: c.duplicate, bad: c.error }))}</p>
+      <div class="table-scroll"><table class="fleet-table tidy import-table">
+        <thead><tr><th scope="col">#</th><th scope="col">${esc(t('fleet.proxy_import.col.type'))}</th><th scope="col">${esc(t('fleet.proxy.host'))}</th><th scope="col">${esc(t('fleet.proxy.port'))}</th><th scope="col">${esc(t('fleet.proxy.user'))}</th><th scope="col">${esc(t('fleet.proxy.password'))}</th><th scope="col">${esc(t('fleet.proxy_import.col.check'))}</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <p class="form-hint">${esc(t('fleet.proxy_import.secrets_note'))} ${esc(t('fleet.proxy_import.terms_note'))}</p>
+      <div class="form-actions"><button class="btn btn-primary" type="button" id="proxy-import-add"${c.ok ? '' : ' disabled'}>${esc(c.ok ? t('fleet.proxy_import.add', { n: c.ok }) : t('fleet.proxy_import.nothing'))}</button></div>`;
+  }
+
+  document.getElementById('proxy-import-open').addEventListener('click', () => reveal('proxy-import-box'));
+  document.getElementById('proxy-import-file').addEventListener('change', async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    // Read here, never uploaded as a file: the server takes the text only.
+    document.getElementById('proxy-import-text').value = await file.text();
+    ev.target.value = '';
+  });
+  document.getElementById('proxy-import-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      renderImport(await CP.api('/api/proxies/import', {method: 'POST', body: importBody(true)}));
+    } catch (err) { CP.toast(err.message, 'error'); }
+  });
+  document.getElementById('proxy-import-preview').addEventListener('click', async (ev) => {
+    if (!ev.target.closest('#proxy-import-add')) return;
+    try {
+      const out = await CP.api('/api/proxies/import', {method: 'POST', body: importBody(false)});
+      CP.toast(t('fleet.proxy_import.added', { n: out.counts.added }), 'success');
+      document.getElementById('proxy-import-text').value = '';
+      document.getElementById('proxy-import-preview').innerHTML = '';
+      document.getElementById('proxy-import-box').open = false;
+      load();
+    } catch (err) { CP.toast(err.message, 'error'); }
   });
 
   document.getElementById('proxy-form').addEventListener('submit', async (ev) => {

@@ -134,6 +134,57 @@ documentation for the exact format. If you leave rotation on, tick **Rotating
 exit IP**, because the exit IP CashPilot shows is sampled once when the tunnel
 starts.
 
+### Add many at once
+
+**Paste a list** on the Fleet page takes the list your proxy seller gives
+you, or the `proxies.txt` of another tool, one proxy per line:
+
+| Shape | Example |
+|---|---|
+| URL | `socks5://user:password@gate.example.net:7000`, `http://203.0.113.20:8080` |
+| user and password first | `user:password@gate.example.net:7000` |
+| host and port only | `gate.example.net:7000` |
+| host, port, user, password | `gate.example.net:7000:user:password` |
+| user, password, host, port | `user:password:gate.example.net:7000` |
+| separated by commas or tabs | `gate.example.net,7000,user,password` |
+
+`socks5h://` and `socks://` are read as SOCKS5, since the tunnel always
+resolves names through the proxy. A line with no scheme takes the type you
+pick for the list. Lines that start with `#` are skipped. `https://` and
+`socks4://` proxies, and IPv6 addresses, are refused: the tunnel speaks
+SOCKS5 and HTTP CONNECT over IPv4.
+
+A password may hold `:`, `@`, `/`, `'`, `"`, `$`, a comma or a space. In a
+URL, write the user and password percent-encoded, as URLs need. In the other
+shapes, the password is the last field and keeps every character. In the
+four-field shapes the host must be an IPv4 address or a name with a dot. A
+line that still fits two shapes, such as `user.name:1234:gate.example.net:8080`,
+is refused rather than guessed: write it as a URL.
+
+**Check the list** reads every line and adds nothing. The table shows the
+type, host and port of each line, whether it has a user and a password (never
+their values), and why a line is refused. A line with the same host, port,
+user and password as an earlier line, or as a proxy you already added, is
+marked as such and skipped. Another user or another password on the same
+server is another proxy: sellers put a sticky session or a country in either.
+**Add** then adds every ready line in one step, with the cap, stop
+percentage, reset day and **Rotating exit IP** you set for the list. If
+adding fails part way, none are added.
+
+![The Add many proxies box after Check the list: ten pasted lines, four ready, one already added as isp-west 1, one the same as an earlier line, and three refused with the reason: an https proxy, a line that fits two shapes, and an IPv6 address](images/screenshots/proxy-paste-list.png)
+
+Each proxy is named after the **Name** you give, with a number, or after its
+host and port. A number a proxy you already have uses is skipped. A name never holds the user, since a seller's user name can
+carry your account or session id.
+
+Nothing is tested or started by the import. Test each proxy from its row
+before you run copies through it.
+
+From the API: `POST /api/proxies/import` with `{"text": "...",
+"default_kind": "socks5", "dry_run": true}` returns the same table as JSON;
+`"dry_run": false` adds the ready lines. A request without `dry_run` is a
+check only.
+
 ## How it works
 
 Every copy through one proxy on one box shares a single tunnel:
