@@ -111,7 +111,7 @@ class TestOfflineTransition:
         assert r.record.await_args.args[0] == "worker"
         assert r.record.await_args.args[1] == "cid-charlie"  # identity, not the name
         assert "charlie" in r.record.await_args.args[2]  # the name travels in the message
-        assert r.sends == [("CashPilot: worker 'charlie' went offline", "worker", "cid-charlie")]
+        assert r.sends == [("CashPilotClub: worker 'charlie' went offline", "worker", "cid-charlie")]
         entry = next(a for a in main._collector_alerts if a["kind"] == "worker")
         assert entry["platform"] == "charlie"
         assert entry["client_id"] == "cid-charlie"

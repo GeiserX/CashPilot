@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "Aktibidad - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "Aktibidad - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "hindi alam",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "In-disable ng {name} ang account na ito. Walang maitutulong ang pag-restart: ang {name} lang ang makakapag-on ulit nito, kaya makipag-ugnayan sa support nila. Hinahayaan ng CashPilot ang mga container ng serbisyo kung ano ang mga ito.",
-    "source": "45ce9a80687b"
+    "text": "In-disable ng {name} ang account na ito. Walang maitutulong ang pag-restart: ang {name} lang ang makakapag-on ulit nito, kaya makipag-ugnayan sa support nila. Hinahayaan ng CashPilotClub ang mga container ng serbisyo kung ano ang mga ito.",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "Nagbukas ang {container} ng mga mail connection papunta sa {n, plural, one {# destinasyon} other {# destinasyon}} sa internet (port {ports}). Walang dahilan ang mga earner app para magpadala ng mail; ganito naililista ng isang exit node ang address mo bilang pinagmumulan ng spam.",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "Ang restart policy nito ay \"{policies}\", kaya hindi ito kusang sisimulan ulit ng Docker; kapag ni-redeploy ito mula sa CashPilot, magiging unless-stopped ito.",
-    "source": "eec1e58e5954"
+    "text": "Ang restart policy nito ay \"{policies}\", kaya hindi ito kusang sisimulan ulit ng Docker; kapag ni-redeploy ito mula sa CashPilotClub, magiging unless-stopped ito.",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "Simulan ito mula sa dashboard. Kung sinadya mong ihinto ito, ihinto rin ito mula sa dashboard: pinapatahimik ng paghintong ginawa roon ang alertong ito.",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "Makikita ng may-ari ang buong ID at ang link para idagdag ito sa notification bell ng CashPilot.",
-    "source": "4555f8d249af"
+    "text": "Makikita ng may-ari ang buong ID at ang link para idagdag ito sa notification bell ng CashPilotClub.",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {Wala sa {name} account mo ang isang na-deploy na device, kaya wala itong kinikita para kaninuman: {masked}.} one {Wala sa {name} account mo ang # na-deploy na device, kaya wala silang kinikita para kaninuman: {masked}.} other {Wala sa {name} account mo ang # na-deploy na device, kaya wala silang kinikita para kaninuman: {masked}.}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "Hindi maabot ng worker na ''{name}'' ang Docker mula noong {since} UTC. {fix} Paano: {doc} Patuloy na tumatakbo ang mga container nito, pero hindi masimulan, maihinto o ma-update ng CashPilot ang mga ito.",
-    "source": "7d7ddb724179"
+    "text": "Hindi maabot ng worker na ''{name}'' ang Docker mula noong {since} UTC. {fix} Paano: {doc} Patuloy na tumatakbo ang mga container nito, pero hindi masimulan, maihinto o ma-update ng CashPilotClub ang mga ito.",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "Nangyayari ito kapag may Docker update na pumapalit sa socket nito. Kapag ang folder ng socket ang i-mount sa proxy, hindi ang socket file, hindi na ito mauulit.",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot: hindi maabot ng worker na ''{name}'' ang Docker",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub: hindi maabot ng worker na ''{name}'' ang Docker",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "Wala pang kinikita ang {name} mula nang simulan itong basahin ng CashPilot{span}. Mga karaniwang dahilan: hindi naka-link ang device sa account mo, wala pang demand ang provider para sa IP o rehiyon mo, o hindi maabot ang node mula sa labas. Kusa itong mawawala kapag lumaki ang balanse.",
-    "source": "4d73a8bac2f4"
+    "text": "Wala pang kinikita ang {name} mula nang simulan itong basahin ng CashPilotClub{span}. Mga karaniwang dahilan: hindi naka-link ang device sa account mo, wala pang demand ang provider para sa IP o rehiyon mo, o hindi maabot ang node mula sa labas. Kusa itong mawawala kapag lumaki ang balanse.",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "Wala pang kinikita ang {name} mula nang simulan itong basahin ng CashPilot noong {since}{span}. Mga karaniwang dahilan: hindi naka-link ang device sa account mo, wala pang demand ang provider para sa IP o rehiyon mo, o hindi maabot ang node mula sa labas. Kusa itong mawawala kapag lumaki ang balanse.",
-    "source": "60d1bf6e7995"
+    "text": "Wala pang kinikita ang {name} mula nang simulan itong basahin ng CashPilotClub noong {since}{span}. Mga karaniwang dahilan: hindi naka-link ang device sa account mo, wala pang demand ang provider para sa IP o rehiyon mo, o hindi maabot ang node mula sa labas. Kusa itong mawawala kapag lumaki ang balanse.",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "Walang kinita ang {name} mula noong {last}{span}; {rhythm}. Mga karaniwang dahilan: walang demand para sa IP o rehiyon mo sa ngayon, na-unlink ang device sa account mo, o hindi maabot ang node mula sa labas. Madalas tumahimik nang ilang panahon ang mga serbisyo at saka bumabalik; kusa itong mawawala kapag lumaki ang balanse.",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "Naitala ng CashPilot na naka-deploy ang {name}, pero walang makinang nagpapatakbo nito, kaya wala itong kinikita. I-deploy itong muli, o kalimutan ang deployment kung sinadya mong alisin ito.",
-    "source": "8b188173a79f"
+    "text": "Naitala ng CashPilotClub na naka-deploy ang {name}, pero walang makinang nagpapatakbo nito, kaya wala itong kinikita. I-deploy itong muli, o kalimutan ang deployment kung sinadya mong alisin ito.",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "Naitala ng CashPilot na naka-deploy ang {name} (na-deploy ito sa {boxes}), pero walang makinang nagpapatakbo nito, kaya wala itong kinikita. I-deploy itong muli, o kalimutan ang deployment kung sinadya mong alisin ito.",
-    "source": "231523c2b377"
+    "text": "Naitala ng CashPilotClub na naka-deploy ang {name} (na-deploy ito sa {boxes}), pero walang makinang nagpapatakbo nito, kaya wala itong kinikita. I-deploy itong muli, o kalimutan ang deployment kung sinadya mong alisin ito.",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "Bumaba ang balanse nang {amount} {currency} — payout ba ito? Kumpirmahin o tanggihan ito.",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "Bumaba ang balanse nang {amount}, na hindi bababa sa {threshold} na minimum na payout ng serbisyong ito. Karaniwang ibig sabihin nito ay nabayaran ka — pero puwedeng magmukhang kapareho nito ang isang pagwawasto ng provider, kaya hindi ito itatala ng CashPilot bilang kita hanggang sabihin mo.",
-    "source": "1e4a2e11e77f"
+    "text": "Bumaba ang balanse nang {amount}, na hindi bababa sa {threshold} na minimum na payout ng serbisyong ito. Karaniwang ibig sabihin nito ay nabayaran ka — pero puwedeng magmukhang kapareho nito ang isang pagwawasto ng provider, kaya hindi ito itatala ng CashPilotClub bilang kita hanggang sabihin mo.",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} h {m} min",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot: huminto sa pagtakbo ang {earner}",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub: huminto sa pagtakbo ang {earner}",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "Idinagdag ang {svc} sa pamamagitan ng {proxy} ({earner}) sa {box}, pero hindi na ito pinapatakbo ng makinang iyon, kaya wala itong kinikita. Idagdag muli ang kopya mula sa page na Fleet, o alisin ito roon kung sinadya mong alisin ito.",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot: nawala ang {earner} sa {box}",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub: nawala ang {earner} sa {box}",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "Hindi na pinipigilan ng traffic cap ng {proxy} ang mga kopya nito (nagsimula ang bagong period, o itinaas o in-off ang cap), pero hindi muling sinimulan ng CashPilot ang {svc} ({earner}) sa {box}: papalitan niyon ang isang container na hindi maitugma ng worker sa naka-save nitong ID. Pindutin ang Simulan para sa kopyang ito sa ilalim ng Proxies sa page na Fleet para suriin ang mga container.",
-    "source": "9601247f268e"
+    "text": "Hindi na pinipigilan ng traffic cap ng {proxy} ang mga kopya nito (nagsimula ang bagong period, o itinaas o in-off ang cap), pero hindi muling sinimulan ng CashPilotClub ang {svc} ({earner}) sa {box}: papalitan niyon ang isang container na hindi maitugma ng worker sa naka-save nitong ID. Pindutin ang Simulan para sa kopyang ito sa ilalim ng Proxies sa page na Fleet para suriin ang mga container.",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot: kailangan ng {svc} sa {box} ang pag-apruba mo para magsimula",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub: kailangan ng {svc} sa {box} ang pag-apruba mo para magsimula",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "hindi sinabi ng worker kung bakit",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "Nilaktawan ng CashPilot ang recovery para sa {svc} sa pamamagitan ng {proxy} sa {box}. {reason}.",
-    "source": "ebf4ef5af0a6"
+    "text": "Nilaktawan ng CashPilotClub ang recovery para sa {svc} sa pamamagitan ng {proxy} sa {box}. {reason}.",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot: nilaktawan ang recovery para sa {svc} sa {box}",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub: nilaktawan ang recovery para sa {svc} sa {box}",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "Hindi tumatakbo ang tunnel na {tunnel} ng {proxy} sa {box} mula noong {since} UTC, kaya walang malalabasan ang mga kopyang dumadaan dito ({copies}) at wala silang kinikita. Simulan ang isa sa mga ito mula sa page na Fleet, na magbabalik sa tunnel, o alisin ang mga ito roon kung sinadya mong alisin ang tunnel.",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot: huminto sa pagtakbo ang {tunnel}",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub: huminto sa pagtakbo ang {tunnel}",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "Nawala ang tunnel na {tunnel} ng {proxy} sa {box}, kaya walang malalabasan ang mga kopyang dumadaan dito ({copies}) at wala silang kinikita. Simulan ang isa sa mga ito mula sa page na Fleet, na magbabalik sa tunnel, o alisin ang mga ito roon kung sinadya mong alisin ang tunnel.",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot: nawala ang {tunnel} sa {box}",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub: nawala ang {tunnel} sa {box}",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "Nagsimula ang pagpapalit ng tunnel ng {proxy} sa {box} {age} na ang nakalipas, at hindi ito matapos ng worker. Dahilan: {reason}. Hinihintay ito ng mga kopyang nasa bagong tunnel na {tunnel} na ({copies}), at hindi matukoy ng CashPilot kung kumikita ang mga ito hanggang matapos ito. Sumusubok ulit ang worker sa bawat heartbeat, kaya kusa itong mawawala kapag naayos na ang sanhi. Kung down ang proxy o mali ang login nito, ayusin ito sa ilalim ng Proxies sa page na Fleet.",
-    "source": "99a279ef2abb"
+    "text": "Nagsimula ang pagpapalit ng tunnel ng {proxy} sa {box} {age} na ang nakalipas, at hindi ito matapos ng worker. Dahilan: {reason}. Hinihintay ito ng mga kopyang nasa bagong tunnel na {tunnel} na ({copies}), at hindi matukoy ng CashPilotClub kung kumikita ang mga ito hanggang matapos ito. Sumusubok ulit ang worker sa bawat heartbeat, kaya kusa itong mawawala kapag naayos na ang sanhi. Kung down ang proxy o mali ang login nito, ayusin ito sa ilalim ng Proxies sa page na Fleet.",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot: naipit ang pagpapalit ng tunnel ng {proxy} sa {box}",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub: naipit ang pagpapalit ng tunnel ng {proxy} sa {box}",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{slug} sa {worker}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}. Inihinto ng CashPilot ang bawat kopyang tumatakbo sa pamamagitan ng proxy na ito.",
-    "source": "624a36f00f85"
+    "text": "{reason}. Inihinto ng CashPilotClub ang bawat kopyang tumatakbo sa pamamagitan ng proxy na ito.",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}. Hindi pa maihinto, sinusubukan ulit sa bawat heartbeat: {still}.",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "Nagpadala ang {name} sa {box} ng {sent} kada oras sa loob ng {hours, plural, one {# oras} other {# oras}}; nagpadala ang iba nitong kopya ng {peers} kada oras. Tumatakbo ito pero halos walang natatanggap na trabaho: tingnan ang logs nito, at i-restart ito mula sa dashboard kung magpapatuloy ito. Hindi ito kusang nire-restart ng CashPilot.",
-    "source": "7abbb6f034de"
+    "text": "Nagpadala ang {name} sa {box} ng {sent} kada oras sa loob ng {hours, plural, one {# oras} other {# oras}}; nagpadala ang iba nitong kopya ng {peers} kada oras. Tumatakbo ito pero halos walang natatanggap na trabaho: tingnan ang logs nito, at i-restart ito mula sa dashboard kung magpapatuloy ito. Hindi ito kusang nire-restart ng CashPilotClub.",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot: halos walang traffic na dinadala ang {name} sa {box}",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub: halos walang traffic na dinadala ang {name} sa {box}",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "mas mababa sa {mb} MB",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot: in-disable ng {name} ang account mo",
-    "source": "94f07c038039"
+    "text": "CashPilotClub: in-disable ng {name} ang account mo",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot: pumasok ang {name} sa network mo",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub: pumasok ang {name} sa network mo",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot: nagpadala ng mail ang {name}",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub: nagpadala ng mail ang {name}",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot: pumalya ang collector ng {name}",
-    "source": "06b6121db594"
+    "text": "CashPilotClub: pumalya ang collector ng {name}",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot: pumalya ang collector ng {name} (tinanggihan ang credential)",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub: pumalya ang collector ng {name} (tinanggihan ang credential)",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot: pumalya ang collector ng {name} (nagbago ang page)",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub: pumalya ang collector ng {name} (nagbago ang page)",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot: pumalya ang collector ng {name} (hindi maabot ang provider)",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub: pumalya ang collector ng {name} (hindi maabot ang provider)",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot: wala sa account mo ang device ng {name}",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub: wala sa account mo ang device ng {name}",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot: tumahimik ang {name}",
-    "source": "afea7d433510"
+    "text": "CashPilotClub: tumahimik ang {name}",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot: nawala ang {name} sa isang makina",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub: nawala ang {name} sa isang makina",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot: walang makinang nagpapatakbo ng {name}",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub: walang makinang nagpapatakbo ng {name}",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot: kailangang asikasuhin ang {name}",
-    "source": "3db986ced058"
+    "text": "CashPilotClub: kailangang asikasuhin ang {name}",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot: bumaba ang balanse ng {name} — payout ba ito?",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub: bumaba ang balanse ng {name} — payout ba ito?",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot: naabot ng {name} ang traffic cap nito",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub: naabot ng {name} ang traffic cap nito",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot: huminto sa pagtakbo ang {name}",
-    "source": "b765363bc589"
+    "text": "CashPilotClub: huminto sa pagtakbo ang {name}",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot: nag-offline ang worker na ''{name}''",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub: nag-offline ang worker na ''{name}''",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "Worker na ''{name}'': walang heartbeat nang mahigit {minutes, plural, one {# minuto} other {# minuto}}. Patuloy na tumatakbo at kumikita ang mga container nito, pero hindi makita o mapamahalaan ng CashPilot ang mga ito hanggang muling kumonekta ang worker.",
-    "source": "9344797dec5a"
+    "text": "Worker na ''{name}'': walang heartbeat nang mahigit {minutes, plural, one {# minuto} other {# minuto}}. Patuloy na tumatakbo at kumikita ang mga container nito, pero hindi makita o mapamahalaan ng CashPilotClub ang mga ito hanggang muling kumonekta ang worker.",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "Offline mula noong {since} UTC. Patuloy na tumatakbo at kumikita ang mga container nito, pero hindi ito makita o mapamahalaan ng CashPilot hanggang muli itong kumonekta.",
-    "source": "ae5bd0346708"
+    "text": "Offline mula noong {since} UTC. Patuloy na tumatakbo at kumikita ang mga container nito, pero hindi ito makita o mapamahalaan ng CashPilotClub hanggang muli itong kumonekta.",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "ang action ay dapat isa sa {actions}",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "Ang backup na ito ay hindi para sa isang serbisyo sa katalogo ng CashPilot na ito.",
-    "source": "f98a0f7a78c3"
+    "text": "Ang backup na ito ay hindi para sa isang serbisyo sa katalogo ng CashPilotClub na ito.",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "Tumatakbo na sa {elsewhere} ang identity ng backup na ito. Para sa provider, iisang node ang dalawang makinang may iisang identity, na maaari nitong pagsamahin o i-ban. Alisin muna roon ang serbisyo; kung tuluyan nang wala ang makinang iyon, burahin ito sa page na Fleet. Kung alam mong ibang node na ang pinapatakbo nito ngayon, gamitin ang Kalimutan sa mga row ng backup na ito para doon sa Settings, Mga device id.",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "Hindi mabasa ng {names} ang Docker ngayon, kaya hindi matukoy ng CashPilot kung tumatakbo roon ang {slug}.",
-    "source": "a70fc8a9bbb2"
+    "text": "Hindi mabasa ng {names} ang Docker ngayon, kaya hindi matukoy ng CashPilotClub kung tumatakbo roon ang {slug}.",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "Hindi puwedeng alisin ang huling may-ari",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "Nagdaragdag ang CashPilot Desktop ng mga kopyang tumatakbo sa pamamagitan ng proxy sa computer na iyon lamang. I-deploy ang {name} sa pamamagitan ng proxy mula sa CashPilot Desktop doon. Walang na-deploy.",
-    "source": "02bbc196b5df"
+    "text": "Nagdaragdag ang CashPilotClub Desktop ng mga kopyang tumatakbo sa pamamagitan ng proxy sa computer na iyon lamang. I-deploy ang {name} sa pamamagitan ng proxy mula sa CashPilotClub Desktop doon. Walang na-deploy.",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "Hindi matatanggap ng CashPilot Desktop ang request na ito mula sa dashboard.",
-    "source": "b1189e0adca8"
+    "text": "Hindi matatanggap ng CashPilotClub Desktop ang request na ito mula sa dashboard.",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "Isang kopya lang ng bawat serbisyo ang pinapatakbo ng CashPilot Desktop mula rito. Magdagdag ng iba pang kopya sa computer na iyon.",
-    "source": "cab3f528a406"
+    "text": "Isang kopya lang ng bawat serbisyo ang pinapatakbo ng CashPilotClub Desktop mula rito. Magdagdag ng iba pang kopya sa computer na iyon.",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "Ina-update ng CashPilot Desktop ang sarili nito mula sa sarili nitong app. Pumili ng Docker worker dito.",
-    "source": "1ad25928927f"
+    "text": "Ina-update ng CashPilotClub Desktop ang sarili nito mula sa sarili nitong app. Pumili ng Docker worker dito.",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "May nakitang cash-out ang CashPilot para sa serbisyong ito na naghihintay sa mga alerto. Kumpirmahin o tanggihan muna ito, para hindi mabilang nang dalawang beses ang iisang cash-out.",
-    "source": "196202df99ab"
+    "text": "May nakitang cash-out ang CashPilotClub para sa serbisyong ito na naghihintay sa mga alerto. Kumpirmahin o tanggihan muna ito, para hindi mabilang nang dalawang beses ang iisang cash-out.",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "Hindi ang CashPilot na ito ang gumawa ng file na ito, kaya hindi nito matukoy kung kaninong identity o wallet ang nasa loob. I-type ang {service} para i-restore pa rin ito.",
-    "source": "4b1aeb58674a"
+    "text": "Hindi ang CashPilotClub na ito ang gumawa ng file na ito, kaya hindi nito matukoy kung kaninong identity o wallet ang nasa loob. I-type ang {service} para i-restore pa rin ito.",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "Pansamantala lang ang encryption key ng CashPilot, kaya hindi ito mag-iimbak ng mga credential. I-set ang CASHPILOT_ENCRYPTION_KEY o ayusin ang data directory, pagkatapos ay i-restart.",
-    "source": "49965aa0b15c"
+    "text": "Pansamantala lang ang encryption key ng CashPilotClub, kaya hindi ito mag-iimbak ng mga credential. I-set ang CASHPILOT_ENCRYPTION_KEY o ayusin ang data directory, pagkatapos ay i-restart.",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "Palitan ang image sa pamamagitan ng pag-edit sa custom na serbisyo",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "I-update ang CashPilot Desktop para ma-verify nito mismo ang container ID.",
-    "source": "d5bfd7f0c2ba"
+    "text": "I-update ang CashPilotClub Desktop para ma-verify nito mismo ang container ID.",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "I-update ang worker na ito para ma-verify nito mismo ang container ID.",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "May container na. I-update ang worker para makilala ito ng CashPilot bago ito palitan.",
-    "source": "387245593ca0"
+    "text": "May container na. I-update ang worker para makilala ito ng CashPilotClub bago ito palitan.",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "Nagbago ang container o kailangan nito ng pag-apruba. Suriin ito at gamitin ang I-redeploy.",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "Nag-uulat lang ang device na ito sa CashPilot, kaya hindi ito mapag-deploy-an o makontrol ng server. Magdagdag ng mga serbisyo sa CashPilot app sa device na iyon, o pumili ng Docker worker.",
-    "source": "b07aaae6514b"
+    "text": "Nag-uulat lang ang device na ito sa CashPilotClub, kaya hindi ito mapag-deploy-an o makontrol ng server. Magdagdag ng mga serbisyo sa CashPilotClub app sa device na iyon, o pumili ng Docker worker.",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "Hindi sinabi ng {box} kung nagpapatakbo lang ito ng mga serbisyo sa pamamagitan ng proxy; i-update ito. Pinanatili ng {name} ang ruta nito; walang nagbago.",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "Mas malaki ang file na ito kaysa sa anumang backup na ginagawa ng CashPilot.",
-    "source": "6229f43be33a"
+    "text": "Mas malaki ang file na ito kaysa sa anumang backup na ginagawa ng CashPilotClub.",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "Naka-seal ang file na ito sa isang key, hindi sa passphrase. Hindi kailanman dumadaan sa dashboard ang private key nito: i-restore ito gamit ang mga hakbang sa command line sa gabay sa backup.",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "Invalid na deploy request ng CashPilot Desktop.",
-    "source": "e6df0ab42e5b"
+    "text": "Invalid na deploy request ng CashPilotClub Desktop.",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "Invalid na port sa katalogo para sa {slug}: {exc}",
@@ -1364,16 +1364,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "Ibang wallet na ang pinapatakbo ng node na ito, at hindi pinapalitan ng CashPilot ang isang wallet. Para magpalit ng wallet, alisin muna ang serbisyo kasama ang data nito. Walang na-deploy.",
-    "source": "452ee397aab6"
+    "text": "Ibang wallet na ang pinapatakbo ng node na ito, at hindi pinapalitan ng CashPilotClub ang isang wallet. Para magpalit ng wallet, alisin muna ang serbisyo kasama ang data nito. Walang na-deploy.",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "Hindi authenticated",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "Hindi ito isang CashPilot backup bundle.",
-    "source": "e4ebb344cab4"
+    "text": "Hindi ito isang CashPilotClub backup bundle.",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "Hindi na naka-deploy ang {name} sa makinang ito",
@@ -1420,8 +1420,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "Sabihin kung anong currency ibinayad ang naunang cash-out na ito. Ipinapalagay lang ng CashPilot ang {currency} para sa cash-out na may petsa ngayong araw.",
-    "source": "6269e2f732d0"
+    "text": "Sabihin kung anong currency ibinayad ang naunang cash-out na ito. Ipinapalagay lang ng CashPilotClub ang {currency} para sa cash-out na may petsa ngayong araw.",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "dapat week, month, year, o all ang period",
@@ -1544,8 +1544,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "Tumatakbo lang ang {name} sa makinang may hawak ng wallet nito. I-deploy ito mula sa CashPilot Desktop sa makinang iyon.",
-    "source": "6be0d779d9ba"
+    "text": "Tumatakbo lang ang {name} sa makinang may hawak ng wallet nito. I-deploy ito mula sa CashPilotClub Desktop sa makinang iyon.",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "Nagpapatakbo lang ang {box} ng mga serbisyo sa pamamagitan ng proxy, kaya hindi puwedeng tumakbo ang {name} mula sa sarili nitong IP. Pinanatili nito ang ruta nito; walang nagbago.",
@@ -1652,12 +1652,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy.",
-    "source": "bb4eaad9630d"
+    "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilotClub sa pamamagitan ng proxy.",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy ({source}).",
-    "source": "09cc57cfda37"
+    "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilotClub sa pamamagitan ng proxy ({source}).",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa pamamagitan ng proxy o VPN.",
@@ -1724,8 +1724,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "Nag-aanunsyo lang ng mga bagong release ang server na ito. Sa Settings, Tungkol at mga update, itakda sa Pinapayagan ang Mga update mula sa CashPilot para dito, saka subukan ulit.",
-    "source": "c241c70651c1"
+    "text": "Nag-aanunsyo lang ng mga bagong release ang server na ito. Sa Settings, Tungkol at mga update, itakda sa Pinapayagan ang Mga update mula sa CashPilotClub para dito, saka subukan ulit.",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "Dapat announce o managed ang mode ng update.",
@@ -1812,8 +1812,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "Hindi pa kumukumpirma ang worker. Tinatanong ito ulit ng CashPilot sa bawat heartbeat nito at inaalis ang kopya kapag kumumpirma na ito.",
-    "source": "184b97e4c2dd"
+    "text": "Hindi pa kumukumpirma ang worker. Tinatanong ito ulit ng CashPilotClub sa bawat heartbeat nito at inaalis ang kopya kapag kumumpirma na ito.",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "Hindi pa tapos mag-enroll ang worker na ito, kaya hindi nito masuri ang isang kumpirmasyon ng password. Hintayin ang susunod nitong heartbeat at subukang muli.",
@@ -1848,12 +1848,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "Hindi ma-parse ang address ng worker na ito, kaya walang ipinapadala rito ang CashPilot.",
-    "source": "a0e673796ddf"
+    "text": "Hindi ma-parse ang address ng worker na ito, kaya walang ipinapadala rito ang CashPilotClub.",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "Plain http:// papunta sa {raw_url} ang address ng worker na ito, na hindi private address, kaya walang ipinapadala rito ang CashPilot: dadaan sa internet ang key nito nang hindi naka-encrypt. Sa worker na iyon, i-set ang CASHPILOT_WORKER_URL sa isang https:// address, o sa isang http:// address sa sarili mong network: {private_hosts_text}.",
-    "source": "3e66e46136fb"
+    "text": "Plain http:// papunta sa {raw_url} ang address ng worker na ito, na hindi private address, kaya walang ipinapadala rito ang CashPilotClub: dadaan sa internet ang key nito nang hindi naka-encrypt. Sa worker na iyon, i-set ang CASHPILOT_WORKER_URL sa isang https:// address, o sa isang http:// address sa sarili mong network: {private_hosts_text}.",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "Hindi pa tapos sumali ang server na ito sa iyong fleet, kaya wala pa itong kumpirmadong key. Hintayin ang susunod nitong heartbeat at subukan ulit.",
@@ -1872,8 +1872,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "Masyadong luma ang worker na ito para ilayo ang wallet seed sa CashPilot at sa mga setting ng container. I-update ang worker, pagkatapos ay mag-deploy muli. Walang na-deploy.",
-    "source": "b28f06945a79"
+    "text": "Masyadong luma ang worker na ito para ilayo ang wallet seed sa CashPilotClub at sa mga setting ng container. I-update ang worker, pagkatapos ay mag-deploy muli. Walang na-deploy.",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "masyadong luma ang worker nito para i-rebuild ito nang hindi sinisimulan ang isang nakahintong kopya; i-update ito",
@@ -2032,24 +2032,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "In-off ng {name} ang account na ito, kaya wala itong kinikita at hindi mabasa ng CashPilot ang balanse nito. Hindi makakatulong ang pag-restart: makipag-ugnayan sa {name} para maibalik ito. Hinahayaan ng CashPilot ang mga container ng serbisyo kung ano ang mga ito.",
-    "source": "99eb281647ae"
+    "text": "In-off ng {name} ang account na ito, kaya wala itong kinikita at hindi mabasa ng CashPilotClub ang balanse nito. Hindi makakatulong ang pag-restart: makipag-ugnayan sa {name} para maibalik ito. Hinahayaan ng CashPilotClub ang mga container ng serbisyo kung ano ang mga ito.",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "In-off ng {name} ang account na ito, kaya wala itong kinikita at hindi ma-update ang balanse nito: {amount} ang huling reading. Hindi makakatulong ang pag-restart: makipag-ugnayan sa {name} para maibalik ito. Hinahayaan ng CashPilot ang mga container ng serbisyo kung ano ang mga ito.",
-    "source": "6dd4583688c7"
+    "text": "In-off ng {name} ang account na ito, kaya wala itong kinikita at hindi ma-update ang balanse nito: {amount} ang huling reading. Hindi makakatulong ang pag-restart: makipag-ugnayan sa {name} para maibalik ito. Hinahayaan ng CashPilotClub ang mga container ng serbisyo kung ano ang mga ito.",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "hindi tugma sa katalogo ang container: {what}. {fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "I-redeploy ito rito: pinapanatili ng CashPilot ang mga setting na ginamit sa pag-deploy nito.",
-    "source": "06c867245756"
+    "text": "I-redeploy ito rito: pinapanatili ng CashPilotClub ang mga setting na ginamit sa pag-deploy nito.",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "Walang record ang CashPilot kung paano ito na-deploy, kaya hindi nito ito mai-rebuild nang hindi nawawala ang mga setting nito. Gawin itong muli gamit ang setting sa itaas, o alisin ito at i-deploy itong muli mula sa page ng serbisyo.",
-    "source": "97c459b8d935"
+    "text": "Walang record ang CashPilotClub kung paano ito na-deploy, kaya hindi nito ito mai-rebuild nang hindi nawawala ang mga setting nito. Gawin itong muli gamit ang setting sa itaas, o alisin ito at i-deploy itong muli mula sa page ng serbisyo.",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "Ayusin ang mga credential",
@@ -2076,32 +2076,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "Hindi masuri ng CashPilot ang pag-expire ng credential. I-reload ang page para subukang muli.",
-    "source": "238a4b736772"
+    "text": "Hindi masuri ng CashPilotClub ang pag-expire ng credential. I-reload ang page para subukang muli.",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "Hindi masuri ng CashPilot kung tumatakbo pa ang bawat naitalang deployment. I-reload ang page para subukang muli.",
-    "source": "7953aa8fabc4"
+    "text": "Hindi masuri ng CashPilotClub kung tumatakbo pa ang bawat naitalang deployment. I-reload ang page para subukang muli.",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "Hindi masuri ng CashPilot kung may mga payout na naghihintay ng sagot. I-reload ang page para subukang muli.",
-    "source": "d7bc79f62dd0"
+    "text": "Hindi masuri ng CashPilotClub kung may mga payout na naghihintay ng sagot. I-reload ang page para subukang muli.",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "Hindi mabasa ng CashPilot ang balanseng ito. Ang ipinapakitang halaga ay ang huli nitong nabasa.",
-    "source": "0e93922bd723"
+    "text": "Hindi mabasa ng CashPilotClub ang balanseng ito. Ang ipinapakitang halaga ay ang huli nitong nabasa.",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "Hindi ma-load ng CashPilot ang listahan ng worker, kaya hindi nito matukoy kung aling mga makina ang nag-uulat.",
-    "source": "f9c815d7f988"
+    "text": "Hindi ma-load ng CashPilotClub ang listahan ng worker, kaya hindi nito matukoy kung aling mga makina ang nag-uulat.",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "hindi pa nag-uulat mula noong {when}. Maaaring tumatakbo pa ang mga container nito, pero hindi ito nakikita ng CashPilot.",
-    "source": "5e642fb0f6fd"
+    "text": "hindi pa nag-uulat mula noong {when}. Maaaring tumatakbo pa ang mga container nito, pero hindi ito nakikita ng CashPilotClub.",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "hindi pa nag-uulat mula noong {when}. Maaaring tumatakbo pa ang mga app nito, pero hindi ito nakikita ng CashPilot.",
-    "source": "310d72e4e6d2"
+    "text": "hindi pa nag-uulat mula noong {when}. Maaaring tumatakbo pa ang mga app nito, pero hindi ito nakikita ng CashPilotClub.",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "Buksan ang Fleet",
@@ -2120,8 +2120,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "hindi matukoy ng phone kung tumatakbo ang app na ito. Bigyan ang CashPilot app ng notification access at usage access sa phone para makatingin ito.",
-    "source": "b59092592b3a"
+    "text": "hindi matukoy ng phone kung tumatakbo ang app na ito. Bigyan ang CashPilotClub app ng notification access at usage access sa phone para makatingin ito.",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "I-renew",
@@ -2208,8 +2208,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "Available na ang CashPilot {latest} — {current} ang pinapatakbo mo.",
-    "source": "01ecf4f8c665"
+    "text": "Available na ang CashPilotClub {latest} — {current} ang pinapatakbo mo.",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "Inaayos ng CashPilotClub {version} ang isang problema sa seguridad. Gamit mo ang {current}.",
@@ -2368,8 +2368,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "Para sa isang cash-out na hindi nahuli ng CashPilot, gaya ng ginawa bago ito na-install. Kasama ito sa kabuuang kinita.",
-    "source": "00e41359bf44"
+    "text": "Para sa isang cash-out na hindi nahuli ng CashPilotClub, gaya ng ginawa bago ito na-install. Kasama ito sa kabuuang kinita.",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "Hindi ma-load ang mga cash-out.",
@@ -2512,8 +2512,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "Docker image na pinapanatili ng komunidad, hindi inilathala ng provider o ng CashPilot",
-    "source": "8c1b27ec08a2"
+    "text": "Docker image na pinapanatili ng komunidad, hindi inilathala ng provider o ng CashPilotClub",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "nag-iiba-iba",
@@ -2572,8 +2572,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "Nakatakda sa {min} ang minimum ng provider na ito at naitala sa {currency} ang balanse. Kung walang exchange rate, hindi mapaghahambing ang dalawa, kaya hindi manghuhula ang CashPilot. Tingnan ang sariling dashboard ng provider.",
-    "source": "e001290fe895"
+    "text": "Nakatakda sa {min} ang minimum ng provider na ito at naitala sa {currency} ang balanse. Kung walang exchange rate, hindi mapaghahambing ang dalawa, kaya hindi manghuhula ang CashPilotClub. Tingnan ang sariling dashboard ng provider.",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "Hindi pa matukoy",
@@ -2616,16 +2616,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "Wala pang earnings collector ang CashPilot para sa serbisyong ito, kaya hindi nito mabasa ang balanse. Maaaring tumatakbo at kumikita pa rin ito — tingnan ang sariling dashboard ng provider.",
-    "source": "8411c01a2630"
+    "text": "Wala pang earnings collector ang CashPilotClub para sa serbisyong ito, kaya hindi nito mabasa ang balanse. Maaaring tumatakbo at kumikita pa rin ito — tingnan ang sariling dashboard ng provider.",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "Wala pang nabasang kita para sa serbisyong ito. Idagdag ang mga credential nito sa Settings → Pangongolekta ng kita, o hintayin ang susunod na pangongolekta kada oras kung naidagdag mo na.",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "Wala ang {name} sa katalogo ng serbisyo, kaya walang alam ang CashPilot tungkol sa cash-out nito.",
-    "source": "272aedeadf0e"
+    "text": "Wala ang {name} sa katalogo ng serbisyo, kaya walang alam ang CashPilotClub tungkol sa cash-out nito.",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>Mga tala</strong> {notes}",
@@ -2908,12 +2908,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}.</strong> Ikaw mismo ang nagdagdag ng <code>{image}</code>. Natatanggap nito ang mga variable na itinakda mo para dito at tumatakbo ito nang walang dagdag na capability, walang device, walang host network at walang published port, sa ilalim ng {mem} na memory limit, at nagtatago lang ito ng data sa sarili nitong volume, na naka-mount sa <code>{path}</code>. Hindi mabasa ng CashPilot ang kita nito, kaya walang balanseng ipinapakita ang dashboard para dito. Mga image lang na pinagkakatiwalaan mo ang patakbuhin.",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}.</strong> Ikaw mismo ang nagdagdag ng <code>{image}</code>. Natatanggap nito ang mga variable na itinakda mo para dito at tumatakbo ito nang walang dagdag na capability, walang device, walang host network at walang published port, sa ilalim ng {mem} na memory limit, at nagtatago lang ito ng data sa sarili nitong volume, na naka-mount sa <code>{path}</code>. Hindi mabasa ng CashPilotClub ang kita nito, kaya walang balanseng ipinapakita ang dashboard para dito. Mga image lang na pinagkakatiwalaan mo ang patakbuhin.",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}.</strong> Ikaw mismo ang nagdagdag ng <code>{image}</code>. Natatanggap nito ang mga variable na itinakda mo para dito at tumatakbo ito nang walang dagdag na capability, walang device, walang host network at walang published port, sa ilalim ng {mem} na memory limit, at wala itong itinatagong data sa pagitan ng mga redeploy. Hindi mabasa ng CashPilot ang kita nito, kaya walang balanseng ipinapakita ang dashboard para dito. Mga image lang na pinagkakatiwalaan mo ang patakbuhin.",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}.</strong> Ikaw mismo ang nagdagdag ng <code>{image}</code>. Natatanggap nito ang mga variable na itinakda mo para dito at tumatakbo ito nang walang dagdag na capability, walang device, walang host network at walang published port, sa ilalim ng {mem} na memory limit, at wala itong itinatagong data sa pagitan ng mga redeploy. Hindi mabasa ng CashPilotClub ang kita nito, kaya walang balanseng ipinapakita ang dashboard para dito. Mga image lang na pinagkakatiwalaan mo ang patakbuhin.",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "Command (opsyonal)",
@@ -2932,8 +2932,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "Burahin ang custom na serbisyong {slug}? Kakalimutan ng CashPilot ang definition nito at ang mga naka-save nitong variable.",
-    "source": "32bab5e4d614"
+    "text": "Burahin ang custom na serbisyong {slug}? Kakalimutan ng CashPilotClub ang definition nito at ang mga naka-save nitong variable.",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "Nabura ang {slug}",
@@ -2948,12 +2948,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "Hindi nasuri ng CashPilot ang image na idinadagdag mo rito. Natatanggap nito ang mga variable na itinakda mo at tumatakbo ito nang may parehong mga paghihigpit gaya ng bawat serbisyo sa katalogo: walang dagdag na capability, walang device, walang host network, walang published port. Hindi mabasa ng CashPilot ang kita nito.",
-    "source": "cc5e1ea54590"
+    "text": "Hindi nasuri ng CashPilotClub ang image na idinadagdag mo rito. Natatanggap nito ang mga variable na itinakda mo at tumatakbo ito nang may parehong mga paghihigpit gaya ng bawat serbisyo sa katalogo: walang dagdag na capability, walang device, walang host network, walang published port. Hindi mabasa ng CashPilotClub ang kita nito.",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "Magpatakbo ng image na hindi nakalista sa katalogo, mula sa Docker Hub o anumang registry. Ide-deploy ito ng CashPilot nang may parehong mga paghihigpit gaya ng bawat serbisyo sa katalogo, pero hindi nito mababasa ang kita nito.",
-    "source": "2436b6650d4d"
+    "text": "Magpatakbo ng image na hindi nakalista sa katalogo, mula sa Docker Hub o anumang registry. Ide-deploy ito ng CashPilotClub nang may parehong mga paghihigpit gaya ng bawat serbisyo sa katalogo, pero hindi nito mababasa ang kita nito.",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "Mga environment variable",
@@ -3028,8 +3028,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "Image na ibinigay ng user, hindi sinuri ng CashPilot",
-    "source": "227f42221ab8"
+    "text": "Image na ibinigay ng user, hindi sinuri ng CashPilotClub",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "hindi binago",
@@ -3076,12 +3076,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "Isang kopya lang ng bawat serbisyo ang pinapatakbo ng CashPilot Desktop mula rito",
-    "source": "5e2dc6ef6975"
+    "text": "Isang kopya lang ng bawat serbisyo ang pinapatakbo ng CashPilotClub Desktop mula rito",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop: pinapatakbo nito ang image na pinin ng sarili nitong katalogo, isang kopya bawat serbisyo",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop: pinapatakbo nito ang image na pinin ng sarili nitong katalogo, isang kopya bawat serbisyo",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "Punan ang lahat ng kinakailangang field",
@@ -3152,20 +3152,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}: ginagamit pa ng mga kopyang ito ang device name na nakuha ng bawat makina bago binigyan ng CashPilot ang bawat makina ng sarili nitong device name.\n\n{lines}\n\nPinapalitan ng OK ang mga pangalan nila, para bilangin ng provider nang hiwalay ang bawat makina. Maaari nitong ilista ang mga ito bilang mga bagong device. Pinapanatili ng Kanselahin ang mga kasalukuyang pangalan.",
-    "source": "77655dcd676d"
+    "text": "{slug}: ginagamit pa ng mga kopyang ito ang device name na nakuha ng bawat makina bago binigyan ng CashPilotClub ang bawat makina ng sarili nitong device name.\n\n{lines}\n\nPinapalitan ng OK ang mga pangalan nila, para bilangin ng provider nang hiwalay ang bawat makina. Maaari nitong ilista ang mga ito bilang mga bagong device. Pinapanatili ng Kanselahin ang mga kasalukuyang pangalan.",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}: ginagamit pa ng mga kopyang ito ang device name na nakuha ng bawat makina bago binigyan ng CashPilot ang bawat makina ng sarili nitong device name.\n\n{lines}\n\nHindi pinalitan ang pangalan:\n{skipped}\n\nPinapalitan ng OK ang mga pangalan nila, para bilangin ng provider nang hiwalay ang bawat makina. Maaari nitong ilista ang mga ito bilang mga bagong device. Pinapanatili ng Kanselahin ang mga kasalukuyang pangalan.",
-    "source": "e48d434fbd94"
+    "text": "{slug}: ginagamit pa ng mga kopyang ito ang device name na nakuha ng bawat makina bago binigyan ng CashPilotClub ang bawat makina ng sarili nitong device name.\n\n{lines}\n\nHindi pinalitan ang pangalan:\n{skipped}\n\nPinapalitan ng OK ang mga pangalan nila, para bilangin ng provider nang hiwalay ang bawat makina. Maaari nitong ilista ang mga ito bilang mga bagong device. Pinapanatili ng Kanselahin ang mga kasalukuyang pangalan.",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}: kailangan ng {missing}, na wala itong record. I-deploy itong muli nang napunan ang mga iyon para mapalitan ang pangalan nito.",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "Palitan ang bilang ng instance para sa {slug}? Papalitan ng CashPilot ang mga kasalukuyang container nito sa mga makina kung saan mo binago ang bilang.",
-    "source": "ea83c8f857e0"
+    "text": "Palitan ang bilang ng instance para sa {slug}? Papalitan ng CashPilotClub ang mga kasalukuyang container nito sa mga makina kung saan mo binago ang bilang.",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "Naiintindihan kong gumagamit ng third-party na image ang container na ito at matatanggap nito ang mga kredensyal ng aking account.",
@@ -3332,8 +3332,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Binabasa ang mga ito mula sa environment kapag nagsisimula ang CashPilot, kaya walang epekto ang pagpapalit ng isa rito. I-set ito sa iyong <code>docker-compose.yml</code> at patakbuhin ang <code>docker compose up -d</code>, o baguhin ito sa Unraid template at i-apply ito. Pareho nilang nire-recreate ang container; ang restart lang ay nagpapanatili ng lumang value. Iniimbak ng pag-save ang value pero walang bumabasa ulit nito — pinapanatili ang field para manatiling nakikita ang isang naka-imbak nang value sa halip na mawala.",
-    "source": "921a22ea4746"
+    "text": "Binabasa ang mga ito mula sa environment kapag nagsisimula ang CashPilotClub, kaya walang epekto ang pagpapalit ng isa rito. I-set ito sa iyong <code>docker-compose.yml</code> at patakbuhin ang <code>docker compose up -d</code>, o baguhin ito sa Unraid template at i-apply ito. Pareho nilang nire-recreate ang container; ang restart lang ay nagpapanatili ng lumang value. Iniimbak ng pag-save ang value pero walang bumabasa ulit nito — pinapanatili ang field para manatiling nakikita ang isang naka-imbak nang value sa halip na mawala.",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "Ang mga setting lang na hindi naka-lock ang lumalabas dito.",
@@ -3404,16 +3404,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "I-update ang CashPilot Desktop",
-    "source": "8cd91e4b89f6"
+    "text": "I-update ang CashPilotClub Desktop",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "Simulan ang CashPilot Desktop gamit ang environment variable na CASHPILOT_EARNER_SECRETS=file, pagkatapos ay i-redeploy ang bawat earner app",
-    "source": "38927a7dedc3"
+    "text": "Simulan ang CashPilotClub Desktop gamit ang environment variable na CASHPILOT_EARNER_SECRETS=file, pagkatapos ay i-redeploy ang bawat earner app",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, one {I-redeploy ang # earner app sa CashPilot Desktop} other {I-redeploy ang # earner app sa CashPilot Desktop}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, one {I-redeploy ang # earner app sa CashPilotClub Desktop} other {I-redeploy ang # earner app sa CashPilotClub Desktop}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "Naka-on ang file mode",
@@ -3604,12 +3604,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "Hindi mabasa ng CashPilot ang listahan ng worker, kaya hindi nito kilala ang host na ito",
-    "source": "9157804752dc"
+    "text": "Hindi mabasa ng CashPilotClub ang listahan ng worker, kaya hindi nito kilala ang host na ito",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "Hindi alam ng CashPilot kung aling host ang nagpapatakbo ng serbisyong ito",
-    "source": "816e33fb1daa"
+    "text": "Hindi alam ng CashPilotClub kung aling host ang nagpapatakbo ng serbisyong ito",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, one {# host ang hindi nag-ulat.} other {# host ang hindi nag-ulat.}}",
@@ -3620,40 +3620,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "Magdagdag muna ng makina at serbisyo sa CashPilot.",
-    "source": "889b7a55ba37"
+    "text": "Magdagdag muna ng makina at serbisyo sa CashPilotClub.",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "Isang id na hindi ginamit ng CashPilot sa pag-deploy, gaya ng isa mula bago mo ginamit ang CashPilot. Itinatago ito rito at iniaalok kapag muli mong dine-deploy ang serbisyong ito. Hindi ito itinuturing ng CashPilot na tumatakbo sa makina.",
-    "source": "1222dcc6da78"
+    "text": "Isang id na hindi ginamit ng CashPilotClub sa pag-deploy, gaya ng isa mula bago mo ginamit ang CashPilotClub. Itinatago ito rito at iniaalok kapag muli mong dine-deploy ang serbisyong ito. Hindi ito itinuturing ng CashPilotClub na tumatakbo sa makina.",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "Isang backup file na ginawa o ni-restore ng CashPilot na ito. Hindi na kailangan ng tina-type na kumpirmasyon para i-restore itong muli.",
-    "source": "c916e75a48d6"
+    "text": "Isang backup file na ginawa o ni-restore ng CashPilotClub na ito. Hindi na kailangan ng tina-type na kumpirmasyon para i-restore itong muli.",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "Makina",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "Iniulat ng node mismo, hindi sinuri ng CashPilot.",
-    "source": "8c16b4ce487d"
+    "text": "Iniulat ng node mismo, hindi sinuri ng CashPilotClub.",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "Palitan",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "Palitan ang {label} ng {service} sa {box}? Ire-rebuild ng CashPilot ang mga instance ng serbisyong ito sa worker na ito at ang mga tumatakbo nitong proxied copy. Maaaring makakita ang provider ng mga bagong device.",
-    "source": "d0238e8da5c3"
+    "text": "Palitan ang {label} ng {service} sa {box}? Ire-rebuild ng CashPilotClub ang mga instance ng serbisyong ito sa worker na ito at ang mga tumatakbo nitong proxied copy. Maaaring makakita ang provider ng mga bagong device.",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "Hindi mapalitan ang id: {error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "Gagawin muli ng CashPilot ang container ng {service} sa {box} gamit ang bagong id, at wala nang ibang babaguhin. Para sa provider, bago itong device. Kukuha ang mga dagdag nitong kopya at ang mga proxied copy nito sa makinang ito ng mga id na hango sa bago: magbabago ngayon ang mga tumatakbo, at mananatili sa lumang id ang isang nakahintong proxied copy hanggang idagdag mo itong muli sa proxy nito.",
-    "source": "e15809d1ec04"
+    "text": "Gagawin muli ng CashPilotClub ang container ng {service} sa {box} gamit ang bagong id, at wala nang ibang babaguhin. Para sa provider, bago itong device. Kukuha ang mga dagdag nitong kopya at ang mga proxied copy nito sa makinang ito ng mga id na hango sa bago: magbabago ngayon ang mga tumatakbo, at mananatili sa lumang id ang isang nakahintong proxied copy hanggang idagdag mo itong muli sa proxy nito.",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}: mga tala sa pagpapalit: {notes}",
@@ -3720,16 +3720,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "Kalimutan ang device id na ito? Hindi na ito maipapakita o maiaalok muli ng CashPilot.",
-    "source": "0e57c8cfbdd7"
+    "text": "Kalimutan ang device id na ito? Hindi na ito maipapakita o maiaalok muli ng CashPilotClub.",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "Hindi makalimutan ang id: {error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "Kalimutan ang device id na ito? Hindi kailanman kinumpirma ng worker ang deploy na ito, kaya maaari pa ring magsimula ang makina gamit ito. Hindi ka na babalaan ng CashPilot bago gamitin ng ibang makina ang parehong id.",
-    "source": "40cf3f90a7e0"
+    "text": "Kalimutan ang device id na ito? Hindi kailanman kinumpirma ng worker ang deploy na ito, kaya maaari pa ring magsimula ang makina gamit ito. Hindi ka na babalaan ng CashPilotClub bago gamitin ng ibang makina ang parehong id.",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "Hindi ma-load ang mga serbisyo at makina: {error}",
@@ -3760,8 +3760,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "Walang naitatagong naunang id ang CashPilot para sa field na ito.",
-    "source": "677ffa49245a"
+    "text": "Walang naitatagong naunang id ang CashPilotClub para sa field na ito.",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "Hindi mabasa ang mga naunang id: {error}",
@@ -3852,12 +3852,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "Iwanang blangko para gamitin ang image ng katalogo. Natatanggap ng isang custom na image ang mga credential mo sa {name} at tumatakbo ito nang eksakto sa ibinibigay ng katalogo sa {name}: walang dagdag na capability, device o port. Pinapanatili ito ng CashPilot sa bawat redeploy hanggang i-clear mo ang field na ito.",
-    "source": "bcac1b8bed10"
+    "text": "Iwanang blangko para gamitin ang image ng katalogo. Natatanggap ng isang custom na image ang mga credential mo sa {name} at tumatakbo ito nang eksakto sa ibinibigay ng katalogo sa {name}: walang dagdag na capability, device o port. Pinapanatili ito ng CashPilotClub sa bawat redeploy hanggang i-clear mo ang field na ito.",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "Iwanang blangko para gamitin ang image ng katalogo (<code>{image}</code>). Natatanggap ng isang custom na image ang mga credential mo sa {name} at tumatakbo ito nang eksakto sa ibinibigay ng katalogo sa {name}: walang dagdag na capability, device o port. Pinapanatili ito ng CashPilot sa bawat redeploy hanggang i-clear mo ang field na ito.",
-    "source": "b76b9110a48e"
+    "text": "Iwanang blangko para gamitin ang image ng katalogo (<code>{image}</code>). Natatanggap ng isang custom na image ang mga credential mo sa {name} at tumatakbo ito nang eksakto sa ibinibigay ng katalogo sa {name}: walang dagdag na capability, device o port. Pinapanatili ito ng CashPilotClub sa bawat redeploy hanggang i-clear mo ang field na ito.",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "Image",
@@ -3904,8 +3904,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "Parehong key ang laman ng CASHPILOT_ENCRYPTION_KEY. Burahin ang kopya sa data folder at mula noon ay sa variable na babasahin ng CashPilot ang key.",
-    "source": "40c7bb91f6c6"
+    "text": "Parehong key ang laman ng CASHPILOT_ENCRYPTION_KEY. Burahin ang kopya sa data folder at mula noon ay sa variable na babasahin ng CashPilotClub ang key.",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "Hindi ma-load ang status ng key: {error}",
@@ -3928,8 +3928,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "Pagkatapos nito, mababasa lang ng CashPilot ang iyong mga credential gamit ang key na itinatago mo sa labas ng data folder. Siguraduhin munang ligtas ang kopyang iyon.",
-    "source": "53358aec8075"
+    "text": "Pagkatapos nito, mababasa lang ng CashPilotClub ang iyong mga credential gamit ang key na itinatago mo sa labas ng data folder. Siguraduhin munang ligtas ang kopyang iyon.",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "Burahin ang {path}?",
@@ -3988,16 +3988,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "Idinagdag ng CashPilot ang device na ito gamit ang mga credential na naka-save sa Settings → Pangongolekta ng kita.",
-    "source": "ad42c6e9163b"
+    "text": "Idinagdag ng CashPilotClub ang device na ito gamit ang mga credential na naka-save sa Settings → Pangongolekta ng kita.",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "Buksan ang link",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "Hindi pa kilala ng provider ang bagong device na ito. Patuloy na susubukan ng CashPilot na idagdag ito sa loob ng isang araw at sasabihan ka kung hindi nito magawa.",
-    "source": "c886f09ad469"
+    "text": "Hindi pa kilala ng provider ang bagong device na ito. Patuloy na susubukan ng CashPilotClub na idagdag ito sa loob ng isang araw at sasabihan ka kung hindi nito magawa.",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "I-link ang device na ito sa account mo",
@@ -4140,8 +4140,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "Para sa lahat ng gumagamit ng CashPilot na ito ang mga ito.",
-    "source": "6fbabfb723b7"
+    "text": "Para sa lahat ng gumagamit ng CashPilotClub na ito ang mga ito.",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "I-snooze",
@@ -4508,8 +4508,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, one {# makina pa ang gumagamit} other {# makina pa ang gumagamit}} ng device name na nakuha ng bawat makina bago binigyan ng CashPilot ang bawat makina ng sarili nitong pangalan, kaya maaaring ibilang ng {slug} ang mga ito bilang iisang device.",
-    "source": "59f81dcef729"
+    "text": "{n, plural, one {# makina pa ang gumagamit} other {# makina pa ang gumagamit}} ng device name na nakuha ng bawat makina bago binigyan ng CashPilotClub ang bawat makina ng sarili nitong pangalan, kaya maaaring ibilang ng {slug} ang mga ito bilang iisang device.",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "Sinusuri ang file...",
@@ -4536,8 +4536,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "Kilala ng CashPilot na ito ang file na ito:",
-    "source": "2de7f6710bbc"
+    "text": "Kilala ng CashPilotClub na ito ang file na ito:",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "Tumatakbo, o maaaring nagsisimula, ang identity na ito sa {boxes}. Para sa provider, iisang node ang dalawang makinang may iisang identity, na maaari nitong pagsamahin o i-ban. Alisin muna ito roon.",
@@ -4572,8 +4572,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "Hindi ang CashPilot na ito ang gumawa ng file na ito, kaya hindi nito matukoy kung kaninong identity o wallet ang nasa loob. Mag-restore lang ng file na ikaw mismo ang gumawa. Para magpatuloy, i-type ang <strong>{service}</strong>:",
-    "source": "4fea2e3af5bf"
+    "text": "Hindi ang CashPilotClub na ito ang gumawa ng file na ito, kaya hindi nito matukoy kung kaninong identity o wallet ang nasa loob. Mag-restore lang ng file na ikaw mismo ang gumawa. Para magpatuloy, i-type ang <strong>{service}</strong>:",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "volume na <code>{volume}</code> sa <code>{target}</code>",
@@ -4596,8 +4596,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "Hawak ng pool ang mga reward hanggang sa payout threshold nito. Inililista ng CashPilot ang mga sinusubaybayang balanse ng pool bilang naipon. Dumarating ang mga payout sa wallet mo.",
-    "source": "70399bcd4de1"
+    "text": "Hawak ng pool ang mga reward hanggang sa payout threshold nito. Inililista ng CashPilotClub ang mga sinusubaybayang balanse ng pool bilang naipon. Dumarating ang mga payout sa wallet mo.",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "Itinatago ng pool ang balanse mo sa account nito hanggang humiling ka ng withdrawal. Tingnan ang balanse sa dashboard ng pool.",
@@ -4616,8 +4616,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "May hawak itong NET_ADMIN, kaya nababago nito ang network ng sarili nitong namespace. Binibigyan ito ng CashPilot ng sariling namespace na ang tanging labasan ay isang gate na may hawak ng firewall ng proxy. Mas maluwag pa rin ang pagkakakulong nito kaysa sa serbisyong wala nito.",
-    "source": "236da6f8dfea"
+    "text": "May hawak itong NET_ADMIN, kaya nababago nito ang network ng sarili nitong namespace. Binibigyan ito ng CashPilotClub ng sariling namespace na ang tanging labasan ay isang gate na may hawak ng firewall ng proxy. Mas maluwag pa rin ang pagkakakulong nito kaysa sa serbisyong wala nito.",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "May hawak itong NET_RAW, kaya nakakapagpadala ito ng raw packets. Ang gate lang nito ang naaabot ng mga ito, pero mas maluwag ang pagkakakulong nito kaysa sa serbisyong wala nito.",
@@ -4712,8 +4712,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "Hindi mabasa ng CashPilot ang kita ng isang custom na serbisyo. Tingnan ito sa sariling dashboard ng provider.",
-    "source": "5846619cded4"
+    "text": "Hindi mabasa ng CashPilotClub ang kita ng isang custom na serbisyo. Tingnan ito sa sariling dashboard ng provider.",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "Dinisable ng {name} ang account na ito, kaya ang ipinapakitang balanse ay ang huling nabasa at hindi ito maa-update. Ayos ang mga credential; ang {name} lang ang makakapag-on ulit nito.",
@@ -4752,8 +4752,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "Wala pang nabasang balanse ang CashPilot para sa serbisyong ito",
-    "source": "73c257f143f3"
+    "text": "Wala pang nabasang balanse ang CashPilotClub para sa serbisyong ito",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "Hindi maiulat ng Docker ang stats ng container na ito",
@@ -4776,8 +4776,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "Hindi mabasa ng CashPilot ang balanseng ito — suriin ang mga credential sa pagsubaybay ng kita",
-    "source": "34601e994d8f"
+    "text": "Hindi mabasa ng CashPilotClub ang balanseng ito — suriin ang mga credential sa pagsubaybay ng kita",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "Hindi maiulat ng Docker ang stats para sa serbisyong ito",
@@ -4804,8 +4804,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "Sinimulan sa labas ng CashPilot — pamahalaan ito kung saan mo ito sinimulan",
-    "source": "37077c1b09f6"
+    "text": "Sinimulan sa labas ng CashPilotClub — pamahalaan ito kung saan mo ito sinimulan",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "Tingnan ang mga detalye ng payout",
@@ -4856,8 +4856,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "Sinimulan ang container na ito sa labas ng CashPilot, kaya hindi ito maihihinto, mare-restart o mababasa ng CashPilot ang mga log nito.",
-    "source": "4ba7f3416f63"
+    "text": "Sinimulan ang container na ito sa labas ng CashPilotClub, kaya hindi ito maihihinto, mare-restart o mababasa ng CashPilotClub ang mga log nito.",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "hindi stable · {crashes, plural, one {# crash} other {# crash}}",
@@ -4908,8 +4908,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "Aktibong tinatanggihan ng CashPilot ang shared key para sa {n, plural, =1 {worker na ito} one {mga worker na ito} other {mga worker na ito}} dahil hindi natapos ang pag-enroll. Mag-upgrade sa worker version 1.0.0 o mas bago. Para sa mga Docker worker, tiyaking writable at persistent ang /data. Pagkatapos, buksan ang Fleet at alisin {n, plural, =1 {ito} one {ang mga ito} other {ang mga ito}} para makapag-enroll muli {n, plural, =1 {ito} one {ang mga ito} other {ang mga ito}}.",
-    "source": "08eb81ec2389"
+    "text": "Aktibong tinatanggihan ng CashPilotClub ang shared key para sa {n, plural, =1 {worker na ito} one {mga worker na ito} other {mga worker na ito}} dahil hindi natapos ang pag-enroll. Mag-upgrade sa worker version 1.0.0 o mas bago. Para sa mga Docker worker, tiyaking writable at persistent ang /data. Pagkatapos, buksan ang Fleet at alisin {n, plural, =1 {ito} one {ang mga ito} other {ang mga ito}} para makapag-enroll muli {n, plural, =1 {ito} one {ang mga ito} other {ang mga ito}}.",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "Na-refresh ang mga serbisyo",
@@ -4964,8 +4964,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "Hindi mabasa ng CashPilot ang {names}. Nakalista sa bell ang mga error.",
-    "source": "b886fc22994e"
+    "text": "Hindi mabasa ng CashPilotClub ang {names}. Nakalista sa bell ang mga error.",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "Patakbuhin ang collection para masuri ang mga naka-save na login.",
@@ -4980,8 +4980,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "Ipinapakita lang ng CashPilot ang kita ng mga serbisyong idinagdag mo rito ang login.",
-    "source": "3430891c5d70"
+    "text": "Ipinapakita lang ng CashPilotClub ang kita ng mga serbisyong idinagdag mo rito ang login.",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, one {May kulang na value ang # collector} other {May kulang na value ang # collector}}",
@@ -4992,8 +4992,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "Nilalaktawan ng CashPilot ang {names} hanggang maitakda ang bawat kailangang value.",
-    "source": "48bd0b681e21"
+    "text": "Nilalaktawan ng CashPilotClub ang {names} hanggang maitakda ang bawat kailangang value.",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "Huminto ang collection",
@@ -5072,16 +5072,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "Maaaring hindi binabasa ng CashPilot ang balanseng iyon ngayon. Mag-save ng bagong login.",
-    "source": "432f3d3e8b5c"
+    "text": "Maaaring hindi binabasa ng CashPilotClub ang balanseng iyon ngayon. Mag-save ng bagong login.",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "Malapit nang mag-expire ang login ng {name}",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "Maaaring huminto ito sa paggana bandang {date}. I-renew ito para patuloy na mabasa ng CashPilot ang balanseng iyon.",
-    "source": "ad4e85c389d1"
+    "text": "Maaaring huminto ito sa paggana bandang {date}. I-renew ito para patuloy na mabasa ng CashPilotClub ang balanseng iyon.",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "Malapit na ito sa karaniwang tagal ng bisa nito. I-renew ito bago huminto ang pagkolekta.",
@@ -5092,8 +5092,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "I-update ang CashPilot worker sa {boxes}.",
-    "source": "36131035f17b"
+    "text": "I-update ang CashPilotClub worker sa {boxes}.",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "Hindi na-load ang ilang check. I-reload ang page para subukan ulit.",
@@ -5368,12 +5368,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "Kalimutan ang deployment ng {slug} sa makinang iyon? Inaalis lang nito ang record ng CashPilot; walang container na gagalawin.",
-    "source": "a619c9bfef43"
+    "text": "Kalimutan ang deployment ng {slug} sa makinang iyon? Inaalis lang nito ang record ng CashPilotClub; walang container na gagalawin.",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "Kalimutan ang deployment ng {slug}? Inaalis lang nito ang record ng CashPilot; walang container na gagalawin.",
-    "source": "7af6ffd691b5"
+    "text": "Kalimutan ang deployment ng {slug}? Inaalis lang nito ang record ng CashPilotClub; walang container na gagalawin.",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "Nakalimutan ang deployment ng {slug}",
@@ -5448,8 +5448,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "Hindi mabasa ng CashPilot ang timestamp na ito",
-    "source": "c9df710210d0"
+    "text": "Hindi mabasa ng CashPilotClub ang timestamp na ito",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "May update nang tumatakbo — maaaring mag-restart ang dashboard anumang oras. I-reload ang page na ito pagkalipas ng isang minuto.",
@@ -5460,8 +5460,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "I-update na ngayon ang CashPilot? Kukunin nito ang pinakabagong mga image ng seryeng pinin mo at gagawin muli ang mga container ng CashPilot — saglit na mawawala ang dashboard.",
-    "source": "8b9009df5984"
+    "text": "I-update na ngayon ang CashPilotClub? Kukunin nito ang pinakabagong mga image ng seryeng pinin mo at gagawin muli ang mga container ng CashPilotClub — saglit na mawawala ang dashboard.",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "I-update na ngayon ang worker? Kukunin nito ang pinakabagong worker image ng seryeng pinin mo at gagawin muli ang worker. Mananatili ang dashboard kung ano ito; i-update ito gamit ang docker compose pull && docker compose up -d.",
@@ -5484,16 +5484,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "Ipinapakita ng CashPilot ang mga bagong release para sa server na ito at hindi ito kailanman ina-update. Piliin ang Pinapayagan para i-update ito mula rito. Puwede pa rin itong i-update ng sarili mong pipeline sa alinmang paraan.",
-    "source": "28c5bff3be2d"
+    "text": "Ipinapakita ng CashPilotClub ang mga bagong release para sa server na ito at hindi ito kailanman ina-update. Piliin ang Pinapayagan para i-update ito mula rito. Puwede pa rin itong i-update ng sarili mong pipeline sa alinmang paraan.",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "Mga update mula sa CashPilot",
-    "source": "c161e26b8dc3"
+    "text": "Mga update mula sa CashPilotClub",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "Naka-lock sa server: itinatakda ng worker nito ang CASHPILOT_UPGRADE_MODE, kaya nag-aanunsyo lang dito ang CashPilot ng mga bagong release. I-update ito sa labas ng CashPilot.",
-    "source": "09dd4b13ce3f"
+    "text": "Naka-lock sa server: itinatakda ng worker nito ang CASHPILOT_UPGRADE_MODE, kaya nag-aanunsyo lang dito ang CashPilotClub ng mga bagong release. I-update ito sa labas ng CashPilotClub.",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "Pinapayagan",
@@ -5512,12 +5512,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Hindi pinamamahalaan ng Docker Compose ang install na ito, kaya hindi kayang i-update ng CashPilot ang sarili nito. Mag-update nang mano-mano: kunin ang mga bagong image, pagkatapos ay gawin muli ang mga container na <code>cashpilot-ui</code> at <code>cashpilot-worker</code> sa paraang ginawa mo ang mga ito. Kung nakapirmi ang mga image tag ng install, itakda ang mga bagong tag bago muling gawin ang mga container.",
-    "source": "ac863f02a9f4"
+    "text": "Hindi pinamamahalaan ng Docker Compose ang install na ito, kaya hindi kayang i-update ng CashPilotClub ang sarili nito. Mag-update nang mano-mano: kunin ang mga bagong image, pagkatapos ay gawin muli ang mga container na <code>cashpilot-ui</code> at <code>cashpilot-worker</code> sa paraang ginawa mo ang mga ito. Kung nakapirmi ang mga image tag ng install, itakda ang mga bagong tag bago muling gawin ang mga container.",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "Ini-install ang pinakabagong patch ng seryeng pinin mo at ginagawa muli ang mga container ng CashPilot.",
-    "source": "176e12d00ff9"
+    "text": "Ini-install ang pinakabagong patch ng seryeng pinin mo at ginagawa muli ang mga container ng CashPilotClub.",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "O kopyahin ang mga linya mula \"# BEGIN socket proxy policy\" hanggang \"# END socket proxy policy\", at ang mga linyang CASHPILOT_PROXY_POLICY, mula sa",
@@ -5656,12 +5656,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "Walang inalis sa {box}. May node identity o wallet ang data ng {slug} doon, at sa computer na iyon lang ito binubura ng CashPilot Desktop. Para container lang ang alisin, pindutin muli ang Alisin at panatilihin ang data.",
-    "source": "4252842e7b7c"
+    "text": "Walang inalis sa {box}. May node identity o wallet ang data ng {slug} doon, at sa computer na iyon lang ito binubura ng CashPilotClub Desktop. Para container lang ang alisin, pindutin muli ang Alisin at panatilihin ang data.",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "Walang inalis sa {box}. May bahagyang restore ang data ng {slug} doon, at sa computer na iyon lang ito binubura ng CashPilot Desktop. Hindi matatapos ang Alisin habang nananatili ito: burahin ito sa CashPilot Desktop sa computer na iyon.",
-    "source": "22ef38bd862f"
+    "text": "Walang inalis sa {box}. May bahagyang restore ang data ng {slug} doon, at sa computer na iyon lang ito binubura ng CashPilotClub Desktop. Hindi matatapos ang Alisin habang nananatili ito: burahin ito sa CashPilotClub Desktop sa computer na iyon.",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}. {notes}",
@@ -5728,12 +5728,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "Gumawa ang CashPilot ng bagong wallet para sa {slug} sa {box}. Ang 12 salitang ito ang seed phrase nito. Hindi itinago ng CashPilot ang mga ito.",
-    "source": "91e43e86572f"
+    "text": "Gumawa ang CashPilotClub ng bagong wallet para sa {slug} sa {box}. Ang 12 salitang ito ang seed phrase nito. Hindi itinago ng CashPilotClub ang mga ito.",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "Hindi kailanman iniimbak ng CashPilot ang seed phrase. Nasa sariling data volume lang ito ng node, sa makinang nagpapatakbo nito. Isang beses lang ipinapakita ang phrase ng isang bagong wallet, kaagad pagkatapos ng deploy: isulat ito. Pinapanatili ng isang redeploy ang wallet na mayroon na ang node.",
-    "source": "32f991eead56"
+    "text": "Hindi kailanman iniimbak ng CashPilotClub ang seed phrase. Nasa sariling data volume lang ito ng node, sa makinang nagpapatakbo nito. Isang beses lang ipinapakita ang phrase ng isang bagong wallet, kaagad pagkatapos ng deploy: isulat ito. Pinapanatili ng isang redeploy ang wallet na mayroon na ang node.",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "Gumamit ng wallet na mayroon na ako",
@@ -5836,8 +5836,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "I-install ang app sa device mo, pagkatapos ay awtomatikong susubaybayan ng CashPilot ang kita mo.",
-    "source": "c124df6b46f5"
+    "text": "I-install ang app sa device mo, pagkatapos ay awtomatikong susubaybayan ng CashPilotClub ang kita mo.",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "Hindi ma-load ang mga serbisyo. Tumatakbo ba ang API?",
@@ -5856,8 +5856,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>Sa {platforms} lang.</strong> Walang Docker image, kaya hindi ito ma-deploy ng CashPilot.",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>Sa {platforms} lang.</strong> Walang Docker image, kaya hindi ito ma-deploy ng CashPilotClub.",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "Walang nahanap na serbisyo para sa mga napiling kategorya.",
@@ -5900,8 +5900,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilot para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilot ang balanseng hawak ng pool para sa iyo.",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilotClub para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilotClub ang balanseng hawak ng pool para sa iyo.",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "Sinusubaybayang pool — sarili mong miner, sarili mong payout address",
@@ -6000,16 +6000,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "Walang e-mail reset ang CashPilot. Magagawa ito ng nagpapatakbo ng server mula sa console ng container ng CashPilot UI: ipinapakita ng <code>python -m app.users list</code> ang mga account, saka nagtatakda ng bagong password ang <code>python -m app.users reset-password USERNAME</code>. Hindi naaapektuhan ang mga serbisyo, kita at naka-save na credential mo. Huwag burahin ang data volume: binubura niyon ang mga naka-save mong credential. Buong hakbang: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "Walang e-mail reset ang CashPilotClub. Magagawa ito ng nagpapatakbo ng server mula sa console ng container ng CashPilotClub UI: ipinapakita ng <code>python -m app.users list</code> ang mga account, saka nagtatakda ng bagong password ang <code>python -m app.users reset-password USERNAME</code>. Hindi naaapektuhan ang mga serbisyo, kita at naka-save na credential mo. Huwag burahin ang data volume: binubura niyon ang mga naka-save mong credential. Buong hakbang: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "May account ka na? <a href=\"{base}/login\">Mag-sign in</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "Mag-sign in sa CashPilot instance mo",
-    "source": "acec6631f063"
+    "text": "Mag-sign in sa CashPilotClub instance mo",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "Mag-sign in",
@@ -6108,8 +6108,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "Home ng CashPilot",
-    "source": "dc5d32853859"
+    "text": "Home ng CashPilotClub",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "Aktibidad",
@@ -6284,8 +6284,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "Katalogo ng serbisyo - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "Katalogo ng serbisyo - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "Markahan ito bilang na-claim o nilaktawan.",
@@ -6756,8 +6756,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "Dashboard - CashPilot",
-    "source": "91edd9180b19"
+    "text": "Dashboard - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "Lahat ng container",
@@ -6800,8 +6800,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Nalalapat ang Done, Snooze at Mute sa lahat ng gumagamit ng CashPilot na ito.",
-    "source": "a436348b1e60"
+    "text": "Nalalapat ang Done, Snooze at Mute sa lahat ng gumagamit ng CashPilotClub na ito.",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "Mga setting ng notification",
@@ -6876,8 +6876,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "Hindi kilala ng CashPilot ang provider na CASHPILOT_CAPTCHA_PROVIDER={name}. I-set ito sa isa sa {providers}, o alisin ito para i-off ang CAPTCHA sa pag-sign in.",
-    "source": "7adcb11886ec"
+    "text": "Hindi kilala ng CashPilotClub ang provider na CASHPILOT_CAPTCHA_PROVIDER={name}. I-set ito sa isa sa {providers}, o alisin ito para i-off ang CAPTCHA sa pag-sign in.",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "Hindi IPv4 address ang {address}",
@@ -6908,8 +6908,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "Kailangan ng {name} ang {vendor} GPU, at hindi matukoy ng CashPilot kung aling render node ang ipapasa ng worker na ito: {exc} Kaya wala itong compose export para sa worker na ito. I-deploy ito mula sa dashboard.",
-    "source": "b2de9b7e99d0"
+    "text": "Kailangan ng {name} ang {vendor} GPU, at hindi matukoy ng CashPilotClub kung aling render node ang ipapasa ng worker na ito: {exc} Kaya wala itong compose export para sa worker na ito. I-deploy ito mula sa dashboard.",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "Kailangan ng {name} ang {vendor} GPU, na ipinapasa ng compose file ayon sa render node ng makinang pinapatakbuhan nito, at iba-iba ang mga iyon sa bawat makina. I-export ito para sa worker na magpapatakbo nito (worker_id), para ang node ng worker na iyon ang nakasulat sa file, o i-deploy ito mula sa dashboard.",
@@ -6920,8 +6920,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "Tumatakbo lang ang {name} sa likod ng bakod sa LAN ng isang CashPilot worker, kaya wala itong Compose export. I-deploy ito mula sa dashboard.",
-    "source": "0f8acb4e1a2a"
+    "text": "Tumatakbo lang ang {name} sa likod ng bakod sa LAN ng isang CashPilotClub worker, kaya wala itong Compose export. I-deploy ito mula sa dashboard.",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "Walang Docker image ang serbisyong {slug}",
@@ -6936,8 +6936,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "Ang CashPilot mismo ang nagse-set ng mga variable na {env_prefix}, kaya tinatanggihan ng worker ang {key}",
-    "source": "57a39b65ad08"
+    "text": "Ang CashPilotClub mismo ang nagse-set ng mga variable na {env_prefix}, kaya tinatanggihan ng worker ang {key}",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "Dapat isang linya ang command na hanggang {max_command} character",
@@ -6992,8 +6992,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "Hindi ma-persist ang credential-encryption key sa {fernet_key_file}: {fernet_key_persist_error}. Ang mga credential na ie-encrypt ngayon ay hindi na kailanman mababasa pagkatapos ng restart, kaya tumatangging magsimula ang CashPilot. Ayusin ang mga permission o ang volume mount ng data directory (CASHPILOT_DATA_DIR), magbigay ng key sa pamamagitan ng CASHPILOT_ENCRYPTION_KEY o CASHPILOT_ENCRYPTION_KEY_FILE, o i-set ang CASHPILOT_ALLOW_EPHEMERAL_KEY=true kung talagang gusto mo ng pansamantalang instance.",
-    "source": "03003e0a9cb6"
+    "text": "Hindi ma-persist ang credential-encryption key sa {fernet_key_file}: {fernet_key_persist_error}. Ang mga credential na ie-encrypt ngayon ay hindi na kailanman mababasa pagkatapos ng restart, kaya tumatangging magsimula ang CashPilotClub. Ayusin ang mga permission o ang volume mount ng data directory (CASHPILOT_DATA_DIR), magbigay ng key sa pamamagitan ng CASHPILOT_ENCRYPTION_KEY o CASHPILOT_ENCRYPTION_KEY_FILE, o i-set ang CASHPILOT_ALLOW_EPHEMERAL_KEY=true kung talagang gusto mo ng pansamantalang instance.",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "pansamantala ang credential-encryption key",
@@ -7008,8 +7008,8 @@
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "Hindi mabasa ng CashPilot ang mga GPU ng makinang ito ({reason}), kaya hindi nito mapili ang {vendor_names} render node na ipapasa.",
-    "source": "b73484934fda"
+    "text": "Hindi mabasa ng CashPilotClub ang mga GPU ng makinang ito ({reason}), kaya hindi nito mapili ang {vendor_names} render node na ipapasa.",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "Walang laman ang {path}",
@@ -7140,8 +7140,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "Walang gVisor runtime ang worker na ito na naka-register gamit ang --network=host (runsc-hostnet), na kailangan ng DNS ng Docker sa network ng CashPilot. Patakbuhin ang gVisor install command mula sa page na Fleet, o panatilihin ang {service} sa Standard.",
-    "source": "0436edbadb93"
+    "text": "Walang gVisor runtime ang worker na ito na naka-register gamit ang --network=host (runsc-hostnet), na kailangan ng DNS ng Docker sa network ng CashPilotClub. Patakbuhin ang gVisor install command mula sa page na Fleet, o panatilihin ang {service} sa Standard.",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "Kailangan ng {service} ng raw sockets, at walang gVisor runtime ang worker na ito na naka-register gamit ang --network=host at --net-raw (runsc-hostnet-raw). Patakbuhin ang gVisor install command mula sa page na Fleet, o panatilihin ang {service} sa Standard.",
@@ -7452,8 +7452,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "Hindi mag-a-update: tatanggi ang Docker socket proxy na gawing muli ang {refused}. Titigil sa kalagitnaan ang Compose. Puwedeng payagan ang isang host folder sa pamamagitan ng pagdagdag nito sa {env} sa .env na katabi ng compose file mo; ang anumang iba ay kailangang alisin sa mga serbisyo ng CashPilot sa file na iyon, o mag-update nang mano-mano: {manual}",
-    "source": "2e437d7e9e17"
+    "text": "Hindi mag-a-update: tatanggi ang Docker socket proxy na gawing muli ang {refused}. Titigil sa kalagitnaan ang Compose. Puwedeng payagan ang isang host folder sa pamamagitan ng pagdagdag nito sa {env} sa .env na katabi ng compose file mo; ang anumang iba ay kailangang alisin sa mga serbisyo ng CashPilotClub sa file na iyon, o mag-update nang mano-mano: {manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "Hindi mag-a-update: {drift}. Nangyayari ito kapag na-set ang isang port o address sa command line (halimbawa CASHPILOT_UI_PORT=8088 docker compose up -d). Hindi nakikita ng update ang shell mo, ang .env file lang na katabi ng compose file mo. Ilagay roon ang mga value, o mag-update nang mano-mano: {manual}",
@@ -7592,8 +7592,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "Nagpapatakbo ang {image} ng init system bilang pangunahing process nito (/sbin/init, kadalasan systemd), na nangangailangan ng privileged container na may cgroup tree ng host. Hindi kailanman ibinibigay iyon ng CashPilot, kaya lalabas agad ang container at magre-restart nang walang katapusan. Gamitin ang non-init tag ng image (kadalasan ':lite') o ang image sa katalogo.",
-    "source": "0433645c9a30"
+    "text": "Nagpapatakbo ang {image} ng init system bilang pangunahing process nito (/sbin/init, kadalasan systemd), na nangangailangan ng privileged container na may cgroup tree ng host. Hindi kailanman ibinibigay iyon ng CashPilotClub, kaya lalabas agad ang container at magre-restart nang walang katapusan. Gamitin ang non-init tag ng image (kadalasan ':lite') o ang image sa katalogo.",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "Ibinibigay ng mga runtime setting sa {slug} ang runtime na {runtime}, na hindi ibinibigay ng Docker daemon ng host na ito. Available: {available}. I-register ito sa /etc/docker/daemon.json at i-restart ang Docker, o baguhin ang CASHPILOT_CONTAINER_RUNTIME.",
@@ -7728,16 +7728,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "Nagbago ang host o port, kaya i-type muli ang {what}, o lagyan ng tsek ang {remove} para i-save nang wala {n, plural, =1 {ang value na iyon} one {ang # value na iyon} other {ang mga value na iyon}}. Hindi kailanman nagpapadala ang CashPilot ng naka-store na secret sa server na hindi ito inilagay para roon.",
-    "source": "e30203aa0900"
+    "text": "Nagbago ang host o port, kaya i-type muli ang {what}, o lagyan ng tsek ang {remove} para i-save nang wala {n, plural, =1 {ang value na iyon} one {ang # value na iyon} other {ang mga value na iyon}}. Hindi kailanman nagpapadala ang CashPilotClub ng naka-store na secret sa server na hindi ito inilagay para roon.",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "Dapat host name o IPv4 address ang host",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "Nagbago ang login server, kaya i-type muli ang {what}. Hindi kailanman nagpapadala ang CashPilot ng naka-store na secret sa server na hindi ito inilagay para roon.",
-    "source": "5ca16855de92"
+    "text": "Nagbago ang login server, kaya i-type muli ang {what}. Hindi kailanman nagpapadala ang CashPilotClub ng naka-store na secret sa server na hindi ito inilagay para roon.",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "Dapat https:// URL ang login server na walang user name, password, query o fragment",
@@ -7852,12 +7852,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "May nakaharang na container na {final} na hindi ginawa ng CashPilot",
-    "source": "e5054c3d52f3"
+    "text": "May nakaharang na container na {final} na hindi ginawa ng CashPilotClub",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "May nakaharang na container na {name} na hindi ginawa ng CashPilot, kaya hinayaan ang {keep} at ang tunnel nito gaya ng dati. Alisin o palitan ang pangalan ng container na iyon at mag-deploy muli.",
-    "source": "c25bd71ca2c3"
+    "text": "May nakaharang na container na {name} na hindi ginawa ng CashPilotClub, kaya hinayaan ang {keep} at ang tunnel nito gaya ng dati. Alisin o palitan ang pangalan ng container na iyon at mag-deploy muli.",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why}, at hindi maibalik ang mga kopya nito sa {name} ({exc})",
@@ -7924,8 +7924,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "Hindi ma-save ng CashPilot sa disk na ang {name} ay {stopped, select, yes {inihinto} other {hindi na nakahinto}} ({exc})",
-    "source": "5acd1f25ff29"
+    "text": "Hindi ma-save ng CashPilotClub sa disk na ang {name} ay {stopped, select, yes {inihinto} other {hindi na nakahinto}} ({exc})",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "Hindi maitala na ang {name} ay {stopped, select, yes {inihinto} other {hindi na nakahinto}} ({exc}); hinayaan ito gaya ng dati",
@@ -7980,8 +7980,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "Hawak ng {name} ang {held, select, devices {mga host device} requests {mga device request} gpu {isang GPU grant ng katalogo} other {{caps}}}, na hindi kailanman nakukuha ng isang proxied copy, kaya hindi ito inilipat, at hindi rin ang alinmang ibang kopya sa tunnel nito. Alisin ang {name}, saka i-deploy itong muli mula sa CashPilot kung gusto mo ito.",
-    "source": "1b147a2e1e29"
+    "text": "Hawak ng {name} ang {held, select, devices {mga host device} requests {mga device request} gpu {isang GPU grant ng katalogo} other {{caps}}}, na hindi kailanman nakukuha ng isang proxied copy, kaya hindi ito inilipat, at hindi rin ang alinmang ibang kopya sa tunnel nito. Alisin ang {name}, saka i-deploy itong muli mula sa CashPilotClub kung gusto mo ito.",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "Iniwan ang {name} ng isang deploy na hindi natapos, kaya hinayaan ito gaya ng dati",
@@ -8000,8 +8000,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "May humaharang na network na may pangalang {name} na hindi ginawa ng CashPilot",
-    "source": "0fa999060a6a"
+    "text": "May humaharang na network na may pangalang {name} na hindi ginawa ng CashPilotClub",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Walang proxied copy ng {slug} sa pamamagitan ng proxy {proxy_id} sa worker na ito",
@@ -8284,8 +8284,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "May ibang wallet na ang node na ito, at hindi pinapalitan ng CashPilot ang wallet. Ipakita muna ang seed phrase nito mula sa dashboard; para magpalit ng wallet, alisin ang serbisyo kasama ang data nito. Walang na-deploy.",
-    "source": "fdee605a814b"
+    "text": "May ibang wallet na ang node na ito, at hindi pinapalitan ng CashPilotClub ang wallet. Ipakita muna ang seed phrase nito mula sa dashboard; para magpalit ng wallet, alisin ang serbisyo kasama ang data nito. Walang na-deploy.",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "Walang wallet file ang node na ito.",
@@ -8296,20 +8296,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "Hindi YAML mapping ang config file ng node, kaya hindi ito binago ng CashPilot. Walang na-deploy.",
-    "source": "eaa2355b49bb"
+    "text": "Hindi YAML mapping ang config file ng node, kaya hindi ito binago ng CashPilotClub. Walang na-deploy.",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "Hindi valid na YAML ang config file ng node, kaya hindi ito binago ng CashPilot. Ayusin o alisin ito, saka mag-deploy muli. Walang na-deploy.",
-    "source": "4ae8c0bb2920"
+    "text": "Hindi valid na YAML ang config file ng node, kaya hindi ito binago ng CashPilotClub. Ayusin o alisin ito, saka mag-deploy muli. Walang na-deploy.",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "Hindi makagawa ng wallet ang image ng node. Walang na-deploy.",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "Hindi nag-print ang image ng node ng wallet na mababasa ng CashPilot. Walang na-deploy.",
-    "source": "0f084b7efb1e"
+    "text": "Hindi nag-print ang image ng node ng wallet na mababasa ng CashPilotClub. Walang na-deploy.",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {Hindi kabilang sa BIP-39 ang salitang {list}.} one {Hindi kabilang sa BIP-39 ang # salitang {list}.} other {Hindi kabilang sa BIP-39 ang # salitang {list}.}} Suriin ang spelling.",
@@ -8352,8 +8352,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "Wala sa https ang page na ito, kaya hindi maabot ng CashPilot ang clipboard. Napili na ang text, pindutin ang Ctrl/Cmd+C.",
-    "source": "81096146b7ef"
+    "text": "Wala sa https ang page na ito, kaya hindi maabot ng CashPilotClub ang clipboard. Napili na ang text, pindutin ang Ctrl/Cmd+C.",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "I-deploy ang <code>{image}</code> sa bawat server, o i-install ang <a href=\"https://github.com/GeiserX/CashPilot-android\">Android app</a> sa phone mo.",
@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Sa computer na may <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a>, piliin ang <strong>Sumali sa CashPilot ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>.",
-    "source": "14729f773e66"
+    "text": "Sa computer na may <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>.",
+    "source": "fb0ab524429b"
   },
   "fleet.add.docker_env": {
     "text": "Para sa mga Docker worker, i-set ang mga environment variable na ito:",
@@ -8380,8 +8380,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "Ito ang enrolment key. Ito ang <code>CASHPILOT_API_KEY</code> sa UI container kapag naka-set iyon. Kung hindi, ginagawa ito ng CashPilot sa <code>/fleet/.fleet_key</code>. Gamitin ang parehong key sa lahat ng worker. Ginagamit lang ito ng bawat worker para sumali, saka ito nakakakuha ng sarili nitong key.",
-    "source": "6f7086cbc990"
+    "text": "Ito ang enrolment key. Ito ang <code>CASHPILOT_API_KEY</code> sa UI container kapag naka-set iyon. Kung hindi, ginagawa ito ng CashPilotClub sa <code>/fleet/.fleet_key</code>. Gamitin ang parehong key sa lahat ng worker. Ginagamit lang ito ng bawat worker para sumali, saka ito nakakakuha ng sarili nitong key.",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "Nakabukas ang page na ito sa isang loopback address, na hindi maaabot ng ibang server. Ilagay ang LAN o Tailscale address ng server na ito sa <code>CASHPILOT_UI_URL</code>. Sa 127.0.0.1 lang nakikinig ang default na install, kaya i-set muna ang <code>CASHPILOT_BIND_ADDR</code> (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">paano</a>).",
@@ -8408,8 +8408,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "Computer na may CashPilot Desktop",
-    "source": "e7d8fea6c6e0"
+    "text": "Computer na may CashPilotClub Desktop",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8424,8 +8424,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "Isang CashPilot worker ang tumatakbo sa bawat makina. Nakalista ang mga container ayon sa pagkakasunod na iniulat ng worker.",
-    "source": "11cabf94e630"
+    "text": "Isang CashPilotClub worker ang tumatakbo sa bawat makina. Nakalista ang mga container ayon sa pagkakasunod na iniulat ng worker.",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "Mga makina",
@@ -8496,8 +8496,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "Bagong device {id}: patuloy na susubukan ng CashPilot na idagdag ito sa account mo sa loob ng isang araw at sasabihan ka kung hindi nito magawa.",
-    "source": "fad337c33170"
+    "text": "Bagong device {id}: patuloy na susubukan ng CashPilotClub na idagdag ito sa account mo sa loob ng isang araw at sasabihan ka kung hindi nito magawa.",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "Bagong device {id}: {steps}",
@@ -8544,8 +8544,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Lumalabas ang traffic nito sa pamamagitan ng proxy. Nakikita ng provider ang <strong>isa pang device</strong>. Sinusuri lang ng CashPilot na ibang IP ang IP ng proxy kapag alam ng makina ang sarili nitong IP.",
-    "source": "faaecc45152b"
+    "text": "Lumalabas ang traffic nito sa pamamagitan ng proxy. Nakikita ng provider ang <strong>isa pang device</strong>. Sinusuri lang ng CashPilotClub na ibang IP ang IP ng proxy kapag alam ng makina ang sarili nitong IP.",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>Hindi nagbabago ang orihinal.</strong> Patuloy itong tumatakbo sa sariling linya ng makina.",
@@ -8556,8 +8556,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "May mga serbisyong hindi maaaring tumakbo sa likod ng proxy, at may mga provider na nagbabawal nito. Tinatanggihan ng CashPilot ang una, at hinihiling sa iyong tanggapin ang panganib ng pangalawa.",
-    "source": "ab20fe2b2392"
+    "text": "May mga serbisyong hindi maaaring tumakbo sa likod ng proxy, at may mga provider na nagbabawal nito. Tinatanggihan ng CashPilotClub ang una, at hinihiling sa iyong tanggapin ang panganib ng pangalawa.",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "Itago",
@@ -8620,8 +8620,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "isang bagong device. Hindi alam ng makinang ito ang sarili nitong IP, kaya hindi masuri ng CashPilot kung iba ang IP ng proxy.",
-    "source": "d7dcbe63787e"
+    "text": "isang bagong device. Hindi alam ng makinang ito ang sarili nitong IP, kaya hindi masuri ng CashPilotClub kung iba ang IP ng proxy.",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "Lumalabas mula sa",
@@ -8680,16 +8680,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Pumili ng makina, ng serbisyong tumatakbo rito, at ng proxy. Sinusuri ng CashPilot ang serbisyo bago mo patakbuhin ang kopya.",
-    "source": "810921ce8f5a"
+    "text": "Pumili ng makina, ng serbisyong tumatakbo rito, at ng proxy. Sinusuri ng CashPilotClub ang serbisyo bago mo patakbuhin ang kopya.",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "Magdagdag muna ng proxy. Pagkatapos, makakapagpatakbo ka ng kopya sa pamamagitan nito.",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "Hindi mabasa ng CashPilot kung ano ang kailangan ng serbisyong ito sa likod ng proxy na ito ({error}). Hindi tatakbo ang kopya hangga't hindi ito nababasa.",
-    "source": "ff273e29f44f"
+    "text": "Hindi mabasa ng CashPilotClub kung ano ang kailangan ng serbisyong ito sa likod ng proxy na ito ({error}). Hindi tatakbo ang kopya hangga't hindi ito nababasa.",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "Wala pang makinang kayang magpatakbo ng mga proxied copy",
@@ -8744,8 +8744,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "Maaaring kailanganing palitan ng Simulan ang container {id} para sa {slug} sa {box}. Payagan ang CashPilot na palitan ito?",
-    "source": "234f590bb87e"
+    "text": "Maaaring kailanganing palitan ng Simulan ang container {id} para sa {slug} sa {box}. Payagan ang CashPilotClub na palitan ito?",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {Kayang tumakbo ng {name} sa pamamagitan ng proxy na ito kapag tinanggap mo ang isang panganib.} one {Kayang tumakbo ng {name} sa pamamagitan ng proxy na ito kapag tinanggap mo ang # panganib.} other {Kayang tumakbo ng {name} sa pamamagitan ng proxy na ito kapag tinanggap mo ang # panganib.}}",
@@ -8820,8 +8820,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Hindi pa nakikita ang exit. Igu-grupo ito ng CashPilot ayon sa IP kapag nakita na nito ang exit.",
-    "source": "51249c5c07fe"
+    "text": "Hindi pa nakikita ang exit. Igu-grupo ito ng CashPilotClub ayon sa IP kapag nakita na nito ang exit.",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "Minarkahan ng Docker na dead ang container nito.",
@@ -8960,8 +8960,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "upa bawat buwan, hindi kasama ang kuryente, na hindi pa kayang presyuhan ng CashPilot",
-    "source": "656501d6986f"
+    "text": "upa bawat buwan, hindi kasama ang kuryente, na hindi pa kayang presyuhan ng CashPilotClub",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "upa bawat buwan",
@@ -9016,8 +9016,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "net bawat buwan bago ang kuryente, na hindi pa kayang presyuhan ng CashPilot",
-    "source": "7802a32ef8e6"
+    "text": "net bawat buwan bago ang kuryente, na hindi pa kayang presyuhan ng CashPilotClub",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "net bawat buwan",
@@ -9036,8 +9036,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "Kailangan ng CashPilot ang konsumo ng kuryente ng isang makina para maipakita ang gastos nito sa kuryente. Binubuksan ng Itakda sa Mga Makina ang field ng watts ng makinang iyon sa talahanayan ng Mga Makina.",
-    "source": "4802073de15a"
+    "text": "Kailangan ng CashPilotClub ang konsumo ng kuryente ng isang makina para maipakita ang gastos nito sa kuryente. Binubuksan ng Itakda sa Mga Makina ang field ng watts ng makinang iyon sa talahanayan ng Mga Makina.",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "Itakda sa Mga Makina",
@@ -9068,8 +9068,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "Magpatakbo ng CashPilot worker sa isang server at lalabas ito rito. Nasa Magdagdag ng makina sa ibaba ang mga hakbang.",
-    "source": "83de23064d60"
+    "text": "Magpatakbo ng CashPilotClub worker sa isang server at lalabas ito rito. Nasa Magdagdag ng makina sa ibaba ang mga hakbang.",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "Wala pang makina",
@@ -9092,8 +9092,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "Punan ito, at susulat ang CashPilot ng command na ipe-paste mo sa bagong server. May token ang command kapalit ng shared key. Isang beses lang gumagana ang token, sa loob ng isang oras.",
-    "source": "e28f4a201e22"
+    "text": "Punan ito, at susulat ang CashPilotClub ng command na ipe-paste mo sa bagong server. May token ang command kapalit ng shared key. Isang beses lang gumagana ang token, sa loob ng isang oras.",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "Gawin ang command",
@@ -9116,8 +9116,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "Patakbuhin ito sa bagong server, sa folder na dapat maglaman ng CashPilot. Kailangan ng server ang Docker na may Compose.",
-    "source": "f6e4bd3526ac"
+    "text": "Patakbuhin ito sa bagong server, sa folder na dapat maglaman ng CashPilotClub. Kailangan ng server ang Docker na may Compose.",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "Nag-expire ang token bago ito nagamit ng isang server. Gumawa ng bagong command.",
@@ -9172,8 +9172,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "May mga reading ang CashPilot para sa {days, plural, one {# araw} other {# araw}}: nag-credit ang pool ng {money}, laban sa inaasahang mga {expected} para sa mga araw na iyon.",
-    "source": "badcabc01c89"
+    "text": "May mga reading ang CashPilotClub para sa {days, plural, one {# araw} other {# araw}}: nag-credit ang pool ng {money}, laban sa inaasahang mga {expected} para sa mga araw na iyon.",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "Inaasahan sa hashrate na huling iniulat ng pool ({rate}): <strong>{amount} {currency}</strong>{usd} sa loob ng 30 araw, bago ang fee ng pool. Tantya ito, hindi perang utang sa iyo. {credited}",
@@ -9188,8 +9188,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "Hindi pa nababasa ng CashPilot kung magkano ang na-credit ng pool.",
-    "source": "c3bf030b34f5"
+    "text": "Hindi pa nababasa ng CashPilotClub kung magkano ang na-credit ng pool.",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "Tinantya mula sa network difficulty at sa karaniwang reward ng mga kamakailang block ({source}), bago ang fee ng pool. Puwedeng mas malaki o mas maliit ang i-credit ng pool sa alinmang buwan.",
@@ -9264,8 +9264,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "Tumatakbo sa Podman ang worker na ito, na hindi pa kayang lagyan ng bakod ng CashPilot, kaya nasa default network ng Podman ang mga earner app nito at kaya nilang abutin ang LAN mo at ang host na ito.",
-    "source": "f264ec820120"
+    "text": "Tumatakbo sa Podman ang worker na ito, na hindi pa kayang lagyan ng bakod ng CashPilotClub, kaya nasa default network ng Podman ang mga earner app nito at kaya nilang abutin ang LAN mo at ang host na ito.",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug} (may instance pang tumatakbo sa labas ng isolated network)",
@@ -9296,28 +9296,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "CashPilot Desktop na nag-uulat lang ng tumatakbo rito: hindi ito nagpadala ng address na tatanggap ng mga command. Para mag-deploy dito mula rito, sa dashboard nito i-on ang \"kayang magsimula at maghinto ng mga serbisyo sa computer na ito\" at, sa Windows, payagan ito sa Windows Firewall. Kailangan din nito ng private network o Tailscale address.",
-    "source": "e3a5e57c44a7"
+    "text": "CashPilotClub Desktop na nag-uulat lang ng tumatakbo rito: hindi ito nagpadala ng address na tatanggap ng mga command. Para mag-deploy dito mula rito, sa dashboard nito i-on ang \"kayang magsimula at maghinto ng mga serbisyo sa computer na ito\" at, sa Windows, payagan ito sa Windows Firewall. Kailangan din nito ng private network o Tailscale address.",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop. Puwede kang mag-deploy ng mga serbisyo dito at ihinto ang mga ito mula rito. Pinapatakbo nito ang mga image na naka-pin sa sarili nitong katalogo.",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop. Puwede kang mag-deploy ng mga serbisyo dito at ihinto ang mga ito mula rito. Pinapatakbo nito ang mga image na naka-pin sa sarili nitong katalogo.",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "Hindi maabot ang Docker",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "Nag-uulat ang worker na ito pero hindi nito maabot ang Docker, kaya hindi masimulan, maihinto o makita ng CashPilot ang mga container nito. I-restart ang socket proxy sa makinang iyon (docker restart cashpilot-socket-proxy), o ang worker kung wala itong proxy.",
-    "source": "21682602f3d0"
+    "text": "Nag-uulat ang worker na ito pero hindi nito maabot ang Docker, kaya hindi masimulan, maihinto o makita ng CashPilotClub ang mga container nito. I-restart ang socket proxy sa makinang iyon (docker restart cashpilot-socket-proxy), o ang worker kung wala itong proxy.",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "Nag-uulat ang worker na ito pero hindi nito maabot ang Docker, kaya hindi masimulan, maihinto o makita ng CashPilot ang mga container nito. I-restart ang socket proxy sa makinang iyon: docker restart cashpilot-socket-proxy.",
-    "source": "2f93fc043f92"
+    "text": "Nag-uulat ang worker na ito pero hindi nito maabot ang Docker, kaya hindi masimulan, maihinto o makita ng CashPilotClub ang mga container nito. I-restart ang socket proxy sa makinang iyon: docker restart cashpilot-socket-proxy.",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "Nag-uulat ang worker na ito pero hindi nito maabot ang Docker, kaya hindi masimulan, maihinto o makita ng CashPilot ang mga container nito. I-restart ang worker container sa makinang iyon.",
-    "source": "814a83aa3e5e"
+    "text": "Nag-uulat ang worker na ito pero hindi nito maabot ang Docker, kaya hindi masimulan, maihinto o makita ng CashPilotClub ang mga container nito. I-restart ang worker container sa makinang iyon.",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "dobleng pangalan",
@@ -9440,8 +9440,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "Sarado ang fleet port: hindi valid na key ang <code>{path}</code>. I-restore ito mula sa iyong backup, o burahin ito at i-restart ang CashPilot para gumawa ng bagong key. Sa bagong key, kailangang ibigay ang bagong key sa bawat makina o phone na nagche-check ng key ng UI na ito. Gumagana pa rin ang dashboard.",
-    "source": "1c8ffc9ffa6b"
+    "text": "Sarado ang fleet port: hindi valid na key ang <code>{path}</code>. I-restore ito mula sa iyong backup, o burahin ito at i-restart ang CashPilotClub para gumawa ng bagong key. Sa bagong key, kailangang ibigay ang bagong key sa bawat makina o phone na nagche-check ng key ng UI na ito. Gumagana pa rin ang dashboard.",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "Kopyahin ang key",
@@ -9456,8 +9456,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "Sarado ang fleet port: nababasa ng ibang user ang key file nito na {path} ({error}), at hindi ito magawang pribado ng CashPilot. Patakbuhin ang chmod 600 sa file, o i-chown ito sa user na pinapatakbo ang CashPilot, at i-restart ang CashPilot. Hindi kailanman pinapalitan ng CashPilot ang file na ito. Gumagana pa rin ang dashboard.",
-    "source": "32e507376ef9"
+    "text": "Sarado ang fleet port: nababasa ng ibang user ang key file nito na {path} ({error}), at hindi ito magawang pribado ng CashPilotClub. Patakbuhin ang chmod 600 sa file, o i-chown ito sa user na pinapatakbo ang CashPilotClub, at i-restart ang CashPilotClub. Hindi kailanman pinapalitan ng CashPilotClub ang file na ito. Gumagana pa rin ang dashboard.",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "Kung naka-publish ang port <code>{port}</code>, puwedeng mag-report doon sa TLS ang mga makina at phone kapag suportado na nila ito. Ipinapakita ang key na ito para ma-check nila ito pagdating noon. Hanggang doon, hindi nito napipigilan ang ibang makina na magpanggap na ito ang UI.",
@@ -9468,12 +9468,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "Sarado ang fleet port: hindi mabasa ng CashPilot ang key file nito na {path} ({error}). Ayusin ang may-ari o mga permiso ng file at i-restart ang CashPilot. Hindi kailanman pinapalitan ng CashPilot ang file na ito. Gumagana pa rin ang dashboard.",
-    "source": "0ae6304873a4"
+    "text": "Sarado ang fleet port: hindi mabasa ng CashPilotClub ang key file nito na {path} ({error}). Ayusin ang may-ari o mga permiso ng file at i-restart ang CashPilotClub. Hindi kailanman pinapalitan ng CashPilotClub ang file na ito. Gumagana pa rin ang dashboard.",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "Sarado ang fleet port: hindi naisulat ng CashPilot ang key nito sa {path} ({error}).",
-    "source": "b39a3690799c"
+    "text": "Sarado ang fleet port: hindi naisulat ng CashPilotClub ang key nito sa {path} ({error}).",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "isang probe",
@@ -9508,8 +9508,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "Bakod ng CashPilot ({backend})",
-    "source": "cbb8e768eeef"
+    "text": "Bakod ng CashPilotClub ({backend})",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "Bawat naka-block na range ay binibigyan ng isang test connection sa address na hindi ginagamit; ipinapakita ng sariling packet counter ng bakod na na-drop nito iyon.",
@@ -9628,12 +9628,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker ang naka-lock out} other {# worker ang naka-lock out}}. Aktibong tinatanggihan ng CashPilot ang shared key {w, plural, =1 {nito} one {nila} other {nila}} dahil hindi kailanman natapos ang enrollment. Mag-upgrade sa worker version 1.0.0 o mas bago. Para sa mga Docker worker, tiyaking writable at persistent ang /data. Pagkatapos, alisin {w, plural, =1 {ito} one {sila} other {sila}} sa ibaba para makapag-enroll {w, plural, =1 {itong} one {silang} other {silang}} muli.",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, one {# worker ang naka-lock out} other {# worker ang naka-lock out}}. Aktibong tinatanggihan ng CashPilotClub ang shared key {w, plural, =1 {nito} one {nila} other {nila}} dahil hindi kailanman natapos ang enrollment. Mag-upgrade sa worker version 1.0.0 o mas bago. Para sa mga Docker worker, tiyaking writable at persistent ang /data. Pagkatapos, alisin {w, plural, =1 {ito} one {sila} other {sila}} sa ibaba para makapag-enroll {w, plural, =1 {itong} one {silang} other {silang}} muli.",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker ang naka-lock out} other {# worker ang naka-lock out}} ({hidden, plural, one {# container} other {# container}} ang hindi kasama sa bilang sa itaas). Aktibong tinatanggihan ng CashPilot ang shared key {w, plural, =1 {nito} one {nila} other {nila}} dahil hindi kailanman natapos ang enrollment. Mag-upgrade sa worker version 1.0.0 o mas bago. Para sa mga Docker worker, tiyaking writable at persistent ang /data. Pagkatapos, alisin {w, plural, =1 {ang naka-lock out na worker} one {ang mga naka-lock out na worker} other {ang mga naka-lock out na worker}} sa ibaba para makapag-enroll {w, plural, =1 {itong} one {silang} other {silang}} muli.",
-    "source": "c2c84815c929"
+    "text": "{w, plural, one {# worker ang naka-lock out} other {# worker ang naka-lock out}} ({hidden, plural, one {# container} other {# container}} ang hindi kasama sa bilang sa itaas). Aktibong tinatanggihan ng CashPilotClub ang shared key {w, plural, =1 {nito} one {nila} other {nila}} dahil hindi kailanman natapos ang enrollment. Mag-upgrade sa worker version 1.0.0 o mas bago. Para sa mga Docker worker, tiyaking writable at persistent ang /data. Pagkatapos, alisin {w, plural, =1 {ang naka-lock out na worker} one {ang mga naka-lock out na worker} other {ang mga naka-lock out na worker}} sa ibaba para makapag-enroll {w, plural, =1 {itong} one {silang} other {silang}} muli.",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "Nauuna ang oras ng reading sa browser na ito",
@@ -9896,8 +9896,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "Nagbabago ang exit IP sa bawat koneksyon, kaya hindi pinapangkat ng CashPilot ang mga kopyang ito ayon sa IP.",
-    "source": "015b68b9d4eb"
+    "text": "Nagbabago ang exit IP sa bawat koneksyon, kaya hindi pinapangkat ng CashPilotClub ang mga kopyang ito ayon sa IP.",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "Rotating",
@@ -9916,8 +9916,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Hindi pinapangkat hangga't hindi nakikita ng CashPilot ang exit nito.",
-    "source": "66660d460b1c"
+    "text": "Hindi pinapangkat hangga't hindi nakikita ng CashPilotClub ang exit nito.",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "Hindi pa nakikita ang exit",
@@ -9972,16 +9972,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Lagyan ito ng tsek kapag nagbibigay ang provider ng bagong exit IP sa bawat koneksyon. Sa gayon, hindi pinapangkat ng CashPilot ang mga kopyang ito ayon sa IP.",
-    "source": "3856ec4a4111"
+    "text": "Lagyan ito ng tsek kapag nagbibigay ang provider ng bagong exit IP sa bawat koneksyon. Sa gayon, hindi pinapangkat ng CashPilotClub ang mga kopyang ito ayon sa IP.",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "Rotating na exit IP",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "Hindi kailanman ipinapakita ng CashPilot ang naka-store na user o password. Iwanang blangko ang field para panatilihin ito. Kung babaguhin mo ang host o port, i-type itong muli o lagyan ng tsek ang Alisin.",
-    "source": "96197a513d6a"
+    "text": "Hindi kailanman ipinapakita ng CashPilotClub ang naka-store na user o password. Iwanang blangko ang field para panatilihin ito. Kung babaguhin mo ang host o port, i-type itong muli o lagyan ng tsek ang Alisin.",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "Mga naka-store na secret",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilot ko.",
-    "source": "5054ae29443d"
+    "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilotClub ko.",
+    "source": "74f7e758fb67"
   },
   "fleet.remove.after_worker": {
     "text": "Aalisin ito sa fleet dito, pero patuloy na tatakbo ang worker mismo. Kusa itong mag-e-enroll muli pagkalipas ng ilang minuto ng mga tinanggihang heartbeat. Para maibalik ito agad, burahin ang /data/.worker_key sa host na iyon at i-restart ang container.",
@@ -10348,8 +10348,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "Ang client_id ng worker na ito, ang id na ginagamit ng CashPilot para tukuyin ito. Laging magkaiba ang id ng dalawang row na may parehong pangalan; ganito malalaman kung alin ang alin.",
-    "source": "15aa1271d206"
+    "text": "Ang client_id ng worker na ito, ang id na ginagamit ng CashPilotClub para tukuyin ito. Laging magkaiba ang id ng dalawang row na may parehong pangalan; ganito malalaman kung alin ang alin.",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "Magsimula ng dalawang panandaliang probe container sa host na ito at ipakita kung ano ang naaabot ng isang earner app: ang LAN mo, ang host na ito, isang overlay network gaya ng Tailscale, cloud metadata. Walang binabagong firewall rule.",
@@ -10388,8 +10388,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "Ang binabayaran mo bawat buwan para umupa ng makinang ito, gaya ng VPS, sa currency na nakikita sa tabi ng field. Sine-save ang upa kasama ang currency na iyon. Ibinabawas ng CashPilot ang upa sa kinikita ng makina.",
-    "source": "efe1a9cc9b3b"
+    "text": "Ang binabayaran mo bawat buwan para umupa ng makinang ito, gaya ng VPS, sa currency na nakikita sa tabi ng field. Sine-save ang upa kasama ang currency na iyon. Ibinabawas ng CashPilotClub ang upa sa kinikita ng makina.",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "{currency} kada buwan",
@@ -10412,8 +10412,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "Kuryenteng kinukuha ng makinang ito mula sa saksakan, sa watts. Kung wala ito, hindi masasabi ng CashPilot kung magkano ang gastos sa pagpapatakbo ng makina.",
-    "source": "ec02c8f2abb4"
+    "text": "Kuryenteng kinukuha ng makinang ito mula sa saksakan, sa watts. Kung wala ito, hindi masasabi ng CashPilotClub kung magkano ang gastos sa pagpapatakbo ng makina.",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "I-save",
@@ -10448,8 +10448,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "Fleet - CashPilot",
-    "source": "03e16879821f"
+    "text": "Fleet - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "I-redeploy ang {service} para ilipat ito sa likod ng bakod sa LAN?\n\n- Babasahin ng worker ang identity ng node, papalitan ang container sa network na may bakod at susuriin kung pareho ang identity ng bago.\n- Iniingatan ang data volume. Kung iba ang identity, pananatilihing nakahinto ang node at hahayaan ang volume gaya ng dati.\n- Down ang node nang wala pang isang minuto.",
@@ -10492,8 +10492,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "Hindi kasama sa bilang sa itaas ang {hidden, plural, one {# container} other {# container}} sa {w, plural, one {# worker na hindi maabot} other {# worker na hindi maabot}}. Patuloy na tumatakbo at kumikita ang mga ito habang offline ang worker nila. Hindi lang makita ng CashPilot ang mga ito sa ngayon.",
-    "source": "38a98859656b"
+    "text": "Hindi kasama sa bilang sa itaas ang {hidden, plural, one {# container} other {# container}} sa {w, plural, one {# worker na hindi maabot} other {# worker na hindi maabot}}. Patuloy na tumatakbo at kumikita ang mga ito habang offline ang worker nila. Hindi lang makita ng CashPilotClub ang mga ito sa ngayon.",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "Walang iniulat na container ang {w, plural, one {# worker na hindi maabot} other {# worker na hindi maabot}} bago ito nag-offline. Hindi kasama sa bilang sa itaas ang anumang tumatakbo roon ngayon.",
@@ -10508,8 +10508,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "Ang CashPilot Desktop mismo ang nag-a-update ng sarili nitong mga app.",
-    "source": "730aa3fb3fed"
+    "text": "Ang CashPilotClub Desktop mismo ang nag-a-update ng sarili nitong mga app.",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "Hindi maabot ang Docker sa makinang ito ngayon, kaya hindi sinusuri ang mga app nito.",
@@ -10548,8 +10548,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "Nagbabago lang ang container ng isang app kapag may bagong build sa registry nito. Dapat tumakbo nang walang pagkabigo ang bagong container sa loob ng {seconds, plural, one {# segundo} other {# segundo}}, o ibabalik ng CashPilot ang dati. Ang build na hindi pumasa sa pagsusuring ito ay hindi na susubukan ulit sa makinang iyon.",
-    "source": "cffc6a30db2a"
+    "text": "Nagbabago lang ang container ng isang app kapag may bagong build sa registry nito. Dapat tumakbo nang walang pagkabigo ang bagong container sa loob ng {seconds, plural, one {# segundo} other {# segundo}}, o ibabalik ng CashPilotClub ang dati. Ang build na hindi pumasa sa pagsusuring ito ay hindi na susubukan ulit sa makinang iyon.",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "Bawat app sa bawat makina",
@@ -10684,20 +10684,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "Nasa mas lumang release ng CashPilot Android ang phone na ito kaysa sa pinakabagong na-publish ({ref}). I-install ang mas bagong APK mula sa page ng GitHub releases.",
-    "source": "3df5b6ba4ba6"
+    "text": "Nasa mas lumang release ng CashPilotClub Android ang phone na ito kaysa sa pinakabagong na-publish ({ref}). I-install ang mas bagong APK mula sa page ng GitHub releases.",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "Available ang v{version}",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "May mas bagong release na. Ina-anunsyo lang ito ng CashPilot para sa server na ito. Para mag-update mula sa dashboard, payagan ang mga update para sa server na ito sa Settings, Tungkol at mga update.",
-    "source": "525238b9f38c"
+    "text": "May mas bagong release na. Ina-anunsyo lang ito ng CashPilotClub para sa server na ito. Para mag-update mula sa dashboard, payagan ang mga update para sa server na ito sa Settings, Tungkol at mga update.",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "May mas bagong release na. Itinatakda ng worker ng server na ito ang CASHPILOT_UPGRADE_MODE, kaya i-update ito sa labas ng CashPilot.",
-    "source": "80e4acbe24fe"
+    "text": "May mas bagong release na. Itinatakda ng worker ng server na ito ang CASHPILOT_UPGRADE_MODE, kaya i-update ito sa labas ng CashPilotClub.",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "May mas bagong release na. I-update ang server na ito sa Settings, Tungkol at mga update.",
@@ -10716,8 +10716,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "Mas luma ang worker na ito kaysa sa pag-uulat ng bersyon, kaya hindi matukoy ng CashPilot kung aling release ito. I-update ito para malaman.",
-    "source": "651aae92102d"
+    "text": "Mas luma ang worker na ito kaysa sa pag-uulat ng bersyon, kaya hindi matukoy ng CashPilotClub kung aling release ito. I-update ito para malaman.",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "Nasa ibang release series ang worker na ito kaysa sa UI ({ref}). I-update ang alinmang nahuhuli. Sa Unraid, magkahiwalay na app ang UI at ang worker, kaya kapag in-update ang isa ay naiiwan ang isa pa.",
@@ -10844,8 +10844,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "naka-deploy na ng CashPilot",
-    "source": "c2186dd2936e"
+    "text": "naka-deploy na ng CashPilotClub",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "may naka-save na naunang import; papalitan ito ng pag-save",
@@ -10896,8 +10896,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "Walang sine-set up na serbisyo ang mga file na ito na kayang ilipat ng CashPilot.",
-    "source": "bf141741cb60"
+    "text": "Walang sine-set up na serbisyo ang mga file na ito na kayang ilipat ng CashPilotClub.",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "Hindi na-import",
@@ -11104,12 +11104,12 @@
     "source": "b23a6a8439c0"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "Hindi kumpleto ang mga rule na dapat nasa firewall table ng CashPilot sa host na ito, kaya maaaring maabot ang isang range na dapat nitong i-block. Isinusulat itong muli ng worker sa loob ng 5 minuto at bago ang susunod na deploy; suriin ulit pagkatapos noon.",
-    "source": "7c1282f1f621"
+    "text": "Hindi kumpleto ang mga rule na dapat nasa firewall table ng CashPilotClub sa host na ito, kaya maaaring maabot ang isang range na dapat nitong i-block. Isinusulat itong muli ng worker sa loob ng 5 minuto at bago ang susunod na deploy; suriin ulit pagkatapos noon.",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "Wala sa host na ito ang firewall table ng CashPilot. Walang internet ang mga earner app sa network nito hanggang isulat itong muli ng worker, na sinusubukan nito kada 5 minuto at bago ang bawat deploy.",
-    "source": "fbe6d95568ca"
+    "text": "Wala sa host na ito ang firewall table ng CashPilotClub. Walang internet ang mga earner app sa network nito hanggang isulat itong muli ng worker, na sinusubukan nito kada 5 minuto at bago ang bawat deploy.",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "Hindi hinaharangan ng {service} ({container}) ang {missing} para sa traffic na dinadala nito para sa ibang tao. I-redeploy ito mula sa dashboard para makuha ang listahan ng katalogo.",
@@ -11120,8 +11120,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "Hindi napigilan ng sariling rule ng CashPilot para sa {ranges} ang test connection ng isang earner app. May bagay sa host na ito na nagpapadaan sa traffic na iyon nang palusot sa bakod.",
-    "source": "d84118eebe7e"
+    "text": "Hindi napigilan ng sariling rule ng CashPilotClub para sa {ranges} ang test connection ng isang earner app. May bagay sa host na ito na nagpapadaan sa traffic na iyon nang palusot sa bakod.",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "Ang host na ito",
@@ -11168,8 +11168,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "Tumatakbo ang worker na ito sa Podman, na hindi pa kayang lagyan ng bakod ng CashPilot, kaya nasa default network ng Podman ang mga earner app na ito at kaya nilang abutin ang LAN mo at ang host na ito: {names}.",
-    "source": "fe077c36b2c9"
+    "text": "Tumatakbo ang worker na ito sa Podman, na hindi pa kayang lagyan ng bakod ng CashPilotClub, kaya nasa default network ng Podman ang mga earner app na ito at kaya nilang abutin ang LAN mo at ang host na ito: {names}.",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "Hindi naka-set ang CASHPILOT_CONTAINER_NETWORK, kaya nasa default bridge ng Docker ang mga earner app na ito, katabi ng iba mo pang container, at walang rule na makapagbubukod sa kanila: {names}.",
@@ -11220,8 +11220,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "Binabasa ng CashPilot ang kita ng serbisyong ito mula sa address na kino-configure mo ({url_args}), kaya dapat manatiling naaabot ang address na iyon mula sa UI.",
-    "source": "a138f0fa588a"
+    "text": "Binabasa ng CashPilotClub ang kita ng serbisyong ito mula sa address na kino-configure mo ({url_args}), kaya dapat manatiling naaabot ang address na iyon mula sa UI.",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "Dapat tumanggap ang port {port} ng mga papasok na koneksyon, kung hindi ay hindi magagawa ng node ang trabaho nito.",
@@ -11276,16 +11276,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "Development build ang CashPilot UI na ito, kaya hindi nito ma-pin ang command sa isang release. Magpatakbo ng released na image para makuha ito.",
-    "source": "518777060326"
+    "text": "Development build ang CashPilotClub UI na ito, kaya hindi nito ma-pin ang command sa isang release. Magpatakbo ng released na image para makuha ito.",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "Walang {name} sa CashPilot UI image na ito, kaya hindi nito masuri ang download.",
-    "source": "62b36a4ab7b5"
+    "text": "Walang {name} sa CashPilotClub UI image na ito, kaya hindi nito masuri ang download.",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "Hindi helper ng CashPilot ang {name}.",
-    "source": "295acdc22e01"
+    "text": "Hindi helper ng CashPilotClub ang {name}.",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "Nakopya",
@@ -11576,8 +11576,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "Kumita ang {name} ng {gross} noong nakaraang buwan. Kung wala {missing, select, price {ang presyo mo ng kuryente} other {ang konsumo ng kuryente ng makinang ito}}, hindi masasabi ng CashPilot kung sapat iyon para sa kuryente, at mas masama ang manghula kaysa hindi magsabi.",
-    "source": "ef79d650153d"
+    "text": "Kumita ang {name} ng {gross} noong nakaraang buwan. Kung wala {missing, select, price {ang presyo mo ng kuryente} other {ang konsumo ng kuryente ng makinang ito}}, hindi masasabi ng CashPilotClub kung sapat iyon para sa kuryente, at mas masama ang manghula kaysa hindi magsabi.",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "Walang nasusukat na kinita ang {name} sa nakaraang 30 araw, kaya nalulugi ito sa anumang presyo ng kuryente.",
@@ -11624,8 +11624,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "Hindi nag-uulat ang {name}, kaya hindi nakikita ng CashPilot ang kinikita nito. Walang anuman dito na nagsasabi kung sulit itong patakbuhin. Hindi ebidensya tungkol sa ngayon ang mga huling numerong ipinadala nito.",
-    "source": "94de10b3e3b4"
+    "text": "Hindi nag-uulat ang {name}, kaya hindi nakikita ng CashPilotClub ang kinikita nito. Walang anuman dito na nagsasabi kung sulit itong patakbuhin. Hindi ebidensya tungkol sa ngayon ang mga huling numerong ipinadala nito.",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "Kumikita ang {name} ng humigit-kumulang {gross} kada buwan{heat, select, none {} other {, nagkakahalaga ng humigit-kumulang {heat} ang init nito,}} laban sa {rent} na upa{power, select, none {} other { at mga {power} na kuryente}}.",
@@ -11640,16 +11640,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "Nagkakahalaga ang {name} ng {rent} kada buwan sa upa{power, select, none {} unknown {, dagdag pa ang kuryenteng hindi pa kayang presyuhan ng CashPilot} other { at mga {power} na kuryente}}. Hindi pa nababasa ng CashPilot ang kinikita nito, kaya hindi pa nito matimbang ang dalawa.",
-    "source": "1352c6c9c741"
+    "text": "Nagkakahalaga ang {name} ng {rent} kada buwan sa upa{power, select, none {} unknown {, dagdag pa ang kuryenteng hindi pa kayang presyuhan ng CashPilotClub} other { at mga {power} na kuryente}}. Hindi pa nababasa ng CashPilotClub ang kinikita nito, kaya hindi pa nito matimbang ang dalawa.",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "May nakatakdang upa ang {name}, pero walang available na exchange rate sa USD ngayon, kaya hindi matimbang ng CashPilot ang upa laban sa kinikita ng makina.",
-    "source": "fec3c1fd3a55"
+    "text": "May nakatakdang upa ang {name}, pero walang available na exchange rate sa USD ngayon, kaya hindi matimbang ng CashPilotClub ang upa laban sa kinikita ng makina.",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "Kumikita ang {name} ng humigit-kumulang {gross} kada buwan laban sa {rent} na upa. Kung wala ang {missing, select, price {presyo mo ng kuryente} other {konsumo ng kuryente ng makinang ito}}, hindi maidagdag ng CashPilot ang kuryente. {losing, select, yes {Ang upa pa lang ay {net} na kada buwan na mas malaki kaysa sa kinikita nito.} other {Kaya hindi pa nito masabi kung nababayaran ng makina ang sarili nito.}}",
-    "source": "844929385066"
+    "text": "Kumikita ang {name} ng humigit-kumulang {gross} kada buwan laban sa {rent} na upa. Kung wala ang {missing, select, price {presyo mo ng kuryente} other {konsumo ng kuryente ng makinang ito}}, hindi maidagdag ng CashPilotClub ang kuryente. {losing, select, yes {Ang upa pa lang ay {net} na kada buwan na mas malaki kaysa sa kinikita nito.} other {Kaya hindi pa nito masabi kung nababayaran ng makina ang sarili nito.}}",
+    "source": "65efc8d21ee9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Naghihintay muna matapos ang isang kamakailang pagpalya mula sa endpoint na ito.",
@@ -11672,12 +11672,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "Titigil ang CashPilot sa pagbasa ng balanseng ito, kaya magiging luma ang iba pa nitong paalala.",
-    "source": "6c08673a025d"
+    "text": "Titigil ang CashPilotClub sa pagbasa ng balanseng ito, kaya magiging luma ang iba pa nitong paalala.",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "I-renew ang {field} ng {name} sa CashPilot",
-    "source": "bc99f598f404"
+    "text": "I-renew ang {field} ng {name} sa CashPilotClub",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{day} {month} {year}",
@@ -11748,16 +11748,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot: puwede nang i-cash out ang {name}",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub: puwede nang i-cash out ang {name}",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "Magsasara ito sa {day} {month} {year} sa oras na hindi sinasabi ng provider, kaya ang araw bago nito ang huling ligtas na araw.",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {mag-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} na ngayon kung kaya mo pa, magsasara ito ngayong araw",
-    "source": "171355453f33"
+    "text": "CashPilotClub: {name}, {action, select, claim {i-claim} withdraw {mag-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} na ngayon kung kaya mo pa, magsasara ito ngayong araw",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "Takdang petsa: {due}.",
@@ -11768,40 +11768,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} ngayon, lumampas na ang deadline",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} ngayon, lumampas na ang deadline",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot: {name}, dumating na ba ang payout?",
-    "source": "9b586553db52"
+    "text": "CashPilotClub: {name}, dumating na ba ang payout?",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} hanggang ngayong araw",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} hanggang ngayong araw",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} hanggang bukas",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} hanggang bukas",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} sa loob ng {days, plural, one {# araw} other {# araw}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} sa loob ng {days, plural, one {# araw} other {# araw}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "Maaaring kinansela na ito ng provider, at maaaring wala na ang balanse.",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}. Buksan ang dashboard ng CashPilot, sa Perang naghihintay, para makita ang bawat isa.",
-    "source": "e402e8b102ca"
+    "text": "{names}. Buksan ang dashboard ng CashPilotClub, sa Perang naghihintay, para makita ang bawat isa.",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot: {n, plural, one {# bagay} other {# bagay}} na dapat gawin bago ka mawalan ng pera",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub: {n, plural, one {# bagay} other {# bagay}} na dapat gawin bago ka mawalan ng pera",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "Bumalik",
@@ -11852,8 +11852,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilot nang walang dagdag na gastos sa iyo.",
-    "source": "154015fa4558"
+    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilotClub nang walang dagdag na gastos sa iyo.",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "Marka {grade}",
@@ -11908,12 +11908,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "Maligayang pagdating - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "Maligayang pagdating - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Ipinapakita nang isang beses sa mga log ng container noong unang nagsimula ang CashPilot, sa linyang nagsisimula sa &ldquo;Setup token to create the owner account&rdquo;. Patakbuhin ang <code>docker logs cashpilot-ui</code> para makita ito. Pinapatunayan nito na ikaw ang nag-install nito, para walang ibang makakaangkin muna sa account ng may-ari.",
-    "source": "e1184d50ebb4"
+    "text": "Ipinapakita nang isang beses sa mga log ng container noong unang nagsimula ang CashPilotClub, sa linyang nagsisimula sa &ldquo;Setup token to create the owner account&rdquo;. Patakbuhin ang <code>docker logs cashpilot-ui</code> para makita ito. Pinapatunayan nito na ikaw ang nag-install nito, para walang ibang makakaangkin muna sa account ng may-ari.",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "Kailangan ang setup token. Hanapin ito sa mga log ng server (docker logs cashpilot-ui) sa linyang nagsisimula sa \"Setup token to create the owner account\".",
@@ -11940,8 +11940,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "Maligayang pagdating sa CashPilot",
-    "source": "a93477472e4f"
+    "text": "Maligayang pagdating sa CashPilotClub",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "Tumatakbo ang mga serbisyong ito at naghihintay ng address na hindi mo pa naibibigay sa kanila. Ang anumang kinikita nila ay maaaring napupunta sa lugar na hindi mo maaabot.",
@@ -11976,8 +11976,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "Naka-set sa labas ng CashPilot, hindi nasuri",
-    "source": "d953b56656f8"
+    "text": "Naka-set sa labas ng CashPilotClub, hindi nasuri",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "Walang tala ng deploy na mababasa sa ilang makina",
@@ -12100,8 +12100,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Nag-iingat ang mga serbisyong ito ng node identity, keystore o wallet sa disk, at walang ibang may hawak ng kopya. Tumatanggi ang CashPilot na burahin ang mga volume na ito, pero hindi nito sila maipagtatanggol sa nabura na disk, muling binuong makina o <code>docker volume rm</code>. Mag-ingat ng kopya sa ibang lugar, saka markahan ang bawat makina bilang may backup. Magtatanong muli ang page kapag nagbago ang volume, at pagkalipas ng anim na buwan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Paano mag-restore</a>, o <a href=\"{base}/settings#set-restore\">mag-restore mula sa Settings</a>.",
-    "source": "50438d605db5"
+    "text": "Nag-iingat ang mga serbisyong ito ng node identity, keystore o wallet sa disk, at walang ibang may hawak ng kopya. Tumatanggi ang CashPilotClub na burahin ang mga volume na ito, pero hindi nito sila maipagtatanggol sa nabura na disk, muling binuong makina o <code>docker volume rm</code>. Mag-ingat ng kopya sa ibang lugar, saka markahan ang bawat makina bilang may backup. Magtatanong muli ang page kapag nagbago ang volume, at pagkalipas ng anim na buwan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Paano mag-restore</a>, o <a href=\"{base}/settings#set-restore\">mag-restore mula sa Settings</a>.",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "I-backup ang mga ito",
@@ -12144,8 +12144,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "Ine-encrypt sa makina, bago ito umalis. Kapag nawala ang passphrase o ang private key, walang makakapagbukas ng file na ito, kasama ang CashPilot.",
-    "source": "813518ca205a"
+    "text": "Ine-encrypt sa makina, bago ito umalis. Kapag nawala ang passphrase o ang private key, walang makakapagbukas ng file na ito, kasama ang CashPilotClub.",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "Passphrase (12+ character)",
@@ -12216,8 +12216,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (lahat ng row)",
-    "source": "9c9d06871433"
+    "text": "CashPilotClub CSV (lahat ng row)",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly universal: kita (accrual basis)",
@@ -12272,8 +12272,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "Bawat serbisyo sa katalogo, ang mga makinang nagpapatakbo nito at ang address na pinagbabayaran nito. Ang <em>Tumatakbo sa</em> ay galing sa sariling ulat ng bawat makina, hindi sa minsang na-deploy ng CashPilot. Binabasa ang mga address mula sa spec na <em>talagang ginamit</em> sa pag-deploy sa bawat makina, o mula sa tumatakbong container kapag sa loob nito naka-set ang address, kaya ang nakikita mo rito ay ang talagang ginagamit ng mga makina mo. Nakatiklop sa ibaba ang mga serbisyong hindi mo pa na-deploy: ang oras para malaman na kailangan ng wallet ang isang serbisyo ay <em>bago</em> mo ito i-deploy.",
-    "source": "20fa02b86662"
+    "text": "Bawat serbisyo sa katalogo, ang mga makinang nagpapatakbo nito at ang address na pinagbabayaran nito. Ang <em>Tumatakbo sa</em> ay galing sa sariling ulat ng bawat makina, hindi sa minsang na-deploy ng CashPilotClub. Binabasa ang mga address mula sa spec na <em>talagang ginamit</em> sa pag-deploy sa bawat makina, o mula sa tumatakbong container kapag sa loob nito naka-set ang address, kaya ang nakikita mo rito ay ang talagang ginagamit ng mga makina mo. Nakatiklop sa ibaba ang mga serbisyong hindi mo pa na-deploy: ang oras para malaman na kailangan ng wallet ang isang serbisyo ay <em>bago</em> mo ito i-deploy.",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "Hindi ma-load ang mga destinasyon ng payout: {error}",
@@ -12324,8 +12324,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilot ang mga papasok na transfer. Sinasabi lang nito na mukhang huli na ang payout para sa serbisyong kusang nagbabayad pagkaabot ng minimum na hindi mo mababago, matapos manatili ang balance na lampas sa minimum na iyon at patuloy na lumaki nang isang linggo habang wala pang kahit anong dumating.",
-    "source": "7e460ac73542"
+    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilotClub ang mga papasok na transfer. Sinasabi lang nito na mukhang huli na ang payout para sa serbisyong kusang nagbabayad pagkaabot ng minimum na hindi mo mababago, matapos manatili ang balance na lampas sa minimum na iyon at patuloy na lumaki nang isang linggo habang wala pang kahit anong dumating.",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "may dumating na mga transfer",
@@ -12340,16 +12340,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "Walang explorer na magagamit ng CashPilot na naglilista ng mga transfer sa Ethereum Classic.",
-    "source": "5ccfadb3401b"
+    "text": "Walang explorer na magagamit ng CashPilotClub na naglilista ng mga transfer sa Ethereum Classic.",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "Hindi mabasa ang explorer. Susubukan ulit ng CashPilot sa loob ng ilang minuto.",
-    "source": "62cee2d1aa56"
+    "text": "Hindi mabasa ang explorer. Susubukan ulit ng CashPilotClub sa loob ng ilang minuto.",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "Masyadong mahaba ang history para mabasa nang buo, o may bayad pang nakabinbin, kaya hindi pa masabi ng CashPilot.",
-    "source": "9f4bc18cf15e"
+    "text": "Masyadong mahaba ang history para mabasa nang buo, o may bayad pang nakabinbin, kaya hindi pa masabi ng CashPilotClub.",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "Hindi valid ang address na ito para sa chain nito.",
@@ -12372,16 +12372,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "Nililimitahan ng explorer ang mga request. Susubukan ulit ng CashPilot sa loob ng ilang minuto.",
-    "source": "7be832b7a9f6"
+    "text": "Nililimitahan ng explorer ang mga request. Susubukan ulit ng CashPilotClub sa loob ng ilang minuto.",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "Ang token payout sa Solana ay napupunta sa isang token account na hindi nakalista sa history ng address na ito.",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "Hindi masabi ng CashPilot kung may dumating na ba sa address na ito.",
-    "source": "09e1e77ae0a9"
+    "text": "Hindi masabi ng CashPilotClub kung may dumating na ba sa address na ito.",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "Hindi naka-deploy",
@@ -12464,8 +12464,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "Payouts - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "Payouts - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "Naabot mo na ang {threshold} na minimum — puwede na itong i-cash out ngayon.",
@@ -12480,8 +12480,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "Tumatakbo na ang {name} sa {where}, sa likod ng parehong public address ({shared_ip}) ng makinang ito. Walang nakapagdokumento kung ilang device bawat IP ang pinapayagan ng serbisyong ito, kaya hindi masasabi ng CashPilot kung ayos lang iyon o sayang — suriin ang mga tuntunin ng provider bago umasa sa pangalawa.",
-    "source": "ca3b28e8f1ad"
+    "text": "Tumatakbo na ang {name} sa {where}, sa likod ng parehong public address ({shared_ip}) ng makinang ito. Walang nakapagdokumento kung ilang device bawat IP ang pinapayagan ng serbisyong ito, kaya hindi masasabi ng CashPilotClub kung ayos lang iyon o sayang — suriin ang mga tuntunin ng provider bago umasa sa pangalawa.",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "Tumatakbo na ang {name} sa {where}, sa likod ng parehong public address ({shared_ip}). Walang idinodokumentong limitasyon ng device bawat IP ang serbisyong ito, pero iisang koneksyon pa rin ang pinagsasaluhan ng dalawang instance, kaya asahan na halos kapareho lang ng kinikita ng isa ang kikitain ng dalawa, hindi doble.",
@@ -12520,32 +12520,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "May NVIDIA GPU ang makinang ito. Naaabot lang ito ng {name} sa pamamagitan ng NVIDIA Container Toolkit, na hindi nakikita ng CashPilot mula rito. Kung hindi ito naka-install, i-install ito ({toolkit_url}) at patakbuhin ang `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` bago ka mag-deploy.",
-    "source": "759c6e07cf82"
+    "text": "May NVIDIA GPU ang makinang ito. Naaabot lang ito ng {name} sa pamamagitan ng NVIDIA Container Toolkit, na hindi nakikita ng CashPilotClub mula rito. Kung hindi ito naka-install, i-install ito ({toolkit_url}) at patakbuhin ang `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` bago ka mag-deploy.",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "Nagpapakilala ang makinang ito bilang hosted/VPS server, at kailangan ng serbisyong ito ang residential IP. Karaniwang natutukoy at tinatanggihan ang mga datacentre address — asahan ang kaunti o walang kita, at posibleng ma-ban ang account.",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "{fam} ({machine}) ang makinang ito at walang build na pina-publish ang {name} para dito, {have} lang. Hindi magsisimula ang container: maling build ang ipu-pull ng Docker at mamamatay ito na may 'exec format error'. Ang tanging eksepsyon ay Docker na nagpapatakbo ng mga banyagang image sa ilalim ng emulation (Docker Desktop na may Rosetta, o binfmt/qemu), na hindi masusuri ng CashPilot.",
-    "source": "0cffd846eae2"
+    "text": "{fam} ({machine}) ang makinang ito at walang build na pina-publish ang {name} para dito, {have} lang. Hindi magsisimula ang container: maling build ang ipu-pull ng Docker at mamamatay ito na may 'exec format error'. Ang tanging eksepsyon ay Docker na nagpapatakbo ng mga banyagang image sa ilalim ng emulation (Docker Desktop na may Rosetta, o binfmt/qemu), na hindi masusuri ng CashPilotClub.",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "Kailangan ng hindi bababa sa {min_storage} ng disk na kaya mong ilaan nang ilang buwan. Mabagal maipon ang mga payout sa storage at pinipigil ang bahagi ng balanse at kinukumpiska kung iiwan nang maaga ang node — mas masama ang pagpapatakbo nito nang isang buwan kaysa sa hindi pagpapatakbo nito.",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "Kailangan nito ng residential IP. Sa VPS o datacentre na koneksyon, karaniwang mas kaunti ang kinikita nito, o tuluyang naba-ban ang account. Hindi masusuri ng CashPilot ang uri ng koneksyon mo, kaya ikaw ang bahala rito.",
-    "source": "a670030ae375"
+    "text": "Kailangan nito ng residential IP. Sa VPS o datacentre na koneksyon, karaniwang mas kaunti ang kinikita nito, o tuluyang naba-ban ang account. Hindi masusuri ng CashPilotClub ang uri ng koneksyon mo, kaya ikaw ang bahala rito.",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "Walang kapansin-pansin — dapat gumana nang normal dito ang {name}.",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "Ipinagbabawal ng provider na ito ang pagpapatakbo ng software nito sa mga Docker container, sa mga virtual machine, sa mga home server, o para sa pagkakakitaan — na mismong ginagawa ng CashPilot. Ang nakasaad nilang parusa ay termination nang walang abiso at pagkansela ng anumang nakabinbing bayad. Ang pag-deploy nito rito ay nangangahulugang tinatanggap mo nang may kaalaman ang panganib na iyon.",
-    "source": "db83d6dede6e"
+    "text": "Ipinagbabawal ng provider na ito ang pagpapatakbo ng software nito sa mga Docker container, sa mga virtual machine, sa mga home server, o para sa pagkakakitaan — na mismong ginagawa ng CashPilotClub. Ang nakasaad nilang parusa ay termination nang walang abiso at pagkansela ng anumang nakabinbing bayad. Ang pag-deploy nito rito ay nangangahulugang tinatanggap mo nang may kaalaman ang panganib na iyon.",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "Kahati ng {name} ang GPU ng {sharing}, na tumatakbo na sa makinang ito. Asahan na mas kaunti ang kikitain ng bawat isa kaysa kung mag-isa ito.",
@@ -12556,8 +12556,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "Gusto ng hindi bababa sa {min_bandwidth}. Kapag mas mababa roon, tatakbo pa rin ito, pero proporsyonal na mas kaunti ang kikitain. Hindi sinusukat ng CashPilot ang koneksyon mo.",
-    "source": "ecd1da928594"
+    "text": "Gusto ng hindi bababa sa {min_bandwidth}. Kapag mas mababa roon, tatakbo pa rin ito, pero proporsyonal na mas kaunti ang kikitain. Hindi sinusukat ng CashPilotClub ang koneksyon mo.",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "Malamang na walang kikitain ang {name} dito. Puwede mo pa rin itong i-deploy.",
@@ -12620,8 +12620,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "Hindi pa kayang i-fence ng CashPilot ang mga earning app palayo sa LAN sa Podman: ang Docker-compatible API nito ay hindi pinanatili ang mga setting ng network na pinagbabatayan ng bakod, kaya {service, select, them {hindi sila} other {hindi {service}}} makapagtatrabaho sa likod ng bakod sa worker na ito. Patakbuhin {it, select, them {sila} other {ito}} sa Docker o sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "0d9af079ff6d"
+    "text": "Hindi pa kayang i-fence ng CashPilotClub ang mga earning app palayo sa LAN sa Podman: ang Docker-compatible API nito ay hindi pinanatili ang mga setting ng network na pinagbabatayan ng bakod, kaya {service, select, them {hindi sila} other {hindi {service}}} makapagtatrabaho sa likod ng bakod sa worker na ito. Patakbuhin {it, select, them {sila} other {ito}} sa Docker o sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "hindi umiiral ang network na {network}, kaya hindi nakalagay ang bakod sa LAN",
@@ -12636,8 +12636,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "pumalya ang huling deploy nito mula sa CashPilot, kaya pinapanatiling nakahinto ng worker ang anumang container na may ganitong pangalan, kasama ang ibinalik o sinimulan nang mano-mano, hanggang magtagumpay ang isang deploy mula sa CashPilot. I-redeploy ito mula sa dashboard ng CashPilot; hindi ito inaalis ng pagsisimula rito gamit ang Docker",
-    "source": "1f8e65d484f7"
+    "text": "pumalya ang huling deploy nito mula sa CashPilotClub, kaya pinapanatiling nakahinto ng worker ang anumang container na may ganitong pangalan, kasama ang ibinalik o sinimulan nang mano-mano, hanggang magtagumpay ang isang deploy mula sa CashPilotClub. I-redeploy ito mula sa dashboard ng CashPilotClub; hindi ito inaalis ng pagsisimula rito gamit ang Docker",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "nagsimula ito nang walang address sa {network}, kaya wala itong network",
@@ -12648,8 +12648,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "hindi natapos ang isang restore nito, kaya maaaring kalahati lang ang naisulat sa data nito. Alisin ang serbisyo kasama ang data nito mula sa dashboard ng CashPilot, saka i-restore muli ang backup",
-    "source": "df335b3cc4db"
+    "text": "hindi natapos ang isang restore nito, kaya maaaring kalahati lang ang naisulat sa data nito. Alisin ang serbisyo kasama ang data nito mula sa dashboard ng CashPilotClub, saka i-restore muli ang backup",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "hindi ito mabasang muli pagkatapos nitong magsimula ({error})",
@@ -12720,8 +12720,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "Hawak ng isang container na nagngangalang {name}, na hindi ginawa ng CashPilot, ang pangalang kailangan ng bagong tunnel.",
-    "source": "713d0d61b762"
+    "text": "Hawak ng isang container na nagngangalang {name}, na hindi ginawa ng CashPilotClub, ang pangalang kailangan ng bagong tunnel.",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "Nilaktawan ang pag-recover dahil hindi tugma ang isang container sa tunnel na ito sa naka-save na ID ng worker, o wala pang naka-save na ID ang worker para dito.",
@@ -12736,12 +12736,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "I-download ang {year} income export mo para sa iyong buwis bago ang 1 Pebrero. Pagkatapos noon, sisimulan ng CashPilot na burahin ang mga unang reading ng {year}.",
-    "source": "a002e412c5a1"
+    "text": "I-download ang {year} income export mo para sa iyong buwis bago ang 1 Pebrero. Pagkatapos noon, sisimulan ng CashPilotClub na burahin ang mga unang reading ng {year}.",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: i-download ang {year} income export mo",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub: i-download ang {year} income export mo",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "Pinapatakbo nito ang mga earner app sa loob ng isang VM na may bakod sa host na ito. Patakbuhin ito sa host bilang root. Hihingin nito ang fleet key mo at ipapakita muna kung ano ang gagawin nito.",
@@ -12880,8 +12880,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>Tinitingnan ng CashPilot sa GitHub ang pinakabagong release. Pinapatakbo ng button ang <code>docker compose pull &amp;&amp; docker compose up -d</code> para sa iyo, mula sa isang one-shot na helper container.</p><p>Ini-install nito ang pinakabagong patch ng image series na naka-pin sa compose file mo. Para lumipat sa mas bagong series, kailangang i-edit ang mga image tag: basahin muna ang <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, saka i-update muna ang UI host at pagkatapos ay ang bawat worker.</p><p>Ang install na hindi pinamamahalaan ng Compose ay makakakuha na lang ng mga manual na command.</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>Tinitingnan ng CashPilotClub sa GitHub ang pinakabagong release. Pinapatakbo ng button ang <code>docker compose pull &amp;&amp; docker compose up -d</code> para sa iyo, mula sa isang one-shot na helper container.</p><p>Ini-install nito ang pinakabagong patch ng image series na naka-pin sa compose file mo. Para lumipat sa mas bagong series, kailangang i-edit ang mga image tag: basahin muna ang <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, saka i-update muna ang UI host at pagkatapos ay ang bawat worker.</p><p>Ang install na hindi pinamamahalaan ng Compose ay makakakuha na lang ng mga manual na command.</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "Ang version na pinapatakbo ng bawat server, at isang button na nag-a-update nito para sa iyo.",
@@ -12928,12 +12928,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Ang mga serbisyong may built-in na collector lang ang nakalista. Binabasa ng bawat isa ang balanse mo sa provider gamit ang login na ibibigay mo rito.</p><p>Kapag pinindot mo ang I-save, ang mga field lang ng serbisyong iyon ang ipinapadala. Ang secret na iiwan mong blangko ay mananatili sa naka-save nitong value.</p><p>Kusang nangongolekta ang CashPilot, kada 60 minuto maliban kung iba ang itinakda ng <code>CASHPILOT_COLLECT_INTERVAL</code>. Binabasa ng Mangolekta ngayon ang lahat ng serbisyo nang sabay-sabay, at ipinapakita ng dashboard ang resulta pagkalipas ng ilang sandali.</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>Ang mga serbisyong may built-in na collector lang ang nakalista. Binabasa ng bawat isa ang balanse mo sa provider gamit ang login na ibibigay mo rito.</p><p>Kapag pinindot mo ang I-save, ang mga field lang ng serbisyong iyon ang ipinapadala. Ang secret na iiwan mong blangko ay mananatili sa naka-save nitong value.</p><p>Kusang nangongolekta ang CashPilotClub, kada 60 minuto maliban kung iba ang itinakda ng <code>CASHPILOT_COLLECT_INTERVAL</code>. Binabasa ng Mangolekta ngayon ang lahat ng serbisyo nang sabay-sabay, at ipinapakita ng dashboard ang resulta pagkalipas ng ilang sandali.</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "Ang mga login na ginagamit ng CashPilot para basahin ang balanse mo sa bawat serbisyo. Hindi mo kailangang i-deploy ang isang serbisyo para ma-track ito: idagdag mo lang ang mga credential mo.",
-    "source": "b25d86c9d8d2"
+    "text": "Ang mga login na ginagamit ng CashPilotClub para basahin ang balanse mo sa bawat serbisyo. Hindi mo kailangang i-deploy ang isang serbisyo para ma-track ito: idagdag mo lang ang mga credential mo.",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "Pangongolekta ng kita",
@@ -13000,8 +13000,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Alamin pa: aling mga setting ang hindi kailanman mababago habang tumatakbo ang CashPilot",
-    "source": "d770cc7e8a7c"
+    "text": "Alamin pa: aling mga setting ang hindi kailanman mababago habang tumatakbo ang CashPilotClub",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>Ang setting na ipinasa gamit ang Docker <code>-e</code> ay lumalabas na naka-lock. Tatlong setting ang hindi talaga mababago habang tumatakbo:</p><ul><li>Pinipirmahan ng session key ang mga login na ginagamit na.</li><li>Ang data directory ang kinalalagyan ng bukas na database.</li><li>Ang fleet key ang hawak na ng mga naka-enroll na worker.</li></ul>",
@@ -13012,8 +13012,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Mga setting na isang beses lang binabasa ng CashPilot, sa pagsisimula nito. Para baguhin ang isa, itakda ito sa compose file mo o sa Unraid template, saka i-recreate ang container: patakbuhin ang docker compose up -d, o i-apply ang template. Ang restart lang ay nagpapanatili ng lumang value.",
-    "source": "4b5d23230931"
+    "text": "Mga setting na isang beses lang binabasa ng CashPilotClub, sa pagsisimula nito. Para baguhin ang isa, itakda ito sa compose file mo o sa Unraid template, saka i-recreate ang container: patakbuhin ang docker compose up -d, o i-apply ang template. Ang restart lang ay nagpapanatili ng lumang value.",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "Environment",
@@ -13044,8 +13044,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>Nananatili rito ang isang id kahit alisin mo na ang serbisyo nito. Gamitin ito para hanapin ang device sa provider, o para bigyan ang bagong makina ng parehong id.</p><ul><li>Bawat Ipakita at Kopyahin ay isinusulat sa audit log.</li><li>Hindi kailanman itinatago rito ang mga password, key at wallet seed.</li><li>Ang Palitan ay nagbibigay ng bagong id sa isang makina. Ang Magdagdag ng id ay nagtatago ng id na hindi ginamit ng CashPilot sa pag-deploy.</li><li>Hinihingi ng I-download lahat ang password mo, dahil nasa file ang bawat id nang buo.</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>Nananatili rito ang isang id kahit alisin mo na ang serbisyo nito. Gamitin ito para hanapin ang device sa provider, o para bigyan ang bagong makina ng parehong id.</p><ul><li>Bawat Ipakita at Kopyahin ay isinusulat sa audit log.</li><li>Hindi kailanman itinatago rito ang mga password, key at wallet seed.</li><li>Ang Palitan ay nagbibigay ng bagong id sa isang makina. Ang Magdagdag ng id ay nagtatago ng id na hindi ginamit ng CashPilotClub sa pag-deploy.</li><li>Hinihingi ng I-download lahat ang password mo, dahil nasa file ang bawat id nang buo.</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "Ang device id na ginamit sa pag-deploy ng bawat serbisyo, kada makina. Nakatago ang value hanggang ipakita o kopyahin mo ito.",
@@ -13080,8 +13080,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Walang anumang nasa mga file ang pinapatakbo o kinukuha. Hindi itinatago ng CashPilot ang mga file.</p><p>Nananatili rito ang mga naka-save na import, naka-encrypt, para ma-deploy mo ang mga ito sa iba pang makina mamaya.</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>Walang anumang nasa mga file ang pinapatakbo o kinukuha. Hindi itinatago ng CashPilotClub ang mga file.</p><p>Nananatili rito ang mga naka-save na import, naka-encrypt, para ma-deploy mo ang mga ito sa iba pang makina mamaya.</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "O mag-paste na lang ng isang file",
@@ -13096,8 +13096,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Suriin muna ang mga file mo. Pagkatapos, ililista ng hakbang na ito ang bawat serbisyong maililipat ng CashPilot.",
-    "source": "a4a75073f3ca"
+    "text": "Suriin muna ang mga file mo. Pagkatapos, ililista ng hakbang na ito ang bawat serbisyong maililipat ng CashPilotClub.",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "I-deploy ito",
@@ -13108,8 +13108,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Ilipat ang mga serbisyo mo mula sa money4band, CashFactory o InternetIncome. Ipinapakita ng CashPilot ang nahanap nito bago ito mag-save ng anuman.",
-    "source": "3bcadbc4469c"
+    "text": "Ilipat ang mga serbisyo mo mula sa money4band, CashFactory o InternetIncome. Ipinapakita ng CashPilotClub ang nahanap nito bago ito mag-save ng anuman.",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "Mga seksyon ng Settings",
@@ -13336,12 +13336,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "Ipakita ang key at kopyahin ito. Hihingin muna ng CashPilot ang password mo at isusulat nito sa audit log ang pagpapakita.",
-    "source": "2fff7668adc1"
+    "text": "Ipakita ang key at kopyahin ito. Hihingin muna ng CashPilotClub ang password mo at isusulat nito sa audit log ang pagpapakita.",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "Isang key ang nagde-decrypt sa bawat credential na sine-save ng CashPilot.",
-    "source": "1e10389dc6c8"
+    "text": "Isang key ang nagde-decrypt sa bawat credential na sine-save ng CashPilotClub.",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "Encryption key ng mga credential",
@@ -13388,8 +13388,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Piliin kung ano ang puwedeng umistorbo sa iyo: ang numero sa bell at ang mga push sa phone mo. Laging ipinapakita ng listahan sa bell at ng Dashboard ang bawat problema. Para sa lahat ng gumagamit ng CashPilot na ito ang mga pagpiling ito.",
-    "source": "db5920777918"
+    "text": "Piliin kung ano ang puwedeng umistorbo sa iyo: ang numero sa bell at ang mga push sa phone mo. Laging ipinapakita ng listahan sa bell at ng Dashboard ang bawat problema. Para sa lahat ng gumagamit ng CashPilotClub na ito ang mga pagpiling ito.",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "May earner app na nagpadala ng mail o nag-probe sa network mo",
@@ -13472,16 +13472,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "Walang naka-set up na channel, kaya walang push na lumalabas sa CashPilot. Sa bell lang lumalabas ang mga alerto.",
-    "source": "76b73f2461c0"
+    "text": "Walang naka-set up na channel, kaya walang push na lumalabas sa CashPilotClub. Sa bell lang lumalabas ang mga alerto.",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "Lahat",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Bawat alerto at bawat paalala. Ganito nagsisimula ang CashPilot.",
-    "source": "ff7ef3aec387"
+    "text": "Bawat alerto at bawat paalala. Ganito nagsisimula ang CashPilotClub.",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "Pera lang",
@@ -13620,8 +13620,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "Settings - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "Settings - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "Bumalik",
@@ -13740,8 +13740,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "Setup wizard - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "Setup wizard - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name}, na humihingi ng {why}",
@@ -13832,8 +13832,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "Ang CashPilot mismo ang nagse-set ng mga variable na {env_prefix}; tinanggihan: {blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "Ang CashPilotClub mismo ang nagse-set ng mga variable na {env_prefix}; tinanggihan: {blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "Nabigo ang pag-deploy ng container",
@@ -13892,8 +13892,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "Hindi CashPilot backup bundle ang file na iyan",
-    "source": "bfa2ba22bbaf"
+    "text": "Hindi CashPilotClub backup bundle ang file na iyan",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "Naka-seal ang file na ito sa isang key, hindi sa passphrase. Hindi kailanman dumaraan sa dashboard ang private key nito: i-restore ito gamit ang mga hakbang sa command line sa gabay sa backup.",
@@ -14144,8 +14144,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "I-update ang CashPilot-Desktop para makumpirma ang eksaktong container bago ito palitan.",
-    "source": "bdd0b6611372"
+    "text": "I-update ang CashPilotClub Desktop para makumpirma ang eksaktong container bago ito palitan.",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "Naka-block ang volume mount na ''{source}''",
@@ -14164,8 +14164,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "Pinapatakbo ng worker na ito ang {version, select, none {isang mas bagong CashPilot} other {CashPilot {version}}} at pinapalitan lang nito ang isang umiiral na container kapag kinumpirma ng UI kung aling container ang papalitan nito, at masyadong luma ang UI na ito para gawin iyon. I-update ang UI, saka {then, select, start {pindutin muli ang Simulan para sa kopya} other {mag-redeploy}}. Walang binago.",
-    "source": "f535e7acbaea"
+    "text": "Pinapatakbo ng worker na ito ang {version, select, none {isang mas bagong CashPilotClub} other {CashPilotClub {version}}} at pinapalitan lang nito ang isang umiiral na container kapag kinumpirma ng UI kung aling container ang papalitan nito, at masyadong luma ang UI na ito para gawin iyon. I-update ang UI, saka {then, select, start {pindutin muli ang Simulan para sa kopya} other {mag-redeploy}}. Walang binago.",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "Hindi sumagot ang Docker daemon ng worker, kaya hindi nito mapatakbo ang check.",

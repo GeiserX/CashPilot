@@ -93,7 +93,7 @@ MODE_LEGACY = "legacy"
 MODE_UNSUPPORTED = "unsupported"
 
 PODMAN_UNSUPPORTED = (
-    "CashPilot cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep "
+    "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep "
     "the network settings the fence relies on"
 )
 

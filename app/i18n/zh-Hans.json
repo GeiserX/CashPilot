@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "活动 - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "活动 - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "未知",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "{name} 已停用此账户。重启无济于事：只有 {name} 能重新启用它，请联系其客服。CashPilot 会让该服务的容器保持原样。",
-    "source": "45ce9a80687b"
+    "text": "{name} 已停用此账户。重启无济于事：只有 {name} 能重新启用它，请联系其客服。CashPilotClub 会让该服务的容器保持原样。",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "{container} 与互联网上的 {n, plural, other {# 个目标}}建立了邮件连接（端口 {ports}）。收益应用没有理由发送邮件；出口节点正是这样让你的地址被列为垃圾邮件来源的。",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "它的重启策略是“{policies}”，因此 Docker 不会自行再次启动它；从 CashPilot 重新部署它会将策略设为 unless-stopped。",
-    "source": "eec1e58e5954"
+    "text": "它的重启策略是“{policies}”，因此 Docker 不会自行再次启动它；从 CashPilotClub 重新部署它会将策略设为 unless-stopped。",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "请从仪表板启动它。如果你是有意停止它的，也请从仪表板停止：在那里执行的停止操作不会触发此警报。",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "所有者可以在 CashPilot 的通知铃中看到完整的 ID 以及添加它的链接。",
-    "source": "4555f8d249af"
+    "text": "所有者可以在 CashPilotClub 的通知铃中看到完整的 ID 以及添加它的链接。",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {有一台已部署的设备不在你的 {name} 账户上，不为任何人产生收益：{masked}。} other {有 # 台已部署的设备不在你的 {name} 账户上，不为任何人产生收益：{masked}。}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "工作节点“{name}”自 {since} UTC 起无法连接 Docker。{fix}操作方法：{doc} 它的容器会继续运行，但 CashPilot 无法启动、停止或更新它们。",
-    "source": "7d7ddb724179"
+    "text": "工作节点“{name}”自 {since} UTC 起无法连接 Docker。{fix}操作方法：{doc} 它的容器会继续运行，但 CashPilotClub 无法启动、停止或更新它们。",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "替换 Docker 套接字的 Docker 更新会导致此问题。在代理中挂载套接字所在的文件夹，而不是套接字文件本身，可以防止再次发生。",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot：工作节点“{name}”无法连接 Docker",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub：工作节点“{name}”无法连接 Docker",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "自 CashPilot 开始读取 {name} 以来{span}，它没有产生任何收益。常见原因：设备未关联到你的账户、提供商暂时对你的 IP 或地区没有需求，或者节点无法从外部访问。余额增长后，此警报会自行消除。",
-    "source": "4d73a8bac2f4"
+    "text": "自 CashPilotClub 开始读取 {name} 以来{span}，它没有产生任何收益。常见原因：设备未关联到你的账户、提供商暂时对你的 IP 或地区没有需求，或者节点无法从外部访问。余额增长后，此警报会自行消除。",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "自 CashPilot 于 {since} 开始读取 {name} 以来{span}，它没有产生任何收益。常见原因：设备未关联到你的账户、提供商暂时对你的 IP 或地区没有需求，或者节点无法从外部访问。余额增长后，此警报会自行消除。",
-    "source": "60d1bf6e7995"
+    "text": "自 CashPilotClub 于 {since} 开始读取 {name} 以来{span}，它没有产生任何收益。常见原因：设备未关联到你的账户、提供商暂时对你的 IP 或地区没有需求，或者节点无法从外部访问。余额增长后，此警报会自行消除。",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "{name} 自 {last} 以来{span}没有产生收益；{rhythm}。常见原因：你的 IP 或地区目前没有需求、设备已与你的账户解除关联，或者节点无法从外部访问。服务经常会沉寂一段时间，然后重新开始产生收益；余额增长后，此警报会自行消除。",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "CashPilot 记录 {name} 已部署，但没有任何机器在运行它，因此它没有产生收益。请重新部署它；如果你是有意移除的，请忘记此部署。",
-    "source": "8b188173a79f"
+    "text": "CashPilotClub 记录 {name} 已部署，但没有任何机器在运行它，因此它没有产生收益。请重新部署它；如果你是有意移除的，请忘记此部署。",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "CashPilot 记录 {name} 已部署（曾部署在 {boxes} 上），但没有任何机器在运行它，因此它没有产生收益。请重新部署它；如果你是有意移除的，请忘记此部署。",
-    "source": "231523c2b377"
+    "text": "CashPilotClub 记录 {name} 已部署（曾部署在 {boxes} 上），但没有任何机器在运行它，因此它没有产生收益。请重新部署它；如果你是有意移除的，请忘记此部署。",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "余额减少了 {amount} {currency}——这是一笔付款吗？请确认或拒绝。",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "余额下降了 {amount}，至少达到了此服务 {threshold} 的最低付款额。这通常意味着你已收到付款——但提供商的更正看起来可能完全一样，因此在你确认之前，CashPilot 不会将其记为收入。",
-    "source": "1e4a2e11e77f"
+    "text": "余额下降了 {amount}，至少达到了此服务 {threshold} 的最低付款额。这通常意味着你已收到付款——但提供商的更正看起来可能完全一样，因此在你确认之前，CashPilotClub 不会将其记为收入。",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} 小时 {m} 分钟",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot：{earner} 已停止运行",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub：{earner} 已停止运行",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "经由 {proxy} 运行的 {svc}（{earner}）曾添加到 {box}，但那台机器已不再运行它，因此它没有产生收益。请从“机群”页面重新添加此副本；如果你是有意移除的，请在那里将其移除。",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot：{earner} 已从 {box} 上消失",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub：{earner} 已从 {box} 上消失",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "{proxy} 的流量上限已不再阻止它的副本（新的周期已开始，或上限已提高或关闭），但 CashPilot 没有在 {box} 上再次启动 {svc}（{earner}）：那样做会替换一个工作节点无法与其已保存 ID 对应的容器。请在“机群”页面的“代理”下为此副本按“启动”，以检查这些容器。",
-    "source": "9601247f268e"
+    "text": "{proxy} 的流量上限已不再阻止它的副本（新的周期已开始，或上限已提高或关闭），但 CashPilotClub 没有在 {box} 上再次启动 {svc}（{earner}）：那样做会替换一个工作节点无法与其已保存 ID 对应的容器。请在“机群”页面的“代理”下为此副本按“启动”，以检查这些容器。",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot：{box} 上的 {svc} 需要你批准才能启动",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub：{box} 上的 {svc} 需要你批准才能启动",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "工作节点没有说明原因",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "CashPilot 跳过了对经由 {proxy} 在 {box} 上运行的 {svc} 的复原。{reason}。",
-    "source": "ebf4ef5af0a6"
+    "text": "CashPilotClub 跳过了对经由 {proxy} 在 {box} 上运行的 {svc} 的复原。{reason}。",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot：已跳过 {box} 上 {svc} 的复原",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub：已跳过 {box} 上 {svc} 的复原",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "{box} 上 {proxy} 的隧道 {tunnel} 自 {since} UTC 起一直没有运行，因此经由它出站的副本（{copies}）没有出口，没有产生收益。请从“机群”页面启动其中一个副本，这会让隧道重新运行；如果你是有意移除隧道的，请在那里移除这些副本。",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot：{tunnel} 已停止运行",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub：{tunnel} 已停止运行",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "{box} 上 {proxy} 的隧道 {tunnel} 已消失，因此经由它出站的副本（{copies}）没有出口，没有产生收益。请从“机群”页面启动其中一个副本，这会让隧道重新运行；如果你是有意移除隧道的，请在那里移除这些副本。",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot：{tunnel} 已从 {box} 上消失",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub：{tunnel} 已从 {box} 上消失",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "{box} 上 {proxy} 的隧道变更已于 {age}前开始，而工作节点无法完成它。原因：{reason}。已在新隧道 {tunnel} 中的副本（{copies}）正在等待它，在它完成之前，CashPilot 无法判断它们是否在产生收益。工作节点会在每次心跳时重试，因此原因修复后此警报会自行消除。如果代理已宕机或其登录信息有误，请在“机群”页面的“代理”下修复。",
-    "source": "99a279ef2abb"
+    "text": "{box} 上 {proxy} 的隧道变更已于 {age}前开始，而工作节点无法完成它。原因：{reason}。已在新隧道 {tunnel} 中的副本（{copies}）正在等待它，在它完成之前，CashPilotClub 无法判断它们是否在产生收益。工作节点会在每次心跳时重试，因此原因修复后此警报会自行消除。如果代理已宕机或其登录信息有误，请在“机群”页面的“代理”下修复。",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot：{box} 上 {proxy} 的隧道变更卡住了",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub：{box} 上 {proxy} 的隧道变更卡住了",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{worker} 上的 {slug}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}。CashPilot 已停止通过此代理运行的所有副本。",
-    "source": "624a36f00f85"
+    "text": "{reason}。CashPilotClub 已停止通过此代理运行的所有副本。",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}。暂时无法停止，会在每次心跳时重试：{still}。",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "{box} 上的 {name} 已连续 {hours, plural, other {# 小时}}每小时发送 {sent}；它的其他副本每小时发送 {peers}。它在运行，但几乎得不到任何工作：请查看它的日志，如果持续如此，请从仪表板重启它。CashPilot 不会自行重启它。",
-    "source": "7abbb6f034de"
+    "text": "{box} 上的 {name} 已连续 {hours, plural, other {# 小时}}每小时发送 {sent}；它的其他副本每小时发送 {peers}。它在运行，但几乎得不到任何工作：请查看它的日志，如果持续如此，请从仪表板重启它。CashPilotClub 不会自行重启它。",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot：{box} 上的 {name} 几乎没有流量",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub：{box} 上的 {name} 几乎没有流量",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "不到 {mb} MB",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot：{name} 停用了你的账户",
-    "source": "94f07c038039"
+    "text": "CashPilotClub：{name} 停用了你的账户",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot：{name} 访问了你的网络",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub：{name} 访问了你的网络",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot：{name} 发送了邮件",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub：{name} 发送了邮件",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot：{name} 采集器失败",
-    "source": "06b6121db594"
+    "text": "CashPilotClub：{name} 采集器失败",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot：{name} 采集器失败（凭据被拒绝）",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub：{name} 采集器失败（凭据被拒绝）",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot：{name} 采集器失败（页面已更改）",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub：{name} 采集器失败（页面已更改）",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot：{name} 采集器失败（无法访问提供商）",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub：{name} 采集器失败（无法访问提供商）",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot：{name} 设备不在你的账户上",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub：{name} 设备不在你的账户上",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot：{name} 已沉寂",
-    "source": "afea7d433510"
+    "text": "CashPilotClub：{name} 已沉寂",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot：{name} 已从一台机器上消失",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub：{name} 已从一台机器上消失",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot：{name} 没有在任何机器上运行",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub：{name} 没有在任何机器上运行",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot：{name} 需要注意",
-    "source": "3db986ced058"
+    "text": "CashPilotClub：{name} 需要注意",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot：{name} 余额下降——这是一笔付款吗？",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub：{name} 余额下降——这是一笔付款吗？",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot：{name} 已达到流量上限",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub：{name} 已达到流量上限",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot：{name} 已停止运行",
-    "source": "b765363bc589"
+    "text": "CashPilotClub：{name} 已停止运行",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot：工作节点“{name}”已离线",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub：工作节点“{name}”已离线",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "工作节点“{name}”：超过 {minutes, plural, other {# 分钟}}没有心跳。它的容器会继续运行并产生收益，但在它重新连接之前，CashPilot 无法查看或管理它们。",
-    "source": "9344797dec5a"
+    "text": "工作节点“{name}”：超过 {minutes, plural, other {# 分钟}}没有心跳。它的容器会继续运行并产生收益，但在它重新连接之前，CashPilotClub 无法查看或管理它们。",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "自 {since} UTC 起离线。它的容器会继续运行并产生收益，但在它重新连接之前，CashPilot 无法查看或管理它们。",
-    "source": "ae5bd0346708"
+    "text": "自 {since} UTC 起离线。它的容器会继续运行并产生收益，但在它重新连接之前，CashPilotClub 无法查看或管理它们。",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "action 必须是以下之一：{actions}",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "此备份不属于此 CashPilot 目录中的任何服务。",
-    "source": "f98a0f7a78c3"
+    "text": "此备份不属于此 CashPilotClub 目录中的任何服务。",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "此备份的身份已经在 {elsewhere} 上运行。两台机器使用同一个身份，在提供商看来就像一个节点，提供商可能会合并或封禁它们。请先在那里移除该服务；如果那台机器已永久停用，请在“机群”页面删除它。如果你确定它现在运行的是另一个节点，请在“设置”的“设备 ID”下为它忘记此备份的记录。",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "{names} 目前无法读取 Docker，因此 CashPilot 无法判断 {slug} 是否在那里运行。",
-    "source": "a70fc8a9bbb2"
+    "text": "{names} 目前无法读取 Docker，因此 CashPilotClub 无法判断 {slug} 是否在那里运行。",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "不能移除最后一个所有者",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "CashPilot Desktop 只在那台电脑上添加通过代理运行的副本。请在那里通过 CashPilot Desktop 经代理部署 {name}。未部署任何内容。",
-    "source": "02bbc196b5df"
+    "text": "CashPilotClub Desktop 只在那台电脑上添加通过代理运行的副本。请在那里通过 CashPilotClub Desktop 经代理部署 {name}。未部署任何内容。",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "CashPilot Desktop 无法接受来自仪表板的此请求。",
-    "source": "b1189e0adca8"
+    "text": "CashPilotClub Desktop 无法接受来自仪表板的此请求。",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "CashPilot Desktop 从这里只为每个服务运行一个副本。请在那台电脑上添加更多副本。",
-    "source": "cab3f528a406"
+    "text": "CashPilotClub Desktop 从这里只为每个服务运行一个副本。请在那台电脑上添加更多副本。",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "CashPilot Desktop 通过它自己的应用进行更新。请在这里选择一个 Docker 工作节点。",
-    "source": "1ad25928927f"
+    "text": "CashPilotClub Desktop 通过它自己的应用进行更新。请在这里选择一个 Docker 工作节点。",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "CashPilot 检测到此服务有一笔提现正在警报中等待处理。请先确认或拒绝它，以免同一笔提现被计算两次。",
-    "source": "196202df99ab"
+    "text": "CashPilotClub 检测到此服务有一笔提现正在警报中等待处理。请先确认或拒绝它，以免同一笔提现被计算两次。",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "此文件不是由这个 CashPilot 创建的，因此它无法判断其中是谁的身份或钱包。如仍要恢复，请输入 {service}。",
-    "source": "4b1aeb58674a"
+    "text": "此文件不是由这个 CashPilotClub 创建的，因此它无法判断其中是谁的身份或钱包。如仍要恢复，请输入 {service}。",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "CashPilot 的加密密钥是临时的，因此不会存储凭据。请设置 CASHPILOT_ENCRYPTION_KEY 或修复数据目录，然后重启。",
-    "source": "49965aa0b15c"
+    "text": "CashPilotClub 的加密密钥是临时的，因此不会存储凭据。请设置 CASHPILOT_ENCRYPTION_KEY 或修复数据目录，然后重启。",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "请通过编辑自定义服务来更改镜像",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "请更新 CashPilot Desktop，使其能够自行验证容器 ID。",
-    "source": "d5bfd7f0c2ba"
+    "text": "请更新 CashPilotClub Desktop，使其能够自行验证容器 ID。",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "请更新此工作节点，使其能够自行验证容器 ID。",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "容器已存在。请更新工作节点，以便 CashPilot 在替换它之前识别它。",
-    "source": "387245593ca0"
+    "text": "容器已存在。请更新工作节点，以便 CashPilotClub 在替换它之前识别它。",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "容器已更改或需要批准。请检查它，然后使用“重新部署”。",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "此设备只向 CashPilot 报告，因此服务器无法向它部署或控制它。请在那台设备上的 CashPilot 应用中添加服务，或选择一个 Docker 工作节点。",
-    "source": "b07aaae6514b"
+    "text": "此设备只向 CashPilotClub 报告，因此服务器无法向它部署或控制它。请在那台设备上的 CashPilotClub 应用中添加服务，或选择一个 Docker 工作节点。",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "{box} 没有说明它是否只通过代理运行服务；请更新它。{name} 保留其路由；未做任何更改。",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "此文件比 CashPilot 创建的任何备份都大。",
-    "source": "6229f43be33a"
+    "text": "此文件比 CashPilotClub 创建的任何备份都大。",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "此文件使用密钥加密，而不是密码短语。它的私钥永远不会经过仪表板：请按照备份指南中的命令行步骤恢复它。",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "CashPilot Desktop 部署请求无效。",
-    "source": "e6df0ab42e5b"
+    "text": "CashPilotClub Desktop 部署请求无效。",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "{slug} 的目录端口无效：{exc}",
@@ -1364,16 +1364,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "此节点已在使用另一个钱包运行，而 CashPilot 不会替换钱包。要更换钱包，请先连同数据一起移除该服务。未部署任何内容。",
-    "source": "452ee397aab6"
+    "text": "此节点已在使用另一个钱包运行，而 CashPilotClub 不会替换钱包。要更换钱包，请先连同数据一起移除该服务。未部署任何内容。",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "未通过身份验证",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "这不是 CashPilot 备份包。",
-    "source": "e4ebb344cab4"
+    "text": "这不是 CashPilotClub 备份包。",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "{name} 已不再部署在这台机器上",
@@ -1420,8 +1420,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "请说明这笔较早的提现是用哪种货币支付的。CashPilot 只会对日期为今天的提现默认使用 {currency}。",
-    "source": "6269e2f732d0"
+    "text": "请说明这笔较早的提现是用哪种货币支付的。CashPilotClub 只会对日期为今天的提现默认使用 {currency}。",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "period 必须是 week、month、year 或 all",
@@ -1544,8 +1544,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "{name} 只能在保存其钱包的机器上运行。请在那台机器上通过 CashPilot Desktop 部署它。",
-    "source": "6be0d779d9ba"
+    "text": "{name} 只能在保存其钱包的机器上运行。请在那台机器上通过 CashPilotClub Desktop 部署它。",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "{box} 只通过代理运行服务，因此 {name} 无法从其自己的 IP 运行。它保留其路由；未做任何更改。",
@@ -1652,12 +1652,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilot 不会通过代理运行它。",
-    "source": "bb4eaad9630d"
+    "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilotClub 不会通过代理运行它。",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilot 不会通过代理运行它（{source}）。",
-    "source": "09cc57cfda37"
+    "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilotClub 不会通过代理运行它（{source}）。",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "{name} 的条款禁止通过代理或 VPN 运行它。",
@@ -1724,8 +1724,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "此服务器仅通知新版本。请在“设置”的“关于与更新”中，将此服务器的“来自 CashPilot 的更新”设为“允许”，然后重试。",
-    "source": "c241c70651c1"
+    "text": "此服务器仅通知新版本。请在“设置”的“关于与更新”中，将此服务器的“来自 CashPilotClub 的更新”设为“允许”，然后重试。",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "更新模式必须是 announce 或 managed。",
@@ -1812,8 +1812,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "工作节点尚未确认。CashPilot 会在它每次心跳时再次询问，并在它确认后删除该副本。",
-    "source": "184b97e4c2dd"
+    "text": "工作节点尚未确认。CashPilotClub 会在它每次心跳时再次询问，并在它确认后删除该副本。",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "此工作节点尚未完成接入，因此无法检查密码确认。请等待它的下一次心跳后重试。",
@@ -1848,12 +1848,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "无法解析此工作节点的地址，因此 CashPilot 不会向它发送任何内容。",
-    "source": "a0e673796ddf"
+    "text": "无法解析此工作节点的地址，因此 CashPilotClub 不会向它发送任何内容。",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "此工作节点的地址是指向 {raw_url} 的未加密 http:// 地址，而这不是私有地址，因此 CashPilot 不会向它发送任何内容：否则它的密钥会以明文穿过互联网。请在该工作节点上把 CASHPILOT_WORKER_URL 设置为 https:// 地址，或设置为你自己网络中的 http:// 地址：{private_hosts_text}。",
-    "source": "3e66e46136fb"
+    "text": "此工作节点的地址是指向 {raw_url} 的未加密 http:// 地址，而这不是私有地址，因此 CashPilotClub 不会向它发送任何内容：否则它的密钥会以明文穿过互联网。请在该工作节点上把 CASHPILOT_WORKER_URL 设置为 https:// 地址，或设置为你自己网络中的 http:// 地址：{private_hosts_text}。",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "此服务器尚未完成加入机群，因此还没有已确认的密钥。请等待它的下一次心跳后重试。",
@@ -1872,8 +1872,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "此工作节点版本太旧，无法让钱包助记词不进入 CashPilot 和容器的设置。请更新工作节点，然后重新部署。未部署任何内容。",
-    "source": "b28f06945a79"
+    "text": "此工作节点版本太旧，无法让钱包助记词不进入 CashPilotClub 和容器的设置。请更新工作节点，然后重新部署。未部署任何内容。",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "其工作节点版本太旧，无法在不启动已停止副本的情况下重建它；请更新工作节点",
@@ -2032,24 +2032,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "{name} 停用了此账户，因此它没有任何收益，CashPilot 也无法读取其余额。重启没有用：请联系 {name} 恢复账户。CashPilot 会让该服务的容器保持原样。",
-    "source": "99eb281647ae"
+    "text": "{name} 停用了此账户，因此它没有任何收益，CashPilotClub 也无法读取其余额。重启没有用：请联系 {name} 恢复账户。CashPilotClub 会让该服务的容器保持原样。",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "{name} 停用了此账户，因此它没有任何收益，余额也无法更新：{amount} 是最后一次读数。重启没有用：请联系 {name} 恢复账户。CashPilot 会让该服务的容器保持原样。",
-    "source": "6dd4583688c7"
+    "text": "{name} 停用了此账户，因此它没有任何收益，余额也无法更新：{amount} 是最后一次读数。重启没有用：请联系 {name} 恢复账户。CashPilotClub 会让该服务的容器保持原样。",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "容器与目录不一致：{what}。{fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "请在这里重新部署：CashPilot 会保留部署时使用的设置。",
-    "source": "06c867245756"
+    "text": "请在这里重新部署：CashPilotClub 会保留部署时使用的设置。",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "CashPilot 没有它的部署记录，因此无法在不丢失其设置的情况下重建它。请使用上面的设置重新创建它，或者移除它并从服务页面重新部署。",
-    "source": "97c459b8d935"
+    "text": "CashPilotClub 没有它的部署记录，因此无法在不丢失其设置的情况下重建它。请使用上面的设置重新创建它，或者移除它并从服务页面重新部署。",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "修正凭据",
@@ -2076,32 +2076,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "CashPilot 无法检查凭据是否过期。请重新加载页面后重试。",
-    "source": "238a4b736772"
+    "text": "CashPilotClub 无法检查凭据是否过期。请重新加载页面后重试。",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "CashPilot 无法检查每个已记录的部署是否仍在运行。请重新加载页面后重试。",
-    "source": "7953aa8fabc4"
+    "text": "CashPilotClub 无法检查每个已记录的部署是否仍在运行。请重新加载页面后重试。",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "CashPilot 无法检查是否有等待你答复的付款。请重新加载页面后重试。",
-    "source": "d7bc79f62dd0"
+    "text": "CashPilotClub 无法检查是否有等待你答复的付款。请重新加载页面后重试。",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "CashPilot 无法读取此余额。显示的数字是它最后一次读取到的。",
-    "source": "0e93922bd723"
+    "text": "CashPilotClub 无法读取此余额。显示的数字是它最后一次读取到的。",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "CashPilot 无法加载工作节点列表，因此无法判断哪些机器正在报告。",
-    "source": "f9c815d7f988"
+    "text": "CashPilotClub 无法加载工作节点列表，因此无法判断哪些机器正在报告。",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "自 {when} 起未报告。其容器可能仍在运行，但 CashPilot 看不到它们。",
-    "source": "5e642fb0f6fd"
+    "text": "自 {when} 起未报告。其容器可能仍在运行，但 CashPilotClub 看不到它们。",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "自 {when} 起未报告。其应用可能仍在运行，但 CashPilot 看不到它们。",
-    "source": "310d72e4e6d2"
+    "text": "自 {when} 起未报告。其应用可能仍在运行，但 CashPilotClub 看不到它们。",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "打开机群",
@@ -2120,8 +2120,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "手机无法判断此应用是否在运行。请在手机上为 CashPilot 应用授予通知访问权限和使用情况访问权限，以便它进行查看。",
-    "source": "b59092592b3a"
+    "text": "手机无法判断此应用是否在运行。请在手机上为 CashPilotClub 应用授予通知访问权限和使用情况访问权限，以便它进行查看。",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "更新",
@@ -2208,8 +2208,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "CashPilot {latest} 已发布——你正在运行 {current}。",
-    "source": "01ecf4f8c665"
+    "text": "CashPilotClub {latest} 已发布——你正在运行 {current}。",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "CashPilotClub {version} 修复了一个安全问题。你正在运行 {current}。",
@@ -2368,8 +2368,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "用于记录 CashPilot 没有捕获到的提现，例如在安装 CashPilot 之前进行的提现。它会计入总收益。",
-    "source": "00e41359bf44"
+    "text": "用于记录 CashPilotClub 没有捕获到的提现，例如在安装 CashPilotClub 之前进行的提现。它会计入总收益。",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "无法加载提现记录。",
@@ -2512,8 +2512,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "社区维护的 Docker 镜像，非服务商或 CashPilot 官方发布",
-    "source": "8c1b27ec08a2"
+    "text": "社区维护的 Docker 镜像，非服务商或 CashPilotClub 官方发布",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "不定",
@@ -2572,8 +2572,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "此提供商的最低付款额以 {min} 设定，而余额以 {currency} 记录。没有汇率就无法比较两者，因此 CashPilot 不会猜测。请查看提供商自己的仪表板。",
-    "source": "e001290fe895"
+    "text": "此提供商的最低付款额以 {min} 设定，而余额以 {currency} 记录。没有汇率就无法比较两者，因此 CashPilotClub 不会猜测。请查看提供商自己的仪表板。",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "暂时无法判断",
@@ -2616,16 +2616,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "CashPilot 还没有此服务的收益采集器，因此无法读取余额。它可能仍在运行并产生收益——请查看提供商自己的仪表板。",
-    "source": "8411c01a2630"
+    "text": "CashPilotClub 还没有此服务的收益采集器，因此无法读取余额。它可能仍在运行并产生收益——请查看提供商自己的仪表板。",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "尚未读取到此服务的任何收益。请在“设置 → 收益采集”中添加其凭据；如果已经添加，请等待下一次每小时采集。",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "{name} 不在服务目录中，因此 CashPilot 对其提现方式一无所知。",
-    "source": "272aedeadf0e"
+    "text": "{name} 不在服务目录中，因此 CashPilotClub 对其提现方式一无所知。",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>备注</strong> {notes}",
@@ -2908,12 +2908,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}。</strong>你自己添加了 <code>{image}</code>。它会收到你为它设置的变量，并在没有额外权限、没有设备、没有主机网络、没有发布端口的情况下运行，内存限制为 {mem}，并且只在自己的卷中保存数据，该卷挂载在 <code>{path}</code>。CashPilot 无法读取它的收益，因此仪表板不会显示它的余额。只运行你信任的镜像。",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}。</strong>你自己添加了 <code>{image}</code>。它会收到你为它设置的变量，并在没有额外权限、没有设备、没有主机网络、没有发布端口的情况下运行，内存限制为 {mem}，并且只在自己的卷中保存数据，该卷挂载在 <code>{path}</code>。CashPilotClub 无法读取它的收益，因此仪表板不会显示它的余额。只运行你信任的镜像。",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}。</strong>你自己添加了 <code>{image}</code>。它会收到你为它设置的变量，并在没有额外权限、没有设备、没有主机网络、没有发布端口的情况下运行，内存限制为 {mem}，并且在两次重新部署之间不保存任何数据。CashPilot 无法读取它的收益，因此仪表板不会显示它的余额。只运行你信任的镜像。",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}。</strong>你自己添加了 <code>{image}</code>。它会收到你为它设置的变量，并在没有额外权限、没有设备、没有主机网络、没有发布端口的情况下运行，内存限制为 {mem}，并且在两次重新部署之间不保存任何数据。CashPilotClub 无法读取它的收益，因此仪表板不会显示它的余额。只运行你信任的镜像。",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "命令（可选）",
@@ -2932,8 +2932,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "删除自定义服务 {slug}？CashPilot 会忘记它的定义和已保存的变量。",
-    "source": "32bab5e4d614"
+    "text": "删除自定义服务 {slug}？CashPilotClub 会忘记它的定义和已保存的变量。",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "已删除 {slug}",
@@ -2948,12 +2948,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "CashPilot 没有审查你在这里添加的镜像。它会收到你设置的变量，并以与每个目录服务相同的限制运行：没有额外权限、没有设备、没有主机网络、没有发布端口。CashPilot 无法读取它的收益。",
-    "source": "cc5e1ea54590"
+    "text": "CashPilotClub 没有审查你在这里添加的镜像。它会收到你设置的变量，并以与每个目录服务相同的限制运行：没有额外权限、没有设备、没有主机网络、没有发布端口。CashPilotClub 无法读取它的收益。",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "运行目录中未列出的镜像，来源可以是 Docker Hub 或任何镜像仓库。CashPilot 会以与每个目录服务相同的限制部署它，但无法读取它的收益。",
-    "source": "2436b6650d4d"
+    "text": "运行目录中未列出的镜像，来源可以是 Docker Hub 或任何镜像仓库。CashPilotClub 会以与每个目录服务相同的限制部署它，但无法读取它的收益。",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "环境变量",
@@ -3028,8 +3028,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "用户提供的镜像，未经 CashPilot 审查",
-    "source": "227f42221ab8"
+    "text": "用户提供的镜像，未经 CashPilotClub 审查",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "未更改",
@@ -3076,12 +3076,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "CashPilot Desktop 从这里只为每个服务运行一个副本",
-    "source": "5e2dc6ef6975"
+    "text": "CashPilotClub Desktop 从这里只为每个服务运行一个副本",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop：它运行自己目录固定的镜像，每个服务一个副本",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop：它运行自己目录固定的镜像，每个服务一个副本",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "请填写所有必填字段",
@@ -3152,20 +3152,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}：这些副本仍在使用 CashPilot 为每台机器分配各自名称之前所有机器共用的设备名称。\n\n{lines}\n\n选择“确定”会重命名它们，让提供商分别统计每台机器。提供商可能会把它们列为新设备。选择“取消”会保留当前名称。",
-    "source": "77655dcd676d"
+    "text": "{slug}：这些副本仍在使用 CashPilotClub 为每台机器分配各自名称之前所有机器共用的设备名称。\n\n{lines}\n\n选择“确定”会重命名它们，让提供商分别统计每台机器。提供商可能会把它们列为新设备。选择“取消”会保留当前名称。",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}：这些副本仍在使用 CashPilot 为每台机器分配各自名称之前所有机器共用的设备名称。\n\n{lines}\n\n未重命名：\n{skipped}\n\n选择“确定”会重命名它们，让提供商分别统计每台机器。提供商可能会把它们列为新设备。选择“取消”会保留当前名称。",
-    "source": "e48d434fbd94"
+    "text": "{slug}：这些副本仍在使用 CashPilotClub 为每台机器分配各自名称之前所有机器共用的设备名称。\n\n{lines}\n\n未重命名：\n{skipped}\n\n选择“确定”会重命名它们，让提供商分别统计每台机器。提供商可能会把它们列为新设备。选择“取消”会保留当前名称。",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}：需要 {missing}，但它没有这些信息的记录。请填写这些信息后重新部署，以重命名它。",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "更改 {slug} 的实例数？CashPilot 会在你更改了数量的机器上替换其现有容器。",
-    "source": "ea83c8f857e0"
+    "text": "更改 {slug} 的实例数？CashPilotClub 会在你更改了数量的机器上替换其现有容器。",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "我了解此容器使用第三方镜像，并将接收我的账号凭据。",
@@ -3332,8 +3332,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "这些值在 CashPilot 启动时从环境中读取，因此在这里更改不会生效。请在你的 <code>docker-compose.yml</code> 中设置并运行 <code>docker compose up -d</code>，或在 Unraid 模板中修改并应用。两者都会重新创建容器；仅重启会保留旧值。保存会存储该值，但不会有任何地方读取它——保留此字段只是为了让已存储的值仍然可见，而不是消失。",
-    "source": "921a22ea4746"
+    "text": "这些值在 CashPilotClub 启动时从环境中读取，因此在这里更改不会生效。请在你的 <code>docker-compose.yml</code> 中设置并运行 <code>docker compose up -d</code>，或在 Unraid 模板中修改并应用。两者都会重新创建容器；仅重启会保留旧值。保存会存储该值，但不会有任何地方读取它——保留此字段只是为了让已存储的值仍然可见，而不是消失。",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "这里只显示未锁定的设置。",
@@ -3404,16 +3404,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "更新 CashPilot Desktop",
-    "source": "8cd91e4b89f6"
+    "text": "更新 CashPilotClub Desktop",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "使用环境变量 CASHPILOT_EARNER_SECRETS=file 启动 CashPilot Desktop，然后重新部署每个收益应用",
-    "source": "38927a7dedc3"
+    "text": "使用环境变量 CASHPILOT_EARNER_SECRETS=file 启动 CashPilotClub Desktop，然后重新部署每个收益应用",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, other {在 CashPilot Desktop 中重新部署 # 个收益应用}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, other {在 CashPilotClub Desktop 中重新部署 # 个收益应用}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "文件模式已开启",
@@ -3604,12 +3604,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "CashPilot 无法读取工作节点列表，因此不知道这台主机",
-    "source": "9157804752dc"
+    "text": "CashPilotClub 无法读取工作节点列表，因此不知道这台主机",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "CashPilot 不知道哪台主机运行此服务",
-    "source": "816e33fb1daa"
+    "text": "CashPilotClub 不知道哪台主机运行此服务",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, other {# 台主机}}没有报告。",
@@ -3620,40 +3620,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "请先向 CashPilot 添加一台机器和一个服务。",
-    "source": "889b7a55ba37"
+    "text": "请先向 CashPilotClub 添加一台机器和一个服务。",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "CashPilot 部署时未使用的 ID，例如你使用 CashPilot 之前的 ID。它会保存在这里，并在你再次部署此服务时供你选用。CashPilot 不会将它视为正在这台机器上运行。",
-    "source": "1222dcc6da78"
+    "text": "CashPilotClub 部署时未使用的 ID，例如你使用 CashPilotClub 之前的 ID。它会保存在这里，并在你再次部署此服务时供你选用。CashPilotClub 不会将它视为正在这台机器上运行。",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "由这个 CashPilot 创建或恢复的备份文件。再次恢复它不需要输入确认。",
-    "source": "c916e75a48d6"
+    "text": "由这个 CashPilotClub 创建或恢复的备份文件。再次恢复它不需要输入确认。",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "机器",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "由节点自己报告，未经 CashPilot 检查。",
-    "source": "8c16b4ce487d"
+    "text": "由节点自己报告，未经 CashPilotClub 检查。",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "更改",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "更改 {box} 上 {service} 的 {label}？CashPilot 会重建此服务在此工作节点上的实例及其正在运行的代理副本。提供商可能会看到新设备。",
-    "source": "d0238e8da5c3"
+    "text": "更改 {box} 上 {service} 的 {label}？CashPilotClub 会重建此服务在此工作节点上的实例及其正在运行的代理副本。提供商可能会看到新设备。",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "无法更改 ID：{error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "CashPilot 会使用新 ID 在 {box} 上重新创建 {service} 容器，不会更改其他任何内容。在提供商看来，这是一台新设备。它在这台机器上的额外副本和代理副本会使用由新 ID 生成的 ID：正在运行的副本现在就会更改，已停止的代理副本会保留旧 ID，直到你再次将它添加到其代理。",
-    "source": "e15809d1ec04"
+    "text": "CashPilotClub 会使用新 ID 在 {box} 上重新创建 {service} 容器，不会更改其他任何内容。在提供商看来，这是一台新设备。它在这台机器上的额外副本和代理副本会使用由新 ID 生成的 ID：正在运行的副本现在就会更改，已停止的代理副本会保留旧 ID，直到你再次将它添加到其代理。",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}：更改说明：{notes}",
@@ -3720,16 +3720,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "忘记此设备 ID？CashPilot 将无法再显示它或供你选用。",
-    "source": "0e57c8cfbdd7"
+    "text": "忘记此设备 ID？CashPilotClub 将无法再显示它或供你选用。",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "无法忘记 ID：{error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "忘记此设备 ID？工作节点从未确认此次部署，因此这台机器仍可能使用它启动。之后，在另一台机器使用同一个 ID 之前，CashPilot 不会警告你。",
-    "source": "40cf3f90a7e0"
+    "text": "忘记此设备 ID？工作节点从未确认此次部署，因此这台机器仍可能使用它启动。之后，在另一台机器使用同一个 ID 之前，CashPilotClub 不会警告你。",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "无法加载服务和机器：{error}",
@@ -3760,8 +3760,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "CashPilot 没有为此字段保存更早的 ID。",
-    "source": "677ffa49245a"
+    "text": "CashPilotClub 没有为此字段保存更早的 ID。",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "无法读取更早的 ID：{error}",
@@ -3852,12 +3852,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "留空则使用目录镜像。自定义镜像会收到你的 {name} 凭据，并且只以目录授予 {name} 的权限运行：没有额外的权限、设备或端口。在你清空此输入框之前，CashPilot 每次重新部署都会保留它。",
-    "source": "bcac1b8bed10"
+    "text": "留空则使用目录镜像。自定义镜像会收到你的 {name} 凭据，并且只以目录授予 {name} 的权限运行：没有额外的权限、设备或端口。在你清空此输入框之前，CashPilotClub 每次重新部署都会保留它。",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "留空则使用目录镜像（<code>{image}</code>）。自定义镜像会收到你的 {name} 凭据，并且只以目录授予 {name} 的权限运行：没有额外的权限、设备或端口。在你清空此输入框之前，CashPilot 每次重新部署都会保留它。",
-    "source": "b76b9110a48e"
+    "text": "留空则使用目录镜像（<code>{image}</code>）。自定义镜像会收到你的 {name} 凭据，并且只以目录授予 {name} 的权限运行：没有额外的权限、设备或端口。在你清空此输入框之前，CashPilotClub 每次重新部署都会保留它。",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "镜像",
@@ -3904,8 +3904,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "CASHPILOT_ENCRYPTION_KEY 中是同一个密钥。删除数据文件夹中的副本后，CashPilot 从此就会从该变量读取密钥。",
-    "source": "40c7bb91f6c6"
+    "text": "CASHPILOT_ENCRYPTION_KEY 中是同一个密钥。删除数据文件夹中的副本后，CashPilotClub 从此就会从该变量读取密钥。",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "无法加载密钥状态：{error}",
@@ -3928,8 +3928,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "此后，CashPilot 只能使用你保存在数据文件夹之外的密钥读取你的凭据。请先确保该副本安全。",
-    "source": "53358aec8075"
+    "text": "此后，CashPilotClub 只能使用你保存在数据文件夹之外的密钥读取你的凭据。请先确保该副本安全。",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "删除 {path}？",
@@ -3988,16 +3988,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "CashPilot 已使用“设置 → 收益采集”中保存的凭据添加了这台设备。",
-    "source": "ad42c6e9163b"
+    "text": "CashPilotClub 已使用“设置 → 收益采集”中保存的凭据添加了这台设备。",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "打开链接",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "提供商还不认识这台新设备。CashPilot 会在一天内持续尝试添加它，如果无法添加会通知你。",
-    "source": "c886f09ad469"
+    "text": "提供商还不认识这台新设备。CashPilotClub 会在一天内持续尝试添加它，如果无法添加会通知你。",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "将此设备关联到你的账户",
@@ -4140,8 +4140,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "这些适用于使用此 CashPilot 的所有人。",
-    "source": "6fbabfb723b7"
+    "text": "这些适用于使用此 CashPilotClub 的所有人。",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "推迟",
@@ -4508,8 +4508,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, other {仍有 # 台机器使用}}在 CashPilot 为每台机器分配独立名称之前所有机器共用的设备名称，因此 {slug} 可能会把它们算作一台设备。",
-    "source": "59f81dcef729"
+    "text": "{n, plural, other {仍有 # 台机器使用}}在 CashPilotClub 为每台机器分配独立名称之前所有机器共用的设备名称，因此 {slug} 可能会把它们算作一台设备。",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "正在检查文件...",
@@ -4536,8 +4536,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "这个 CashPilot 认识此文件：",
-    "source": "2de7f6710bbc"
+    "text": "这个 CashPilotClub 认识此文件：",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "此身份正在 {boxes} 上运行，或可能正在启动。两台机器使用同一个身份，在提供商看来就像一个节点，提供商可能会合并或封禁它们。请先在那里移除它。",
@@ -4572,8 +4572,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "此文件不是由这个 CashPilot 创建的，因此它无法判断其中是谁的身份或钱包。只恢复你自己创建的文件。如要继续，请输入 <strong>{service}</strong>：",
-    "source": "4fea2e3af5bf"
+    "text": "此文件不是由这个 CashPilotClub 创建的，因此它无法判断其中是谁的身份或钱包。只恢复你自己创建的文件。如要继续，请输入 <strong>{service}</strong>：",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "卷 <code>{volume}</code>，位于 <code>{target}</code>",
@@ -4596,8 +4596,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "矿池会保留奖励，直到达到其付款门槛。CashPilot 会将跟踪到的矿池余额列为累计中。付款会到达你的钱包。",
-    "source": "70399bcd4de1"
+    "text": "矿池会保留奖励，直到达到其付款门槛。CashPilotClub 会将跟踪到的矿池余额列为累计中。付款会到达你的钱包。",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "矿池会将你的余额保存在其账户中，直到你申请提款。请在矿池仪表板上查看余额。",
@@ -4616,8 +4616,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "它拥有 NET_ADMIN，因此可以更改其自身命名空间的网络。CashPilot 为它提供一个独立的命名空间，其唯一出口是一个持有代理防火墙的网关。它的受限程度仍低于没有此权限的服务。",
-    "source": "236da6f8dfea"
+    "text": "它拥有 NET_ADMIN，因此可以更改其自身命名空间的网络。CashPilotClub 为它提供一个独立的命名空间，其唯一出口是一个持有代理防火墙的网关。它的受限程度仍低于没有此权限的服务。",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "它拥有 NET_RAW，因此可以发送原始数据包。这些数据包只能到达它的网关，但它的受限程度低于没有此权限的服务。",
@@ -4712,8 +4712,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "CashPilot 无法读取自定义服务的收益。请在提供商自己的仪表板上查看。",
-    "source": "5846619cded4"
+    "text": "CashPilotClub 无法读取自定义服务的收益。请在提供商自己的仪表板上查看。",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "{name} 停用了此账户，因此显示的余额是最后一次读取到的，无法更新。凭据没有问题；只有 {name} 能重新启用它。",
@@ -4752,8 +4752,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "CashPilot 尚未读取到此服务的余额",
-    "source": "73c257f143f3"
+    "text": "CashPilotClub 尚未读取到此服务的余额",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "Docker 无法报告此容器的统计数据",
@@ -4776,8 +4776,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "CashPilot 无法读取此余额——请检查用于跟踪收益的凭据",
-    "source": "34601e994d8f"
+    "text": "CashPilotClub 无法读取此余额——请检查用于跟踪收益的凭据",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "Docker 无法报告此服务的统计数据",
@@ -4804,8 +4804,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "在 CashPilot 之外启动——请在你启动它的地方管理它",
-    "source": "37077c1b09f6"
+    "text": "在 CashPilotClub 之外启动——请在你启动它的地方管理它",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "查看付款详情",
@@ -4856,8 +4856,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "此容器是在 CashPilot 之外启动的，因此 CashPilot 无法停止、重启它或读取它的日志。",
-    "source": "4ba7f3416f63"
+    "text": "此容器是在 CashPilotClub 之外启动的，因此 CashPilotClub 无法停止、重启它或读取它的日志。",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "不稳定 · {crashes, plural, other {崩溃 # 次}}",
@@ -4908,8 +4908,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "由于接入从未完成，CashPilot 正在主动拒绝{n, plural, =1 {此工作节点} other {这些工作节点}}使用共享密钥。请将工作节点升级到 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且持久保存。然后打开机群并移除{n, plural, =1 {它} other {它们}}，以便{n, plural, =1 {它} other {它们}}可以重新接入。",
-    "source": "08eb81ec2389"
+    "text": "由于接入从未完成，CashPilotClub 正在主动拒绝{n, plural, =1 {此工作节点} other {这些工作节点}}使用共享密钥。请将工作节点升级到 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且持久保存。然后打开机群并移除{n, plural, =1 {它} other {它们}}，以便{n, plural, =1 {它} other {它们}}可以重新接入。",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "服务已刷新",
@@ -4964,8 +4964,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot 无法读取 {names}。铃铛中列出了错误。",
-    "source": "b886fc22994e"
+    "text": "CashPilotClub 无法读取 {names}。铃铛中列出了错误。",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "运行采集以检查已保存的登录信息。",
@@ -4980,8 +4980,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot 只显示你在此处添加了登录信息的服务的收益。",
-    "source": "3430891c5d70"
+    "text": "CashPilotClub 只显示你在此处添加了登录信息的服务的收益。",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, other {# 个采集器缺少某个值}}",
@@ -4992,8 +4992,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "在设置好所有必填值之前，CashPilot 会跳过 {names}。",
-    "source": "48bd0b681e21"
+    "text": "在设置好所有必填值之前，CashPilotClub 会跳过 {names}。",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "采集已停止",
@@ -5072,16 +5072,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot 现在可能读取不到该余额。请保存新的登录信息。",
-    "source": "432f3d3e8b5c"
+    "text": "CashPilotClub 现在可能读取不到该余额。请保存新的登录信息。",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "{name} 的登录即将过期",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "它可能在 {date} 前后失效。请续期，以便 CashPilot 继续读取该余额。",
-    "source": "ad4e85c389d1"
+    "text": "它可能在 {date} 前后失效。请续期，以便 CashPilotClub 继续读取该余额。",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "它已接近通常的有效期。请在采集停止前续期。",
@@ -5092,8 +5092,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "请更新 {boxes} 上的 CashPilot 工作节点。",
-    "source": "36131035f17b"
+    "text": "请更新 {boxes} 上的 CashPilotClub 工作节点。",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "部分检查未能加载。请重新加载页面再试。",
@@ -5368,12 +5368,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "忘记那台机器上的 {slug} 部署？这只会删除 CashPilot 的记录；不会触及任何容器。",
-    "source": "a619c9bfef43"
+    "text": "忘记那台机器上的 {slug} 部署？这只会删除 CashPilotClub 的记录；不会触及任何容器。",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "忘记 {slug} 部署？这只会删除 CashPilot 的记录；不会触及任何容器。",
-    "source": "7af6ffd691b5"
+    "text": "忘记 {slug} 部署？这只会删除 CashPilotClub 的记录；不会触及任何容器。",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "已忘记 {slug} 部署",
@@ -5448,8 +5448,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "CashPilot 无法读取此时间戳",
-    "source": "c9df710210d0"
+    "text": "CashPilotClub 无法读取此时间戳",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "已有更新正在进行——仪表板随时可能重启。请一分钟后重新加载此页面。",
@@ -5460,8 +5460,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "现在更新 CashPilot？这会拉取你固定的版本系列的最新镜像并重新创建 CashPilot 容器——仪表板会短暂不可用。",
-    "source": "8b9009df5984"
+    "text": "现在更新 CashPilotClub？这会拉取你固定的版本系列的最新镜像并重新创建 CashPilotClub 容器——仪表板会短暂不可用。",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "现在更新工作节点？这会拉取你固定的版本系列的最新工作节点镜像并重新创建工作节点。仪表板保持不变；请使用 docker compose pull && docker compose up -d 更新它。",
@@ -5484,16 +5484,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "CashPilot 会显示此服务器的新版本，但从不更新它。选择“允许”即可从这里更新。无论哪种方式，你自己的流水线都可以继续更新它。",
-    "source": "28c5bff3be2d"
+    "text": "CashPilotClub 会显示此服务器的新版本，但从不更新它。选择“允许”即可从这里更新。无论哪种方式，你自己的流水线都可以继续更新它。",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "来自 CashPilot 的更新",
-    "source": "c161e26b8dc3"
+    "text": "来自 CashPilotClub 的更新",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "已在服务器上锁定：其工作节点设置了 CASHPILOT_UPGRADE_MODE，因此 CashPilot 在这里只通知新版本。请在 CashPilot 之外更新它。",
-    "source": "09dd4b13ce3f"
+    "text": "已在服务器上锁定：其工作节点设置了 CASHPILOT_UPGRADE_MODE，因此 CashPilotClub 在这里只通知新版本。请在 CashPilotClub 之外更新它。",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "允许",
@@ -5512,12 +5512,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "此安装不是由 Docker Compose 管理的，因此 CashPilot 无法自行更新。请手动更新：拉取新镜像，然后按照你当初创建它们的方式重新创建 <code>cashpilot-ui</code> 和 <code>cashpilot-worker</code> 容器。 如果安装时固定了镜像标签，请先设置新标签，再重新创建容器。",
-    "source": "ac863f02a9f4"
+    "text": "此安装不是由 Docker Compose 管理的，因此 CashPilotClub 无法自行更新。请手动更新：拉取新镜像，然后按照你当初创建它们的方式重新创建 <code>cashpilot-ui</code> 和 <code>cashpilot-worker</code> 容器。 如果安装时固定了镜像标签，请先设置新标签，再重新创建容器。",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "安装你固定的版本系列中最新的补丁版本，并重新创建 CashPilot 容器。",
-    "source": "176e12d00ff9"
+    "text": "安装你固定的版本系列中最新的补丁版本，并重新创建 CashPilotClub 容器。",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "或者，复制从“# BEGIN socket proxy policy”到“# END socket proxy policy”的行以及 CASHPILOT_PROXY_POLICY 行，来源：",
@@ -5656,12 +5656,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "未从 {box} 移除任何内容。{slug} 在那里的数据包含节点身份或钱包，而 CashPilot Desktop 只会在那台电脑上删除这些数据。如果只想移除容器，请再次按“移除”并保留数据。",
-    "source": "4252842e7b7c"
+    "text": "未从 {box} 移除任何内容。{slug} 在那里的数据包含节点身份或钱包，而 CashPilotClub Desktop 只会在那台电脑上删除这些数据。如果只想移除容器，请再次按“移除”并保留数据。",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "未从 {box} 移除任何内容。{slug} 在那里的数据包含部分恢复的内容，而 CashPilot Desktop 只会在那台电脑上删除这些数据。只要它还在，移除就无法完成：请在那台电脑上的 CashPilot Desktop 中删除它。",
-    "source": "22ef38bd862f"
+    "text": "未从 {box} 移除任何内容。{slug} 在那里的数据包含部分恢复的内容，而 CashPilotClub Desktop 只会在那台电脑上删除这些数据。只要它还在，移除就无法完成：请在那台电脑上的 CashPilotClub Desktop 中删除它。",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}。{notes}",
@@ -5728,12 +5728,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "CashPilot 已在 {box} 上为 {slug} 创建了一个新钱包。这 12 个单词是它的助记词。CashPilot 没有保存它们。",
-    "source": "91e43e86572f"
+    "text": "CashPilotClub 已在 {box} 上为 {slug} 创建了一个新钱包。这 12 个单词是它的助记词。CashPilotClub 没有保存它们。",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "CashPilot 从不存储助记词。它只保存在节点自己的数据卷中，位于运行该节点的机器上。新钱包的助记词只在部署后立即显示一次：请把它抄下来。重新部署会保留节点已有的钱包。",
-    "source": "32f991eead56"
+    "text": "CashPilotClub 从不存储助记词。它只保存在节点自己的数据卷中，位于运行该节点的机器上。新钱包的助记词只在部署后立即显示一次：请把它抄下来。重新部署会保留节点已有的钱包。",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "使用我已有的钱包",
@@ -5836,8 +5836,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "在你的设备上安装应用，之后 CashPilot 会自动跟踪你的收益。",
-    "source": "c124df6b46f5"
+    "text": "在你的设备上安装应用，之后 CashPilotClub 会自动跟踪你的收益。",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "无法加载服务。API 是否在运行？",
@@ -5856,8 +5856,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>仅限 {platforms}。</strong>没有 Docker 镜像，因此 CashPilot 无法部署它。",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>仅限 {platforms}。</strong>没有 Docker 镜像，因此 CashPilotClub 无法部署它。",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "所选类别中没有找到服务。",
@@ -5900,8 +5900,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>跟踪的矿池。</strong>CashPilot 不为它运行矿机程序。请将你自己的矿机程序指向该矿池，然后保存你的付款地址，CashPilot 就会读取矿池为你持有的余额。",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>跟踪的矿池。</strong>CashPilotClub 不为它运行矿机程序。请将你自己的矿机程序指向该矿池，然后保存你的付款地址，CashPilotClub 就会读取矿池为你持有的余额。",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "跟踪的矿池——你的矿机程序，你的付款地址",
@@ -6000,16 +6000,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilot 不提供电子邮件重置。运行服务器的人可以在 CashPilot UI 容器的控制台中操作：<code>python -m app.users list</code> 列出账户，然后 <code>python -m app.users reset-password USERNAME</code> 设置新密码。你的服务、收益和已保存的凭据不受影响。不要删除数据卷：那会清除你已保存的凭据。完整步骤：<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "CashPilotClub 不提供电子邮件重置。运行服务器的人可以在 CashPilotClub UI 容器的控制台中操作：<code>python -m app.users list</code> 列出账户，然后 <code>python -m app.users reset-password USERNAME</code> 设置新密码。你的服务、收益和已保存的凭据不受影响。不要删除数据卷：那会清除你已保存的凭据。完整步骤：<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "已有账户？<a href=\"{base}/login\">登录</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "登录你的 CashPilot 实例",
-    "source": "acec6631f063"
+    "text": "登录你的 CashPilotClub 实例",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "登录",
@@ -6108,8 +6108,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "CashPilot 首页",
-    "source": "dc5d32853859"
+    "text": "CashPilotClub 首页",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "活动",
@@ -6284,8 +6284,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "服务目录 - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "服务目录 - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "请标记为已领取或已跳过。",
@@ -6756,8 +6756,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "仪表板 - CashPilot",
-    "source": "91edd9180b19"
+    "text": "仪表板 - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "所有容器",
@@ -6800,8 +6800,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "“完成”、“稍后提醒”和“静音”对使用此 CashPilot 的所有人生效。",
-    "source": "a436348b1e60"
+    "text": "“完成”、“稍后提醒”和“静音”对使用此 CashPilotClub 的所有人生效。",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "通知设置",
@@ -6876,8 +6876,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} 不是 CashPilot 认识的提供商。请将其设为 {providers} 之一，或删除它以关闭登录 CAPTCHA。",
-    "source": "7adcb11886ec"
+    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} 不是 CashPilotClub 认识的提供商。请将其设为 {providers} 之一，或删除它以关闭登录 CAPTCHA。",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} 不是 IPv4 地址",
@@ -6908,8 +6908,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "{name} 需要 {vendor} GPU，而 CashPilot 无法判断此工作节点会传入哪个渲染节点：{exc} 因此它没有适用于此工作节点的 compose 导出。请从仪表板部署它。",
-    "source": "b2de9b7e99d0"
+    "text": "{name} 需要 {vendor} GPU，而 CashPilotClub 无法判断此工作节点会传入哪个渲染节点：{exc} 因此它没有适用于此工作节点的 compose 导出。请从仪表板部署它。",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "{name} 需要 {vendor} GPU，compose 文件通过运行它的机器的渲染节点传入 GPU，而各台机器的渲染节点各不相同。请为将运行它的工作节点（worker_id）导出，让文件写明该工作节点的渲染节点，或者从仪表板部署它。",
@@ -6920,8 +6920,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "{name} 只能在 CashPilot 工作节点的局域网隔离墙后运行，因此没有 Compose 导出。请从仪表板部署它。",
-    "source": "0f8acb4e1a2a"
+    "text": "{name} 只能在 CashPilotClub 工作节点的局域网隔离墙后运行，因此没有 Compose 导出。请从仪表板部署它。",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "服务 {slug} 没有 Docker 镜像",
@@ -6936,8 +6936,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "CashPilot 会自行设置 {env_prefix} 变量，因此工作节点拒绝 {key}",
-    "source": "57a39b65ad08"
+    "text": "CashPilotClub 会自行设置 {env_prefix} 变量，因此工作节点拒绝 {key}",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "命令必须是一行，且不超过 {max_command} 个字符",
@@ -6992,8 +6992,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "无法将凭据加密密钥持久保存到 {fernet_key_file}：{fernet_key_persist_error}。现在加密的凭据在重启后将永远无法读取，因此 CashPilot 拒绝启动。请修复数据目录（CASHPILOT_DATA_DIR）的权限或卷挂载，通过 CASHPILOT_ENCRYPTION_KEY 或 CASHPILOT_ENCRYPTION_KEY_FILE 提供密钥，或者如果你确实想要一个临时实例，请设置 CASHPILOT_ALLOW_EPHEMERAL_KEY=true。",
-    "source": "03003e0a9cb6"
+    "text": "无法将凭据加密密钥持久保存到 {fernet_key_file}：{fernet_key_persist_error}。现在加密的凭据在重启后将永远无法读取，因此 CashPilotClub 拒绝启动。请修复数据目录（CASHPILOT_DATA_DIR）的权限或卷挂载，通过 CASHPILOT_ENCRYPTION_KEY 或 CASHPILOT_ENCRYPTION_KEY_FILE 提供密钥，或者如果你确实想要一个临时实例，请设置 CASHPILOT_ALLOW_EPHEMERAL_KEY=true。",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "凭据加密密钥是临时的",
@@ -7008,8 +7008,8 @@
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "CashPilot 无法读取这台机器的 GPU（{reason}），因此无法选择要传入的 {vendor_names} 渲染节点。",
-    "source": "b73484934fda"
+    "text": "CashPilotClub 无法读取这台机器的 GPU（{reason}），因此无法选择要传入的 {vendor_names} 渲染节点。",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "{path} 为空",
@@ -7140,8 +7140,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "此工作节点没有以 --network=host 注册的 gVisor 运行时（runsc-hostnet），而 Docker 的 DNS 在 CashPilot 的网络上需要它。请从“机群”页面运行 gVisor 安装命令，或者让 {service} 保持“标准”。",
-    "source": "0436edbadb93"
+    "text": "此工作节点没有以 --network=host 注册的 gVisor 运行时（runsc-hostnet），而 Docker 的 DNS 在 CashPilotClub 的网络上需要它。请从“机群”页面运行 gVisor 安装命令，或者让 {service} 保持“标准”。",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "{service} 需要原始套接字，而此工作节点没有以 --network=host 和 --net-raw 注册的 gVisor 运行时（runsc-hostnet-raw）。请从“机群”页面运行 gVisor 安装命令，或者让 {service} 保持“标准”。",
@@ -7452,8 +7452,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "未更新：Docker 套接字代理会拒绝重新创建 {refused}。Compose 会在中途停止。主机文件夹可以通过添加到 compose 文件旁边 .env 中的 {env} 来允许；其他任何内容都必须从该文件中的 CashPilot 服务里去掉，或者手动更新：{manual}",
-    "source": "2e437d7e9e17"
+    "text": "未更新：Docker 套接字代理会拒绝重新创建 {refused}。Compose 会在中途停止。主机文件夹可以通过添加到 compose 文件旁边 .env 中的 {env} 来允许；其他任何内容都必须从该文件中的 CashPilotClub 服务里去掉，或者手动更新：{manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "未更新：{drift}。当端口或地址是在命令行上设置的时候就会出现这种情况（例如 CASHPILOT_UI_PORT=8088 docker compose up -d）。更新程序看不到你的 shell，只能看到 compose 文件旁边的 .env 文件。请把这些值写到那里，或者手动更新：{manual}",
@@ -7592,8 +7592,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "{image} 以 init 系统（/sbin/init，通常是 systemd）作为主进程运行，这需要一个能访问主机 cgroup 树的特权容器。CashPilot 从不授予这种权限，因此该容器会立即退出并无限重启。请使用该镜像的非 init 标签（通常是 ':lite'）或目录中的镜像。",
-    "source": "0433645c9a30"
+    "text": "{image} 以 init 系统（/sbin/init，通常是 systemd）作为主进程运行，这需要一个能访问主机 cgroup 树的特权容器。CashPilotClub 从不授予这种权限，因此该容器会立即退出并无限重启。请使用该镜像的非 init 标签（通常是 ':lite'）或目录中的镜像。",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "运行时设置为 {slug} 指定了 {runtime} 运行时，而此主机的 Docker 守护进程不提供该运行时。可用：{available}。请在 /etc/docker/daemon.json 中注册它并重启 Docker，或者更改 CASHPILOT_CONTAINER_RUNTIME。",
@@ -7728,16 +7728,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "主机或端口已更改，因此请重新输入{what}，或者勾选“{remove}”，在不含{n, plural, =1 {该值} other {这些值}}的情况下保存。CashPilot 绝不会把已存储的机密信息发送到并非为其输入的服务器。",
-    "source": "e30203aa0900"
+    "text": "主机或端口已更改，因此请重新输入{what}，或者勾选“{remove}”，在不含{n, plural, =1 {该值} other {这些值}}的情况下保存。CashPilotClub 绝不会把已存储的机密信息发送到并非为其输入的服务器。",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "主机必须是主机名或 IPv4 地址",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "登录服务器已更改，因此请重新输入{what}。CashPilot 绝不会把已存储的机密信息发送到并非为其输入的服务器。",
-    "source": "5ca16855de92"
+    "text": "登录服务器已更改，因此请重新输入{what}。CashPilotClub 绝不会把已存储的机密信息发送到并非为其输入的服务器。",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "登录服务器必须是 https:// URL，且不含用户名、密码、查询或片段",
@@ -7852,12 +7852,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "一个名为 {final}、并非由 CashPilot 创建的容器挡住了去路",
-    "source": "e5054c3d52f3"
+    "text": "一个名为 {final}、并非由 CashPilotClub 创建的容器挡住了去路",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "一个名为 {name}、并非由 CashPilot 创建的容器挡住了去路，因此 {keep} 及其隧道保持原样。请移除或重命名该容器，然后重新部署。",
-    "source": "c25bd71ca2c3"
+    "text": "一个名为 {name}、并非由 CashPilotClub 创建的容器挡住了去路，因此 {keep} 及其隧道保持原样。请移除或重命名该容器，然后重新部署。",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why}，而且其副本无法迁回 {name}（{exc}）",
@@ -7924,8 +7924,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "CashPilot 无法把“{name} {stopped, select, yes {已被停止} other {不再处于停止状态}}”保存到磁盘（{exc}）",
-    "source": "5acd1f25ff29"
+    "text": "CashPilotClub 无法把“{name} {stopped, select, yes {已被停止} other {不再处于停止状态}}”保存到磁盘（{exc}）",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "无法记录 {name} {stopped, select, yes {已被停止} other {已不再处于停止状态}}（{exc}）；它保持原样",
@@ -7980,8 +7980,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "{name} 持有{held, select, devices {主机设备} requests {设备请求} gpu {目录授予的 GPU} other {{caps}}}，而代理副本永远不会获得这些，因此它未被迁移，其隧道中的其他副本也都未被迁移。请移除 {name}，如果你需要它，再从 CashPilot 重新部署。",
-    "source": "1b147a2e1e29"
+    "text": "{name} 持有{held, select, devices {主机设备} requests {设备请求} gpu {目录授予的 GPU} other {{caps}}}，而代理副本永远不会获得这些，因此它未被迁移，其隧道中的其他副本也都未被迁移。请移除 {name}，如果你需要它，再从 CashPilotClub 重新部署。",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "{name} 是一次未完成的部署留下的，因此保持原样",
@@ -8000,8 +8000,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "一个并非由 CashPilot 创建、名为 {name} 的网络造成了阻碍",
-    "source": "0fa999060a6a"
+    "text": "一个并非由 CashPilotClub 创建、名为 {name} 的网络造成了阻碍",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "此工作节点上没有 {slug} 通过代理 {proxy_id} 运行的代理副本",
@@ -8284,8 +8284,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "此节点已有另一个钱包，而 CashPilot 不会替换钱包。请先从仪表板显示其助记词；要更换钱包，请连同数据一起移除该服务。未部署任何内容。",
-    "source": "fdee605a814b"
+    "text": "此节点已有另一个钱包，而 CashPilotClub 不会替换钱包。请先从仪表板显示其助记词；要更换钱包，请连同数据一起移除该服务。未部署任何内容。",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "此节点没有钱包文件。",
@@ -8296,20 +8296,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "节点的配置文件不是 YAML 映射，因此 CashPilot 未更改它。未部署任何内容。",
-    "source": "eaa2355b49bb"
+    "text": "节点的配置文件不是 YAML 映射，因此 CashPilotClub 未更改它。未部署任何内容。",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "节点的配置文件不是有效的 YAML，因此 CashPilot 未更改它。请修复或删除它，然后重新部署。未部署任何内容。",
-    "source": "4ae8c0bb2920"
+    "text": "节点的配置文件不是有效的 YAML，因此 CashPilotClub 未更改它。请修复或删除它，然后重新部署。未部署任何内容。",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "节点的镜像无法创建钱包。未部署任何内容。",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "节点的镜像未输出 CashPilot 能读取的钱包。未部署任何内容。",
-    "source": "0f084b7efb1e"
+    "text": "节点的镜像未输出 CashPilotClub 能读取的钱包。未部署任何内容。",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {第 {list} 个单词不是 BIP-39 单词。} other {第 {list} 个单词不是 BIP-39 单词。}}请检查拼写。",
@@ -8352,8 +8352,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "此页面不是 https，因此 CashPilot 无法访问剪贴板。文本已选中，请按 Ctrl/Cmd+C。",
-    "source": "81096146b7ef"
+    "text": "此页面不是 https，因此 CashPilotClub 无法访问剪贴板。文本已选中，请按 Ctrl/Cmd+C。",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "在每台服务器上部署 <code>{image}</code>，或者在手机上安装 <a href=\"https://github.com/GeiserX/CashPilot-android\">Android 应用</a>。",
@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "在装有 <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a> 的电脑上，选择<strong>加入我的 CashPilot</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。",
-    "source": "14729f773e66"
+    "text": "在装有 <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。",
+    "source": "fb0ab524429b"
   },
   "fleet.add.docker_env": {
     "text": "对于 Docker 工作节点，请设置以下环境变量：",
@@ -8380,8 +8380,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "这是接入密钥。如果 UI 容器上设置了 <code>CASHPILOT_API_KEY</code>，它就是该值。否则 CashPilot 会在 <code>/fleet/.fleet_key</code> 中生成它。所有工作节点请使用同一个密钥。每个工作节点只用它来加入，之后会获得自己的密钥。",
-    "source": "6f7086cbc990"
+    "text": "这是接入密钥。如果 UI 容器上设置了 <code>CASHPILOT_API_KEY</code>，它就是该值。否则 CashPilotClub 会在 <code>/fleet/.fleet_key</code> 中生成它。所有工作节点请使用同一个密钥。每个工作节点只用它来加入，之后会获得自己的密钥。",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "此页面是通过环回地址打开的，其他服务器无法访问该地址。请将这台服务器的局域网或 Tailscale 地址填入 <code>CASHPILOT_UI_URL</code>。默认安装只监听 127.0.0.1，因此请先设置 <code>CASHPILOT_BIND_ADDR</code>（<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">方法</a>）。",
@@ -8408,8 +8408,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "装有 CashPilot Desktop 的电脑",
-    "source": "e7d8fea6c6e0"
+    "text": "装有 CashPilotClub Desktop 的电脑",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8424,8 +8424,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "每台机器运行一个 CashPilot 工作节点。容器按工作节点报告的顺序列出。",
-    "source": "11cabf94e630"
+    "text": "每台机器运行一个 CashPilotClub 工作节点。容器按工作节点报告的顺序列出。",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "机器",
@@ -8496,8 +8496,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "新设备 {id}：CashPilot 会在一天内持续尝试将它添加到你的账户，如果无法添加会通知你。",
-    "source": "fad337c33170"
+    "text": "新设备 {id}：CashPilotClub 会在一天内持续尝试将它添加到你的账户，如果无法添加会通知你。",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "新设备 {id}：{steps}",
@@ -8544,8 +8544,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "它的流量通过代理出去。提供商会看到<strong>多了一台设备</strong>。只有当机器知道自己的 IP 时，CashPilot 才会检查代理的 IP 是否为另一个 IP。",
-    "source": "faaecc45152b"
+    "text": "它的流量通过代理出去。提供商会看到<strong>多了一台设备</strong>。只有当机器知道自己的 IP 时，CashPilotClub 才会检查代理的 IP 是否为另一个 IP。",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>原始服务不会改变。</strong>它继续在机器的自有线路上运行。",
@@ -8556,8 +8556,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "有些服务无法在代理后运行，有些提供商禁止使用代理。对于前一种，CashPilot 会拒绝；对于后一种，CashPilot 会要求你接受风险。",
-    "source": "ab20fe2b2392"
+    "text": "有些服务无法在代理后运行，有些提供商禁止使用代理。对于前一种，CashPilotClub 会拒绝；对于后一种，CashPilotClub 会要求你接受风险。",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "隐藏",
@@ -8620,8 +8620,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "一台新设备。这台机器不知道自身的 IP，因此 CashPilot 无法检查代理的 IP 是否是另一个 IP。",
-    "source": "d7dcbe63787e"
+    "text": "一台新设备。这台机器不知道自身的 IP，因此 CashPilotClub 无法检查代理的 IP 是否是另一个 IP。",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "流量发出自",
@@ -8680,16 +8680,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "选择一台机器、在其上运行的一个服务以及一个代理。在你运行副本之前，CashPilot 会先检查该服务。",
-    "source": "810921ce8f5a"
+    "text": "选择一台机器、在其上运行的一个服务以及一个代理。在你运行副本之前，CashPilotClub 会先检查该服务。",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "请先添加一个代理，然后才能通过它运行副本。",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "CashPilot 无法读取此服务在此代理后面运行所需的条件（{error}）。在能够读取之前，该副本无法运行。",
-    "source": "ff273e29f44f"
+    "text": "CashPilotClub 无法读取此服务在此代理后面运行所需的条件（{error}）。在能够读取之前，该副本无法运行。",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "还没有机器可以运行代理副本",
@@ -8744,8 +8744,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "启动可能需要替换 {box} 上 {slug} 的容器 {id}。允许 CashPilot 替换它吗？",
-    "source": "234f590bb87e"
+    "text": "启动可能需要替换 {box} 上 {slug} 的容器 {id}。允许 CashPilotClub 替换它吗？",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {接受一项风险后，{name} 即可通过此代理运行。} other {接受 # 项风险后，{name} 即可通过此代理运行。}}",
@@ -8820,8 +8820,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "尚未检测到出口。CashPilot 检测到出口后会按 IP 对其分组。",
-    "source": "51249c5c07fe"
+    "text": "尚未检测到出口。CashPilotClub 检测到出口后会按 IP 对其分组。",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "Docker 将其容器标记为已失效（dead）。",
@@ -8960,8 +8960,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "每月租金，不含电费（CashPilot 尚无法计算电费）",
-    "source": "656501d6986f"
+    "text": "每月租金，不含电费（CashPilotClub 尚无法计算电费）",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "每月租金",
@@ -9016,8 +9016,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "每月未扣电费的净收益（CashPilot 尚无法计算电费）",
-    "source": "7802a32ef8e6"
+    "text": "每月未扣电费的净收益（CashPilotClub 尚无法计算电费）",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "每月净收益",
@@ -9036,8 +9036,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot 需要机器的功耗才能显示其电费。“在‘机器’中设置”会在“机器”表格中打开该机器的瓦数字段。",
-    "source": "4802073de15a"
+    "text": "CashPilotClub 需要机器的功耗才能显示其电费。“在‘机器’中设置”会在“机器”表格中打开该机器的瓦数字段。",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "在“机器”中设置",
@@ -9068,8 +9068,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "在服务器上运行一个 CashPilot 工作节点，它就会出现在这里。步骤见下方的“添加机器”。",
-    "source": "83de23064d60"
+    "text": "在服务器上运行一个 CashPilotClub 工作节点，它就会出现在这里。步骤见下方的“添加机器”。",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "还没有机器",
@@ -9092,8 +9092,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "填写这些信息，CashPilot 会写出一条命令，供你粘贴到新服务器上。命令里用令牌代替共享密钥。令牌在一小时内只能用一次。",
-    "source": "e28f4a201e22"
+    "text": "填写这些信息，CashPilotClub 会写出一条命令，供你粘贴到新服务器上。命令里用令牌代替共享密钥。令牌在一小时内只能用一次。",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "生成命令",
@@ -9116,8 +9116,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "在新服务器上、在要存放 CashPilot 的文件夹里运行它。服务器需要带 Compose 的 Docker。",
-    "source": "f6e4bd3526ac"
+    "text": "在新服务器上、在要存放 CashPilotClub 的文件夹里运行它。服务器需要带 Compose 的 Docker。",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "令牌在有服务器使用之前已过期。请生成新命令。",
@@ -9172,8 +9172,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "CashPilot 有 {days, plural, other {# 天}}的读数：矿池记入了 {money}，这些天的预期约为 {expected}。",
-    "source": "badcabc01c89"
+    "text": "CashPilotClub 有 {days, plural, other {# 天}}的读数：矿池记入了 {money}，这些天的预期约为 {expected}。",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "按矿池最后报告的算力（{rate}）预计：30 天内 <strong>{amount} {currency}</strong>{usd}，未扣除矿池费用。这是估算，不是应付给你的钱。{credited}",
@@ -9188,8 +9188,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "CashPilot 尚未读取矿池记入的金额。",
-    "source": "c3bf030b34f5"
+    "text": "CashPilotClub 尚未读取矿池记入的金额。",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "根据网络难度和近期区块的平均奖励（{source}）估算，未扣除矿池费用。矿池在任何一个月记入的金额都可能更多或更少。",
@@ -9264,8 +9264,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "此工作节点运行在 Podman 上，CashPilot 目前还无法为其设置隔离墙，因此其收益应用位于 Podman 的默认网络上，可以访问你的局域网和此主机。",
-    "source": "f264ec820120"
+    "text": "此工作节点运行在 Podman 上，CashPilotClub 目前还无法为其设置隔离墙，因此其收益应用位于 Podman 的默认网络上，可以访问你的局域网和此主机。",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug}（有一个实例仍在隔离网络之外运行）",
@@ -9296,28 +9296,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "只报告其上运行内容的 CashPilot Desktop：它没有发送用于接收命令的地址。要从这里向它部署，请在它的仪表板上开启“可以在这台电脑上启动和停止服务”，并在 Windows 上允许它通过 Windows 防火墙。它还需要一个私有网络地址或 Tailscale 地址。",
-    "source": "e3a5e57c44a7"
+    "text": "只报告其上运行内容的 CashPilotClub Desktop：它没有发送用于接收命令的地址。要从这里向它部署，请在它的仪表板上开启“可以在这台电脑上启动和停止服务”，并在 Windows 上允许它通过 Windows 防火墙。它还需要一个私有网络地址或 Tailscale 地址。",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop。你可以从这里向它部署服务并停止服务。它运行其自身目录所固定的镜像。",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop。你可以从这里向它部署服务并停止服务。它运行其自身目录所固定的镜像。",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "无法访问 Docker",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "此工作节点仍在报告，但无法访问 Docker，因此 CashPilot 无法启动、停止或查看其容器。请重启那台机器上的套接字代理（docker restart cashpilot-socket-proxy），如果没有代理，则重启工作节点。",
-    "source": "21682602f3d0"
+    "text": "此工作节点仍在报告，但无法访问 Docker，因此 CashPilotClub 无法启动、停止或查看其容器。请重启那台机器上的套接字代理（docker restart cashpilot-socket-proxy），如果没有代理，则重启工作节点。",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "此工作节点仍在报告，但无法访问 Docker，因此 CashPilot 无法启动、停止或查看其容器。请重启那台机器上的套接字代理：docker restart cashpilot-socket-proxy。",
-    "source": "2f93fc043f92"
+    "text": "此工作节点仍在报告，但无法访问 Docker，因此 CashPilotClub 无法启动、停止或查看其容器。请重启那台机器上的套接字代理：docker restart cashpilot-socket-proxy。",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "此工作节点仍在报告，但无法访问 Docker，因此 CashPilot 无法启动、停止或查看其容器。请重启那台机器上的工作节点容器。",
-    "source": "814a83aa3e5e"
+    "text": "此工作节点仍在报告，但无法访问 Docker，因此 CashPilotClub 无法启动、停止或查看其容器。请重启那台机器上的工作节点容器。",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "名称重复",
@@ -9440,8 +9440,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "机群端口已关闭：<code>{path}</code> 不是有效的密钥。请从备份中恢复它，或者删除它并重启 CashPilot 以生成新密钥。使用新密钥后，必须把新密钥交给每台核对此 UI 密钥的机器或手机。仪表盘仍在运行。",
-    "source": "1c8ffc9ffa6b"
+    "text": "机群端口已关闭：<code>{path}</code> 不是有效的密钥。请从备份中恢复它，或者删除它并重启 CashPilotClub 以生成新密钥。使用新密钥后，必须把新密钥交给每台核对此 UI 密钥的机器或手机。仪表盘仍在运行。",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "复制密钥",
@@ -9456,8 +9456,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "机群端口已关闭：其他用户可以读取其密钥文件 {path}（{error}），而 CashPilot 无法将其设为私有。请对该文件运行 chmod 600，或用 chown 将其交给运行 CashPilot 的用户，然后重启 CashPilot。CashPilot 从不替换此文件。仪表盘仍在运行。",
-    "source": "32e507376ef9"
+    "text": "机群端口已关闭：其他用户可以读取其密钥文件 {path}（{error}），而 CashPilotClub 无法将其设为私有。请对该文件运行 chmod 600，或用 chown 将其交给运行 CashPilotClub 的用户，然后重启 CashPilotClub。CashPilotClub 从不替换此文件。仪表盘仍在运行。",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "如果已发布端口 <code>{port}</code>，机器和手机在支持后可以通过 TLS 在该端口上报告。显示这个密钥是为了让它们届时核对。在此之前，它无法阻止其他机器冒充此 UI。",
@@ -9468,12 +9468,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "机群端口已关闭：CashPilot 无法读取其密钥文件 {path}（{error}）。请修正该文件的所有者或权限，然后重启 CashPilot。CashPilot 从不替换此文件。仪表盘仍在运行。",
-    "source": "0ae6304873a4"
+    "text": "机群端口已关闭：CashPilotClub 无法读取其密钥文件 {path}（{error}）。请修正该文件的所有者或权限，然后重启 CashPilotClub。CashPilotClub 从不替换此文件。仪表盘仍在运行。",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "机群端口已关闭：CashPilot 无法将其密钥写入 {path}（{error}）。",
-    "source": "b39a3690799c"
+    "text": "机群端口已关闭：CashPilotClub 无法将其密钥写入 {path}（{error}）。",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "一个探测程序",
@@ -9508,8 +9508,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "CashPilot 的隔离墙（{backend}）",
-    "source": "cbb8e768eeef"
+    "text": "CashPilotClub 的隔离墙（{backend}）",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "每个被阻止的范围都会向一个未使用的地址发起一次测试连接；隔离墙自身的数据包计数器会显示它已丢弃该连接。",
@@ -9628,12 +9628,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, other {# 个工作节点已被锁定}}。由于接入从未完成，CashPilot 正在主动拒绝{w, plural, =1 {它} other {它们}}的共享密钥。请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后在下方移除{w, plural, =1 {它} other {它们}}，让{w, plural, =1 {它} other {它们}}重新接入。",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, other {# 个工作节点已被锁定}}。由于接入从未完成，CashPilotClub 正在主动拒绝{w, plural, =1 {它} other {它们}}的共享密钥。请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后在下方移除{w, plural, =1 {它} other {它们}}，让{w, plural, =1 {它} other {它们}}重新接入。",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, other {# 个工作节点已被锁定}}（{hidden, plural, other {# 个容器}}未计入上方）。由于接入从未完成，CashPilot 正在主动拒绝{w, plural, =1 {它} other {它们}}的共享密钥。请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后在下方移除{w, plural, =1 {被锁定的工作节点} other {被锁定的工作节点}}，让{w, plural, =1 {它} other {它们}}重新接入。",
-    "source": "c2c84815c929"
+    "text": "{w, plural, other {# 个工作节点已被锁定}}（{hidden, plural, other {# 个容器}}未计入上方）。由于接入从未完成，CashPilotClub 正在主动拒绝{w, plural, =1 {它} other {它们}}的共享密钥。请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后在下方移除{w, plural, =1 {被锁定的工作节点} other {被锁定的工作节点}}，让{w, plural, =1 {它} other {它们}}重新接入。",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "读数时间比此浏览器的时间超前",
@@ -9896,8 +9896,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "出口 IP 每次连接都会变化，因此 CashPilot 不按 IP 对这些副本分组。",
-    "source": "015b68b9d4eb"
+    "text": "出口 IP 每次连接都会变化，因此 CashPilotClub 不按 IP 对这些副本分组。",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "轮换",
@@ -9916,8 +9916,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "在 CashPilot 看到其出口之前不分组。",
-    "source": "66660d460b1c"
+    "text": "在 CashPilotClub 看到其出口之前不分组。",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "尚未看到出口",
@@ -9972,16 +9972,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "如果提供商每次连接都分配新的出口 IP，请勾选此项。这样 CashPilot 就不会按 IP 对这些副本分组。",
-    "source": "3856ec4a4111"
+    "text": "如果提供商每次连接都分配新的出口 IP，请勾选此项。这样 CashPilotClub 就不会按 IP 对这些副本分组。",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "轮换出口 IP",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot 从不显示已存储的用户或密码。输入框留空即可保留。如果你更改了主机或端口，请重新输入或勾选“移除”。",
-    "source": "96197a513d6a"
+    "text": "CashPilotClub 从不显示已存储的用户或密码。输入框留空即可保留。如果你更改了主机或端口，请重新输入或勾选“移除”。",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "已存储的密钥",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "它会从这里的机群中移除，并停止报告。它不会自行重新加入：在那台电脑上打开“设置”，选择“全部在这里运行”，然后选择“加入我的 CashPilot”。",
-    "source": "5054ae29443d"
+    "text": "它会从这里的机群中移除，并停止报告。它不会自行重新加入：在那台电脑上打开“设置”，选择“全部在这里运行”，然后选择“加入我的 CashPilotClub”。",
+    "source": "74f7e758fb67"
   },
   "fleet.remove.after_worker": {
     "text": "它会从这里的机群中移除，但工作节点本身会继续运行。在心跳被拒绝几分钟后，它会自行重新接入。要让它立即重新加入，请删除该主机上的 /data/.worker_key 并重启容器。",
@@ -10348,8 +10348,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "此工作节点的 client_id，CashPilot 以此 id 识别它。名称相同的两行，id 总是不同的；这就是区分它们的方法。",
-    "source": "15aa1271d206"
+    "text": "此工作节点的 client_id，CashPilotClub 以此 id 识别它。名称相同的两行，id 总是不同的；这就是区分它们的方法。",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "在此主机上启动两个短时探测容器，并显示收益应用可以访问什么：你的局域网、此主机、Tailscale 之类的覆盖网络、云元数据。不会更改任何防火墙规则。",
@@ -10388,8 +10388,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "你每月租用这台机器（例如 VPS）所支付的费用，以字段旁显示的货币计。租金会连同该货币一起保存。CashPilot 会从这台机器的收益中扣除租金。",
-    "source": "efe1a9cc9b3b"
+    "text": "你每月租用这台机器（例如 VPS）所支付的费用，以字段旁显示的货币计。租金会连同该货币一起保存。CashPilotClub 会从这台机器的收益中扣除租金。",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "{currency}/月",
@@ -10412,8 +10412,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "这台机器的墙插功耗，以瓦为单位。没有它，CashPilot 就无法计算这台机器的运行成本。",
-    "source": "ec02c8f2abb4"
+    "text": "这台机器的墙插功耗，以瓦为单位。没有它，CashPilotClub 就无法计算这台机器的运行成本。",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "保存",
@@ -10448,8 +10448,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "机群 - CashPilot",
-    "source": "03e16879821f"
+    "text": "机群 - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "重新部署 {service}，将其移到局域网隔离墙之后？\n\n- 工作节点会读取节点的身份，在设有隔离墙的网络上替换容器，并检查新容器的身份是否相同。\n- 数据卷会保留。如果身份不同，节点会保持停止，卷保持原样。\n- 节点会停机不到一分钟。",
@@ -10492,8 +10492,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "{w, plural, other {# 个无法访问的工作节点}}上的{hidden, plural, other {# 个容器}}未计入上面的数字。在其工作节点离线期间，它们会继续运行并产生收益。CashPilot 只是暂时看不到它们。",
-    "source": "38a98859656b"
+    "text": "{w, plural, other {# 个无法访问的工作节点}}上的{hidden, plural, other {# 个容器}}未计入上面的数字。在其工作节点离线期间，它们会继续运行并产生收益。CashPilotClub 只是暂时看不到它们。",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "{w, plural, other {# 个无法访问的工作节点}}在离线前没有报告任何容器。它们现在运行的内容未计入上面的数字。",
@@ -10508,8 +10508,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "CashPilot Desktop 会自行更新其应用。",
-    "source": "730aa3fb3fed"
+    "text": "CashPilotClub Desktop 会自行更新其应用。",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "目前无法连接这台机器上的 Docker，因此未检查其应用。",
@@ -10548,8 +10548,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "只有当应用的镜像仓库有新构建时，其容器才会更改。新容器必须无故障运行 {seconds, plural, other {# 秒}}，否则 CashPilot 会换回旧容器。未通过此检查的构建不会在该机器上再次尝试。",
-    "source": "cffc6a30db2a"
+    "text": "只有当应用的镜像仓库有新构建时，其容器才会更改。新容器必须无故障运行 {seconds, plural, other {# 秒}}，否则 CashPilotClub 会换回旧容器。未通过此检查的构建不会在该机器上再次尝试。",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "所有机器上的所有应用",
@@ -10684,20 +10684,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "这部手机上的 CashPilot Android 版本比最新发布的版本（{ref}）旧。请从 GitHub 发行页面安装较新的 APK。",
-    "source": "3df5b6ba4ba6"
+    "text": "这部手机上的 CashPilotClub Android 版本比最新发布的版本（{ref}）旧。请从 GitHub 发行页面安装较新的 APK。",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "v{version} 可用",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "有新版本发布。CashPilot 对此服务器仅通知该版本。要从仪表板更新，请在“设置”的“关于与更新”中允许此服务器更新。",
-    "source": "525238b9f38c"
+    "text": "有新版本发布。CashPilotClub 对此服务器仅通知该版本。要从仪表板更新，请在“设置”的“关于与更新”中允许此服务器更新。",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "有新版本发布。此服务器的工作节点设置了 CASHPILOT_UPGRADE_MODE，因此请在 CashPilot 之外更新它。",
-    "source": "80e4acbe24fe"
+    "text": "有新版本发布。此服务器的工作节点设置了 CASHPILOT_UPGRADE_MODE，因此请在 CashPilotClub 之外更新它。",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "有新版本发布。请在“设置”的“关于与更新”中更新此服务器。",
@@ -10716,8 +10716,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "此工作节点早于版本报告功能，因此 CashPilot 无法判断它是哪个版本。更新它即可知道。",
-    "source": "651aae92102d"
+    "text": "此工作节点早于版本报告功能，因此 CashPilotClub 无法判断它是哪个版本。更新它即可知道。",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "此工作节点与 UI（{ref}）属于不同的版本系列。请更新落后的那一个。在 Unraid 上，UI 和工作节点是两个独立的应用，因此更新其中一个不会更新另一个。",
@@ -10844,8 +10844,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "已由 CashPilot 部署",
-    "source": "c2186dd2936e"
+    "text": "已由 CashPilotClub 部署",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "已保存了一次较早的导入；保存会将其替换",
@@ -10896,8 +10896,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "这些文件没有设置任何 CashPilot 能迁移的服务。",
-    "source": "bf141741cb60"
+    "text": "这些文件没有设置任何 CashPilotClub 能迁移的服务。",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "未导入",
@@ -11104,12 +11104,12 @@
     "source": "b23a6a8439c0"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "此主机上 CashPilot 的防火墙表没有包含它应有的全部规则，因此本应阻止的某个范围可能可以访问。工作节点会在 5 分钟内、并在下一次部署之前重写它；之后请再检查一次。",
-    "source": "7c1282f1f621"
+    "text": "此主机上 CashPilotClub 的防火墙表没有包含它应有的全部规则，因此本应阻止的某个范围可能可以访问。工作节点会在 5 分钟内、并在下一次部署之前重写它；之后请再检查一次。",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "此主机上没有 CashPilot 的防火墙表。在工作节点重新写入它之前，其网络上的收益应用无法访问互联网；工作节点每 5 分钟以及每次部署之前都会尝试写入。",
-    "source": "fbe6d95568ca"
+    "text": "此主机上没有 CashPilotClub 的防火墙表。在工作节点重新写入它之前，其网络上的收益应用无法访问互联网；工作节点每 5 分钟以及每次部署之前都会尝试写入。",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "{service}（{container}）没有为它替其他人承载的流量屏蔽 {missing}。请从仪表板重新部署它，以采用目录中的列表。",
@@ -11120,8 +11120,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "收益应用的测试连接没有被 CashPilot 自己针对 {ranges} 的规则阻止。此主机上有东西让这些流量绕过了隔离墙。",
-    "source": "d84118eebe7e"
+    "text": "收益应用的测试连接没有被 CashPilotClub 自己针对 {ranges} 的规则阻止。此主机上有东西让这些流量绕过了隔离墙。",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "此主机",
@@ -11168,8 +11168,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "此工作节点运行在 Podman 上，CashPilot 目前还无法为其设置隔离墙，因此这些收益应用位于 Podman 的默认网络上，可以访问你的局域网和此主机：{names}。",
-    "source": "fe077c36b2c9"
+    "text": "此工作节点运行在 Podman 上，CashPilotClub 目前还无法为其设置隔离墙，因此这些收益应用位于 Podman 的默认网络上，可以访问你的局域网和此主机：{names}。",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "未设置 CASHPILOT_CONTAINER_NETWORK，因此这些收益应用与你的其他容器一起位于 Docker 的默认网桥上，任何规则都无法单独针对它们：{names}。",
@@ -11220,8 +11220,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "CashPilot 从你配置的地址（{url_args}）读取此服务的收益，因此 UI 必须始终能访问该地址。",
-    "source": "a138f0fa588a"
+    "text": "CashPilotClub 从你配置的地址（{url_args}）读取此服务的收益，因此 UI 必须始终能访问该地址。",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "端口 {port} 必须接受入站连接，否则节点无法正常工作。",
@@ -11276,16 +11276,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "此 CashPilot UI 是开发版本，因此无法将命令固定到某个发布版本。请运行已发布的镜像来获取该命令。",
-    "source": "518777060326"
+    "text": "此 CashPilotClub UI 是开发版本，因此无法将命令固定到某个发布版本。请运行已发布的镜像来获取该命令。",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "此 CashPilot UI 镜像不包含 {name}，因此无法校验下载内容。",
-    "source": "62b36a4ab7b5"
+    "text": "此 CashPilotClub UI 镜像不包含 {name}，因此无法校验下载内容。",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "{name} 不是 CashPilot 的辅助工具。",
-    "source": "295acdc22e01"
+    "text": "{name} 不是 CashPilotClub 的辅助工具。",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "已复制",
@@ -11576,8 +11576,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} 上个月赚了 {gross}。如果没有{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilot 无法判断这是否足以支付电费，而猜测比不说更糟。",
-    "source": "ef79d650153d"
+    "text": "{name} 上个月赚了 {gross}。如果没有{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilotClub 无法判断这是否足以支付电费，而猜测比不说更糟。",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} 在过去 30 天内没有任何可衡量的收益，因此无论电价多少都会亏钱。",
@@ -11624,8 +11624,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "{name} 没有报告，因此 CashPilot 看不到它的收益。这里的任何内容都无法说明它是否值得运行。它最后发送的数字不能作为现在情况的依据。",
-    "source": "94de10b3e3b4"
+    "text": "{name} 没有报告，因此 CashPilotClub 看不到它的收益。这里的任何内容都无法说明它是否值得运行。它最后发送的数字不能作为现在情况的依据。",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "{name} 每月收益约 {gross}{heat, select, none {} other {，其热量价值约 {heat}}}，而租金为 {rent}{power, select, none {} other {，电费约 {power}}}。",
@@ -11640,16 +11640,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} 每月租金为 {rent}{power, select, none {} unknown {，另加 CashPilot 暂时无法估价的电费} other {，电费约 {power}}}。CashPilot 尚未读取到它的收益，因此无法对两者进行比较。",
-    "source": "1352c6c9c741"
+    "text": "{name} 每月租金为 {rent}{power, select, none {} unknown {，另加 CashPilotClub 暂时无法估价的电费} other {，电费约 {power}}}。CashPilotClub 尚未读取到它的收益，因此无法对两者进行比较。",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} 已设置租金，但目前没有可用的美元汇率，因此 CashPilot 无法将租金与这台机器的收益进行比较。",
-    "source": "fec3c1fd3a55"
+    "text": "{name} 已设置租金，但目前没有可用的美元汇率，因此 CashPilotClub 无法将租金与这台机器的收益进行比较。",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} 每月收益约 {gross}，而租金为 {rent}。由于缺少{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilot 无法计入电费。{losing, select, yes {仅租金一项每月就已比收益多出 {net}。} other {因此目前还无法判断这台机器能否收回成本。}}",
-    "source": "844929385066"
+    "text": "{name} 每月收益约 {gross}，而租金为 {rent}。由于缺少{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilotClub 无法计入电费。{losing, select, yes {仅租金一项每月就已比收益多出 {net}。} other {因此目前还无法判断这台机器能否收回成本。}}",
+    "source": "65efc8d21ee9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "此端点最近失败过，正在退避等待。",
@@ -11672,12 +11672,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "CashPilot 将停止读取此余额，因此它的其他提醒会过时。",
-    "source": "6c08673a025d"
+    "text": "CashPilotClub 将停止读取此余额，因此它的其他提醒会过时。",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "在 CashPilot 中更新 {name} 的 {field}",
-    "source": "bc99f598f404"
+    "text": "在 CashPilotClub 中更新 {name} 的 {field}",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{year}年{month}{day}日",
@@ -11748,16 +11748,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot：{name} 可以提现了",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub：{name} 可以提现了",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "它将于 {year} 年 {month} {day} 日截止，具体时间提供商未说明，因此前一天是最后的安全日期。",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot：{name}，如果还来得及，请立即{action, select, claim {领取} withdraw {提现} keep-active {保持其活跃} renew {续期凭据} other {{action}}}，今天截止",
-    "source": "171355453f33"
+    "text": "CashPilotClub：{name}，如果还来得及，请立即{action, select, claim {领取} withdraw {提现} keep-active {保持其活跃} renew {续期凭据} other {{action}}}，今天截止",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "截止日期：{due}。",
@@ -11768,40 +11768,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot：{name}，请立即{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}，期限已过",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub：{name}，请立即{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}，期限已过",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot：{name}，请{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub：{name}，请{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot：{name}，付款到账了吗？",
-    "source": "9b586553db52"
+    "text": "CashPilotClub：{name}，付款到账了吗？",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot：{name}，请在今天内{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub：{name}，请在今天内{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot：{name}，请在明天之前{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub：{name}，请在明天之前{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot：{name}，请在 {days, plural, other {# 天}}内{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub：{name}，请在 {days, plural, other {# 天}}内{action, select, claim {领取} withdraw {提现} keep-active {保持账户活跃} renew {更新凭据} other {{action}}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "提供商可能已将其作废，余额可能已不复存在。",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}。打开 CashPilot 仪表板的“待到账资金”查看每一项。",
-    "source": "e402e8b102ca"
+    "text": "{names}。打开 CashPilotClub 仪表板的“待到账资金”查看每一项。",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot：有 {n, plural, other {# 件事}}需要处理，以免损失资金",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub：有 {n, plural, other {# 件事}}需要处理，以免损失资金",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "返回",
@@ -11852,8 +11852,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilot。",
-    "source": "154015fa4558"
+    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilotClub。",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "评级 {grade}",
@@ -11908,12 +11908,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "欢迎 - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "欢迎 - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilot 首次启动时会在容器日志中显示一次，所在行以&ldquo;Setup token to create the owner account&rdquo;开头。运行 <code>docker logs cashpilot-ui</code> 即可查看。它证明你就是安装此程序的人，这样其他人就无法抢先占用所有者账户。",
-    "source": "e1184d50ebb4"
+    "text": "CashPilotClub 首次启动时会在容器日志中显示一次，所在行以&ldquo;Setup token to create the owner account&rdquo;开头。运行 <code>docker logs cashpilot-ui</code> 即可查看。它证明你就是安装此程序的人，这样其他人就无法抢先占用所有者账户。",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "需要设置令牌。请在服务器日志（docker logs cashpilot-ui）中以“Setup token to create the owner account”开头的那一行找到它。",
@@ -11940,8 +11940,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "欢迎使用 CashPilot",
-    "source": "a93477472e4f"
+    "text": "欢迎使用 CashPilotClub",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "这些服务正在运行，并且需要一个你尚未提供的地址。它们赚到的钱可能正流向你无法取用的地方。",
@@ -11976,8 +11976,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "在 CashPilot 之外设置，未检查",
-    "source": "d953b56656f8"
+    "text": "在 CashPilotClub 之外设置，未检查",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "部分机器上没有可读取的部署记录",
@@ -12100,8 +12100,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "这些服务在磁盘上保存节点身份、密钥库或钱包，而其他任何地方都没有副本。CashPilot 拒绝删除这些卷，但无法保护它们免受磁盘被清空、机器重建或 <code>docker volume rm</code> 的影响。请在其他地方保存一份副本，然后将每台机器标记为已备份。卷发生变化时以及六个月后，此页面会再次询问。<a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">如何恢复</a>，或者<a href=\"{base}/settings#set-restore\">从“设置”恢复</a>。",
-    "source": "50438d605db5"
+    "text": "这些服务在磁盘上保存节点身份、密钥库或钱包，而其他任何地方都没有副本。CashPilotClub 拒绝删除这些卷，但无法保护它们免受磁盘被清空、机器重建或 <code>docker volume rm</code> 的影响。请在其他地方保存一份副本，然后将每台机器标记为已备份。卷发生变化时以及六个月后，此页面会再次询问。<a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">如何恢复</a>，或者<a href=\"{base}/settings#set-restore\">从“设置”恢复</a>。",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "请备份这些",
@@ -12144,8 +12144,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "在机器上加密后才会离开机器。如果丢失密码短语或私钥，任何人都无法打开此文件，包括 CashPilot。",
-    "source": "813518ca205a"
+    "text": "在机器上加密后才会离开机器。如果丢失密码短语或私钥，任何人都无法打开此文件，包括 CashPilotClub。",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "密码短语（12 个以上字符）",
@@ -12216,8 +12216,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV（所有行）",
-    "source": "9c9d06871433"
+    "text": "CashPilotClub CSV（所有行）",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly 通用格式：收益（权责发生制）",
@@ -12272,8 +12272,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "目录中的每个服务、运行它的机器以及它付款的地址。<em>运行于</em>来自每台机器自己的报告，而不是 CashPilot 曾经部署过什么。地址读取自每台机器<em>实际部署</em>时使用的规格，如果地址是在容器内部设置的，则读取自正在运行的容器，因此你在这里看到的就是你的机器真正在使用的。你尚未部署的服务折叠在底部：了解一个服务需要钱包的时机，是在你部署它<em>之前</em>。",
-    "source": "20fa02b86662"
+    "text": "目录中的每个服务、运行它的机器以及它付款的地址。<em>运行于</em>来自每台机器自己的报告，而不是 CashPilotClub 曾经部署过什么。地址读取自每台机器<em>实际部署</em>时使用的规格，如果地址是在容器内部设置的，则读取自正在运行的容器，因此你在这里看到的就是你的机器真正在使用的。你尚未部署的服务折叠在底部：了解一个服务需要钱包的时机，是在你部署它<em>之前</em>。",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "无法加载付款目的地：{error}",
@@ -12324,8 +12324,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "链上一栏还会显示每个地址是否曾收到过任何款项。余额低并不能说明什么，因为你可能已经把钱转走了，所以 CashPilot 读取的是转入记录。只有当某个服务会在余额达到你无法更改的付款门槛时自动付款，且余额已连续一周超过该门槛并持续增长、而该地址从未收到任何款项时，它才会显示付款似乎已逾期。",
-    "source": "7e460ac73542"
+    "text": "链上一栏还会显示每个地址是否曾收到过任何款项。余额低并不能说明什么，因为你可能已经把钱转走了，所以 CashPilotClub 读取的是转入记录。只有当某个服务会在余额达到你无法更改的付款门槛时自动付款，且余额已连续一周超过该门槛并持续增长、而该地址从未收到任何款项时，它才会显示付款似乎已逾期。",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "已有转账到账",
@@ -12340,16 +12340,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "CashPilot 可用的区块浏览器都不列出 Ethereum Classic 的转账。",
-    "source": "5ccfadb3401b"
+    "text": "CashPilotClub 可用的区块浏览器都不列出 Ethereum Classic 的转账。",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "无法读取区块浏览器。CashPilot 会在几分钟后重试。",
-    "source": "62cee2d1aa56"
+    "text": "无法读取区块浏览器。CashPilotClub 会在几分钟后重试。",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "历史记录太长，无法完整读取，或者还有一笔付款仍在处理中，所以 CashPilot 暂时无法判断。",
-    "source": "9f4bc18cf15e"
+    "text": "历史记录太长，无法完整读取，或者还有一笔付款仍在处理中，所以 CashPilotClub 暂时无法判断。",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "此地址对其所在的链无效。",
@@ -12372,16 +12372,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "区块浏览器正在限制请求。CashPilot 会在几分钟后重试。",
-    "source": "7be832b7a9f6"
+    "text": "区块浏览器正在限制请求。CashPilotClub 会在几分钟后重试。",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "Solana 代币付款会进入一个代币账户，而此地址的历史记录不会列出该账户。",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "CashPilot 无法判断此地址是否收到过任何款项。",
-    "source": "09e1e77ae0a9"
+    "text": "CashPilotClub 无法判断此地址是否收到过任何款项。",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "未部署",
@@ -12464,8 +12464,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "付款 - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "付款 - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "你已达到 {threshold} 的最低付款额——现在可以提现了。",
@@ -12480,8 +12480,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "{name} 已在 {where} 上运行，与这台机器位于同一个公网地址（{shared_ip}）之后。没有人记录过此服务允许每个 IP 运行多少台设备，因此 CashPilot 无法告诉你这样是否可行或是白费——在依赖第二个实例之前，请先查看提供商的条款。",
-    "source": "ca3b28e8f1ad"
+    "text": "{name} 已在 {where} 上运行，与这台机器位于同一个公网地址（{shared_ip}）之后。没有人记录过此服务允许每个 IP 运行多少台设备，因此 CashPilotClub 无法告诉你这样是否可行或是白费——在依赖第二个实例之前，请先查看提供商的条款。",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "{name} 已在 {where} 上运行，位于同一个公网地址（{shared_ip}）之后。此服务没有记载每个 IP 的设备上限，但两个实例仍共享同一个连接，因此预计两者合计的收益大致相当于一个实例已有的收益，而不是翻倍。",
@@ -12520,32 +12520,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "这台机器有一个 NVIDIA GPU。{name} 只能通过 NVIDIA Container Toolkit 访问它，而 CashPilot 从这里看不到该工具包。如果尚未安装，请在部署前安装它（{toolkit_url}）并运行 `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`。",
-    "source": "759c6e07cf82"
+    "text": "这台机器有一个 NVIDIA GPU。{name} 只能通过 NVIDIA Container Toolkit 访问它，而 CashPilotClub 从这里看不到该工具包。如果尚未安装，请在部署前安装它（{toolkit_url}）并运行 `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`。",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "这台机器自称是托管/VPS 服务器，而此服务需要住宅 IP。数据中心地址通常会被检测出来并被拒绝——预计收益很少甚至为零，账户还可能被封禁。",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "这台机器是 {fam}（{machine}），而 {name} 没有为它发布构建，只有 {have}。容器将无法启动：Docker 会拉取错误的构建，然后它会因 'exec format error' 而退出。唯一的例外是在模拟下运行外来镜像的 Docker（使用 Rosetta 的 Docker Desktop，或 binfmt/qemu），而 CashPilot 无法检查这一点。",
-    "source": "0cffd846eae2"
+    "text": "这台机器是 {fam}（{machine}），而 {name} 没有为它发布构建，只有 {have}。容器将无法启动：Docker 会拉取错误的构建，然后它会因 'exec format error' 而退出。唯一的例外是在模拟下运行外来镜像的 Docker（使用 Rosetta 的 Docker Desktop，或 binfmt/qemu），而 CashPilotClub 无法检查这一点。",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "需要至少 {min_storage} 可以投入数月的磁盘空间。存储类付款累积缓慢，而且部分余额会被扣留，如果节点过早被放弃就会被没收——只运行一个月比完全不运行还糟糕。",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "这需要住宅 IP。在 VPS 或数据中心连接上，它的收益通常低得多，或者账户会被直接封禁。CashPilot 无法检查你的连接类型，因此这一点需要你自己负责。",
-    "source": "a670030ae375"
+    "text": "这需要住宅 IP。在 VPS 或数据中心连接上，它的收益通常低得多，或者账户会被直接封禁。CashPilotClub 无法检查你的连接类型，因此这一点需要你自己负责。",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "没有发现明显问题——{name} 在这里应该可以正常运行。",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "此提供商禁止在 Docker 容器中、虚拟机上、家用服务器上运行其软件，或将其用于牟利——而这正是 CashPilot 所做的事。他们声明的处罚是不经通知即终止账户，并取消所有待付款项。在这里部署它，意味着你明知并接受这一风险。",
-    "source": "db83d6dede6e"
+    "text": "此提供商禁止在 Docker 容器中、虚拟机上、家用服务器上运行其软件，或将其用于牟利——而这正是 CashPilotClub 所做的事。他们声明的处罚是不经通知即终止账户，并取消所有待付款项。在这里部署它，意味着你明知并接受这一风险。",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "{name} 与已在这台机器上运行的 {sharing} 共享 GPU。预计每个的收益都会低于单独运行时。",
@@ -12556,8 +12556,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "需要至少 {min_bandwidth}。低于此值它仍会运行，只是收益按比例减少。CashPilot 不会测量你的连接。",
-    "source": "ecd1da928594"
+    "text": "需要至少 {min_bandwidth}。低于此值它仍会运行，只是收益按比例减少。CashPilotClub 不会测量你的连接。",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "{name} 在这里很可能赚不到任何收益。你仍然可以部署它。",
@@ -12620,8 +12620,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "CashPilot 尚无法在 Podman 上用隔离墙让创收应用远离局域网:其 Docker 兼容 API 不会保留隔离墙所依赖的网络设置,因此{service, select, them {它们} other {{service}}}无法在此工作节点上置于隔离墙之后。请在 Docker 上或你自己的网络(CASHPILOT_CONTAINER_NETWORK)中运行{it, select, them {它们} other {它}}。",
-    "source": "0d9af079ff6d"
+    "text": "CashPilotClub 尚无法在 Podman 上用隔离墙让创收应用远离局域网:其 Docker 兼容 API 不会保留隔离墙所依赖的网络设置,因此{service, select, them {它们} other {{service}}}无法在此工作节点上置于隔离墙之后。请在 Docker 上或你自己的网络(CASHPILOT_CONTAINER_NETWORK)中运行{it, select, them {它们} other {它}}。",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "{network} 网络不存在，因此局域网隔离墙未就位",
@@ -12636,8 +12636,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "它最近一次从 CashPilot 进行的部署失败了，因此在从 CashPilot 部署成功之前，工作节点会让任何使用此名称的容器保持停止，包括被放回或手动启动的容器。请从 CashPilot 仪表板重新部署它；用 Docker 启动它并不能解除此限制",
-    "source": "1f8e65d484f7"
+    "text": "它最近一次从 CashPilotClub 进行的部署失败了，因此在从 CashPilotClub 部署成功之前，工作节点会让任何使用此名称的容器保持停止，包括被放回或手动启动的容器。请从 CashPilotClub 仪表板重新部署它；用 Docker 启动它并不能解除此限制",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "它启动时在 {network} 上没有地址，因此没有网络",
@@ -12648,8 +12648,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "它的一次恢复未完成，因此其数据可能只写入了一半。请从 CashPilot 仪表板连同数据一起移除该服务，然后再次恢复备份",
-    "source": "df335b3cc4db"
+    "text": "它的一次恢复未完成，因此其数据可能只写入了一半。请从 CashPilotClub 仪表板连同数据一起移除该服务，然后再次恢复备份",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "启动后无法回读它的信息（{error}）",
@@ -12720,8 +12720,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "一个名为 {name}、并非由 CashPilot 创建的容器占用了新隧道所需的名称。",
-    "source": "713d0d61b762"
+    "text": "一个名为 {name}、并非由 CashPilotClub 创建的容器占用了新隧道所需的名称。",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "已跳过恢复，因为此隧道中的某个容器与 worker 保存的 ID 不匹配，或 worker 尚未为其保存 ID。",
@@ -12736,12 +12736,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "请在 2 月 1 日之前下载你的 {year} 年收入导出文件以用于报税。此后，CashPilot 将开始删除 {year} 年最早的读数。",
-    "source": "a002e412c5a1"
+    "text": "请在 2 月 1 日之前下载你的 {year} 年收入导出文件以用于报税。此后，CashPilotClub 将开始删除 {year} 年最早的读数。",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot：下载你的 {year} 年收入导出文件",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub：下载你的 {year} 年收入导出文件",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "在此主机上的一个带隔离墙的虚拟机中运行收益应用。请以 root 身份在主机上运行此命令。它会要求你提供机群密钥，并先显示它将执行的操作。",
@@ -12880,8 +12880,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot 会在 GitHub 上检查最新版本。该按钮会通过一个一次性辅助容器，替你运行 <code>docker compose pull &amp;&amp; docker compose up -d</code>。</p><p>它会安装你的 compose 文件所固定的镜像系列的最新补丁。要升级到更新的系列，需要修改镜像标签：请先阅读 <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>，然后先更新 UI 主机，再更新每个工作节点。</p><p>不由 Compose 管理的安装则会显示手动命令。</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>CashPilotClub 会在 GitHub 上检查最新版本。该按钮会通过一个一次性辅助容器，替你运行 <code>docker compose pull &amp;&amp; docker compose up -d</code>。</p><p>它会安装你的 compose 文件所固定的镜像系列的最新补丁。要升级到更新的系列，需要修改镜像标签：请先阅读 <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>，然后先更新 UI 主机，再更新每个工作节点。</p><p>不由 Compose 管理的安装则会显示手动命令。</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "每台服务器运行的版本，以及一个替你更新的按钮。",
@@ -12928,12 +12928,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>仅列出带有内置采集器的服务。每个采集器使用你在此提供的登录信息，在提供商处读取你的余额。</p><p>“保存”只发送该服务的字段。留空的机密字段会保留已存储的值。</p><p>CashPilot 会自动采集，每 60 分钟一次，除非 <code>CASHPILOT_COLLECT_INTERVAL</code> 另有设置。“立即采集”会同时读取所有服务，仪表板稍后即会显示结果。</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>仅列出带有内置采集器的服务。每个采集器使用你在此提供的登录信息，在提供商处读取你的余额。</p><p>“保存”只发送该服务的字段。留空的机密字段会保留已存储的值。</p><p>CashPilotClub 会自动采集，每 60 分钟一次，除非 <code>CASHPILOT_COLLECT_INTERVAL</code> 另有设置。“立即采集”会同时读取所有服务，仪表板稍后即会显示结果。</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "CashPilot 用来在各服务读取你余额的登录信息。无需部署服务即可追踪它：只需添加你的凭据。",
-    "source": "b25d86c9d8d2"
+    "text": "CashPilotClub 用来在各服务读取你余额的登录信息。无需部署服务即可追踪它：只需添加你的凭据。",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "收益采集",
@@ -13000,8 +13000,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "了解更多：哪些设置在 CashPilot 运行期间永远无法更改",
-    "source": "d770cc7e8a7c"
+    "text": "了解更多：哪些设置在 CashPilotClub 运行期间永远无法更改",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>通过 Docker <code>-e</code> 传入的设置显示为锁定。有三项设置在运行时完全无法更改：</p><ul><li>会话密钥为已在使用的登录签名。</li><li>数据目录是已打开的数据库所在的位置。</li><li>机群密钥是已接入的工作节点已持有的密钥。</li></ul>",
@@ -13012,8 +13012,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "CashPilot 仅在启动时读取一次的设置。要更改某项，请在 compose 文件或 Unraid 模板中设置，然后重新创建容器：运行 docker compose up -d，或应用模板。仅重启会保留旧值。",
-    "source": "4b5d23230931"
+    "text": "CashPilotClub 仅在启动时读取一次的设置。要更改某项，请在 compose 文件或 Unraid 模板中设置，然后重新创建容器：运行 docker compose up -d，或应用模板。仅重启会保留旧值。",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "环境",
@@ -13044,8 +13044,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>删除服务后，其 ID 仍保留在此处。可用它在提供商处找到该设备，或为新机器使用相同的 ID。</p><ul><li>每次“显示”和“复制”都会写入审计日志。</li><li>密码、密钥和钱包助记词从不保存在此处。</li><li>“更改”会为机器分配新的 ID。“添加 id”可保存一个并非由 CashPilot 部署时使用的 ID。</li><li>“全部下载”需要输入你的密码，因为该文件包含所有 ID 的完整内容。</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>删除服务后，其 ID 仍保留在此处。可用它在提供商处找到该设备，或为新机器使用相同的 ID。</p><ul><li>每次“显示”和“复制”都会写入审计日志。</li><li>密码、密钥和钱包助记词从不保存在此处。</li><li>“更改”会为机器分配新的 ID。“添加 id”可保存一个并非由 CashPilotClub 部署时使用的 ID。</li><li>“全部下载”需要输入你的密码，因为该文件包含所有 ID 的完整内容。</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "每台机器上部署各服务时使用的设备 ID。值会一直隐藏，直到你显示或复制它。",
@@ -13080,8 +13080,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>文件中的任何内容都不会被运行或下载。CashPilot 不会保留这些文件。</p><p>已保存的导入会加密保存在此处，以便你以后将其部署到更多机器。</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>文件中的任何内容都不会被运行或下载。CashPilotClub 不会保留这些文件。</p><p>已保存的导入会加密保存在此处，以便你以后将其部署到更多机器。</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "或者改为粘贴一个文件",
@@ -13096,8 +13096,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "请先检查你的文件。之后此步骤会列出 CashPilot 可以迁移的每个服务。",
-    "source": "a4a75073f3ca"
+    "text": "请先检查你的文件。之后此步骤会列出 CashPilotClub 可以迁移的每个服务。",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "部署",
@@ -13108,8 +13108,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "从 money4band、CashFactory 或 InternetIncome 迁移你的服务。CashPilot 会在保存任何内容之前显示它找到的内容。",
-    "source": "3bcadbc4469c"
+    "text": "从 money4band、CashFactory 或 InternetIncome 迁移你的服务。CashPilotClub 会在保存任何内容之前显示它找到的内容。",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "设置分区",
@@ -13336,12 +13336,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "显示密钥并复制它。CashPilot 会先要求你输入密码，并将这次显示记录到审计日志中。",
-    "source": "2fff7668adc1"
+    "text": "显示密钥并复制它。CashPilotClub 会先要求你输入密码，并将这次显示记录到审计日志中。",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "一个密钥即可解密 CashPilot 存储的所有凭据。",
-    "source": "1e10389dc6c8"
+    "text": "一个密钥即可解密 CashPilotClub 存储的所有凭据。",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "凭据加密密钥",
@@ -13388,8 +13388,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "选择哪些内容会打扰你：铃铛上的数字和发送到手机的推送。铃铛列表和仪表板始终显示所有问题。这些选择适用于使用此 CashPilot 的所有人。",
-    "source": "db5920777918"
+    "text": "选择哪些内容会打扰你：铃铛上的数字和发送到手机的推送。铃铛列表和仪表板始终显示所有问题。这些选择适用于使用此 CashPilotClub 的所有人。",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "某个收益应用发送了邮件或探测了你的网络",
@@ -13472,16 +13472,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "尚未设置任何通知渠道，因此 CashPilot 不会发出任何推送。警报只会显示在铃铛中。",
-    "source": "76b73f2461c0"
+    "text": "尚未设置任何通知渠道，因此 CashPilotClub 不会发出任何推送。警报只会显示在铃铛中。",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "全部",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "所有警报和所有提醒。CashPilot 默认如此。",
-    "source": "ff7ef3aec387"
+    "text": "所有警报和所有提醒。CashPilotClub 默认如此。",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "仅限资金",
@@ -13620,8 +13620,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "设置 - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "设置 - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "返回",
@@ -13740,8 +13740,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "设置向导 - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "设置向导 - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name}，它请求{why}",
@@ -13832,8 +13832,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "CashPilot 会自行设置 {env_prefix} 变量；已拒绝：{blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "CashPilotClub 会自行设置 {env_prefix} 变量；已拒绝：{blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "容器部署失败",
@@ -13892,8 +13892,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "该文件不是 CashPilot 备份包",
-    "source": "bfa2ba22bbaf"
+    "text": "该文件不是 CashPilotClub 备份包",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "此文件是用密钥封装的，而不是用密码短语。它的私钥从不经过仪表板：请使用备份指南中的命令行步骤恢复它。",
@@ -14144,8 +14144,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "请更新 CashPilot-Desktop，以便在替换容器之前确认具体是哪个容器。",
-    "source": "bdd0b6611372"
+    "text": "请更新 CashPilotClub Desktop，以便在替换容器之前确认具体是哪个容器。",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "卷挂载“{source}”已被阻止",
@@ -14164,8 +14164,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "此工作节点运行的是{version, select, none {较新版本的 CashPilot} other {CashPilot {version}}}，只有在 UI 确认要替换哪个容器时才会替换现有容器，而此 UI 版本太旧，无法做到这一点。请更新 UI，然后{then, select, start {再次启动该副本} other {重新部署}}。未做任何更改。",
-    "source": "f535e7acbaea"
+    "text": "此工作节点运行的是{version, select, none {较新版本的 CashPilotClub} other {CashPilotClub {version}}}，只有在 UI 确认要替换哪个容器时才会替换现有容器，而此 UI 版本太旧，无法做到这一点。请更新 UI，然后{then, select, start {再次启动该副本} other {重新部署}}。未做任何更改。",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "工作节点的 Docker 守护进程没有响应，因此无法运行检查。",

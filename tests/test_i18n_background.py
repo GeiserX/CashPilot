@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = json.loads((ROOT / "app/i18n/en.json").read_text(encoding="utf-8"))
 SPANISH = {
     "lang.label": "Idioma",
-    "alert.title.stopped": "CashPilot: {name} dejó de funcionar",
-    "alert.title.collector_auth": "CashPilot: el recolector de {name} falló (credencial rechazada)",
+    "alert.title.stopped": "CashPilotClub: {name} dejó de funcionar",
+    "alert.title.collector_auth": "CashPilotClub: el recolector de {name} falló (credencial rechazada)",
 }
 
 
@@ -107,14 +107,14 @@ def test_a_stored_language_that_is_no_longer_shipped_falls_back_to_english(spani
 
 def test_an_alert_is_written_in_the_owners_language(spanish):
     assert _no_request(main._collector_failed_title, "honeygain", "auth") == (
-        "CashPilot: honeygain collector failed (credential rejected)"
+        "CashPilotClub: honeygain collector failed (credential rejected)"
     )
     assert i18n.set_background("es") is True
     assert i18n.set_background("es") is False  # unchanged: nothing to store again
     assert _no_request(main._collector_failed_title, "honeygain", "auth") == (
-        "CashPilot: el recolector de honeygain falló (credencial rechazada)"
+        "CashPilotClub: el recolector de honeygain falló (credencial rechazada)"
     )
-    assert _no_request(i18n.t, "alert.title.stopped", name="mysterium") == "CashPilot: mysterium dejó de funcionar"
+    assert _no_request(i18n.t, "alert.title.stopped", name="mysterium") == "CashPilotClub: mysterium dejó de funcionar"
 
 
 def test_a_page_keeps_its_own_language_whatever_the_background(spanish):
@@ -124,7 +124,7 @@ def test_a_page_keeps_its_own_language_whatever_the_background(spanish):
         i18n.use("en")
         return i18n.t("alert.title.stopped", name="mysterium")
 
-    assert _no_request(in_a_request) == "CashPilot: mysterium has stopped running"
+    assert _no_request(in_a_request) == "CashPilotClub: mysterium has stopped running"
 
 
 def _detached_locale(cookie: str | None, accept_language: str | None) -> str:
@@ -178,8 +178,8 @@ def test_an_alert_raised_inside_a_request_is_in_the_owners_language(spanish):
         return text, i18n.t("alert.title.stopped", name="mysterium")
 
     assert _no_request(asyncio.run, in_a_request()) == (
-        "CashPilot: mysterium dejó de funcionar",
-        "CashPilot: mysterium has stopped running",
+        "CashPilotClub: mysterium dejó de funcionar",
+        "CashPilotClub: mysterium has stopped running",
     )
 
 
@@ -216,7 +216,7 @@ def test_work_a_request_spawns_writes_in_the_background_language(spanish):
 
         return await main._spawn(job())
 
-    assert _no_request(asyncio.run, in_a_request()) == "CashPilot: mysterium dejó de funcionar"
+    assert _no_request(asyncio.run, in_a_request()) == "CashPilotClub: mysterium dejó de funcionar"
 
 
 def test_a_failed_store_is_tried_again_on_the_next_owner_page(spanish, real_db):
