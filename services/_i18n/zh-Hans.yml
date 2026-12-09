@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn 的条款并未保证验证者积分一定能兑换，也未保证会进行代币分发。"
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "每位被推荐人收益的 8%，终身有效，另加其推荐的人收益的 5%；由 eBesucher 额外支付"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "条款允许 eBesucher 在发现违规时冻结收益或收回已支付的积分。"
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. 是该应用写明的法律实体。"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium 是一个成熟的去中心化无线网络。最初是 LoRaWAN 热点，现已扩展到 5G。需要专用硬件（$500+）。赚取 HNT/MOBILE 代币。投资回报率已大幅下降 - 通常为 $4-8/月。\n"
-  source: "18a56f04dce4"
+  text: "Helium 是一个成熟的去中心化无线网络。最初是 LoRaWAN 热点，现已扩展到 5G。需要专用硬件（$500+）。赚取 HNT/MOBILE 代币。投资回报率已大幅下降。\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "去中心化无线网络 - 需要硬件，HNT 代币"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "被推荐人收益的 10%，由 IdlePay 额外支付，无截止日期，前提是已有 3 位被推荐人各自赚到 $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "没有额外奖励；该奖励绝不会减少被推荐人的收益"
-  source: "b6b6374e2363"
+  text: "没有注册奖励；推荐人的分成从不减少被推荐人的收益"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay 接受数据中心和 VPS 地址，费率为 $0.05/GB，是家庭费率的一半，且流量更少。其规则禁止把数据中心地址冒充为家庭地址。"
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "打开 Nodepay 应用并完成每日签到。"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay 当前的文档将信号奖励与主动贡献挂钩，例如回答提示和分享信号。"
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "收益累积在 Access Token 所属的 ProxyBase 账户中，按需从仪表板提现。对等客户端不持有钱包，容器也不保存任何状态 -- docker.volumes 为空。不要与 proxybase-xyz（ProxyBase Markets，同一组织）混淆，后者确实会创建本地钱包，并将其声明为关键卷。"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase 在 2026 年更换了对等客户端并关闭了旧后端，因此使用旧镜像的容器虽然继续运行，却不再有收益。"
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "登录 ProxyRack 控制面板，按 F12 → Network，找到任意一个 API 请求并复制 <b>Api-Key</b> 请求头的值。"
   source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack 的文档规定每个账户最多 500 台设备，没有每个 IP 的上限。接受数据中心 IP，但会被重新归类为较低的费率。"
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Titan 的 Galileo 测试网以 TNT4 支付节点奖励。在线节点如果没有分配到任务，就没有收益。"
   source: "ff1b6fe92d90"
@@ -4090,6 +4126,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "在每台设备上打开 UpRock 应用并签到。"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "被推荐人第一周挖矿收益的 10%，之后只要其持续挖矿即为 1%，以 UPT 支付"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock 禁止服务器和虚拟机获得该应用的住宅基础费率。"
   source: "73d4e14c0225"
@@ -4169,11 +4211,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork 代你领取 settlement v2 奖励时，会自行支付网络手续费。"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai 是一个 GPU 云市场，你可以把 NVIDIA GPU 出租给 AI/ML 研究人员和开发者。这是一个原生基于 Docker 的平台，你自行设定每小时价格。一张 RTX 3090 被租用时通常可赚 $0.20-0.40/小时。需要安装了较新驱动的 NVIDIA GPU 和稳定的网络连接。收入在很大程度上取决于 GPU 型号、定价策略和市场需求。\n"
-  source: "27599d9c6362"
+  text: "Vast.ai 是一个 GPU 云市场，你可以把 NVIDIA GPU 出租给 AI/ML 研究人员和开发者。这是一个原生基于 Docker 的平台，你自行设定每小时价格。需要安装了较新驱动的 NVIDIA GPU 和稳定的网络连接。收入在很大程度上取决于 GPU 型号、定价策略和市场需求。\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU 市场 - 自行定价，RTX 3090 约 $0.20-0.40/小时"
-  source: "74bf0bdf465f"
+  text: "GPU 市场 - 自行定价"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API 密钥"
   source: "23189d55f697"

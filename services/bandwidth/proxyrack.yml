@@ -15,6 +15,9 @@ short_description: Bandwidth sharing - UUID per device, works on VPS
 referral:
   signup_url: "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"
   code: "mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"
+  bonus:
+    referrer: "None published"
+    referee: "None published"
 
 docker:
   image: proxyrack/pop@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc
