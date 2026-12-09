@@ -3977,8 +3977,8 @@ unmineable.requirements.hosting_note:
   text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable thu phí nền tảng 1%. CashPilot thêm mã giới thiệu của mình (#awk6-j1z0) sau mỗi tên worker, giúp giảm phí của bạn xuống 0.75%. Sau đó unMineable trả cho người duy trì CashPilot 0.25% phần thưởng đào của bạn; bạn giữ 99.25%. Mỗi đồng coin có ngưỡng thanh toán riêng, ví dụ 0.03 XMR."
-  source: "009c367f43f9"
+  text: "unMineable thu phí nền tảng 1%. CashPilot thêm mã giới thiệu của mình (#cashpilot-club) sau mỗi tên worker, giúp giảm phí của bạn xuống 0.75%. Sau đó unMineable trả cho người duy trì CashPilot 0.25% phần thưởng đào của bạn; bạn giữ 99.25%. Mỗi đồng coin có ngưỡng thanh toán riêng, ví dụ 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "điện toán"
   source: "b04a12f6483e"

@@ -3977,8 +3977,8 @@ unmineable.requirements.hosting_note:
   text: "このマシンはホスティング回線と報告されています。マイニングを始める前に、プロバイダーの利用規約を確認してください。Hetzner Cloud など、マイニングを禁止しているプロバイダーもあります。利益の見積もりを当てにする前に、実際の電気代を確認してください。"
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable は 1% のプラットフォーム手数料を取ります。CashPilot はすべてのワーカー名の後ろに紹介コード(#awk6-j1z0)を付けるため、手数料は 0.75% に下がります。その後、unMineable はあなたのマイニング報酬の 0.25% を CashPilot のメンテナーに支払い、あなたは 99.25% を受け取ります。コインごとに支払いしきい値があり、たとえば 0.03 XMR です。"
-  source: "009c367f43f9"
+  text: "unMineable は 1% のプラットフォーム手数料を取ります。CashPilot はすべてのワーカー名の後ろに紹介コード(#cashpilot-club)を付けるため、手数料は 0.75% に下がります。その後、unMineable はあなたのマイニング報酬の 0.25% を CashPilot のメンテナーに支払い、あなたは 99.25% を受け取ります。コインごとに支払いしきい値があり、たとえば 0.03 XMR です。"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "コンピュート"
   source: "b04a12f6483e"

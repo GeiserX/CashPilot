@@ -3977,8 +3977,8 @@ unmineable.requirements.hosting_note:
   text: "يُبلغ هذا الجهاز عن اتصال استضافة. راجع شروط مزوّد الاستضافة قبل التعدين. بعض المزوّدين، ومنهم Hetzner Cloud، يحظرونه. تحقّق من تكاليف الكهرباء الفعلية قبل الاعتماد على أي تقدير للربح."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "تفرض unMineable رسوم منصة بنسبة 1%. يضيف CashPilot رمز الإحالة الخاص به (#awk6-j1z0) بعد كل اسم عامل، ما يخفض رسومك إلى 0.75%. ثم تدفع unMineable لمشرف CashPilot نسبة 0.25% من مكافآت التعدين الخاصة بك؛ وتحتفظ أنت بنسبة 99.25%. لكل عملة حد دفع خاص بها، مثلًا 0.03 XMR."
-  source: "009c367f43f9"
+  text: "تفرض unMineable رسوم منصة بنسبة 1%. يضيف CashPilot رمز الإحالة الخاص به (#cashpilot-club) بعد كل اسم عامل، ما يخفض رسومك إلى 0.75%. ثم تدفع unMineable لمشرف CashPilot نسبة 0.25% من مكافآت التعدين الخاصة بك؛ وتحتفظ أنت بنسبة 99.25%. لكل عملة حد دفع خاص بها، مثلًا 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "الحوسبة"
   source: "b04a12f6483e"

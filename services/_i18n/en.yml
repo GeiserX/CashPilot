@@ -1326,7 +1326,7 @@ unmineable.collector.credential_hint: "The same payout address and coin ticker y
 unmineable.referral.bonus.referrer: "0.25% of each referred miner's mining rewards"
 unmineable.referral.bonus.referee: "Platform fee lowered from 1% to 0.75%"
 unmineable.requirements.hosting_note: "This machine reports a hosting connection. Check your provider's terms before mining. Some providers, including Hetzner Cloud, prohibit it. Check your actual power costs before relying on a profit estimate."
-unmineable.mining.pool_fee_note: "unMineable charges a 1% platform fee. CashPilot adds its referral code (#awk6-j1z0) after every worker name, which lowers your fee to 0.75%. unMineable then pays CashPilot's maintainer 0.25% of your mining rewards; you keep 99.25%. Each coin has its own payment threshold, for example 0.03 XMR."
+unmineable.mining.pool_fee_note: "unMineable charges a 1% platform fee. CashPilot adds its referral code (#cashpilot-club) after every worker name, which lowers your fee to 0.75%. unMineable then pays CashPilot's maintainer 0.25% of your mining rewards; you keep 99.25%. Each coin has its own payment threshold, for example 0.03 XMR."
 unmineable.disclosure.sells: "compute"
 unmineable.disclosure.third_party_traffic: "No. The miner sends work to unMineable's pool."
 unmineable.disclosure.data_collected: "Your payout address, coin, worker name, hashrate and IP address go to unMineable."

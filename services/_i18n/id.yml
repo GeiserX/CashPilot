@@ -3977,8 +3977,8 @@ unmineable.requirements.hosting_note:
   text: "Mesin ini melaporkan koneksi hosting. Periksa ketentuan penyedia Anda sebelum menambang. Beberapa penyedia, termasuk Hetzner Cloud, melarangnya. Periksa biaya listrik Anda yang sebenarnya sebelum mengandalkan perkiraan keuntungan."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable mengenakan biaya platform 1%. CashPilot menambahkan kode referalnya (#awk6-j1z0) setelah setiap nama worker, yang menurunkan biaya Anda menjadi 0.75%. unMineable kemudian membayar pengelola CashPilot 0.25% dari reward penambangan Anda; Anda tetap mendapat 99.25%. Setiap koin memiliki ambang pembayarannya sendiri, misalnya 0.03 XMR."
-  source: "009c367f43f9"
+  text: "unMineable mengenakan biaya platform 1%. CashPilot menambahkan kode referalnya (#cashpilot-club) setelah setiap nama worker, yang menurunkan biaya Anda menjadi 0.75%. unMineable kemudian membayar pengelola CashPilot 0.25% dari reward penambangan Anda; Anda tetap mendapat 99.25%. Setiap koin memiliki ambang pembayarannya sendiri, misalnya 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "komputasi"
   source: "b04a12f6483e"
