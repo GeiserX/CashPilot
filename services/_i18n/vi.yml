@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Điều khoản của Dawn không đảm bảo con đường nào để quy đổi điểm validator hay để phân phối token."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% thu nhập của mỗi người được giới thiệu, trọn đời, cộng 5% từ những người họ giới thiệu; eBesucher trả thêm khoản này"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Điều khoản cho phép eBesucher đóng băng thu nhập hoặc thu hồi điểm đã trả nếu phát hiện vi phạm quy định."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. là pháp nhân được nêu tên của ứng dụng."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium là một mạng không dây phi tập trung đã có tên tuổi. Ban đầu là các hotspot LoRaWAN, nay mở rộng sang 5G. Cần phần cứng chuyên dụng ($500+). Kiếm token HNT/MOBILE. Tỷ suất hoàn vốn đã giảm mạnh - thường $4-8/tháng.\n"
-  source: "18a56f04dce4"
+  text: "Helium là một mạng không dây phi tập trung đã có tên tuổi. Ban đầu là các hotspot LoRaWAN, nay mở rộng sang 5G. Cần phần cứng chuyên dụng ($500+). Kiếm token HNT/MOBILE. Tỷ suất hoàn vốn đã giảm mạnh.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Mạng không dây phi tập trung - cần phần cứng, token HNT"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% thu nhập của người được giới thiệu, do IdlePay trả thêm, không có ngày kết thúc, khi đã có 3 người được giới thiệu mỗi người kiếm được $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Không có gì thêm; khoản thưởng không bao giờ làm giảm thu nhập của người được giới thiệu"
-  source: "b6b6374e2363"
+  text: "Không có thưởng đăng ký; phần của người giới thiệu không bao giờ làm giảm thu nhập của người được giới thiệu"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay chấp nhận địa chỉ trung tâm dữ liệu và VPS với mức $0.05/GB, bằng một nửa mức cho kết nối gia đình, và với ít lưu lượng hơn. Quy định của IdlePay cấm giả mạo địa chỉ trung tâm dữ liệu thành địa chỉ gia đình."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Mở ứng dụng Nodepay và hoàn tất điểm danh hằng ngày."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Tài liệu hiện tại của Nodepay gắn phần thưởng tín hiệu với các đóng góp chủ động như trả lời câu hỏi và chia sẻ tín hiệu."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Thu nhập tích lũy vào TÀI KHOẢN ProxyBase mà Access Token thuộc về, và được rút từ bảng điều khiển theo yêu cầu. Client peer không giữ ví nào và container không lưu trạng thái -- docker.volumes để trống. Đừng nhầm với proxybase-xyz (ProxyBase Markets, cùng tổ chức), dịch vụ đó thực sự tạo một ví cục bộ và khai báo nó là volume quan trọng."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase đã đổi client peer vào năm 2026 và tắt backend cũ, nên các container dùng image cũ vẫn chạy nhưng không còn kiếm được tiền."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "Đăng nhập tại <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, nhấn F12 → Network, tìm một yêu cầu API bất kỳ và sao chép giá trị header <b>Api-Key</b>. Cần tài khoản? Đăng ký tại <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack ghi nhận giới hạn 500 thiết bị mỗi TÀI KHOẢN và không giới hạn theo IP. IP trung tâm dữ liệu được chấp nhận nhưng bị xếp lại vào mức trả thấp hơn."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Mạng thử nghiệm Galileo của Titan trả thưởng cho các nút bằng TNT4. Nút đang trực tuyến không kiếm được gì nếu chưa được giao tác vụ."
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Mở ứng dụng UpRock trên từng thiết bị và điểm danh."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% thu nhập đào của người được giới thiệu trong tuần đầu, sau đó 1% chừng nào họ còn đào, trả bằng UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Không công bố"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock không cho máy chủ và máy ảo hưởng mức cơ bản dân cư của ứng dụng."
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork trả phí mạng khi thay bạn nhận thưởng settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai là một chợ cloud GPU, nơi bạn cho các nhà nghiên cứu và nhà phát triển AI/ML thuê GPU NVIDIA của mình. Nền tảng gốc Docker, nơi bạn tự đặt giá theo giờ. Một RTX 3090 thường kiếm $0.20-0.40/giờ khi được thuê. Cần GPU NVIDIA với driver mới và kết nối internet ổn định. Doanh thu phụ thuộc nhiều vào mẫu GPU, chiến lược giá và nhu cầu thị trường.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai là một chợ cloud GPU, nơi bạn cho các nhà nghiên cứu và nhà phát triển AI/ML thuê GPU NVIDIA của mình. Nền tảng gốc Docker, nơi bạn tự đặt giá theo giờ. Cần GPU NVIDIA với driver mới và kết nối internet ổn định. Doanh thu phụ thuộc nhiều vào mẫu GPU, chiến lược giá và nhu cầu thị trường.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "Chợ GPU - tự đặt giá, RTX 3090 ~$0.20-0.40/giờ"
-  source: "74bf0bdf465f"
+  text: "Chợ GPU - tự đặt giá"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "Khóa API"
   source: "23189d55f697"

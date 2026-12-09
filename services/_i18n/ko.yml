@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn 약관은 검증자 포인트를 교환하거나 토큰으로 분배받을 수 있는 보장된 경로를 제시하지 않습니다."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "추천한 사람 수익의 8%를 평생, 그리고 그 사람이 추천한 사람에게서 5%; eBesucher가 추가로 지급"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "약관에 따르면 eBesucher는 규칙 위반을 발견하면 수익을 동결하거나 지급된 크레딧을 회수할 수 있습니다."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd.가 앱의 법인으로 명시되어 있습니다."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium은 자리 잡은 탈중앙화 무선 네트워크입니다. 원래 LoRaWAN 핫스팟이었으며 지금은 5G로 확장되었습니다. 전용 하드웨어($500+)가 필요합니다. HNT/MOBILE 토큰을 적립합니다. 수익률이 크게 떨어졌습니다 - 보통 $4-8/월입니다.\n"
-  source: "18a56f04dce4"
+  text: "Helium은 자리 잡은 탈중앙화 무선 네트워크입니다. 원래 LoRaWAN 핫스팟이었으며 지금은 5G로 확장되었습니다. 전용 하드웨어($500+)가 필요합니다. HNT/MOBILE 토큰을 적립합니다. 수익률이 크게 떨어졌습니다.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "탈중앙화 무선 네트워크 - 하드웨어 필요, HNT 토큰"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "추천받은 사용자가 버는 금액의 10%를 IdlePay가 별도로 기한 없이 지급합니다. 추천받은 사용자 3명이 각각 $1을 번 후부터 적용됩니다"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "추가 혜택 없음. 보너스로 인해 추천받은 사용자의 수익이 줄어들지 않습니다"
-  source: "b6b6374e2363"
+  text: "가입 보너스 없음; 추천인의 몫이 추천받은 사람의 수익을 줄이지 않음"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay는 데이터 센터와 VPS 주소를 가정용 요율의 절반인 $0.05/GB로 받아들이며, 트래픽도 더 적습니다. 규칙상 데이터 센터 주소를 가정용 주소로 속이는 것은 금지됩니다."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Nodepay 앱을 열고 일일 출석 체크를 완료하십시오."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay의 현재 문서는 시그널 보상을 프롬프트 응답, 시그널 공유 같은 능동적인 기여와 연결합니다."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "수익은 Access Token이 속한 ProxyBase 계정에 쌓이며, 요청 시 대시보드에서 출금합니다. 피어 클라이언트에는 지갑이 없고 컨테이너는 상태를 저장하지 않습니다 -- docker.volumes가 비어 있습니다. 실제로 로컬 지갑을 생성하고 이를 중요 볼륨으로 선언하는 proxybase-xyz(같은 조직의 ProxyBase Markets)와 혼동하지 마십시오."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase는 2026년에 피어 클라이언트를 교체하고 이전 백엔드를 종료했으며, 그래서 이전 이미지의 컨테이너는 계속 실행되면서 수익이 멈췄습니다."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오. 계정이 없습니까? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>에서 가입하십시오."
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack은 계정당 기기 500대 제한을 명시하며 IP당 제한은 없습니다. 데이터 센터 IP는 허용되지만 더 낮은 요율로 재분류됩니다."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Titan의 Galileo 테스트넷은 노드 보상을 TNT4로 지급했습니다. 노드가 온라인 상태여도 할당된 작업이 없으면 수익이 없었습니다."
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "각 기기에서 UpRock 앱을 열고 출석 체크를 하십시오."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "추천한 사람의 첫 주 채굴 수익의 10%, 이후 채굴을 계속하는 동안 1%, UPT로 지급"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock은 서버와 가상 머신이 앱의 가정용 기본 요율로 수익을 얻는 것을 금지합니다."
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork는 사용자를 대신해 settlement v2 보상을 수령할 때 네트워크 수수료를 부담합니다."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. RTX 3090은 임대 시 보통 $0.20-0.40/시간을 법니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU 마켓플레이스 - 가격 직접 설정, RTX 3090 ~$0.20-0.40/시간"
-  source: "74bf0bdf465f"
+  text: "GPU 마켓플레이스 - 가격 직접 설정"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API 키"
   source: "23189d55f697"

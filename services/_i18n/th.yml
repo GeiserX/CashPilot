@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "ข้อกำหนดของ Dawn ไม่ได้รับประกันว่าคะแนน validator จะนำไปแลกได้หรือจะมีการแจกโทเค็น"
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% ของรายได้ของผู้ที่คุณแนะนำแต่ละคน ตลอดชีพ และ 5% จากคนที่เขาแนะนำต่อ โดย eBesucher จ่ายเพิ่มให้"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "ข้อกำหนดอนุญาตให้ eBesucher ระงับรายได้หรือเรียกคืนเครดิตที่จ่ายไปแล้ว หากพบการละเมิดกฎ"
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. เป็นนิติบุคคลที่ระบุชื่อไว้ของแอปนี้"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium เป็นเครือข่ายไร้สายแบบกระจายศูนย์ที่มีมานาน เริ่มจากฮอตสปอต LoRaWAN และขยายไปสู่ 5G แล้ว ต้องใช้ฮาร์ดแวร์เฉพาะ ($500+) ได้รับโทเค็น HNT/MOBILE ผลตอบแทนการลงทุนลดลงมาก โดยทั่วไปอยู่ที่ $4-8/เดือน\n"
-  source: "18a56f04dce4"
+  text: "Helium เป็นเครือข่ายไร้สายแบบกระจายศูนย์ที่มีมานาน เริ่มจากฮอตสปอต LoRaWAN และขยายไปสู่ 5G แล้ว ต้องใช้ฮาร์ดแวร์เฉพาะ ($500+) ได้รับโทเค็น HNT/MOBILE ผลตอบแทนการลงทุนลดลงมาก\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "เครือข่ายไร้สายแบบกระจายศูนย์ - ต้องใช้ฮาร์ดแวร์ โทเค็น HNT"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% ของรายได้ของผู้ที่ได้รับการแนะนำ โดย IdlePay จ่ายเพิ่มให้ ไม่มีวันสิ้นสุด เมื่อผู้ที่ได้รับการแนะนำ 3 รายมีรายได้รายละ $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "ไม่ได้รับอะไรเพิ่ม โบนัสนี้ไม่ลดรายได้ของผู้ที่ได้รับการแนะนำ"
-  source: "b6b6374e2363"
+  text: "ไม่มีโบนัสสมัคร ส่วนแบ่งของผู้แนะนำไม่เคยลดรายได้ของผู้ถูกแนะนำ"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay รับที่อยู่ของศูนย์ข้อมูลและ VPS ในอัตรา $0.05/GB ซึ่งเป็นครึ่งหนึ่งของอัตราอินเทอร์เน็ตบ้าน และได้ทราฟฟิกน้อยกว่า กฎของ IdlePay ห้ามแอบอ้างที่อยู่ของศูนย์ข้อมูลว่าเป็นที่อยู่อินเทอร์เน็ตบ้าน"
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "เปิดแอป Nodepay แล้วเช็กอินรายวันให้เสร็จ"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "เอกสารปัจจุบันของ Nodepay ผูกรางวัลสัญญาณไว้กับการมีส่วนร่วมอย่างแข็งขัน เช่น การตอบคำถามและการแชร์สัญญาณ"
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "รายได้สะสมเข้าบัญชี ProxyBase ที่ Access Token นั้นเป็นของ และถอนจากแดชบอร์ดเมื่อร้องขอ ไคลเอนต์เพียร์ไม่มีกระเป๋าเงิน และคอนเทนเนอร์ไม่เก็บสถานะใดๆ -- docker.volumes ว่างเปล่า อย่าสับสนกับ proxybase-xyz (ProxyBase Markets องค์กรเดียวกัน) ซึ่งสร้างกระเป๋าเงินในเครื่องจริงและประกาศเป็นวอลุ่มสำคัญ"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase เปลี่ยนไคลเอนต์เพียร์ในปี 2026 และปิดแบ็กเอนด์เดิม คอนเทนเนอร์ที่ใช้อิมเมจเก่าจึงยังทำงานอยู่แต่หยุดมีรายได้"
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "เข้าสู่ระบบที่ <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> กด F12 → Network หาคำขอ API ใดก็ได้ แล้วคัดลอกค่าส่วนหัว <b>Api-Key</b> ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack ระบุขีดจำกัด 500 อุปกรณ์ต่อบัญชี และไม่มีขีดจำกัดต่อ IP รับ IP ศูนย์ข้อมูลแต่จะจัดเป็นอัตราที่ต่ำกว่า"
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "เครือข่ายทดสอบ Galileo ของ Titan จ่ายรางวัลให้โหนดเป็น TNT4 โหนดที่ออนไลน์แต่ไม่ได้รับมอบหมายงานจะไม่มีรายได้"
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "เปิดแอป UpRock บนแต่ละอุปกรณ์แล้วเช็กอิน"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% ของรายได้การขุดของผู้ที่คุณแนะนำในสัปดาห์แรก จากนั้น 1% ตราบที่เขายังขุดอยู่ จ่ายเป็น UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock ไม่ให้เซิร์ฟเวอร์และเครื่องเสมือนได้รับอัตราพื้นฐานแบบ IP ที่อยู่อาศัยของแอป"
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork จ่ายค่าธรรมเนียมเครือข่ายเองเมื่อเคลมรางวัล settlement v2 แทนผู้ใช้"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai เป็นตลาด GPU บนคลาวด์ที่ปล่อยเช่า GPU NVIDIA ให้นักวิจัยและนักพัฒนาด้าน AI/ML เป็นแพลตฟอร์มที่ใช้ Docker เป็นหลักและตั้งราคารายชั่วโมงเองได้ RTX 3090 โดยทั่วไปได้ $0.20-0.40/ชม. เมื่อมีผู้เช่า ต้องใช้ GPU NVIDIA ที่มีไดรเวอร์รุ่นใหม่และการเชื่อมต่ออินเทอร์เน็ตที่เสถียร รายได้ขึ้นอยู่กับรุ่น GPU กลยุทธ์การตั้งราคา และความต้องการของตลาดเป็นอย่างมาก\n"
-  source: "27599d9c6362"
+  text: "Vast.ai เป็นตลาด GPU บนคลาวด์ที่ปล่อยเช่า GPU NVIDIA ให้นักวิจัยและนักพัฒนาด้าน AI/ML เป็นแพลตฟอร์มที่ใช้ Docker เป็นหลักและตั้งราคารายชั่วโมงเองได้ ต้องใช้ GPU NVIDIA ที่มีไดรเวอร์รุ่นใหม่และการเชื่อมต่ออินเทอร์เน็ตที่เสถียร รายได้ขึ้นอยู่กับรุ่น GPU กลยุทธ์การตั้งราคา และความต้องการของตลาดเป็นอย่างมาก\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "ตลาด GPU - ตั้งราคาเอง, RTX 3090 ~$0.20-0.40/ชม."
-  source: "74bf0bdf465f"
+  text: "ตลาด GPU - ตั้งราคาเอง"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "คีย์ API"
   source: "23189d55f697"

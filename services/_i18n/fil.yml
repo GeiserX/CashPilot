@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Ayon sa mga termino ng Dawn, walang garantisadong paraan para ma-redeem ang mga validator point o para magkaroon ng token distribution."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% ng kinikita ng bawat ni-refer mo, habambuhay, at 5% mula sa mga ni-refer nila; dagdag itong binabayaran ng eBesucher"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Pinapayagan ng mga termino ang eBesucher na i-freeze ang kita o bawiin ang mga bayad na credit kung may makita itong paglabag sa patakaran."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Ang Grass OpCo Ltd. ang pinangalanang legal entity ng app."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Ang Helium ay isang matatag nang decentralized wireless network. Dati itong mga LoRaWAN hotspot, ngayon ay umabot na sa 5G. Kailangan ng dedikadong hardware ($500+). Kumikita ng HNT/MOBILE token. Malaki na ang ibinaba ng ROI - karaniwang $4-8/buwan.\n"
-  source: "18a56f04dce4"
+  text: "Ang Helium ay isang matatag nang decentralized wireless network. Dati itong mga LoRaWAN hotspot, ngayon ay umabot na sa 5G. Kailangan ng dedikadong hardware ($500+). Kumikita ng HNT/MOBILE token. Malaki na ang ibinaba ng ROI.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Decentralized wireless network - kailangan ng hardware, HNT token"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% ng kinikita ng referee, binabayaran ng IdlePay bilang dagdag, walang petsa ng pagtatapos, kapag tig-$1 na ang kinita ng 3 referee"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Walang dagdag; hindi kailanman binabawasan ng bonus ang kinikita ng referee"
-  source: "b6b6374e2363"
+  text: "Walang sign-up bonus; hindi kailanman binabawasan ng bahagi ng nag-refer ang kinikita ng ni-refer"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "Tinatanggap ng IdlePay ang mga datacenter at VPS na address sa $0.05/GB, kalahati ng rate sa bahay, at may mas kaunting traffic. Ipinagbabawal ng mga patakaran nito ang pagpapanggap na pambahay ang isang datacenter na address."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Buksan ang Nodepay app at kumpletuhin ang daily check-in."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Sa kasalukuyang dokumentasyon ng Nodepay, nakatali ang signal rewards sa aktibong kontribusyon gaya ng pagsagot sa mga prompt at pag-share ng mga signal."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Naiipon ang kita sa ACCOUNT ng ProxyBase na may-ari ng Access Token, at iwi-withdraw mula sa dashboard kapag hiniling. Walang hawak na wallet ang peer client at walang state na itinatabi ang container -- walang laman ang docker.volumes. Huwag itong ipagkamali sa proxybase-xyz (ProxyBase Markets, parehong organisasyon), na talagang nagmi-mint ng local wallet at idinedeklara itong critical volume."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "Nagpalit ng peer client ang ProxyBase noong 2026 at isinara ang lumang backend, kaya patuloy na tumakbo ang mga container sa lumang image pero tumigil sa pagkita."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "Mag-log in sa <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, pindutin ang F12 → Network, maghanap ng kahit anong API request at kopyahin ang value ng header na <b>Api-Key</b>. Kailangan ng account? Mag-sign up gamit ang <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Dinodokumento ng Proxyrack ang limitasyong 500 device kada ACCOUNT at walang limitasyon kada IP. Tinatanggap ang mga datacentre IP pero inililipat sa mas mababang rate."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "TNT4 ang ibinayad ng Galileo testnet ng Titan bilang reward sa mga node. Walang kinita ang isang online na node kung wala itong nakatalagang gawain."
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Buksan ang UpRock app sa bawat device at mag-check in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% ng mining earnings ng ni-refer mo sa unang linggo nila, tapos 1% habang nagmi-mine sila, sa UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "Hindi pinapayagan ng UpRock ang mga server at virtual machine na kumita ng residential base rate ng app."
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "Ang URnetwork ang nagbabayad ng network fee kapag ini-claim nito ang mga settlement v2 reward para sa iyo."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Ang Vast.ai ay isang GPU cloud marketplace kung saan pinapaupahan mo ang iyong NVIDIA GPU sa mga AI/ML researcher at developer. Docker-native na platform kung saan ikaw ang nagtatakda ng sarili mong oras-oras na presyo. Karaniwang kumikita ang RTX 3090 ng $0.20-0.40/oras kapag naka-rent. Kailangan ng NVIDIA GPU na may bagong driver at stable na internet connection. Malaki ang epekto ng modelo ng GPU, ng diskarte sa presyo at ng demand sa merkado sa kita.\n"
-  source: "27599d9c6362"
+  text: "Ang Vast.ai ay isang GPU cloud marketplace kung saan pinapaupahan mo ang iyong NVIDIA GPU sa mga AI/ML researcher at developer. Docker-native na platform kung saan ikaw ang nagtatakda ng sarili mong oras-oras na presyo. Kailangan ng NVIDIA GPU na may bagong driver at stable na internet connection. Malaki ang epekto ng modelo ng GPU, ng diskarte sa presyo at ng demand sa merkado sa kita.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU marketplace - ikaw ang nagtatakda ng presyo, RTX 3090 ~$0.20-0.40/oras"
-  source: "74bf0bdf465f"
+  text: "GPU marketplace - ikaw ang nagtatakda ng presyo"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API Key"
   source: "23189d55f697"

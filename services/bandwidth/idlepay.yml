@@ -22,7 +22,7 @@ referral:
   program: true
   bonus:
     referrer: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-    referee: "Nothing extra; the bonus never reduces what the referee earns"
+    referee: "No welcome bonus; the referrer's share never reduces what the referee earns"
 
 docker:
   image: ghcr.io/idlepay/idlepay:0.1.20@sha256:9247a88956fbb65e411b7e3a0f0c3c9998abab5a77a139cfd7391d821f0f6746

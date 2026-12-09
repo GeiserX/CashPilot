@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn की शर्तें वैलिडेटर पॉइंट को भुनाने या टोकन वितरण का कोई गारंटीशुदा रास्ता नहीं देतीं।"
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "हर रेफ़रल की कमाई का 8%, जीवन भर, और उनके रेफ़र किए लोगों से 5%; eBesucher इसे ऊपर से देता है"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "अगर eBesucher को किसी नियम का उल्लंघन मिलता है, तो शर्तें उसे कमाई रोकने या भुगतान किए गए क्रेडिट वापस लेने की अनुमति देती हैं।"
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. ऐप की नामित कानूनी इकाई है।"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium एक स्थापित विकेंद्रीकृत वायरलेस नेटवर्क है। शुरुआत में LoRaWAN हॉटस्पॉट, अब 5G तक फैला हुआ। समर्पित हार्डवेयर ($500+) ज़रूरी है। HNT/MOBILE टोकन कमाता है। ROI काफ़ी गिर गया है - आमतौर पर $4-8/माह।\n"
-  source: "18a56f04dce4"
+  text: "Helium एक स्थापित विकेंद्रीकृत वायरलेस नेटवर्क है। शुरुआत में LoRaWAN हॉटस्पॉट, अब 5G तक फैला हुआ। समर्पित हार्डवेयर ($500+) ज़रूरी है। HNT/MOBILE टोकन कमाता है। ROI काफ़ी गिर गया है।\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "विकेंद्रीकृत वायरलेस नेटवर्क - हार्डवेयर ज़रूरी, HNT टोकन"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति की कमाई का 10%, IdlePay द्वारा अलग से दिया जाता है, बिना किसी समाप्ति तिथि के, जब 3 रेफ़र किए गए लोगों में से हर एक $1 कमा ले"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "कुछ अतिरिक्त नहीं; यह बोनस रेफ़र किए गए व्यक्ति की कमाई कभी कम नहीं करता"
-  source: "b6b6374e2363"
+  text: "कोई साइन-अप बोनस नहीं; रेफ़र करने वाले का हिस्सा रेफ़र किए गए व्यक्ति की कमाई कभी कम नहीं करता"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay डेटासेंटर और VPS पतों को $0.05/GB पर स्वीकार करता है, जो घरेलू दर का आधा है, और कम ट्रैफ़िक के साथ। इसके नियम डेटासेंटर पते को घरेलू पते के रूप में पेश करने से मना करते हैं।"
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Nodepay ऐप खोलें और रोज़ाना चेक-इन पूरा करें।"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay के मौजूदा दस्तावेज़ सिग्नल इनाम को सक्रिय योगदान से जोड़ते हैं, जैसे प्रॉम्प्ट के जवाब देना और सिग्नल शेयर करना।"
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "कमाई उस ProxyBase खाते में जमा होती है जिसका Access Token है, और अनुरोध पर डैशबोर्ड से निकाली जाती है। पीयर क्लाइंट कोई वॉलेट नहीं रखता और कंटेनर कोई स्थिति नहीं रखता -- docker.volumes खाली है। इसे proxybase-xyz (ProxyBase Markets, वही संगठन) से न मिलाएँ, जो सच में एक लोकल वॉलेट बनाता है और उसे एक ज़रूरी वॉल्यूम घोषित करता है।"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase ने 2026 में पीयर क्लाइंट बदला और पुराना बैकएंड बंद कर दिया, इसलिए पुरानी इमेज वाले कंटेनर चलते रहे पर कमाई बंद हो गई।"
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें। खाता चाहिए? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> से साइन अप करें।"
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack प्रति खाता 500 डिवाइस की सीमा बताता है और कोई प्रति-IP सीमा नहीं। डेटासेंटर IP स्वीकार किए जाते हैं पर उन्हें कम दर वाली श्रेणी में रखा जाता है।"
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Titan के Galileo टेस्टनेट ने नोड के पुरस्कार TNT4 में दिए। किसी ऑनलाइन नोड को कोई कार्य नहीं सौंपा गया तो उसकी कोई कमाई नहीं हुई।"
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "हर डिवाइस पर UpRock ऐप खोलें और चेक-इन करें।"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "रेफ़रल की पहले हफ़्ते की माइनिंग कमाई का 10%, फिर जब तक वे माइन करें तब तक 1%, UPT में"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock सर्वर और वर्चुअल मशीनों को ऐप की आवासीय बेस दर कमाने से रोकता है।"
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "जब URnetwork आपकी ओर से settlement v2 रिवॉर्ड क्लेम करता है, तो नेटवर्क शुल्क वह खुद चुकाता है।"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai एक GPU क्लाउड मार्केटप्लेस है जहाँ आप अपना NVIDIA GPU AI/ML शोधकर्ताओं और डेवलपर्स को किराए पर देते हैं। Docker पर आधारित प्लेटफ़ॉर्म जहाँ आप अपनी प्रति घंटा कीमत खुद तय करते हैं। किराए पर होने पर एक RTX 3090 आमतौर पर $0.20-0.40/घंटा कमाता है। हाल के ड्राइवर वाला NVIDIA GPU और स्थिर इंटरनेट कनेक्शन ज़रूरी है। आय काफ़ी हद तक GPU मॉडल, कीमत की रणनीति और बाज़ार की माँग पर निर्भर करती है।\n"
-  source: "27599d9c6362"
+  text: "Vast.ai एक GPU क्लाउड मार्केटप्लेस है जहाँ आप अपना NVIDIA GPU AI/ML शोधकर्ताओं और डेवलपर्स को किराए पर देते हैं। Docker पर आधारित प्लेटफ़ॉर्म जहाँ आप अपनी प्रति घंटा कीमत खुद तय करते हैं। हाल के ड्राइवर वाला NVIDIA GPU और स्थिर इंटरनेट कनेक्शन ज़रूरी है। आय काफ़ी हद तक GPU मॉडल, कीमत की रणनीति और बाज़ार की माँग पर निर्भर करती है।\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU मार्केटप्लेस - अपनी कीमत खुद तय करें, RTX 3090 ~$0.20-0.40/घंटा"
-  source: "74bf0bdf465f"
+  text: "GPU मार्केटप्लेस - अपनी कीमत खुद तय करें"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API कुंजी"
   source: "23189d55f697"

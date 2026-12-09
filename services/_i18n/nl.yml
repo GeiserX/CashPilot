@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Volgens de voorwaarden van Dawn bieden validatorpunten geen gegarandeerde weg naar inwisseling of een tokenverdeling."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% van wat elke doorverwezen gebruiker verdient, levenslang, plus 5% van de mensen die zij doorverwijzen; eBesucher betaalt dit bovenop"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Volgens de voorwaarden mag eBesucher inkomsten bevriezen of uitbetaalde credits terugvorderen als het een overtreding van de regels vaststelt."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. is de rechtspersoon die bij de app wordt genoemd."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium is een gevestigd gedecentraliseerd draadloos netwerk. Oorspronkelijk LoRaWAN-hotspots, nu uitgebreid naar 5G. Vereist speciale hardware ($500+). Verdient HNT-/MOBILE-tokens. Het rendement is flink gedaald - meestal $4-8/maand.\n"
-  source: "18a56f04dce4"
+  text: "Helium is een gevestigd gedecentraliseerd draadloos netwerk. Oorspronkelijk LoRaWAN-hotspots, nu uitgebreid naar 5G. Vereist speciale hardware ($500+). Verdient HNT-/MOBILE-tokens. Het rendement is flink gedaald.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Gedecentraliseerd draadloos netwerk - vereist hardware, HNT-tokens"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% van wat de doorverwezen gebruiker verdient, bovenop betaald door IdlePay, zonder einddatum, zodra 3 doorverwezen gebruikers elk $1 hebben verdiend"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Niets extra; de bonus vermindert nooit wat de doorverwezen gebruiker verdient"
-  source: "b6b6374e2363"
+  text: "Geen aanmeldbonus; het aandeel van de doorverwijzer vermindert nooit wat de doorverwezen gebruiker verdient"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay accepteert datacenter- en VPS-adressen tegen $0.05/GB, de helft van het thuistarief, en met minder verkeer. De regels verbieden om een datacenteradres als thuisadres voor te doen."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Open de Nodepay-app en voltooi de dagelijkse check-in."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "De huidige documentatie van Nodepay koppelt signaalbeloningen aan actieve bijdragen, zoals het beantwoorden van prompts en het delen van signalen."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Inkomsten worden opgebouwd op het ProxyBase-ACCOUNT waar het toegangstoken bij hoort, en worden op aanvraag via het dashboard opgenomen. De peerclient bevat geen wallet en de container bewaart geen status -- docker.volumes is leeg. Niet te verwarren met proxybase-xyz (ProxyBase Markets, dezelfde organisatie), dat wél een lokale wallet aanmaakt en die als kritiek volume aangeeft."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase is in 2026 overgestapt op andere peerclients en heeft de oude backend uitgeschakeld, waardoor containers met de oude image bleven draaien maar niets meer verdienden."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "Log in op <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, druk op F12 → Network, zoek een willekeurig API-verzoek en kopieer de waarde van de header <b>Api-Key</b>. Nog geen account? Meld je aan via <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack documenteert een limiet van 500 apparaten per ACCOUNT en geen limiet per IP-adres. IP-adressen van datacenters worden geaccepteerd, maar ingedeeld in een lager tarief."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "Het Galileo-testnet van Titan betaalde nodebeloningen in TNT4. Een online node zonder toegewezen taak verdiende niets."
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Open de UpRock-app op elk apparaat en check in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% van de mining-inkomsten van een doorverwezen gebruiker in diens eerste week, daarna 1% zolang die mint, in UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Niets gepubliceerd"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock sluit servers en virtuele machines uit van het residentiële basistarief van de app."
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork betaalt de netwerkkosten wanneer het namens jou settlement-v2-beloningen claimt."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai is een marktplaats voor GPU-cloud waarop je je NVIDIA-GPU verhuurt aan AI/ML-onderzoekers en -ontwikkelaars. Een platform dat volledig op Docker is gebouwd, waarop je je eigen uurprijzen instelt. Een RTX 3090 verdient bij verhuur meestal $0.20-0.40/uur. Vereist een NVIDIA-GPU met recente drivers en een stabiele internetverbinding. De opbrengst hangt sterk af van het GPU-model, je prijsstrategie en de vraag op de markt.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai is een marktplaats voor GPU-cloud waarop je je NVIDIA-GPU verhuurt aan AI/ML-onderzoekers en -ontwikkelaars. Een platform dat volledig op Docker is gebouwd, waarop je je eigen uurprijzen instelt. Vereist een NVIDIA-GPU met recente drivers en een stabiele internetverbinding. De opbrengst hangt sterk af van het GPU-model, je prijsstrategie en de vraag op de markt.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU-marktplaats - stel je eigen prijzen in, RTX 3090 ~$0.20-0.40/uur"
-  source: "74bf0bdf465f"
+  text: "GPU-marktplaats - stel je eigen prijzen in"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API-sleutel"
   source: "23189d55f697"

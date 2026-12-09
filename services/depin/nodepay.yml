@@ -11,6 +11,9 @@ short_description: Market sentiment and prediction signals
 referral:
   signup_url: "https://nodepay.ai/ref/0wzzyznen64j9zx"
   code: "0wzzyznen64j9zx"
+  bonus:
+    referrer: "None published"
+    referee: "None published"
 
 docker:
   image: ""

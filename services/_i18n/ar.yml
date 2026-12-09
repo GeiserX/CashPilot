@@ -487,6 +487,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+dawn.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "لا تمنح شروط Dawn نقاط المدقّق أي مسار مضمون للاستبدال أو لتوزيع الرموز."
   source: "db9270240861"
@@ -736,6 +742,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% مما يكسبه كل شخص تحيله، مدى الحياة، و5% مما يكسبه من يحيلهم؛ تدفعها eBesucher فوق أرباحهم"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "تتيح الشروط لـ eBesucher تجميد الأرباح أو استرداد الأرصدة المدفوعة إذا اكتشفت مخالفة للقواعد."
   source: "bacd195a0667"
@@ -953,8 +965,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. هي الكيان القانوني المذكور للتطبيق."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium شبكة لاسلكية لامركزية راسخة. بدأت بنقاط اتصال LoRaWAN، وتوسعت الآن إلى 5G. تتطلب عتادًا مخصصًا ($500+). تكسب رموز HNT/MOBILE. انخفض العائد على الاستثمار كثيرًا - عادةً $4-8 شهريًا.\n"
-  source: "18a56f04dce4"
+  text: "Helium شبكة لاسلكية لامركزية راسخة. بدأت بنقاط اتصال LoRaWAN، وتوسعت الآن إلى 5G. تتطلب عتادًا مخصصًا ($500+). تكسب رموز HNT/MOBILE. انخفض العائد على الاستثمار كثيرًا.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "شبكة لاسلكية لامركزية - تتطلب عتادًا، رموز HNT"
   source: "d0736e0a0920"
@@ -1199,8 +1211,8 @@ idlepay.referral.bonus.referrer:
   text: "10% مما يكسبه المُحال، تدفعها IdlePay إضافةً إلى أرباحه، دون تاريخ انتهاء، بمجرد أن يكسب 3 مُحالين $1 لكل منهم"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "لا شيء إضافي؛ ولا تُنقص المكافأة أبدًا ما يكسبه المُحال"
-  source: "b6b6374e2363"
+  text: "لا توجد مكافأة تسجيل؛ حصة المُحيل لا تنقص أبدًا مما يكسبه الشخص المُحال"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "تقبل IdlePay عناوين مراكز البيانات وVPS بسعر $0.05/GB، أي نصف السعر المنزلي، ومع حركة مرور أقل. وتحظر قواعدها تقديم عنوان مركز بيانات على أنه عنوان منزلي."
   source: "9eca7f46cada"
@@ -2296,6 +2308,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "افتح تطبيق Nodepay وأكمل تسجيل الحضور اليومي."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "تربط وثائق Nodepay الحالية مكافآت الإشارات بالمساهمات النشطة مثل الإجابة عن الأسئلة ومشاركة الإشارات."
   source: "dd770aea7b63"
@@ -2773,6 +2791,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "تتراكم الأرباح في حساب ProxyBase الذي ينتمي إليه رمز الوصول، وتُسحب من لوحة التحكم عند الطلب. لا يحمل عميل النظير أي محفظة ولا تحتفظ الحاوية بأي حالة -- docker.volumes فارغ. لا تخلط بينه وبين proxybase-xyz (ProxyBase Markets، من المؤسسة نفسها)، الذي يُنشئ فعلًا محفظة محلية ويعلنها وحدة تخزين حرجة."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "غيّرت ProxyBase عميل النظير في 2026 وأغلقت الخادم الخلفي القديم، فاستمرت الحاويات التي تعمل بصورة الحاوية القديمة في العمل وتوقفت عن الكسب."
   source: "452b38e35357"
@@ -2968,6 +2992,12 @@ proxyrack.payout.notes:
 proxyrack.collector.credential_hint:
   text: "سجّل الدخول في <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>، واضغط F12 ← Network، وابحث عن أي طلب API وانسخ قيمة الترويسة <b>Api-Key</b>. تحتاج إلى حساب؟ سجّل عبر <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
   source: "8f7aa2aa70be"
+proxyrack.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "توثّق Proxyrack حدًا قدره 500 جهاز لكل حساب، ولا حد لكل عنوان IP. تُقبل عناوين IP لمراكز البيانات لكن يُعاد تصنيفها بسعر أقل."
   source: "7825f1f0ee9e"
@@ -3844,6 +3874,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+titan.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 titan.rating.cons.0.text:
   text: "دفعت شبكة Galileo التجريبية التابعة لـ Titan مكافآت العقد بعملة TNT4. لم تحقق العقدة المتصلة أي أرباح من دون مهمة مخصصة لها."
   source: "ff1b6fe92d90"
@@ -4084,6 +4120,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "افتح تطبيق UpRock على كل جهاز وسجّل حضورك."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% من أرباح التعدين للشخص الذي تحيله في أسبوعه الأول، ثم 1% طالما يواصل التعدين، بعملة UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "تمنع UpRock الخوادم والأجهزة الافتراضية من الحصول على المعدل الأساسي المنزلي للتطبيق."
   source: "73d4e14c0225"
@@ -4163,11 +4205,11 @@ urnetwork.rating.pros.4.text:
   text: "تدفع URnetwork رسوم الشبكة عندما تطالب بمكافآت settlement v2 نيابةً عنك."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai سوق سحابي لوحدات GPU تؤجّر فيه NVIDIA GPU الخاصة بك لباحثي ومطوّري الذكاء الاصطناعي وتعلّم الآلة. منصة مبنية على Docker تحدد فيها أسعارك بالساعة بنفسك. تكسب بطاقة RTX 3090 عادةً $0.20-0.40/hr عند تأجيرها. يتطلب NVIDIA GPU بتعريفات حديثة واتصالًا مستقرًا بالإنترنت. تعتمد الإيرادات كثيرًا على طراز GPU واستراتيجية التسعير والطلب في السوق.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai سوق سحابي لوحدات GPU تؤجّر فيه NVIDIA GPU الخاصة بك لباحثي ومطوّري الذكاء الاصطناعي وتعلّم الآلة. منصة مبنية على Docker تحدد فيها أسعارك بالساعة بنفسك. يتطلب NVIDIA GPU بتعريفات حديثة واتصالًا مستقرًا بالإنترنت. تعتمد الإيرادات كثيرًا على طراز GPU واستراتيجية التسعير والطلب في السوق.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "سوق GPU - حدد أسعارك بنفسك، بطاقة RTX 3090 نحو $0.20-0.40/hr"
-  source: "74bf0bdf465f"
+  text: "سوق GPU - حدد أسعارك بنفسك"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "مفتاح API"
   source: "23189d55f697"
