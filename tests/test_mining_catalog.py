@@ -132,7 +132,7 @@ def _user_token(service, env):
 
 def test_every_unmineable_worker_carries_the_referral_code(unmineable):
     code = unmineable["referral"]["code"]
-    assert code == "awk6-j1z0"
+    assert code == "cashpilot-club"
     assert unmineable["referral"]["program"] is True
     assert code in unmineable["referral"]["signup_url"]
     args, user = _user_token(unmineable, {"PAYOUT_COIN": "SHIB", "WALLET": "0x" + "ab" * 20, "WORKER_NAME": "rig-1"})
@@ -141,7 +141,7 @@ def test_every_unmineable_worker_carries_the_referral_code(unmineable):
     assert "--algo=rx/0" in args
     assert "--donate-level=1" in args
     assert unmineable["docker"]["image"] == catalog.get_service("xmrig")["docker"]["image"]
-    assert "#awk6-j1z0" in unmineable["mining"]["pool_fee_note"]
+    assert "#cashpilot-club" in unmineable["mining"]["pool_fee_note"]
     guide = (Path(__file__).parents[1] / "docs/guides/unmineable.md").read_text()
     assert f"#{code}" in guide and "0.25%" in guide and "0.75%" in guide
 

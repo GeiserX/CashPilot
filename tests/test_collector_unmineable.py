@@ -15,7 +15,7 @@ from app.collectors import base, build_one, fully_configured_slugs
 SLUG = "unmineable"
 FUND = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
 CONTRACT = json.loads((Path(__file__).parent / "fixtures/collectors/unmineable.json").read_text())
-CODE = "awk6-j1z0"
+CODE = "cashpilot-club"
 
 
 def _reply(**data):

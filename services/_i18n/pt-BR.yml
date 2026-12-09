@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "A unMineable cobra uma taxa de plataforma de 1%. O CashPilot adiciona o seu código de indicação (#awk6-j1z0) depois de cada nome de worker, o que reduz a sua taxa para 0.75%. A unMineable então paga ao mantenedor do CashPilot 0.25% das suas recompensas de mineração; você fica com 99.25%. Cada moeda tem o seu próprio limite de pagamento, por exemplo 0.03 XMR."
-  source: "009c367f43f9"
+  text: "A unMineable cobra uma taxa de plataforma de 1%. O CashPilot adiciona o seu código de indicação (#cashpilot-club) depois de cada nome de worker, o que reduz a sua taxa para 0.75%. A unMineable então paga ao mantenedor do CashPilot 0.25% das suas recompensas de mineração; você fica com 99.25%. Cada moeda tem o seu próprio limite de pagamento, por exemplo 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "computação"
   source: "b04a12f6483e"

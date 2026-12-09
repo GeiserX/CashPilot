@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "这台机器报告的是机房网络连接。挖矿前请查看你的服务商条款。一些服务商（包括 Hetzner Cloud）禁止挖矿。在相信收益估算之前，请先核算你的实际电费。"
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable 收取 1% 的平台费。CashPilot 会在每个矿工名后加上它的推荐码（#awk6-j1z0），将你的费用降至 0.75%。随后 unMineable 会把你挖矿奖励的 0.25% 付给 CashPilot 的维护者；你保留 99.25%。每种币都有各自的付款门槛，例如 0.03 XMR。"
-  source: "009c367f43f9"
+  text: "unMineable 收取 1% 的平台费。CashPilot 会在每个矿工名后加上它的推荐码（#cashpilot-club），将你的费用降至 0.75%。随后 unMineable 会把你挖矿奖励的 0.25% 付给 CashPilot 的维护者；你保留 99.25%。每种币都有各自的付款门槛，例如 0.03 XMR。"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "算力"
   source: "b04a12f6483e"
