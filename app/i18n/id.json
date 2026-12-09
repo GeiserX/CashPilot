@@ -10887,6 +10887,34 @@
     "text": "CashPilot: {n, plural, other {# hal}} yang harus dilakukan sebelum Anda kehilangan uang",
     "source": "dead4ddc659c"
   },
+  "onboarding.alerts.copied": {
+    "text": "Disalin",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Salin",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub dapat mengirim masalah dan pertanyaan pembayaran ke ntfy, webhook, atau Telegram, sehingga Anda tahu tanpa membuka dasbor. Kanal diatur di file .env server. Anda dapat melewati ini dan mengaturnya nanti.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Buat topik ntfy pribadi",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Tambahkan baris ini ke file <code>.env</code> di samping <code>docker-compose.yml</code>, jalankan <code>docker compose up -d</code>, lalu berlangganan topik yang sama di aplikasi ntfy. Namanya acak dan dibuat di browser ini, jadi hanya orang yang memilikinya yang dapat membaca peringatan Anda.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Lebih suka webhook atau Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Cara mengatur kanal</a>. Pilih apa yang dikirim di <a href=\"/settings#set-notifications\">Pengaturan &gt; Notifikasi</a>.",
+    "source": "042b8aaaea6a"
+  },
+  "onboarding.alerts.title": {
+    "text": "Terima peringatan di ponsel Anda (opsional)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Kembali",
     "source": "76900f1bfd16"

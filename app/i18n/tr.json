@@ -10887,6 +10887,34 @@
     "text": "CashPilot: para kaybetmeden önce yapılacak {n, plural, one {# iş} other {# iş}}",
     "source": "dead4ddc659c"
   },
+  "onboarding.alerts.copied": {
+    "text": "Kopyalandı",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopyala",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub sorunları ve ödeme sorularını ntfy'a, bir webhook'a veya Telegram'a gönderebilir; böylece paneli açmadan haberdar olursunuz. Kanal, sunucunun .env dosyasında ayarlanır. Bu adımı atlayıp daha sonra ayarlayabilirsiniz.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Özel bir ntfy konusu oluştur",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Bu satırı <code>docker-compose.yml</code> dosyasının yanındaki <code>.env</code> dosyasına ekleyin, <code>docker compose up -d</code> komutunu çalıştırın, ardından ntfy uygulamasında aynı konuya abone olun. Ad rastgeledir ve bu tarayıcıda oluşturuldu; uyarılarınızı yalnızca bu ada sahip olanlar okuyabilir.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Bunun yerine webhook veya Telegram mı? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Kanal nasıl kurulur</a>. Neyin gönderileceğini <a href=\"/settings#set-notifications\">Ayarlar &gt; Bildirimler</a> bölümünden seçin.",
+    "source": "042b8aaaea6a"
+  },
+  "onboarding.alerts.title": {
+    "text": "Uyarıları telefonunuza alın (isteğe bağlı)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Geri",
     "source": "76900f1bfd16"

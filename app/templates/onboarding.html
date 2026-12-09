@@ -172,6 +172,24 @@
         </ol>
         <h1 class="gate-title">{{ t('onboarding.done.title') }}</h1>
         <p class="gate-lede">{{ t('onboarding.done.lede') }}</p>
+        <!-- Optional: alerts on a phone. Channels are environment variables
+             (app/notify.py), so this card reads which ones are set through the
+             Settings > Notifications API and makes a private ntfy topic in the
+             browser. Nothing here is sent anywhere; skipping it costs nothing. -->
+        <section class="onboarding-alerts" id="onboarding-alerts" aria-labelledby="onboarding-alerts-title">
+          <h2 class="onboarding-alerts-title" id="onboarding-alerts-title">{{ t('onboarding.alerts.title') }}</h2>
+          <p class="form-hint">{{ t('onboarding.alerts.lede') }}</p>
+          <p class="form-hint" id="onboarding-alerts-status" role="status"></p>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="makeNtfyTopic">{{ t('onboarding.alerts.ntfy_button') }}</button>
+          <div id="onboarding-ntfy" hidden>
+            <div class="onboarding-ntfy-line">
+              <code id="onboarding-ntfy-env"></code>
+              <button type="button" class="btn btn-ghost btn-sm" id="onboarding-ntfy-copy" data-action="copyNtfyLine">{{ t('onboarding.alerts.copy') }}</button>
+            </div>
+            <p class="form-hint">{{ t('onboarding.alerts.ntfy_steps_html') }}</p>
+          </div>
+          <p class="form-hint">{{ t('onboarding.alerts.other_html') }}</p>
+        </section>
         <div class="gate-actions">
           <a href="/setup" class="btn btn-primary btn-lg">{{ t('onboarding.done.add') }}</a>
         </div>
@@ -188,10 +206,55 @@
     document.getElementById('register-form')?.addEventListener('submit', handleRegister);
 
     function goToStep(n) {
+      // data-a1 hands the step over as a string ("4"), so compare numbers.
+      n = Number(n);
       document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
       document.getElementById('step-' + n).classList.add('active');
       if (n === 2) {
         setTimeout(() => document.getElementById('username').focus(), 100);
+      }
+      if (n === 4) loadAlertChannels();
+    }
+
+    // The alerts card on the last step. The owner is signed in by then, so the
+    // Settings > Notifications API says which channels the server already has
+    // (names only). A failed read leaves the line empty rather than guessing.
+    async function loadAlertChannels() {
+      const status = document.getElementById('onboarding-alerts-status');
+      if (!status) return;
+      try {
+        const resp = await fetch('/api/notifications', { credentials: 'same-origin' });
+        if (!resp.ok) return;
+        const channels = (await resp.json()).channels || [];
+        status.textContent = channels.length
+          ? t('settings.notify.channels', { list: channels.join(', ') })
+          : t('settings.notify.no_channel');
+      } catch (err) {
+        status.textContent = '';
+      }
+    }
+
+    // A private ntfy topic, made here: 128 random bits from the browser, so
+    // the name never leaves this page until the owner puts it in .env.
+    function makeNtfyTopic() {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      document.getElementById('onboarding-ntfy-env').textContent = `CASHPILOT_NTFY_URL=https://ntfy.sh/cashpilotclub-${id}`;
+      document.getElementById('onboarding-ntfy-copy').textContent = t('onboarding.alerts.copy');
+      document.getElementById('onboarding-ntfy').hidden = false;
+    }
+
+    async function copyNtfyLine() {
+      const line = document.getElementById('onboarding-ntfy-env');
+      const btn = document.getElementById('onboarding-ntfy-copy');
+      try {
+        await navigator.clipboard.writeText(line.textContent);
+        btn.textContent = t('onboarding.alerts.copied');
+      } catch (err) {
+        // No clipboard outside a secure context (plain http on a LAN address):
+        // select the line so a plain copy works.
+        window.getSelection().selectAllChildren(line);
       }
     }
 

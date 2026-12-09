@@ -10887,6 +10887,34 @@
     "text": "CashPilot: पैसा खोने से पहले करने के लिए {n, plural, one {# काम} other {# काम}}",
     "source": "dead4ddc659c"
   },
+  "onboarding.alerts.copied": {
+    "text": "कॉपी हो गया",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "कॉपी करें",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub समस्याएँ और भुगतान से जुड़े सवाल ntfy, किसी webhook या Telegram पर भेज सकता है, ताकि आपको डैशबोर्ड खोले बिना पता चल जाए। चैनल सर्वर की .env फ़ाइल में सेट होता है। आप इसे छोड़कर बाद में सेट कर सकते हैं।",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "एक निजी ntfy टॉपिक बनाएँ",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "यह पंक्ति <code>docker-compose.yml</code> के पास वाली <code>.env</code> फ़ाइल में जोड़ें, <code>docker compose up -d</code> चलाएँ, फिर ntfy ऐप में उसी टॉपिक को सब्सक्राइब करें। नाम रैंडम है और इसी ब्राउज़र में बना है, इसलिए केवल वही लोग आपके अलर्ट पढ़ सकते हैं जिनके पास यह नाम है।",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "इसके बजाय webhook या Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">चैनल कैसे सेट करें</a>। क्या भेजा जाए, यह <a href=\"/settings#set-notifications\">सेटिंग्स &gt; सूचनाएँ</a> में चुनें।",
+    "source": "042b8aaaea6a"
+  },
+  "onboarding.alerts.title": {
+    "text": "अपने फ़ोन पर अलर्ट पाएँ (वैकल्पिक)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "वापस",
     "source": "76900f1bfd16"

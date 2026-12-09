@@ -10887,6 +10887,34 @@
     "text": "CashPilot: 돈을 잃기 전에 할 일 {n, plural, other {#개}}",
     "source": "dead4ddc659c"
   },
+  "onboarding.alerts.copied": {
+    "text": "복사됨",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "복사",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub은 문제와 지급 관련 질문을 ntfy, 웹훅 또는 Telegram으로 보낼 수 있어 대시보드를 열지 않아도 알 수 있습니다. 채널은 서버의 .env 파일에서 설정합니다. 지금은 건너뛰고 나중에 설정할 수 있습니다.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "비공개 ntfy 토픽 만들기",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "이 줄을 <code>docker-compose.yml</code> 옆의 <code>.env</code> 파일에 추가하고 <code>docker compose up -d</code>를 실행한 다음, ntfy 앱에서 같은 토픽을 구독하십시오. 이름은 이 브라우저에서 만든 무작위 값이므로 이름을 아는 사람만 알림을 읽을 수 있습니다.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "웹훅이나 Telegram을 쓰시겠습니까? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">채널 설정 방법</a>을 참고하십시오. 무엇을 보낼지는 <a href=\"/settings#set-notifications\">설정 &gt; 알림</a>에서 고릅니다.",
+    "source": "042b8aaaea6a"
+  },
+  "onboarding.alerts.title": {
+    "text": "휴대폰으로 알림 받기 (선택 사항)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "뒤로",
     "source": "76900f1bfd16"
