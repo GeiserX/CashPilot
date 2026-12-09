@@ -37,10 +37,11 @@ jobs:
       # Same lockfile as the test job and the shipped image. A live check that
       # runs against a different resolution than production can pass or fail for
       # reasons that have nothing to do with the provider it is checking.
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip uv
-          uv sync --frozen --extra dev
+        run: uv sync --frozen --extra dev
 
       - name: Run live collector checks
         id: live

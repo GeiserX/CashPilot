@@ -117,7 +117,7 @@ jobs:
       # same run whose `ci` job just passed lint on the pinned version. Scope is
       # `.` here too; `app/` alone let a scripts/ or tests/ violation pass one
       # gate and fail another.
-      - run: pip install uv
+      - uses: ./.github/actions/setup-uv
       - run: uv sync --frozen --extra dev
       - run: uv run ruff check . && uv run ruff format --check .
 

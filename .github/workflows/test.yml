@@ -200,7 +200,7 @@ jobs:
       # to `app.routes`, so a route sweep silently covered 65 of 76 — a real
       # behaviour difference that only ever appeared on CI (CashPilot-de1).
       - name: Install uv
-        run: pip install uv --quiet
+        uses: ./.github/actions/setup-uv
 
       - name: Install dependencies
         run: uv sync --frozen --extra dev

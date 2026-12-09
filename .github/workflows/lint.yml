@@ -25,7 +25,7 @@ jobs:
       # The lockfile's ruff, so this gate and release.yml's cannot reach
       # different verdicts about the same commit.
       - name: Install uv
-        run: pip install uv
+        uses: ./.github/actions/setup-uv
 
       - name: Sync from the lockfile
         run: uv sync --frozen --extra dev

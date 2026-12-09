@@ -33,8 +33,16 @@ jobs:
         with:
           python-version: "3.15"
 
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      # From uv.lock, which pins every package by hash, and on PATH so the
+      # steps below run plain `python`. The runtime set (no dev extra) is a
+      # superset of what these scripts import.
       - name: Install dependencies
-        run: pip install httpx pyyaml
+        run: |
+          uv sync --frozen --no-dev
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Check catalog liveness
         # Never fails the run on a dead link — a job that is red every week is a
