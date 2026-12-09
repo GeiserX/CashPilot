@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "Activiteit - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "Activiteit - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "onbekend",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "{name} heeft dit account uitgeschakeld. Herstarten helpt niet: alleen {name} kan het weer inschakelen, dus neem contact op met hun support. CashPilot laat de containers van de dienst zoals ze zijn.",
-    "source": "45ce9a80687b"
+    "text": "{name} heeft dit account uitgeschakeld. Herstarten helpt niet: alleen {name} kan het weer inschakelen, dus neem contact op met hun support. CashPilotClub laat de containers van de dienst zoals ze zijn.",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "{container} opende mailverbindingen naar {n, plural, one {# bestemming} other {# bestemmingen}} op internet (poort {ports}). Verdien-apps hebben geen reden om mail te versturen; zo zorgt een exit-node ervoor dat je adres als spambron op een zwarte lijst komt.",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "Het herstartbeleid is \"{policies}\", dus Docker start hem niet vanzelf opnieuw; als je hem opnieuw uitrolt vanuit CashPilot, wordt dat unless-stopped.",
-    "source": "eec1e58e5954"
+    "text": "Het herstartbeleid is \"{policies}\", dus Docker start hem niet vanzelf opnieuw; als je hem opnieuw uitrolt vanuit CashPilotClub, wordt dat unless-stopped.",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "Start hem vanaf het dashboard. Heb je hem bewust gestopt, stop hem dan ook vanaf het dashboard: een stop die je daar geeft, houdt deze melding stil.",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "De eigenaar ziet de volledige ID en de link om het toe te voegen in de meldingenbel van CashPilot.",
-    "source": "4555f8d249af"
+    "text": "De eigenaar ziet de volledige ID en de link om het toe te voegen in de meldingenbel van CashPilotClub.",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {Een uitgerold apparaat staat niet op je account bij {name} en verdient voor niemand: {masked}.} one {Een uitgerold apparaat staat niet op je account bij {name} en verdient voor niemand: {masked}.} other {# uitgerolde apparaten staan niet op je account bij {name} en verdienen voor niemand: {masked}.}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "Worker ''{name}'' kan Docker sinds {since} UTC niet bereiken. {fix} Hoe: {doc} De containers blijven draaien, maar CashPilot kan ze niet starten, stoppen of bijwerken.",
-    "source": "7d7ddb724179"
+    "text": "Worker ''{name}'' kan Docker sinds {since} UTC niet bereiken. {fix} Hoe: {doc} De containers blijven draaien, maar CashPilotClub kan ze niet starten, stoppen of bijwerken.",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "Dit komt door een Docker-update die de socket vervangt. Als je in de proxy de map van de socket koppelt in plaats van het socketbestand zelf, gebeurt dit niet meer.",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot: worker ''{name}'' kan Docker niet bereiken",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub: worker ''{name}'' kan Docker niet bereiken",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "{name} heeft niets verdiend sinds CashPilot hem begon uit te lezen{span}. Veelvoorkomende oorzaken: het apparaat is niet aan je account gekoppeld, de aanbieder heeft nog geen vraag naar jouw IP-adres of regio, of de node is van buitenaf niet bereikbaar. Dit verdwijnt vanzelf zodra het saldo groeit.",
-    "source": "4d73a8bac2f4"
+    "text": "{name} heeft niets verdiend sinds CashPilotClub hem begon uit te lezen{span}. Veelvoorkomende oorzaken: het apparaat is niet aan je account gekoppeld, de aanbieder heeft nog geen vraag naar jouw IP-adres of regio, of de node is van buitenaf niet bereikbaar. Dit verdwijnt vanzelf zodra het saldo groeit.",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "{name} heeft niets verdiend sinds CashPilot hem op {since} begon uit te lezen{span}. Veelvoorkomende oorzaken: het apparaat is niet aan je account gekoppeld, de aanbieder heeft nog geen vraag naar jouw IP-adres of regio, of de node is van buitenaf niet bereikbaar. Dit verdwijnt vanzelf zodra het saldo groeit.",
-    "source": "60d1bf6e7995"
+    "text": "{name} heeft niets verdiend sinds CashPilotClub hem op {since} begon uit te lezen{span}. Veelvoorkomende oorzaken: het apparaat is niet aan je account gekoppeld, de aanbieder heeft nog geen vraag naar jouw IP-adres of regio, of de node is van buitenaf niet bereikbaar. Dit verdwijnt vanzelf zodra het saldo groeit.",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "{name} heeft sinds {last}{span} niets verdiend; {rhythm}. Veelvoorkomende oorzaken: op dit moment geen vraag naar jouw IP-adres of regio, het apparaat is van je account ontkoppeld, of de node is van buitenaf niet bereikbaar. Diensten zijn vaak een tijdje stil en pakken het daarna weer op; dit verdwijnt vanzelf zodra het saldo groeit.",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "CashPilot registreert {name} als uitgerold, maar geen enkele machine draait hem, dus hij verdient niets. Rol hem opnieuw uit, of vergeet de uitrol als je hem bewust hebt verwijderd.",
-    "source": "8b188173a79f"
+    "text": "CashPilotClub registreert {name} als uitgerold, maar geen enkele machine draait hem, dus hij verdient niets. Rol hem opnieuw uit, of vergeet de uitrol als je hem bewust hebt verwijderd.",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "CashPilot registreert {name} als uitgerold (hij was uitgerold op {boxes}), maar geen enkele machine draait hem, dus hij verdient niets. Rol hem opnieuw uit, of vergeet de uitrol als je hem bewust hebt verwijderd.",
-    "source": "231523c2b377"
+    "text": "CashPilotClub registreert {name} als uitgerold (hij was uitgerold op {boxes}), maar geen enkele machine draait hem, dus hij verdient niets. Rol hem opnieuw uit, of vergeet de uitrol als je hem bewust hebt verwijderd.",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "Saldo gedaald met {amount} {currency} — was dit een uitbetaling? Bevestig of wijs af.",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "Het saldo is gedaald met {amount}, wat minstens de minimale uitbetaling van {threshold} van deze dienst is. Dat betekent meestal dat je bent uitbetaald — maar een correctie van de aanbieder kan er precies hetzelfde uitzien, dus CashPilot legt het pas als inkomen vast als jij dat zegt.",
-    "source": "1e4a2e11e77f"
+    "text": "Het saldo is gedaald met {amount}, wat minstens de minimale uitbetaling van {threshold} van deze dienst is. Dat betekent meestal dat je bent uitbetaald — maar een correctie van de aanbieder kan er precies hetzelfde uitzien, dus CashPilotClub legt het pas als inkomen vast als jij dat zegt.",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} u {m} min",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot: {earner} draait niet meer",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub: {earner} draait niet meer",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "{svc} via {proxy} ({earner}) is toegevoegd op {box}, maar die machine draait hem niet meer, dus hij verdient niets. Voeg de kopie opnieuw toe vanaf de pagina Vloot, of verwijder hem daar als je hem bewust hebt verwijderd.",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot: {earner} is verdwenen van {box}",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub: {earner} is verdwenen van {box}",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "De verkeerslimiet van {proxy} stopt de kopieën ervan niet meer (er is een nieuwe periode begonnen, of de limiet is verhoogd of uitgeschakeld), maar CashPilot heeft {svc} ({earner}) op {box} niet opnieuw gestart: daarmee zou een container worden vervangen die de worker niet aan zijn opgeslagen ID kan koppelen. Druk voor deze kopie op Starten onder Proxy's op de pagina Vloot om de containers te bekijken.",
-    "source": "9601247f268e"
+    "text": "De verkeerslimiet van {proxy} stopt de kopieën ervan niet meer (er is een nieuwe periode begonnen, of de limiet is verhoogd of uitgeschakeld), maar CashPilotClub heeft {svc} ({earner}) op {box} niet opnieuw gestart: daarmee zou een container worden vervangen die de worker niet aan zijn opgeslagen ID kan koppelen. Druk voor deze kopie op Starten onder Proxy's op de pagina Vloot om de containers te bekijken.",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot: {svc} op {box} heeft je goedkeuring nodig om te starten",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub: {svc} op {box} heeft je goedkeuring nodig om te starten",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "de worker heeft niet gezegd waarom",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "CashPilot heeft de herstelpoging voor {svc} via {proxy} op {box} overgeslagen. {reason}.",
-    "source": "ebf4ef5af0a6"
+    "text": "CashPilotClub heeft de herstelpoging voor {svc} via {proxy} op {box} overgeslagen. {reason}.",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot: herstelpoging voor {svc} op {box} overgeslagen",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub: herstelpoging voor {svc} op {box} overgeslagen",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "De tunnel {tunnel} van {proxy} op {box} draait sinds {since} UTC niet meer, dus de kopieën die erdoor naar buiten gaan ({copies}), kunnen nergens heen en verdienen niets. Start een ervan vanaf de pagina Vloot, waardoor de tunnel terugkomt, of verwijder ze daar als je de tunnel bewust hebt verwijderd.",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot: {tunnel} draait niet meer",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub: {tunnel} draait niet meer",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "De tunnel {tunnel} van {proxy} op {box} is verdwenen, dus de kopieën die erdoor naar buiten gaan ({copies}), kunnen nergens heen en verdienen niets. Start een ervan vanaf de pagina Vloot, waardoor de tunnel terugkomt, of verwijder ze daar als je de tunnel bewust hebt verwijderd.",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot: {tunnel} is verdwenen van {box}",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub: {tunnel} is verdwenen van {box}",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "De tunnelwijziging van {proxy} op {box} is {age} geleden begonnen, en de worker kan hem niet afronden. Reden: {reason}. De kopieën die al in de nieuwe tunnel {tunnel} zitten ({copies}), wachten erop, en CashPilot kan pas zien of ze verdienen als hij klaar is. De worker probeert het bij elk levenssignaal opnieuw, dus dit verdwijnt vanzelf zodra de oorzaak is opgelost. Is de proxy offline of klopt de login niet, los het dan op onder Proxy's op de pagina Vloot.",
-    "source": "99a279ef2abb"
+    "text": "De tunnelwijziging van {proxy} op {box} is {age} geleden begonnen, en de worker kan hem niet afronden. Reden: {reason}. De kopieën die al in de nieuwe tunnel {tunnel} zitten ({copies}), wachten erop, en CashPilotClub kan pas zien of ze verdienen als hij klaar is. De worker probeert het bij elk levenssignaal opnieuw, dus dit verdwijnt vanzelf zodra de oorzaak is opgelost. Is de proxy offline of klopt de login niet, los het dan op onder Proxy's op de pagina Vloot.",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot: de tunnelwijziging van {proxy} op {box} zit vast",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub: de tunnelwijziging van {proxy} op {box} zit vast",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{slug} op {worker}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}. CashPilot heeft elke kopie gestopt die via deze proxy draait.",
-    "source": "624a36f00f85"
+    "text": "{reason}. CashPilotClub heeft elke kopie gestopt die via deze proxy draait.",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}. Kon nog niet stoppen, nieuwe poging bij elk levenssignaal: {still}.",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "{name} op {box} verzendt al {hours, plural, one {# uur} other {# uur}} {sent} per uur; de andere kopieën ervan verzonden {peers} per uur. Hij draait maar krijgt bijna geen werk: bekijk zijn logboeken, en herstart hem vanaf het dashboard als dit aanhoudt. CashPilot herstart hem niet vanzelf.",
-    "source": "7abbb6f034de"
+    "text": "{name} op {box} verzendt al {hours, plural, one {# uur} other {# uur}} {sent} per uur; de andere kopieën ervan verzonden {peers} per uur. Hij draait maar krijgt bijna geen werk: bekijk zijn logboeken, en herstart hem vanaf het dashboard als dit aanhoudt. CashPilotClub herstart hem niet vanzelf.",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot: {name} op {box} verwerkt bijna geen verkeer",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub: {name} op {box} verwerkt bijna geen verkeer",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "minder dan {mb} MB",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot: {name} heeft je account uitgeschakeld",
-    "source": "94f07c038039"
+    "text": "CashPilotClub: {name} heeft je account uitgeschakeld",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot: {name} reikte tot in je netwerk",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub: {name} reikte tot in je netwerk",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot: {name} verstuurde mail",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub: {name} verstuurde mail",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot: collector van {name} mislukt",
-    "source": "06b6121db594"
+    "text": "CashPilotClub: collector van {name} mislukt",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot: collector van {name} mislukt (inloggegevens geweigerd)",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub: collector van {name} mislukt (inloggegevens geweigerd)",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot: collector van {name} mislukt (pagina gewijzigd)",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub: collector van {name} mislukt (pagina gewijzigd)",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot: collector van {name} mislukt (aanbieder onbereikbaar)",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub: collector van {name} mislukt (aanbieder onbereikbaar)",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot: apparaat van {name} staat niet op je account",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub: apparaat van {name} staat niet op je account",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot: {name} is stilgevallen",
-    "source": "afea7d433510"
+    "text": "CashPilotClub: {name} is stilgevallen",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot: {name} is verdwenen van een machine",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub: {name} is verdwenen van een machine",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot: {name} draait op geen enkele machine",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub: {name} draait op geen enkele machine",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot: {name} vraagt aandacht",
-    "source": "3db986ced058"
+    "text": "CashPilotClub: {name} vraagt aandacht",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot: saldo van {name} gedaald — was dit een uitbetaling?",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub: saldo van {name} gedaald — was dit een uitbetaling?",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot: {name} heeft zijn verkeerslimiet bereikt",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub: {name} heeft zijn verkeerslimiet bereikt",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot: {name} draait niet meer",
-    "source": "b765363bc589"
+    "text": "CashPilotClub: {name} draait niet meer",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot: worker ''{name}'' is offline gegaan",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub: worker ''{name}'' is offline gegaan",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "Worker ''{name}'': al meer dan {minutes, plural, one {# minuut} other {# minuten}} geen levenssignaal. De containers ervan blijven draaien en verdienen, maar CashPilot kan ze pas weer zien of beheren als de worker opnieuw verbinding maakt.",
-    "source": "9344797dec5a"
+    "text": "Worker ''{name}'': al meer dan {minutes, plural, one {# minuut} other {# minuten}} geen levenssignaal. De containers ervan blijven draaien en verdienen, maar CashPilotClub kan ze pas weer zien of beheren als de worker opnieuw verbinding maakt.",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "Offline sinds {since} UTC. De containers blijven draaien en verdienen, maar CashPilot kan ze pas weer zien of beheren als de worker opnieuw verbinding maakt.",
-    "source": "ae5bd0346708"
+    "text": "Offline sinds {since} UTC. De containers blijven draaien en verdienen, maar CashPilotClub kan ze pas weer zien of beheren als de worker opnieuw verbinding maakt.",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "action moet een van {actions} zijn",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "Deze back-up is niet van een dienst in de catalogus van deze CashPilot.",
-    "source": "f98a0f7a78c3"
+    "text": "Deze back-up is niet van een dienst in de catalogus van deze CashPilotClub.",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "De identiteit van deze back-up draait al op {elsewhere}. Twee machines met één identiteit zien er voor de aanbieder uit als één node, die hij kan samenvoegen of blokkeren. Verwijder de dienst daar eerst; als die machine voorgoed weg is, verwijder haar dan op de pagina Vloot. Als je weet dat er nu een andere node draait, kies dan Vergeten bij de rijen van deze back-up daarvoor onder Instellingen, Apparaat-id's.",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "{names} kan Docker nu niet lezen, dus CashPilot kan niet zien of {slug} daar draait.",
-    "source": "a70fc8a9bbb2"
+    "text": "{names} kan Docker nu niet lezen, dus CashPilotClub kan niet zien of {slug} daar draait.",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "De laatste eigenaar kan niet worden verwijderd",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "CashPilot Desktop voegt kopieën die via een proxy draaien alleen op die computer toe. Rol {name} daar via de proxy uit vanuit CashPilot Desktop. Er is niets uitgerold.",
-    "source": "02bbc196b5df"
+    "text": "CashPilotClub Desktop voegt kopieën die via een proxy draaien alleen op die computer toe. Rol {name} daar via de proxy uit vanuit CashPilotClub Desktop. Er is niets uitgerold.",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "CashPilot Desktop kan dit verzoek niet vanaf het dashboard aannemen.",
-    "source": "b1189e0adca8"
+    "text": "CashPilotClub Desktop kan dit verzoek niet vanaf het dashboard aannemen.",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "CashPilot Desktop draait vanaf hier één kopie van elke dienst. Voeg meer kopieën toe op die computer.",
-    "source": "cab3f528a406"
+    "text": "CashPilotClub Desktop draait vanaf hier één kopie van elke dienst. Voeg meer kopieën toe op die computer.",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "CashPilot Desktop werkt zichzelf bij vanuit zijn eigen app. Kies hier een Docker-worker.",
-    "source": "1ad25928927f"
+    "text": "CashPilotClub Desktop werkt zichzelf bij vanuit zijn eigen app. Kies hier een Docker-worker.",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "CashPilot heeft voor deze dienst een cash-out gedetecteerd die bij de meldingen wacht. Bevestig of weiger die eerst, zodat dezelfde cash-out niet twee keer wordt geteld.",
-    "source": "196202df99ab"
+    "text": "CashPilotClub heeft voor deze dienst een cash-out gedetecteerd die bij de meldingen wacht. Bevestig of weiger die eerst, zodat dezelfde cash-out niet twee keer wordt geteld.",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "Deze CashPilot heeft dit bestand niet gemaakt, dus hij kan niet zien wiens identiteit of wallet erin zit. Typ {service} om het toch te herstellen.",
-    "source": "4b1aeb58674a"
+    "text": "Deze CashPilotClub heeft dit bestand niet gemaakt, dus hij kan niet zien wiens identiteit of wallet erin zit. Typ {service} om het toch te herstellen.",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "De versleutelingssleutel van CashPilot is tijdelijk, dus hij slaat geen inloggegevens op. Stel CASHPILOT_ENCRYPTION_KEY in of herstel de datamap, en herstart daarna.",
-    "source": "49965aa0b15c"
+    "text": "De versleutelingssleutel van CashPilotClub is tijdelijk, dus hij slaat geen inloggegevens op. Stel CASHPILOT_ENCRYPTION_KEY in of herstel de datamap, en herstart daarna.",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "Wijzig de image door de eigen dienst te bewerken",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "Werk CashPilot Desktop bij, zodat het de container-ID zelf kan controleren.",
-    "source": "d5bfd7f0c2ba"
+    "text": "Werk CashPilotClub Desktop bij, zodat het de container-ID zelf kan controleren.",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "Werk deze worker bij, zodat hij de container-ID zelf kan controleren.",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "Er bestaat al een container. Werk de worker bij, zodat CashPilot hem kan identificeren voordat hij wordt vervangen.",
-    "source": "387245593ca0"
+    "text": "Er bestaat al een container. Werk de worker bij, zodat CashPilotClub hem kan identificeren voordat hij wordt vervangen.",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "De container is gewijzigd of heeft goedkeuring nodig. Bekijk hem en gebruik Opnieuw uitrollen.",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "Dit apparaat rapporteert alleen aan CashPilot, dus de server kan er niet naar uitrollen en het niet besturen. Voeg diensten toe in de CashPilot-app op dat apparaat, of kies een Docker-worker.",
-    "source": "b07aaae6514b"
+    "text": "Dit apparaat rapporteert alleen aan CashPilotClub, dus de server kan er niet naar uitrollen en het niet besturen. Voeg diensten toe in de CashPilotClub-app op dat apparaat, of kies een Docker-worker.",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "{box} heeft niet gemeld of het diensten alleen via een proxy draait; werk het bij. {name} houdt zijn route; er is niets gewijzigd.",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "Dit bestand is groter dan elke back-up die CashPilot maakt.",
-    "source": "6229f43be33a"
+    "text": "Dit bestand is groter dan elke back-up die CashPilotClub maakt.",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "Dit bestand is versleuteld voor een sleutel, niet met een wachtwoordzin. De privésleutel gaat nooit via het dashboard: herstel het met de opdrachtregelstappen in de back-uphandleiding.",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "Ongeldig uitrolverzoek van CashPilot Desktop.",
-    "source": "e6df0ab42e5b"
+    "text": "Ongeldig uitrolverzoek van CashPilotClub Desktop.",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "Ongeldige catalogus-poort voor {slug}: {exc}",
@@ -1356,16 +1356,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "Deze node draait al met een andere wallet, en CashPilot vervangt die niet. Verwijder eerst de dienst met zijn gegevens om van wallet te wisselen. Er is niets uitgerold.",
-    "source": "452ee397aab6"
+    "text": "Deze node draait al met een andere wallet, en CashPilotClub vervangt die niet. Verwijder eerst de dienst met zijn gegevens om van wallet te wisselen. Er is niets uitgerold.",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "Niet geauthenticeerd",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "Geen back-upbundel van CashPilot.",
-    "source": "e4ebb344cab4"
+    "text": "Geen back-upbundel van CashPilotClub.",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "{name} is niet meer uitgerold op deze machine",
@@ -1412,8 +1412,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "Geef aan in welke valuta deze eerdere uitbetaling is gedaan. CashPilot gaat alleen bij een uitbetaling van vandaag uit van {currency}.",
-    "source": "6269e2f732d0"
+    "text": "Geef aan in welke valuta deze eerdere uitbetaling is gedaan. CashPilotClub gaat alleen bij een uitbetaling van vandaag uit van {currency}.",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "period moet week, month, year of all zijn",
@@ -1536,8 +1536,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "{name} draait alleen op de machine die zijn wallet bevat. Rol het uit vanuit CashPilot Desktop op die machine.",
-    "source": "6be0d779d9ba"
+    "text": "{name} draait alleen op de machine die zijn wallet bevat. Rol het uit vanuit CashPilotClub Desktop op die machine.",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "{box} draait diensten alleen via een proxy, dus {name} kan niet vanaf zijn eigen IP-adres draaien. Het houdt zijn route; er is niets gewijzigd.",
@@ -1644,12 +1644,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilot draait het niet via een proxy.",
-    "source": "bb4eaad9630d"
+    "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilotClub draait het niet via een proxy.",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilot draait het niet via een proxy ({source}).",
-    "source": "09cc57cfda37"
+    "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilotClub draait het niet via een proxy ({source}).",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "De voorwaarden van {name} verbieden het via een proxy of VPN te draaien.",
@@ -1716,8 +1716,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "Deze server kondigt alleen nieuwe releases aan. Zet in Instellingen, onder \"Over en updates\", \"Updates vanuit CashPilot\" op \"Toegestaan\" voor deze server en probeer het opnieuw.",
-    "source": "c241c70651c1"
+    "text": "Deze server kondigt alleen nieuwe releases aan. Zet in Instellingen, onder \"Over en updates\", \"Updates vanuit CashPilotClub\" op \"Toegestaan\" voor deze server en probeer het opnieuw.",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "De updatemodus moet announce of managed zijn.",
@@ -1804,8 +1804,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "De worker heeft nog niet bevestigd. CashPilot vraagt het hem opnieuw bij elk levenssignaal en verwijdert de kopie zodra hij bevestigt.",
-    "source": "184b97e4c2dd"
+    "text": "De worker heeft nog niet bevestigd. CashPilotClub vraagt het hem opnieuw bij elk levenssignaal en verwijdert de kopie zodra hij bevestigt.",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "Deze worker is nog niet klaar met inschrijven, dus hij kan geen wachtwoordbevestiging controleren. Wacht op zijn volgende levenssignaal en probeer het opnieuw.",
@@ -1840,12 +1840,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "Het adres van deze worker kan niet worden ontleed, dus CashPilot stuurt hem niets.",
-    "source": "a0e673796ddf"
+    "text": "Het adres van deze worker kan niet worden ontleed, dus CashPilotClub stuurt hem niets.",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "Het adres van deze worker is gewone http:// naar {raw_url}, wat geen privéadres is, dus CashPilot stuurt hem niets: zijn sleutel zou onversleuteld over het internet gaan. Stel op die worker CASHPILOT_WORKER_URL in op een adres met https:// of op een adres met http:// op je eigen netwerk: {private_hosts_text}.",
-    "source": "3e66e46136fb"
+    "text": "Het adres van deze worker is gewone http:// naar {raw_url}, wat geen privéadres is, dus CashPilotClub stuurt hem niets: zijn sleutel zou onversleuteld over het internet gaan. Stel op die worker CASHPILOT_WORKER_URL in op een adres met https:// of op een adres met http:// op je eigen netwerk: {private_hosts_text}.",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "Deze server is nog niet helemaal bij je vloot gekomen en heeft nog geen bevestigde sleutel. Wacht op zijn volgende heartbeat en probeer het opnieuw.",
@@ -1864,8 +1864,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "Deze worker is te oud om de herstelzin van de wallet buiten CashPilot en buiten de instellingen van de container te houden. Werk de worker bij en rol daarna opnieuw uit. Er is niets uitgerold.",
-    "source": "b28f06945a79"
+    "text": "Deze worker is te oud om de herstelzin van de wallet buiten CashPilotClub en buiten de instellingen van de container te houden. Werk de worker bij en rol daarna opnieuw uit. Er is niets uitgerold.",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "de worker ervan is te oud om het opnieuw op te bouwen zonder een gestopte kopie te starten; werk hem bij",
@@ -2024,24 +2024,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "{name} heeft dit account uitgeschakeld, dus het verdient niets en CashPilot kan het saldo niet lezen. Herstarten helpt niet: neem contact op met {name} om het terug te krijgen. CashPilot laat de containers van de dienst zoals ze zijn.",
-    "source": "99eb281647ae"
+    "text": "{name} heeft dit account uitgeschakeld, dus het verdient niets en CashPilotClub kan het saldo niet lezen. Herstarten helpt niet: neem contact op met {name} om het terug te krijgen. CashPilotClub laat de containers van de dienst zoals ze zijn.",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "{name} heeft dit account uitgeschakeld, dus het verdient niets en het saldo kan niet worden bijgewerkt: {amount} is de laatste meting. Herstarten helpt niet: neem contact op met {name} om het terug te krijgen. CashPilot laat de containers van de dienst zoals ze zijn.",
-    "source": "6dd4583688c7"
+    "text": "{name} heeft dit account uitgeschakeld, dus het verdient niets en het saldo kan niet worden bijgewerkt: {amount} is de laatste meting. Herstarten helpt niet: neem contact op met {name} om het terug te krijgen. CashPilotClub laat de containers van de dienst zoals ze zijn.",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "container komt niet overeen met de catalogus: {what}. {fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "Rol hem hier opnieuw uit: CashPilot houdt de instellingen waarmee hij is uitgerold.",
-    "source": "06c867245756"
+    "text": "Rol hem hier opnieuw uit: CashPilotClub houdt de instellingen waarmee hij is uitgerold.",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "CashPilot heeft niet vastgelegd hoe hij is uitgerold, dus het kan hem niet opnieuw opbouwen zonder zijn instellingen te verliezen. Maak hem opnieuw aan met de instelling hierboven, of verwijder hem en rol hem opnieuw uit vanaf de dienstpagina.",
-    "source": "97c459b8d935"
+    "text": "CashPilotClub heeft niet vastgelegd hoe hij is uitgerold, dus het kan hem niet opnieuw opbouwen zonder zijn instellingen te verliezen. Maak hem opnieuw aan met de instelling hierboven, of verwijder hem en rol hem opnieuw uit vanaf de dienstpagina.",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "Inloggegevens herstellen",
@@ -2068,32 +2068,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "CashPilot kon niet controleren wanneer inloggegevens verlopen. Laad de pagina opnieuw om het nog eens te proberen.",
-    "source": "238a4b736772"
+    "text": "CashPilotClub kon niet controleren wanneer inloggegevens verlopen. Laad de pagina opnieuw om het nog eens te proberen.",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "CashPilot kon niet controleren of elke vastgelegde uitrol nog draait. Laad de pagina opnieuw om het nog eens te proberen.",
-    "source": "7953aa8fabc4"
+    "text": "CashPilotClub kon niet controleren of elke vastgelegde uitrol nog draait. Laad de pagina opnieuw om het nog eens te proberen.",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "CashPilot kon niet controleren of er uitbetalingen op een antwoord wachten. Laad de pagina opnieuw om het nog eens te proberen.",
-    "source": "d7bc79f62dd0"
+    "text": "CashPilotClub kon niet controleren of er uitbetalingen op een antwoord wachten. Laad de pagina opnieuw om het nog eens te proberen.",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "CashPilot kon dit saldo niet lezen. Het getoonde bedrag is het laatste dat het heeft gelezen.",
-    "source": "0e93922bd723"
+    "text": "CashPilotClub kon dit saldo niet lezen. Het getoonde bedrag is het laatste dat het heeft gelezen.",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "CashPilot kon de lijst met workers niet laden, dus het kan niet zien welke machines rapporteren.",
-    "source": "f9c815d7f988"
+    "text": "CashPilotClub kon de lijst met workers niet laden, dus het kan niet zien welke machines rapporteren.",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "heeft sinds {when} niet gerapporteerd. De containers ervan draaien misschien nog, maar CashPilot kan ze niet zien.",
-    "source": "5e642fb0f6fd"
+    "text": "heeft sinds {when} niet gerapporteerd. De containers ervan draaien misschien nog, maar CashPilotClub kan ze niet zien.",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "heeft sinds {when} niet gerapporteerd. De apps ervan draaien misschien nog, maar CashPilot kan ze niet zien.",
-    "source": "310d72e4e6d2"
+    "text": "heeft sinds {when} niet gerapporteerd. De apps ervan draaien misschien nog, maar CashPilotClub kan ze niet zien.",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "Vloot openen",
@@ -2112,8 +2112,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "de telefoon kan niet zien of deze app draait. Geef de CashPilot-app op de telefoon toegang tot meldingen en gebruiksgegevens, zodat hij kan kijken.",
-    "source": "b59092592b3a"
+    "text": "de telefoon kan niet zien of deze app draait. Geef de CashPilotClub-app op de telefoon toegang tot meldingen en gebruiksgegevens, zodat hij kan kijken.",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "Vernieuwen",
@@ -2200,8 +2200,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "CashPilot {latest} is beschikbaar — je draait {current}.",
-    "source": "01ecf4f8c665"
+    "text": "CashPilotClub {latest} is beschikbaar — je draait {current}.",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "CashPilotClub {version} verhelpt een beveiligingsprobleem. Je draait {current}.",
@@ -2360,8 +2360,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "Voor een cash-out die CashPilot niet heeft opgemerkt, zoals een van vóór de installatie. Hij telt mee in het totaal verdiende bedrag.",
-    "source": "00e41359bf44"
+    "text": "Voor een cash-out die CashPilotClub niet heeft opgemerkt, zoals een van vóór de installatie. Hij telt mee in het totaal verdiende bedrag.",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "Cash-outs konden niet worden geladen.",
@@ -2504,8 +2504,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "Door de community onderhouden Docker-image, niet gepubliceerd door de provider of CashPilot",
-    "source": "8c1b27ec08a2"
+    "text": "Door de community onderhouden Docker-image, niet gepubliceerd door de provider of CashPilotClub",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "wisselend",
@@ -2564,8 +2564,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "Het minimum van deze aanbieder is ingesteld in {min} en het saldo wordt bijgehouden in {currency}. Zonder wisselkoers kunnen die twee niet worden vergeleken, dus CashPilot gaat niet gokken. Kijk op het eigen dashboard van de aanbieder.",
-    "source": "e001290fe895"
+    "text": "Het minimum van deze aanbieder is ingesteld in {min} en het saldo wordt bijgehouden in {currency}. Zonder wisselkoers kunnen die twee niet worden vergeleken, dus CashPilotClub gaat niet gokken. Kijk op het eigen dashboard van de aanbieder.",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "Nog niet te zeggen",
@@ -2608,16 +2608,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "CashPilot heeft nog geen inkomsten-collector voor deze dienst, dus het kan geen saldo lezen. De dienst kan nog steeds draaien en verdienen — kijk op het eigen dashboard van de aanbieder.",
-    "source": "8411c01a2630"
+    "text": "CashPilotClub heeft nog geen inkomsten-collector voor deze dienst, dus het kan geen saldo lezen. De dienst kan nog steeds draaien en verdienen — kijk op het eigen dashboard van de aanbieder.",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "Er zijn nog geen inkomsten voor deze dienst gelezen. Voeg de inloggegevens toe onder Instellingen → Inkomsten verzamelen, of wacht op de volgende verzameling van elk uur als je dat al hebt gedaan.",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "{name} staat niet in de catalogus van diensten, dus CashPilot weet niets over de cash-out ervan.",
-    "source": "272aedeadf0e"
+    "text": "{name} staat niet in de catalogus van diensten, dus CashPilotClub weet niets over de cash-out ervan.",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>Opmerkingen</strong> {notes}",
@@ -2900,12 +2900,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}.</strong> Je hebt <code>{image}</code> zelf toegevoegd. Het krijgt de variabelen die je ervoor instelt en draait zonder extra capabilities, zonder apparaten, zonder hostnetwerk en zonder gepubliceerde poorten, met een geheugenlimiet van {mem}, en bewaart alleen gegevens in zijn eigen volume, gekoppeld op <code>{path}</code>. CashPilot kan de inkomsten ervan niet lezen, dus het dashboard toont er geen saldo voor. Draai alleen images die je vertrouwt.",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}.</strong> Je hebt <code>{image}</code> zelf toegevoegd. Het krijgt de variabelen die je ervoor instelt en draait zonder extra capabilities, zonder apparaten, zonder hostnetwerk en zonder gepubliceerde poorten, met een geheugenlimiet van {mem}, en bewaart alleen gegevens in zijn eigen volume, gekoppeld op <code>{path}</code>. CashPilotClub kan de inkomsten ervan niet lezen, dus het dashboard toont er geen saldo voor. Draai alleen images die je vertrouwt.",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}.</strong> Je hebt <code>{image}</code> zelf toegevoegd. Het krijgt de variabelen die je ervoor instelt en draait zonder extra capabilities, zonder apparaten, zonder hostnetwerk en zonder gepubliceerde poorten, met een geheugenlimiet van {mem}, en bewaart geen gegevens tussen keren opnieuw uitrollen. CashPilot kan de inkomsten ervan niet lezen, dus het dashboard toont er geen saldo voor. Draai alleen images die je vertrouwt.",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}.</strong> Je hebt <code>{image}</code> zelf toegevoegd. Het krijgt de variabelen die je ervoor instelt en draait zonder extra capabilities, zonder apparaten, zonder hostnetwerk en zonder gepubliceerde poorten, met een geheugenlimiet van {mem}, en bewaart geen gegevens tussen keren opnieuw uitrollen. CashPilotClub kan de inkomsten ervan niet lezen, dus het dashboard toont er geen saldo voor. Draai alleen images die je vertrouwt.",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "Opdracht (optioneel)",
@@ -2924,8 +2924,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "De eigen dienst {slug} verwijderen? CashPilot vergeet de definitie en de opgeslagen variabelen ervan.",
-    "source": "32bab5e4d614"
+    "text": "De eigen dienst {slug} verwijderen? CashPilotClub vergeet de definitie en de opgeslagen variabelen ervan.",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "{slug} verwijderd",
@@ -2940,12 +2940,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "CashPilot heeft de image die je hier toevoegt niet beoordeeld. Hij krijgt de variabelen die je instelt en draait met dezelfde beperkingen als elke dienst uit de catalogus: geen extra capabilities, geen apparaten, geen hostnetwerk, geen gepubliceerde poorten. CashPilot kan de inkomsten ervan niet lezen.",
-    "source": "cc5e1ea54590"
+    "text": "CashPilotClub heeft de image die je hier toevoegt niet beoordeeld. Hij krijgt de variabelen die je instelt en draait met dezelfde beperkingen als elke dienst uit de catalogus: geen extra capabilities, geen apparaten, geen hostnetwerk, geen gepubliceerde poorten. CashPilotClub kan de inkomsten ervan niet lezen.",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "Draai een image die niet in de catalogus staat, van Docker Hub of een andere registry. CashPilot rolt hem uit met dezelfde beperkingen als elke dienst uit de catalogus, maar kan de inkomsten ervan niet lezen.",
-    "source": "2436b6650d4d"
+    "text": "Draai een image die niet in de catalogus staat, van Docker Hub of een andere registry. CashPilotClub rolt hem uit met dezelfde beperkingen als elke dienst uit de catalogus, maar kan de inkomsten ervan niet lezen.",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "Omgevingsvariabelen",
@@ -3020,8 +3020,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "Door de gebruiker aangeleverde image, niet beoordeeld door CashPilot",
-    "source": "227f42221ab8"
+    "text": "Door de gebruiker aangeleverde image, niet beoordeeld door CashPilotClub",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "ongewijzigd",
@@ -3068,12 +3068,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "CashPilot Desktop draait vanaf hier één kopie van elke dienst",
-    "source": "5e2dc6ef6975"
+    "text": "CashPilotClub Desktop draait vanaf hier één kopie van elke dienst",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop: draait de image die zijn eigen catalogus vastlegt, één kopie per dienst",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop: draait de image die zijn eigen catalogus vastlegt, één kopie per dienst",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "Vul alle verplichte velden in",
@@ -3144,20 +3144,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}: deze kopieën gebruiken nog de apparaatnaam die elke machine kreeg voordat CashPilot elke machine een eigen naam gaf.\n\n{lines}\n\nMet OK worden ze hernoemd, zodat de aanbieder elke machine apart telt. Hij kan ze als nieuwe apparaten vermelden. Met Annuleren blijven de huidige namen.",
-    "source": "77655dcd676d"
+    "text": "{slug}: deze kopieën gebruiken nog de apparaatnaam die elke machine kreeg voordat CashPilotClub elke machine een eigen naam gaf.\n\n{lines}\n\nMet OK worden ze hernoemd, zodat de aanbieder elke machine apart telt. Hij kan ze als nieuwe apparaten vermelden. Met Annuleren blijven de huidige namen.",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}: deze kopieën gebruiken nog de apparaatnaam die elke machine kreeg voordat CashPilot elke machine een eigen naam gaf.\n\n{lines}\n\nNiet hernoemd:\n{skipped}\n\nMet OK worden ze hernoemd, zodat de aanbieder elke machine apart telt. Hij kan ze als nieuwe apparaten vermelden. Met Annuleren blijven de huidige namen.",
-    "source": "e48d434fbd94"
+    "text": "{slug}: deze kopieën gebruiken nog de apparaatnaam die elke machine kreeg voordat CashPilotClub elke machine een eigen naam gaf.\n\n{lines}\n\nNiet hernoemd:\n{skipped}\n\nMet OK worden ze hernoemd, zodat de aanbieder elke machine apart telt. Hij kan ze als nieuwe apparaten vermelden. Met Annuleren blijven de huidige namen.",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}: heeft {missing} nodig, waarvan niets is vastgelegd. Rol het opnieuw uit met die velden ingevuld om het te hernoemen.",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "Het aantal instanties voor {slug} wijzigen? CashPilot vervangt de bestaande containers op de machines waar je het aantal hebt gewijzigd.",
-    "source": "ea83c8f857e0"
+    "text": "Het aantal instanties voor {slug} wijzigen? CashPilotClub vervangt de bestaande containers op de machines waar je het aantal hebt gewijzigd.",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "Ik begrijp dat deze container een image van derden gebruikt en mijn accountgegevens ontvangt.",
@@ -3324,8 +3324,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Deze worden uit de omgeving gelezen wanneer CashPilot start, dus als je er hier een wijzigt, heeft dat geen effect. Stel hem in je <code>docker-compose.yml</code> in en voer <code>docker compose up -d</code> uit, of wijzig hem in het Unraid-sjabloon en pas dat toe. Beide maken de container opnieuw aan; alleen herstarten houdt de oude waarde. Opslaan bewaart de waarde, maar niets leest hem terug — het veld blijft bestaan zodat een bestaande opgeslagen waarde zichtbaar blijft in plaats van te verdwijnen.",
-    "source": "921a22ea4746"
+    "text": "Deze worden uit de omgeving gelezen wanneer CashPilotClub start, dus als je er hier een wijzigt, heeft dat geen effect. Stel hem in je <code>docker-compose.yml</code> in en voer <code>docker compose up -d</code> uit, of wijzig hem in het Unraid-sjabloon en pas dat toe. Beide maken de container opnieuw aan; alleen herstarten houdt de oude waarde. Opslaan bewaart de waarde, maar niets leest hem terug — het veld blijft bestaan zodat een bestaande opgeslagen waarde zichtbaar blijft in plaats van te verdwijnen.",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "Alleen instellingen die niet vergrendeld zijn, verschijnen hier.",
@@ -3396,16 +3396,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "CashPilot Desktop bijwerken",
-    "source": "8cd91e4b89f6"
+    "text": "CashPilotClub Desktop bijwerken",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "Start CashPilot Desktop met de omgevingsvariabele CASHPILOT_EARNER_SECRETS=file en rol daarna elke verdien-app opnieuw uit",
-    "source": "38927a7dedc3"
+    "text": "Start CashPilotClub Desktop met de omgevingsvariabele CASHPILOT_EARNER_SECRETS=file en rol daarna elke verdien-app opnieuw uit",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, one {# verdien-app opnieuw uitrollen in CashPilot Desktop} other {# verdien-apps opnieuw uitrollen in CashPilot Desktop}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, one {# verdien-app opnieuw uitrollen in CashPilotClub Desktop} other {# verdien-apps opnieuw uitrollen in CashPilotClub Desktop}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "Bestandsmodus staat aan",
@@ -3596,12 +3596,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "CashPilot kon de lijst met workers niet lezen, dus het kent deze host niet",
-    "source": "9157804752dc"
+    "text": "CashPilotClub kon de lijst met workers niet lezen, dus het kent deze host niet",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "CashPilot weet niet welke host deze dienst draait",
-    "source": "816e33fb1daa"
+    "text": "CashPilotClub weet niet welke host deze dienst draait",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, one {# host heeft} other {# hosts hebben}} niet gerapporteerd.",
@@ -3612,40 +3612,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "Voeg eerst een machine en een dienst aan CashPilot toe.",
-    "source": "889b7a55ba37"
+    "text": "Voeg eerst een machine en een dienst aan CashPilotClub toe.",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "Een id waarmee CashPilot niet heeft uitgerold, zoals een van vóór je CashPilot gebruikte. Hij wordt hier bewaard en aangeboden wanneer je deze dienst opnieuw uitrolt. CashPilot beschouwt hem niet als draaiend op de machine.",
-    "source": "1222dcc6da78"
+    "text": "Een id waarmee CashPilotClub niet heeft uitgerold, zoals een van vóór je CashPilotClub gebruikte. Hij wordt hier bewaard en aangeboden wanneer je deze dienst opnieuw uitrolt. CashPilotClub beschouwt hem niet als draaiend op de machine.",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "Een back-upbestand dat deze CashPilot heeft gemaakt of hersteld. Opnieuw herstellen vereist geen getypte bevestiging.",
-    "source": "c916e75a48d6"
+    "text": "Een back-upbestand dat deze CashPilotClub heeft gemaakt of hersteld. Opnieuw herstellen vereist geen getypte bevestiging.",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "Machine",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "Gemeld door de node zelf, niet gecontroleerd door CashPilot.",
-    "source": "8c16b4ce487d"
+    "text": "Gemeld door de node zelf, niet gecontroleerd door CashPilotClub.",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "Wijzigen",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "De {label} van {service} op {box} wijzigen? CashPilot bouwt de instanties van deze dienst op deze worker en de draaiende proxy-kopieën ervan opnieuw op. De aanbieder kan nieuwe apparaten zien.",
-    "source": "d0238e8da5c3"
+    "text": "De {label} van {service} op {box} wijzigen? CashPilotClub bouwt de instanties van deze dienst op deze worker en de draaiende proxy-kopieën ervan opnieuw op. De aanbieder kan nieuwe apparaten zien.",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "Kon de id niet wijzigen: {error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "CashPilot maakt de container van {service} op {box} opnieuw aan met de nieuwe id, en wijzigt verder niets. Voor de aanbieder is het een nieuw apparaat. De extra kopieën en de proxy-kopieën ervan op deze machine krijgen id's die van de nieuwe zijn afgeleid: draaiende veranderen nu, en een gestopte proxy-kopie houdt haar oude id tot je haar opnieuw aan haar proxy toevoegt.",
-    "source": "e15809d1ec04"
+    "text": "CashPilotClub maakt de container van {service} op {box} opnieuw aan met de nieuwe id, en wijzigt verder niets. Voor de aanbieder is het een nieuw apparaat. De extra kopieën en de proxy-kopieën ervan op deze machine krijgen id's die van de nieuwe zijn afgeleid: draaiende veranderen nu, en een gestopte proxy-kopie houdt haar oude id tot je haar opnieuw aan haar proxy toevoegt.",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}: opmerkingen bij de wijziging: {notes}",
@@ -3712,16 +3712,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "Deze apparaat-id vergeten? CashPilot kan hem dan niet meer tonen of opnieuw aanbieden.",
-    "source": "0e57c8cfbdd7"
+    "text": "Deze apparaat-id vergeten? CashPilotClub kan hem dan niet meer tonen of opnieuw aanbieden.",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "Kon de id niet vergeten: {error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "Deze apparaat-id vergeten? De worker heeft deze uitrol nooit bevestigd, dus de machine kan er nog mee starten. CashPilot waarschuwt je dan niet voordat een andere machine dezelfde id gebruikt.",
-    "source": "40cf3f90a7e0"
+    "text": "Deze apparaat-id vergeten? De worker heeft deze uitrol nooit bevestigd, dus de machine kan er nog mee starten. CashPilotClub waarschuwt je dan niet voordat een andere machine dezelfde id gebruikt.",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "Kon de diensten en machines niet laden: {error}",
@@ -3752,8 +3752,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "CashPilot heeft geen eerdere id voor dit veld bewaard.",
-    "source": "677ffa49245a"
+    "text": "CashPilotClub heeft geen eerdere id voor dit veld bewaard.",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "Kon eerdere id's niet lezen: {error}",
@@ -3844,12 +3844,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "Laat leeg om de image uit de catalogus te gebruiken. Een eigen image krijgt je inloggegevens voor {name} en draait met precies wat de catalogus {name} toestaat: geen extra capabilities, apparaten of poorten. CashPilot houdt hem bij elke nieuwe uitrol aan tot je dit veld leegmaakt.",
-    "source": "bcac1b8bed10"
+    "text": "Laat leeg om de image uit de catalogus te gebruiken. Een eigen image krijgt je inloggegevens voor {name} en draait met precies wat de catalogus {name} toestaat: geen extra capabilities, apparaten of poorten. CashPilotClub houdt hem bij elke nieuwe uitrol aan tot je dit veld leegmaakt.",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "Laat leeg om de image uit de catalogus te gebruiken (<code>{image}</code>). Een eigen image krijgt je inloggegevens voor {name} en draait met precies wat de catalogus {name} toestaat: geen extra capabilities, apparaten of poorten. CashPilot houdt hem bij elke nieuwe uitrol aan tot je dit veld leegmaakt.",
-    "source": "b76b9110a48e"
+    "text": "Laat leeg om de image uit de catalogus te gebruiken (<code>{image}</code>). Een eigen image krijgt je inloggegevens voor {name} en draait met precies wat de catalogus {name} toestaat: geen extra capabilities, apparaten of poorten. CashPilotClub houdt hem bij elke nieuwe uitrol aan tot je dit veld leegmaakt.",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "Image",
@@ -3896,8 +3896,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "CASHPILOT_ENCRYPTION_KEY bevat dezelfde sleutel. Verwijder de kopie in de datamap, dan leest CashPilot de sleutel vanaf dat moment uit de variabele.",
-    "source": "40c7bb91f6c6"
+    "text": "CASHPILOT_ENCRYPTION_KEY bevat dezelfde sleutel. Verwijder de kopie in de datamap, dan leest CashPilotClub de sleutel vanaf dat moment uit de variabele.",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "Kon de status van de sleutel niet laden: {error}",
@@ -3920,8 +3920,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "Hierna kan CashPilot je inloggegevens alleen lezen met de sleutel die je buiten de datamap bewaart. Zorg eerst dat die kopie veilig is.",
-    "source": "53358aec8075"
+    "text": "Hierna kan CashPilotClub je inloggegevens alleen lezen met de sleutel die je buiten de datamap bewaart. Zorg eerst dat die kopie veilig is.",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "{path} verwijderen?",
@@ -3980,16 +3980,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "CashPilot heeft dit apparaat toegevoegd met de inloggegevens die zijn opgeslagen onder Instellingen → Inkomsten verzamelen.",
-    "source": "ad42c6e9163b"
+    "text": "CashPilotClub heeft dit apparaat toegevoegd met de inloggegevens die zijn opgeslagen onder Instellingen → Inkomsten verzamelen.",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "Link openen",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "De aanbieder kent dit nieuwe apparaat nog niet. CashPilot blijft een dag lang proberen het toe te voegen en laat het je weten als dat niet lukt.",
-    "source": "c886f09ad469"
+    "text": "De aanbieder kent dit nieuwe apparaat nog niet. CashPilotClub blijft een dag lang proberen het toe te voegen en laat het je weten als dat niet lukt.",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "Koppel dit apparaat aan je account",
@@ -4132,8 +4132,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "Deze gelden voor iedereen die deze CashPilot gebruikt.",
-    "source": "6fbabfb723b7"
+    "text": "Deze gelden voor iedereen die deze CashPilotClub gebruikt.",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "Uitstellen",
@@ -4500,8 +4500,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, one {# machine gebruikt nog} other {# machines gebruiken nog}} de apparaatnaam die elke machine kreeg voordat CashPilot elke machine een eigen naam gaf, dus {slug} kan ze als één apparaat tellen.",
-    "source": "59f81dcef729"
+    "text": "{n, plural, one {# machine gebruikt nog} other {# machines gebruiken nog}} de apparaatnaam die elke machine kreeg voordat CashPilotClub elke machine een eigen naam gaf, dus {slug} kan ze als één apparaat tellen.",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "Het bestand wordt gecontroleerd...",
@@ -4528,8 +4528,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "Deze CashPilot kent dit bestand:",
-    "source": "2de7f6710bbc"
+    "text": "Deze CashPilotClub kent dit bestand:",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "Deze identiteit draait, of start mogelijk, op {boxes}. Twee machines met één identiteit zien er voor de aanbieder uit als één node, en hij kan ze samenvoegen of blokkeren. Verwijder het daar eerst.",
@@ -4564,8 +4564,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "Deze CashPilot heeft dit bestand niet gemaakt, dus hij kan niet zien wiens identiteit of wallet erin zit. Herstel alleen een bestand dat je zelf hebt gemaakt. Typ <strong>{service}</strong> om door te gaan:",
-    "source": "4fea2e3af5bf"
+    "text": "Deze CashPilotClub heeft dit bestand niet gemaakt, dus hij kan niet zien wiens identiteit of wallet erin zit. Herstel alleen een bestand dat je zelf hebt gemaakt. Typ <strong>{service}</strong> om door te gaan:",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "volume <code>{volume}</code> op <code>{target}</code>",
@@ -4588,8 +4588,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "De pool houdt beloningen vast tot zijn uitbetalingsdrempel. CashPilot toont bijgehouden poolsaldi als opgebouwd. Uitbetalingen komen in je wallet binnen.",
-    "source": "70399bcd4de1"
+    "text": "De pool houdt beloningen vast tot zijn uitbetalingsdrempel. CashPilotClub toont bijgehouden poolsaldi als opgebouwd. Uitbetalingen komen in je wallet binnen.",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "De pool houdt je saldo op zijn account tot je een opname aanvraagt. Bekijk het saldo op het dashboard van de pool.",
@@ -4608,8 +4608,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "Het heeft NET_ADMIN, dus het kan het netwerk van zijn eigen namespace wijzigen. CashPilot geeft het een eigen namespace waarvan de enige uitweg een gate is die de firewall van de proxy bevat. Het is nog steeds minder afgeschermd dan een dienst zonder die bevoegdheid.",
-    "source": "236da6f8dfea"
+    "text": "Het heeft NET_ADMIN, dus het kan het netwerk van zijn eigen namespace wijzigen. CashPilotClub geeft het een eigen namespace waarvan de enige uitweg een gate is die de firewall van de proxy bevat. Het is nog steeds minder afgeschermd dan een dienst zonder die bevoegdheid.",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "Het heeft NET_RAW, dus het kan ruwe pakketten versturen. Die bereiken alleen zijn gate, maar het is minder afgeschermd dan een dienst zonder die bevoegdheid.",
@@ -4704,8 +4704,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "CashPilot kan de inkomsten van een eigen dienst niet lezen. Bekijk ze op het eigen dashboard van de aanbieder.",
-    "source": "5846619cded4"
+    "text": "CashPilotClub kan de inkomsten van een eigen dienst niet lezen. Bekijk ze op het eigen dashboard van de aanbieder.",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "{name} heeft dit account uitgeschakeld, dus het getoonde saldo is het laatst gelezen saldo en kan niet worden bijgewerkt. De inloggegevens zijn in orde; alleen {name} kan het weer inschakelen.",
@@ -4744,8 +4744,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "CashPilot heeft voor deze dienst nog geen saldo gelezen",
-    "source": "73c257f143f3"
+    "text": "CashPilotClub heeft voor deze dienst nog geen saldo gelezen",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "Docker kon de statistieken van deze container niet melden",
@@ -4768,8 +4768,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "CashPilot kon dit saldo niet lezen — controleer de inloggegevens voor het bijhouden van inkomsten",
-    "source": "34601e994d8f"
+    "text": "CashPilotClub kon dit saldo niet lezen — controleer de inloggegevens voor het bijhouden van inkomsten",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "Docker kon geen statistieken voor deze dienst melden",
@@ -4796,8 +4796,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "Buiten CashPilot gestart — beheer het waar je het gestart hebt",
-    "source": "37077c1b09f6"
+    "text": "Buiten CashPilotClub gestart — beheer het waar je het gestart hebt",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "Uitbetalingsgegevens bekijken",
@@ -4848,8 +4848,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "Deze container is buiten CashPilot gestart, dus CashPilot kan hem niet stoppen of herstarten en zijn logboeken niet lezen.",
-    "source": "4ba7f3416f63"
+    "text": "Deze container is buiten CashPilotClub gestart, dus CashPilotClub kan hem niet stoppen of herstarten en zijn logboeken niet lezen.",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "instabiel · {crashes, plural, one {# crash} other {# crashes}}",
@@ -4900,8 +4900,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot weigert actief de gedeelde sleutel voor {n, plural, =1 {deze worker} one {deze worker} other {deze workers}} omdat het inschrijven nooit is voltooid. Upgrade naar workerversie 1.0.0 of hoger. Zorg bij Docker-workers dat /data beschrijfbaar en persistent is. Open daarna Vloot en verwijder {n, plural, =1 {hem} one {hem} other {ze}} zodat {n, plural, =1 {hij zich opnieuw kan inschrijven} one {hij zich opnieuw kan inschrijven} other {ze zich opnieuw kunnen inschrijven}}.",
-    "source": "08eb81ec2389"
+    "text": "CashPilotClub weigert actief de gedeelde sleutel voor {n, plural, =1 {deze worker} one {deze worker} other {deze workers}} omdat het inschrijven nooit is voltooid. Upgrade naar workerversie 1.0.0 of hoger. Zorg bij Docker-workers dat /data beschrijfbaar en persistent is. Open daarna Vloot en verwijder {n, plural, =1 {hem} one {hem} other {ze}} zodat {n, plural, =1 {hij zich opnieuw kan inschrijven} one {hij zich opnieuw kan inschrijven} other {ze zich opnieuw kunnen inschrijven}}.",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "Diensten vernieuwd",
@@ -4956,8 +4956,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot kon {names} niet lezen. De bel toont de fouten.",
-    "source": "b886fc22994e"
+    "text": "CashPilotClub kon {names} niet lezen. De bel toont de fouten.",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "Start het verzamelen om de opgeslagen logins te controleren.",
@@ -4972,8 +4972,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot toont alleen inkomsten voor de diensten waarvan je hier de logins toevoegt.",
-    "source": "3430891c5d70"
+    "text": "CashPilotClub toont alleen inkomsten voor de diensten waarvan je hier de logins toevoegt.",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, one {Bij # collector ontbreekt een waarde} other {Bij # collectors ontbreekt een waarde}}",
@@ -4984,8 +4984,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot slaat {names} over tot elke vereiste waarde is ingesteld.",
-    "source": "48bd0b681e21"
+    "text": "CashPilotClub slaat {names} over tot elke vereiste waarde is ingesteld.",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "Verzamelen is gestopt",
@@ -5064,16 +5064,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot leest dat saldo nu mogelijk niet uit. Sla een nieuwe login op.",
-    "source": "432f3d3e8b5c"
+    "text": "CashPilotClub leest dat saldo nu mogelijk niet uit. Sla een nieuwe login op.",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "Login voor {name} verloopt binnenkort",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "Rond {date} werkt hij mogelijk niet meer. Vernieuw hem zodat CashPilot dat saldo blijft uitlezen.",
-    "source": "ad4e85c389d1"
+    "text": "Rond {date} werkt hij mogelijk niet meer. Vernieuw hem zodat CashPilotClub dat saldo blijft uitlezen.",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "Hij nadert zijn gebruikelijke levensduur. Vernieuw hem voordat het verzamelen stopt.",
@@ -5084,8 +5084,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "Werk de CashPilot-worker bij op {boxes}.",
-    "source": "36131035f17b"
+    "text": "Werk de CashPilotClub-worker bij op {boxes}.",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "Sommige controles konden niet worden geladen. Laad de pagina opnieuw om het nogmaals te proberen.",
@@ -5360,12 +5360,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "De uitrol van {slug} op die machine vergeten? Dit verwijdert alleen wat CashPilot heeft vastgelegd; er wordt geen container aangeraakt.",
-    "source": "a619c9bfef43"
+    "text": "De uitrol van {slug} op die machine vergeten? Dit verwijdert alleen wat CashPilotClub heeft vastgelegd; er wordt geen container aangeraakt.",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "De uitrol van {slug} vergeten? Dit verwijdert alleen wat CashPilot heeft vastgelegd; er wordt geen container aangeraakt.",
-    "source": "7af6ffd691b5"
+    "text": "De uitrol van {slug} vergeten? Dit verwijdert alleen wat CashPilotClub heeft vastgelegd; er wordt geen container aangeraakt.",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "Uitrol van {slug} vergeten",
@@ -5440,8 +5440,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "CashPilot kon dit tijdstempel niet lezen",
-    "source": "c9df710210d0"
+    "text": "CashPilotClub kon dit tijdstempel niet lezen",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "Er loopt al een update — het dashboard kan elk moment herstarten. Laad deze pagina over een minuut opnieuw.",
@@ -5452,8 +5452,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "CashPilot nu bijwerken? Dit haalt de nieuwste images van je vastgelegde reeks op en maakt de CashPilot-containers opnieuw aan — het dashboard is even weg.",
-    "source": "8b9009df5984"
+    "text": "CashPilotClub nu bijwerken? Dit haalt de nieuwste images van je vastgelegde reeks op en maakt de CashPilotClub-containers opnieuw aan — het dashboard is even weg.",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "De worker nu bijwerken? Dit haalt de nieuwste worker-image van je vastgelegde reeks op en maakt de worker opnieuw aan. Het dashboard blijft zoals het is; werk het bij met docker compose pull && docker compose up -d.",
@@ -5476,16 +5476,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "CashPilot toont nieuwe releases voor deze server en werkt hem nooit bij. Kies \"Toegestaan\" om hem hiervandaan bij te werken. Je eigen pipeline kan hem hoe dan ook blijven bijwerken.",
-    "source": "28c5bff3be2d"
+    "text": "CashPilotClub toont nieuwe releases voor deze server en werkt hem nooit bij. Kies \"Toegestaan\" om hem hiervandaan bij te werken. Je eigen pipeline kan hem hoe dan ook blijven bijwerken.",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "Updates vanuit CashPilot",
-    "source": "c161e26b8dc3"
+    "text": "Updates vanuit CashPilotClub",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "Vergrendeld op de server: de worker stelt CASHPILOT_UPGRADE_MODE in, dus CashPilot kondigt hier alleen nieuwe releases aan. Werk hem bij buiten CashPilot.",
-    "source": "09dd4b13ce3f"
+    "text": "Vergrendeld op de server: de worker stelt CASHPILOT_UPGRADE_MODE in, dus CashPilotClub kondigt hier alleen nieuwe releases aan. Werk hem bij buiten CashPilotClub.",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "Toegestaan",
@@ -5504,12 +5504,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Deze installatie wordt niet beheerd door Docker Compose, dus CashPilot kan zichzelf niet bijwerken. Werk handmatig bij: haal de nieuwe images op en maak daarna de containers <code>cashpilot-ui</code> en <code>cashpilot-worker</code> opnieuw aan op de manier waarop je ze hebt gemaakt. Als de installatie vaste image-tags gebruikt, stel dan de nieuwe tags in voordat je de containers opnieuw maakt.",
-    "source": "ac863f02a9f4"
+    "text": "Deze installatie wordt niet beheerd door Docker Compose, dus CashPilotClub kan zichzelf niet bijwerken. Werk handmatig bij: haal de nieuwe images op en maak daarna de containers <code>cashpilot-ui</code> en <code>cashpilot-worker</code> opnieuw aan op de manier waarop je ze hebt gemaakt. Als de installatie vaste image-tags gebruikt, stel dan de nieuwe tags in voordat je de containers opnieuw maakt.",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "Installeert de nieuwste patch van je vastgelegde reeks en maakt de CashPilot-containers opnieuw aan.",
-    "source": "176e12d00ff9"
+    "text": "Installeert de nieuwste patch van je vastgelegde reeks en maakt de CashPilotClub-containers opnieuw aan.",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "Of kopieer de regels van \"# BEGIN socket proxy policy\" tot \"# END socket proxy policy\", en de regels met CASHPILOT_PROXY_POLICY, uit",
@@ -5648,12 +5648,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "Er is niets verwijderd van {box}. De gegevens van {slug} daar bevatten een node-identiteit of wallet, en CashPilot Desktop verwijdert die alleen op die computer. Druk opnieuw op Verwijderen en behoud de gegevens om alleen de container te verwijderen.",
-    "source": "4252842e7b7c"
+    "text": "Er is niets verwijderd van {box}. De gegevens van {slug} daar bevatten een node-identiteit of wallet, en CashPilotClub Desktop verwijdert die alleen op die computer. Druk opnieuw op Verwijderen en behoud de gegevens om alleen de container te verwijderen.",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "Er is niets verwijderd van {box}. De gegevens van {slug} daar bevatten een gedeeltelijk herstel, en CashPilot Desktop verwijdert dat alleen op die computer. Verwijderen kan niet worden voltooid zolang het er staat: verwijder het in CashPilot Desktop op die computer.",
-    "source": "22ef38bd862f"
+    "text": "Er is niets verwijderd van {box}. De gegevens van {slug} daar bevatten een gedeeltelijk herstel, en CashPilotClub Desktop verwijdert dat alleen op die computer. Verwijderen kan niet worden voltooid zolang het er staat: verwijder het in CashPilotClub Desktop op die computer.",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}. {notes}",
@@ -5720,12 +5720,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "CashPilot heeft een nieuwe wallet voor {slug} op {box} aangemaakt. Deze 12 woorden zijn de herstelzin ervan. CashPilot heeft ze niet bewaard.",
-    "source": "91e43e86572f"
+    "text": "CashPilotClub heeft een nieuwe wallet voor {slug} op {box} aangemaakt. Deze 12 woorden zijn de herstelzin ervan. CashPilotClub heeft ze niet bewaard.",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "CashPilot slaat de herstelzin nooit op. Die staat alleen in het eigen datavolume van de node, op de machine die hem draait. De zin van een nieuwe wallet wordt één keer getoond, direct na de uitrol: schrijf hem op. Opnieuw uitrollen behoudt de wallet die de node al heeft.",
-    "source": "32f991eead56"
+    "text": "CashPilotClub slaat de herstelzin nooit op. Die staat alleen in het eigen datavolume van de node, op de machine die hem draait. De zin van een nieuwe wallet wordt één keer getoond, direct na de uitrol: schrijf hem op. Opnieuw uitrollen behoudt de wallet die de node al heeft.",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "Een wallet gebruiken die ik al heb",
@@ -5828,8 +5828,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "Installeer de app op je apparaat, dan houdt CashPilot je inkomsten automatisch bij.",
-    "source": "c124df6b46f5"
+    "text": "Installeer de app op je apparaat, dan houdt CashPilotClub je inkomsten automatisch bij.",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "Kon de diensten niet laden. Draait de API?",
@@ -5848,8 +5848,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>Alleen {platforms}.</strong> Er is geen Docker-image, dus CashPilot kan deze dienst niet uitrollen.",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>Alleen {platforms}.</strong> Er is geen Docker-image, dus CashPilotClub kan deze dienst niet uitrollen.",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "Geen diensten gevonden voor de geselecteerde categorieën.",
@@ -5892,8 +5892,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>Gevolgde pool.</strong> CashPilot draait er geen miner voor. Richt je eigen miner op de pool, sla daarna je uitbetalingsadres op, en CashPilot leest het saldo dat de pool voor je aanhoudt.",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>Gevolgde pool.</strong> CashPilotClub draait er geen miner voor. Richt je eigen miner op de pool, sla daarna je uitbetalingsadres op, en CashPilotClub leest het saldo dat de pool voor je aanhoudt.",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "Gevolgde pool — jouw miner, jouw uitbetalingsadres",
@@ -5992,16 +5992,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilot kan niet resetten via e-mail. Wie de server beheert, kan het doen vanuit de console van de CashPilot UI-container: <code>python -m app.users list</code> toont de accounts, daarna stelt <code>python -m app.users reset-password USERNAME</code> een nieuw wachtwoord in. Je diensten, inkomsten en opgeslagen inloggegevens blijven ongewijzigd. Verwijder het datavolume niet: daarmee wis je je opgeslagen inloggegevens. Alle stappen: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "CashPilotClub kan niet resetten via e-mail. Wie de server beheert, kan het doen vanuit de console van de CashPilotClub UI-container: <code>python -m app.users list</code> toont de accounts, daarna stelt <code>python -m app.users reset-password USERNAME</code> een nieuw wachtwoord in. Je diensten, inkomsten en opgeslagen inloggegevens blijven ongewijzigd. Verwijder het datavolume niet: daarmee wis je je opgeslagen inloggegevens. Alle stappen: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "Heb je al een account? <a href=\"{base}/login\">Inloggen</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "Log in op je CashPilot-instantie",
-    "source": "acec6631f063"
+    "text": "Log in op je CashPilotClub-instantie",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "Inloggen",
@@ -6100,8 +6100,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "CashPilot-startpagina",
-    "source": "dc5d32853859"
+    "text": "CashPilotClub-startpagina",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "Activiteit",
@@ -6276,8 +6276,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "Dienstencatalogus - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "Dienstencatalogus - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "Markeer hem als geclaimd of overgeslagen.",
@@ -6748,8 +6748,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "Dashboard - CashPilot",
-    "source": "91edd9180b19"
+    "text": "Dashboard - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "Alle containers",
@@ -6792,8 +6792,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Klaar, Uitstellen en Dempen gelden voor iedereen die deze CashPilot gebruikt.",
-    "source": "a436348b1e60"
+    "text": "Klaar, Uitstellen en Dempen gelden voor iedereen die deze CashPilotClub gebruikt.",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "Instellingen voor meldingen",
@@ -6868,8 +6868,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} is geen aanbieder die CashPilot kent. Stel het in op een van {providers}, of verwijder het om de CAPTCHA bij het inloggen uit te zetten.",
-    "source": "7adcb11886ec"
+    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} is geen aanbieder die CashPilotClub kent. Stel het in op een van {providers}, of verwijder het om de CAPTCHA bij het inloggen uit te zetten.",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} is geen IPv4-adres",
@@ -6900,8 +6900,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "{name} heeft een {vendor}-GPU nodig, en CashPilot kan niet bepalen welke render-node deze worker zou doorgeven: {exc} Daarom is er geen compose-export voor deze worker. Rol de dienst uit vanaf het dashboard.",
-    "source": "b2de9b7e99d0"
+    "text": "{name} heeft een {vendor}-GPU nodig, en CashPilotClub kan niet bepalen welke render-node deze worker zou doorgeven: {exc} Daarom is er geen compose-export voor deze worker. Rol de dienst uit vanaf het dashboard.",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "{name} heeft een {vendor}-GPU nodig. Een compose-bestand geeft die door via de render-node van de machine waarop de dienst draait, en die verschilt per machine. Exporteer de dienst voor de worker die hem gaat draaien (worker_id), zodat het bestand de node van die worker noemt, of rol hem uit vanaf het dashboard.",
@@ -6912,8 +6912,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "{name} draait alleen achter de LAN-afscherming van een CashPilot-worker, dus er is geen Compose-export voor. Rol de dienst uit vanaf het dashboard.",
-    "source": "0f8acb4e1a2a"
+    "text": "{name} draait alleen achter de LAN-afscherming van een CashPilotClub-worker, dus er is geen Compose-export voor. Rol de dienst uit vanaf het dashboard.",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "Dienst {slug} heeft geen Docker-image",
@@ -6928,8 +6928,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "CashPilot stelt de {env_prefix}-variabelen zelf in, dus de worker weigert {key}",
-    "source": "57a39b65ad08"
+    "text": "CashPilotClub stelt de {env_prefix}-variabelen zelf in, dus de worker weigert {key}",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "De opdracht moet één regel van hoogstens {max_command} tekens zijn",
@@ -6984,8 +6984,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "Kan de versleutelingssleutel voor inloggegevens niet opslaan in {fernet_key_file}: {fernet_key_persist_error}. Inloggegevens die nu worden versleuteld, zouden na een herstart voorgoed onleesbaar zijn, dus CashPilot weigert te starten. Herstel de rechten of de volume-koppeling van de datamap (CASHPILOT_DATA_DIR), geef een sleutel op via CASHPILOT_ENCRYPTION_KEY of CASHPILOT_ENCRYPTION_KEY_FILE, of stel CASHPILOT_ALLOW_EPHEMERAL_KEY=true in als je echt een wegwerpinstantie wilt.",
-    "source": "03003e0a9cb6"
+    "text": "Kan de versleutelingssleutel voor inloggegevens niet opslaan in {fernet_key_file}: {fernet_key_persist_error}. Inloggegevens die nu worden versleuteld, zouden na een herstart voorgoed onleesbaar zijn, dus CashPilotClub weigert te starten. Herstel de rechten of de volume-koppeling van de datamap (CASHPILOT_DATA_DIR), geef een sleutel op via CASHPILOT_ENCRYPTION_KEY of CASHPILOT_ENCRYPTION_KEY_FILE, of stel CASHPILOT_ALLOW_EPHEMERAL_KEY=true in als je echt een wegwerpinstantie wilt.",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "de versleutelingssleutel voor inloggegevens is tijdelijk",
@@ -6996,12 +6996,12 @@
     "source": "d650bf861972"
   },
   "err.database.refusing_start_rather_than_encrypting": {
-    "text": "{fernet_key_error} CashPilot weigert liever te starten dan inloggegevens te versleutelen met een wegwerpsleutel.",
+    "text": "{fernet_key_error} CashPilotClub weigert liever te starten dan inloggegevens te versleutelen met een wegwerpsleutel.",
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "CashPilot kon de GPU's van deze machine niet lezen ({reason}), dus het kan de {vendor_names}-render-node niet kiezen om door te geven.",
-    "source": "b73484934fda"
+    "text": "CashPilotClub kon de GPU's van deze machine niet lezen ({reason}), dus het kan de {vendor_names}-render-node niet kiezen om door te geven.",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "{path} is leeg",
@@ -7132,8 +7132,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "Deze worker heeft geen gVisor-runtime geregistreerd met --network=host (runsc-hostnet), die de DNS van Docker nodig heeft op het netwerk van CashPilot. Voer de gVisor-installatieopdracht uit vanaf de pagina Vloot, of houd {service} op Standaard.",
-    "source": "0436edbadb93"
+    "text": "Deze worker heeft geen gVisor-runtime geregistreerd met --network=host (runsc-hostnet), die de DNS van Docker nodig heeft op het netwerk van CashPilotClub. Voer de gVisor-installatieopdracht uit vanaf de pagina Vloot, of houd {service} op Standaard.",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "{service} heeft raw sockets nodig, en deze worker heeft geen gVisor-runtime geregistreerd met --network=host en --net-raw (runsc-hostnet-raw). Voer de gVisor-installatieopdracht uit vanaf de pagina Vloot, of houd {service} op Standaard.",
@@ -7444,8 +7444,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "Niet bijgewerkt: de Docker-socketproxy zou weigeren {refused} opnieuw aan te maken. Compose zou halverwege stoppen. Een hostmap kun je toestaan door hem aan {env} toe te voegen in de .env naast je compose-bestand; al het andere moet uit de CashPilot-diensten in dat bestand verdwijnen, of werk handmatig bij: {manual}",
-    "source": "2e437d7e9e17"
+    "text": "Niet bijgewerkt: de Docker-socketproxy zou weigeren {refused} opnieuw aan te maken. Compose zou halverwege stoppen. Een hostmap kun je toestaan door hem aan {env} toe te voegen in de .env naast je compose-bestand; al het andere moet uit de CashPilotClub-diensten in dat bestand verdwijnen, of werk handmatig bij: {manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "Niet bijgewerkt: {drift}. Dit gebeurt wanneer een poort of adres op de opdrachtregel is ingesteld (bijvoorbeeld CASHPILOT_UI_PORT=8088 docker compose up -d). De update kan je shell niet zien, alleen het .env-bestand naast je compose-bestand. Zet de waarden daar, of werk handmatig bij: {manual}",
@@ -7584,8 +7584,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "{image} draait een init-systeem als hoofdproces (/sbin/init, meestal systemd), en dat vereist een geprivilegieerde container met de cgroup-boom van de host. CashPilot geeft dat nooit, dus de container zou meteen stoppen en eindeloos herstarten. Gebruik de tag zonder init van de image (vaak ':lite') of de image uit de catalogus.",
-    "source": "0433645c9a30"
+    "text": "{image} draait een init-systeem als hoofdproces (/sbin/init, meestal systemd), en dat vereist een geprivilegieerde container met de cgroup-boom van de host. CashPilotClub geeft dat nooit, dus de container zou meteen stoppen en eindeloos herstarten. Gebruik de tag zonder init van de image (vaak ':lite') of de image uit de catalogus.",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "De runtime-instellingen geven {slug} de runtime {runtime}, en die biedt de Docker-daemon van deze host niet. Beschikbaar: {available}. Registreer hem in /etc/docker/daemon.json en herstart Docker, of wijzig CASHPILOT_CONTAINER_RUNTIME.",
@@ -7720,16 +7720,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "De host of poort is gewijzigd, dus voer de {what} opnieuw in, of vink {remove} aan om zonder {n, plural, =1 {die waarde} one {die waarde} other {die waarden}} op te slaan. CashPilot stuurt een opgeslagen geheim nooit naar een server waarvoor het niet is ingevoerd.",
-    "source": "e30203aa0900"
+    "text": "De host of poort is gewijzigd, dus voer de {what} opnieuw in, of vink {remove} aan om zonder {n, plural, =1 {die waarde} one {die waarde} other {die waarden}} op te slaan. CashPilotClub stuurt een opgeslagen geheim nooit naar een server waarvoor het niet is ingevoerd.",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "De host moet een hostnaam of een IPv4-adres zijn",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "De inlogserver is gewijzigd, dus voer {what} opnieuw in. CashPilot stuurt een opgeslagen geheim nooit naar een server waarvoor het niet is ingevoerd.",
-    "source": "5ca16855de92"
+    "text": "De inlogserver is gewijzigd, dus voer {what} opnieuw in. CashPilotClub stuurt een opgeslagen geheim nooit naar een server waarvoor het niet is ingevoerd.",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "De inlogserver moet een URL met https:// zijn, zonder gebruikersnaam, wachtwoord, query of fragment",
@@ -7844,12 +7844,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "Een container met de naam {final} die CashPilot niet heeft aangemaakt, zit in de weg",
-    "source": "e5054c3d52f3"
+    "text": "Een container met de naam {final} die CashPilotClub niet heeft aangemaakt, zit in de weg",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "Een container met de naam {name} die CashPilot niet heeft aangemaakt, zit in de weg, dus {keep} en zijn tunnel zijn gelaten zoals ze waren. Verwijder of hernoem die container en rol opnieuw uit.",
-    "source": "c25bd71ca2c3"
+    "text": "Een container met de naam {name} die CashPilotClub niet heeft aangemaakt, zit in de weg, dus {keep} en zijn tunnel zijn gelaten zoals ze waren. Verwijder of hernoem die container en rol opnieuw uit.",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why}, en de kopieën konden niet terug naar {name} worden verplaatst ({exc})",
@@ -7916,8 +7916,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "CashPilot kon niet op schijf opslaan dat {name} {stopped, select, yes {is gestopt} other {niet langer is gestopt}} ({exc})",
-    "source": "5acd1f25ff29"
+    "text": "CashPilotClub kon niet op schijf opslaan dat {name} {stopped, select, yes {is gestopt} other {niet langer is gestopt}} ({exc})",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "Kon niet vastleggen dat {name} {stopped, select, yes {gestopt is} other {niet meer gestopt is}} ({exc}); hij is gelaten zoals hij was",
@@ -7972,8 +7972,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "{name} heeft {held, select, devices {hostapparaten} requests {apparaatverzoeken} gpu {een GPU-toekenning uit de catalogus} other {{caps}}}, wat een proxy-kopie nooit krijgt, dus hij is niet verplaatst, en ook geen andere kopie in zijn tunnel. Verwijder {name} en rol hem daarna opnieuw uit vanuit CashPilot als je hem wilt.",
-    "source": "1b147a2e1e29"
+    "text": "{name} heeft {held, select, devices {hostapparaten} requests {apparaatverzoeken} gpu {een GPU-toekenning uit de catalogus} other {{caps}}}, wat een proxy-kopie nooit krijgt, dus hij is niet verplaatst, en ook geen andere kopie in zijn tunnel. Verwijder {name} en rol hem daarna opnieuw uit vanuit CashPilotClub als je hem wilt.",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "{name} is achtergelaten door een uitrol die niet is voltooid, dus hij is gelaten zoals hij was",
@@ -7992,8 +7992,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "Een netwerk met de naam {name} dat CashPilot niet heeft gemaakt, zit in de weg",
-    "source": "0fa999060a6a"
+    "text": "Een netwerk met de naam {name} dat CashPilotClub niet heeft gemaakt, zit in de weg",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Geen proxy-kopie van {slug} via proxy {proxy_id} op deze worker",
@@ -8276,8 +8276,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "Deze node heeft al een andere wallet, en CashPilot vervangt er geen. Toon eerst de herstelzin ervan vanaf het dashboard; om van wallet te wisselen, verwijder je de dienst samen met zijn gegevens. Er is niets uitgerold.",
-    "source": "fdee605a814b"
+    "text": "Deze node heeft al een andere wallet, en CashPilotClub vervangt er geen. Toon eerst de herstelzin ervan vanaf het dashboard; om van wallet te wisselen, verwijder je de dienst samen met zijn gegevens. Er is niets uitgerold.",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "Deze node heeft geen walletbestand.",
@@ -8288,20 +8288,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "Het configuratiebestand van de node is geen YAML-mapping, dus CashPilot heeft het niet gewijzigd. Er is niets uitgerold.",
-    "source": "eaa2355b49bb"
+    "text": "Het configuratiebestand van de node is geen YAML-mapping, dus CashPilotClub heeft het niet gewijzigd. Er is niets uitgerold.",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "Het configuratiebestand van de node is geen geldige YAML, dus CashPilot heeft het niet gewijzigd. Herstel of verwijder het en rol daarna opnieuw uit. Er is niets uitgerold.",
-    "source": "4ae8c0bb2920"
+    "text": "Het configuratiebestand van de node is geen geldige YAML, dus CashPilotClub heeft het niet gewijzigd. Herstel of verwijder het en rol daarna opnieuw uit. Er is niets uitgerold.",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "De image van de node kon geen wallet aanmaken. Er is niets uitgerold.",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "De image van de node gaf geen wallet weer die CashPilot kon lezen. Er is niets uitgerold.",
-    "source": "0f084b7efb1e"
+    "text": "De image van de node gaf geen wallet weer die CashPilotClub kon lezen. Er is niets uitgerold.",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {Woord {list} is geen BIP-39-woord.} one {Woord {list} is geen BIP-39-woord.} other {Woorden {list} zijn geen BIP-39-woorden.}} Controleer de spelling.",
@@ -8344,8 +8344,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "Deze pagina gebruikt geen https, dus CashPilot kan het klembord niet bereiken. De tekst is geselecteerd, druk op Ctrl/Cmd+C.",
-    "source": "81096146b7ef"
+    "text": "Deze pagina gebruikt geen https, dus CashPilotClub kan het klembord niet bereiken. De tekst is geselecteerd, druk op Ctrl/Cmd+C.",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "Rol <code>{image}</code> uit op elke server, of installeer de <a href=\"https://github.com/GeiserX/CashPilot-android\">Android-app</a> op je telefoon.",
@@ -8356,8 +8356,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Kies op een computer met <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a> <strong>Aansluiten bij mijn CashPilot</strong> (bij de eerste start, of in Instellingen onder <strong>Hoe deze computer draait</strong>). Druk hieronder op <strong>Kopiëren</strong> en plak het blok in <strong>Plakken uit Machine toevoegen</strong>.",
-    "source": "14729f773e66"
+    "text": "Kies op een computer met <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> <strong>Aansluiten bij mijn CashPilotClub</strong> (bij de eerste start, of in Instellingen onder <strong>Hoe deze computer draait</strong>). Druk hieronder op <strong>Kopiëren</strong> en plak het blok in <strong>Plakken uit Machine toevoegen</strong>.",
+    "source": "fb0ab524429b"
   },
   "fleet.add.docker_env": {
     "text": "Stel voor Docker-workers deze omgevingsvariabelen in:",
@@ -8372,8 +8372,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "Dit is de inschrijvingssleutel. Het is <code>CASHPILOT_API_KEY</code> op de UI-container als die is ingesteld. Anders maakt CashPilot hem aan in <code>/fleet/.fleet_key</code>. Gebruik dezelfde sleutel op alle workers. Elke worker gebruikt hem alleen om zich in te schrijven en krijgt daarna een eigen sleutel.",
-    "source": "6f7086cbc990"
+    "text": "Dit is de inschrijvingssleutel. Het is <code>CASHPILOT_API_KEY</code> op de UI-container als die is ingesteld. Anders maakt CashPilotClub hem aan in <code>/fleet/.fleet_key</code>. Gebruik dezelfde sleutel op alle workers. Elke worker gebruikt hem alleen om zich in te schrijven en krijgt daarna een eigen sleutel.",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "Deze pagina is geopend op een loopback-adres, en dat kan een andere server niet bereiken. Zet het LAN- of Tailscale-adres van deze server in <code>CASHPILOT_UI_URL</code>. De standaardinstallatie luistert alleen op 127.0.0.1, dus stel eerst <code>CASHPILOT_BIND_ADDR</code> in (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">hoe</a>).",
@@ -8400,8 +8400,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "Computer met CashPilot Desktop",
-    "source": "e7d8fea6c6e0"
+    "text": "Computer met CashPilotClub Desktop",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8416,8 +8416,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "Elke machine draait één CashPilot-worker. Containers staan in de volgorde waarin de worker ze heeft gemeld.",
-    "source": "11cabf94e630"
+    "text": "Elke machine draait één CashPilotClub-worker. Containers staan in de volgorde waarin de worker ze heeft gemeld.",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "Machines",
@@ -8488,8 +8488,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "Nieuw apparaat {id}: CashPilot blijft een dag lang proberen het aan je account toe te voegen en laat het je weten als dat niet lukt.",
-    "source": "fad337c33170"
+    "text": "Nieuw apparaat {id}: CashPilotClub blijft een dag lang proberen het aan je account toe te voegen en laat het je weten als dat niet lukt.",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "Nieuw apparaat {id}: {steps}",
@@ -8536,8 +8536,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Het verkeer gaat via de proxy naar buiten. De aanbieder ziet <strong>één apparaat meer</strong>. CashPilot controleert alleen of het IP-adres van de proxy een ander IP-adres is als de machine zijn eigen IP-adres kent.",
-    "source": "faaecc45152b"
+    "text": "Het verkeer gaat via de proxy naar buiten. De aanbieder ziet <strong>één apparaat meer</strong>. CashPilotClub controleert alleen of het IP-adres van de proxy een ander IP-adres is als de machine zijn eigen IP-adres kent.",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>Het origineel verandert niet.</strong> Het blijft draaien op de eigen verbinding van de machine.",
@@ -8548,8 +8548,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Sommige diensten kunnen niet achter een proxy draaien, en sommige aanbieders verbieden er een. CashPilot weigert de eerste soort en vraagt je het risico van de tweede te accepteren.",
-    "source": "ab20fe2b2392"
+    "text": "Sommige diensten kunnen niet achter een proxy draaien, en sommige aanbieders verbieden er een. CashPilotClub weigert de eerste soort en vraagt je het risico van de tweede te accepteren.",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "Verbergen",
@@ -8612,8 +8612,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "een nieuw apparaat. Deze machine kent haar eigen IP-adres niet, dus CashPilot kan niet controleren of het IP-adres van de proxy een ander is.",
-    "source": "d7dcbe63787e"
+    "text": "een nieuw apparaat. Deze machine kent haar eigen IP-adres niet, dus CashPilotClub kan niet controleren of het IP-adres van de proxy een ander is.",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "Gaat weg via",
@@ -8672,16 +8672,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Kies een machine, een dienst die erop draait en een proxy. CashPilot controleert de dienst voordat je de kopie draait.",
-    "source": "810921ce8f5a"
+    "text": "Kies een machine, een dienst die erop draait en een proxy. CashPilotClub controleert de dienst voordat je de kopie draait.",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "Voeg eerst een proxy toe. Daarna kun je er een kopie via draaien.",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "CashPilot kon niet lezen wat deze dienst achter deze proxy nodig heeft ({error}). De kopie kan pas draaien als dat lukt.",
-    "source": "ff273e29f44f"
+    "text": "CashPilotClub kon niet lezen wat deze dienst achter deze proxy nodig heeft ({error}). De kopie kan pas draaien als dat lukt.",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "Nog geen enkele machine kan proxy-kopieën draaien",
@@ -8736,8 +8736,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "Starten moet misschien container {id} voor {slug} op {box} vervangen. CashPilot toestaan hem te vervangen?",
-    "source": "234f590bb87e"
+    "text": "Starten moet misschien container {id} voor {slug} op {box} vervangen. CashPilotClub toestaan hem te vervangen?",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {{name} kan via deze proxy draaien nadat je één risico accepteert.} one {{name} kan via deze proxy draaien nadat je # risico accepteert.} other {{name} kan via deze proxy draaien nadat je # risico''s accepteert.}}",
@@ -8812,8 +8812,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Uitgang nog niet gezien. CashPilot groepeert hem op IP-adres zodra het de uitgang ziet.",
-    "source": "51249c5c07fe"
+    "text": "Uitgang nog niet gezien. CashPilotClub groepeert hem op IP-adres zodra het de uitgang ziet.",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "Docker markeert zijn container als dood.",
@@ -8952,8 +8952,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "huur per maand, zonder de stroom, waarvoor CashPilot nog geen prijs kan berekenen",
-    "source": "656501d6986f"
+    "text": "huur per maand, zonder de stroom, waarvoor CashPilotClub nog geen prijs kan berekenen",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "huur per maand",
@@ -9008,8 +9008,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "netto per maand vóór stroomkosten, waarvoor CashPilot nog geen prijs kan berekenen",
-    "source": "7802a32ef8e6"
+    "text": "netto per maand vóór stroomkosten, waarvoor CashPilotClub nog geen prijs kan berekenen",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "netto per maand",
@@ -9028,8 +9028,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot heeft het verbruik van een machine nodig om de stroomkosten ervan te tonen. Instellen bij Machines opent het wattveld van die machine in de tabel Machines.",
-    "source": "4802073de15a"
+    "text": "CashPilotClub heeft het verbruik van een machine nodig om de stroomkosten ervan te tonen. Instellen bij Machines opent het wattveld van die machine in de tabel Machines.",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "Instellen bij Machines",
@@ -9060,8 +9060,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "Draai een CashPilot-worker op een server en hij verschijnt hier. De stappen staan hieronder bij Machine toevoegen.",
-    "source": "83de23064d60"
+    "text": "Draai een CashPilotClub-worker op een server en hij verschijnt hier. De stappen staan hieronder bij Machine toevoegen.",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "Nog geen machines",
@@ -9084,8 +9084,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "Vul dit in, en CashPilot schrijft een opdracht om op de nieuwe server te plakken. De opdracht bevat een token in plaats van de gedeelde sleutel. Het token werkt één keer, binnen een uur.",
-    "source": "e28f4a201e22"
+    "text": "Vul dit in, en CashPilotClub schrijft een opdracht om op de nieuwe server te plakken. De opdracht bevat een token in plaats van de gedeelde sleutel. Het token werkt één keer, binnen een uur.",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "Opdracht maken",
@@ -9108,8 +9108,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "Voer dit uit op de nieuwe server, in de map die CashPilot moet bevatten. De server heeft Docker met Compose nodig.",
-    "source": "f6e4bd3526ac"
+    "text": "Voer dit uit op de nieuwe server, in de map die CashPilotClub moet bevatten. De server heeft Docker met Compose nodig.",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "Het token is verlopen voordat een server het gebruikte. Maak een nieuwe opdracht.",
@@ -9164,8 +9164,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "CashPilot heeft metingen voor {days, plural, one {# dag} other {# dagen}}: de pool heeft {money} bijgeschreven, tegenover ongeveer {expected} verwacht voor die dagen.",
-    "source": "badcabc01c89"
+    "text": "CashPilotClub heeft metingen voor {days, plural, one {# dag} other {# dagen}}: de pool heeft {money} bijgeschreven, tegenover ongeveer {expected} verwacht voor die dagen.",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "Verwacht bij de hashrate die de pool het laatst meldde ({rate}): <strong>{amount} {currency}</strong>{usd} in 30 dagen, vóór de fee van de pool. Dit is een schatting, geen geld dat je tegoed hebt. {credited}",
@@ -9180,8 +9180,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "CashPilot heeft nog niet gelezen wat de pool heeft bijgeschreven.",
-    "source": "c3bf030b34f5"
+    "text": "CashPilotClub heeft nog niet gelezen wat de pool heeft bijgeschreven.",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "Geschat uit de netwerkmoeilijkheid en de gemiddelde beloning van recente blokken ({source}), vóór de fee van de pool. Een pool kan in elke maand meer of minder bijschrijven.",
@@ -9256,8 +9256,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "Deze worker draait op Podman, dat CashPilot nog niet kan afschermen, dus de verdien-apps staan op het standaardnetwerk van Podman en kunnen je LAN en deze host bereiken.",
-    "source": "f264ec820120"
+    "text": "Deze worker draait op Podman, dat CashPilotClub nog niet kan afschermen, dus de verdien-apps staan op het standaardnetwerk van Podman en kunnen je LAN en deze host bereiken.",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug} (een instantie draait nog buiten het geïsoleerde netwerk)",
@@ -9288,28 +9288,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "CashPilot Desktop die alleen meldt wat erop draait: hij heeft geen adres gestuurd om opdrachten op te ontvangen. Om er vanaf hier naar uit te rollen, zet je op het dashboard ervan “kan diensten starten en stoppen op deze computer” aan en sta je hem op Windows toe in Windows Firewall. Hij heeft ook een privé-netwerkadres of Tailscale-adres nodig.",
-    "source": "e3a5e57c44a7"
+    "text": "CashPilotClub Desktop die alleen meldt wat erop draait: hij heeft geen adres gestuurd om opdrachten op te ontvangen. Om er vanaf hier naar uit te rollen, zet je op het dashboard ervan “kan diensten starten en stoppen op deze computer” aan en sta je hem op Windows toe in Windows Firewall. Hij heeft ook een privé-netwerkadres of Tailscale-adres nodig.",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop. Je kunt er vanaf hier diensten naar uitrollen en ze stoppen. Hij draait de images die zijn eigen catalogus vastlegt.",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop. Je kunt er vanaf hier diensten naar uitrollen en ze stoppen. Hij draait de images die zijn eigen catalogus vastlegt.",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "Docker onbereikbaar",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "Deze worker meldt zich, maar kan Docker niet bereiken, dus CashPilot kan zijn containers niet starten, stoppen of zien. Herstart de socketproxy op die machine (docker restart cashpilot-socket-proxy), of de worker als die geen proxy heeft.",
-    "source": "21682602f3d0"
+    "text": "Deze worker meldt zich, maar kan Docker niet bereiken, dus CashPilotClub kan zijn containers niet starten, stoppen of zien. Herstart de socketproxy op die machine (docker restart cashpilot-socket-proxy), of de worker als die geen proxy heeft.",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "Deze worker meldt zich, maar kan Docker niet bereiken, dus CashPilot kan zijn containers niet starten, stoppen of zien. Herstart de socketproxy op die machine: docker restart cashpilot-socket-proxy.",
-    "source": "2f93fc043f92"
+    "text": "Deze worker meldt zich, maar kan Docker niet bereiken, dus CashPilotClub kan zijn containers niet starten, stoppen of zien. Herstart de socketproxy op die machine: docker restart cashpilot-socket-proxy.",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "Deze worker meldt zich, maar kan Docker niet bereiken, dus CashPilot kan zijn containers niet starten, stoppen of zien. Herstart de workercontainer op die machine.",
-    "source": "814a83aa3e5e"
+    "text": "Deze worker meldt zich, maar kan Docker niet bereiken, dus CashPilotClub kan zijn containers niet starten, stoppen of zien. Herstart de workercontainer op die machine.",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "dubbele naam",
@@ -9432,8 +9432,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "De vlootpoort is dicht: <code>{path}</code> is geen geldige sleutel. Zet hem terug uit je back-up, of verwijder hem en herstart CashPilot om een nieuwe sleutel te maken. Met een nieuwe sleutel moet elke machine of telefoon die de sleutel van deze UI controleert de nieuwe krijgen. Het dashboard blijft werken.",
-    "source": "1c8ffc9ffa6b"
+    "text": "De vlootpoort is dicht: <code>{path}</code> is geen geldige sleutel. Zet hem terug uit je back-up, of verwijder hem en herstart CashPilotClub om een nieuwe sleutel te maken. Met een nieuwe sleutel moet elke machine of telefoon die de sleutel van deze UI controleert de nieuwe krijgen. Het dashboard blijft werken.",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "Sleutel kopiëren",
@@ -9448,8 +9448,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "De vlootpoort is dicht: andere gebruikers kunnen zijn sleutelbestand {path} lezen ({error}) en CashPilot kan het niet privé maken. Voer chmod 600 uit op het bestand, of geef het met chown aan de gebruiker waaronder CashPilot draait, en herstart CashPilot. CashPilot vervangt dit bestand nooit. Het dashboard blijft werken.",
-    "source": "32e507376ef9"
+    "text": "De vlootpoort is dicht: andere gebruikers kunnen zijn sleutelbestand {path} lezen ({error}) en CashPilotClub kan het niet privé maken. Voer chmod 600 uit op het bestand, of geef het met chown aan de gebruiker waaronder CashPilotClub draait, en herstart CashPilotClub. CashPilotClub vervangt dit bestand nooit. Het dashboard blijft werken.",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen machines en telefoons daar via TLS rapporteren zodra ze dat ondersteunen. Deze sleutel wordt getoond zodat ze hem dan kunnen controleren. Tot die tijd houdt hij geen andere machine tegen die zich als deze UI voordoet.",
@@ -9460,12 +9460,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "De vlootpoort is dicht: CashPilot kan zijn sleutelbestand {path} niet lezen ({error}). Herstel de eigenaar of de rechten van het bestand en herstart CashPilot. CashPilot vervangt dit bestand nooit. Het dashboard blijft werken.",
-    "source": "0ae6304873a4"
+    "text": "De vlootpoort is dicht: CashPilotClub kan zijn sleutelbestand {path} niet lezen ({error}). Herstel de eigenaar of de rechten van het bestand en herstart CashPilotClub. CashPilotClub vervangt dit bestand nooit. Het dashboard blijft werken.",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "De vlootpoort is dicht: CashPilot kon zijn sleutel niet schrijven in {path} ({error}).",
-    "source": "b39a3690799c"
+    "text": "De vlootpoort is dicht: CashPilotClub kon zijn sleutel niet schrijven in {path} ({error}).",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "een probe",
@@ -9500,8 +9500,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "Afscherming van CashPilot ({backend})",
-    "source": "cbb8e768eeef"
+    "text": "Afscherming van CashPilotClub ({backend})",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "Elk geblokkeerd bereik krijgt één testverbinding naar een ongebruikt adres; de eigen pakketteller van de afscherming laat zien dat ze die heeft verworpen.",
@@ -9620,12 +9620,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker is buitengesloten} other {# workers zijn buitengesloten}}. CashPilot weigert actief {w, plural, =1 {zijn} other {hun}} gedeelde sleutel omdat het inschrijven nooit is voltooid. Werk bij naar workerversie 1.0.0 of later. Zorg bij Docker-workers dat /data beschrijfbaar en blijvend is. Verwijder {w, plural, =1 {hem} other {ze}} daarna hieronder, zodat {w, plural, =1 {hij zich opnieuw kan inschrijven} other {ze zich opnieuw kunnen inschrijven}}.",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, one {# worker is buitengesloten} other {# workers zijn buitengesloten}}. CashPilotClub weigert actief {w, plural, =1 {zijn} other {hun}} gedeelde sleutel omdat het inschrijven nooit is voltooid. Werk bij naar workerversie 1.0.0 of later. Zorg bij Docker-workers dat /data beschrijfbaar en blijvend is. Verwijder {w, plural, =1 {hem} other {ze}} daarna hieronder, zodat {w, plural, =1 {hij zich opnieuw kan inschrijven} other {ze zich opnieuw kunnen inschrijven}}.",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker is buitengesloten} other {# workers zijn buitengesloten}} ({hidden, plural, one {# container} other {# containers}} hierboven niet meegeteld). CashPilot weigert actief {w, plural, =1 {zijn} other {hun}} gedeelde sleutel omdat het inschrijven nooit is voltooid. Werk bij naar workerversie 1.0.0 of later. Zorg bij Docker-workers dat /data beschrijfbaar en blijvend is. Verwijder daarna hieronder {w, plural, =1 {de buitengesloten worker} other {de buitengesloten workers}}, zodat {w, plural, =1 {hij zich opnieuw kan inschrijven} other {ze zich opnieuw kunnen inschrijven}}.",
-    "source": "c2c84815c929"
+    "text": "{w, plural, one {# worker is buitengesloten} other {# workers zijn buitengesloten}} ({hidden, plural, one {# container} other {# containers}} hierboven niet meegeteld). CashPilotClub weigert actief {w, plural, =1 {zijn} other {hun}} gedeelde sleutel omdat het inschrijven nooit is voltooid. Werk bij naar workerversie 1.0.0 of later. Zorg bij Docker-workers dat /data beschrijfbaar en blijvend is. Verwijder daarna hieronder {w, plural, =1 {de buitengesloten worker} other {de buitengesloten workers}}, zodat {w, plural, =1 {hij zich opnieuw kan inschrijven} other {ze zich opnieuw kunnen inschrijven}}.",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "De meettijd loopt voor op deze browser",
@@ -9888,8 +9888,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "Het uitgaande IP-adres verandert bij elke verbinding, dus CashPilot groepeert deze kopieën niet per IP-adres.",
-    "source": "015b68b9d4eb"
+    "text": "Het uitgaande IP-adres verandert bij elke verbinding, dus CashPilotClub groepeert deze kopieën niet per IP-adres.",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "Wisselend",
@@ -9908,8 +9908,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Niet gegroepeerd totdat CashPilot het uitgaande IP-adres ziet.",
-    "source": "66660d460b1c"
+    "text": "Niet gegroepeerd totdat CashPilotClub het uitgaande IP-adres ziet.",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "Uitgaand IP-adres nog niet gezien",
@@ -9964,16 +9964,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Vink dit aan als de aanbieder bij elke verbinding een nieuw uitgaand IP-adres geeft. CashPilot groepeert deze kopieën dan niet per IP-adres.",
-    "source": "3856ec4a4111"
+    "text": "Vink dit aan als de aanbieder bij elke verbinding een nieuw uitgaand IP-adres geeft. CashPilotClub groepeert deze kopieën dan niet per IP-adres.",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "Wisselend uitgaand IP-adres",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot toont nooit een opgeslagen gebruiker of wachtwoord. Laat het veld leeg om het te behouden. Als je de host of poort wijzigt, typ het dan opnieuw of vink Verwijderen aan.",
-    "source": "96197a513d6a"
+    "text": "CashPilotClub toont nooit een opgeslagen gebruiker of wachtwoord. Laat het veld leeg om het te behouden. Als je de host of poort wijzigt, typ het dan opnieuw of vink Verwijderen aan.",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "Opgeslagen geheimen",
@@ -10292,8 +10292,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Hij wordt hier uit de vloot verwijderd en stopt met melden. Hij sluit zich niet vanzelf weer aan: open op die computer Instellingen, kies Alles hier uitvoeren en daarna Aansluiten bij mijn CashPilot.",
-    "source": "5054ae29443d"
+    "text": "Hij wordt hier uit de vloot verwijderd en stopt met melden. Hij sluit zich niet vanzelf weer aan: open op die computer Instellingen, kies Alles hier uitvoeren en daarna Aansluiten bij mijn CashPilotClub.",
+    "source": "74f7e758fb67"
   },
   "fleet.remove.after_worker": {
     "text": "Hij wordt hier uit de vloot verwijderd, maar de worker zelf blijft draaien. Hij schrijft zich na een paar minuten met geweigerde levenssignalen vanzelf opnieuw in. Om hem direct terug te halen, verwijder je /data/.worker_key op die host en herstart je de container.",
@@ -10340,8 +10340,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "De client_id van deze worker, het id waarop CashPilot hem bijhoudt. Twee rijen met dezelfde naam hebben altijd verschillende id's; zo zie je welke welke is.",
-    "source": "15aa1271d206"
+    "text": "De client_id van deze worker, het id waarop CashPilotClub hem bijhoudt. Twee rijen met dezelfde naam hebben altijd verschillende id's; zo zie je welke welke is.",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "Start twee kortlevende probecontainers op deze host en toon wat een verdien-app kan bereiken: je LAN, deze host, een overlaynetwerk zoals Tailscale, cloudmetadata. Wijzigt geen enkele firewallregel.",
@@ -10380,8 +10380,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "Wat je elke maand betaalt om deze machine te huren, zoals een VPS, in de valuta die naast het veld staat. De huur wordt met die valuta opgeslagen. CashPilot trekt de huur af van wat de machine verdient.",
-    "source": "efe1a9cc9b3b"
+    "text": "Wat je elke maand betaalt om deze machine te huren, zoals een VPS, in de valuta die naast het veld staat. De huur wordt met die valuta opgeslagen. CashPilotClub trekt de huur af van wat de machine verdient.",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "{currency} per maand",
@@ -10404,8 +10404,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "Vermogen dat deze machine uit het stopcontact trekt, in watt. Zonder dit kan CashPilot niet zeggen wat de machine kost om te draaien.",
-    "source": "ec02c8f2abb4"
+    "text": "Vermogen dat deze machine uit het stopcontact trekt, in watt. Zonder dit kan CashPilotClub niet zeggen wat de machine kost om te draaien.",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "Opslaan",
@@ -10440,8 +10440,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "Vloot - CashPilot",
-    "source": "03e16879821f"
+    "text": "Vloot - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "{service} opnieuw uitrollen om hem achter de LAN-afscherming te zetten?\n\n- De worker leest de identiteit van de node, vervangt de container op het afgeschermde netwerk en controleert of de nieuwe dezelfde identiteit heeft.\n- Het datavolume blijft behouden. Als de identiteit verschilt, wordt de node gestopt gehouden en blijft het volume zoals het is.\n- De node is minder dan een minuut uit de lucht.",
@@ -10484,8 +10484,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "{hidden, plural, one {# container} other {# containers}} op {w, plural, one {# onbereikbare worker} other {# onbereikbare workers}} {hidden, plural, =1 {wordt} one {wordt} other {worden}} hierboven niet meegeteld. Ze blijven draaien en verdienen terwijl hun worker offline is. CashPilot kan ze alleen nu niet zien.",
-    "source": "38a98859656b"
+    "text": "{hidden, plural, one {# container} other {# containers}} op {w, plural, one {# onbereikbare worker} other {# onbereikbare workers}} {hidden, plural, =1 {wordt} one {wordt} other {worden}} hierboven niet meegeteld. Ze blijven draaien en verdienen terwijl hun worker offline is. CashPilotClub kan ze alleen nu niet zien.",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "{w, plural, one {# onbereikbare worker meldde} other {# onbereikbare workers meldden}} geen containers voordat ze offline gingen. Wat daar nu draait, wordt hierboven niet meegeteld.",
@@ -10500,8 +10500,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "CashPilot Desktop werkt zijn eigen apps bij.",
-    "source": "730aa3fb3fed"
+    "text": "CashPilotClub Desktop werkt zijn eigen apps bij.",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "Docker is nu niet bereikbaar op deze machine, dus de apps erop worden niet gecontroleerd.",
@@ -10540,8 +10540,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "De container van een app verandert alleen als de registry een nieuwe build heeft. De nieuwe container moet {seconds, plural, one {# seconde} other {# seconden}} zonder fouten draaien, anders zet CashPilot de oude terug. Een build die niet door deze controle komt, wordt op die machine niet opnieuw geprobeerd.",
-    "source": "cffc6a30db2a"
+    "text": "De container van een app verandert alleen als de registry een nieuwe build heeft. De nieuwe container moet {seconds, plural, one {# seconde} other {# seconden}} zonder fouten draaien, anders zet CashPilotClub de oude terug. Een build die niet door deze controle komt, wordt op die machine niet opnieuw geprobeerd.",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "Elke app op elke machine",
@@ -10676,20 +10676,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "Deze telefoon draait een oudere CashPilot Android-release dan de nieuwste gepubliceerde ({ref}). Installeer de nieuwere APK vanaf de releasepagina op GitHub.",
-    "source": "3df5b6ba4ba6"
+    "text": "Deze telefoon draait een oudere CashPilotClub Android-release dan de nieuwste gepubliceerde ({ref}). Installeer de nieuwere APK vanaf de releasepagina op GitHub.",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "v{version} beschikbaar",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "Er is een nieuwere release. CashPilot kondigt die voor deze server alleen aan. Wil je bijwerken via het dashboard, sta dan updates voor deze server toe in Instellingen, onder \"Over en updates\".",
-    "source": "525238b9f38c"
+    "text": "Er is een nieuwere release. CashPilotClub kondigt die voor deze server alleen aan. Wil je bijwerken via het dashboard, sta dan updates voor deze server toe in Instellingen, onder \"Over en updates\".",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Er is een nieuwere release. De worker van deze server stelt CASHPILOT_UPGRADE_MODE in, dus werk hem bij buiten CashPilot.",
-    "source": "80e4acbe24fe"
+    "text": "Er is een nieuwere release. De worker van deze server stelt CASHPILOT_UPGRADE_MODE in, dus werk hem bij buiten CashPilotClub.",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "Er is een nieuwere release. Werk deze server bij in Instellingen, onder \"Over en updates\".",
@@ -10708,8 +10708,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "Deze worker is ouder dan de versiemelding, dus CashPilot kan niet bepalen welke release het is. Werk hem bij om het te weten.",
-    "source": "651aae92102d"
+    "text": "Deze worker is ouder dan de versiemelding, dus CashPilotClub kan niet bepalen welke release het is. Werk hem bij om het te weten.",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "Deze worker zit op een andere releasereeks dan de UI ({ref}). Werk bij wat achterloopt. Op Unraid zijn de UI en de worker twee aparte apps, dus als je de ene bijwerkt, blijft de andere zoals hij is.",
@@ -10836,8 +10836,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "al uitgerold door CashPilot",
-    "source": "c2186dd2936e"
+    "text": "al uitgerold door CashPilotClub",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "er is een eerdere import opgeslagen; opslaan vervangt die",
@@ -10888,8 +10888,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "Deze bestanden stellen geen dienst in die CashPilot kan overnemen.",
-    "source": "bf141741cb60"
+    "text": "Deze bestanden stellen geen dienst in die CashPilotClub kan overnemen.",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "Niet geïmporteerd",
@@ -10940,12 +10940,12 @@
     "source": "873f57478d9c"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "De firewalltabel van CashPilot op deze host bevat niet alle regels die erin horen, dus een bereik dat geblokkeerd moet worden, kan bereikbaar zijn. De worker schrijft hem binnen 5 minuten en vóór de volgende uitrol opnieuw; controleer het daarna nog eens.",
-    "source": "7c1282f1f621"
+    "text": "De firewalltabel van CashPilotClub op deze host bevat niet alle regels die erin horen, dus een bereik dat geblokkeerd moet worden, kan bereikbaar zijn. De worker schrijft hem binnen 5 minuten en vóór de volgende uitrol opnieuw; controleer het daarna nog eens.",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "De firewalltabel van CashPilot staat niet op deze host. Verdien-apps op zijn netwerk hebben geen internet tot de worker hem opnieuw schrijft, wat hij elke 5 minuten en vóór elke uitrol probeert.",
-    "source": "fbe6d95568ca"
+    "text": "De firewalltabel van CashPilotClub staat niet op deze host. Verdien-apps op zijn netwerk hebben geen internet tot de worker hem opnieuw schrijft, wat hij elke 5 minuten en vóór elke uitrol probeert.",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "{service} ({container}) blokkeert {missing} niet voor het verkeer dat hij voor anderen doorgeeft. Rol hem opnieuw uit vanaf het dashboard om de lijst van de catalogus over te nemen.",
@@ -10956,8 +10956,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "De testverbinding van een verdien-app werd niet tegengehouden door de eigen regel van CashPilot voor {ranges}. Iets op deze host leidt dat verkeer om de afscherming heen.",
-    "source": "d84118eebe7e"
+    "text": "De testverbinding van een verdien-app werd niet tegengehouden door de eigen regel van CashPilotClub voor {ranges}. Iets op deze host leidt dat verkeer om de afscherming heen.",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "Deze host",
@@ -11004,8 +11004,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "Deze worker draait op Podman, dat CashPilot nog niet kan afschermen, dus deze verdien-apps zitten op het standaardnetwerk van Podman en kunnen je LAN en deze host bereiken: {names}.",
-    "source": "fe077c36b2c9"
+    "text": "Deze worker draait op Podman, dat CashPilotClub nog niet kan afschermen, dus deze verdien-apps zitten op het standaardnetwerk van Podman en kunnen je LAN en deze host bereiken: {names}.",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "CASHPILOT_CONTAINER_NETWORK is niet ingesteld, dus deze verdien-apps zitten op de standaardbridge van Docker naast je andere containers, en geen enkele regel kan ze eruit lichten: {names}.",
@@ -11056,8 +11056,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "CashPilot leest de inkomsten van deze dienst uit via een adres dat je zelf instelt ({url_args}), dus dat adres moet bereikbaar blijven vanaf de UI.",
-    "source": "a138f0fa588a"
+    "text": "CashPilotClub leest de inkomsten van deze dienst uit via een adres dat je zelf instelt ({url_args}), dus dat adres moet bereikbaar blijven vanaf de UI.",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "Poort {port} moet inkomende verbindingen accepteren, anders kan de node zijn werk niet doen.",
@@ -11112,16 +11112,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "Deze CashPilot-UI is een ontwikkelbuild, dus de opdracht kan niet aan een release worden vastgepind. Draai een uitgebrachte image om hem te krijgen.",
-    "source": "518777060326"
+    "text": "Deze CashPilotClub-UI is een ontwikkelbuild, dus de opdracht kan niet aan een release worden vastgepind. Draai een uitgebrachte image om hem te krijgen.",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "Deze CashPilot-UI-image bevat {name} niet, dus de download kan niet worden gecontroleerd.",
-    "source": "62b36a4ab7b5"
+    "text": "Deze CashPilotClub-UI-image bevat {name} niet, dus de download kan niet worden gecontroleerd.",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "{name} is geen hulpprogramma van CashPilot.",
-    "source": "295acdc22e01"
+    "text": "{name} is geen hulpprogramma van CashPilotClub.",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "Gekopieerd",
@@ -11412,8 +11412,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} heeft vorige maand {gross} verdiend. Zonder {missing, select, price {je stroomprijs} other {het stroomverbruik van deze machine}} kan CashPilot niet zeggen of dat de stroom dekt, en gokken zou erger zijn dan niets zeggen.",
-    "source": "ef79d650153d"
+    "text": "{name} heeft vorige maand {gross} verdiend. Zonder {missing, select, price {je stroomprijs} other {het stroomverbruik van deze machine}} kan CashPilotClub niet zeggen of dat de stroom dekt, en gokken zou erger zijn dan niets zeggen.",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} heeft de afgelopen 30 dagen niets meetbaars verdiend, dus hij verliest geld bij elke stroomprijs.",
@@ -11460,8 +11460,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "{name} rapporteert niet, dus CashPilot kan niet zien wat hij verdient. Niets hier zegt of het de moeite waard is om hem te laten draaien. De laatste cijfers die hij stuurde, zijn geen bewijs voor de situatie nu.",
-    "source": "94de10b3e3b4"
+    "text": "{name} rapporteert niet, dus CashPilotClub kan niet zien wat hij verdient. Niets hier zegt of het de moeite waard is om hem te laten draaien. De laatste cijfers die hij stuurde, zijn geen bewijs voor de situatie nu.",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "{name} verdient ongeveer {gross} per maand{heat, select, none {} other {, de warmte ervan is ongeveer {heat} waard,}} tegenover {rent} huur{power, select, none {} other { en ruwweg {power} aan elektriciteit}}.",
@@ -11476,16 +11476,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} kost {rent} per maand aan huur{power, select, none {} unknown {, plus elektriciteit waarvoor CashPilot nog geen prijs kan berekenen} other { en ruwweg {power} aan elektriciteit}}. CashPilot heeft nog niet gelezen wat de machine verdient, dus kan de twee niet tegen elkaar afwegen.",
-    "source": "1352c6c9c741"
+    "text": "{name} kost {rent} per maand aan huur{power, select, none {} unknown {, plus elektriciteit waarvoor CashPilotClub nog geen prijs kan berekenen} other { en ruwweg {power} aan elektriciteit}}. CashPilotClub heeft nog niet gelezen wat de machine verdient, dus kan de twee niet tegen elkaar afwegen.",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} heeft een huur ingesteld, maar er is nu geen wisselkoers naar USD beschikbaar, dus CashPilot kan de huur niet afwegen tegen wat de machine verdient.",
-    "source": "fec3c1fd3a55"
+    "text": "{name} heeft een huur ingesteld, maar er is nu geen wisselkoers naar USD beschikbaar, dus CashPilotClub kan de huur niet afwegen tegen wat de machine verdient.",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} verdient ongeveer {gross} per maand tegenover {rent} huur. Zonder {missing, select, price {je elektriciteitsprijs} other {het stroomverbruik van deze machine}} kan CashPilot de elektriciteit niet meerekenen. {losing, select, yes {Alleen de huur kost al {net} per maand meer dan de machine verdient.} other {Dus kan CashPilot nog niet zeggen of de machine zichzelf terugverdient.}}",
-    "source": "844929385066"
+    "text": "{name} verdient ongeveer {gross} per maand tegenover {rent} huur. Zonder {missing, select, price {je elektriciteitsprijs} other {het stroomverbruik van deze machine}} kan CashPilotClub de elektriciteit niet meerekenen. {losing, select, yes {Alleen de huur kost al {net} per maand meer dan de machine verdient.} other {Dus kan CashPilotClub nog niet zeggen of de machine zichzelf terugverdient.}}",
+    "source": "65efc8d21ee9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Even wachten na een recente fout van dit endpoint.",
@@ -11508,12 +11508,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "CashPilot leest dit saldo niet meer uit, dus de andere herinneringen ervoor raken verouderd.",
-    "source": "6c08673a025d"
+    "text": "CashPilotClub leest dit saldo niet meer uit, dus de andere herinneringen ervoor raken verouderd.",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "Vernieuw de {field} van {name} in CashPilot",
-    "source": "bc99f598f404"
+    "text": "Vernieuw de {field} van {name} in CashPilotClub",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{day} {month} {year}",
@@ -11584,16 +11584,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot: {name} kan worden uitbetaald",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub: {name} kan worden uitbetaald",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "Het sluit op {day} {month} {year} op een tijdstip dat de aanbieder niet vermeldt, dus de dag ervoor is de laatste veilige dag.",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, nu {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}} als het nog kan, het sluit vandaag",
-    "source": "171355453f33"
+    "text": "CashPilotClub: {name}, nu {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}} als het nog kan, het sluit vandaag",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "Uiterlijk {due}.",
@@ -11604,40 +11604,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot: {name}, nu {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}, de deadline is verstreken",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub: {name}, nu {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}, de deadline is verstreken",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot: {name}, {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub: {name}, {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot: {name}, is de uitbetaling binnengekomen?",
-    "source": "9b586553db52"
+    "text": "CashPilotClub: {name}, is de uitbetaling binnengekomen?",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot: {name}, uiterlijk vandaag {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub: {name}, uiterlijk vandaag {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot: {name}, uiterlijk morgen {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub: {name}, uiterlijk morgen {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot: {name}, binnen {days, plural, one {# dag} other {# dagen}} {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub: {name}, binnen {days, plural, one {# dag} other {# dagen}} {action, select, claim {claimen} withdraw {opnemen} keep-active {actief houden} renew {de inloggegevens vernieuwen} other {{action}}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "De aanbieder heeft dit misschien al afgeschreven, en het saldo is misschien weg.",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}. Open het CashPilot-dashboard, Geld dat wacht, om elk ervan te zien.",
-    "source": "e402e8b102ca"
+    "text": "{names}. Open het CashPilotClub-dashboard, Geld dat wacht, om elk ervan te zien.",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot: {n, plural, one {# ding} other {# dingen}} te doen voordat je geld verliest",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub: {n, plural, one {# ding} other {# dingen}} te doen voordat je geld verliest",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "Terug",
@@ -11688,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilot steunt zonder kosten voor jou.",
-    "source": "154015fa4558"
+    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilotClub steunt zonder kosten voor jou.",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "Cijfer {grade}",
@@ -11744,12 +11744,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "Welkom - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "Welkom - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Eén keer getoond in de containerlogboeken toen CashPilot voor het eerst startte, op een regel die begint met &ldquo;Setup token to create the owner account&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
-    "source": "e1184d50ebb4"
+    "text": "Eén keer getoond in de containerlogboeken toen CashPilotClub voor het eerst startte, op een regel die begint met &ldquo;Setup token to create the owner account&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “Setup token to create the owner account”.",
@@ -11776,8 +11776,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "Welkom bij CashPilot",
-    "source": "a93477472e4f"
+    "text": "Welkom bij CashPilotClub",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "Deze diensten draaien en verwachten een adres dat je ze niet hebt gegeven. Wat ze verdienen, gaat misschien naar een plek die jij niet kunt bereiken.",
@@ -11812,8 +11812,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "Buiten CashPilot ingesteld, niet gecontroleerd",
-    "source": "d953b56656f8"
+    "text": "Buiten CashPilotClub ingesteld, niet gecontroleerd",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "Op sommige machines geen uitrolverslag om te lezen",
@@ -11936,8 +11936,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Deze diensten bewaren een node-identiteit, een keystore of een wallet op schijf, en niets anders heeft daar een kopie van. CashPilot weigert deze volumes te verwijderen, maar kan ze niet beschermen tegen een gewiste schijf, een opnieuw opgebouwde machine of <code>docker volume rm</code>. Bewaar ergens anders een kopie en markeer daarna elke machine als geback-upt. De pagina vraagt het opnieuw als het volume verandert, en na zes maanden. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Hoe je herstelt</a>, of <a href=\"{base}/settings#set-restore\">herstel vanuit Instellingen</a>.",
-    "source": "50438d605db5"
+    "text": "Deze diensten bewaren een node-identiteit, een keystore of een wallet op schijf, en niets anders heeft daar een kopie van. CashPilotClub weigert deze volumes te verwijderen, maar kan ze niet beschermen tegen een gewiste schijf, een opnieuw opgebouwde machine of <code>docker volume rm</code>. Bewaar ergens anders een kopie en markeer daarna elke machine als geback-upt. De pagina vraagt het opnieuw als het volume verandert, en na zes maanden. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Hoe je herstelt</a>, of <a href=\"{base}/settings#set-restore\">herstel vanuit Instellingen</a>.",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "Maak hier een back-up van",
@@ -11980,8 +11980,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "Versleuteld op de machine, voordat het bestand die verlaat. Verlies je de wachtzin of de privésleutel, dan kan niemand dit bestand openen, ook CashPilot niet.",
-    "source": "813518ca205a"
+    "text": "Versleuteld op de machine, voordat het bestand die verlaat. Verlies je de wachtzin of de privésleutel, dan kan niemand dit bestand openen, ook CashPilotClub niet.",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "Wachtzin (12+ tekens)",
@@ -12052,8 +12052,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (alle rijen)",
-    "source": "9c9d06871433"
+    "text": "CashPilotClub CSV (alle rijen)",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly universal: inkomsten (op toerekeningsbasis)",
@@ -12108,8 +12108,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "Elke dienst in de catalogus, de machines die hem draaien en het adres waarnaar hij uitbetaalt. <em>Draait op</em> komt uit de eigen melding van elke machine, niet uit wat CashPilot ooit heeft uitgerold. Adressen worden gelezen uit de specificatie waarmee elke machine <em>echt is uitgerold</em>, of uit de draaiende container als het adres daarbinnen is ingesteld, dus wat je hier ziet, is wat je machines echt gebruiken. Diensten die je niet hebt uitgerold, staan ingeklapt onderaan: het moment om te ontdekken dat een dienst een wallet nodig heeft, is <em>voordat</em> je hem uitrolt.",
-    "source": "20fa02b86662"
+    "text": "Elke dienst in de catalogus, de machines die hem draaien en het adres waarnaar hij uitbetaalt. <em>Draait op</em> komt uit de eigen melding van elke machine, niet uit wat CashPilotClub ooit heeft uitgerold. Adressen worden gelezen uit de specificatie waarmee elke machine <em>echt is uitgerold</em>, of uit de draaiende container als het adres daarbinnen is ingesteld, dus wat je hier ziet, is wat je machines echt gebruiken. Diensten die je niet hebt uitgerold, staan ingeklapt onderaan: het moment om te ontdekken dat een dienst een wallet nodig heeft, is <em>voordat</em> je hem uitrolt.",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "Kon de uitbetalingsbestemmingen niet laden: {error}",
@@ -12160,8 +12160,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilot leest de inkomende overboekingen. Het meldt alleen dat een uitbetaling achterstallig lijkt bij een dienst die vanzelf uitbetaalt bij een minimum dat je niet kunt wijzigen, nadat het saldo een week boven dat minimum heeft gestaan en is blijven groeien, terwijl er nog nooit iets is binnengekomen.",
-    "source": "7e460ac73542"
+    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilotClub leest de inkomende overboekingen. Het meldt alleen dat een uitbetaling achterstallig lijkt bij een dienst die vanzelf uitbetaalt bij een minimum dat je niet kunt wijzigen, nadat het saldo een week boven dat minimum heeft gestaan en is blijven groeien, terwijl er nog nooit iets is binnengekomen.",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "overboekingen zijn binnengekomen",
@@ -12176,16 +12176,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "Geen enkele explorer die CashPilot kan gebruiken, toont overboekingen op Ethereum Classic.",
-    "source": "5ccfadb3401b"
+    "text": "Geen enkele explorer die CashPilotClub kan gebruiken, toont overboekingen op Ethereum Classic.",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "De explorer kon niet worden gelezen. CashPilot probeert het over een paar minuten opnieuw.",
-    "source": "62cee2d1aa56"
+    "text": "De explorer kon niet worden gelezen. CashPilotClub probeert het over een paar minuten opnieuw.",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "De geschiedenis is te lang om volledig te lezen, of een betaling staat nog open, dus CashPilot kan het nog niet zeggen.",
-    "source": "9f4bc18cf15e"
+    "text": "De geschiedenis is te lang om volledig te lezen, of een betaling staat nog open, dus CashPilotClub kan het nog niet zeggen.",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "Dit adres is niet geldig voor zijn blockchain.",
@@ -12208,16 +12208,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "De explorer beperkt het aantal verzoeken. CashPilot probeert het over een paar minuten opnieuw.",
-    "source": "7be832b7a9f6"
+    "text": "De explorer beperkt het aantal verzoeken. CashPilotClub probeert het over een paar minuten opnieuw.",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "Een uitbetaling in een token op Solana komt terecht op een tokenaccount dat niet in de geschiedenis van dit adres staat.",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "CashPilot kon niet vaststellen of er iets op dit adres is binnengekomen.",
-    "source": "09e1e77ae0a9"
+    "text": "CashPilotClub kon niet vaststellen of er iets op dit adres is binnengekomen.",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "Niet uitgerold",
@@ -12300,8 +12300,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "Uitbetalingen - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "Uitbetalingen - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "Je hebt het minimum van {threshold} bereikt — dit kan nu worden uitbetaald.",
@@ -12316,8 +12316,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "{name} draait al op {where}, achter hetzelfde publieke adres ({shared_ip}) als deze machine. Niemand heeft vastgelegd hoeveel apparaten deze dienst per IP toestaat, dus CashPilot kan je niet zeggen of dat in orde is of verspild — controleer de voorwaarden van de aanbieder voordat je op de tweede rekent.",
-    "source": "ca3b28e8f1ad"
+    "text": "{name} draait al op {where}, achter hetzelfde publieke adres ({shared_ip}) als deze machine. Niemand heeft vastgelegd hoeveel apparaten deze dienst per IP toestaat, dus CashPilotClub kan je niet zeggen of dat in orde is of verspild — controleer de voorwaarden van de aanbieder voordat je op de tweede rekent.",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "{name} draait al op {where}, achter hetzelfde publieke adres ({shared_ip}). Deze dienst noemt geen limiet voor apparaten per IP, maar beide instanties delen toch één verbinding, dus verwacht dat het paar ongeveer verdient wat één al verdient in plaats van het dubbele.",
@@ -12356,32 +12356,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "Deze machine heeft een NVIDIA-GPU. {name} bereikt die alleen via de NVIDIA Container Toolkit, en die kan CashPilot van hieruit niet zien. Als die niet is geïnstalleerd, installeer hem dan ({toolkit_url}) en voer `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` uit voordat je uitrolt.",
-    "source": "759c6e07cf82"
+    "text": "Deze machine heeft een NVIDIA-GPU. {name} bereikt die alleen via de NVIDIA Container Toolkit, en die kan CashPilotClub van hieruit niet zien. Als die niet is geïnstalleerd, installeer hem dan ({toolkit_url}) en voer `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` uit voordat je uitrolt.",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "Deze machine geeft zich uit als gehoste/VPS-server, en deze dienst vereist een residentieel IP-adres. Datacenteradressen worden meestal herkend en geweigerd — verwacht weinig of niets, en mogelijk een geblokkeerd account.",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "Deze machine is {fam} ({machine}) en {name} publiceert er geen build voor, alleen {have}. De container start niet: Docker haalt de verkeerde build op en die stopt met 'exec format error'. De enige uitzondering is een Docker die vreemde images onder emulatie draait (Docker Desktop met Rosetta, of binfmt/qemu), en dat kan CashPilot niet controleren.",
-    "source": "0cffd846eae2"
+    "text": "Deze machine is {fam} ({machine}) en {name} publiceert er geen build voor, alleen {have}. De container start niet: Docker haalt de verkeerde build op en die stopt met 'exec format error'. De enige uitzondering is een Docker die vreemde images onder emulatie draait (Docker Desktop met Rosetta, of binfmt/qemu), en dat kan CashPilotClub niet controleren.",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "Heeft minstens {min_storage} schijfruimte nodig die je maandenlang kunt vrijhouden. Uitbetalingen voor opslag bouwen langzaam op en een deel van het saldo wordt achtergehouden en vervalt als de node vroeg wordt opgegeven — een node één maand draaien is slechter dan er helemaal geen draaien.",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "Hiervoor is een residentieel IP-adres nodig. Op een VPS- of datacenterverbinding verdient de dienst doorgaans veel minder, of wordt het account meteen geblokkeerd. CashPilot kan je verbindingstype niet controleren, dus dit ligt bij jou.",
-    "source": "a670030ae375"
+    "text": "Hiervoor is een residentieel IP-adres nodig. Op een VPS- of datacenterverbinding verdient de dienst doorgaans veel minder, of wordt het account meteen geblokkeerd. CashPilotClub kan je verbindingstype niet controleren, dus dit ligt bij jou.",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "Er valt niets op — {name} zou hier normaal moeten werken.",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "Deze aanbieder verbiedt zijn software te draaien in Docker-containers, op virtuele machines, op thuisservers of om er geld mee te verdienen — en dat is precies wat CashPilot doet. De genoemde straf is opheffing zonder waarschuwing en annulering van elke openstaande betaling. Dit hier uitrollen betekent dat risico bewust aanvaarden.",
-    "source": "db83d6dede6e"
+    "text": "Deze aanbieder verbiedt zijn software te draaien in Docker-containers, op virtuele machines, op thuisservers of om er geld mee te verdienen — en dat is precies wat CashPilotClub doet. De genoemde straf is opheffing zonder waarschuwing en annulering van elke openstaande betaling. Dit hier uitrollen betekent dat risico bewust aanvaarden.",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "{name} deelt de GPU met {sharing}, dat al op deze machine draait. Verwacht dat elk minder verdient dan het alleen zou doen.",
@@ -12392,8 +12392,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "Wil minstens {min_bandwidth}. Daaronder draait de dienst nog, hij verdient alleen naar verhouding minder. CashPilot meet je verbinding niet.",
-    "source": "ecd1da928594"
+    "text": "Wil minstens {min_bandwidth}. Daaronder draait de dienst nog, hij verdient alleen naar verhouding minder. CashPilotClub meet je verbinding niet.",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "{name} verdient hier hoogstwaarschijnlijk niets. Je kunt de dienst toch uitrollen.",
@@ -12456,8 +12456,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "CashPilot kan op Podman verdien-apps nog niet met de afscherming van het LAN weghouden: de Docker-compatibele API behoudt de netwerkinstellingen niet waarop de afscherming leunt, dus {service, select, them {kunnen ze} other {kan {service}}} op deze worker niet achter de afscherming draaien. Voer {it, select, them {ze} other {het}} uit op Docker of op je eigen netwerk (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "0d9af079ff6d"
+    "text": "CashPilotClub kan op Podman verdien-apps nog niet met de afscherming van het LAN weghouden: de Docker-compatibele API behoudt de netwerkinstellingen niet waarop de afscherming leunt, dus {service, select, them {kunnen ze} other {kan {service}}} op deze worker niet achter de afscherming draaien. Voer {it, select, them {ze} other {het}} uit op Docker of op je eigen netwerk (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "het netwerk {network} bestaat niet, dus de LAN-afscherming is niet aanwezig",
@@ -12472,8 +12472,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "de laatste uitrol vanuit CashPilot is mislukt, dus de worker houdt elke container met deze naam gestopt, ook een die is teruggezet of met de hand is gestart, tot een uitrol vanuit CashPilot slaagt. Rol hem opnieuw uit vanaf het CashPilot-dashboard; hem met Docker starten heft dit niet op",
-    "source": "1f8e65d484f7"
+    "text": "de laatste uitrol vanuit CashPilotClub is mislukt, dus de worker houdt elke container met deze naam gestopt, ook een die is teruggezet of met de hand is gestart, tot een uitrol vanuit CashPilotClub slaagt. Rol hem opnieuw uit vanaf het CashPilotClub-dashboard; hem met Docker starten heft dit niet op",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "hij startte zonder adres op {network}, dus hij heeft geen netwerk",
@@ -12484,8 +12484,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "een herstel ervan is niet voltooid, dus de gegevens kunnen half geschreven zijn. Verwijder de dienst samen met zijn gegevens vanaf het CashPilot-dashboard en herstel daarna de back-up opnieuw",
-    "source": "df335b3cc4db"
+    "text": "een herstel ervan is niet voltooid, dus de gegevens kunnen half geschreven zijn. Verwijder de dienst samen met zijn gegevens vanaf het CashPilotClub-dashboard en herstel daarna de back-up opnieuw",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "hij kon na het starten niet worden teruggelezen ({error})",
@@ -12556,8 +12556,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "Een container met de naam {name} die CashPilot niet heeft aangemaakt, gebruikt de naam die de nieuwe tunnel nodig heeft.",
-    "source": "713d0d61b762"
+    "text": "Een container met de naam {name} die CashPilotClub niet heeft aangemaakt, gebruikt de naam die de nieuwe tunnel nodig heeft.",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "Herstel overgeslagen omdat een container in deze tunnel niet overeenkomt met de opgeslagen ID van de worker, of de worker er nog geen opgeslagen ID voor heeft.",
@@ -12572,12 +12572,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "Download vóór 1 februari je inkomstenexport van {year} voor je belastingen. Daarna begint CashPilot de eerste metingen van {year} te verwijderen.",
-    "source": "a002e412c5a1"
+    "text": "Download vóór 1 februari je inkomstenexport van {year} voor je belastingen. Daarna begint CashPilotClub de eerste metingen van {year} te verwijderen.",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: download je inkomstenexport van {year}",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub: download je inkomstenexport van {year}",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "Draait verdien-apps in een afgeschermde VM op deze host. Voer deze opdracht als root uit op de host. Die vraagt om je vlootsleutel en laat eerst zien wat hij gaat doen.",
@@ -12716,8 +12716,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot controleert op GitHub wat de nieuwste release is. De knop voert <code>docker compose pull &amp;&amp; docker compose up -d</code> voor je uit, vanuit een eenmalige hulpcontainer.</p><p>Hij installeert de nieuwste patch van de image-reeks die je compose-bestand vastlegt. Overstappen naar een nieuwere reeks betekent de image-tags aanpassen: lees eerst <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, werk dan eerst de UI-host bij en daarna elke worker.</p><p>Een installatie die niet door Compose wordt beheerd, krijgt in plaats daarvan de handmatige commando's.</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>CashPilotClub controleert op GitHub wat de nieuwste release is. De knop voert <code>docker compose pull &amp;&amp; docker compose up -d</code> voor je uit, vanuit een eenmalige hulpcontainer.</p><p>Hij installeert de nieuwste patch van de image-reeks die je compose-bestand vastlegt. Overstappen naar een nieuwere reeks betekent de image-tags aanpassen: lees eerst <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, werk dan eerst de UI-host bij en daarna elke worker.</p><p>Een installatie die niet door Compose wordt beheerd, krijgt in plaats daarvan de handmatige commando's.</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "De versie die elke server draait, en een knop die hem voor je bijwerkt.",
@@ -12764,12 +12764,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Alleen diensten met een ingebouwde collector staan hier. Elke collector leest je saldo bij de aanbieder uit met de login die je hier opgeeft.</p><p>Opslaan verstuurt alleen de velden van die dienst. Een geheim dat je leeg laat, houdt de opgeslagen waarde.</p><p>CashPilot verzamelt zelf, elke 60 minuten, tenzij <code>CASHPILOT_COLLECT_INTERVAL</code> iets anders aangeeft. Nu verzamelen leest alle diensten tegelijk uit, en het dashboard toont het resultaat even later.</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>Alleen diensten met een ingebouwde collector staan hier. Elke collector leest je saldo bij de aanbieder uit met de login die je hier opgeeft.</p><p>Opslaan verstuurt alleen de velden van die dienst. Een geheim dat je leeg laat, houdt de opgeslagen waarde.</p><p>CashPilotClub verzamelt zelf, elke 60 minuten, tenzij <code>CASHPILOT_COLLECT_INTERVAL</code> iets anders aangeeft. Nu verzamelen leest alle diensten tegelijk uit, en het dashboard toont het resultaat even later.</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "De logins waarmee CashPilot je saldo bij elke dienst uitleest. Je hoeft een dienst niet uit te rollen om hem te volgen: voeg gewoon je inloggegevens toe.",
-    "source": "b25d86c9d8d2"
+    "text": "De logins waarmee CashPilotClub je saldo bij elke dienst uitleest. Je hoeft een dienst niet uit te rollen om hem te volgen: voeg gewoon je inloggegevens toe.",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "Inkomsten verzamelen",
@@ -12836,8 +12836,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Meer informatie: welke instellingen nooit kunnen veranderen terwijl CashPilot draait",
-    "source": "d770cc7e8a7c"
+    "text": "Meer informatie: welke instellingen nooit kunnen veranderen terwijl CashPilotClub draait",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>Een instelling die met Docker <code>-e</code> is meegegeven, wordt als vergrendeld getoond. Drie instellingen kunnen tijdens het draaien helemaal niet veranderen:</p><ul><li>De sessiesleutel ondertekent de logins die al in gebruik zijn.</li><li>De datamap is waar de geopende database staat.</li><li>De vlootsleutel is wat ingeschreven workers al hebben.</li></ul>",
@@ -12848,8 +12848,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Instellingen die CashPilot één keer leest, bij het opstarten. Wil je er een wijzigen, stel hem dan in je compose-bestand of Unraid-template in en maak de container daarna opnieuw aan: voer docker compose up -d uit of pas de template toe. Alleen herstarten houdt de oude waarde.",
-    "source": "4b5d23230931"
+    "text": "Instellingen die CashPilotClub één keer leest, bij het opstarten. Wil je er een wijzigen, stel hem dan in je compose-bestand of Unraid-template in en maak de container daarna opnieuw aan: voer docker compose up -d uit of pas de template toe. Alleen herstarten houdt de oude waarde.",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "Omgeving",
@@ -12880,8 +12880,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>Een id blijft hier staan nadat je de dienst ervan verwijdert. Gebruik het om het apparaat bij de aanbieder te vinden, of om een nieuwe machine hetzelfde id te geven.</p><ul><li>Elke keer Tonen en Kopiëren wordt in het auditlogboek vastgelegd.</li><li>Wachtwoorden, sleutels en herstelzinnen van wallets worden hier nooit bewaard.</li><li>Wijzigen geeft een machine een nieuw id. Een id toevoegen bewaart een id waarmee CashPilot niet heeft uitgerold.</li><li>Alles downloaden vraagt om je wachtwoord, omdat het bestand elk id volledig bevat.</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>Een id blijft hier staan nadat je de dienst ervan verwijdert. Gebruik het om het apparaat bij de aanbieder te vinden, of om een nieuwe machine hetzelfde id te geven.</p><ul><li>Elke keer Tonen en Kopiëren wordt in het auditlogboek vastgelegd.</li><li>Wachtwoorden, sleutels en herstelzinnen van wallets worden hier nooit bewaard.</li><li>Wijzigen geeft een machine een nieuw id. Een id toevoegen bewaart een id waarmee CashPilotClub niet heeft uitgerold.</li><li>Alles downloaden vraagt om je wachtwoord, omdat het bestand elk id volledig bevat.</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "Het apparaat-id waarmee elke dienst is uitgerold, per machine. Een waarde blijft verborgen tot je hem toont of kopieert.",
@@ -12916,8 +12916,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Niets in de bestanden wordt uitgevoerd of opgehaald. CashPilot bewaart de bestanden niet.</p><p>Opgeslagen imports blijven hier versleuteld staan, zodat je ze later naar meer machines kunt uitrollen.</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>Niets in de bestanden wordt uitgevoerd of opgehaald. CashPilotClub bewaart de bestanden niet.</p><p>Opgeslagen imports blijven hier versleuteld staan, zodat je ze later naar meer machines kunt uitrollen.</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "Of plak in plaats daarvan één bestand",
@@ -12932,8 +12932,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Controleer eerst je bestanden. Daarna toont deze stap elke dienst die CashPilot kan overnemen.",
-    "source": "a4a75073f3ca"
+    "text": "Controleer eerst je bestanden. Daarna toont deze stap elke dienst die CashPilotClub kan overnemen.",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "Uitrollen",
@@ -12944,8 +12944,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Haal je diensten over uit money4band, CashFactory of InternetIncome. CashPilot laat zien wat het heeft gevonden voordat het iets opslaat.",
-    "source": "3bcadbc4469c"
+    "text": "Haal je diensten over uit money4band, CashFactory of InternetIncome. CashPilotClub laat zien wat het heeft gevonden voordat het iets opslaat.",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "Onderdelen van Instellingen",
@@ -13016,12 +13016,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "Toon de sleutel en kopieer hem. CashPilot vraagt eerst om je wachtwoord en legt het tonen vast in het auditlogboek.",
-    "source": "2fff7668adc1"
+    "text": "Toon de sleutel en kopieer hem. CashPilotClub vraagt eerst om je wachtwoord en legt het tonen vast in het auditlogboek.",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "Eén sleutel ontsleutelt alle inloggegevens die CashPilot opslaat.",
-    "source": "1e10389dc6c8"
+    "text": "Eén sleutel ontsleutelt alle inloggegevens die CashPilotClub opslaat.",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "Versleutelingssleutel voor inloggegevens",
@@ -13068,8 +13068,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Kies wat je stoort: het getal bij de bel en de pushmeldingen naar je telefoon. De lijst onder de bel en het dashboard tonen altijd elk probleem. Deze keuzes gelden voor iedereen die deze CashPilot gebruikt.",
-    "source": "db5920777918"
+    "text": "Kies wat je stoort: het getal bij de bel en de pushmeldingen naar je telefoon. De lijst onder de bel en het dashboard tonen altijd elk probleem. Deze keuzes gelden voor iedereen die deze CashPilotClub gebruikt.",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "Een verdien-app heeft mail verstuurd of je netwerk afgetast",
@@ -13152,16 +13152,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "Er is geen kanaal ingesteld, dus er verlaat geen pushmelding CashPilot. Meldingen verschijnen alleen bij de bel.",
-    "source": "76b73f2461c0"
+    "text": "Er is geen kanaal ingesteld, dus er verlaat geen pushmelding CashPilotClub. Meldingen verschijnen alleen bij de bel.",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "Alles",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Elke melding en elke herinnering. Zo begint CashPilot.",
-    "source": "ff7ef3aec387"
+    "text": "Elke melding en elke herinnering. Zo begint CashPilotClub.",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "Alleen geld",
@@ -13300,8 +13300,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "Instellingen - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "Instellingen - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "Terug",
@@ -13420,8 +13420,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "Installatiewizard - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "Installatiewizard - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name}, die vraagt om {why}",
@@ -13512,8 +13512,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "CashPilot stelt de {env_prefix}-variabelen zelf in; geweigerd: {blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "CashPilotClub stelt de {env_prefix}-variabelen zelf in; geweigerd: {blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "Uitrollen van de container mislukt",
@@ -13572,8 +13572,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "Dat bestand is geen CashPilot-back-upbundel",
-    "source": "bfa2ba22bbaf"
+    "text": "Dat bestand is geen CashPilotClub-back-upbundel",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "Dit bestand is verzegeld voor een sleutel, niet voor een wachtzin. De privésleutel ervan gaat nooit via het dashboard: herstel het met de stappen voor de opdrachtregel in de back-uphandleiding.",
@@ -13824,8 +13824,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "Werk CashPilot-Desktop bij, zodat het de exacte container bevestigt voordat die wordt vervangen.",
-    "source": "bdd0b6611372"
+    "text": "Werk CashPilotClub Desktop bij, zodat het de exacte container bevestigt voordat die wordt vervangen.",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "Volumekoppeling ''{source}'' is geblokkeerd",
@@ -13844,8 +13844,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "Deze worker draait {version, select, none {een nieuwere CashPilot} other {CashPilot {version}}} en vervangt een bestaande container alleen als de UI bevestigt welke container hij vervangt, en deze UI is te oud om dat te doen. Werk de UI bij en {then, select, start {start de kopie daarna opnieuw} other {rol daarna opnieuw uit}}. Er is niets gewijzigd.",
-    "source": "f535e7acbaea"
+    "text": "Deze worker draait {version, select, none {een nieuwere CashPilotClub} other {CashPilotClub {version}}} en vervangt een bestaande container alleen als de UI bevestigt welke container hij vervangt, en deze UI is te oud om dat te doen. Werk de UI bij en {then, select, start {start de kopie daarna opnieuw} other {rol daarna opnieuw uit}}. Er is niets gewijzigd.",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "De Docker-daemon van de worker antwoordde niet, dus hij kan de controle niet uitvoeren.",

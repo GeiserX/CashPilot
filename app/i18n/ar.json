@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "النشاط - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "النشاط - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "غير معروف",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "عطّل {name} هذا الحساب. لن تفيد إعادة التشغيل: وحده {name} يستطيع إعادة تفعيله، لذا تواصل مع فريق الدعم لديه. يترك CashPilot حاويات هذه الخدمة كما هي.",
-    "source": "45ce9a80687b"
+    "text": "عطّل {name} هذا الحساب. لن تفيد إعادة التشغيل: وحده {name} يستطيع إعادة تفعيله، لذا تواصل مع فريق الدعم لديه. يترك CashPilotClub حاويات هذه الخدمة كما هي.",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "فتح {container} اتصالات بريد إلى {n, plural, zero {# وجهة} one {وجهة واحدة} two {وجهتين} few {# وجهات} many {# وجهة} other {# وجهة}} على الإنترنت (المنفذ {ports}). لا سبب لدى تطبيقات الربح لإرسال البريد؛ وهكذا تتسبب عقدة الخروج في إدراج عنوانك مصدرًا للبريد العشوائي.",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "سياسة إعادة التشغيل الخاصة به هي «{policies}»، لذا لن يشغّله Docker مجددًا من تلقاء نفسه؛ وإعادة نشره من CashPilot تضبطها على unless-stopped.",
-    "source": "eec1e58e5954"
+    "text": "سياسة إعادة التشغيل الخاصة به هي «{policies}»، لذا لن يشغّله Docker مجددًا من تلقاء نفسه؛ وإعادة نشره من CashPilotClub تضبطها على unless-stopped.",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "شغّله من لوحة التحكم. إذا أوقفته عمدًا، فأوقفه من لوحة التحكم أيضًا: فالإيقاف من هناك يُبقي هذا التنبيه صامتًا.",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "يجد المالك المعرّف الكامل ورابط إضافته في جرس إشعارات CashPilot.",
-    "source": "4555f8d249af"
+    "text": "يجد المالك المعرّف الكامل ورابط إضافته في جرس إشعارات CashPilotClub.",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {جهاز منشور ليس ضمن حسابك في {name} ولا يربح لصالح أحد: {masked}.} zero {# أجهزة منشورة ليست ضمن حسابك في {name} ولا تربح لصالح أحد: {masked}.} one {جهاز منشور واحد ليس ضمن حسابك في {name} ولا يربح لصالح أحد: {masked}.} two {جهازان منشوران ليسا ضمن حسابك في {name} ولا يربحان لصالح أحد: {masked}.} few {# أجهزة منشورة ليست ضمن حسابك في {name} ولا تربح لصالح أحد: {masked}.} many {# جهازًا منشورًا ليست ضمن حسابك في {name} ولا تربح لصالح أحد: {masked}.} other {# جهاز منشور ليست ضمن حسابك في {name} ولا تربح لصالح أحد: {masked}.}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "لا يستطيع العامل «{name}» الوصول إلى Docker منذ {since} UTC. {fix} الطريقة: {doc} تستمر حاوياته في العمل، لكن CashPilot لا يستطيع تشغيلها أو إيقافها أو تحديثها.",
-    "source": "7d7ddb724179"
+    "text": "لا يستطيع العامل «{name}» الوصول إلى Docker منذ {since} UTC. {fix} الطريقة: {doc} تستمر حاوياته في العمل، لكن CashPilotClub لا يستطيع تشغيلها أو إيقافها أو تحديثها.",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "يحدث هذا بسبب تحديث لـ Docker يستبدل المقبس الخاص به. ربطُ مجلد المقبس في وكيل المقبس، بدلًا من ملف المقبس نفسه، يمنع تكرار ذلك.",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot: العامل «{name}» لا يستطيع الوصول إلى Docker",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub: العامل «{name}» لا يستطيع الوصول إلى Docker",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "لم يربح {name} شيئًا منذ أن بدأ CashPilot قراءته{span}. الأسباب الشائعة: الجهاز غير مرتبط بحسابك، أو لا يوجد لدى المزوّد طلب على عنوان IP الخاص بك أو على منطقتك بعد، أو لا يمكن الوصول إلى العقدة من الخارج. يزول هذا من تلقاء نفسه عندما ينمو الرصيد.",
-    "source": "4d73a8bac2f4"
+    "text": "لم يربح {name} شيئًا منذ أن بدأ CashPilotClub قراءته{span}. الأسباب الشائعة: الجهاز غير مرتبط بحسابك، أو لا يوجد لدى المزوّد طلب على عنوان IP الخاص بك أو على منطقتك بعد، أو لا يمكن الوصول إلى العقدة من الخارج. يزول هذا من تلقاء نفسه عندما ينمو الرصيد.",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "لم يربح {name} شيئًا منذ أن بدأ CashPilot قراءته في {since}{span}. الأسباب الشائعة: الجهاز غير مرتبط بحسابك، أو لا يوجد لدى المزوّد طلب على عنوان IP الخاص بك أو على منطقتك بعد، أو لا يمكن الوصول إلى العقدة من الخارج. يزول هذا من تلقاء نفسه عندما ينمو الرصيد.",
-    "source": "60d1bf6e7995"
+    "text": "لم يربح {name} شيئًا منذ أن بدأ CashPilotClub قراءته في {since}{span}. الأسباب الشائعة: الجهاز غير مرتبط بحسابك، أو لا يوجد لدى المزوّد طلب على عنوان IP الخاص بك أو على منطقتك بعد، أو لا يمكن الوصول إلى العقدة من الخارج. يزول هذا من تلقاء نفسه عندما ينمو الرصيد.",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "لم يربح {name} منذ {last}{span}؛ {rhythm}. الأسباب الشائعة: لا طلب على عنوان IP الخاص بك أو على منطقتك حاليًا، أو أُلغي ربط الجهاز بحسابك، أو لا يمكن الوصول إلى العقدة من الخارج. كثيرًا ما تهدأ الخدمات لفترة ثم تعود إلى النشاط؛ ويزول هذا من تلقاء نفسه عندما ينمو الرصيد.",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "يسجّل CashPilot أن {name} منشور، لكن لا توجد آلة تشغّله، لذا لا يحقق أرباحًا. انشره مجددًا، أو انسَ عملية النشر إذا كنت قد أزلته عمدًا.",
-    "source": "8b188173a79f"
+    "text": "يسجّل CashPilotClub أن {name} منشور، لكن لا توجد آلة تشغّله، لذا لا يحقق أرباحًا. انشره مجددًا، أو انسَ عملية النشر إذا كنت قد أزلته عمدًا.",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "يسجّل CashPilot أن {name} منشور (نُشر على {boxes})، لكن لا توجد آلة تشغّله، لذا لا يحقق أرباحًا. انشره مجددًا، أو انسَ عملية النشر إذا كنت قد أزلته عمدًا.",
-    "source": "231523c2b377"
+    "text": "يسجّل CashPilotClub أن {name} منشور (نُشر على {boxes})، لكن لا توجد آلة تشغّله، لذا لا يحقق أرباحًا. انشره مجددًا، أو انسَ عملية النشر إذا كنت قد أزلته عمدًا.",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "انخفض الرصيد بمقدار {amount} {currency} — هل كانت هذه دفعة؟ أكّدها أو ارفضها.",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "انخفض الرصيد بمقدار {amount}، وهو لا يقل عن الحد الأدنى للدفع لهذه الخدمة البالغ {threshold}. يعني ذلك عادةً أنك تلقيت دفعة — لكن تصحيحًا من المزوّد قد يبدو مطابقًا تمامًا، لذا لن يسجّله CashPilot دخلًا حتى تؤكد ذلك.",
-    "source": "1e4a2e11e77f"
+    "text": "انخفض الرصيد بمقدار {amount}، وهو لا يقل عن الحد الأدنى للدفع لهذه الخدمة البالغ {threshold}. يعني ذلك عادةً أنك تلقيت دفعة — لكن تصحيحًا من المزوّد قد يبدو مطابقًا تمامًا، لذا لن يسجّله CashPilotClub دخلًا حتى تؤكد ذلك.",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} س {m} د",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot: توقف {earner} عن العمل",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub: توقف {earner} عن العمل",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "أُضيف {svc} عبر {proxy} ({earner}) على {box}، لكن تلك الآلة لم تعد تشغّله، لذا لا يحقق أرباحًا. أضف النسخة مجددًا من صفحة الأسطول، أو أزلها من هناك إذا كنت قد أزلتها عمدًا.",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot: اختفى {earner} من {box}",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub: اختفى {earner} من {box}",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "لم يعد الحد الأقصى لحركة المرور لـ {proxy} يوقف نسخه (بدأت فترة جديدة، أو رُفع الحد أو أُلغي)، لكن CashPilot لم يُعِد تشغيل {svc} ({earner}) على {box}: فذلك سيستبدل حاوية لا يستطيع العامل مطابقتها مع المعرّف المحفوظ لديه. اضغط «تشغيل» لهذه النسخة ضمن «البروكسيات» في صفحة «الأسطول» لمراجعة الحاويات.",
-    "source": "9601247f268e"
+    "text": "لم يعد الحد الأقصى لحركة المرور لـ {proxy} يوقف نسخه (بدأت فترة جديدة، أو رُفع الحد أو أُلغي)، لكن CashPilotClub لم يُعِد تشغيل {svc} ({earner}) على {box}: فذلك سيستبدل حاوية لا يستطيع العامل مطابقتها مع المعرّف المحفوظ لديه. اضغط «تشغيل» لهذه النسخة ضمن «البروكسيات» في صفحة «الأسطول» لمراجعة الحاويات.",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot: يحتاج {svc} على {box} إلى موافقتك ليبدأ التشغيل",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub: يحتاج {svc} على {box} إلى موافقتك ليبدأ التشغيل",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "لم يذكر العامل السبب",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "تخطّى CashPilot استرداد {svc} عبر {proxy} على {box}. {reason}.",
-    "source": "ebf4ef5af0a6"
+    "text": "تخطّى CashPilotClub استرداد {svc} عبر {proxy} على {box}. {reason}.",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot: تم تخطّي استرداد {svc} على {box}",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub: تم تخطّي استرداد {svc} على {box}",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "النفق {tunnel} الخاص بـ {proxy} على {box} متوقف عن العمل منذ {since} UTC، لذا فالنسخ التي تخرج عبره ({copies}) لا منفذ لها ولا تحقق أرباحًا. شغّل إحداها من صفحة الأسطول، فذلك يعيد النفق، أو أزلها من هناك إذا كنت قد أزلت النفق عمدًا.",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot: توقف {tunnel} عن العمل",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub: توقف {tunnel} عن العمل",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "النفق {tunnel} الخاص بـ {proxy} لم يعد موجودًا على {box}، لذا فالنسخ التي تخرج عبره ({copies}) لا منفذ لها ولا تحقق أرباحًا. شغّل إحداها من صفحة الأسطول، فذلك يعيد النفق، أو أزلها من هناك إذا كنت قد أزلت النفق عمدًا.",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot: اختفى {tunnel} من {box}",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub: اختفى {tunnel} من {box}",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "بدأ تغيير نفق {proxy} على {box} منذ {age}، ولا يستطيع العامل إكماله. السبب: {reason}. النسخ الموجودة بالفعل في النفق الجديد {tunnel} ({copies}) تنتظر اكتماله، ولا يستطيع CashPilot معرفة ما إذا كانت تحقق أرباحًا حتى يكتمل. يعيد العامل المحاولة مع كل نبضة اتصال، لذا يزول هذا من تلقاء نفسه بمجرد إصلاح السبب. إذا كان البروكسي متوقفًا أو كانت بيانات تسجيل الدخول الخاصة به خاطئة، فأصلحه ضمن «البروكسيات» في صفحة «الأسطول».",
-    "source": "99a279ef2abb"
+    "text": "بدأ تغيير نفق {proxy} على {box} منذ {age}، ولا يستطيع العامل إكماله. السبب: {reason}. النسخ الموجودة بالفعل في النفق الجديد {tunnel} ({copies}) تنتظر اكتماله، ولا يستطيع CashPilotClub معرفة ما إذا كانت تحقق أرباحًا حتى يكتمل. يعيد العامل المحاولة مع كل نبضة اتصال، لذا يزول هذا من تلقاء نفسه بمجرد إصلاح السبب. إذا كان البروكسي متوقفًا أو كانت بيانات تسجيل الدخول الخاصة به خاطئة، فأصلحه ضمن «البروكسيات» في صفحة «الأسطول».",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot: تغيير نفق {proxy} على {box} عالق",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub: تغيير نفق {proxy} على {box} عالق",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{slug} على {worker}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}. أوقف CashPilot كل نسخة تعمل عبر هذا البروكسي.",
-    "source": "624a36f00f85"
+    "text": "{reason}. أوقف CashPilotClub كل نسخة تعمل عبر هذا البروكسي.",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}. تعذّر الإيقاف حتى الآن، وتُعاد المحاولة مع كل نبضة اتصال: {still}.",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "أرسل {name} على {box} {sent} في الساعة طوال {hours, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}؛ بينما أرسلت نسخه الأخرى {peers} في الساعة. إنه يعمل لكنه لا يتلقى أي عمل تقريبًا: اطّلع على سجلاته، وأعد تشغيله من لوحة التحكم إذا استمر ذلك. لا يعيد CashPilot تشغيله من تلقاء نفسه.",
-    "source": "7abbb6f034de"
+    "text": "أرسل {name} على {box} {sent} في الساعة طوال {hours, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}؛ بينما أرسلت نسخه الأخرى {peers} في الساعة. إنه يعمل لكنه لا يتلقى أي عمل تقريبًا: اطّلع على سجلاته، وأعد تشغيله من لوحة التحكم إذا استمر ذلك. لا يعيد CashPilotClub تشغيله من تلقاء نفسه.",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot: {name} على {box} لا يمرّر أي حركة مرور تقريبًا",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub: {name} على {box} لا يمرّر أي حركة مرور تقريبًا",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "أقل من {mb} MB",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot: عطّل {name} حسابك",
-    "source": "94f07c038039"
+    "text": "CashPilotClub: عطّل {name} حسابك",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot: وصل {name} إلى داخل شبكتك",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub: وصل {name} إلى داخل شبكتك",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot: أرسل {name} بريدًا",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub: أرسل {name} بريدًا",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot: فشل مُجمِّع {name}",
-    "source": "06b6121db594"
+    "text": "CashPilotClub: فشل مُجمِّع {name}",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot: فشل مُجمِّع {name} (رُفضت بيانات الاعتماد)",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub: فشل مُجمِّع {name} (رُفضت بيانات الاعتماد)",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot: فشل مُجمِّع {name} (تغيّرت الصفحة)",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub: فشل مُجمِّع {name} (تغيّرت الصفحة)",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot: فشل مُجمِّع {name} (تعذّر الوصول إلى المزوّد)",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub: فشل مُجمِّع {name} (تعذّر الوصول إلى المزوّد)",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot: جهاز {name} ليس ضمن حسابك",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub: جهاز {name} ليس ضمن حسابك",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot: هدأ {name}",
-    "source": "afea7d433510"
+    "text": "CashPilotClub: هدأ {name}",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot: اختفى {name} من إحدى الآلات",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub: اختفى {name} من إحدى الآلات",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot: {name} لا يعمل على أي آلة",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub: {name} لا يعمل على أي آلة",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot: {name} يحتاج إلى انتباهك",
-    "source": "3db986ced058"
+    "text": "CashPilotClub: {name} يحتاج إلى انتباهك",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot: انخفض رصيد {name} — هل كانت هذه دفعة؟",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub: انخفض رصيد {name} — هل كانت هذه دفعة؟",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot: بلغ {name} الحد الأقصى لحركة المرور",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub: بلغ {name} الحد الأقصى لحركة المرور",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot: توقف {name} عن العمل",
-    "source": "b765363bc589"
+    "text": "CashPilotClub: توقف {name} عن العمل",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot: انقطع اتصال العامل «{name}»",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub: انقطع اتصال العامل «{name}»",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "العامل «{name}»: لا توجد نبضة اتصال منذ أكثر من {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}. تستمر حاوياته في العمل وتحقيق الأرباح، لكن CashPilot لا يستطيع رؤيتها أو إدارتها حتى يعود الاتصال.",
-    "source": "9344797dec5a"
+    "text": "العامل «{name}»: لا توجد نبضة اتصال منذ أكثر من {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}. تستمر حاوياته في العمل وتحقيق الأرباح، لكن CashPilotClub لا يستطيع رؤيتها أو إدارتها حتى يعود الاتصال.",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "غير متصل منذ {since} UTC. تستمر حاوياته في العمل وتحقيق الأرباح، لكن CashPilot لا يستطيع رؤيتها أو إدارتها حتى يعود الاتصال.",
-    "source": "ae5bd0346708"
+    "text": "غير متصل منذ {since} UTC. تستمر حاوياته في العمل وتحقيق الأرباح، لكن CashPilotClub لا يستطيع رؤيتها أو إدارتها حتى يعود الاتصال.",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "يجب أن يكون الإجراء واحدًا من {actions}",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "هذه النسخة الاحتياطية ليست لخدمة موجودة في الكتالوج الخاص بـ CashPilot هذا.",
-    "source": "f98a0f7a78c3"
+    "text": "هذه النسخة الاحتياطية ليست لخدمة موجودة في الكتالوج الخاص بـ CashPilotClub هذا.",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "هوية هذه النسخة الاحتياطية تعمل بالفعل على {elsewhere}. آلتان بهوية واحدة تبدوان للمزوّد عقدة واحدة، وقد يدمجهما أو يحظرهما. أزل الخدمة من هناك أولًا؛ وإذا كانت تلك الآلة قد زالت نهائيًا، فاحذفها في صفحة الأسطول. وإذا كنت تعلم أنها تشغّل عقدة أخرى الآن، فاستخدم «نسيان» لصفوف هذه النسخة الاحتياطية الخاصة بها في الإعدادات، قسم معرّفات الأجهزة.",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "لا يستطيع {names} قراءة Docker الآن، لذا لا يستطيع CashPilot معرفة ما إذا كانت {slug} تعمل هناك.",
-    "source": "a70fc8a9bbb2"
+    "text": "لا يستطيع {names} قراءة Docker الآن، لذا لا يستطيع CashPilotClub معرفة ما إذا كانت {slug} تعمل هناك.",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "لا يمكن إزالة آخر مالك",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "يضيف CashPilot Desktop النسخ التي تعمل عبر بروكسي على ذلك الحاسوب فقط. انشر {name} عبر البروكسي من CashPilot Desktop هناك. لم يُنشر أي شيء.",
-    "source": "02bbc196b5df"
+    "text": "يضيف CashPilotClub Desktop النسخ التي تعمل عبر بروكسي على ذلك الحاسوب فقط. انشر {name} عبر البروكسي من CashPilotClub Desktop هناك. لم يُنشر أي شيء.",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "لا يستطيع CashPilot Desktop تلقّي هذا الطلب من لوحة التحكم.",
-    "source": "b1189e0adca8"
+    "text": "لا يستطيع CashPilotClub Desktop تلقّي هذا الطلب من لوحة التحكم.",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "يشغّل CashPilot Desktop نسخة واحدة من كل خدمة من هنا. أضف مزيدًا من النسخ على ذلك الحاسوب.",
-    "source": "cab3f528a406"
+    "text": "يشغّل CashPilotClub Desktop نسخة واحدة من كل خدمة من هنا. أضف مزيدًا من النسخ على ذلك الحاسوب.",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "يحدّث CashPilot Desktop نفسه من تطبيقه الخاص. اختر عامل Docker هنا.",
-    "source": "1ad25928927f"
+    "text": "يحدّث CashPilotClub Desktop نفسه من تطبيقه الخاص. اختر عامل Docker هنا.",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "اكتشف CashPilot عملية سحب لهذه الخدمة تنتظر في التنبيهات. أكّدها أو ارفضها أولًا، حتى لا تُحتسب عملية السحب نفسها مرتين.",
-    "source": "196202df99ab"
+    "text": "اكتشف CashPilotClub عملية سحب لهذه الخدمة تنتظر في التنبيهات. أكّدها أو ارفضها أولًا، حتى لا تُحتسب عملية السحب نفسها مرتين.",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "لم يُنشئ CashPilot هذا الملف، لذا لا يستطيع معرفة صاحب الهوية أو المحفظة التي بداخله. اكتب {service} لاستعادته على أي حال.",
-    "source": "4b1aeb58674a"
+    "text": "لم يُنشئ CashPilotClub هذا الملف، لذا لا يستطيع معرفة صاحب الهوية أو المحفظة التي بداخله. اكتب {service} لاستعادته على أي حال.",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "مفتاح التشفير الخاص بـ CashPilot مؤقت، لذا لن يخزّن بيانات الاعتماد. اضبط CASHPILOT_ENCRYPTION_KEY أو أصلح مجلد البيانات، ثم أعد التشغيل.",
-    "source": "49965aa0b15c"
+    "text": "مفتاح التشفير الخاص بـ CashPilotClub مؤقت، لذا لن يخزّن بيانات الاعتماد. اضبط CASHPILOT_ENCRYPTION_KEY أو أصلح مجلد البيانات، ثم أعد التشغيل.",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "غيّر صورة الحاوية بتعديل الخدمة المخصصة",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "حدّث CashPilot Desktop حتى يتمكن من التحقق من معرّف الحاوية بنفسه.",
-    "source": "d5bfd7f0c2ba"
+    "text": "حدّث CashPilotClub Desktop حتى يتمكن من التحقق من معرّف الحاوية بنفسه.",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "حدّث هذا العامل حتى يتمكن من التحقق من معرّف الحاوية بنفسه.",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "توجد حاوية بالفعل. حدّث العامل حتى يتمكن CashPilot من التعرّف عليها قبل استبدالها.",
-    "source": "387245593ca0"
+    "text": "توجد حاوية بالفعل. حدّث العامل حتى يتمكن CashPilotClub من التعرّف عليها قبل استبدالها.",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "تغيّرت الحاوية أو تحتاج إلى موافقة. راجعها واستخدم «إعادة النشر».",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "هذا الجهاز يرسل تقاريره إلى CashPilot فقط، لذا لا يستطيع الخادم النشر عليه أو التحكم فيه. أضف الخدمات من تطبيق CashPilot على ذلك الجهاز، أو اختر عامل Docker.",
-    "source": "b07aaae6514b"
+    "text": "هذا الجهاز يرسل تقاريره إلى CashPilotClub فقط، لذا لا يستطيع الخادم النشر عليه أو التحكم فيه. أضف الخدمات من تطبيق CashPilotClub على ذلك الجهاز، أو اختر عامل Docker.",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "لم تُبلغ {box} عمّا إذا كانت تشغّل الخدمات عبر بروكسي فقط؛ حدّثها. تحتفظ {name} بمسارها؛ لم يتغيّر شيء.",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "هذا الملف أكبر من أي نسخة احتياطية ينشئها CashPilot.",
-    "source": "6229f43be33a"
+    "text": "هذا الملف أكبر من أي نسخة احتياطية ينشئها CashPilotClub.",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "هذا الملف مختوم بمفتاح، لا بعبارة مرور. مفتاحه الخاص لا يمر أبدًا عبر لوحة التحكم: استعده بخطوات سطر الأوامر الواردة في دليل النسخ الاحتياطي.",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "طلب نشر غير صالح من CashPilot Desktop.",
-    "source": "e6df0ab42e5b"
+    "text": "طلب نشر غير صالح من CashPilotClub Desktop.",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "منفذ كتالوج غير صالح لـ {slug}: {exc}",
@@ -1356,16 +1356,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "تعمل هذه العقدة بالفعل بمحفظة أخرى، ولا يستبدل CashPilot المحفظة. لتغيير المحفظة، أزل الخدمة مع بياناتها أولًا. لم يُنشر أي شيء.",
-    "source": "452ee397aab6"
+    "text": "تعمل هذه العقدة بالفعل بمحفظة أخرى، ولا يستبدل CashPilotClub المحفظة. لتغيير المحفظة، أزل الخدمة مع بياناتها أولًا. لم يُنشر أي شيء.",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "لم تتم المصادقة",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "ليست حزمة نسخة احتياطية من CashPilot.",
-    "source": "e4ebb344cab4"
+    "text": "ليست حزمة نسخة احتياطية من CashPilotClub.",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "لم تعد {name} منشورة على هذه الآلة",
@@ -1412,8 +1412,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "حدّد العملة التي دُفع بها هذا السحب السابق. لا يفترض CashPilot عملة {currency} إلا لسحب بتاريخ اليوم.",
-    "source": "6269e2f732d0"
+    "text": "حدّد العملة التي دُفع بها هذا السحب السابق. لا يفترض CashPilotClub عملة {currency} إلا لسحب بتاريخ اليوم.",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "يجب أن تكون الفترة week أو month أو year أو all",
@@ -1536,8 +1536,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "لا تعمل {name} إلا على الآلة التي تحتفظ بمحفظتها. انشرها من CashPilot Desktop على تلك الآلة.",
-    "source": "6be0d779d9ba"
+    "text": "لا تعمل {name} إلا على الآلة التي تحتفظ بمحفظتها. انشرها من CashPilotClub Desktop على تلك الآلة.",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "تشغّل {box} الخدمات عبر بروكسي فقط، لذا لا يمكن لـ {name} العمل من عنوان IP الخاص بها. تحتفظ بمسارها؛ لم يتغيّر شيء.",
@@ -1644,12 +1644,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "تحظر شروط {name} تشغيلها في Docker أو في آلة افتراضية أو في خدمة استضافة، لذا لا يشغّلها CashPilot عبر بروكسي.",
-    "source": "bb4eaad9630d"
+    "text": "تحظر شروط {name} تشغيلها في Docker أو في آلة افتراضية أو في خدمة استضافة، لذا لا يشغّلها CashPilotClub عبر بروكسي.",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "تحظر شروط {name} تشغيلها في Docker أو في آلة افتراضية أو في خدمة استضافة، لذا لا يشغّلها CashPilot عبر بروكسي ({source}).",
-    "source": "09cc57cfda37"
+    "text": "تحظر شروط {name} تشغيلها في Docker أو في آلة افتراضية أو في خدمة استضافة، لذا لا يشغّلها CashPilotClub عبر بروكسي ({source}).",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "تحظر شروط {name} تشغيلها عبر بروكسي أو VPN.",
@@ -1716,8 +1716,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "هذا الخادم يعلن عن الإصدارات الجديدة فقط. في الإعدادات، حول البرنامج والتحديثات، اضبط التحديثات من CashPilot على مسموح لهذا الخادم، ثم حاول مرة أخرى.",
-    "source": "c241c70651c1"
+    "text": "هذا الخادم يعلن عن الإصدارات الجديدة فقط. في الإعدادات، حول البرنامج والتحديثات، اضبط التحديثات من CashPilotClub على مسموح لهذا الخادم، ثم حاول مرة أخرى.",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "يجب أن يكون وضع التحديث announce أو managed.",
@@ -1804,8 +1804,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "لم يؤكد العامل بعد. يسأله CashPilot مجددًا مع كل نبضة اتصال منه، ويحذف النسخة بمجرد أن يؤكد.",
-    "source": "184b97e4c2dd"
+    "text": "لم يؤكد العامل بعد. يسأله CashPilotClub مجددًا مع كل نبضة اتصال منه، ويحذف النسخة بمجرد أن يؤكد.",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "لم يُكمل هذا العامل التسجيل بعد، لذا لا يستطيع التحقق من تأكيد كلمة المرور. انتظر نبضة الاتصال التالية منه وحاول مرة أخرى.",
@@ -1840,12 +1840,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "يتعذّر تحليل عنوان هذا العامل، لذا لا يرسل إليه CashPilot أي شيء.",
-    "source": "a0e673796ddf"
+    "text": "يتعذّر تحليل عنوان هذا العامل، لذا لا يرسل إليه CashPilotClub أي شيء.",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "عنوان هذا العامل هو http:// غير مشفّر إلى {raw_url}، وهو ليس عنوانًا خاصًا، لذا لا يرسل إليه CashPilot أي شيء: فمفتاحه سيعبر الإنترنت دون تشفير. على ذلك العامل، اضبط CASHPILOT_WORKER_URL على عنوان https:// أو على عنوان http:// داخل شبكتك الخاصة: {private_hosts_text}.",
-    "source": "3e66e46136fb"
+    "text": "عنوان هذا العامل هو http:// غير مشفّر إلى {raw_url}، وهو ليس عنوانًا خاصًا، لذا لا يرسل إليه CashPilotClub أي شيء: فمفتاحه سيعبر الإنترنت دون تشفير. على ذلك العامل، اضبط CASHPILOT_WORKER_URL على عنوان https:// أو على عنوان http:// داخل شبكتك الخاصة: {private_hosts_text}.",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "لم ينتهِ هذا الخادم بعد من الانضمام إلى أسطولك، لذا ليس لديه مفتاح مؤكَّد بعد. انتظر نبضته التالية ثم أعد المحاولة.",
@@ -1864,8 +1864,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "هذا العامل أقدم من أن يُبقي العبارة السرية للمحفظة خارج CashPilot وخارج إعدادات الحاوية. حدّث العامل، ثم انشر مرة أخرى. لم يُنشر أي شيء.",
-    "source": "b28f06945a79"
+    "text": "هذا العامل أقدم من أن يُبقي العبارة السرية للمحفظة خارج CashPilotClub وخارج إعدادات الحاوية. حدّث العامل، ثم انشر مرة أخرى. لم يُنشر أي شيء.",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "عاملها أقدم من أن يعيد بناءها دون تشغيل نسخة متوقفة؛ حدّثه",
@@ -2024,24 +2024,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "عطّل {name} هذا الحساب، لذا لا يربح شيئًا ولا يستطيع CashPilot قراءة رصيده. لن تفيد إعادة التشغيل: تواصل مع {name} لاستعادته. يترك CashPilot حاويات هذه الخدمة كما هي.",
-    "source": "99eb281647ae"
+    "text": "عطّل {name} هذا الحساب، لذا لا يربح شيئًا ولا يستطيع CashPilotClub قراءة رصيده. لن تفيد إعادة التشغيل: تواصل مع {name} لاستعادته. يترك CashPilotClub حاويات هذه الخدمة كما هي.",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "عطّل {name} هذا الحساب، لذا لا يربح شيئًا ولا يمكن تحديث رصيده: {amount} هي آخر قراءة. لن تفيد إعادة التشغيل: تواصل مع {name} لاستعادته. يترك CashPilot حاويات هذه الخدمة كما هي.",
-    "source": "6dd4583688c7"
+    "text": "عطّل {name} هذا الحساب، لذا لا يربح شيئًا ولا يمكن تحديث رصيده: {amount} هي آخر قراءة. لن تفيد إعادة التشغيل: تواصل مع {name} لاستعادته. يترك CashPilotClub حاويات هذه الخدمة كما هي.",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "الحاوية لا تطابق الكتالوج: {what}. {fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "أعد نشرها هنا: يحتفظ CashPilot بالإعدادات التي نُشرت بها.",
-    "source": "06c867245756"
+    "text": "أعد نشرها هنا: يحتفظ CashPilotClub بالإعدادات التي نُشرت بها.",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "ليس لدى CashPilot أي سجل لطريقة نشرها، لذا لا يستطيع إعادة بنائها دون فقدان إعداداتها. أعد إنشاءها بالإعداد الوارد أعلاه، أو أزلها وانشرها مجددًا من صفحة الخدمة.",
-    "source": "97c459b8d935"
+    "text": "ليس لدى CashPilotClub أي سجل لطريقة نشرها، لذا لا يستطيع إعادة بنائها دون فقدان إعداداتها. أعد إنشاءها بالإعداد الوارد أعلاه، أو أزلها وانشرها مجددًا من صفحة الخدمة.",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "إصلاح بيانات الاعتماد",
@@ -2068,32 +2068,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "تعذّر على CashPilot التحقق من انتهاء صلاحية بيانات الاعتماد. أعد تحميل الصفحة للمحاولة مرة أخرى.",
-    "source": "238a4b736772"
+    "text": "تعذّر على CashPilotClub التحقق من انتهاء صلاحية بيانات الاعتماد. أعد تحميل الصفحة للمحاولة مرة أخرى.",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "تعذّر على CashPilot التحقق مما إذا كانت كل عمليات النشر المسجّلة لا تزال تعمل. أعد تحميل الصفحة للمحاولة مرة أخرى.",
-    "source": "7953aa8fabc4"
+    "text": "تعذّر على CashPilotClub التحقق مما إذا كانت كل عمليات النشر المسجّلة لا تزال تعمل. أعد تحميل الصفحة للمحاولة مرة أخرى.",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "تعذّر على CashPilot التحقق من الدفعات التي تنتظر ردًا. أعد تحميل الصفحة للمحاولة مرة أخرى.",
-    "source": "d7bc79f62dd0"
+    "text": "تعذّر على CashPilotClub التحقق من الدفعات التي تنتظر ردًا. أعد تحميل الصفحة للمحاولة مرة أخرى.",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "تعذّر على CashPilot قراءة هذا الرصيد. الرقم المعروض هو آخر رقم قرأه.",
-    "source": "0e93922bd723"
+    "text": "تعذّر على CashPilotClub قراءة هذا الرصيد. الرقم المعروض هو آخر رقم قرأه.",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "تعذّر على CashPilot تحميل قائمة العمال، لذا لا يستطيع معرفة الآلات التي ترسل تقاريرها.",
-    "source": "f9c815d7f988"
+    "text": "تعذّر على CashPilotClub تحميل قائمة العمال، لذا لا يستطيع معرفة الآلات التي ترسل تقاريرها.",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "لم ترسل تقريرًا منذ {when}. قد تكون حاوياتها لا تزال تعمل، لكن CashPilot لا يستطيع رؤيتها.",
-    "source": "5e642fb0f6fd"
+    "text": "لم ترسل تقريرًا منذ {when}. قد تكون حاوياتها لا تزال تعمل، لكن CashPilotClub لا يستطيع رؤيتها.",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "لم يرسل تقريرًا منذ {when}. قد تكون تطبيقاته لا تزال تعمل، لكن CashPilot لا يستطيع رؤيتها.",
-    "source": "310d72e4e6d2"
+    "text": "لم يرسل تقريرًا منذ {when}. قد تكون تطبيقاته لا تزال تعمل، لكن CashPilotClub لا يستطيع رؤيتها.",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "فتح الأسطول",
@@ -2112,8 +2112,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "لا يستطيع الهاتف معرفة ما إذا كان هذا التطبيق يعمل. امنح تطبيق CashPilot على الهاتف إذن الوصول إلى الإشعارات وإذن الوصول إلى بيانات الاستخدام حتى يتمكن من التحقق.",
-    "source": "b59092592b3a"
+    "text": "لا يستطيع الهاتف معرفة ما إذا كان هذا التطبيق يعمل. امنح تطبيق CashPilotClub على الهاتف إذن الوصول إلى الإشعارات وإذن الوصول إلى بيانات الاستخدام حتى يتمكن من التحقق.",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "تجديد",
@@ -2200,8 +2200,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "الإصدار CashPilot {latest} متاح — أنت تشغّل الإصدار {current}.",
-    "source": "01ecf4f8c665"
+    "text": "الإصدار CashPilotClub {latest} متاح — أنت تشغّل الإصدار {current}.",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "يُصلح CashPilotClub {version} مشكلة أمنية. أنت تستخدم {current}.",
@@ -2360,8 +2360,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "لعملية سحب لم يلتقطها CashPilot، مثل عملية أُجريت قبل تثبيته. تُحتسب ضمن إجمالي الأرباح.",
-    "source": "00e41359bf44"
+    "text": "لعملية سحب لم يلتقطها CashPilotClub، مثل عملية أُجريت قبل تثبيته. تُحتسب ضمن إجمالي الأرباح.",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "تعذّر تحميل عمليات السحب.",
@@ -2504,8 +2504,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "صورة Docker يديرها المجتمع وليست منشورة من المزوّد أو من CashPilot",
-    "source": "8c1b27ec08a2"
+    "text": "صورة Docker يديرها المجتمع وليست منشورة من المزوّد أو من CashPilotClub",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "متفاوت",
@@ -2564,8 +2564,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "الحد الأدنى لدى هذا المزوّد محدد بـ {min} والرصيد مسجّل بـ {currency}. ولا يمكن المقارنة بينهما دون سعر صرف، لذا لن يخمّن CashPilot. راجع لوحة تحكم المزوّد نفسه.",
-    "source": "e001290fe895"
+    "text": "الحد الأدنى لدى هذا المزوّد محدد بـ {min} والرصيد مسجّل بـ {currency}. ولا يمكن المقارنة بينهما دون سعر صرف، لذا لن يخمّن CashPilotClub. راجع لوحة تحكم المزوّد نفسه.",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "لا يمكن التحديد بعد",
@@ -2608,16 +2608,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "ليس لدى CashPilot مُجمِّع أرباح لهذه الخدمة بعد، لذا لا يستطيع قراءة رصيد. قد تظل تعمل وتربح — راجع لوحة تحكم المزوّد نفسه.",
-    "source": "8411c01a2630"
+    "text": "ليس لدى CashPilotClub مُجمِّع أرباح لهذه الخدمة بعد، لذا لا يستطيع قراءة رصيد. قد تظل تعمل وتربح — راجع لوحة تحكم المزوّد نفسه.",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "لم تُقرأ أي أرباح لهذه الخدمة بعد. أضف بيانات اعتمادها في الإعدادات ← تجميع الأرباح، أو انتظر التجميع التالي الذي يجري كل ساعة إن كنت قد أضفتها بالفعل.",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "{name} غير موجودة في كتالوج الخدمات، لذا لا يعرف CashPilot شيئًا عن طريقة السحب منها.",
-    "source": "272aedeadf0e"
+    "text": "{name} غير موجودة في كتالوج الخدمات، لذا لا يعرف CashPilotClub شيئًا عن طريقة السحب منها.",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>ملاحظات</strong> {notes}",
@@ -2900,12 +2900,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}.</strong> أضفت <code>{image}</code> بنفسك. تتلقى المتغيرات التي عيّنتها لها وتعمل دون أي صلاحيات إضافية، ودون أجهزة، ودون شبكة المضيف، ودون منافذ منشورة، وبحد ذاكرة قدره {mem}، ولا تحتفظ بالبيانات إلا في وحدة التخزين الخاصة بها، المركّبة على <code>{path}</code>. لا يستطيع CashPilot قراءة أرباحها، لذا لا تعرض لوحة التحكم أي رصيد لها. لا تشغّل إلا صور حاويات تثق بها.",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}.</strong> أضفت <code>{image}</code> بنفسك. تتلقى المتغيرات التي عيّنتها لها وتعمل دون أي صلاحيات إضافية، ودون أجهزة، ودون شبكة المضيف، ودون منافذ منشورة، وبحد ذاكرة قدره {mem}، ولا تحتفظ بالبيانات إلا في وحدة التخزين الخاصة بها، المركّبة على <code>{path}</code>. لا يستطيع CashPilotClub قراءة أرباحها، لذا لا تعرض لوحة التحكم أي رصيد لها. لا تشغّل إلا صور حاويات تثق بها.",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}.</strong> أضفت <code>{image}</code> بنفسك. تتلقى المتغيرات التي عيّنتها لها وتعمل دون أي صلاحيات إضافية، ودون أجهزة، ودون شبكة المضيف، ودون منافذ منشورة، وبحد ذاكرة قدره {mem}، ولا تحتفظ بأي بيانات بين عمليات إعادة النشر. لا يستطيع CashPilot قراءة أرباحها، لذا لا تعرض لوحة التحكم أي رصيد لها. لا تشغّل إلا صور حاويات تثق بها.",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}.</strong> أضفت <code>{image}</code> بنفسك. تتلقى المتغيرات التي عيّنتها لها وتعمل دون أي صلاحيات إضافية، ودون أجهزة، ودون شبكة المضيف، ودون منافذ منشورة، وبحد ذاكرة قدره {mem}، ولا تحتفظ بأي بيانات بين عمليات إعادة النشر. لا يستطيع CashPilotClub قراءة أرباحها، لذا لا تعرض لوحة التحكم أي رصيد لها. لا تشغّل إلا صور حاويات تثق بها.",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "الأمر (اختياري)",
@@ -2924,8 +2924,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "حذف الخدمة المخصصة {slug}؟ سينسى CashPilot تعريفها ومتغيراتها المحفوظة.",
-    "source": "32bab5e4d614"
+    "text": "حذف الخدمة المخصصة {slug}؟ سينسى CashPilotClub تعريفها ومتغيراتها المحفوظة.",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "حُذفت {slug}",
@@ -2940,12 +2940,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "لم يراجع CashPilot صورة الحاوية التي تضيفها هنا. تحصل على المتغيرات التي تعيّنها وتعمل بالقيود نفسها المفروضة على كل خدمة في الكتالوج: دون صلاحيات إضافية، ودون أجهزة، ودون شبكة المضيف، ودون منافذ منشورة. لا يستطيع CashPilot قراءة أرباحها.",
-    "source": "cc5e1ea54590"
+    "text": "لم يراجع CashPilotClub صورة الحاوية التي تضيفها هنا. تحصل على المتغيرات التي تعيّنها وتعمل بالقيود نفسها المفروضة على كل خدمة في الكتالوج: دون صلاحيات إضافية، ودون أجهزة، ودون شبكة المضيف، ودون منافذ منشورة. لا يستطيع CashPilotClub قراءة أرباحها.",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "شغّل صورة حاوية غير مدرجة في الكتالوج، من Docker Hub أو من أي سجل. ينشرها CashPilot بالقيود نفسها المفروضة على كل خدمة في الكتالوج، لكنه لا يستطيع قراءة أرباحها.",
-    "source": "2436b6650d4d"
+    "text": "شغّل صورة حاوية غير مدرجة في الكتالوج، من Docker Hub أو من أي سجل. ينشرها CashPilotClub بالقيود نفسها المفروضة على كل خدمة في الكتالوج، لكنه لا يستطيع قراءة أرباحها.",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "متغيرات البيئة",
@@ -3020,8 +3020,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "صورة حاوية قدّمها المستخدم، لم يراجعها CashPilot",
-    "source": "227f42221ab8"
+    "text": "صورة حاوية قدّمها المستخدم، لم يراجعها CashPilotClub",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "دون تغيير",
@@ -3068,12 +3068,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "يشغّل CashPilot Desktop نسخة واحدة من كل خدمة من هنا",
-    "source": "5e2dc6ef6975"
+    "text": "يشغّل CashPilotClub Desktop نسخة واحدة من كل خدمة من هنا",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop: يشغّل صورة الحاوية التي يثبّتها كتالوجه الخاص، نسخة واحدة لكل خدمة",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop: يشغّل صورة الحاوية التي يثبّتها كتالوجه الخاص، نسخة واحدة لكل خدمة",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "املأ جميع الحقول المطلوبة",
@@ -3144,20 +3144,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}: لا تزال هذه النسخ تستخدم اسم الجهاز الذي كانت تحصل عليه كل آلة قبل أن يمنح CashPilot كل آلة اسمًا خاصًا بها.\n\n{lines}\n\nيعيد «موافق» تسميتها، فيحتسب المزوّد كل آلة على حدة. وقد يدرجها أجهزةً جديدة. يُبقي «إلغاء» الأسماء الحالية.",
-    "source": "77655dcd676d"
+    "text": "{slug}: لا تزال هذه النسخ تستخدم اسم الجهاز الذي كانت تحصل عليه كل آلة قبل أن يمنح CashPilotClub كل آلة اسمًا خاصًا بها.\n\n{lines}\n\nيعيد «موافق» تسميتها، فيحتسب المزوّد كل آلة على حدة. وقد يدرجها أجهزةً جديدة. يُبقي «إلغاء» الأسماء الحالية.",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}: لا تزال هذه النسخ تستخدم اسم الجهاز الذي كانت تحصل عليه كل آلة قبل أن يمنح CashPilot كل آلة اسمًا خاصًا بها.\n\n{lines}\n\nلم تُعَد تسميتها:\n{skipped}\n\nيعيد «موافق» تسميتها، فيحتسب المزوّد كل آلة على حدة. وقد يدرجها أجهزةً جديدة. يُبقي «إلغاء» الأسماء الحالية.",
-    "source": "e48d434fbd94"
+    "text": "{slug}: لا تزال هذه النسخ تستخدم اسم الجهاز الذي كانت تحصل عليه كل آلة قبل أن يمنح CashPilotClub كل آلة اسمًا خاصًا بها.\n\n{lines}\n\nلم تُعَد تسميتها:\n{skipped}\n\nيعيد «موافق» تسميتها، فيحتسب المزوّد كل آلة على حدة. وقد يدرجها أجهزةً جديدة. يُبقي «إلغاء» الأسماء الحالية.",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}: تحتاج إلى {missing}، وليس لديها أي سجل له. انشرها مرة أخرى بعد ملء هذه القيم لإعادة تسميتها.",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "تغيير عدد النسخ لـ {slug}؟ سيستبدل CashPilot حاوياتها الحالية على الآلات التي غيّرت فيها العدد.",
-    "source": "ea83c8f857e0"
+    "text": "تغيير عدد النسخ لـ {slug}؟ سيستبدل CashPilotClub حاوياتها الحالية على الآلات التي غيّرت فيها العدد.",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "أفهم أن هذه الحاوية تستخدم صورة طرف ثالث وستتلقى بيانات اعتماد حسابي.",
@@ -3324,8 +3324,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "تُقرأ هذه القيم من البيئة عند بدء تشغيل CashPilot، لذا فإن تغيير إحداها هنا لا يسري مفعوله. اضبطها في ملف <code>docker-compose.yml</code> ثم شغّل <code>docker compose up -d</code>، أو غيّرها في قالب Unraid وطبّقه. كلاهما يعيد إنشاء الحاوية؛ أما إعادة التشغيل وحدها فتُبقي القيمة القديمة. الحفظ يخزّن القيمة لكن لا شيء يقرؤها بعد ذلك — ويُبقى الحقل حتى تظل القيمة المخزّنة الحالية مرئية بدلًا من أن تختفي.",
-    "source": "921a22ea4746"
+    "text": "تُقرأ هذه القيم من البيئة عند بدء تشغيل CashPilotClub، لذا فإن تغيير إحداها هنا لا يسري مفعوله. اضبطها في ملف <code>docker-compose.yml</code> ثم شغّل <code>docker compose up -d</code>، أو غيّرها في قالب Unraid وطبّقه. كلاهما يعيد إنشاء الحاوية؛ أما إعادة التشغيل وحدها فتُبقي القيمة القديمة. الحفظ يخزّن القيمة لكن لا شيء يقرؤها بعد ذلك — ويُبقى الحقل حتى تظل القيمة المخزّنة الحالية مرئية بدلًا من أن تختفي.",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "لا تظهر هنا إلا الإعدادات غير المقفلة.",
@@ -3396,16 +3396,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "حدّث CashPilot Desktop",
-    "source": "8cd91e4b89f6"
+    "text": "حدّث CashPilotClub Desktop",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "شغّل CashPilot Desktop مع متغير البيئة CASHPILOT_EARNER_SECRETS=file، ثم أعد نشر كل تطبيق ربح",
-    "source": "38927a7dedc3"
+    "text": "شغّل CashPilotClub Desktop مع متغير البيئة CASHPILOT_EARNER_SECRETS=file، ثم أعد نشر كل تطبيق ربح",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, zero {أعد نشر # تطبيق ربح في CashPilot Desktop} one {أعد نشر تطبيق ربح واحد في CashPilot Desktop} two {أعد نشر تطبيقَي ربح في CashPilot Desktop} few {أعد نشر # تطبيقات ربح في CashPilot Desktop} many {أعد نشر # تطبيق ربح في CashPilot Desktop} other {أعد نشر # تطبيق ربح في CashPilot Desktop}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, zero {أعد نشر # تطبيق ربح في CashPilotClub Desktop} one {أعد نشر تطبيق ربح واحد في CashPilotClub Desktop} two {أعد نشر تطبيقَي ربح في CashPilotClub Desktop} few {أعد نشر # تطبيقات ربح في CashPilotClub Desktop} many {أعد نشر # تطبيق ربح في CashPilotClub Desktop} other {أعد نشر # تطبيق ربح في CashPilotClub Desktop}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "وضع الملف مُفعّل",
@@ -3596,12 +3596,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "تعذّر على CashPilot قراءة قائمة العمال، لذا لا يعرف هذا المضيف",
-    "source": "9157804752dc"
+    "text": "تعذّر على CashPilotClub قراءة قائمة العمال، لذا لا يعرف هذا المضيف",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "لا يعرف CashPilot أي مضيف يشغّل هذه الخدمة",
-    "source": "816e33fb1daa"
+    "text": "لا يعرف CashPilotClub أي مضيف يشغّل هذه الخدمة",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, zero {لم يُبلغ # مضيف.} one {لم يُبلغ مضيف واحد.} two {لم يُبلغ مضيفان.} few {لم يُبلغ # مضيفين.} many {لم يُبلغ # مضيفًا.} other {لم يُبلغ # مضيف.}}",
@@ -3612,40 +3612,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "أضف آلة وخدمة إلى CashPilot أولًا.",
-    "source": "889b7a55ba37"
+    "text": "أضف آلة وخدمة إلى CashPilotClub أولًا.",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "معرّف لم ينشر به CashPilot، مثل معرّف من قبل أن تستخدم CashPilot. يُحفظ هنا ويُعرض عليك عند نشر هذه الخدمة مرة أخرى. لا يعامله CashPilot على أنه يعمل على الآلة.",
-    "source": "1222dcc6da78"
+    "text": "معرّف لم ينشر به CashPilotClub، مثل معرّف من قبل أن تستخدم CashPilotClub. يُحفظ هنا ويُعرض عليك عند نشر هذه الخدمة مرة أخرى. لا يعامله CashPilotClub على أنه يعمل على الآلة.",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "ملف نسخة احتياطية أنشأه CashPilot هذا أو استعاده. استعادته مرة أخرى لا تحتاج إلى تأكيد مكتوب.",
-    "source": "c916e75a48d6"
+    "text": "ملف نسخة احتياطية أنشأه CashPilotClub هذا أو استعاده. استعادته مرة أخرى لا تحتاج إلى تأكيد مكتوب.",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "الآلة",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "أبلغت عنه العقدة نفسها، ولم يتحقق منه CashPilot.",
-    "source": "8c16b4ce487d"
+    "text": "أبلغت عنه العقدة نفسها، ولم يتحقق منه CashPilotClub.",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "تغيير",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "تغيير {label} الخاص بـ {service} على {box}؟ سيعيد CashPilot بناء نسخ هذه الخدمة على هذا العامل ونسخها العاملة عبر بروكسي. قد يرى المزوّد أجهزة جديدة.",
-    "source": "d0238e8da5c3"
+    "text": "تغيير {label} الخاص بـ {service} على {box}؟ سيعيد CashPilotClub بناء نسخ هذه الخدمة على هذا العامل ونسخها العاملة عبر بروكسي. قد يرى المزوّد أجهزة جديدة.",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "تعذّر تغيير المعرّف: {error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "ينشئ CashPilot حاوية {service} على {box} من جديد بالمعرّف الجديد، ولا يغيّر شيئًا آخر. وبالنسبة إلى المزوّد فهي جهاز جديد. تأخذ نسخها الإضافية ونسخها عبر بروكسي على هذه الآلة معرّفات مشتقة من المعرّف الجديد: العاملة منها تتغيّر الآن، والنسخة المتوقفة عبر بروكسي تحتفظ بمعرّفها القديم حتى تضيفها إلى البروكسي الخاص بها مرة أخرى.",
-    "source": "e15809d1ec04"
+    "text": "ينشئ CashPilotClub حاوية {service} على {box} من جديد بالمعرّف الجديد، ولا يغيّر شيئًا آخر. وبالنسبة إلى المزوّد فهي جهاز جديد. تأخذ نسخها الإضافية ونسخها عبر بروكسي على هذه الآلة معرّفات مشتقة من المعرّف الجديد: العاملة منها تتغيّر الآن، والنسخة المتوقفة عبر بروكسي تحتفظ بمعرّفها القديم حتى تضيفها إلى البروكسي الخاص بها مرة أخرى.",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}: ملاحظات التغيير: {notes}",
@@ -3712,16 +3712,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "نسيان معرّف الجهاز هذا؟ لن يتمكن CashPilot من عرضه أو اقتراحه مرة أخرى.",
-    "source": "0e57c8cfbdd7"
+    "text": "نسيان معرّف الجهاز هذا؟ لن يتمكن CashPilotClub من عرضه أو اقتراحه مرة أخرى.",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "تعذّر نسيان المعرّف: {error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "نسيان معرّف الجهاز هذا؟ لم يؤكد العامل هذا النشر قط، لذا قد تبدأ الآلة به مع ذلك. ولن يحذّرك CashPilot بعد ذلك قبل أن تستخدم آلة أخرى المعرّف نفسه.",
-    "source": "40cf3f90a7e0"
+    "text": "نسيان معرّف الجهاز هذا؟ لم يؤكد العامل هذا النشر قط، لذا قد تبدأ الآلة به مع ذلك. ولن يحذّرك CashPilotClub بعد ذلك قبل أن تستخدم آلة أخرى المعرّف نفسه.",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "تعذّر تحميل الخدمات والآلات: {error}",
@@ -3752,8 +3752,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "ليس لدى CashPilot أي معرّف سابق محفوظ لهذا الحقل.",
-    "source": "677ffa49245a"
+    "text": "ليس لدى CashPilotClub أي معرّف سابق محفوظ لهذا الحقل.",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "تعذّرت قراءة المعرّفات السابقة: {error}",
@@ -3844,12 +3844,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "اتركه فارغًا لاستخدام صورة الحاوية الواردة في الكتالوج. تتلقى صورة الحاوية المخصصة بيانات اعتماد {name} الخاصة بك وتعمل بما يمنحه الكتالوج لـ {name} بالضبط: دون صلاحيات أو أجهزة أو منافذ إضافية. يحتفظ بها CashPilot في كل إعادة نشر حتى تُفرغ هذا الحقل.",
-    "source": "bcac1b8bed10"
+    "text": "اتركه فارغًا لاستخدام صورة الحاوية الواردة في الكتالوج. تتلقى صورة الحاوية المخصصة بيانات اعتماد {name} الخاصة بك وتعمل بما يمنحه الكتالوج لـ {name} بالضبط: دون صلاحيات أو أجهزة أو منافذ إضافية. يحتفظ بها CashPilotClub في كل إعادة نشر حتى تُفرغ هذا الحقل.",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "اتركه فارغًا لاستخدام صورة الحاوية الواردة في الكتالوج (<code>{image}</code>). تتلقى صورة الحاوية المخصصة بيانات اعتماد {name} الخاصة بك وتعمل بما يمنحه الكتالوج لـ {name} بالضبط: دون صلاحيات أو أجهزة أو منافذ إضافية. يحتفظ بها CashPilot في كل إعادة نشر حتى تُفرغ هذا الحقل.",
-    "source": "b76b9110a48e"
+    "text": "اتركه فارغًا لاستخدام صورة الحاوية الواردة في الكتالوج (<code>{image}</code>). تتلقى صورة الحاوية المخصصة بيانات اعتماد {name} الخاصة بك وتعمل بما يمنحه الكتالوج لـ {name} بالضبط: دون صلاحيات أو أجهزة أو منافذ إضافية. يحتفظ بها CashPilotClub في كل إعادة نشر حتى تُفرغ هذا الحقل.",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "صورة الحاوية",
@@ -3896,8 +3896,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "يحتوي CASHPILOT_ENCRYPTION_KEY على المفتاح نفسه. احذف النسخة الموجودة في مجلد البيانات، وسيقرأ CashPilot المفتاح من المتغير من ذلك الحين.",
-    "source": "40c7bb91f6c6"
+    "text": "يحتوي CASHPILOT_ENCRYPTION_KEY على المفتاح نفسه. احذف النسخة الموجودة في مجلد البيانات، وسيقرأ CashPilotClub المفتاح من المتغير من ذلك الحين.",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "تعذّر تحميل حالة المفتاح: {error}",
@@ -3920,8 +3920,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "بعد ذلك، لا يستطيع CashPilot قراءة بيانات الاعتماد الخاصة بك إلا بالمفتاح الذي تحتفظ به خارج مجلد البيانات. تأكّد أولًا من أن تلك النسخة في أمان.",
-    "source": "53358aec8075"
+    "text": "بعد ذلك، لا يستطيع CashPilotClub قراءة بيانات الاعتماد الخاصة بك إلا بالمفتاح الذي تحتفظ به خارج مجلد البيانات. تأكّد أولًا من أن تلك النسخة في أمان.",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "حذف {path}؟",
@@ -3980,16 +3980,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "أضاف CashPilot هذا الجهاز باستخدام بيانات الاعتماد المحفوظة في الإعدادات ← تجميع الأرباح.",
-    "source": "ad42c6e9163b"
+    "text": "أضاف CashPilotClub هذا الجهاز باستخدام بيانات الاعتماد المحفوظة في الإعدادات ← تجميع الأرباح.",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "فتح الرابط",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "لا يعرف المزوّد هذا الجهاز الجديد بعد. يواصل CashPilot محاولة إضافته لمدة يوم ويُعلمك إذا لم يتمكن.",
-    "source": "c886f09ad469"
+    "text": "لا يعرف المزوّد هذا الجهاز الجديد بعد. يواصل CashPilotClub محاولة إضافته لمدة يوم ويُعلمك إذا لم يتمكن.",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "ربط هذا الجهاز بحسابك",
@@ -4132,8 +4132,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "تنطبق هذه على كل من يستخدم نسخة CashPilot هذه.",
-    "source": "6fbabfb723b7"
+    "text": "تنطبق هذه على كل من يستخدم نسخة CashPilotClub هذه.",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "تأجيل",
@@ -4500,8 +4500,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, zero {لا تزال # آلة تستخدم} one {لا تزال آلة واحدة تستخدم} two {لا تزال آلتان تستخدمان} few {لا تزال # آلات تستخدم} many {لا تزال # آلة تستخدم} other {لا تزال # آلة تستخدم}} اسم الجهاز الذي حصلت عليه كل آلة قبل أن يمنح CashPilot كل آلة اسمها الخاص، لذا قد تحتسبها {slug} جهازًا واحدًا.",
-    "source": "59f81dcef729"
+    "text": "{n, plural, zero {لا تزال # آلة تستخدم} one {لا تزال آلة واحدة تستخدم} two {لا تزال آلتان تستخدمان} few {لا تزال # آلات تستخدم} many {لا تزال # آلة تستخدم} other {لا تزال # آلة تستخدم}} اسم الجهاز الذي حصلت عليه كل آلة قبل أن يمنح CashPilotClub كل آلة اسمها الخاص، لذا قد تحتسبها {slug} جهازًا واحدًا.",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "جارٍ التحقق من الملف...",
@@ -4528,8 +4528,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "نسخة CashPilot هذه تعرف هذا الملف:",
-    "source": "2de7f6710bbc"
+    "text": "نسخة CashPilotClub هذه تعرف هذا الملف:",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "هذه الهوية تعمل، أو قد تكون قيد البدء، على {boxes}. آلتان بهوية واحدة تبدوان للمزوّد عقدة واحدة، وقد يدمجهما أو يحظرهما. أزلها من هناك أولًا.",
@@ -4564,8 +4564,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "لم يُنشئ CashPilot هذا الملف، لذا لا يستطيع معرفة صاحب الهوية أو المحفظة التي بداخله. لا تستعد إلا ملفًا أنشأته بنفسك. للمتابعة، اكتب <strong>{service}</strong>:",
-    "source": "4fea2e3af5bf"
+    "text": "لم يُنشئ CashPilotClub هذا الملف، لذا لا يستطيع معرفة صاحب الهوية أو المحفظة التي بداخله. لا تستعد إلا ملفًا أنشأته بنفسك. للمتابعة، اكتب <strong>{service}</strong>:",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "وحدة التخزين <code>{volume}</code> على <code>{target}</code>",
@@ -4588,8 +4588,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "يحتفظ المجمّع بالمكافآت حتى يبلغ حد الدفع لديه. يعرض CashPilot أرصدة المجمّعات المتتبَّعة على أنها مستحقة. تصل الدفعات إلى محفظتك.",
-    "source": "70399bcd4de1"
+    "text": "يحتفظ المجمّع بالمكافآت حتى يبلغ حد الدفع لديه. يعرض CashPilotClub أرصدة المجمّعات المتتبَّعة على أنها مستحقة. تصل الدفعات إلى محفظتك.",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "يحتفظ المجمّع برصيدك في حسابه حتى تطلب السحب. راجع الرصيد في لوحة تحكم المجمّع.",
@@ -4608,8 +4608,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "تملك صلاحية NET_ADMIN، لذا يمكنها تغيير الشبكة في نطاق الأسماء الخاص بها. يمنحها CashPilot نطاق أسماء خاصًا بها، منفذه الوحيد إلى الخارج بوابة تحمل جدار حماية البروكسي. ومع ذلك تظل أقل احتواءً من خدمة لا تملك هذه الصلاحية.",
-    "source": "236da6f8dfea"
+    "text": "تملك صلاحية NET_ADMIN، لذا يمكنها تغيير الشبكة في نطاق الأسماء الخاص بها. يمنحها CashPilotClub نطاق أسماء خاصًا بها، منفذه الوحيد إلى الخارج بوابة تحمل جدار حماية البروكسي. ومع ذلك تظل أقل احتواءً من خدمة لا تملك هذه الصلاحية.",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "تملك صلاحية NET_RAW، لذا يمكنها إرسال حزم خام. لا تصل هذه الحزم إلا إلى بوابتها، لكنها أقل احتواءً من خدمة لا تملك هذه الصلاحية.",
@@ -4704,8 +4704,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "لا يستطيع CashPilot قراءة أرباح خدمة مخصصة. راجعها في لوحة تحكم المزوّد نفسه.",
-    "source": "5846619cded4"
+    "text": "لا يستطيع CashPilotClub قراءة أرباح خدمة مخصصة. راجعها في لوحة تحكم المزوّد نفسه.",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "عطّل {name} هذا الحساب، لذا فالرصيد المعروض هو آخر رصيد قُرئ ولا يمكن تحديثه. بيانات الاعتماد صحيحة؛ ولا يستطيع إعادة تفعيله إلا {name}.",
@@ -4744,8 +4744,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "لم يقرأ CashPilot رصيدًا لهذه الخدمة بعد",
-    "source": "73c257f143f3"
+    "text": "لم يقرأ CashPilotClub رصيدًا لهذه الخدمة بعد",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "تعذّر على Docker الإبلاغ عن إحصاءات هذه الحاوية",
@@ -4768,8 +4768,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "تعذّر على CashPilot قراءة هذا الرصيد — تحقّق من بيانات الاعتماد الخاصة بتتبّع الأرباح",
-    "source": "34601e994d8f"
+    "text": "تعذّر على CashPilotClub قراءة هذا الرصيد — تحقّق من بيانات الاعتماد الخاصة بتتبّع الأرباح",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "تعذّر على Docker الإبلاغ عن إحصاءات هذه الخدمة",
@@ -4796,8 +4796,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "بدأ تشغيلها خارج CashPilot — أدِرها من حيث بدأتها",
-    "source": "37077c1b09f6"
+    "text": "بدأ تشغيلها خارج CashPilotClub — أدِرها من حيث بدأتها",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "عرض تفاصيل الدفع",
@@ -4848,8 +4848,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "بدأ تشغيل هذه الحاوية خارج CashPilot، لذا لا يستطيع CashPilot إيقافها أو إعادة تشغيلها أو قراءة سجلاتها.",
-    "source": "4ba7f3416f63"
+    "text": "بدأ تشغيل هذه الحاوية خارج CashPilotClub، لذا لا يستطيع CashPilotClub إيقافها أو إعادة تشغيلها أو قراءة سجلاتها.",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "غير مستقرة · {crashes, plural, zero {# عطل} one {عطل واحد} two {عطلان} few {# أعطال} many {# عطلًا} other {# عطل}}",
@@ -4900,8 +4900,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "يرفض CashPilot حاليًا المفتاح المشترك {n, plural, =1 {لهذا العامل} zero {لهؤلاء العمال} one {لهذا العامل} two {لهذين العاملين} few {لهؤلاء العمال} many {لهؤلاء العمال} other {لهؤلاء العمال}} لأن التسجيل لم يكتمل قط. حدِّث العامل إلى الإصدار 1.0.0 أو أحدث. بالنسبة لعمال Docker، تأكد من أن /data قابل للكتابة ودائم. ثم افتح الأسطول واحذف {n, plural, =1 {هذا العامل} zero {هؤلاء العمال} one {هذا العامل} two {هذين العاملين} few {هؤلاء العمال} many {هؤلاء العمال} other {هؤلاء العمال}} حتى {n, plural, =1 {يتمكن} zero {يتمكنوا} one {يتمكن} two {يتمكنا} few {يتمكنوا} many {يتمكنوا} other {يتمكنوا}} من التسجيل مجددًا.",
-    "source": "08eb81ec2389"
+    "text": "يرفض CashPilotClub حاليًا المفتاح المشترك {n, plural, =1 {لهذا العامل} zero {لهؤلاء العمال} one {لهذا العامل} two {لهذين العاملين} few {لهؤلاء العمال} many {لهؤلاء العمال} other {لهؤلاء العمال}} لأن التسجيل لم يكتمل قط. حدِّث العامل إلى الإصدار 1.0.0 أو أحدث. بالنسبة لعمال Docker، تأكد من أن /data قابل للكتابة ودائم. ثم افتح الأسطول واحذف {n, plural, =1 {هذا العامل} zero {هؤلاء العمال} one {هذا العامل} two {هذين العاملين} few {هؤلاء العمال} many {هؤلاء العمال} other {هؤلاء العمال}} حتى {n, plural, =1 {يتمكن} zero {يتمكنوا} one {يتمكن} two {يتمكنا} few {يتمكنوا} many {يتمكنوا} other {يتمكنوا}} من التسجيل مجددًا.",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "حُدّثت الخدمات",
@@ -4956,8 +4956,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "تعذّر على CashPilot قراءة {names}. يعرض الجرس الأخطاء.",
-    "source": "b886fc22994e"
+    "text": "تعذّر على CashPilotClub قراءة {names}. يعرض الجرس الأخطاء.",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "شغّل الجمع للتحقق من معلومات الدخول المحفوظة.",
@@ -4972,8 +4972,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "لا يعرض CashPilot الأرباح إلا للخدمات التي تضيف معلومات دخولها هنا.",
-    "source": "3430891c5d70"
+    "text": "لا يعرض CashPilotClub الأرباح إلا للخدمات التي تضيف معلومات دخولها هنا.",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, zero {# مُجمِّع تنقصه قيمة} one {مُجمِّع واحد تنقصه قيمة} two {مُجمِّعان تنقصهما قيمة} few {# مُجمِّعات تنقصها قيمة} many {# مُجمِّعًا تنقصه قيمة} other {# مُجمِّع تنقصه قيمة}}",
@@ -4984,8 +4984,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "يتخطى CashPilot {names} حتى تُضبط كل القيم المطلوبة.",
-    "source": "48bd0b681e21"
+    "text": "يتخطى CashPilotClub {names} حتى تُضبط كل القيم المطلوبة.",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "توقف الجمع",
@@ -5064,16 +5064,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "قد لا يقرأ CashPilot هذا الرصيد الآن. احفظ تسجيل دخول جديدًا.",
-    "source": "432f3d3e8b5c"
+    "text": "قد لا يقرأ CashPilotClub هذا الرصيد الآن. احفظ تسجيل دخول جديدًا.",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "تنتهي صلاحية تسجيل دخول {name} قريبًا",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "قد يتوقف عن العمل نحو {date}. جدّده ليواصل CashPilot قراءة هذا الرصيد.",
-    "source": "ad4e85c389d1"
+    "text": "قد يتوقف عن العمل نحو {date}. جدّده ليواصل CashPilotClub قراءة هذا الرصيد.",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "اقترب من مدة صلاحيته المعتادة. جدّده قبل أن يتوقف الجمع.",
@@ -5084,8 +5084,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "حدّث عامل CashPilot على {boxes}.",
-    "source": "36131035f17b"
+    "text": "حدّث عامل CashPilotClub على {boxes}.",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "تعذّر تحميل بعض الفحوصات. أعد تحميل الصفحة للمحاولة مجددًا.",
@@ -5360,12 +5360,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "نسيان نشر {slug} على تلك الآلة؟ هذا يحذف سجل CashPilot فقط؛ ولا تُمَس أي حاوية.",
-    "source": "a619c9bfef43"
+    "text": "نسيان نشر {slug} على تلك الآلة؟ هذا يحذف سجل CashPilotClub فقط؛ ولا تُمَس أي حاوية.",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "نسيان نشر {slug}؟ هذا يحذف سجل CashPilot فقط؛ ولا تُمَس أي حاوية.",
-    "source": "7af6ffd691b5"
+    "text": "نسيان نشر {slug}؟ هذا يحذف سجل CashPilotClub فقط؛ ولا تُمَس أي حاوية.",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "نُسي نشر {slug}",
@@ -5440,8 +5440,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "تعذّر على CashPilot قراءة هذا الطابع الزمني",
-    "source": "c9df710210d0"
+    "text": "تعذّر على CashPilotClub قراءة هذا الطابع الزمني",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "يجري تحديث بالفعل — قد تُعاد تشغيل لوحة التحكم في أي لحظة. أعد تحميل هذه الصفحة بعد دقيقة.",
@@ -5452,8 +5452,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "تحديث CashPilot الآن؟ سيُنزّل هذا أحدث صور الحاويات من السلسلة المثبّتة لديك ويعيد إنشاء حاويات CashPilot — ستختفي لوحة التحكم لفترة وجيزة.",
-    "source": "8b9009df5984"
+    "text": "تحديث CashPilotClub الآن؟ سيُنزّل هذا أحدث صور الحاويات من السلسلة المثبّتة لديك ويعيد إنشاء حاويات CashPilotClub — ستختفي لوحة التحكم لفترة وجيزة.",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "تحديث العامل الآن؟ سيُنزّل هذا أحدث صورة حاوية للعامل من السلسلة المثبّتة لديك ويعيد إنشاء العامل. تبقى لوحة التحكم كما هي؛ حدّثها باستخدام docker compose pull && docker compose up -d.",
@@ -5476,16 +5476,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "يعرض CashPilot الإصدارات الجديدة لهذا الخادم ولا يحدّثه أبدًا. اختر مسموح لتحديثه من هنا. يمكن لخط النشر الخاص بك مواصلة تحديثه في الحالتين.",
-    "source": "28c5bff3be2d"
+    "text": "يعرض CashPilotClub الإصدارات الجديدة لهذا الخادم ولا يحدّثه أبدًا. اختر مسموح لتحديثه من هنا. يمكن لخط النشر الخاص بك مواصلة تحديثه في الحالتين.",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "التحديثات من CashPilot",
-    "source": "c161e26b8dc3"
+    "text": "التحديثات من CashPilotClub",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "مقفل على الخادم: العامل فيه يضبط CASHPILOT_UPGRADE_MODE، لذا يعلن CashPilot هنا عن الإصدارات الجديدة فقط. حدّثه خارج CashPilot.",
-    "source": "09dd4b13ce3f"
+    "text": "مقفل على الخادم: العامل فيه يضبط CASHPILOT_UPGRADE_MODE، لذا يعلن CashPilotClub هنا عن الإصدارات الجديدة فقط. حدّثه خارج CashPilotClub.",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "مسموح",
@@ -5504,12 +5504,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "هذا التثبيت لا يُدار بواسطة Docker Compose، لذا لا يستطيع CashPilot تحديث نفسه. حدّث يدويًا: نزّل صور الحاويات الجديدة، ثم أعد إنشاء الحاويتين <code>cashpilot-ui</code> و<code>cashpilot-worker</code> بالطريقة التي أنشأتهما بها. إذا كان التثبيت يثبّت وسوم الصور، فاضبط الوسوم الجديدة قبل إعادة إنشاء الحاويات.",
-    "source": "ac863f02a9f4"
+    "text": "هذا التثبيت لا يُدار بواسطة Docker Compose، لذا لا يستطيع CashPilotClub تحديث نفسه. حدّث يدويًا: نزّل صور الحاويات الجديدة، ثم أعد إنشاء الحاويتين <code>cashpilot-ui</code> و<code>cashpilot-worker</code> بالطريقة التي أنشأتهما بها. إذا كان التثبيت يثبّت وسوم الصور، فاضبط الوسوم الجديدة قبل إعادة إنشاء الحاويات.",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "يثبّت أحدث تصحيح من السلسلة المثبّتة لديك ويعيد إنشاء حاويات CashPilot.",
-    "source": "176e12d00ff9"
+    "text": "يثبّت أحدث تصحيح من السلسلة المثبّتة لديك ويعيد إنشاء حاويات CashPilotClub.",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "أو انسخ الأسطر من \"# BEGIN socket proxy policy\" إلى \"# END socket proxy policy\"، وأسطر CASHPILOT_PROXY_POLICY، من",
@@ -5648,12 +5648,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "لم يُزل أي شيء من {box}. تحتوي بيانات {slug} هناك على هوية عقدة أو محفظة، ولا يحذفها CashPilot Desktop إلا على ذلك الحاسوب. لإزالة الحاوية فقط، اضغط «إزالة» مرة أخرى واحتفظ بالبيانات.",
-    "source": "4252842e7b7c"
+    "text": "لم يُزل أي شيء من {box}. تحتوي بيانات {slug} هناك على هوية عقدة أو محفظة، ولا يحذفها CashPilotClub Desktop إلا على ذلك الحاسوب. لإزالة الحاوية فقط، اضغط «إزالة» مرة أخرى واحتفظ بالبيانات.",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "لم يُزل أي شيء من {box}. تحتوي بيانات {slug} هناك على استعادة جزئية، ولا يحذفها CashPilot Desktop إلا على ذلك الحاسوب. لا يمكن أن تكتمل «إزالة» ما دامت باقية: احذفها في CashPilot Desktop على ذلك الحاسوب.",
-    "source": "22ef38bd862f"
+    "text": "لم يُزل أي شيء من {box}. تحتوي بيانات {slug} هناك على استعادة جزئية، ولا يحذفها CashPilotClub Desktop إلا على ذلك الحاسوب. لا يمكن أن تكتمل «إزالة» ما دامت باقية: احذفها في CashPilotClub Desktop على ذلك الحاسوب.",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}. {notes}",
@@ -5720,12 +5720,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "أنشأ CashPilot محفظة جديدة لـ {slug} على {box}. هذه الكلمات الـ 12 هي عبارتها السرية. لم يحتفظ بها CashPilot.",
-    "source": "91e43e86572f"
+    "text": "أنشأ CashPilotClub محفظة جديدة لـ {slug} على {box}. هذه الكلمات الـ 12 هي عبارتها السرية. لم يحتفظ بها CashPilotClub.",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "لا يخزّن CashPilot العبارة السرية أبدًا. فهي موجودة فقط في وحدة تخزين البيانات الخاصة بالعقدة، على الآلة التي تشغّلها. تُعرض عبارة المحفظة الجديدة مرة واحدة، مباشرة بعد النشر: دوّنها. إعادة النشر تُبقي المحفظة الموجودة لدى العقدة.",
-    "source": "32f991eead56"
+    "text": "لا يخزّن CashPilotClub العبارة السرية أبدًا. فهي موجودة فقط في وحدة تخزين البيانات الخاصة بالعقدة، على الآلة التي تشغّلها. تُعرض عبارة المحفظة الجديدة مرة واحدة، مباشرة بعد النشر: دوّنها. إعادة النشر تُبقي المحفظة الموجودة لدى العقدة.",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "استخدام محفظة لديّ بالفعل",
@@ -5828,8 +5828,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "ثبّت التطبيق على جهازك، وبعدها سيتتبّع CashPilot أرباحك تلقائيًا.",
-    "source": "c124df6b46f5"
+    "text": "ثبّت التطبيق على جهازك، وبعدها سيتتبّع CashPilotClub أرباحك تلقائيًا.",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "تعذّر تحميل الخدمات. هل واجهة API تعمل؟",
@@ -5848,8 +5848,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>{platforms} فقط.</strong> لا توجد صورة حاوية Docker، لذا لا يستطيع CashPilot نشرها.",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>{platforms} فقط.</strong> لا توجد صورة حاوية Docker، لذا لا يستطيع CashPilotClub نشرها.",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "لم يُعثر على خدمات في الفئات المحددة.",
@@ -5892,8 +5892,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>مجمّع تعدين متتبَّع.</strong> لا يشغّل CashPilot أي مُعدِّن له. وجّه المُعدِّن الخاص بك إلى المجمّع، ثم احفظ عنوان الدفعة الخاص بك، فيقرأ CashPilot الرصيد الذي يحتفظ به المجمّع لك.",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>مجمّع تعدين متتبَّع.</strong> لا يشغّل CashPilotClub أي مُعدِّن له. وجّه المُعدِّن الخاص بك إلى المجمّع، ثم احفظ عنوان الدفعة الخاص بك، فيقرأ CashPilotClub الرصيد الذي يحتفظ به المجمّع لك.",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "مجمّع تعدين متتبَّع: المُعدِّن مُعدِّنك، وعنوان الدفعة عنوانك",
@@ -5992,16 +5992,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "لا يوفّر CashPilot إعادة تعيين عبر البريد الإلكتروني. يمكن لمن يشغّل الخادم القيام بذلك من وحدة تحكم حاوية واجهة CashPilot: يعرض <code>python -m app.users list</code> الحسابات، ثم يعيّن <code>python -m app.users reset-password USERNAME</code> كلمة مرور جديدة. لا يتأثر شيء من خدماتك وأرباحك وبيانات الاعتماد المحفوظة. لا تحذف وحدة تخزين البيانات: فذلك يمحو بيانات الاعتماد المحفوظة. الخطوات الكاملة: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "لا يوفّر CashPilotClub إعادة تعيين عبر البريد الإلكتروني. يمكن لمن يشغّل الخادم القيام بذلك من وحدة تحكم حاوية واجهة CashPilotClub: يعرض <code>python -m app.users list</code> الحسابات، ثم يعيّن <code>python -m app.users reset-password USERNAME</code> كلمة مرور جديدة. لا يتأثر شيء من خدماتك وأرباحك وبيانات الاعتماد المحفوظة. لا تحذف وحدة تخزين البيانات: فذلك يمحو بيانات الاعتماد المحفوظة. الخطوات الكاملة: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "لديك حساب بالفعل؟ <a href=\"{base}/login\">تسجيل الدخول</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "سجّل الدخول إلى مثيل CashPilot الخاص بك",
-    "source": "acec6631f063"
+    "text": "سجّل الدخول إلى مثيل CashPilotClub الخاص بك",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "تسجيل الدخول",
@@ -6100,8 +6100,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "الصفحة الرئيسية لـ CashPilot",
-    "source": "dc5d32853859"
+    "text": "الصفحة الرئيسية لـ CashPilotClub",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "النشاط",
@@ -6276,8 +6276,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "كتالوج الخدمات - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "كتالوج الخدمات - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "ضع علامة «تمت المطالبة» أو «تم التخطي».",
@@ -6748,8 +6748,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "لوحة التحكم - CashPilot",
-    "source": "91edd9180b19"
+    "text": "لوحة التحكم - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "كل الحاويات",
@@ -6792,8 +6792,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "تنطبق «تم» و«تأجيل» و«كتم» على كل من يستخدم CashPilot هذا.",
-    "source": "a436348b1e60"
+    "text": "تنطبق «تم» و«تأجيل» و«كتم» على كل من يستخدم CashPilotClub هذا.",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "إعدادات الإشعارات",
@@ -6868,8 +6868,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ليس مزوّدًا يعرفه CashPilot. اضبطه على واحد من {providers}، أو احذفه لإيقاف CAPTCHA تسجيل الدخول.",
-    "source": "7adcb11886ec"
+    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ليس مزوّدًا يعرفه CashPilotClub. اضبطه على واحد من {providers}، أو احذفه لإيقاف CAPTCHA تسجيل الدخول.",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} ليس عنوان IPv4",
@@ -6900,8 +6900,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "تحتاج {name} إلى GPU من {vendor}، ولا يستطيع CashPilot معرفة عقدة العرض (render node) التي سيمرّرها هذا العامل: {exc} لذا لا يوجد لها تصدير compose لهذا العامل. انشرها من لوحة التحكم.",
-    "source": "b2de9b7e99d0"
+    "text": "تحتاج {name} إلى GPU من {vendor}، ولا يستطيع CashPilotClub معرفة عقدة العرض (render node) التي سيمرّرها هذا العامل: {exc} لذا لا يوجد لها تصدير compose لهذا العامل. انشرها من لوحة التحكم.",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "تحتاج {name} إلى GPU من {vendor}، وملف compose يمرّره عبر عقدة العرض (render node) للآلة التي يعمل عليها، وتختلف هذه من آلة إلى أخرى. صدّرها للعامل الذي سيشغّلها (worker_id)، كي يسمّي الملف عقدة ذلك العامل، أو انشرها من لوحة التحكم.",
@@ -6912,8 +6912,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "لا تعمل {name} إلا خلف حاجز الشبكة المحلية لعامل CashPilot، لذا لا يوجد لها تصدير Compose. انشرها من لوحة التحكم.",
-    "source": "0f8acb4e1a2a"
+    "text": "لا تعمل {name} إلا خلف حاجز الشبكة المحلية لعامل CashPilotClub، لذا لا يوجد لها تصدير Compose. انشرها من لوحة التحكم.",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "لا توجد صورة حاوية Docker للخدمة {slug}",
@@ -6928,8 +6928,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "يضبط CashPilot متغيرات {env_prefix} بنفسه، لذا يرفض العامل {key}",
-    "source": "57a39b65ad08"
+    "text": "يضبط CashPilotClub متغيرات {env_prefix} بنفسه، لذا يرفض العامل {key}",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "يجب أن يكون الأمر سطرًا واحدًا لا يتجاوز {max_command} حرفًا",
@@ -6984,8 +6984,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "تعذّر حفظ مفتاح تشفير بيانات الاعتماد في {fernet_key_file}: {fernet_key_persist_error}. ستصبح بيانات الاعتماد المشفّرة الآن غير قابلة للقراءة نهائيًا بعد إعادة التشغيل، لذا يرفض CashPilot البدء. أصلح الأذونات أو ربط وحدة التخزين لمجلد البيانات (CASHPILOT_DATA_DIR)، أو قدّم مفتاحًا عبر CASHPILOT_ENCRYPTION_KEY أو CASHPILOT_ENCRYPTION_KEY_FILE، أو اضبط CASHPILOT_ALLOW_EPHEMERAL_KEY=true إن كنت تريد فعلًا مثيلًا مؤقتًا.",
-    "source": "03003e0a9cb6"
+    "text": "تعذّر حفظ مفتاح تشفير بيانات الاعتماد في {fernet_key_file}: {fernet_key_persist_error}. ستصبح بيانات الاعتماد المشفّرة الآن غير قابلة للقراءة نهائيًا بعد إعادة التشغيل، لذا يرفض CashPilotClub البدء. أصلح الأذونات أو ربط وحدة التخزين لمجلد البيانات (CASHPILOT_DATA_DIR)، أو قدّم مفتاحًا عبر CASHPILOT_ENCRYPTION_KEY أو CASHPILOT_ENCRYPTION_KEY_FILE، أو اضبط CASHPILOT_ALLOW_EPHEMERAL_KEY=true إن كنت تريد فعلًا مثيلًا مؤقتًا.",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "مفتاح تشفير بيانات الاعتماد مؤقت",
@@ -6996,12 +6996,12 @@
     "source": "d650bf861972"
   },
   "err.database.refusing_start_rather_than_encrypting": {
-    "text": "{fernet_key_error} يرفض CashPilot البدء بدلًا من تشفير بيانات الاعتماد بمفتاح مؤقت.",
+    "text": "{fernet_key_error} يرفض CashPilotClub البدء بدلًا من تشفير بيانات الاعتماد بمفتاح مؤقت.",
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "تعذّر على CashPilot قراءة وحدات GPU في هذه الآلة ({reason})، لذا لا يستطيع اختيار عقدة العرض (render node) الخاصة بـ {vendor_names} لتمريرها.",
-    "source": "b73484934fda"
+    "text": "تعذّر على CashPilotClub قراءة وحدات GPU في هذه الآلة ({reason})، لذا لا يستطيع اختيار عقدة العرض (render node) الخاصة بـ {vendor_names} لتمريرها.",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "{path} فارغ",
@@ -7132,8 +7132,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "لا توجد لدى هذا العامل بيئة تشغيل gVisor مسجّلة مع --network=host (runsc-hostnet)، وهي ما يحتاجه DNS الخاص بـ Docker على شبكة CashPilot. شغّل أمر تثبيت gVisor من صفحة الأسطول، أو أبقِ {service} على «قياسي».",
-    "source": "0436edbadb93"
+    "text": "لا توجد لدى هذا العامل بيئة تشغيل gVisor مسجّلة مع --network=host (runsc-hostnet)، وهي ما يحتاجه DNS الخاص بـ Docker على شبكة CashPilotClub. شغّل أمر تثبيت gVisor من صفحة الأسطول، أو أبقِ {service} على «قياسي».",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "تحتاج {service} إلى مقابس خام (raw sockets)، ولا توجد لدى هذا العامل بيئة تشغيل gVisor مسجّلة مع --network=host و--net-raw (runsc-hostnet-raw). شغّل أمر تثبيت gVisor من صفحة الأسطول، أو أبقِ {service} على «قياسي».",
@@ -7444,8 +7444,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "لن يتم التحديث: سيرفض وكيل مقبس Docker إعادة إنشاء {refused}. سيتوقف Compose في منتصف الطريق. يمكن السماح بمجلد على المضيف بإضافته إلى {env} في ملف .env المجاور لملف compose الخاص بك؛ وأي شيء آخر يجب أن يُزال من خدمات CashPilot في ذلك الملف، أو حدّث يدويًا: {manual}",
-    "source": "2e437d7e9e17"
+    "text": "لن يتم التحديث: سيرفض وكيل مقبس Docker إعادة إنشاء {refused}. سيتوقف Compose في منتصف الطريق. يمكن السماح بمجلد على المضيف بإضافته إلى {env} في ملف .env المجاور لملف compose الخاص بك؛ وأي شيء آخر يجب أن يُزال من خدمات CashPilotClub في ذلك الملف، أو حدّث يدويًا: {manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "لن يتم التحديث: {drift}. يحدث هذا عندما يُضبط منفذ أو عنوان في سطر الأوامر (مثل CASHPILOT_UI_PORT=8088 docker compose up -d). لا يرى التحديث الصدفة (shell) لديك، بل يرى فقط ملف .env المجاور لملف compose الخاص بك. ضع القيم هناك، أو حدّث يدويًا: {manual}",
@@ -7584,8 +7584,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "تشغّل {image} نظام init كعمليتها الرئيسية (/sbin/init، وغالبًا systemd)، وهذا يحتاج إلى حاوية بامتيازات كاملة مع شجرة cgroup الخاصة بالمضيف. لا يمنح CashPilot ذلك أبدًا، لذا ستخرج الحاوية فورًا وتعيد التشغيل إلى ما لا نهاية. استخدم وسم صورة الحاوية الذي لا يستخدم init (غالبًا ':lite') أو صورة الحاوية من الكتالوج.",
-    "source": "0433645c9a30"
+    "text": "تشغّل {image} نظام init كعمليتها الرئيسية (/sbin/init، وغالبًا systemd)، وهذا يحتاج إلى حاوية بامتيازات كاملة مع شجرة cgroup الخاصة بالمضيف. لا يمنح CashPilotClub ذلك أبدًا، لذا ستخرج الحاوية فورًا وتعيد التشغيل إلى ما لا نهاية. استخدم وسم صورة الحاوية الذي لا يستخدم init (غالبًا ':lite') أو صورة الحاوية من الكتالوج.",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "تمنح إعدادات بيئة التشغيل {slug} بيئة التشغيل {runtime}، التي لا توفرها خدمة Docker على هذا المضيف. المتاح: {available}. سجّلها في /etc/docker/daemon.json وأعد تشغيل Docker، أو غيّر CASHPILOT_CONTAINER_RUNTIME.",
@@ -7720,16 +7720,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "تغيّر المضيف أو المنفذ، لذا اكتب {what} مرة أخرى، أو حدّد {remove} للحفظ بدون {n, plural, =1 {تلك القيمة} zero {تلك القيم} one {تلك القيمة} two {هاتين القيمتين} few {تلك القيم} many {تلك القيم} other {تلك القيم}}. لا يرسل CashPilot أبدًا سرًّا مخزّنًا إلى خادم لم يُدخَل من أجله.",
-    "source": "e30203aa0900"
+    "text": "تغيّر المضيف أو المنفذ، لذا اكتب {what} مرة أخرى، أو حدّد {remove} للحفظ بدون {n, plural, =1 {تلك القيمة} zero {تلك القيم} one {تلك القيمة} two {هاتين القيمتين} few {تلك القيم} many {تلك القيم} other {تلك القيم}}. لا يرسل CashPilotClub أبدًا سرًّا مخزّنًا إلى خادم لم يُدخَل من أجله.",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "يجب أن يكون المضيف اسم مضيف أو عنوان IPv4",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "تغيّر خادم تسجيل الدخول، لذا اكتب {what} مرة أخرى. لا يرسل CashPilot أبدًا سرًّا مخزّنًا إلى خادم لم يُدخَل من أجله.",
-    "source": "5ca16855de92"
+    "text": "تغيّر خادم تسجيل الدخول، لذا اكتب {what} مرة أخرى. لا يرسل CashPilotClub أبدًا سرًّا مخزّنًا إلى خادم لم يُدخَل من أجله.",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "يجب أن يكون خادم تسجيل الدخول عنوان URL يبدأ بـ https:// دون اسم مستخدم أو كلمة مرور أو استعلام أو جزء (fragment)",
@@ -7844,12 +7844,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "توجد حاوية باسم {final} لم ينشئها CashPilot وتعترض الطريق",
-    "source": "e5054c3d52f3"
+    "text": "توجد حاوية باسم {final} لم ينشئها CashPilotClub وتعترض الطريق",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "توجد حاوية باسم {name} لم ينشئها CashPilot وتعترض الطريق، لذا تُركت {keep} ونفقها كما كانا. أزل تلك الحاوية أو أعد تسميتها وانشر مرة أخرى.",
-    "source": "c25bd71ca2c3"
+    "text": "توجد حاوية باسم {name} لم ينشئها CashPilotClub وتعترض الطريق، لذا تُركت {keep} ونفقها كما كانا. أزل تلك الحاوية أو أعد تسميتها وانشر مرة أخرى.",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why}، وتعذّر إعادة نسخها إلى {name} ({exc})",
@@ -7916,8 +7916,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "تعذّر على CashPilot أن يحفظ على القرص أن {name} {stopped, select, yes {أُوقف} other {لم يعد موقوفًا}} ({exc})",
-    "source": "5acd1f25ff29"
+    "text": "تعذّر على CashPilotClub أن يحفظ على القرص أن {name} {stopped, select, yes {أُوقف} other {لم يعد موقوفًا}} ({exc})",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "تعذّر تسجيل أن {name} {stopped, select, yes {أُوقفت} other {لم تعد موقوفة}} ({exc})؛ تُركت كما كانت",
@@ -7972,8 +7972,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "تحتوي {name} على {held, select, devices {أجهزة من المضيف} requests {طلبات أجهزة (device requests)} gpu {إذن GPU من الكتالوج} other {{caps}}}، وهو ما لا تحصل عليه أي نسخة عبر بروكسي، لذا لم تُنقل، ولم تُنقل أي نسخة أخرى في نفقها. أزل {name}، ثم انشرها مرة أخرى من CashPilot إن أردتها.",
-    "source": "1b147a2e1e29"
+    "text": "تحتوي {name} على {held, select, devices {أجهزة من المضيف} requests {طلبات أجهزة (device requests)} gpu {إذن GPU من الكتالوج} other {{caps}}}، وهو ما لا تحصل عليه أي نسخة عبر بروكسي، لذا لم تُنقل، ولم تُنقل أي نسخة أخرى في نفقها. أزل {name}، ثم انشرها مرة أخرى من CashPilotClub إن أردتها.",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "تركت {name} عملية نشر غير مكتملة، لذا تُركت كما كانت",
@@ -7992,8 +7992,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "توجد شبكة باسم {name} لم ينشئها CashPilot وتعترض الطريق",
-    "source": "0fa999060a6a"
+    "text": "توجد شبكة باسم {name} لم ينشئها CashPilotClub وتعترض الطريق",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "لا توجد نسخة عبر بروكسي من {slug} عبر البروكسي {proxy_id} على هذا العامل",
@@ -8276,8 +8276,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "لهذه العقدة محفظة أخرى بالفعل، ولا يستبدل CashPilot أي محفظة. اكشف عبارتها السرية من لوحة التحكم أولًا؛ ولتغيير المحفظة، أزل الخدمة مع بياناتها. لم يُنشر شيء.",
-    "source": "fdee605a814b"
+    "text": "لهذه العقدة محفظة أخرى بالفعل، ولا يستبدل CashPilotClub أي محفظة. اكشف عبارتها السرية من لوحة التحكم أولًا؛ ولتغيير المحفظة، أزل الخدمة مع بياناتها. لم يُنشر شيء.",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "ليس لهذه العقدة ملف محفظة.",
@@ -8288,20 +8288,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "ملف إعدادات العقدة ليس mapping بصيغة YAML، لذا لم يغيّره CashPilot. لم يُنشر شيء.",
-    "source": "eaa2355b49bb"
+    "text": "ملف إعدادات العقدة ليس mapping بصيغة YAML، لذا لم يغيّره CashPilotClub. لم يُنشر شيء.",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "ملف إعدادات العقدة ليس YAML صالحًا، لذا لم يغيّره CashPilot. أصلحه أو أزله، ثم انشر مرة أخرى. لم يُنشر شيء.",
-    "source": "4ae8c0bb2920"
+    "text": "ملف إعدادات العقدة ليس YAML صالحًا، لذا لم يغيّره CashPilotClub. أصلحه أو أزله، ثم انشر مرة أخرى. لم يُنشر شيء.",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "تعذّر على صورة حاوية العقدة إنشاء محفظة. لم يُنشر شيء.",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "لم تطبع صورة حاوية العقدة محفظة يستطيع CashPilot قراءتها. لم يُنشر شيء.",
-    "source": "0f084b7efb1e"
+    "text": "لم تطبع صورة حاوية العقدة محفظة يستطيع CashPilotClub قراءتها. لم يُنشر شيء.",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {الكلمة {list} ليست من كلمات BIP-39.} zero {الكلمات {list} ليست من كلمات BIP-39.} one {الكلمة {list} ليست من كلمات BIP-39.} two {الكلمتان {list} ليستا من كلمات BIP-39.} few {الكلمات {list} ليست من كلمات BIP-39.} many {الكلمات {list} ليست من كلمات BIP-39.} other {الكلمات {list} ليست من كلمات BIP-39.}} تحقّق من الإملاء.",
@@ -8344,8 +8344,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "هذه الصفحة ليست على https، لذا لا يستطيع CashPilot الوصول إلى الحافظة. النص محدَّد، اضغط Ctrl/Cmd+C.",
-    "source": "81096146b7ef"
+    "text": "هذه الصفحة ليست على https، لذا لا يستطيع CashPilotClub الوصول إلى الحافظة. النص محدَّد، اضغط Ctrl/Cmd+C.",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "انشر <code>{image}</code> على كل خادم، أو ثبّت <a href=\"https://github.com/GeiserX/CashPilot-android\">تطبيق Android</a> على هاتفك.",
@@ -8356,8 +8356,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "على كمبيوتر فيه <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a>، اختر <strong>الانضمام إلى CashPilot الخاص بي</strong> (عند التشغيل الأول، أو في الإعدادات ضمن <strong>طريقة عمل هذا الكمبيوتر</strong>). اضغط <strong>نسخ</strong> أدناه والصق الكتلة في <strong>اللصق من «إضافة جهاز»</strong>.",
-    "source": "14729f773e66"
+    "text": "على كمبيوتر فيه <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>، اختر <strong>الانضمام إلى CashPilotClub الخاص بي</strong> (عند التشغيل الأول، أو في الإعدادات ضمن <strong>طريقة عمل هذا الكمبيوتر</strong>). اضغط <strong>نسخ</strong> أدناه والصق الكتلة في <strong>اللصق من «إضافة جهاز»</strong>.",
+    "source": "fb0ab524429b"
   },
   "fleet.add.docker_env": {
     "text": "لعمال Docker، اضبط متغيرات البيئة هذه:",
@@ -8372,8 +8372,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "هذا هو مفتاح التسجيل. وهو <code>CASHPILOT_API_KEY</code> على حاوية الواجهة حين يكون مضبوطًا. وإلا فإن CashPilot يولّده في <code>/fleet/.fleet_key</code>. استخدم المفتاح نفسه على كل العمال. يستخدمه كل عامل للانضمام فقط، ثم يحصل على مفتاحه الخاص.",
-    "source": "6f7086cbc990"
+    "text": "هذا هو مفتاح التسجيل. وهو <code>CASHPILOT_API_KEY</code> على حاوية الواجهة حين يكون مضبوطًا. وإلا فإن CashPilotClub يولّده في <code>/fleet/.fleet_key</code>. استخدم المفتاح نفسه على كل العمال. يستخدمه كل عامل للانضمام فقط، ثم يحصل على مفتاحه الخاص.",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "هذه الصفحة مفتوحة على عنوان loopback، لا يستطيع خادم آخر الوصول إليه. ضع عنوان هذا الخادم في الشبكة المحلية أو في Tailscale في <code>CASHPILOT_UI_URL</code>. التثبيت الافتراضي لا يستمع إلا على 127.0.0.1، لذا اضبط <code>CASHPILOT_BIND_ADDR</code> أولًا (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">الطريقة</a>).",
@@ -8400,8 +8400,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "حاسوب مع CashPilot Desktop",
-    "source": "e7d8fea6c6e0"
+    "text": "حاسوب مع CashPilotClub Desktop",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8416,8 +8416,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "تشغّل كل آلة عاملًا واحدًا من CashPilot. تُسرد الحاويات بالترتيب الذي أبلغ به العامل.",
-    "source": "11cabf94e630"
+    "text": "تشغّل كل آلة عاملًا واحدًا من CashPilotClub. تُسرد الحاويات بالترتيب الذي أبلغ به العامل.",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "الآلات",
@@ -8488,8 +8488,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "جهاز جديد {id}: يواصل CashPilot محاولة إضافته إلى حسابك لمدة يوم، ويُعلمك إن تعذّر ذلك.",
-    "source": "fad337c33170"
+    "text": "جهاز جديد {id}: يواصل CashPilotClub محاولة إضافته إلى حسابك لمدة يوم، ويُعلمك إن تعذّر ذلك.",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "جهاز جديد {id}: {steps}",
@@ -8536,8 +8536,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "تخرج حركة مرورها عبر البروكسي. ويرى المزوّد <strong>جهازًا إضافيًا</strong>. لا يتحقق CashPilot من أن عنوان IP الخاص بالبروكسي عنوان مختلف إلا عندما تعرف الآلة عنوان IP الخاص بها.",
-    "source": "faaecc45152b"
+    "text": "تخرج حركة مرورها عبر البروكسي. ويرى المزوّد <strong>جهازًا إضافيًا</strong>. لا يتحقق CashPilotClub من أن عنوان IP الخاص بالبروكسي عنوان مختلف إلا عندما تعرف الآلة عنوان IP الخاص بها.",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>لا تتغير الخدمة الأصلية.</strong> فهي تواصل العمل على الخط الخاص بالآلة.",
@@ -8548,8 +8548,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "بعض الخدمات لا يمكنها العمل خلف بروكسي، وبعض المزوّدين يحظرونه. يرفض CashPilot النوع الأول، ويطلب منك قبول مخاطر النوع الثاني.",
-    "source": "ab20fe2b2392"
+    "text": "بعض الخدمات لا يمكنها العمل خلف بروكسي، وبعض المزوّدين يحظرونه. يرفض CashPilotClub النوع الأول، ويطلب منك قبول مخاطر النوع الثاني.",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "إخفاء",
@@ -8612,8 +8612,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "جهازًا جديدًا. لا تعرف هذه الآلة عنوان IP الخاص بها، لذا لا يستطيع CashPilot التحقق من أن عنوان IP الخاص بالبروكسي مختلف عنه.",
-    "source": "d7dcbe63787e"
+    "text": "جهازًا جديدًا. لا تعرف هذه الآلة عنوان IP الخاص بها، لذا لا يستطيع CashPilotClub التحقق من أن عنوان IP الخاص بالبروكسي مختلف عنه.",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "تخرج من",
@@ -8672,16 +8672,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "اختر آلة، وخدمة تعمل عليها، وبروكسي. يفحص CashPilot الخدمة قبل تشغيل النسخة.",
-    "source": "810921ce8f5a"
+    "text": "اختر آلة، وخدمة تعمل عليها، وبروكسي. يفحص CashPilotClub الخدمة قبل تشغيل النسخة.",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "أضف بروكسي أولًا. بعد ذلك يمكنك تشغيل نسخة عبره.",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "تعذّر على CashPilot قراءة ما تحتاج إليه هذه الخدمة خلف هذا البروكسي ({error}). لا يمكن تشغيل النسخة حتى يتمكن من ذلك.",
-    "source": "ff273e29f44f"
+    "text": "تعذّر على CashPilotClub قراءة ما تحتاج إليه هذه الخدمة خلف هذا البروكسي ({error}). لا يمكن تشغيل النسخة حتى يتمكن من ذلك.",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "لا توجد آلة يمكنها تشغيل نسخ عبر بروكسي بعد",
@@ -8736,8 +8736,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "قد يحتاج التشغيل إلى استبدال الحاوية {id} الخاصة بـ {slug} على {box}. السماح لـ CashPilot باستبدالها؟",
-    "source": "234f590bb87e"
+    "text": "قد يحتاج التشغيل إلى استبدال الحاوية {id} الخاصة بـ {slug} على {box}. السماح لـ CashPilotClub باستبدالها؟",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك خطرًا واحدًا.} zero {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك # خطر.} one {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك # خطر.} two {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك # من المخاطر.} few {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك # مخاطر.} many {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك # خطرًا.} other {يمكن تشغيل {name} عبر هذا البروكسي بعد قبولك # خطر.}}",
@@ -8812,8 +8812,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "لم يُرصد المخرج بعد. يجمعها CashPilot حسب عنوان IP بمجرد أن يرصد المخرج.",
-    "source": "51249c5c07fe"
+    "text": "لم يُرصد المخرج بعد. يجمعها CashPilotClub حسب عنوان IP بمجرد أن يرصد المخرج.",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "يصنّف Docker حاويتها على أنها ميتة.",
@@ -8952,8 +8952,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "الإيجار شهريًا، دون الكهرباء التي لا يستطيع CashPilot تسعيرها بعد",
-    "source": "656501d6986f"
+    "text": "الإيجار شهريًا، دون الكهرباء التي لا يستطيع CashPilotClub تسعيرها بعد",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "الإيجار شهريًا",
@@ -9008,8 +9008,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "الصافي شهريًا قبل الكهرباء التي لا يستطيع CashPilot تسعيرها بعد",
-    "source": "7802a32ef8e6"
+    "text": "الصافي شهريًا قبل الكهرباء التي لا يستطيع CashPilotClub تسعيرها بعد",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "الصافي شهريًا",
@@ -9028,8 +9028,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "يحتاج CashPilot إلى استهلاك الطاقة لآلة ما ليعرض تكلفة كهربائها. يفتح «اضبطه في الآلات» حقل الواط لتلك الآلة في جدول الآلات.",
-    "source": "4802073de15a"
+    "text": "يحتاج CashPilotClub إلى استهلاك الطاقة لآلة ما ليعرض تكلفة كهربائها. يفتح «اضبطه في الآلات» حقل الواط لتلك الآلة في جدول الآلات.",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "اضبطه في الآلات",
@@ -9060,8 +9060,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "شغّل عامل CashPilot على خادم وسيظهر هنا. الخطوات تحت «إضافة آلة» أدناه.",
-    "source": "83de23064d60"
+    "text": "شغّل عامل CashPilotClub على خادم وسيظهر هنا. الخطوات تحت «إضافة آلة» أدناه.",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "لا توجد آلات بعد",
@@ -9084,8 +9084,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "املأ هذه الحقول، فيكتب CashPilot أمرًا تلصقه على الخادم الجديد. يحمل الأمر رمزًا بدل المفتاح المشترك. يعمل الرمز مرة واحدة، خلال ساعة.",
-    "source": "e28f4a201e22"
+    "text": "املأ هذه الحقول، فيكتب CashPilotClub أمرًا تلصقه على الخادم الجديد. يحمل الأمر رمزًا بدل المفتاح المشترك. يعمل الرمز مرة واحدة، خلال ساعة.",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "أنشئ الأمر",
@@ -9108,8 +9108,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "شغّل هذا على الخادم الجديد، في المجلد الذي سيحتوي CashPilot. يحتاج الخادم إلى Docker مع Compose.",
-    "source": "f6e4bd3526ac"
+    "text": "شغّل هذا على الخادم الجديد، في المجلد الذي سيحتوي CashPilotClub. يحتاج الخادم إلى Docker مع Compose.",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "انتهت صلاحية الرمز قبل أن يستخدمه أي خادم. أنشئ أمرًا جديدًا.",
@@ -9164,8 +9164,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "لدى CashPilot قراءات لـ {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}: أضاف المجمّع {money}، مقابل نحو {expected} متوقعة لتلك الأيام.",
-    "source": "badcabc01c89"
+    "text": "لدى CashPilotClub قراءات لـ {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}: أضاف المجمّع {money}، مقابل نحو {expected} متوقعة لتلك الأيام.",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "المتوقع بمعدل التجزئة الذي أبلغ عنه المجمّع آخر مرة ({rate}): <strong>{amount} {currency}</strong>{usd} خلال 30 يومًا، قبل رسوم المجمّع. هذا تقدير، لا مبلغ مستحق. {credited}",
@@ -9180,8 +9180,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "لم يقرأ CashPilot بعد ما أضافه المجمّع.",
-    "source": "c3bf030b34f5"
+    "text": "لم يقرأ CashPilotClub بعد ما أضافه المجمّع.",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "مقدَّر من صعوبة الشبكة ومتوسط مكافأة الكتل الأخيرة ({source})، قبل رسوم المجمّع. قد يضيف المجمّع أكثر أو أقل في أي شهر.",
@@ -9256,8 +9256,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "يعمل هذا العامل على Podman، الذي لا يستطيع CashPilot وضع حاجز له بعد، لذا تبقى تطبيقات الربح الخاصة به على شبكة Podman الافتراضية ويمكنها الوصول إلى شبكتك المحلية وإلى هذا المضيف.",
-    "source": "f264ec820120"
+    "text": "يعمل هذا العامل على Podman، الذي لا يستطيع CashPilotClub وضع حاجز له بعد، لذا تبقى تطبيقات الربح الخاصة به على شبكة Podman الافتراضية ويمكنها الوصول إلى شبكتك المحلية وإلى هذا المضيف.",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug} (ما زالت إحدى النسخ تعمل خارج الشبكة المعزولة)",
@@ -9288,28 +9288,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "CashPilot Desktop لا يُبلغ إلا عمّا يعمل عليه: لم يرسل أي عنوان لتلقي الأوامر عليه. للنشر عليه من هنا، فعّل في لوحة التحكم الخاصة به «بدء الخدمات وإيقافها على هذا الكمبيوتر»، وعلى Windows اسمح له عبر جدار حماية Windows. ويحتاج أيضًا إلى عنوان في شبكة خاصة أو عنوان Tailscale.",
-    "source": "e3a5e57c44a7"
+    "text": "CashPilotClub Desktop لا يُبلغ إلا عمّا يعمل عليه: لم يرسل أي عنوان لتلقي الأوامر عليه. للنشر عليه من هنا، فعّل في لوحة التحكم الخاصة به «بدء الخدمات وإيقافها على هذا الكمبيوتر»، وعلى Windows اسمح له عبر جدار حماية Windows. ويحتاج أيضًا إلى عنوان في شبكة خاصة أو عنوان Tailscale.",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop. يمكنك نشر الخدمات عليه وإيقافها من هنا. يشغّل صور الحاويات التي يثبّتها كتالوجه الخاص.",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop. يمكنك نشر الخدمات عليه وإيقافها من هنا. يشغّل صور الحاويات التي يثبّتها كتالوجه الخاص.",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "تعذّر الوصول إلى Docker",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "يُبلغ هذا العامل عن نفسه لكنه لا يصل إلى Docker، لذا لا يستطيع CashPilot تشغيل حاوياته أو إيقافها أو رؤيتها. أعد تشغيل وكيل المقبس على تلك الآلة (docker restart cashpilot-socket-proxy)، أو العامل إن لم يكن لديه وكيل.",
-    "source": "21682602f3d0"
+    "text": "يُبلغ هذا العامل عن نفسه لكنه لا يصل إلى Docker، لذا لا يستطيع CashPilotClub تشغيل حاوياته أو إيقافها أو رؤيتها. أعد تشغيل وكيل المقبس على تلك الآلة (docker restart cashpilot-socket-proxy)، أو العامل إن لم يكن لديه وكيل.",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "يُبلغ هذا العامل عن نفسه لكنه لا يصل إلى Docker، لذا لا يستطيع CashPilot تشغيل حاوياته أو إيقافها أو رؤيتها. أعد تشغيل وكيل المقبس على تلك الآلة: docker restart cashpilot-socket-proxy.",
-    "source": "2f93fc043f92"
+    "text": "يُبلغ هذا العامل عن نفسه لكنه لا يصل إلى Docker، لذا لا يستطيع CashPilotClub تشغيل حاوياته أو إيقافها أو رؤيتها. أعد تشغيل وكيل المقبس على تلك الآلة: docker restart cashpilot-socket-proxy.",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "يُبلغ هذا العامل عن نفسه لكنه لا يصل إلى Docker، لذا لا يستطيع CashPilot تشغيل حاوياته أو إيقافها أو رؤيتها. أعد تشغيل حاوية العامل على تلك الآلة.",
-    "source": "814a83aa3e5e"
+    "text": "يُبلغ هذا العامل عن نفسه لكنه لا يصل إلى Docker، لذا لا يستطيع CashPilotClub تشغيل حاوياته أو إيقافها أو رؤيتها. أعد تشغيل حاوية العامل على تلك الآلة.",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "اسم مكرر",
@@ -9432,8 +9432,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "منفذ الأسطول مغلق: <code>{path}</code> ليس مفتاحًا صالحًا. استعده من نسختك الاحتياطية، أو احذفه وأعد تشغيل CashPilot لإنشاء مفتاح جديد. مع مفتاح جديد، يجب إعطاء المفتاح الجديد لكل آلة أو هاتف يتحقق من مفتاح هذه الواجهة. تبقى لوحة التحكم تعمل.",
-    "source": "1c8ffc9ffa6b"
+    "text": "منفذ الأسطول مغلق: <code>{path}</code> ليس مفتاحًا صالحًا. استعده من نسختك الاحتياطية، أو احذفه وأعد تشغيل CashPilotClub لإنشاء مفتاح جديد. مع مفتاح جديد، يجب إعطاء المفتاح الجديد لكل آلة أو هاتف يتحقق من مفتاح هذه الواجهة. تبقى لوحة التحكم تعمل.",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "نسخ المفتاح",
@@ -9448,8 +9448,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "منفذ الأسطول مغلق: يستطيع مستخدمون آخرون قراءة ملف مفتاحه {path} ({error})، ولا يستطيع CashPilot جعله خاصًا. نفّذ chmod 600 على الملف، أو انقل ملكيته بـ chown إلى المستخدم الذي يعمل به CashPilot، ثم أعد تشغيل CashPilot. لا يستبدل CashPilot هذا الملف أبدًا. تبقى لوحة التحكم تعمل.",
-    "source": "32e507376ef9"
+    "text": "منفذ الأسطول مغلق: يستطيع مستخدمون آخرون قراءة ملف مفتاحه {path} ({error})، ولا يستطيع CashPilotClub جعله خاصًا. نفّذ chmod 600 على الملف، أو انقل ملكيته بـ chown إلى المستخدم الذي يعمل به CashPilotClub، ثم أعد تشغيل CashPilotClub. لا يستبدل CashPilotClub هذا الملف أبدًا. تبقى لوحة التحكم تعمل.",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "إذا كان المنفذ <code>{port}</code> منشورًا، يمكن للآلات والهواتف الإبلاغ عبر TLS عليه عندما تدعم ذلك. يُعرض هذا المفتاح لتتحقق منه حينها. وإلى أن تفعل ذلك، لا يمنع أي آلة أخرى من انتحال صفة هذه الواجهة.",
@@ -9460,12 +9460,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "منفذ الأسطول مغلق: لا يستطيع CashPilot قراءة ملف مفتاحه {path} ({error}). صحّح مالك الملف أو أذوناته وأعد تشغيل CashPilot. لا يستبدل CashPilot هذا الملف أبدًا. تبقى لوحة التحكم تعمل.",
-    "source": "0ae6304873a4"
+    "text": "منفذ الأسطول مغلق: لا يستطيع CashPilotClub قراءة ملف مفتاحه {path} ({error}). صحّح مالك الملف أو أذوناته وأعد تشغيل CashPilotClub. لا يستبدل CashPilotClub هذا الملف أبدًا. تبقى لوحة التحكم تعمل.",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "منفذ الأسطول مغلق: تعذّر على CashPilot كتابة مفتاحه في {path} ({error}).",
-    "source": "b39a3690799c"
+    "text": "منفذ الأسطول مغلق: تعذّر على CashPilotClub كتابة مفتاحه في {path} ({error}).",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "مسبار",
@@ -9500,8 +9500,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "حاجز CashPilot ({backend})",
-    "source": "cbb8e768eeef"
+    "text": "حاجز CashPilotClub ({backend})",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "يحصل كل نطاق محظور على اتصال اختباري واحد بعنوان غير مستخدم؛ ويُظهر عدّاد الحزم الخاص بالحاجز أنه أسقطه.",
@@ -9620,12 +9620,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, zero {لا يوجد عامل محظور} one {عامل واحد محظور} two {عاملان محظوران} few {# عمّال محظورون} many {# عاملًا محظورًا} other {# عامل محظور}}. يرفض CashPilot فعليًا {w, plural, =1 {مفتاحه} zero {مفتاحهم} one {مفتاحه} two {مفتاحهما} few {مفتاحهم} many {مفتاحهم} other {مفتاحهم}} المشترك لأن التسجيل لم يكتمل قط. رقِّ العامل إلى الإصدار 1.0.0 أو أحدث. بالنسبة إلى عمّال Docker، تأكد من أن /data قابل للكتابة ودائم. ثم {w, plural, =1 {أزله} zero {أزلهم} one {أزله} two {أزلهما} few {أزلهم} many {أزلهم} other {أزلهم}} أدناه كي {w, plural, =1 {يُسجَّل} zero {يُسجَّلوا} one {يُسجَّل} two {يُسجَّلا} few {يُسجَّلوا} many {يُسجَّلوا} other {يُسجَّلوا}} من جديد.",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, zero {لا يوجد عامل محظور} one {عامل واحد محظور} two {عاملان محظوران} few {# عمّال محظورون} many {# عاملًا محظورًا} other {# عامل محظور}}. يرفض CashPilotClub فعليًا {w, plural, =1 {مفتاحه} zero {مفتاحهم} one {مفتاحه} two {مفتاحهما} few {مفتاحهم} many {مفتاحهم} other {مفتاحهم}} المشترك لأن التسجيل لم يكتمل قط. رقِّ العامل إلى الإصدار 1.0.0 أو أحدث. بالنسبة إلى عمّال Docker، تأكد من أن /data قابل للكتابة ودائم. ثم {w, plural, =1 {أزله} zero {أزلهم} one {أزله} two {أزلهما} few {أزلهم} many {أزلهم} other {أزلهم}} أدناه كي {w, plural, =1 {يُسجَّل} zero {يُسجَّلوا} one {يُسجَّل} two {يُسجَّلا} few {يُسجَّلوا} many {يُسجَّلوا} other {يُسجَّلوا}} من جديد.",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, zero {لا يوجد عامل محظور} one {عامل واحد محظور} two {عاملان محظوران} few {# عمّال محظورون} many {# عاملًا محظورًا} other {# عامل محظور}} ({hidden, plural, zero {لا حاوية} one {حاوية واحدة} two {حاويتان} few {# حاويات} many {# حاوية} other {# حاوية}} لم تُحتسب أعلاه). يرفض CashPilot فعليًا {w, plural, =1 {مفتاحه} zero {مفتاحهم} one {مفتاحه} two {مفتاحهما} few {مفتاحهم} many {مفتاحهم} other {مفتاحهم}} المشترك لأن التسجيل لم يكتمل قط. رقِّ العامل إلى الإصدار 1.0.0 أو أحدث. بالنسبة إلى عمّال Docker، تأكد من أن /data قابل للكتابة ودائم. ثم أزِل {w, plural, =1 {العامل المحظور} zero {العمّال المحظورين} one {العامل المحظور} two {العاملَين المحظورَين} few {العمّال المحظورين} many {العمّال المحظورين} other {العمّال المحظورين}} أدناه كي {w, plural, =1 {يُسجَّل} zero {يُسجَّلوا} one {يُسجَّل} two {يُسجَّلا} few {يُسجَّلوا} many {يُسجَّلوا} other {يُسجَّلوا}} من جديد.",
-    "source": "c2c84815c929"
+    "text": "{w, plural, zero {لا يوجد عامل محظور} one {عامل واحد محظور} two {عاملان محظوران} few {# عمّال محظورون} many {# عاملًا محظورًا} other {# عامل محظور}} ({hidden, plural, zero {لا حاوية} one {حاوية واحدة} two {حاويتان} few {# حاويات} many {# حاوية} other {# حاوية}} لم تُحتسب أعلاه). يرفض CashPilotClub فعليًا {w, plural, =1 {مفتاحه} zero {مفتاحهم} one {مفتاحه} two {مفتاحهما} few {مفتاحهم} many {مفتاحهم} other {مفتاحهم}} المشترك لأن التسجيل لم يكتمل قط. رقِّ العامل إلى الإصدار 1.0.0 أو أحدث. بالنسبة إلى عمّال Docker، تأكد من أن /data قابل للكتابة ودائم. ثم أزِل {w, plural, =1 {العامل المحظور} zero {العمّال المحظورين} one {العامل المحظور} two {العاملَين المحظورَين} few {العمّال المحظورين} many {العمّال المحظورين} other {العمّال المحظورين}} أدناه كي {w, plural, =1 {يُسجَّل} zero {يُسجَّلوا} one {يُسجَّل} two {يُسجَّلا} few {يُسجَّلوا} many {يُسجَّلوا} other {يُسجَّلوا}} من جديد.",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "وقت القراءة متقدّم على هذا المتصفح",
@@ -9888,8 +9888,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "يتغيّر عنوان IP الخارجي مع كل اتصال، لذا لا يجمع CashPilot هذه النسخ حسب عنوان IP.",
-    "source": "015b68b9d4eb"
+    "text": "يتغيّر عنوان IP الخارجي مع كل اتصال، لذا لا يجمع CashPilotClub هذه النسخ حسب عنوان IP.",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "متغيّر",
@@ -9908,8 +9908,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "لا تُجمع حتى يرى CashPilot مخرجها.",
-    "source": "66660d460b1c"
+    "text": "لا تُجمع حتى يرى CashPilotClub مخرجها.",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "لم يُرَ المخرج بعد",
@@ -9964,16 +9964,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "حدّد هذا الخيار عندما يمنح المزوّد عنوان IP خارجيًا جديدًا لكل اتصال. عندها لا يجمع CashPilot هذه النسخ حسب عنوان IP.",
-    "source": "3856ec4a4111"
+    "text": "حدّد هذا الخيار عندما يمنح المزوّد عنوان IP خارجيًا جديدًا لكل اتصال. عندها لا يجمع CashPilotClub هذه النسخ حسب عنوان IP.",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "عنوان IP خارجي متغيّر",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "لا يعرض CashPilot أبدًا مستخدمًا أو كلمة مرور مخزّنين. اترك الحقل فارغًا للاحتفاظ بهما. إذا غيّرت المضيف أو المنفذ، فاكتبهما من جديد أو حدّد «إزالة».",
-    "source": "96197a513d6a"
+    "text": "لا يعرض CashPilotClub أبدًا مستخدمًا أو كلمة مرور مخزّنين. اترك الحقل فارغًا للاحتفاظ بهما. إذا غيّرت المضيف أو المنفذ، فاكتبهما من جديد أو حدّد «إزالة».",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "الأسرار المخزّنة",
@@ -10292,8 +10292,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "يُزال من الأسطول هنا ويتوقف عن الإبلاغ. ولا ينضم مجددًا من تلقاء نفسه: على ذلك الكمبيوتر، افتح «الإعدادات»، واختر «تشغيل كل شيء هنا»، ثم «الانضمام إلى CashPilot الخاص بي».",
-    "source": "5054ae29443d"
+    "text": "يُزال من الأسطول هنا ويتوقف عن الإبلاغ. ولا ينضم مجددًا من تلقاء نفسه: على ذلك الكمبيوتر، افتح «الإعدادات»، واختر «تشغيل كل شيء هنا»، ثم «الانضمام إلى CashPilotClub الخاص بي».",
+    "source": "74f7e758fb67"
   },
   "fleet.remove.after_worker": {
     "text": "يُزال من الأسطول هنا، لكن العامل نفسه يظل يعمل. سيعيد التسجيل من تلقاء نفسه بعد بضع دقائق من رفض نبضات الاتصال. لإعادته فورًا، احذف /data/.worker_key على ذلك المضيف وأعد تشغيل الحاوية.",
@@ -10340,8 +10340,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "client_id لهذا العامل، المعرّف الذي يميّزه به CashPilot. الصفان اللذان لهما الاسم نفسه لهما دائمًا معرّفان مختلفان؛ وبهذا تعرف أيهما أيّ.",
-    "source": "15aa1271d206"
+    "text": "client_id لهذا العامل، المعرّف الذي يميّزه به CashPilotClub. الصفان اللذان لهما الاسم نفسه لهما دائمًا معرّفان مختلفان؛ وبهذا تعرف أيهما أيّ.",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "شغّل حاويتَي مسبار قصيرتَي العمر على هذا المضيف واعرض ما يستطيع تطبيق الربح الوصول إليه: شبكتك المحلية، وهذا المضيف، وشبكة overlay مثل Tailscale، وبيانات تعريف السحابة. لا يغيّر أي قاعدة في جدار الحماية.",
@@ -10380,8 +10380,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "ما تدفعه كل شهر لاستئجار هذه الآلة، مثل VPS، بالعملة المعروضة بجانب الحقل. يُحفظ الإيجار بتلك العملة. يخصم CashPilot الإيجار مما تربحه الآلة.",
-    "source": "efe1a9cc9b3b"
+    "text": "ما تدفعه كل شهر لاستئجار هذه الآلة، مثل VPS، بالعملة المعروضة بجانب الحقل. يُحفظ الإيجار بتلك العملة. يخصم CashPilotClub الإيجار مما تربحه الآلة.",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "{currency} شهريًا",
@@ -10404,8 +10404,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "الطاقة التي تسحبها هذه الآلة من المقبس، بالواط. دونها لا يستطيع CashPilot معرفة كلفة تشغيل الآلة.",
-    "source": "ec02c8f2abb4"
+    "text": "الطاقة التي تسحبها هذه الآلة من المقبس، بالواط. دونها لا يستطيع CashPilotClub معرفة كلفة تشغيل الآلة.",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "حفظ",
@@ -10440,8 +10440,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "الأسطول - CashPilot",
-    "source": "03e16879821f"
+    "text": "الأسطول - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "إعادة نشر {service} لنقلها خلف حاجز الشبكة المحلية؟\n\n- يقرأ العامل هوية العقدة، ويستبدل الحاوية على الشبكة المحمية بالحاجز، ويتحقق من أن الجديدة لها الهوية نفسها.\n- تُحفظ وحدة تخزين البيانات. إن اختلفت الهوية، تُبقى العقدة متوقفة وتُترك وحدة التخزين كما هي.\n- تتوقف العقدة أقل من دقيقة.",
@@ -10484,8 +10484,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "{hidden, plural, zero {# حاوية} one {حاوية واحدة} two {حاويتان} few {# حاويات} many {# حاوية} other {# حاوية}} على {w, plural, zero {# عامل يتعذّر الوصول إليه} one {عامل واحد يتعذّر الوصول إليه} two {عاملين يتعذّر الوصول إليهما} few {# عمال يتعذّر الوصول إليهم} many {# عاملًا يتعذّر الوصول إليهم} other {# عامل يتعذّر الوصول إليهم}} {hidden, plural, =1 {غير محسوبة} zero {غير محسوبة} one {غير محسوبة} two {غير محسوبتين} few {غير محسوبة} many {غير محسوبة} other {غير محسوبة}} أعلاه. إنها تظل تعمل وتربح ما دام عاملها غير متصل. كل ما في الأمر أن CashPilot لا يستطيع رؤيتها الآن.",
-    "source": "38a98859656b"
+    "text": "{hidden, plural, zero {# حاوية} one {حاوية واحدة} two {حاويتان} few {# حاويات} many {# حاوية} other {# حاوية}} على {w, plural, zero {# عامل يتعذّر الوصول إليه} one {عامل واحد يتعذّر الوصول إليه} two {عاملين يتعذّر الوصول إليهما} few {# عمال يتعذّر الوصول إليهم} many {# عاملًا يتعذّر الوصول إليهم} other {# عامل يتعذّر الوصول إليهم}} {hidden, plural, =1 {غير محسوبة} zero {غير محسوبة} one {غير محسوبة} two {غير محسوبتين} few {غير محسوبة} many {غير محسوبة} other {غير محسوبة}} أعلاه. إنها تظل تعمل وتربح ما دام عاملها غير متصل. كل ما في الأمر أن CashPilotClub لا يستطيع رؤيتها الآن.",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "{w, plural, zero {لم يبلّغ # عامل يتعذّر الوصول إليه} one {لم يبلّغ عامل واحد يتعذّر الوصول إليه} two {لم يبلّغ عاملان يتعذّر الوصول إليهما} few {لم يبلّغ # عمال يتعذّر الوصول إليهم} many {لم يبلّغ # عاملًا يتعذّر الوصول إليهم} other {لم يبلّغ # عامل يتعذّر الوصول إليهم}} عن أي حاوية قبل انقطاع الاتصال. ما يعمل عليه الآن غير محسوب أعلاه.",
@@ -10500,8 +10500,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "يحدّث CashPilot Desktop تطبيقاته بنفسه.",
-    "source": "730aa3fb3fed"
+    "text": "يحدّث CashPilotClub Desktop تطبيقاته بنفسه.",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "يتعذّر الوصول إلى Docker على هذه الآلة الآن، لذا لا يتم فحص تطبيقاتها.",
@@ -10540,8 +10540,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "لا تتغير حاوية التطبيق إلا عندما يتوفر إصدار جديد في مستودع صورته. يجب أن تعمل الحاوية الجديدة لمدة {seconds, plural, zero {# ثانية} one {# ثانية} two {# ثانيتين} few {# ثوانٍ} many {# ثانية} other {# ثانية}} دون أي عطل، وإلا يعيد CashPilot الحاوية القديمة. ولا تُعاد تجربة الإصدار الذي يفشل في هذا الفحص على تلك الآلة.",
-    "source": "cffc6a30db2a"
+    "text": "لا تتغير حاوية التطبيق إلا عندما يتوفر إصدار جديد في مستودع صورته. يجب أن تعمل الحاوية الجديدة لمدة {seconds, plural, zero {# ثانية} one {# ثانية} two {# ثانيتين} few {# ثوانٍ} many {# ثانية} other {# ثانية}} دون أي عطل، وإلا يعيد CashPilotClub الحاوية القديمة. ولا تُعاد تجربة الإصدار الذي يفشل في هذا الفحص على تلك الآلة.",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "كل تطبيق على كل آلة",
@@ -10676,20 +10676,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "هذا الهاتف على إصدار CashPilot Android أقدم من أحدث إصدار منشور ({ref}). ثبّت ملف APK الأحدث من صفحة الإصدارات على GitHub.",
-    "source": "3df5b6ba4ba6"
+    "text": "هذا الهاتف على إصدار CashPilotClub Android أقدم من أحدث إصدار منشور ({ref}). ثبّت ملف APK الأحدث من صفحة الإصدارات على GitHub.",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "الإصدار v{version} متاح",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "صدر إصدار أحدث. يعلن CashPilot عنه فقط لهذا الخادم. للتحديث من لوحة التحكم، اسمح بالتحديثات لهذا الخادم في الإعدادات، حول البرنامج والتحديثات.",
-    "source": "525238b9f38c"
+    "text": "صدر إصدار أحدث. يعلن CashPilotClub عنه فقط لهذا الخادم. للتحديث من لوحة التحكم، اسمح بالتحديثات لهذا الخادم في الإعدادات، حول البرنامج والتحديثات.",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "صدر إصدار أحدث. العامل في هذا الخادم يضبط CASHPILOT_UPGRADE_MODE، لذا حدّثه خارج CashPilot.",
-    "source": "80e4acbe24fe"
+    "text": "صدر إصدار أحدث. العامل في هذا الخادم يضبط CASHPILOT_UPGRADE_MODE، لذا حدّثه خارج CashPilotClub.",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "صدر إصدار أحدث. حدّث هذا الخادم في الإعدادات، حول البرنامج والتحديثات.",
@@ -10708,8 +10708,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "هذا العامل أقدم من ميزة الإبلاغ عن الإصدار، لذا لا يستطيع CashPilot معرفة إصداره. حدّثه لتعرف.",
-    "source": "651aae92102d"
+    "text": "هذا العامل أقدم من ميزة الإبلاغ عن الإصدار، لذا لا يستطيع CashPilotClub معرفة إصداره. حدّثه لتعرف.",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "هذا العامل على سلسلة إصدارات مختلفة عن الواجهة ({ref}). حدّث المتأخر منهما. على Unraid، الواجهة والعامل تطبيقان منفصلان، لذا تحديث أحدهما لا يحدّث الآخر.",
@@ -10836,8 +10836,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "نشرها CashPilot بالفعل",
-    "source": "c2186dd2936e"
+    "text": "نشرها CashPilotClub بالفعل",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "استيراد سابق محفوظ؛ والحفظ يستبدله",
@@ -10888,8 +10888,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "لا تُعِدّ هذه الملفات أي خدمة يمكن لـ CashPilot نقلها.",
-    "source": "bf141741cb60"
+    "text": "لا تُعِدّ هذه الملفات أي خدمة يمكن لـ CashPilotClub نقلها.",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "غير مستورد",
@@ -10940,12 +10940,12 @@
     "source": "873f57478d9c"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "جدول جدار الحماية الخاص بـ CashPilot على هذا المضيف لا يحتوي على كل القواعد التي ينبغي أن يحتويها، لذا قد يكون نطاقٌ يُفترض أن يحجبه قابلًا للوصول. يعيد العامل كتابته خلال 5 دقائق وقبل النشر التالي؛ افحص مجددًا بعد ذلك.",
-    "source": "7c1282f1f621"
+    "text": "جدول جدار الحماية الخاص بـ CashPilotClub على هذا المضيف لا يحتوي على كل القواعد التي ينبغي أن يحتويها، لذا قد يكون نطاقٌ يُفترض أن يحجبه قابلًا للوصول. يعيد العامل كتابته خلال 5 دقائق وقبل النشر التالي؛ افحص مجددًا بعد ذلك.",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "جدول جدار الحماية الخاص بـ CashPilot غير موجود على هذا المضيف. لا يتوفر الإنترنت لتطبيقات الربح على شبكته حتى يعيد العامل كتابته، وهو يحاول ذلك كل 5 دقائق وقبل كل نشر.",
-    "source": "fbe6d95568ca"
+    "text": "جدول جدار الحماية الخاص بـ CashPilotClub غير موجود على هذا المضيف. لا يتوفر الإنترنت لتطبيقات الربح على شبكته حتى يعيد العامل كتابته، وهو يحاول ذلك كل 5 دقائق وقبل كل نشر.",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "لا يحظر {service} ({container}) {missing} لحركة المرور التي ينقلها لصالح أشخاص آخرين. أعد نشره من لوحة التحكم ليعتمد قائمة الكتالوج.",
@@ -10956,8 +10956,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "لم توقف قاعدة CashPilot نفسها اتصالَ الاختبار الذي أجراه تطبيق ربح نحو {ranges}. هناك شيء على هذا المضيف يوجّه تلك الحركة متجاوزًا الحاجز.",
-    "source": "d84118eebe7e"
+    "text": "لم توقف قاعدة CashPilotClub نفسها اتصالَ الاختبار الذي أجراه تطبيق ربح نحو {ranges}. هناك شيء على هذا المضيف يوجّه تلك الحركة متجاوزًا الحاجز.",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "هذا المضيف",
@@ -11004,8 +11004,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "يعمل هذا العامل على Podman، الذي لا يستطيع CashPilot وضع حاجز له بعد، لذا تقبع تطبيقات الربح هذه على الشبكة الافتراضية لـ Podman ويمكنها الوصول إلى شبكتك المحلية وإلى هذا المضيف: {names}.",
-    "source": "fe077c36b2c9"
+    "text": "يعمل هذا العامل على Podman، الذي لا يستطيع CashPilotClub وضع حاجز له بعد، لذا تقبع تطبيقات الربح هذه على الشبكة الافتراضية لـ Podman ويمكنها الوصول إلى شبكتك المحلية وإلى هذا المضيف: {names}.",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "CASHPILOT_CONTAINER_NETWORK غير مضبوط، لذا تقبع تطبيقات الربح هذه على الجسر الافتراضي لـ Docker بجوار حاوياتك الأخرى، ولا يمكن لأي قاعدة أن تخصّها وحدها: {names}.",
@@ -11056,8 +11056,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "يقرأ CashPilot أرباح هذه الخدمة من عنوان تضبطه أنت ({url_args})، لذا يجب أن يبقى ذلك العنوان قابلًا للوصول من واجهة المستخدم.",
-    "source": "a138f0fa588a"
+    "text": "يقرأ CashPilotClub أرباح هذه الخدمة من عنوان تضبطه أنت ({url_args})، لذا يجب أن يبقى ذلك العنوان قابلًا للوصول من واجهة المستخدم.",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "يجب أن يقبل المنفذ {port} الاتصالات الواردة، وإلا فلن تتمكن العقدة من أداء عملها.",
@@ -11112,16 +11112,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "واجهة CashPilot هذه نسخة تطوير، لذا لا يمكنها ربط الأمر بإصدار محدد. شغّل صورة حاوية من إصدار منشور للحصول عليه.",
-    "source": "518777060326"
+    "text": "واجهة CashPilotClub هذه نسخة تطوير، لذا لا يمكنها ربط الأمر بإصدار محدد. شغّل صورة حاوية من إصدار منشور للحصول عليه.",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "لا تتضمن صورة حاوية واجهة CashPilot هذه {name}، لذا لا يمكنها التحقق من التنزيل.",
-    "source": "62b36a4ab7b5"
+    "text": "لا تتضمن صورة حاوية واجهة CashPilotClub هذه {name}، لذا لا يمكنها التحقق من التنزيل.",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "{name} ليس أداة مساعدة من CashPilot.",
-    "source": "295acdc22e01"
+    "text": "{name} ليس أداة مساعدة من CashPilotClub.",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "تم النسخ",
@@ -11412,8 +11412,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "ربحت {name} {gross} الشهر الماضي. دون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}} لا يستطيع CashPilot أن يحدد ما إذا كان ذلك يغطي تكلفة الكهرباء، والتخمين أسوأ من عدم القول.",
-    "source": "ef79d650153d"
+    "text": "ربحت {name} {gross} الشهر الماضي. دون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}} لا يستطيع CashPilotClub أن يحدد ما إذا كان ذلك يغطي تكلفة الكهرباء، والتخمين أسوأ من عدم القول.",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "لم تربح {name} شيئًا يمكن قياسه في آخر 30 يومًا، لذا فهي تخسر المال عند أي سعر للكهرباء.",
@@ -11460,8 +11460,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "لا تُرسل {name} تقاريرها، لذا لا يستطيع CashPilot رؤية ما تربحه. لا شيء هنا يحدد ما إذا كان تشغيلها مجديًا. وآخر الأرقام التي أرسلتها ليست دليلًا على الوضع الآن.",
-    "source": "94de10b3e3b4"
+    "text": "لا تُرسل {name} تقاريرها، لذا لا يستطيع CashPilotClub رؤية ما تربحه. لا شيء هنا يحدد ما إذا كان تشغيلها مجديًا. وآخر الأرقام التي أرسلتها ليست دليلًا على الوضع الآن.",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "تربح الآلة {name} نحو {gross} شهريًا{heat, select, none {} other {، وتساوي حرارتها نحو {heat}،}} مقابل {rent} إيجارًا{power, select, none {} other { ونحو {power} كهرباءً}}.",
@@ -11476,16 +11476,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "تكلّف الآلة {name} {rent} شهريًا إيجارًا{power, select, none {} unknown {، إضافة إلى كهرباء لا يستطيع CashPilot تقدير تكلفتها بعد} other { ونحو {power} كهرباءً}}. لم يقرأ CashPilot أرباحها بعد، لذا لا يمكنه الموازنة بينهما.",
-    "source": "1352c6c9c741"
+    "text": "تكلّف الآلة {name} {rent} شهريًا إيجارًا{power, select, none {} unknown {، إضافة إلى كهرباء لا يستطيع CashPilotClub تقدير تكلفتها بعد} other { ونحو {power} كهرباءً}}. لم يقرأ CashPilotClub أرباحها بعد، لذا لا يمكنه الموازنة بينهما.",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "للآلة {name} إيجار محدد، لكن لا يتوفر حاليًا سعر صرف إلى USD، لذا لا يستطيع CashPilot الموازنة بين الإيجار وما تربحه الآلة.",
-    "source": "fec3c1fd3a55"
+    "text": "للآلة {name} إيجار محدد، لكن لا يتوفر حاليًا سعر صرف إلى USD، لذا لا يستطيع CashPilotClub الموازنة بين الإيجار وما تربحه الآلة.",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "تربح الآلة {name} نحو {gross} شهريًا مقابل {rent} إيجارًا. بدون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}}، لا يستطيع CashPilot إضافة تكلفة الكهرباء. {losing, select, yes {الإيجار وحده يكلّف بالفعل {net} شهريًا أكثر مما تربحه.} other {لذا لا يمكنه أن يحدد بعد ما إذا كانت الآلة تغطي تكلفتها.}}",
-    "source": "844929385066"
+    "text": "تربح الآلة {name} نحو {gross} شهريًا مقابل {rent} إيجارًا. بدون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}}، لا يستطيع CashPilotClub إضافة تكلفة الكهرباء. {losing, select, yes {الإيجار وحده يكلّف بالفعل {net} شهريًا أكثر مما تربحه.} other {لذا لا يمكنه أن يحدد بعد ما إذا كانت الآلة تغطي تكلفتها.}}",
+    "source": "65efc8d21ee9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "تأجيل المحاولات بعد فشل حديث في نقطة النهاية هذه.",
@@ -11508,12 +11508,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "يتوقف CashPilot عن قراءة هذا الرصيد، لذا تصبح تذكيراته الأخرى قديمة.",
-    "source": "6c08673a025d"
+    "text": "يتوقف CashPilotClub عن قراءة هذا الرصيد، لذا تصبح تذكيراته الأخرى قديمة.",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "جدّد {field} الخاص بـ {name} في CashPilot",
-    "source": "bc99f598f404"
+    "text": "جدّد {field} الخاص بـ {name} في CashPilotClub",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{day} {month} {year}",
@@ -11584,16 +11584,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot: يمكن سحب رصيد {name}",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub: يمكن سحب رصيد {name}",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "يُغلق في {day} {month} {year} في ساعة لا يحددها المزوّد، لذا فإن اليوم السابق هو آخر يوم آمن.",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}، {action, select, claim {قدّم المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} الآن إن كنت لا تزال تستطيع، فهو يُغلق اليوم",
-    "source": "171355453f33"
+    "text": "CashPilotClub: {name}، {action, select, claim {قدّم المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} الآن إن كنت لا تزال تستطيع، فهو يُغلق اليوم",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "مستحق بحلول {due}.",
@@ -11604,40 +11604,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} الآن، فقد انقضى الموعد النهائي",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} الآن، فقد انقضى الموعد النهائي",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot: {name}، هل وصلت الدفعة؟",
-    "source": "9b586553db52"
+    "text": "CashPilotClub: {name}، هل وصلت الدفعة؟",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} قبل نهاية اليوم",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} قبل نهاية اليوم",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} بحلول الغد",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} بحلول الغد",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} خلال {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub: {name}، {action, select, claim {نفّذ المطالبة} withdraw {اسحب} keep-active {أبقِه نشطًا} renew {جدّد بيانات الاعتماد} other {{action}}} خلال {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "ربما شطب المزوّد هذا المبلغ بالفعل، وربما ضاع الرصيد.",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}. افتح لوحة تحكم CashPilot، قسم «أموال في الانتظار»، لرؤية كل منها.",
-    "source": "e402e8b102ca"
+    "text": "{names}. افتح لوحة تحكم CashPilotClub، قسم «أموال في الانتظار»، لرؤية كل منها.",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot: {n, plural, zero {# أمر يجب القيام به} one {أمر واحد يجب القيام به} two {أمران يجب القيام بهما} few {# أمور يجب القيام بها} many {# أمرًا يجب القيام به} other {# أمر يجب القيام به}} قبل أن تخسر المال",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub: {n, plural, zero {# أمر يجب القيام به} one {أمر واحد يجب القيام به} two {أمران يجب القيام بهما} few {# أمور يجب القيام بها} many {# أمرًا يجب القيام به} other {# أمر يجب القيام به}} قبل أن تخسر المال",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "رجوع",
@@ -11688,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "قد تتضمن روابط التسجيل رمز إحالة يدعم CashPilot دون أي تكلفة عليك.",
-    "source": "154015fa4558"
+    "text": "قد تتضمن روابط التسجيل رمز إحالة يدعم CashPilotClub دون أي تكلفة عليك.",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "التقييم {grade}",
@@ -11744,12 +11744,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "مرحبًا - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "مرحبًا - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "يظهر مرة واحدة في سجلات الحاوية عند أول تشغيل لـ CashPilot، في سطر يبدأ بـ &ldquo;Setup token to create the owner account&rdquo;. شغّل <code>docker logs cashpilot-ui</code> لرؤيته. إنه يثبت أنك الشخص الذي ثبّت هذا، كي لا يستطيع أحد غيرك المطالبة بحساب المالك أولًا.",
-    "source": "e1184d50ebb4"
+    "text": "يظهر مرة واحدة في سجلات الحاوية عند أول تشغيل لـ CashPilotClub، في سطر يبدأ بـ &ldquo;Setup token to create the owner account&rdquo;. شغّل <code>docker logs cashpilot-ui</code> لرؤيته. إنه يثبت أنك الشخص الذي ثبّت هذا، كي لا يستطيع أحد غيرك المطالبة بحساب المالك أولًا.",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "رمز الإعداد مطلوب. ستجده في سجلات الخادم (docker logs cashpilot-ui) في السطر الذي يبدأ بـ \"Setup token to create the owner account\".",
@@ -11776,8 +11776,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "مرحبًا بك في CashPilot",
-    "source": "a93477472e4f"
+    "text": "مرحبًا بك في CashPilotClub",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "هذه الخدمات تعمل وتنتظر عنوانًا لم تعطها إياه. ما تربحه قد يذهب إلى مكان لا تستطيع الوصول إليه.",
@@ -11812,8 +11812,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "مضبوط خارج CashPilot، لم يُتحقق منه",
-    "source": "d953b56656f8"
+    "text": "مضبوط خارج CashPilotClub، لم يُتحقق منه",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "لا يوجد سجل نشر للقراءة على بعض الآلات",
@@ -11936,8 +11936,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "تحتفظ هذه الخدمات بهوية عقدة أو مخزن مفاتيح أو محفظة على القرص، ولا يحتفظ أي شيء آخر بنسخة منها. يرفض CashPilot حذف وحدات التخزين هذه، لكنه لا يستطيع حمايتها من قرص ممسوح أو آلة أُعيد بناؤها أو <code>docker volume rm</code>. احتفظ بنسخة في مكان آخر، ثم علّم كل آلة بأنها منسوخة احتياطيًا. تسأل الصفحة مرة أخرى حين تتغير وحدة التخزين، وبعد ستة أشهر. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">طريقة الاستعادة</a>، أو <a href=\"{base}/settings#set-restore\">الاستعادة من «الإعدادات»</a>.",
-    "source": "50438d605db5"
+    "text": "تحتفظ هذه الخدمات بهوية عقدة أو مخزن مفاتيح أو محفظة على القرص، ولا يحتفظ أي شيء آخر بنسخة منها. يرفض CashPilotClub حذف وحدات التخزين هذه، لكنه لا يستطيع حمايتها من قرص ممسوح أو آلة أُعيد بناؤها أو <code>docker volume rm</code>. احتفظ بنسخة في مكان آخر، ثم علّم كل آلة بأنها منسوخة احتياطيًا. تسأل الصفحة مرة أخرى حين تتغير وحدة التخزين، وبعد ستة أشهر. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">طريقة الاستعادة</a>، أو <a href=\"{base}/settings#set-restore\">الاستعادة من «الإعدادات»</a>.",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "انسخها احتياطيًا",
@@ -11980,8 +11980,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "تُشفَّر على الآلة، قبل أن تغادرها. إن فقدت عبارة المرور أو المفتاح الخاص، فلن يستطيع أحد فتح هذا الملف، ولا CashPilot نفسه.",
-    "source": "813518ca205a"
+    "text": "تُشفَّر على الآلة، قبل أن تغادرها. إن فقدت عبارة المرور أو المفتاح الخاص، فلن يستطيع أحد فتح هذا الملف، ولا CashPilotClub نفسه.",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "عبارة المرور (12 حرفًا أو أكثر)",
@@ -12052,8 +12052,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (كل الصفوف)",
-    "source": "9c9d06871433"
+    "text": "CashPilotClub CSV (كل الصفوف)",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly العام: الأرباح (أساس الاستحقاق)",
@@ -12108,8 +12108,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "كل خدمة في الكتالوج، والآلات التي تشغّلها، والعنوان الذي تدفع إليه. يأتي <em>يعمل على</em> من تقرير كل آلة نفسها، لا مما نشره CashPilot ذات مرة. تُقرأ العناوين من المواصفات التي <em>نُشرت بها فعلًا</em> كل آلة، أو من الحاوية العاملة حين يكون العنوان مضبوطًا داخلها، لذا فما تراه هنا هو ما تستخدمه آلاتك حقًا. الخدمات التي لم تنشرها مطويّة في الأسفل: الوقت المناسب لمعرفة أن خدمة تحتاج إلى محفظة هو <em>قبل</em> أن تنشرها.",
-    "source": "20fa02b86662"
+    "text": "كل خدمة في الكتالوج، والآلات التي تشغّلها، والعنوان الذي تدفع إليه. يأتي <em>يعمل على</em> من تقرير كل آلة نفسها، لا مما نشره CashPilotClub ذات مرة. تُقرأ العناوين من المواصفات التي <em>نُشرت بها فعلًا</em> كل آلة، أو من الحاوية العاملة حين يكون العنوان مضبوطًا داخلها، لذا فما تراه هنا هو ما تستخدمه آلاتك حقًا. الخدمات التي لم تنشرها مطويّة في الأسفل: الوقت المناسب لمعرفة أن خدمة تحتاج إلى محفظة هو <em>قبل</em> أن تنشرها.",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "تعذّر تحميل وجهات الدفعات: {error}",
@@ -12160,8 +12160,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "يوضح عمود on-chain أيضًا ما إذا وصل أي شيء إلى كل عنوان من قبل. الرصيد المنخفض لا يثبت شيئًا، لأنك ربما نقلت الأموال، لذا يقرأ CashPilot التحويلات الواردة. ولا يقول إن الدفعة تبدو متأخرة إلا لخدمة تدفع تلقائيًا عند حد أدنى للدفع لا يمكنك تغييره، بعد أن يبقى الرصيد فوق هذا الحد الأدنى ويستمر في الزيادة لمدة أسبوع بينما لم يصل أي شيء قط.",
-    "source": "7e460ac73542"
+    "text": "يوضح عمود on-chain أيضًا ما إذا وصل أي شيء إلى كل عنوان من قبل. الرصيد المنخفض لا يثبت شيئًا، لأنك ربما نقلت الأموال، لذا يقرأ CashPilotClub التحويلات الواردة. ولا يقول إن الدفعة تبدو متأخرة إلا لخدمة تدفع تلقائيًا عند حد أدنى للدفع لا يمكنك تغييره، بعد أن يبقى الرصيد فوق هذا الحد الأدنى ويستمر في الزيادة لمدة أسبوع بينما لم يصل أي شيء قط.",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "وصلت تحويلات",
@@ -12176,16 +12176,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "لا يوجد مستكشف كتل يستطيع CashPilot استخدامه ويعرض تحويلات Ethereum Classic.",
-    "source": "5ccfadb3401b"
+    "text": "لا يوجد مستكشف كتل يستطيع CashPilotClub استخدامه ويعرض تحويلات Ethereum Classic.",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "تعذّرت قراءة مستكشف الكتل. سيحاول CashPilot مرة أخرى خلال بضع دقائق.",
-    "source": "62cee2d1aa56"
+    "text": "تعذّرت قراءة مستكشف الكتل. سيحاول CashPilotClub مرة أخرى خلال بضع دقائق.",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "السجل أطول من أن يُقرأ بالكامل، أو أن دفعةً ما لا تزال معلّقة، لذا لا يستطيع CashPilot الحكم بعد.",
-    "source": "9f4bc18cf15e"
+    "text": "السجل أطول من أن يُقرأ بالكامل، أو أن دفعةً ما لا تزال معلّقة، لذا لا يستطيع CashPilotClub الحكم بعد.",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "هذا العنوان غير صالح لسلسلته.",
@@ -12208,16 +12208,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "يحدّ مستكشف الكتل من عدد الطلبات. سيحاول CashPilot مرة أخرى خلال بضع دقائق.",
-    "source": "7be832b7a9f6"
+    "text": "يحدّ مستكشف الكتل من عدد الطلبات. سيحاول CashPilotClub مرة أخرى خلال بضع دقائق.",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "تصل دفعة رموز Solana إلى حساب رموز لا يظهر في سجل هذا العنوان.",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "لم يستطع CashPilot معرفة ما إذا كان أي شيء قد وصل إلى هذا العنوان.",
-    "source": "09e1e77ae0a9"
+    "text": "لم يستطع CashPilotClub معرفة ما إذا كان أي شيء قد وصل إلى هذا العنوان.",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "غير منشورة",
@@ -12300,8 +12300,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "الدفعات - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "الدفعات - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "لقد بلغت الحد الأدنى البالغ {threshold} — يمكن سحب هذا المبلغ الآن.",
@@ -12316,8 +12316,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "{name} تعمل بالفعل على {where}، خلف العنوان العام نفسه ({shared_ip}) الذي تستخدمه هذه الآلة. لم يوثّق أحد عدد الأجهزة التي تسمح بها هذه الخدمة لكل IP، لذا لا يستطيع CashPilot إخبارك ما إذا كان ذلك مقبولًا أم مهدرًا؛ راجع شروط المزوّد قبل الاعتماد على الثانية.",
-    "source": "ca3b28e8f1ad"
+    "text": "{name} تعمل بالفعل على {where}، خلف العنوان العام نفسه ({shared_ip}) الذي تستخدمه هذه الآلة. لم يوثّق أحد عدد الأجهزة التي تسمح بها هذه الخدمة لكل IP، لذا لا يستطيع CashPilotClub إخبارك ما إذا كان ذلك مقبولًا أم مهدرًا؛ راجع شروط المزوّد قبل الاعتماد على الثانية.",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "{name} تعمل بالفعل على {where}، خلف العنوان العام نفسه ({shared_ip}). لا توثّق هذه الخدمة حدًا للأجهزة لكل IP، لكن النسختين تتشاركان اتصالًا واحدًا رغم ذلك، لذا توقّع أن تربحا معًا تقريبًا ما تربحه نسخة واحدة الآن، لا الضعف.",
@@ -12356,32 +12356,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "في هذه الآلة GPU من NVIDIA. لا تصل إليه {name} إلا عبر NVIDIA Container Toolkit، الذي لا يستطيع CashPilot رؤيته من هنا. إن لم يكن مثبتًا، فثبّته ({toolkit_url}) وشغّل `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` قبل النشر.",
-    "source": "759c6e07cf82"
+    "text": "في هذه الآلة GPU من NVIDIA. لا تصل إليه {name} إلا عبر NVIDIA Container Toolkit، الذي لا يستطيع CashPilotClub رؤيته من هنا. إن لم يكن مثبتًا، فثبّته ({toolkit_url}) وشغّل `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` قبل النشر.",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "تعرّف هذه الآلة نفسها بأنها خادم مستضاف/VPS، وتتطلب هذه الخدمة عنوان IP منزليًا. عادةً ما تُكتشف عناوين مراكز البيانات وتُرفض؛ توقّع ربحًا ضئيلًا أو معدومًا، وربما حظر الحساب.",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "هذه الآلة من نوع {fam} ({machine})، ولا تنشر {name} بناءً لها، بل فقط {have}. لن تبدأ الحاوية: يُنزّل Docker البناء الخطأ فتتوقف بالخطأ 'exec format error'. الاستثناء الوحيد هو Docker يشغّل صور حاويات لمعماريات أخرى عبر المحاكاة (Docker Desktop مع Rosetta، أو binfmt/qemu)، ولا يستطيع CashPilot التحقق من ذلك.",
-    "source": "0cffd846eae2"
+    "text": "هذه الآلة من نوع {fam} ({machine})، ولا تنشر {name} بناءً لها، بل فقط {have}. لن تبدأ الحاوية: يُنزّل Docker البناء الخطأ فتتوقف بالخطأ 'exec format error'. الاستثناء الوحيد هو Docker يشغّل صور حاويات لمعماريات أخرى عبر المحاكاة (Docker Desktop مع Rosetta، أو binfmt/qemu)، ولا يستطيع CashPilotClub التحقق من ذلك.",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "تحتاج إلى {min_storage} على الأقل من مساحة القرص يمكنك تخصيصها لأشهر. دفعات التخزين تتراكم ببطء، وجزء من الرصيد يُحتجز ويُصادَر إن هُجرت العقدة مبكرًا؛ تشغيل عقدة لمدة شهر أسوأ من عدم تشغيلها إطلاقًا.",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "يحتاج هذا إلى عنوان IP منزلي. على اتصال VPS أو مركز بيانات يربح عادةً أقل بكثير، أو يُحظر الحساب مباشرة. لا يستطيع CashPilot التحقق من نوع اتصالك، لذا هذه مسؤوليتك.",
-    "source": "a670030ae375"
+    "text": "يحتاج هذا إلى عنوان IP منزلي. على اتصال VPS أو مركز بيانات يربح عادةً أقل بكثير، أو يُحظر الحساب مباشرة. لا يستطيع CashPilotClub التحقق من نوع اتصالك، لذا هذه مسؤوليتك.",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "لا شيء لافت؛ ينبغي أن تعمل {name} هنا بشكل طبيعي.",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "يحظر هذا المزوّد تشغيل برنامجه في حاويات Docker، أو على أجهزة افتراضية، أو على خوادم منزلية، أو لأغراض التربّح، وهذا بالضبط ما يفعله CashPilot. العقوبة المعلنة لديه هي إنهاء الحساب دون إشعار وإلغاء أي دفعة معلّقة. نشر هذه الخدمة هنا يعني قبول هذا الخطر عن علم.",
-    "source": "db83d6dede6e"
+    "text": "يحظر هذا المزوّد تشغيل برنامجه في حاويات Docker، أو على أجهزة افتراضية، أو على خوادم منزلية، أو لأغراض التربّح، وهذا بالضبط ما يفعله CashPilotClub. العقوبة المعلنة لديه هي إنهاء الحساب دون إشعار وإلغاء أي دفعة معلّقة. نشر هذه الخدمة هنا يعني قبول هذا الخطر عن علم.",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "تتشارك {name} الـ GPU مع {sharing}، التي تعمل بالفعل على هذه الآلة. توقّع أن تربح كل منها أقل مما كانت ستربحه وحدها.",
@@ -12392,8 +12392,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "تريد {min_bandwidth} على الأقل. دون ذلك تظل تعمل، لكنها تربح أقل بالتناسب. لا يقيس CashPilot اتصالك.",
-    "source": "ecd1da928594"
+    "text": "تريد {min_bandwidth} على الأقل. دون ذلك تظل تعمل، لكنها تربح أقل بالتناسب. لا يقيس CashPilotClub اتصالك.",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "على الأرجح لن تربح {name} شيئًا هنا. يمكنك نشرها على أي حال.",
@@ -12456,8 +12456,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "لا يستطيع CashPilot بعدُ إبقاء تطبيقات الكسب بعيدًا عن الشبكة المحلية بالحاجز على Podman: فواجهته المتوافقة مع Docker لا تحتفظ بإعدادات الشبكة التي يعتمد عليها الحاجز، لذا {service, select, them {لا يمكنهم} other {لا يمكن لـ{service}}} العمل خلف الحاجز على هذا العامل. {it, select, them {شغّلهم} other {شغّله}} على Docker أو على شبكتك الخاصة (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "0d9af079ff6d"
+    "text": "لا يستطيع CashPilotClub بعدُ إبقاء تطبيقات الكسب بعيدًا عن الشبكة المحلية بالحاجز على Podman: فواجهته المتوافقة مع Docker لا تحتفظ بإعدادات الشبكة التي يعتمد عليها الحاجز، لذا {service, select, them {لا يمكنهم} other {لا يمكن لـ{service}}} العمل خلف الحاجز على هذا العامل. {it, select, them {شغّلهم} other {شغّله}} على Docker أو على شبكتك الخاصة (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "الشبكة {network} غير موجودة، لذا فإن حاجز الشبكة المحلية غير مطبَّق",
@@ -12472,8 +12472,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "فشل آخر نشر له من CashPilot، لذا يُبقي العامل أي حاوية بهذا الاسم متوقفة، بما في ذلك أي حاوية أُعيدت أو شُغّلت يدويًا، حتى ينجح نشر من CashPilot. أعد نشره من لوحة تحكم CashPilot؛ فتشغيله باستخدام Docker لا يرفع هذا القيد",
-    "source": "1f8e65d484f7"
+    "text": "فشل آخر نشر له من CashPilotClub، لذا يُبقي العامل أي حاوية بهذا الاسم متوقفة، بما في ذلك أي حاوية أُعيدت أو شُغّلت يدويًا، حتى ينجح نشر من CashPilotClub. أعد نشره من لوحة تحكم CashPilotClub؛ فتشغيله باستخدام Docker لا يرفع هذا القيد",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "بدأ دون عنوان على {network}، لذا ليست لديه شبكة",
@@ -12484,8 +12484,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "لم تكتمل استعادة له، لذا قد تكون بياناته مكتوبة جزئيًا. أزل الخدمة مع بياناتها من لوحة تحكم CashPilot، ثم استعد النسخة الاحتياطية مرة أخرى",
-    "source": "df335b3cc4db"
+    "text": "لم تكتمل استعادة له، لذا قد تكون بياناته مكتوبة جزئيًا. أزل الخدمة مع بياناتها من لوحة تحكم CashPilotClub، ثم استعد النسخة الاحتياطية مرة أخرى",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "تعذّرت قراءته مجددًا بعد بدء تشغيله ({error})",
@@ -12556,8 +12556,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "حاوية باسم {name} لم ينشئها CashPilot تشغل الاسم الذي يحتاجه النفق الجديد.",
-    "source": "713d0d61b762"
+    "text": "حاوية باسم {name} لم ينشئها CashPilotClub تشغل الاسم الذي يحتاجه النفق الجديد.",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "تم تخطي الاسترداد لأن حاوية في هذا النفق لا تطابق المعرّف المحفوظ لدى worker، أو أن worker لا يملك معرّفًا محفوظًا لها بعد.",
@@ -12572,12 +12572,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "نزّل تصدير دخل عام {year} لأغراض الضرائب قبل 1 فبراير. بعد ذلك، يبدأ CashPilot بحذف أولى قراءات عام {year}.",
-    "source": "a002e412c5a1"
+    "text": "نزّل تصدير دخل عام {year} لأغراض الضرائب قبل 1 فبراير. بعد ذلك، يبدأ CashPilotClub بحذف أولى قراءات عام {year}.",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: نزّل تصدير دخل عام {year}",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub: نزّل تصدير دخل عام {year}",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "يشغّل تطبيقات الربح داخل آلة افتراضية محاطة بحاجز على هذا المضيف. شغّل هذا الأمر على المضيف بصلاحيات root. يطلب منك مفتاح الأسطول ويعرض أولًا ما سيفعله.",
@@ -12716,8 +12716,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>يتحقق CashPilot من GitHub بحثًا عن أحدث إصدار. يشغّل الزر <code>docker compose pull &amp;&amp; docker compose up -d</code> نيابةً عنك، من حاوية مساعدة تعمل مرة واحدة.</p><p>يثبّت أحدث تصحيح من سلسلة صورة الحاوية التي يثبّتها ملف compose لديك. الانتقال إلى سلسلة أحدث يعني تعديل وسوم صورة الحاوية: اقرأ <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> أولًا، ثم حدّث مضيف الواجهة أولًا وكل عامل بعده.</p><p>أما التثبيت الذي لا تديره Compose فيحصل على الأوامر اليدوية بدلًا من ذلك.</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>يتحقق CashPilotClub من GitHub بحثًا عن أحدث إصدار. يشغّل الزر <code>docker compose pull &amp;&amp; docker compose up -d</code> نيابةً عنك، من حاوية مساعدة تعمل مرة واحدة.</p><p>يثبّت أحدث تصحيح من سلسلة صورة الحاوية التي يثبّتها ملف compose لديك. الانتقال إلى سلسلة أحدث يعني تعديل وسوم صورة الحاوية: اقرأ <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> أولًا، ثم حدّث مضيف الواجهة أولًا وكل عامل بعده.</p><p>أما التثبيت الذي لا تديره Compose فيحصل على الأوامر اليدوية بدلًا من ذلك.</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "الإصدار الذي يشغّله كل خادم، وزر يحدّثه نيابةً عنك.",
@@ -12764,12 +12764,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>لا تظهر إلا الخدمات التي لها مُجمِّع مدمج. يقرأ كل منها رصيدك لدى المزوّد باستخدام بيانات الدخول التي تُدخلها هنا.</p><p>يرسل «حفظ» حقول تلك الخدمة فقط. السرّ الذي تتركه فارغًا يحتفظ بقيمته المخزّنة.</p><p>يجمع CashPilot من تلقاء نفسه كل 60 دقيقة ما لم يحدّد <code>CASHPILOT_COLLECT_INTERVAL</code> غير ذلك. يقرأ «التجميع الآن» جميع الخدمات في آن واحد، وتعرض لوحة التحكم النتيجة بعد لحظات.</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>لا تظهر إلا الخدمات التي لها مُجمِّع مدمج. يقرأ كل منها رصيدك لدى المزوّد باستخدام بيانات الدخول التي تُدخلها هنا.</p><p>يرسل «حفظ» حقول تلك الخدمة فقط. السرّ الذي تتركه فارغًا يحتفظ بقيمته المخزّنة.</p><p>يجمع CashPilotClub من تلقاء نفسه كل 60 دقيقة ما لم يحدّد <code>CASHPILOT_COLLECT_INTERVAL</code> غير ذلك. يقرأ «التجميع الآن» جميع الخدمات في آن واحد، وتعرض لوحة التحكم النتيجة بعد لحظات.</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "بيانات الدخول التي يستخدمها CashPilot لقراءة رصيدك لدى كل خدمة. لا يلزم نشر خدمة لتتبّعها: يكفي أن تضيف بيانات اعتمادك.",
-    "source": "b25d86c9d8d2"
+    "text": "بيانات الدخول التي يستخدمها CashPilotClub لقراءة رصيدك لدى كل خدمة. لا يلزم نشر خدمة لتتبّعها: يكفي أن تضيف بيانات اعتمادك.",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "تجميع الأرباح",
@@ -12836,8 +12836,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "مزيد من المعلومات: الإعدادات التي لا يمكن تغييرها أبدًا أثناء تشغيل CashPilot",
-    "source": "d770cc7e8a7c"
+    "text": "مزيد من المعلومات: الإعدادات التي لا يمكن تغييرها أبدًا أثناء تشغيل CashPilotClub",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>يظهر الإعداد المُمرَّر عبر <code>-e</code> في Docker مقفلًا. ثلاثة إعدادات لا يمكن تغييرها أثناء التشغيل إطلاقًا:</p><ul><li>مفتاح الجلسة يوقّع جلسات الدخول المستخدمة حاليًا.</li><li>مجلد البيانات هو مكان قاعدة البيانات المفتوحة.</li><li>مفتاح الأسطول هو ما يحمله العمّال المسجَّلون بالفعل.</li></ul>",
@@ -12848,8 +12848,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "إعدادات يقرأها CashPilot مرة واحدة عند بدء تشغيله. لتغيير أحدها، اضبطه في ملف compose أو قالب Unraid، ثم أعد إنشاء الحاوية: شغّل docker compose up -d، أو طبّق القالب. إعادة التشغيل وحدها تُبقي القيمة القديمة.",
-    "source": "4b5d23230931"
+    "text": "إعدادات يقرأها CashPilotClub مرة واحدة عند بدء تشغيله. لتغيير أحدها، اضبطه في ملف compose أو قالب Unraid، ثم أعد إنشاء الحاوية: شغّل docker compose up -d، أو طبّق القالب. إعادة التشغيل وحدها تُبقي القيمة القديمة.",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "البيئة",
@@ -12880,8 +12880,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>يبقى المعرّف هنا بعد إزالة خدمته. استخدمه للعثور على الجهاز لدى المزوّد، أو لإعطاء آلة جديدة المعرّف نفسه.</p><ul><li>تُسجَّل كل عملية «إظهار» و«نسخ» في سجل التدقيق.</li><li>لا تُحفظ هنا أبدًا كلمات المرور أو المفاتيح أو العبارات السرية للمحافظ.</li><li>يمنح «تغيير» الآلة معرّفًا جديدًا. ويحتفظ «إضافة معرّف» بمعرّف لم يستخدمه CashPilot في النشر.</li><li>يطلب «تنزيل الكل» كلمة مرورك، لأن الملف يحتوي على كل المعرّفات كاملة.</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>يبقى المعرّف هنا بعد إزالة خدمته. استخدمه للعثور على الجهاز لدى المزوّد، أو لإعطاء آلة جديدة المعرّف نفسه.</p><ul><li>تُسجَّل كل عملية «إظهار» و«نسخ» في سجل التدقيق.</li><li>لا تُحفظ هنا أبدًا كلمات المرور أو المفاتيح أو العبارات السرية للمحافظ.</li><li>يمنح «تغيير» الآلة معرّفًا جديدًا. ويحتفظ «إضافة معرّف» بمعرّف لم يستخدمه CashPilotClub في النشر.</li><li>يطلب «تنزيل الكل» كلمة مرورك، لأن الملف يحتوي على كل المعرّفات كاملة.</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "معرّف الجهاز الذي نُشرت به كل خدمة، لكل آلة. تظل القيمة مخفية حتى تُظهرها أو تنسخها.",
@@ -12916,8 +12916,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>لا يُشغَّل ولا يُجلب أي شيء مما في الملفات. ولا يحتفظ CashPilot بالملفات.</p><p>تبقى عمليات الاستيراد المحفوظة هنا مشفّرة، لتتمكن من نشرها على آلات أخرى لاحقًا.</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>لا يُشغَّل ولا يُجلب أي شيء مما في الملفات. ولا يحتفظ CashPilotClub بالملفات.</p><p>تبقى عمليات الاستيراد المحفوظة هنا مشفّرة، لتتمكن من نشرها على آلات أخرى لاحقًا.</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "أو الصق ملفًا واحدًا بدلًا من ذلك",
@@ -12932,8 +12932,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "افحص ملفاتك أولًا. بعدها تسرد هذه الخطوة كل خدمة يمكن لـ CashPilot نقلها.",
-    "source": "a4a75073f3ca"
+    "text": "افحص ملفاتك أولًا. بعدها تسرد هذه الخطوة كل خدمة يمكن لـ CashPilotClub نقلها.",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "انشرها",
@@ -12944,8 +12944,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "انقل خدماتك من money4band أو CashFactory أو InternetIncome. يعرض CashPilot ما وجده قبل أن يحفظ أي شيء.",
-    "source": "3bcadbc4469c"
+    "text": "انقل خدماتك من money4band أو CashFactory أو InternetIncome. يعرض CashPilotClub ما وجده قبل أن يحفظ أي شيء.",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "أقسام الإعدادات",
@@ -13016,12 +13016,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "أظهِر المفتاح وانسخه. يطلب CashPilot كلمة مرورك أولًا ويسجّل الإظهار في سجل التدقيق.",
-    "source": "2fff7668adc1"
+    "text": "أظهِر المفتاح وانسخه. يطلب CashPilotClub كلمة مرورك أولًا ويسجّل الإظهار في سجل التدقيق.",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "مفتاح واحد يفك تشفير كل بيانات الاعتماد التي يخزّنها CashPilot.",
-    "source": "1e10389dc6c8"
+    "text": "مفتاح واحد يفك تشفير كل بيانات الاعتماد التي يخزّنها CashPilotClub.",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "مفتاح تشفير بيانات الاعتماد",
@@ -13068,8 +13068,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "اختر ما يقاطعك: الرقم على الجرس والإشعارات الفورية إلى هاتفك. تعرض قائمة الجرس ولوحة التحكم كل مشكلة دائمًا. تنطبق هذه الخيارات على كل من يستخدم CashPilot هذا.",
-    "source": "db5920777918"
+    "text": "اختر ما يقاطعك: الرقم على الجرس والإشعارات الفورية إلى هاتفك. تعرض قائمة الجرس ولوحة التحكم كل مشكلة دائمًا. تنطبق هذه الخيارات على كل من يستخدم CashPilotClub هذا.",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "أرسل تطبيق ربح بريدًا أو فحص شبكتك",
@@ -13152,16 +13152,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "لم تُعدّ أي قناة، لذا لا يخرج أي إشعار فوري من CashPilot. الجرس هو المكان الوحيد الذي تظهر فيه التنبيهات.",
-    "source": "76b73f2461c0"
+    "text": "لم تُعدّ أي قناة، لذا لا يخرج أي إشعار فوري من CashPilotClub. الجرس هو المكان الوحيد الذي تظهر فيه التنبيهات.",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "كل شيء",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "كل تنبيه وكل تذكير. يبدأ CashPilot بهذا الإعداد.",
-    "source": "ff7ef3aec387"
+    "text": "كل تنبيه وكل تذكير. يبدأ CashPilotClub بهذا الإعداد.",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "المال فقط",
@@ -13300,8 +13300,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "الإعدادات - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "الإعدادات - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "رجوع",
@@ -13420,8 +13420,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "معالج الإعداد - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "معالج الإعداد - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name}، التي تطلب {why}",
@@ -13512,8 +13512,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "يضبط CashPilot متغيرات {env_prefix} بنفسه؛ رُفض: {blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "يضبط CashPilotClub متغيرات {env_prefix} بنفسه؛ رُفض: {blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "فشل نشر الحاوية",
@@ -13572,8 +13572,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "ذلك الملف ليس حزمة نسخة احتياطية من CashPilot",
-    "source": "bfa2ba22bbaf"
+    "text": "ذلك الملف ليس حزمة نسخة احتياطية من CashPilotClub",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "هذا الملف مختوم بمفتاح، لا بعبارة مرور. مفتاحه الخاص لا يمر أبدًا عبر لوحة التحكم: استعده بخطوات سطر الأوامر في دليل النسخ الاحتياطي.",
@@ -13824,8 +13824,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "حدّث CashPilot-Desktop ليؤكد الحاوية بالضبط قبل استبدالها.",
-    "source": "bdd0b6611372"
+    "text": "حدّث CashPilotClub Desktop ليؤكد الحاوية بالضبط قبل استبدالها.",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "ربط وحدة التخزين «{source}» محظور",
@@ -13844,8 +13844,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "يشغّل هذا العامل {version, select, none {إصدارًا أحدث من CashPilot} other {CashPilot {version}}} ولا يستبدل حاوية موجودة إلا حين تؤكد الواجهة أي حاوية يستبدلها، وهذه الواجهة أقدم من أن تفعل ذلك. حدّث الواجهة، ثم {then, select, start {اضغط «تشغيل» للنسخة مجددًا} other {أعد النشر}}. لم يتغير شيء.",
-    "source": "f535e7acbaea"
+    "text": "يشغّل هذا العامل {version, select, none {إصدارًا أحدث من CashPilotClub} other {CashPilotClub {version}}} ولا يستبدل حاوية موجودة إلا حين تؤكد الواجهة أي حاوية يستبدلها، وهذه الواجهة أقدم من أن تفعل ذلك. حدّث الواجهة، ثم {then, select, start {اضغط «تشغيل» للنسخة مجددًا} other {أعد النشر}}. لم يتغير شيء.",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "لم تستجب خدمة Docker على العامل، لذا لا يستطيع إجراء الفحص.",

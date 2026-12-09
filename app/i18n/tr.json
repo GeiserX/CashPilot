@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "Etkinlik - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "Etkinlik - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "bilinmiyor",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "{name} bu hesabı devre dışı bıraktı. Yeniden başlatmak işe yaramaz: hesabı yalnızca {name} yeniden açabilir, bu yüzden {name} destek ekibine başvurun. CashPilot bu hizmetin konteynerlerini olduğu gibi bırakır.",
-    "source": "45ce9a80687b"
+    "text": "{name} bu hesabı devre dışı bıraktı. Yeniden başlatmak işe yaramaz: hesabı yalnızca {name} yeniden açabilir, bu yüzden {name} destek ekibine başvurun. CashPilotClub bu hizmetin konteynerlerini olduğu gibi bırakır.",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "{container}, internetteki {n, plural, one {# hedefe} other {# hedefe}} posta bağlantıları açtı (port {ports}). Kazanç uygulamalarının posta göndermesi için hiçbir neden yok; bir çıkış düğümü adresinizin spam kaynağı olarak listelenmesine bu şekilde yol açar.",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "Yeniden başlatma politikası “{policies}”, bu yüzden Docker onu kendiliğinden yeniden başlatmaz; CashPilot'tan yeniden dağıtmak politikayı unless-stopped yapar.",
-    "source": "eec1e58e5954"
+    "text": "Yeniden başlatma politikası “{policies}”, bu yüzden Docker onu kendiliğinden yeniden başlatmaz; CashPilotClub'dan yeniden dağıtmak politikayı unless-stopped yapar.",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "Panodan başlatın. Bilerek durdurduysanız onu da panodan durdurun: orada yapılan bir durdurma bu uyarıyı susturur.",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "Sahip, tam ID'yi ve onu eklemek için bağlantıyı CashPilot'un bildirim zilinde görür.",
-    "source": "4555f8d249af"
+    "text": "Sahip, tam ID'yi ve onu eklemek için bağlantıyı CashPilotClub'ın bildirim zilinde görür.",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {Dağıtılmış bir cihaz {name} hesabınızda değil ve kimse için kazanmıyor: {masked}.} one {Dağıtılmış # cihaz {name} hesabınızda değil ve kimse için kazanmıyor: {masked}.} other {Dağıtılmış # cihaz {name} hesabınızda değil ve kimse için kazanmıyor: {masked}.}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "“{name}” worker'ı {since} UTC'den beri Docker'a ulaşamıyor. {fix} Nasıl yapılır: {doc} Konteynerleri çalışmaya devam ediyor, ancak CashPilot onları başlatamaz, durduramaz veya güncelleyemez.",
-    "source": "7d7ddb724179"
+    "text": "“{name}” worker'ı {since} UTC'den beri Docker'a ulaşamıyor. {fix} Nasıl yapılır: {doc} Konteynerleri çalışmaya devam ediyor, ancak CashPilotClub onları başlatamaz, durduramaz veya güncelleyemez.",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "Buna, soketini değiştiren bir Docker güncellemesi yol açar. Proxy'ye soket dosyası yerine soketin klasörünü bağlamak bunun yeniden olmasını önler.",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot: “{name}” worker'ı Docker'a ulaşamıyor",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub: “{name}” worker'ı Docker'a ulaşamıyor",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "{name}, CashPilot onu okumaya başladığından beri{span} hiçbir şey kazanmadı. Yaygın nedenler: cihaz hesabınıza bağlı değil, sağlayıcının IP'niz veya bölgeniz için henüz talebi yok ya da düğüme dışarıdan ulaşılamıyor. Bakiye arttığında bu uyarı kendiliğinden kalkar.",
-    "source": "4d73a8bac2f4"
+    "text": "{name}, CashPilotClub onu okumaya başladığından beri{span} hiçbir şey kazanmadı. Yaygın nedenler: cihaz hesabınıza bağlı değil, sağlayıcının IP'niz veya bölgeniz için henüz talebi yok ya da düğüme dışarıdan ulaşılamıyor. Bakiye arttığında bu uyarı kendiliğinden kalkar.",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "{name}, CashPilot onu {since} tarihinde okumaya başladığından beri{span} hiçbir şey kazanmadı. Yaygın nedenler: cihaz hesabınıza bağlı değil, sağlayıcının IP'niz veya bölgeniz için henüz talebi yok ya da düğüme dışarıdan ulaşılamıyor. Bakiye arttığında bu uyarı kendiliğinden kalkar.",
-    "source": "60d1bf6e7995"
+    "text": "{name}, CashPilotClub onu {since} tarihinde okumaya başladığından beri{span} hiçbir şey kazanmadı. Yaygın nedenler: cihaz hesabınıza bağlı değil, sağlayıcının IP'niz veya bölgeniz için henüz talebi yok ya da düğüme dışarıdan ulaşılamıyor. Bakiye arttığında bu uyarı kendiliğinden kalkar.",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "{name}, {last} tarihinden beri{span} kazanmadı; {rhythm}. Yaygın nedenler: şu anda IP'niz veya bölgeniz için talep yok, cihazın hesabınızla bağlantısı kaldırıldı ya da düğüme dışarıdan ulaşılamıyor. Hizmetler sık sık bir süre sessizleşip yeniden hareketlenir; bakiye arttığında bu uyarı kendiliğinden kalkar.",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "CashPilot {name} hizmetini dağıtılmış olarak kaydediyor, ancak hiçbir makine onu çalıştırmıyor, bu yüzden kazanmıyor. Yeniden dağıtın ya da bilerek kaldırdıysanız dağıtımı unutun.",
-    "source": "8b188173a79f"
+    "text": "CashPilotClub {name} hizmetini dağıtılmış olarak kaydediyor, ancak hiçbir makine onu çalıştırmıyor, bu yüzden kazanmıyor. Yeniden dağıtın ya da bilerek kaldırdıysanız dağıtımı unutun.",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "CashPilot {name} hizmetini dağıtılmış olarak kaydediyor ({boxes} üzerinde dağıtılmıştı), ancak hiçbir makine onu çalıştırmıyor, bu yüzden kazanmıyor. Yeniden dağıtın ya da bilerek kaldırdıysanız dağıtımı unutun.",
-    "source": "231523c2b377"
+    "text": "CashPilotClub {name} hizmetini dağıtılmış olarak kaydediyor ({boxes} üzerinde dağıtılmıştı), ancak hiçbir makine onu çalıştırmıyor, bu yüzden kazanmıyor. Yeniden dağıtın ya da bilerek kaldırdıysanız dağıtımı unutun.",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "Bakiye {amount} {currency} düştü — bu bir ödeme miydi? Onaylayın veya reddedin.",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "Bakiye {amount} düştü; bu, bu hizmetin {threshold} tutarındaki minimum ödemesine en az eşit. Bu genellikle size ödeme yapıldığı anlamına gelir — ancak bir sağlayıcı düzeltmesi tıpatıp aynı görünebilir, bu yüzden CashPilot siz söyleyene kadar bunu gelir olarak kaydetmez.",
-    "source": "1e4a2e11e77f"
+    "text": "Bakiye {amount} düştü; bu, bu hizmetin {threshold} tutarındaki minimum ödemesine en az eşit. Bu genellikle size ödeme yapıldığı anlamına gelir — ancak bir sağlayıcı düzeltmesi tıpatıp aynı görünebilir, bu yüzden CashPilotClub siz söyleyene kadar bunu gelir olarak kaydetmez.",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} sa {m} dk",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot: {earner} çalışmayı durdurdu",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub: {earner} çalışmayı durdurdu",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "{proxy} üzerinden çalışan {svc} ({earner}) {box} üzerine eklenmişti, ancak o makine artık onu çalıştırmıyor, bu yüzden kazanmıyor. Kopyayı Filo sayfasından yeniden ekleyin ya da bilerek kaldırdıysanız oradan kaldırın.",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot: {earner}, {box} üzerinde artık yok",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub: {earner}, {box} üzerinde artık yok",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "{proxy} proxy'sinin trafik sınırı artık kopyalarını durdurmuyor (yeni bir dönem başladı ya da sınır yükseltildi veya kapatıldı), ancak CashPilot {box} üzerindeki {svc} ({earner}) kopyasını tekrar başlatmadı: bu, worker'ın kayıtlı ID'siyle eşleştiremediği bir konteyneri değiştirirdi. Konteynerleri incelemek için Filo sayfasında Proxy'ler altında bu kopya için Başlat'a basın.",
-    "source": "9601247f268e"
+    "text": "{proxy} proxy'sinin trafik sınırı artık kopyalarını durdurmuyor (yeni bir dönem başladı ya da sınır yükseltildi veya kapatıldı), ancak CashPilotClub {box} üzerindeki {svc} ({earner}) kopyasını tekrar başlatmadı: bu, worker'ın kayıtlı ID'siyle eşleştiremediği bir konteyneri değiştirirdi. Konteynerleri incelemek için Filo sayfasında Proxy'ler altında bu kopya için Başlat'a basın.",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot: {box} üzerindeki {svc} başlamak için onayınızı bekliyor",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub: {box} üzerindeki {svc} başlamak için onayınızı bekliyor",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "worker nedenini söylemedi",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "CashPilot, {box} üzerinde {proxy} üzerinden çalışan {svc} için kurtarmayı atladı. {reason}.",
-    "source": "ebf4ef5af0a6"
+    "text": "CashPilotClub, {box} üzerinde {proxy} üzerinden çalışan {svc} için kurtarmayı atladı. {reason}.",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot: {box} üzerindeki {svc} için kurtarma atlandı",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub: {box} üzerindeki {svc} için kurtarma atlandı",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "{box} üzerindeki {proxy} proxy'sinin {tunnel} tüneli {since} UTC'den beri çalışmıyor, bu yüzden ondan çıkan kopyaların ({copies}) dışarı çıkış yolu yok ve kazanmıyorlar. Bunlardan birini Filo sayfasından başlatın; bu, tüneli geri getirir. Tüneli bilerek kaldırdıysanız onları oradan kaldırın.",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot: {tunnel} çalışmayı durdurdu",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub: {tunnel} çalışmayı durdurdu",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "{box} üzerindeki {proxy} proxy'sinin {tunnel} tüneli artık yok, bu yüzden ondan çıkan kopyaların ({copies}) dışarı çıkış yolu yok ve kazanmıyorlar. Bunlardan birini Filo sayfasından başlatın; bu, tüneli geri getirir. Tüneli bilerek kaldırdıysanız onları oradan kaldırın.",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot: {tunnel}, {box} üzerinde artık yok",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub: {tunnel}, {box} üzerinde artık yok",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "{box} üzerindeki {proxy} proxy'sinin tünel değişikliği {age} önce başladı ve worker bunu tamamlayamıyor. Neden: {reason}. Yeni {tunnel} tünelinde zaten bulunan kopyalar ({copies}) bunu bekliyor ve CashPilot, değişiklik bitene kadar bu kopyaların kazanıp kazanmadığını anlayamaz. Worker her yaşam sinyalinde yeniden dener, bu yüzden neden giderildiğinde bu uyarı kendiliğinden kalkar. Proxy kapalıysa veya giriş bilgileri yanlışsa, Filo sayfasında Proxy'ler altında düzeltin.",
-    "source": "99a279ef2abb"
+    "text": "{box} üzerindeki {proxy} proxy'sinin tünel değişikliği {age} önce başladı ve worker bunu tamamlayamıyor. Neden: {reason}. Yeni {tunnel} tünelinde zaten bulunan kopyalar ({copies}) bunu bekliyor ve CashPilotClub, değişiklik bitene kadar bu kopyaların kazanıp kazanmadığını anlayamaz. Worker her yaşam sinyalinde yeniden dener, bu yüzden neden giderildiğinde bu uyarı kendiliğinden kalkar. Proxy kapalıysa veya giriş bilgileri yanlışsa, Filo sayfasında Proxy'ler altında düzeltin.",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot: {box} üzerindeki {proxy} proxy'sinin tünel değişikliği takıldı",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub: {box} üzerindeki {proxy} proxy'sinin tünel değişikliği takıldı",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{worker} üzerinde {slug}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}. CashPilot bu proxy üzerinden çalışan her kopyayı durdurdu.",
-    "source": "624a36f00f85"
+    "text": "{reason}. CashPilotClub bu proxy üzerinden çalışan her kopyayı durdurdu.",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}. Henüz durdurulamadı, her yaşam sinyalinde yeniden deneniyor: {still}.",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "{box} üzerindeki {name}, {hours, plural, one {# saattir} other {# saattir}} saatte {sent} gönderiyor; diğer kopyaları saatte {peers} gönderdi. Çalışıyor ama neredeyse hiç iş almıyor: günlüklerine bakın ve bu sürerse panodan yeniden başlatın. CashPilot onu kendiliğinden yeniden başlatmaz.",
-    "source": "7abbb6f034de"
+    "text": "{box} üzerindeki {name}, {hours, plural, one {# saattir} other {# saattir}} saatte {sent} gönderiyor; diğer kopyaları saatte {peers} gönderdi. Çalışıyor ama neredeyse hiç iş almıyor: günlüklerine bakın ve bu sürerse panodan yeniden başlatın. CashPilotClub onu kendiliğinden yeniden başlatmaz.",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot: {box} üzerindeki {name} neredeyse hiç trafik taşımıyor",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub: {box} üzerindeki {name} neredeyse hiç trafik taşımıyor",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "{mb} MB'tan az",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot: {name} hesabınızı devre dışı bıraktı",
-    "source": "94f07c038039"
+    "text": "CashPilotClub: {name} hesabınızı devre dışı bıraktı",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot: {name} ağınıza erişti",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub: {name} ağınıza erişti",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot: {name} posta gönderdi",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub: {name} posta gönderdi",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot: {name} toplayıcısı başarısız oldu",
-    "source": "06b6121db594"
+    "text": "CashPilotClub: {name} toplayıcısı başarısız oldu",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot: {name} toplayıcısı başarısız oldu (giriş bilgisi reddedildi)",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub: {name} toplayıcısı başarısız oldu (giriş bilgisi reddedildi)",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot: {name} toplayıcısı başarısız oldu (sayfa değişti)",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub: {name} toplayıcısı başarısız oldu (sayfa değişti)",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot: {name} toplayıcısı başarısız oldu (sağlayıcıya ulaşılamıyor)",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub: {name} toplayıcısı başarısız oldu (sağlayıcıya ulaşılamıyor)",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot: {name} cihazı hesabınızda değil",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub: {name} cihazı hesabınızda değil",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot: {name} sessizleşti",
-    "source": "afea7d433510"
+    "text": "CashPilotClub: {name} sessizleşti",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot: {name} bir makinede artık yok",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub: {name} bir makinede artık yok",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot: {name} hiçbir makinede çalışmıyor",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub: {name} hiçbir makinede çalışmıyor",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot: {name} ilgilenmenizi bekliyor",
-    "source": "3db986ced058"
+    "text": "CashPilotClub: {name} ilgilenmenizi bekliyor",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot: {name} bakiyesi düştü — bu bir ödeme miydi?",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub: {name} bakiyesi düştü — bu bir ödeme miydi?",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot: {name} trafik sınırına ulaştı",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub: {name} trafik sınırına ulaştı",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot: {name} çalışmayı durdurdu",
-    "source": "b765363bc589"
+    "text": "CashPilotClub: {name} çalışmayı durdurdu",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot: “{name}” worker'ı çevrimdışı oldu",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub: “{name}” worker'ı çevrimdışı oldu",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "“{name}” worker'ı: {minutes, plural, one {# dakikadan} other {# dakikadan}} uzun süredir yaşam sinyali yok. Konteynerleri çalışmaya ve kazanmaya devam ediyor, ancak yeniden bağlanana kadar CashPilot onları göremez veya yönetemez.",
-    "source": "9344797dec5a"
+    "text": "“{name}” worker'ı: {minutes, plural, one {# dakikadan} other {# dakikadan}} uzun süredir yaşam sinyali yok. Konteynerleri çalışmaya ve kazanmaya devam ediyor, ancak yeniden bağlanana kadar CashPilotClub onları göremez veya yönetemez.",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "{since} UTC'den beri çevrimdışı. Konteynerleri çalışmaya ve kazanmaya devam ediyor, ancak yeniden bağlanana kadar CashPilot onları göremez veya yönetemez.",
-    "source": "ae5bd0346708"
+    "text": "{since} UTC'den beri çevrimdışı. Konteynerleri çalışmaya ve kazanmaya devam ediyor, ancak yeniden bağlanana kadar CashPilotClub onları göremez veya yönetemez.",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "işlem şunlardan biri olmalıdır: {actions}",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "Bu yedek, bu CashPilot'un katalogundaki bir hizmete ait değil.",
-    "source": "f98a0f7a78c3"
+    "text": "Bu yedek, bu CashPilotClub'ın katalogundaki bir hizmete ait değil.",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "Bu yedeğin kimliği zaten {elsewhere} üzerinde çalışıyor. Aynı kimliği kullanan iki makine sağlayıcıya tek bir düğüm gibi görünür; sağlayıcı bunları birleştirebilir veya yasaklayabilir. Önce hizmeti oradan kaldırın; o makine kalıcı olarak gittiyse Filo sayfasından silin. Orada artık başka bir düğümün çalıştığını biliyorsanız, Ayarlar > Cihaz ID'leri altında bu yedeğin ona ait satırları için Unut'u kullanın.",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "{names} şu anda Docker'ı okuyamıyor, bu yüzden CashPilot {slug} hizmetinin orada çalışıp çalışmadığını anlayamıyor.",
-    "source": "a70fc8a9bbb2"
+    "text": "{names} şu anda Docker'ı okuyamıyor, bu yüzden CashPilotClub {slug} hizmetinin orada çalışıp çalışmadığını anlayamıyor.",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "Son sahip kaldırılamaz",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "CashPilot Desktop, proxy üzerinden çalışan kopyaları yalnızca o bilgisayarda ekler. {name} hizmetini oradaki CashPilot Desktop'tan proxy üzerinden dağıtın. Hiçbir şey dağıtılmadı.",
-    "source": "02bbc196b5df"
+    "text": "CashPilotClub Desktop, proxy üzerinden çalışan kopyaları yalnızca o bilgisayarda ekler. {name} hizmetini oradaki CashPilotClub Desktop'tan proxy üzerinden dağıtın. Hiçbir şey dağıtılmadı.",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "CashPilot Desktop bu isteği panodan alamaz.",
-    "source": "b1189e0adca8"
+    "text": "CashPilotClub Desktop bu isteği panodan alamaz.",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "CashPilot Desktop buradan her hizmetin bir kopyasını çalıştırır. Daha fazla kopyayı o bilgisayarda ekleyin.",
-    "source": "cab3f528a406"
+    "text": "CashPilotClub Desktop buradan her hizmetin bir kopyasını çalıştırır. Daha fazla kopyayı o bilgisayarda ekleyin.",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "CashPilot Desktop kendini kendi uygulamasından günceller. Burada bir Docker worker'ı seçin.",
-    "source": "1ad25928927f"
+    "text": "CashPilotClub Desktop kendini kendi uygulamasından günceller. Burada bir Docker worker'ı seçin.",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "CashPilot bu hizmet için uyarılarda bekleyen bir para çekme algıladı. Aynı para çekme iki kez sayılmasın diye önce onu onaylayın veya reddedin.",
-    "source": "196202df99ab"
+    "text": "CashPilotClub bu hizmet için uyarılarda bekleyen bir para çekme algıladı. Aynı para çekme iki kez sayılmasın diye önce onu onaylayın veya reddedin.",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "Bu dosyayı bu CashPilot oluşturmadı, bu yüzden içinde kimin kimliği veya cüzdanı olduğunu bilemez. Yine de geri yüklemek için {service} yazın.",
-    "source": "4b1aeb58674a"
+    "text": "Bu dosyayı bu CashPilotClub oluşturmadı, bu yüzden içinde kimin kimliği veya cüzdanı olduğunu bilemez. Yine de geri yüklemek için {service} yazın.",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "CashPilot'un şifreleme anahtarı geçici, bu yüzden giriş bilgilerini saklamayacak. CASHPILOT_ENCRYPTION_KEY değerini ayarlayın veya veri dizinini düzeltin, sonra yeniden başlatın.",
-    "source": "49965aa0b15c"
+    "text": "CashPilotClub'ın şifreleme anahtarı geçici, bu yüzden giriş bilgilerini saklamayacak. CASHPILOT_ENCRYPTION_KEY değerini ayarlayın veya veri dizinini düzeltin, sonra yeniden başlatın.",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "İmajı değiştirmek için özel hizmeti düzenleyin",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "Konteyner ID'sini kendisi doğrulayabilmesi için CashPilot Desktop'ı güncelleyin.",
-    "source": "d5bfd7f0c2ba"
+    "text": "Konteyner ID'sini kendisi doğrulayabilmesi için CashPilotClub Desktop'ı güncelleyin.",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "Konteyner ID'sini kendisi doğrulayabilmesi için bu worker'ı güncelleyin.",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "Zaten bir konteyner var. CashPilot'un onu değiştirmeden önce tanıyabilmesi için worker'ı güncelleyin.",
-    "source": "387245593ca0"
+    "text": "Zaten bir konteyner var. CashPilotClub'ın onu değiştirmeden önce tanıyabilmesi için worker'ı güncelleyin.",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "Konteyner değişti veya onay gerektiriyor. İnceleyin ve Yeniden dağıt'ı kullanın.",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "Bu cihaz yalnızca CashPilot'a rapor verir, bu yüzden sunucu ona dağıtım yapamaz veya onu yönetemez. Hizmetleri o cihazdaki CashPilot uygulamasından ekleyin ya da bir Docker worker'ı seçin.",
-    "source": "b07aaae6514b"
+    "text": "Bu cihaz yalnızca CashPilotClub'a rapor verir, bu yüzden sunucu ona dağıtım yapamaz veya onu yönetemez. Hizmetleri o cihazdaki CashPilotClub uygulamasından ekleyin ya da bir Docker worker'ı seçin.",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "{box}, hizmetleri yalnızca proxy üzerinden çalıştırıp çalıştırmadığını bildirmedi; onu güncelleyin. {name} yönlendirmesini korur; hiçbir şey değişmedi.",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "Bu dosya, CashPilot'un oluşturduğu tüm yedeklerden daha büyük.",
-    "source": "6229f43be33a"
+    "text": "Bu dosya, CashPilotClub'ın oluşturduğu tüm yedeklerden daha büyük.",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "Bu dosya bir parola ifadesiyle değil, bir anahtarla mühürlenmiş. Özel anahtarı asla panodan geçmez: yedek rehberindeki komut satırı adımlarıyla geri yükleyin.",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "Geçersiz CashPilot Desktop dağıtım isteği.",
-    "source": "e6df0ab42e5b"
+    "text": "Geçersiz CashPilotClub Desktop dağıtım isteği.",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "{slug} için geçersiz katalog portu: {exc}",
@@ -1356,16 +1356,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "Bu düğüm zaten başka bir cüzdanla çalışıyor ve CashPilot cüzdanı değiştirmez. Cüzdan değiştirmek için önce hizmeti verileriyle birlikte kaldırın. Hiçbir şey dağıtılmadı.",
-    "source": "452ee397aab6"
+    "text": "Bu düğüm zaten başka bir cüzdanla çalışıyor ve CashPilotClub cüzdanı değiştirmez. Cüzdan değiştirmek için önce hizmeti verileriyle birlikte kaldırın. Hiçbir şey dağıtılmadı.",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "Kimlik doğrulanmadı",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "Bu bir CashPilot yedek paketi değil.",
-    "source": "e4ebb344cab4"
+    "text": "Bu bir CashPilotClub yedek paketi değil.",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "{name} artık bu makinede dağıtılmış değil",
@@ -1412,8 +1412,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "Bu önceki ödemenin hangi para biriminde yapıldığını belirtin. CashPilot yalnızca bugünün tarihli bir ödeme için {currency} varsayar.",
-    "source": "6269e2f732d0"
+    "text": "Bu önceki ödemenin hangi para biriminde yapıldığını belirtin. CashPilotClub yalnızca bugünün tarihli bir ödeme için {currency} varsayar.",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "dönem week, month, year veya all olmalıdır",
@@ -1536,8 +1536,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "{name} yalnızca cüzdanını tutan makinede çalışır. Onu o makinedeki CashPilot Desktop'tan dağıtın.",
-    "source": "6be0d779d9ba"
+    "text": "{name} yalnızca cüzdanını tutan makinede çalışır. Onu o makinedeki CashPilotClub Desktop'tan dağıtın.",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "{box} hizmetleri yalnızca proxy üzerinden çalıştırır, bu yüzden {name} kendi IP'sinden çalışamaz. Yönlendirmesini korur; hiçbir şey değişmedi.",
@@ -1644,12 +1644,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "{name} hizmetinin koşulları, onu Docker'da, bir sanal makinede veya bir barındırma hizmetinde çalıştırmayı yasaklar; bu yüzden CashPilot onu bir proxy üzerinden çalıştırmaz.",
-    "source": "bb4eaad9630d"
+    "text": "{name} hizmetinin koşulları, onu Docker'da, bir sanal makinede veya bir barındırma hizmetinde çalıştırmayı yasaklar; bu yüzden CashPilotClub onu bir proxy üzerinden çalıştırmaz.",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "{name} hizmetinin koşulları, onu Docker'da, bir sanal makinede veya bir barındırma hizmetinde çalıştırmayı yasaklar; bu yüzden CashPilot onu bir proxy üzerinden çalıştırmaz ({source}).",
-    "source": "09cc57cfda37"
+    "text": "{name} hizmetinin koşulları, onu Docker'da, bir sanal makinede veya bir barındırma hizmetinde çalıştırmayı yasaklar; bu yüzden CashPilotClub onu bir proxy üzerinden çalıştırmaz ({source}).",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "{name} hizmetinin koşulları, onu bir proxy veya VPN üzerinden çalıştırmayı yasaklar.",
@@ -1716,8 +1716,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "Bu sunucu yalnızca yeni sürümleri duyurur. Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucu için \"CashPilot'tan güncellemeler\" seçeneğini \"İzin verildi\" yapın, sonra yeniden deneyin.",
-    "source": "c241c70651c1"
+    "text": "Bu sunucu yalnızca yeni sürümleri duyurur. Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucu için \"CashPilotClub'dan güncellemeler\" seçeneğini \"İzin verildi\" yapın, sonra yeniden deneyin.",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "Güncelleme modu announce veya managed olmalıdır.",
@@ -1804,8 +1804,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "Worker henüz onaylamadı. CashPilot her yaşam sinyalinde ona yeniden sorar ve onayladığı anda kopyayı kaldırır.",
-    "source": "184b97e4c2dd"
+    "text": "Worker henüz onaylamadı. CashPilotClub her yaşam sinyalinde ona yeniden sorar ve onayladığı anda kopyayı kaldırır.",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "Bu worker'ın kaydı henüz tamamlanmadı, bu yüzden bir parola onayını kontrol edemez. Bir sonraki yaşam sinyalini bekleyip yeniden deneyin.",
@@ -1840,12 +1840,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "Bu worker'ın adresi ayrıştırılamıyor, bu yüzden CashPilot ona hiçbir şey göndermez.",
-    "source": "a0e673796ddf"
+    "text": "Bu worker'ın adresi ayrıştırılamıyor, bu yüzden CashPilotClub ona hiçbir şey göndermez.",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "Bu worker'ın adresi {raw_url} için düz http:// ve bu özel bir adres değil, bu yüzden CashPilot ona hiçbir şey göndermez: anahtarı internetten şifrelenmeden geçerdi. O worker'da CASHPILOT_WORKER_URL değerini bir https:// adresine ya da kendi ağınızdaki bir http:// adresine ayarlayın: {private_hosts_text}.",
-    "source": "3e66e46136fb"
+    "text": "Bu worker'ın adresi {raw_url} için düz http:// ve bu özel bir adres değil, bu yüzden CashPilotClub ona hiçbir şey göndermez: anahtarı internetten şifrelenmeden geçerdi. O worker'da CASHPILOT_WORKER_URL değerini bir https:// adresine ya da kendi ağınızdaki bir http:// adresine ayarlayın: {private_hosts_text}.",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "Bu sunucu filonuza katılmayı henüz bitirmedi, bu yüzden henüz onaylanmış bir anahtarı yok. Bir sonraki heartbeat'ini bekleyip yeniden deneyin.",
@@ -1864,8 +1864,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "Bu worker, cüzdan kurtarma ifadesini CashPilot'un ve konteyner ayarlarının dışında tutmak için çok eski. Worker'ı güncelleyin, sonra yeniden dağıtın. Hiçbir şey dağıtılmadı.",
-    "source": "b28f06945a79"
+    "text": "Bu worker, cüzdan kurtarma ifadesini CashPilotClub'ın ve konteyner ayarlarının dışında tutmak için çok eski. Worker'ı güncelleyin, sonra yeniden dağıtın. Hiçbir şey dağıtılmadı.",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "worker'ı, durdurulmuş bir kopyayı başlatmadan onu yeniden oluşturmak için çok eski; worker'ı güncelleyin",
@@ -2024,24 +2024,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "{name} bu hesabı kapattı, bu yüzden hiçbir şey kazanmıyor ve CashPilot bakiyesini okuyamıyor. Yeniden başlatmak işe yaramaz: hesabı geri almak için {name} ile iletişime geçin. CashPilot bu hizmetin konteynerlerini olduğu gibi bırakır.",
-    "source": "99eb281647ae"
+    "text": "{name} bu hesabı kapattı, bu yüzden hiçbir şey kazanmıyor ve CashPilotClub bakiyesini okuyamıyor. Yeniden başlatmak işe yaramaz: hesabı geri almak için {name} ile iletişime geçin. CashPilotClub bu hizmetin konteynerlerini olduğu gibi bırakır.",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "{name} bu hesabı kapattı, bu yüzden hiçbir şey kazanmıyor ve bakiyesi güncellenemiyor: son okunan değer {amount}. Yeniden başlatmak işe yaramaz: hesabı geri almak için {name} ile iletişime geçin. CashPilot bu hizmetin konteynerlerini olduğu gibi bırakır.",
-    "source": "6dd4583688c7"
+    "text": "{name} bu hesabı kapattı, bu yüzden hiçbir şey kazanmıyor ve bakiyesi güncellenemiyor: son okunan değer {amount}. Yeniden başlatmak işe yaramaz: hesabı geri almak için {name} ile iletişime geçin. CashPilotClub bu hizmetin konteynerlerini olduğu gibi bırakır.",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "konteyner katalogla eşleşmiyor: {what}. {fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "Onu burada yeniden dağıtın: CashPilot, dağıtıldığı ayarları korur.",
-    "source": "06c867245756"
+    "text": "Onu burada yeniden dağıtın: CashPilotClub, dağıtıldığı ayarları korur.",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "CashPilot'ta bunun nasıl dağıtıldığına dair bir kayıt yok, bu yüzden ayarlarını kaybetmeden yeniden oluşturamaz. Yukarıdaki ayarla yeniden oluşturun ya da kaldırıp hizmet sayfasından yeniden dağıtın.",
-    "source": "97c459b8d935"
+    "text": "CashPilotClub'da bunun nasıl dağıtıldığına dair bir kayıt yok, bu yüzden ayarlarını kaybetmeden yeniden oluşturamaz. Yukarıdaki ayarla yeniden oluşturun ya da kaldırıp hizmet sayfasından yeniden dağıtın.",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "Giriş bilgilerini düzelt",
@@ -2068,32 +2068,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "CashPilot giriş bilgilerinin süresini kontrol edemedi. Yeniden denemek için sayfayı yenileyin.",
-    "source": "238a4b736772"
+    "text": "CashPilotClub giriş bilgilerinin süresini kontrol edemedi. Yeniden denemek için sayfayı yenileyin.",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "CashPilot kayıtlı her dağıtımın hâlâ çalışıp çalışmadığını kontrol edemedi. Yeniden denemek için sayfayı yenileyin.",
-    "source": "7953aa8fabc4"
+    "text": "CashPilotClub kayıtlı her dağıtımın hâlâ çalışıp çalışmadığını kontrol edemedi. Yeniden denemek için sayfayı yenileyin.",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "CashPilot yanıt bekleyen ödemeleri kontrol edemedi. Yeniden denemek için sayfayı yenileyin.",
-    "source": "d7bc79f62dd0"
+    "text": "CashPilotClub yanıt bekleyen ödemeleri kontrol edemedi. Yeniden denemek için sayfayı yenileyin.",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "CashPilot bu bakiyeyi okuyamadı. Gösterilen rakam, okuduğu son değerdir.",
-    "source": "0e93922bd723"
+    "text": "CashPilotClub bu bakiyeyi okuyamadı. Gösterilen rakam, okuduğu son değerdir.",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "CashPilot worker listesini yükleyemedi, bu yüzden hangi makinelerin rapor verdiğini bilemiyor.",
-    "source": "f9c815d7f988"
+    "text": "CashPilotClub worker listesini yükleyemedi, bu yüzden hangi makinelerin rapor verdiğini bilemiyor.",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "{when} tarihinden beri rapor vermedi. Konteynerleri hâlâ çalışıyor olabilir, ancak CashPilot onları göremiyor.",
-    "source": "5e642fb0f6fd"
+    "text": "{when} tarihinden beri rapor vermedi. Konteynerleri hâlâ çalışıyor olabilir, ancak CashPilotClub onları göremiyor.",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "{when} tarihinden beri rapor vermedi. Uygulamaları hâlâ çalışıyor olabilir, ancak CashPilot onları göremiyor.",
-    "source": "310d72e4e6d2"
+    "text": "{when} tarihinden beri rapor vermedi. Uygulamaları hâlâ çalışıyor olabilir, ancak CashPilotClub onları göremiyor.",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "Filoyu aç",
@@ -2112,8 +2112,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "telefon bu uygulamanın çalışıp çalışmadığını anlayamıyor. Bakabilmesi için telefondaki CashPilot uygulamasına bildirim erişimi ve kullanım erişimi verin.",
-    "source": "b59092592b3a"
+    "text": "telefon bu uygulamanın çalışıp çalışmadığını anlayamıyor. Bakabilmesi için telefondaki CashPilotClub uygulamasına bildirim erişimi ve kullanım erişimi verin.",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "Yenile",
@@ -2200,8 +2200,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "CashPilot {latest} kullanıma sunuldu — şu anda {current} sürümünü çalıştırıyorsunuz.",
-    "source": "01ecf4f8c665"
+    "text": "CashPilotClub {latest} kullanıma sunuldu — şu anda {current} sürümünü çalıştırıyorsunuz.",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "CashPilotClub {version} bir güvenlik sorununu düzeltiyor. Kullandığınız sürüm {current}.",
@@ -2360,8 +2360,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "CashPilot'un yakalamadığı bir para çekme için, örneğin CashPilot kurulmadan önce yapılmış bir para çekme. Toplam kazanca dahil edilir.",
-    "source": "00e41359bf44"
+    "text": "CashPilotClub'ın yakalamadığı bir para çekme için, örneğin CashPilotClub kurulmadan önce yapılmış bir para çekme. Toplam kazanca dahil edilir.",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "Para çekmeler yüklenemedi.",
@@ -2504,8 +2504,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "Sağlayıcı veya CashPilot tarafından değil, topluluk tarafından sürdürülen Docker imajı",
-    "source": "8c1b27ec08a2"
+    "text": "Sağlayıcı veya CashPilotClub tarafından değil, topluluk tarafından sürdürülen Docker imajı",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "değişken",
@@ -2564,8 +2564,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "Bu sağlayıcının minimum tutarı {min} cinsinden belirlenmiş, bakiye ise {currency} cinsinden kaydediliyor. Döviz kuru olmadan ikisi karşılaştırılamaz, bu yüzden CashPilot tahmin yürütmez. Sağlayıcının kendi panosunu kontrol edin.",
-    "source": "e001290fe895"
+    "text": "Bu sağlayıcının minimum tutarı {min} cinsinden belirlenmiş, bakiye ise {currency} cinsinden kaydediliyor. Döviz kuru olmadan ikisi karşılaştırılamaz, bu yüzden CashPilotClub tahmin yürütmez. Sağlayıcının kendi panosunu kontrol edin.",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "Henüz belli değil",
@@ -2608,16 +2608,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "CashPilot'ta bu hizmet için henüz bir kazanç toplayıcısı yok, bu yüzden bakiye okuyamaz. Hizmet yine de çalışıyor ve kazanıyor olabilir — sağlayıcının kendi panosunu kontrol edin.",
-    "source": "8411c01a2630"
+    "text": "CashPilotClub'da bu hizmet için henüz bir kazanç toplayıcısı yok, bu yüzden bakiye okuyamaz. Hizmet yine de çalışıyor ve kazanıyor olabilir — sağlayıcının kendi panosunu kontrol edin.",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "Bu hizmet için henüz hiç kazanç okunmadı. Giriş bilgilerini Ayarlar → Kazanç toplama bölümünde ekleyin ya da zaten eklediyseniz saatlik bir sonraki toplamayı bekleyin.",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "{name} hizmet katalogunda yok, bu yüzden CashPilot onun para çekme yöntemi hakkında hiçbir şey bilmiyor.",
-    "source": "272aedeadf0e"
+    "text": "{name} hizmet katalogunda yok, bu yüzden CashPilotClub onun para çekme yöntemi hakkında hiçbir şey bilmiyor.",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>Notlar</strong> {notes}",
@@ -2900,12 +2900,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}.</strong> <code>{image}</code> imajını kendiniz eklediniz. Onun için ayarladığınız değişkenleri alır ve ek yetki, aygıt, ana makine ağı ve yayımlanmış port olmadan, {mem} bellek sınırı altında çalışır; verileri yalnızca kendi biriminde, <code>{path}</code> konumuna bağlı olarak tutar. CashPilot kazancını okuyamaz, bu yüzden pano onun için bakiye göstermez. Yalnızca güvendiğiniz imajları çalıştırın.",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}.</strong> <code>{image}</code> imajını kendiniz eklediniz. Onun için ayarladığınız değişkenleri alır ve ek yetki, aygıt, ana makine ağı ve yayımlanmış port olmadan, {mem} bellek sınırı altında çalışır; verileri yalnızca kendi biriminde, <code>{path}</code> konumuna bağlı olarak tutar. CashPilotClub kazancını okuyamaz, bu yüzden pano onun için bakiye göstermez. Yalnızca güvendiğiniz imajları çalıştırın.",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}.</strong> <code>{image}</code> imajını kendiniz eklediniz. Onun için ayarladığınız değişkenleri alır ve ek yetki, aygıt, ana makine ağı ve yayımlanmış port olmadan, {mem} bellek sınırı altında çalışır; yeniden dağıtımlar arasında hiçbir veri tutmaz. CashPilot kazancını okuyamaz, bu yüzden pano onun için bakiye göstermez. Yalnızca güvendiğiniz imajları çalıştırın.",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}.</strong> <code>{image}</code> imajını kendiniz eklediniz. Onun için ayarladığınız değişkenleri alır ve ek yetki, aygıt, ana makine ağı ve yayımlanmış port olmadan, {mem} bellek sınırı altında çalışır; yeniden dağıtımlar arasında hiçbir veri tutmaz. CashPilotClub kazancını okuyamaz, bu yüzden pano onun için bakiye göstermez. Yalnızca güvendiğiniz imajları çalıştırın.",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "Komut (isteğe bağlı)",
@@ -2924,8 +2924,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "{slug} özel hizmeti silinsin mi? CashPilot tanımını ve kayıtlı değişkenlerini unutur.",
-    "source": "32bab5e4d614"
+    "text": "{slug} özel hizmeti silinsin mi? CashPilotClub tanımını ve kayıtlı değişkenlerini unutur.",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "{slug} silindi",
@@ -2940,12 +2940,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "CashPilot buraya eklediğiniz imajı incelemedi. İmaj, ayarladığınız değişkenleri alır ve her katalog hizmetiyle aynı kısıtlamalarla çalışır: ek yetki yok, aygıt yok, ana makine ağı yok, yayımlanmış port yok. CashPilot kazancını okuyamaz.",
-    "source": "cc5e1ea54590"
+    "text": "CashPilotClub buraya eklediğiniz imajı incelemedi. İmaj, ayarladığınız değişkenleri alır ve her katalog hizmetiyle aynı kısıtlamalarla çalışır: ek yetki yok, aygıt yok, ana makine ağı yok, yayımlanmış port yok. CashPilotClub kazancını okuyamaz.",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "Katalogda listelenmeyen bir imajı Docker Hub'dan veya herhangi bir kayıt defterinden çalıştırın. CashPilot onu her katalog hizmetiyle aynı kısıtlamalarla dağıtır, ancak kazancını okuyamaz.",
-    "source": "2436b6650d4d"
+    "text": "Katalogda listelenmeyen bir imajı Docker Hub'dan veya herhangi bir kayıt defterinden çalıştırın. CashPilotClub onu her katalog hizmetiyle aynı kısıtlamalarla dağıtır, ancak kazancını okuyamaz.",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "Ortam değişkenleri",
@@ -3020,8 +3020,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "Kullanıcının sağladığı imaj, CashPilot tarafından incelenmedi",
-    "source": "227f42221ab8"
+    "text": "Kullanıcının sağladığı imaj, CashPilotClub tarafından incelenmedi",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "değişmedi",
@@ -3068,12 +3068,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "CashPilot Desktop buradan her hizmetin bir kopyasını çalıştırır",
-    "source": "5e2dc6ef6975"
+    "text": "CashPilotClub Desktop buradan her hizmetin bir kopyasını çalıştırır",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop: kendi katalogunun sabitlediği imajı çalıştırır, hizmet başına bir kopya",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop: kendi katalogunun sabitlediği imajı çalıştırır, hizmet başına bir kopya",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "Tüm zorunlu alanları doldurun",
@@ -3144,20 +3144,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}: bu kopyalar, CashPilot her makineye kendi adını vermeden önce tüm makinelerin aldığı cihaz adını hâlâ kullanıyor.\n\n{lines}\n\nTamam onları yeniden adlandırır, böylece sağlayıcı her makineyi ayrı sayar. Sağlayıcı onları yeni cihazlar olarak listeleyebilir. İptal mevcut adları korur.",
-    "source": "77655dcd676d"
+    "text": "{slug}: bu kopyalar, CashPilotClub her makineye kendi adını vermeden önce tüm makinelerin aldığı cihaz adını hâlâ kullanıyor.\n\n{lines}\n\nTamam onları yeniden adlandırır, böylece sağlayıcı her makineyi ayrı sayar. Sağlayıcı onları yeni cihazlar olarak listeleyebilir. İptal mevcut adları korur.",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}: bu kopyalar, CashPilot her makineye kendi adını vermeden önce tüm makinelerin aldığı cihaz adını hâlâ kullanıyor.\n\n{lines}\n\nYeniden adlandırılmayanlar:\n{skipped}\n\nTamam onları yeniden adlandırır, böylece sağlayıcı her makineyi ayrı sayar. Sağlayıcı onları yeni cihazlar olarak listeleyebilir. İptal mevcut adları korur.",
-    "source": "e48d434fbd94"
+    "text": "{slug}: bu kopyalar, CashPilotClub her makineye kendi adını vermeden önce tüm makinelerin aldığı cihaz adını hâlâ kullanıyor.\n\n{lines}\n\nYeniden adlandırılmayanlar:\n{skipped}\n\nTamam onları yeniden adlandırır, böylece sağlayıcı her makineyi ayrı sayar. Sağlayıcı onları yeni cihazlar olarak listeleyebilir. İptal mevcut adları korur.",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}: kaydı olmayan {missing} gerekiyor. Yeniden adlandırmak için bunları doldurarak yeniden dağıtın.",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "{slug} için örnek sayısı değiştirilsin mi? CashPilot, sayıyı değiştirdiğiniz makinelerdeki mevcut konteynerlerini değiştirecek.",
-    "source": "ea83c8f857e0"
+    "text": "{slug} için örnek sayısı değiştirilsin mi? CashPilotClub, sayıyı değiştirdiğiniz makinelerdeki mevcut konteynerlerini değiştirecek.",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "Bu kapsayıcının üçüncü taraf bir imaj kullandığını ve hesap kimlik bilgilerimi alacağını anlıyorum.",
@@ -3324,8 +3324,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Bunlar CashPilot başlarken ortamdan okunur, bu yüzden burada birini değiştirmek etkili olmaz. Değeri <code>docker-compose.yml</code> dosyanızda ayarlayıp <code>docker compose up -d</code> çalıştırın ya da Unraid şablonunda değiştirip şablonu uygulayın. İkisi de konteyneri yeniden oluşturur; yalnızca yeniden başlatmak eski değeri korur. Kaydetmek değeri saklar ama hiçbir şey onu geri okumaz — alan, kayıtlı mevcut bir değer kaybolmak yerine görünür kalsın diye tutulur.",
-    "source": "921a22ea4746"
+    "text": "Bunlar CashPilotClub başlarken ortamdan okunur, bu yüzden burada birini değiştirmek etkili olmaz. Değeri <code>docker-compose.yml</code> dosyanızda ayarlayıp <code>docker compose up -d</code> çalıştırın ya da Unraid şablonunda değiştirip şablonu uygulayın. İkisi de konteyneri yeniden oluşturur; yalnızca yeniden başlatmak eski değeri korur. Kaydetmek değeri saklar ama hiçbir şey onu geri okumaz — alan, kayıtlı mevcut bir değer kaybolmak yerine görünür kalsın diye tutulur.",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "Burada yalnızca kilitli olmayan ayarlar görünür.",
@@ -3396,16 +3396,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "CashPilot Desktop uygulamasını güncelleyin",
-    "source": "8cd91e4b89f6"
+    "text": "CashPilotClub Desktop uygulamasını güncelleyin",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "CashPilot Desktop uygulamasını CASHPILOT_EARNER_SECRETS=file ortam değişkeniyle başlatın, ardından her kazanç uygulamasını yeniden dağıtın",
-    "source": "38927a7dedc3"
+    "text": "CashPilotClub Desktop uygulamasını CASHPILOT_EARNER_SECRETS=file ortam değişkeniyle başlatın, ardından her kazanç uygulamasını yeniden dağıtın",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, one {CashPilot Desktop içinde # kazanç uygulamasını yeniden dağıtın} other {CashPilot Desktop içinde # kazanç uygulamasını yeniden dağıtın}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, one {CashPilotClub Desktop içinde # kazanç uygulamasını yeniden dağıtın} other {CashPilotClub Desktop içinde # kazanç uygulamasını yeniden dağıtın}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "Dosya modu açık",
@@ -3596,12 +3596,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "CashPilot worker listesini okuyamadı, bu yüzden bu ana makineyi tanımıyor",
-    "source": "9157804752dc"
+    "text": "CashPilotClub worker listesini okuyamadı, bu yüzden bu ana makineyi tanımıyor",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "CashPilot bu hizmeti hangi ana makinenin çalıştırdığını bilmiyor",
-    "source": "816e33fb1daa"
+    "text": "CashPilotClub bu hizmeti hangi ana makinenin çalıştırdığını bilmiyor",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, one {# ana makine} other {# ana makine}} rapor vermedi.",
@@ -3612,40 +3612,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "Önce CashPilot'a bir makine ve bir hizmet ekleyin.",
-    "source": "889b7a55ba37"
+    "text": "Önce CashPilotClub'a bir makine ve bir hizmet ekleyin.",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "CashPilot'un dağıtımda kullanmadığı bir ID, örneğin CashPilot'u kullanmaya başlamadan öncesine ait bir ID. Burada tutulur ve bu hizmeti yeniden dağıttığınızda önerilir. CashPilot onu makinede çalışıyor olarak kabul etmez.",
-    "source": "1222dcc6da78"
+    "text": "CashPilotClub'ın dağıtımda kullanmadığı bir ID, örneğin CashPilotClub'ı kullanmaya başlamadan öncesine ait bir ID. Burada tutulur ve bu hizmeti yeniden dağıttığınızda önerilir. CashPilotClub onu makinede çalışıyor olarak kabul etmez.",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "Bu CashPilot'un oluşturduğu veya geri yüklediği bir yedek dosyası. Yeniden geri yüklemek için yazılı onay gerekmez.",
-    "source": "c916e75a48d6"
+    "text": "Bu CashPilotClub'ın oluşturduğu veya geri yüklediği bir yedek dosyası. Yeniden geri yüklemek için yazılı onay gerekmez.",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "Makine",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "Düğümün kendisi tarafından bildirildi, CashPilot tarafından kontrol edilmedi.",
-    "source": "8c16b4ce487d"
+    "text": "Düğümün kendisi tarafından bildirildi, CashPilotClub tarafından kontrol edilmedi.",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "Değiştir",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "{box} üzerindeki {service} için {label} değiştirilsin mi? CashPilot bu hizmetin bu worker'daki örneklerini ve çalışan proxy kopyalarını yeniden oluşturur. Sağlayıcı yeni cihazlar görebilir.",
-    "source": "d0238e8da5c3"
+    "text": "{box} üzerindeki {service} için {label} değiştirilsin mi? CashPilotClub bu hizmetin bu worker'daki örneklerini ve çalışan proxy kopyalarını yeniden oluşturur. Sağlayıcı yeni cihazlar görebilir.",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "ID değiştirilemedi: {error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "CashPilot, {box} üzerindeki {service} konteynerini yeni ID ile yeniden oluşturur ve başka hiçbir şeyi değiştirmez. Sağlayıcı için bu yeni bir cihazdır. Bu makinedeki ek kopyaları ve proxy kopyaları yeni ID'den türetilen ID'ler alır: çalışanlar şimdi değişir, durdurulmuş bir proxy kopyası ise onu proxy'sine yeniden ekleyene kadar eski ID'sini korur.",
-    "source": "e15809d1ec04"
+    "text": "CashPilotClub, {box} üzerindeki {service} konteynerini yeni ID ile yeniden oluşturur ve başka hiçbir şeyi değiştirmez. Sağlayıcı için bu yeni bir cihazdır. Bu makinedeki ek kopyaları ve proxy kopyaları yeni ID'den türetilen ID'ler alır: çalışanlar şimdi değişir, durdurulmuş bir proxy kopyası ise onu proxy'sine yeniden ekleyene kadar eski ID'sini korur.",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}: değişiklik notları: {notes}",
@@ -3712,16 +3712,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "Bu cihaz ID'si unutulsun mu? CashPilot onu bir daha gösteremez veya öneremez.",
-    "source": "0e57c8cfbdd7"
+    "text": "Bu cihaz ID'si unutulsun mu? CashPilotClub onu bir daha gösteremez veya öneremez.",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "ID unutulamadı: {error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "Bu cihaz ID'si unutulsun mu? Worker bu dağıtımı hiç onaylamadı, bu yüzden makine yine de bu ID ile başlayabilir. O zaman CashPilot, başka bir makine aynı ID'yi kullanmadan önce sizi uyarmaz.",
-    "source": "40cf3f90a7e0"
+    "text": "Bu cihaz ID'si unutulsun mu? Worker bu dağıtımı hiç onaylamadı, bu yüzden makine yine de bu ID ile başlayabilir. O zaman CashPilotClub, başka bir makine aynı ID'yi kullanmadan önce sizi uyarmaz.",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "Hizmetler ve makineler yüklenemedi: {error}",
@@ -3752,8 +3752,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "CashPilot'ta bu alan için saklanmış daha eski bir ID yok.",
-    "source": "677ffa49245a"
+    "text": "CashPilotClub'da bu alan için saklanmış daha eski bir ID yok.",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "Daha eski ID'ler okunamadı: {error}",
@@ -3844,12 +3844,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "Katalog imajını kullanmak için boş bırakın. Özel bir imaj, {name} giriş bilgilerinizi alır ve tam olarak kataloğun {name} için verdiği izinlerle çalışır: ek yetki, aygıt veya port yok. CashPilot, siz bu alanı temizleyene kadar her yeniden dağıtımda onu korur.",
-    "source": "bcac1b8bed10"
+    "text": "Katalog imajını kullanmak için boş bırakın. Özel bir imaj, {name} giriş bilgilerinizi alır ve tam olarak kataloğun {name} için verdiği izinlerle çalışır: ek yetki, aygıt veya port yok. CashPilotClub, siz bu alanı temizleyene kadar her yeniden dağıtımda onu korur.",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "Katalog imajını (<code>{image}</code>) kullanmak için boş bırakın. Özel bir imaj, {name} giriş bilgilerinizi alır ve tam olarak kataloğun {name} için verdiği izinlerle çalışır: ek yetki, aygıt veya port yok. CashPilot, siz bu alanı temizleyene kadar her yeniden dağıtımda onu korur.",
-    "source": "b76b9110a48e"
+    "text": "Katalog imajını (<code>{image}</code>) kullanmak için boş bırakın. Özel bir imaj, {name} giriş bilgilerinizi alır ve tam olarak kataloğun {name} için verdiği izinlerle çalışır: ek yetki, aygıt veya port yok. CashPilotClub, siz bu alanı temizleyene kadar her yeniden dağıtımda onu korur.",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "İmaj",
@@ -3896,8 +3896,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "CASHPILOT_ENCRYPTION_KEY aynı anahtarı içeriyor. Veri klasöründeki kopyayı silin; CashPilot o andan itibaren anahtarı bu değişkenden okur.",
-    "source": "40c7bb91f6c6"
+    "text": "CASHPILOT_ENCRYPTION_KEY aynı anahtarı içeriyor. Veri klasöründeki kopyayı silin; CashPilotClub o andan itibaren anahtarı bu değişkenden okur.",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "Anahtarın durumu yüklenemedi: {error}",
@@ -3920,8 +3920,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "Bundan sonra CashPilot giriş bilgilerinizi yalnızca veri klasörünün dışında tuttuğunuz anahtarla okuyabilir. Önce o kopyanın güvende olduğundan emin olun.",
-    "source": "53358aec8075"
+    "text": "Bundan sonra CashPilotClub giriş bilgilerinizi yalnızca veri klasörünün dışında tuttuğunuz anahtarla okuyabilir. Önce o kopyanın güvende olduğundan emin olun.",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "{path} silinsin mi?",
@@ -3980,16 +3980,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "CashPilot bu cihazı Ayarlar → Kazanç toplama altında kayıtlı giriş bilgileriyle ekledi.",
-    "source": "ad42c6e9163b"
+    "text": "CashPilotClub bu cihazı Ayarlar → Kazanç toplama altında kayıtlı giriş bilgileriyle ekledi.",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "Bağlantıyı aç",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "Sağlayıcı bu yeni cihazı henüz tanımıyor. CashPilot onu bir gün boyunca eklemeyi dener ve ekleyemezse size bildirir.",
-    "source": "c886f09ad469"
+    "text": "Sağlayıcı bu yeni cihazı henüz tanımıyor. CashPilotClub onu bir gün boyunca eklemeyi dener ve ekleyemezse size bildirir.",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "Bu cihazı hesabınıza bağlayın",
@@ -4132,8 +4132,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "Bunlar, bu CashPilot kurulumunu kullanan herkes için geçerlidir.",
-    "source": "6fbabfb723b7"
+    "text": "Bunlar, bu CashPilotClub kurulumunu kullanan herkes için geçerlidir.",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "Ertele",
@@ -4500,8 +4500,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, one {# makine} other {# makine}}, CashPilot her makineye kendi adını vermeden önce tüm makinelerin aldığı cihaz adını hâlâ kullanıyor, bu yüzden {slug} onları tek bir cihaz olarak sayabilir.",
-    "source": "59f81dcef729"
+    "text": "{n, plural, one {# makine} other {# makine}}, CashPilotClub her makineye kendi adını vermeden önce tüm makinelerin aldığı cihaz adını hâlâ kullanıyor, bu yüzden {slug} onları tek bir cihaz olarak sayabilir.",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "Dosya kontrol ediliyor...",
@@ -4528,8 +4528,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "Bu CashPilot bu dosyayı tanıyor:",
-    "source": "2de7f6710bbc"
+    "text": "Bu CashPilotClub bu dosyayı tanıyor:",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "Bu kimlik {boxes} üzerinde çalışıyor veya başlıyor olabilir. Aynı kimliği kullanan iki makine sağlayıcıya tek bir düğüm gibi görünür; sağlayıcı bunları birleştirebilir veya yasaklayabilir. Önce oradan kaldırın.",
@@ -4564,8 +4564,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "Bu dosyayı bu CashPilot oluşturmadı, bu yüzden içinde kimin kimliği veya cüzdanı olduğunu bilemez. Yalnızca kendi oluşturduğunuz bir dosyayı geri yükleyin. Devam etmek için <strong>{service}</strong> yazın:",
-    "source": "4fea2e3af5bf"
+    "text": "Bu dosyayı bu CashPilotClub oluşturmadı, bu yüzden içinde kimin kimliği veya cüzdanı olduğunu bilemez. Yalnızca kendi oluşturduğunuz bir dosyayı geri yükleyin. Devam etmek için <strong>{service}</strong> yazın:",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "<code>{target}</code> konumundaki <code>{volume}</code> birimi",
@@ -4588,8 +4588,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "Havuz, ödülleri ödeme eşiğine ulaşılana kadar tutar. CashPilot izlenen havuz bakiyelerini tahakkuk etmiş olarak listeler. Ödemeler cüzdanınıza gelir.",
-    "source": "70399bcd4de1"
+    "text": "Havuz, ödülleri ödeme eşiğine ulaşılana kadar tutar. CashPilotClub izlenen havuz bakiyelerini tahakkuk etmiş olarak listeler. Ödemeler cüzdanınıza gelir.",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "Havuz, siz para çekme talep edene kadar bakiyenizi kendi hesabında tutar. Bakiyeyi havuzun panosundan kontrol edin.",
@@ -4608,8 +4608,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "NET_ADMIN yetkisine sahiptir, bu yüzden kendi ad alanının ağını değiştirebilir. CashPilot ona kendine ait bir ad alanı verir; bu ad alanının tek çıkış yolu, proxy'nin güvenlik duvarını barındıran bir geçittir. Yine de bu yetkiye sahip olmayan bir hizmetten daha az sınırlandırılmıştır.",
-    "source": "236da6f8dfea"
+    "text": "NET_ADMIN yetkisine sahiptir, bu yüzden kendi ad alanının ağını değiştirebilir. CashPilotClub ona kendine ait bir ad alanı verir; bu ad alanının tek çıkış yolu, proxy'nin güvenlik duvarını barındıran bir geçittir. Yine de bu yetkiye sahip olmayan bir hizmetten daha az sınırlandırılmıştır.",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "NET_RAW yetkisine sahiptir, bu yüzden ham paketler gönderebilir. Bu paketler yalnızca kendi geçidine ulaşır, ancak bu yetkiye sahip olmayan bir hizmetten daha az sınırlandırılmıştır.",
@@ -4704,8 +4704,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "CashPilot özel bir hizmetin kazancını okuyamaz. Kazancı sağlayıcının kendi panosundan kontrol edin.",
-    "source": "5846619cded4"
+    "text": "CashPilotClub özel bir hizmetin kazancını okuyamaz. Kazancı sağlayıcının kendi panosundan kontrol edin.",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "{name} bu hesabı devre dışı bıraktı, bu yüzden gösterilen bakiye okunan son bakiyedir ve güncellenemez. Giriş bilgileri sorunsuz; hesabı yalnızca {name} yeniden açabilir.",
@@ -4744,8 +4744,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "CashPilot bu hizmet için henüz bir bakiye okumadı",
-    "source": "73c257f143f3"
+    "text": "CashPilotClub bu hizmet için henüz bir bakiye okumadı",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "Docker bu konteynerin istatistiklerini bildiremedi",
@@ -4768,8 +4768,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "CashPilot bu bakiyeyi okuyamadı — kazanç takibi için giriş bilgilerini kontrol edin",
-    "source": "34601e994d8f"
+    "text": "CashPilotClub bu bakiyeyi okuyamadı — kazanç takibi için giriş bilgilerini kontrol edin",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "Docker bu hizmetin istatistiklerini bildiremedi",
@@ -4796,8 +4796,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "CashPilot dışında başlatıldı — onu başlattığınız yerden yönetin",
-    "source": "37077c1b09f6"
+    "text": "CashPilotClub dışında başlatıldı — onu başlattığınız yerden yönetin",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "Ödeme ayrıntılarını görüntüle",
@@ -4848,8 +4848,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "Bu konteyner CashPilot dışında başlatıldı, bu yüzden CashPilot onu durduramaz, yeniden başlatamaz veya günlüklerini okuyamaz.",
-    "source": "4ba7f3416f63"
+    "text": "Bu konteyner CashPilotClub dışında başlatıldı, bu yüzden CashPilotClub onu durduramaz, yeniden başlatamaz veya günlüklerini okuyamaz.",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "kararsız · {crashes, plural, one {# çökme} other {# çökme}}",
@@ -4900,8 +4900,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "Kayıt işlemi hiç tamamlanmadığı için CashPilot {n, plural, =1 {bu worker'ın} one {bu worker'ın} other {bu worker'ların}} paylaşılan anahtarını etkin olarak reddediyor. Worker sürümünü 1.0.0 veya sonrasına yükseltin. Docker worker'ları için /data dizininin yazılabilir ve kalıcı olduğundan emin olun. Ardından Filo'yu açın ve {n, plural, =1 {yeniden kaydedilebilmesi için onu} one {yeniden kaydedilebilmesi için onu} other {yeniden kaydedilebilmeleri için onları}} kaldırın.",
-    "source": "08eb81ec2389"
+    "text": "Kayıt işlemi hiç tamamlanmadığı için CashPilotClub {n, plural, =1 {bu worker'ın} one {bu worker'ın} other {bu worker'ların}} paylaşılan anahtarını etkin olarak reddediyor. Worker sürümünü 1.0.0 veya sonrasına yükseltin. Docker worker'ları için /data dizininin yazılabilir ve kalıcı olduğundan emin olun. Ardından Filo'yu açın ve {n, plural, =1 {yeniden kaydedilebilmesi için onu} one {yeniden kaydedilebilmesi için onu} other {yeniden kaydedilebilmeleri için onları}} kaldırın.",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "Hizmetler yenilendi",
@@ -4956,8 +4956,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot şunları okuyamadı: {names}. Hatalar zil simgesinde listelenir.",
-    "source": "b886fc22994e"
+    "text": "CashPilotClub şunları okuyamadı: {names}. Hatalar zil simgesinde listelenir.",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "Kayıtlı oturum bilgilerini kontrol etmek için toplamayı çalıştırın.",
@@ -4972,8 +4972,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot yalnızca oturum bilgilerini buraya eklediğiniz hizmetlerin kazancını gösterir.",
-    "source": "3430891c5d70"
+    "text": "CashPilotClub yalnızca oturum bilgilerini buraya eklediğiniz hizmetlerin kazancını gösterir.",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, one {# toplayıcıda bir değer eksik} other {# toplayıcıda bir değer eksik}}",
@@ -4984,8 +4984,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot, gerekli tüm değerler ayarlanana kadar şunları atlar: {names}.",
-    "source": "48bd0b681e21"
+    "text": "CashPilotClub, gerekli tüm değerler ayarlanana kadar şunları atlar: {names}.",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "Toplama durdu",
@@ -5064,16 +5064,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot şu anda bu bakiyeyi okumuyor olabilir. Yeni bir giriş bilgisi kaydedin.",
-    "source": "432f3d3e8b5c"
+    "text": "CashPilotClub şu anda bu bakiyeyi okumuyor olabilir. Yeni bir giriş bilgisi kaydedin.",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "{name} giriş bilgisinin süresi yakında doluyor",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "{date} civarında çalışmayı bırakabilir. Bakiyenin CashPilot tarafından okunmaya devam etmesi için yenileyin.",
-    "source": "ad4e85c389d1"
+    "text": "{date} civarında çalışmayı bırakabilir. Bakiyenin CashPilotClub tarafından okunmaya devam etmesi için yenileyin.",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "Olağan kullanım süresinin sonuna yaklaştı. Toplama durmadan önce yenileyin.",
@@ -5084,8 +5084,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "{boxes} üzerindeki CashPilot worker'ını güncelleyin.",
-    "source": "36131035f17b"
+    "text": "{boxes} üzerindeki CashPilotClub worker'ını güncelleyin.",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "Bazı kontroller yüklenemedi. Tekrar denemek için sayfayı yeniden yükleyin.",
@@ -5360,12 +5360,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "O makinedeki {slug} dağıtımı unutulsun mu? Bu yalnızca CashPilot'un kaydını siler; hiçbir konteynere dokunulmaz.",
-    "source": "a619c9bfef43"
+    "text": "O makinedeki {slug} dağıtımı unutulsun mu? Bu yalnızca CashPilotClub'ın kaydını siler; hiçbir konteynere dokunulmaz.",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "{slug} dağıtımı unutulsun mu? Bu yalnızca CashPilot'un kaydını siler; hiçbir konteynere dokunulmaz.",
-    "source": "7af6ffd691b5"
+    "text": "{slug} dağıtımı unutulsun mu? Bu yalnızca CashPilotClub'ın kaydını siler; hiçbir konteynere dokunulmaz.",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "{slug} dağıtımı unutuldu",
@@ -5440,8 +5440,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "CashPilot bu zaman damgasını okuyamadı",
-    "source": "c9df710210d0"
+    "text": "CashPilotClub bu zaman damgasını okuyamadı",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "Zaten bir güncelleme çalışıyor — pano her an yeniden başlayabilir. Bu sayfayı bir dakika sonra yenileyin.",
@@ -5452,8 +5452,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "CashPilot şimdi güncellensin mi? Bu, sabitlediğiniz serinin en yeni imajlarını çeker ve CashPilot konteynerlerini yeniden oluşturur — pano kısa bir süre kaybolur.",
-    "source": "8b9009df5984"
+    "text": "CashPilotClub şimdi güncellensin mi? Bu, sabitlediğiniz serinin en yeni imajlarını çeker ve CashPilotClub konteynerlerini yeniden oluşturur — pano kısa bir süre kaybolur.",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "Worker şimdi güncellensin mi? Bu, sabitlediğiniz serinin en yeni worker imajını çeker ve worker'ı yeniden oluşturur. Pano olduğu gibi kalır; onu docker compose pull && docker compose up -d ile güncelleyin.",
@@ -5476,16 +5476,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "CashPilot bu sunucu için yeni sürümleri gösterir ve onu asla güncellemez. Buradan güncellemek için \"İzin verildi\" seçeneğini seçin. Kendi pipeline'ınız her iki durumda da onu güncellemeye devam edebilir.",
-    "source": "28c5bff3be2d"
+    "text": "CashPilotClub bu sunucu için yeni sürümleri gösterir ve onu asla güncellemez. Buradan güncellemek için \"İzin verildi\" seçeneğini seçin. Kendi pipeline'ınız her iki durumda da onu güncellemeye devam edebilir.",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "CashPilot'tan güncellemeler",
-    "source": "c161e26b8dc3"
+    "text": "CashPilotClub'dan güncellemeler",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "Sunucuda kilitli: worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden CashPilot burada yalnızca yeni sürümleri duyurur. Onu CashPilot dışında güncelleyin.",
-    "source": "09dd4b13ce3f"
+    "text": "Sunucuda kilitli: worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden CashPilotClub burada yalnızca yeni sürümleri duyurur. Onu CashPilotClub dışında güncelleyin.",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "İzin verildi",
@@ -5504,12 +5504,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Bu kurulum Docker Compose ile yönetilmiyor, bu yüzden CashPilot kendini güncelleyemez. Elle güncelleyin: yeni imajları çekin, ardından <code>cashpilot-ui</code> ve <code>cashpilot-worker</code> konteynerlerini oluşturduğunuz şekilde yeniden oluşturun. Kurulumda imaj etiketleri sabitse kapsayıcıları yeniden oluşturmadan önce yeni etiketleri ayarlayın.",
-    "source": "ac863f02a9f4"
+    "text": "Bu kurulum Docker Compose ile yönetilmiyor, bu yüzden CashPilotClub kendini güncelleyemez. Elle güncelleyin: yeni imajları çekin, ardından <code>cashpilot-ui</code> ve <code>cashpilot-worker</code> konteynerlerini oluşturduğunuz şekilde yeniden oluşturun. Kurulumda imaj etiketleri sabitse kapsayıcıları yeniden oluşturmadan önce yeni etiketleri ayarlayın.",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "Sabitlediğiniz serinin en yeni yamasını kurar ve CashPilot konteynerlerini yeniden oluşturur.",
-    "source": "176e12d00ff9"
+    "text": "Sabitlediğiniz serinin en yeni yamasını kurar ve CashPilotClub konteynerlerini yeniden oluşturur.",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "Ya da \"# BEGIN socket proxy policy\" ile \"# END socket proxy policy\" arasındaki satırları ve CASHPILOT_PROXY_POLICY satırlarını şuradan kopyalayın:",
@@ -5648,12 +5648,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "{box} üzerinden hiçbir şey kaldırılmadı. Oradaki {slug} verileri bir düğüm kimliği veya cüzdan tutuyor ve CashPilot Desktop bunu yalnızca o bilgisayarda siler. Yalnızca konteyneri kaldırmak için yeniden Kaldır'a basın ve verileri tutun.",
-    "source": "4252842e7b7c"
+    "text": "{box} üzerinden hiçbir şey kaldırılmadı. Oradaki {slug} verileri bir düğüm kimliği veya cüzdan tutuyor ve CashPilotClub Desktop bunu yalnızca o bilgisayarda siler. Yalnızca konteyneri kaldırmak için yeniden Kaldır'a basın ve verileri tutun.",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "{box} üzerinden hiçbir şey kaldırılmadı. Oradaki {slug} verileri kısmi bir geri yükleme içeriyor ve CashPilot Desktop bunu yalnızca o bilgisayarda siler. Bu veriler kaldıkça Kaldır tamamlanamaz: onu o bilgisayardaki CashPilot Desktop'ta silin.",
-    "source": "22ef38bd862f"
+    "text": "{box} üzerinden hiçbir şey kaldırılmadı. Oradaki {slug} verileri kısmi bir geri yükleme içeriyor ve CashPilotClub Desktop bunu yalnızca o bilgisayarda siler. Bu veriler kaldıkça Kaldır tamamlanamaz: onu o bilgisayardaki CashPilotClub Desktop'ta silin.",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}. {notes}",
@@ -5720,12 +5720,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "CashPilot, {box} üzerinde {slug} için yeni bir cüzdan oluşturdu. Bu 12 sözcük onun kurtarma ifadesidir. CashPilot bunları saklamadı.",
-    "source": "91e43e86572f"
+    "text": "CashPilotClub, {box} üzerinde {slug} için yeni bir cüzdan oluşturdu. Bu 12 sözcük onun kurtarma ifadesidir. CashPilotClub bunları saklamadı.",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "CashPilot kurtarma ifadesini asla saklamaz. İfade yalnızca düğümün kendi veri biriminde, onu çalıştıran makinede bulunur. Yeni bir cüzdanın ifadesi dağıtımdan hemen sonra bir kez gösterilir: not alın. Yeniden dağıtım, düğümün zaten sahip olduğu cüzdanı korur.",
-    "source": "32f991eead56"
+    "text": "CashPilotClub kurtarma ifadesini asla saklamaz. İfade yalnızca düğümün kendi veri biriminde, onu çalıştıran makinede bulunur. Yeni bir cüzdanın ifadesi dağıtımdan hemen sonra bir kez gösterilir: not alın. Yeniden dağıtım, düğümün zaten sahip olduğu cüzdanı korur.",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "Zaten sahip olduğum bir cüzdanı kullan",
@@ -5828,8 +5828,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "Uygulamayı cihazınıza kurun, ardından CashPilot kazancınızı otomatik olarak izler.",
-    "source": "c124df6b46f5"
+    "text": "Uygulamayı cihazınıza kurun, ardından CashPilotClub kazancınızı otomatik olarak izler.",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "Hizmetler yüklenemedi. API çalışıyor mu?",
@@ -5848,8 +5848,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>Yalnızca {platforms}.</strong> Docker imajı yok, bu yüzden CashPilot bunu dağıtamaz.",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>Yalnızca {platforms}.</strong> Docker imajı yok, bu yüzden CashPilotClub bunu dağıtamaz.",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "Seçilen kategoriler için hizmet bulunamadı.",
@@ -5892,8 +5892,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>Takip edilen havuz.</strong> CashPilot bunun için madenci çalıştırmaz. Kendi madencinizi havuza yönlendirin, sonra ödeme adresinizi kaydedin; CashPilot havuzun sizin için tuttuğu bakiyeyi okur.",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>Takip edilen havuz.</strong> CashPilotClub bunun için madenci çalıştırmaz. Kendi madencinizi havuza yönlendirin, sonra ödeme adresinizi kaydedin; CashPilotClub havuzun sizin için tuttuğu bakiyeyi okur.",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "Takip edilen havuz: madenci sizin, ödeme adresi sizin",
@@ -5992,16 +5992,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilot'ta e-postayla sıfırlama yoktur. Sunucuyu çalıştıran kişi bunu CashPilot UI konteynerinin konsolundan yapabilir: <code>python -m app.users list</code> hesapları gösterir, ardından <code>python -m app.users reset-password USERNAME</code> yeni bir parola belirler. Hizmetleriniz, kazancınız ve kayıtlı giriş bilgileriniz etkilenmez. Veri birimini silmeyin: bu, kayıtlı giriş bilgilerinizi siler. Tüm adımlar: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "CashPilotClub'da e-postayla sıfırlama yoktur. Sunucuyu çalıştıran kişi bunu CashPilotClub UI konteynerinin konsolundan yapabilir: <code>python -m app.users list</code> hesapları gösterir, ardından <code>python -m app.users reset-password USERNAME</code> yeni bir parola belirler. Hizmetleriniz, kazancınız ve kayıtlı giriş bilgileriniz etkilenmez. Veri birimini silmeyin: bu, kayıtlı giriş bilgilerinizi siler. Tüm adımlar: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "Zaten hesabınız var mı? <a href=\"{base}/login\">Oturum açın</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "CashPilot kurulumunuzda oturum açın",
-    "source": "acec6631f063"
+    "text": "CashPilotClub kurulumunuzda oturum açın",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "Oturum aç",
@@ -6100,8 +6100,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "CashPilot ana sayfası",
-    "source": "dc5d32853859"
+    "text": "CashPilotClub ana sayfası",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "Etkinlik",
@@ -6276,8 +6276,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "Hizmet Kataloğu - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "Hizmet Kataloğu - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "Talep edildi ya da atlandı olarak işaretleyin.",
@@ -6748,8 +6748,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "Pano - CashPilot",
-    "source": "91edd9180b19"
+    "text": "Pano - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "Tüm konteynerler",
@@ -6792,8 +6792,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Bitti, Ertele ve Sessize al, bu CashPilot kurulumunu kullanan herkes için geçerlidir.",
-    "source": "a436348b1e60"
+    "text": "Bitti, Ertele ve Sessize al, bu CashPilotClub kurulumunu kullanan herkes için geçerlidir.",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "Bildirim ayarları",
@@ -6868,8 +6868,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "CASHPILOT_CAPTCHA_PROVIDER={name}, CashPilot'un tanıdığı bir sağlayıcı değil. Bunu {providers} değerlerinden birine ayarlayın ya da oturum açma CAPTCHA'sını kapatmak için kaldırın.",
-    "source": "7adcb11886ec"
+    "text": "CASHPILOT_CAPTCHA_PROVIDER={name}, CashPilotClub'ın tanıdığı bir sağlayıcı değil. Bunu {providers} değerlerinden birine ayarlayın ya da oturum açma CAPTCHA'sını kapatmak için kaldırın.",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} bir IPv4 adresi değil",
@@ -6900,8 +6900,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "{name} bir {vendor} GPU'su gerektiriyor ve CashPilot bu worker'ın hangi render düğümünü aktaracağını belirleyemiyor: {exc} Bu yüzden bu worker için compose dışa aktarımı yok. Panodan dağıtın.",
-    "source": "b2de9b7e99d0"
+    "text": "{name} bir {vendor} GPU'su gerektiriyor ve CashPilotClub bu worker'ın hangi render düğümünü aktaracağını belirleyemiyor: {exc} Bu yüzden bu worker için compose dışa aktarımı yok. Panodan dağıtın.",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "{name} bir {vendor} GPU'su gerektiriyor; bir compose dosyası bunu, çalıştığı makinenin render düğümü üzerinden aktarır ve bu düğüm makineden makineye değişir. Dosyanın o worker'ın düğümünü adlandırması için bunu çalıştıracak worker için (worker_id) dışa aktarın ya da panodan dağıtın.",
@@ -6912,8 +6912,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "{name} yalnızca bir CashPilot worker'ının LAN bariyerinin arkasında çalışır, bu yüzden Compose dışa aktarımı yok. Panodan dağıtın.",
-    "source": "0f8acb4e1a2a"
+    "text": "{name} yalnızca bir CashPilotClub worker'ının LAN bariyerinin arkasında çalışır, bu yüzden Compose dışa aktarımı yok. Panodan dağıtın.",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "{slug} hizmetinin Docker imajı yok",
@@ -6928,8 +6928,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "{env_prefix} değişkenlerini CashPilot kendisi ayarlar, bu yüzden worker {key} değişkenini reddeder",
-    "source": "57a39b65ad08"
+    "text": "{env_prefix} değişkenlerini CashPilotClub kendisi ayarlar, bu yüzden worker {key} değişkenini reddeder",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "Komut, en fazla {max_command} karakterlik tek bir satır olmalıdır",
@@ -6984,8 +6984,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "Giriş bilgisi şifreleme anahtarı {fernet_key_file} dosyasına kalıcı olarak kaydedilemiyor: {fernet_key_persist_error}. Şimdi şifrelenen giriş bilgileri bir yeniden başlatmadan sonra kalıcı olarak okunamaz hâle gelir, bu yüzden CashPilot başlamayı reddediyor. Veri dizininin (CASHPILOT_DATA_DIR) izinlerini veya birim bağlamasını düzeltin, CASHPILOT_ENCRYPTION_KEY veya CASHPILOT_ENCRYPTION_KEY_FILE ile bir anahtar sağlayın ya da gerçekten atılabilir bir kurulum istiyorsanız CASHPILOT_ALLOW_EPHEMERAL_KEY=true ayarlayın.",
-    "source": "03003e0a9cb6"
+    "text": "Giriş bilgisi şifreleme anahtarı {fernet_key_file} dosyasına kalıcı olarak kaydedilemiyor: {fernet_key_persist_error}. Şimdi şifrelenen giriş bilgileri bir yeniden başlatmadan sonra kalıcı olarak okunamaz hâle gelir, bu yüzden CashPilotClub başlamayı reddediyor. Veri dizininin (CASHPILOT_DATA_DIR) izinlerini veya birim bağlamasını düzeltin, CASHPILOT_ENCRYPTION_KEY veya CASHPILOT_ENCRYPTION_KEY_FILE ile bir anahtar sağlayın ya da gerçekten atılabilir bir kurulum istiyorsanız CASHPILOT_ALLOW_EPHEMERAL_KEY=true ayarlayın.",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "giriş bilgisi şifreleme anahtarı geçici",
@@ -7000,8 +7000,8 @@
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "CashPilot bu makinenin GPU'larını okuyamadı ({reason}), bu yüzden aktarılacak {vendor_names} render düğümünü seçemiyor.",
-    "source": "b73484934fda"
+    "text": "CashPilotClub bu makinenin GPU'larını okuyamadı ({reason}), bu yüzden aktarılacak {vendor_names} render düğümünü seçemiyor.",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "{path} boş",
@@ -7132,8 +7132,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "Bu worker'da --network=host ile kayıtlı bir gVisor çalışma zamanı (runsc-hostnet) yok; CashPilot'un ağında Docker'ın DNS'i buna ihtiyaç duyar. gVisor kurulum komutunu Filo sayfasından çalıştırın ya da {service} hizmetini Standart'ta bırakın.",
-    "source": "0436edbadb93"
+    "text": "Bu worker'da --network=host ile kayıtlı bir gVisor çalışma zamanı (runsc-hostnet) yok; CashPilotClub'ın ağında Docker'ın DNS'i buna ihtiyaç duyar. gVisor kurulum komutunu Filo sayfasından çalıştırın ya da {service} hizmetini Standart'ta bırakın.",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "{service} ham soketlere ihtiyaç duyuyor ve bu worker'da --network=host ve --net-raw ile kayıtlı bir gVisor çalışma zamanı (runsc-hostnet-raw) yok. gVisor kurulum komutunu Filo sayfasından çalıştırın ya da {service} hizmetini Standart'ta bırakın.",
@@ -7444,8 +7444,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "Güncellenmiyor: Docker soket proxy'si şunları yeniden oluşturmayı reddederdi: {refused}. Compose yarı yolda dururdu. Bir ana makine klasörüne, compose dosyanızın yanındaki .env dosyasında {env} değişkenine eklenerek izin verilebilir; diğer her şeyin o dosyadaki CashPilot hizmetlerinden çıkarılması gerekir. Ya da elle güncelleyin: {manual}",
-    "source": "2e437d7e9e17"
+    "text": "Güncellenmiyor: Docker soket proxy'si şunları yeniden oluşturmayı reddederdi: {refused}. Compose yarı yolda dururdu. Bir ana makine klasörüne, compose dosyanızın yanındaki .env dosyasında {env} değişkenine eklenerek izin verilebilir; diğer her şeyin o dosyadaki CashPilotClub hizmetlerinden çıkarılması gerekir. Ya da elle güncelleyin: {manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "Güncellenmiyor: {drift}. Bu, bir port veya adres komut satırında ayarlandığında olur (örneğin CASHPILOT_UI_PORT=8088 docker compose up -d). Güncelleme kabuğunuzu göremez, yalnızca compose dosyanızın yanındaki .env dosyasını görür. Değerleri oraya yazın ya da elle güncelleyin: {manual}",
@@ -7584,8 +7584,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "{image} ana süreci olarak bir init sistemi çalıştırıyor (/sbin/init, genellikle systemd); bu, ana makinenin cgroup ağacına erişen ayrıcalıklı bir konteyner gerektirir. CashPilot bunu asla vermez, bu yüzden konteyner hemen çıkar ve sonsuza dek yeniden başlar. İmajın init içermeyen etiketini (çoğunlukla ':lite') ya da katalog imajını kullanın.",
-    "source": "0433645c9a30"
+    "text": "{image} ana süreci olarak bir init sistemi çalıştırıyor (/sbin/init, genellikle systemd); bu, ana makinenin cgroup ağacına erişen ayrıcalıklı bir konteyner gerektirir. CashPilotClub bunu asla vermez, bu yüzden konteyner hemen çıkar ve sonsuza dek yeniden başlar. İmajın init içermeyen etiketini (çoğunlukla ':lite') ya da katalog imajını kullanın.",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "Çalışma zamanı ayarları {slug} için {runtime} çalışma zamanını belirliyor, ancak bu ana makinenin Docker daemon'u bunu sağlamıyor. Kullanılabilenler: {available}. Bunu /etc/docker/daemon.json içinde kaydedip Docker'ı yeniden başlatın ya da CASHPILOT_CONTAINER_RUNTIME değerini değiştirin.",
@@ -7720,16 +7720,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "Ana makine veya port değişti, bu yüzden {what} bilgisini yeniden yazın ya da {n, plural, =1 {o değer} one {o değer} other {o değerler}} olmadan kaydetmek için {remove} seçeneğini işaretleyin. CashPilot kayıtlı bir gizli bilgiyi asla girilmediği bir sunucuya göndermez.",
-    "source": "e30203aa0900"
+    "text": "Ana makine veya port değişti, bu yüzden {what} bilgisini yeniden yazın ya da {n, plural, =1 {o değer} one {o değer} other {o değerler}} olmadan kaydetmek için {remove} seçeneğini işaretleyin. CashPilotClub kayıtlı bir gizli bilgiyi asla girilmediği bir sunucuya göndermez.",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "Ana makine, bir ana makine adı veya IPv4 adresi olmalıdır",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "Giriş sunucusu değişti, bu yüzden {what} bilgisini yeniden yazın. CashPilot kayıtlı bir gizli bilgiyi asla girilmediği bir sunucuya göndermez.",
-    "source": "5ca16855de92"
+    "text": "Giriş sunucusu değişti, bu yüzden {what} bilgisini yeniden yazın. CashPilotClub kayıtlı bir gizli bilgiyi asla girilmediği bir sunucuya göndermez.",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "Oturum açma sunucusu; kullanıcı adı, parola, sorgu veya parça içermeyen bir https:// URL'si olmalıdır",
@@ -7844,12 +7844,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "CashPilot'un oluşturmadığı {final} adlı bir konteyner engel oluyor",
-    "source": "e5054c3d52f3"
+    "text": "CashPilotClub'ın oluşturmadığı {final} adlı bir konteyner engel oluyor",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "CashPilot'un oluşturmadığı {name} adlı bir konteyner engel oluyor, bu yüzden {keep} ve tüneli olduğu gibi bırakıldı. O konteyneri kaldırın veya yeniden adlandırın ve yeniden dağıtın.",
-    "source": "c25bd71ca2c3"
+    "text": "CashPilotClub'ın oluşturmadığı {name} adlı bir konteyner engel oluyor, bu yüzden {keep} ve tüneli olduğu gibi bırakıldı. O konteyneri kaldırın veya yeniden adlandırın ve yeniden dağıtın.",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why} ve kopyaları {name} içine geri taşınamadı ({exc})",
@@ -7916,8 +7916,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "CashPilot, {name} için {stopped, select, yes {durdurulduğu} other {artık durdurulmuş olmadığı}} bilgisini diske kaydedemedi ({exc})",
-    "source": "5acd1f25ff29"
+    "text": "CashPilotClub, {name} için {stopped, select, yes {durdurulduğu} other {artık durdurulmuş olmadığı}} bilgisini diske kaydedemedi ({exc})",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "{name} için {stopped, select, yes {durdurulduğu} other {artık durdurulmuş olmadığı}} kaydedilemedi ({exc}); olduğu gibi bırakıldı",
@@ -7972,8 +7972,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "{name}, bir proxy kopyasının asla almadığı {held, select, devices {ana makine aygıtlarını} requests {aygıt isteklerini} gpu {bir katalog GPU iznini} other {{caps}}} tutuyor, bu yüzden taşınmadı; tünelindeki diğer kopyalar da taşınmadı. {name} öğesini kaldırın, ardından isterseniz CashPilot'tan yeniden dağıtın.",
-    "source": "1b147a2e1e29"
+    "text": "{name}, bir proxy kopyasının asla almadığı {held, select, devices {ana makine aygıtlarını} requests {aygıt isteklerini} gpu {bir katalog GPU iznini} other {{caps}}} tutuyor, bu yüzden taşınmadı; tünelindeki diğer kopyalar da taşınmadı. {name} öğesini kaldırın, ardından isterseniz CashPilotClub'dan yeniden dağıtın.",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "{name}, tamamlanmamış bir dağıtımdan kaldı, bu yüzden olduğu gibi bırakıldı",
@@ -7992,8 +7992,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "CashPilot'un oluşturmadığı {name} adlı bir ağ engel oluyor",
-    "source": "0fa999060a6a"
+    "text": "CashPilotClub'ın oluşturmadığı {name} adlı bir ağ engel oluyor",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Bu worker'da {slug} hizmetinin {proxy_id} proxy'si üzerinden çalışan bir proxy kopyası yok",
@@ -8276,8 +8276,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "Bu düğümün zaten başka bir cüzdanı var ve CashPilot bir cüzdanı başkasıyla değiştirmez. Önce panodan kurtarma ifadesini görüntüleyin; cüzdan değiştirmek için hizmeti verileriyle birlikte kaldırın. Hiçbir şey dağıtılmadı.",
-    "source": "fdee605a814b"
+    "text": "Bu düğümün zaten başka bir cüzdanı var ve CashPilotClub bir cüzdanı başkasıyla değiştirmez. Önce panodan kurtarma ifadesini görüntüleyin; cüzdan değiştirmek için hizmeti verileriyle birlikte kaldırın. Hiçbir şey dağıtılmadı.",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "Bu düğümün cüzdan dosyası yok.",
@@ -8288,20 +8288,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "Düğümün yapılandırma dosyası bir YAML eşlemesi değil, bu yüzden CashPilot onu değiştirmedi. Hiçbir şey dağıtılmadı.",
-    "source": "eaa2355b49bb"
+    "text": "Düğümün yapılandırma dosyası bir YAML eşlemesi değil, bu yüzden CashPilotClub onu değiştirmedi. Hiçbir şey dağıtılmadı.",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "Düğümün yapılandırma dosyası geçerli bir YAML değil, bu yüzden CashPilot onu değiştirmedi. Düzeltin veya kaldırın, sonra yeniden dağıtın. Hiçbir şey dağıtılmadı.",
-    "source": "4ae8c0bb2920"
+    "text": "Düğümün yapılandırma dosyası geçerli bir YAML değil, bu yüzden CashPilotClub onu değiştirmedi. Düzeltin veya kaldırın, sonra yeniden dağıtın. Hiçbir şey dağıtılmadı.",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "Düğümün imajı bir cüzdan oluşturamadı. Hiçbir şey dağıtılmadı.",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "Düğümün imajı, CashPilot'un okuyabileceği bir cüzdan yazdırmadı. Hiçbir şey dağıtılmadı.",
-    "source": "0f084b7efb1e"
+    "text": "Düğümün imajı, CashPilotClub'ın okuyabileceği bir cüzdan yazdırmadı. Hiçbir şey dağıtılmadı.",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {{list} numaralı sözcük bir BIP-39 sözcüğü değil.} one {{list} numaralı sözcük bir BIP-39 sözcüğü değil.} other {{list} numaralı sözcükler BIP-39 sözcüğü değil.}} Yazımı kontrol edin.",
@@ -8344,8 +8344,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "Bu sayfa https üzerinde değil, bu yüzden CashPilot panoya erişemiyor. Metin seçildi, Ctrl/Cmd+C tuşlarına basın.",
-    "source": "81096146b7ef"
+    "text": "Bu sayfa https üzerinde değil, bu yüzden CashPilotClub panoya erişemiyor. Metin seçildi, Ctrl/Cmd+C tuşlarına basın.",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "Her sunucuda <code>{image}</code> dağıtın ya da telefonunuza <a href=\"https://github.com/GeiserX/CashPilot-android\">Android uygulamasını</a> kurun.",
@@ -8356,8 +8356,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a> yüklü bir bilgisayarda <strong>CashPilot'uma katıl</strong> seçeneğini seçin (ilk çalıştırmada ya da Ayarlar'da <strong>Bu bilgisayar nasıl çalışır</strong> altında). Aşağıdaki <strong>Kopyala</strong> düğmesine basın ve bloğu <strong>Makine ekle'den yapıştır</strong> alanına yapıştırın.",
-    "source": "14729f773e66"
+    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> yüklü bir bilgisayarda <strong>CashPilotClub'ıma katıl</strong> seçeneğini seçin (ilk çalıştırmada ya da Ayarlar'da <strong>Bu bilgisayar nasıl çalışır</strong> altında). Aşağıdaki <strong>Kopyala</strong> düğmesine basın ve bloğu <strong>Makine ekle'den yapıştır</strong> alanına yapıştırın.",
+    "source": "fb0ab524429b"
   },
   "fleet.add.docker_env": {
     "text": "Docker worker'ları için şu ortam değişkenlerini ayarlayın:",
@@ -8372,8 +8372,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "Bu, kayıt anahtarıdır. Ayarlanmışsa UI konteynerindeki <code>CASHPILOT_API_KEY</code> değeridir. Aksi takdirde CashPilot onu <code>/fleet/.fleet_key</code> içinde oluşturur. Tüm worker'larda aynı anahtarı kullanın. Her worker bunu yalnızca katılmak için kullanır, sonra kendi anahtarını alır.",
-    "source": "6f7086cbc990"
+    "text": "Bu, kayıt anahtarıdır. Ayarlanmışsa UI konteynerindeki <code>CASHPILOT_API_KEY</code> değeridir. Aksi takdirde CashPilotClub onu <code>/fleet/.fleet_key</code> içinde oluşturur. Tüm worker'larda aynı anahtarı kullanın. Her worker bunu yalnızca katılmak için kullanır, sonra kendi anahtarını alır.",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "Bu sayfa bir geri döngü (loopback) adresinde açık ve başka bir sunucu bu adrese ulaşamaz. Bu sunucunun LAN veya Tailscale adresini <code>CASHPILOT_UI_URL</code> içine yazın. Varsayılan kurulum yalnızca 127.0.0.1 üzerinde dinler, bu yüzden önce <code>CASHPILOT_BIND_ADDR</code> değişkenini ayarlayın (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">nasıl</a>).",
@@ -8400,8 +8400,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "CashPilot Desktop yüklü bilgisayar",
-    "source": "e7d8fea6c6e0"
+    "text": "CashPilotClub Desktop yüklü bilgisayar",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8416,8 +8416,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "Her makine bir CashPilot worker'ı çalıştırır. Konteynerler, worker'ın bildirdiği sırayla listelenir.",
-    "source": "11cabf94e630"
+    "text": "Her makine bir CashPilotClub worker'ı çalıştırır. Konteynerler, worker'ın bildirdiği sırayla listelenir.",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "Makineler",
@@ -8488,8 +8488,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "Yeni cihaz {id}: CashPilot onu bir gün boyunca hesabınıza eklemeyi denemeye devam eder ve ekleyemezse size bildirir.",
-    "source": "fad337c33170"
+    "text": "Yeni cihaz {id}: CashPilotClub onu bir gün boyunca hesabınıza eklemeyi denemeye devam eder ve ekleyemezse size bildirir.",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "Yeni cihaz {id}: {steps}",
@@ -8536,8 +8536,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Trafiği proxy üzerinden çıkar. Sağlayıcı <strong>bir cihaz daha</strong> görür. CashPilot, proxy'nin IP'sinin farklı bir IP olduğunu yalnızca makine kendi IP'sini biliyorsa kontrol eder.",
-    "source": "faaecc45152b"
+    "text": "Trafiği proxy üzerinden çıkar. Sağlayıcı <strong>bir cihaz daha</strong> görür. CashPilotClub, proxy'nin IP'sinin farklı bir IP olduğunu yalnızca makine kendi IP'sini biliyorsa kontrol eder.",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>Orijinal değişmez.</strong> Makinenin kendi hattında çalışmaya devam eder.",
@@ -8548,8 +8548,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Bazı hizmetler proxy arkasında çalışamaz, bazı sağlayıcılar ise proxy kullanımını yasaklar. CashPilot ilk türü reddeder, ikinci tür için ise riski kabul etmenizi ister.",
-    "source": "ab20fe2b2392"
+    "text": "Bazı hizmetler proxy arkasında çalışamaz, bazı sağlayıcılar ise proxy kullanımını yasaklar. CashPilotClub ilk türü reddeder, ikinci tür için ise riski kabul etmenizi ister.",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "Gizle",
@@ -8612,8 +8612,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "yeni bir cihaz. Bu makine kendi IP'sini bilmiyor, bu yüzden CashPilot proxy'nin IP'sinin farklı bir IP olduğunu kontrol edemez.",
-    "source": "d7dcbe63787e"
+    "text": "yeni bir cihaz. Bu makine kendi IP'sini bilmiyor, bu yüzden CashPilotClub proxy'nin IP'sinin farklı bir IP olduğunu kontrol edemez.",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "Çıkış noktası",
@@ -8672,16 +8672,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Bir makine, onun üzerinde çalışan bir hizmet ve bir proxy seçin. CashPilot, siz kopyayı çalıştırmadan önce hizmeti kontrol eder.",
-    "source": "810921ce8f5a"
+    "text": "Bir makine, onun üzerinde çalışan bir hizmet ve bir proxy seçin. CashPilotClub, siz kopyayı çalıştırmadan önce hizmeti kontrol eder.",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "Önce bir proxy ekleyin. Ardından onun üzerinden bir kopya çalıştırabilirsiniz.",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "CashPilot, bu hizmetin bu proxy arkasında neye ihtiyaç duyduğunu okuyamadı ({error}). CashPilot bunu okuyabilene kadar kopya çalışamaz.",
-    "source": "ff273e29f44f"
+    "text": "CashPilotClub, bu hizmetin bu proxy arkasında neye ihtiyaç duyduğunu okuyamadı ({error}). CashPilotClub bunu okuyabilene kadar kopya çalışamaz.",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "Henüz proxy kopyası çalıştırabilen bir makine yok",
@@ -8736,8 +8736,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "Başlatma işleminin {box} üzerinde {slug} için {id} konteynerinin yerini alması gerekebilir. CashPilot'un onu değiştirmesine izin verilsin mi?",
-    "source": "234f590bb87e"
+    "text": "Başlatma işleminin {box} üzerinde {slug} için {id} konteynerinin yerini alması gerekebilir. CashPilotClub'ın onu değiştirmesine izin verilsin mi?",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {{name}, siz bir riski kabul ettikten sonra bu proxy üzerinden çalışabilir.} one {{name}, siz # riski kabul ettikten sonra bu proxy üzerinden çalışabilir.} other {{name}, siz # riski kabul ettikten sonra bu proxy üzerinden çalışabilir.}}",
@@ -8812,8 +8812,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Çıkış henüz görülmedi. CashPilot çıkışı gördüğünde onu IP'ye göre gruplar.",
-    "source": "51249c5c07fe"
+    "text": "Çıkış henüz görülmedi. CashPilotClub çıkışı gördüğünde onu IP'ye göre gruplar.",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "Docker, konteynerini ölü olarak işaretliyor.",
@@ -8952,8 +8952,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "aylık kira, elektrik hariç (CashPilot elektriği henüz fiyatlandıramıyor)",
-    "source": "656501d6986f"
+    "text": "aylık kira, elektrik hariç (CashPilotClub elektriği henüz fiyatlandıramıyor)",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "aylık kira",
@@ -9008,8 +9008,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "elektrik öncesi aylık net (CashPilot elektriği henüz fiyatlandıramıyor)",
-    "source": "7802a32ef8e6"
+    "text": "elektrik öncesi aylık net (CashPilotClub elektriği henüz fiyatlandıramıyor)",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "aylık net",
@@ -9028,8 +9028,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot'un bir makinenin elektrik maliyetini gösterebilmesi için o makinenin çektiği gücü bilmesi gerekir. “Makinelerde ayarla”, Makineler tablosunda o makinenin watt alanını açar.",
-    "source": "4802073de15a"
+    "text": "CashPilotClub'ın bir makinenin elektrik maliyetini gösterebilmesi için o makinenin çektiği gücü bilmesi gerekir. “Makinelerde ayarla”, Makineler tablosunda o makinenin watt alanını açar.",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "Makinelerde ayarla",
@@ -9060,8 +9060,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "Bir sunucuda CashPilot worker'ı çalıştırın, burada görünür. Adımlar aşağıda Makine ekle altında.",
-    "source": "83de23064d60"
+    "text": "Bir sunucuda CashPilotClub worker'ı çalıştırın, burada görünür. Adımlar aşağıda Makine ekle altında.",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "Henüz makine yok",
@@ -9084,8 +9084,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "Bunu doldurun, CashPilot yeni sunucuya yapıştırmanız için bir komut yazsın. Komut, paylaşılan anahtar yerine bir belirteç içerir. Belirteç bir saat içinde bir kez çalışır.",
-    "source": "e28f4a201e22"
+    "text": "Bunu doldurun, CashPilotClub yeni sunucuya yapıştırmanız için bir komut yazsın. Komut, paylaşılan anahtar yerine bir belirteç içerir. Belirteç bir saat içinde bir kez çalışır.",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "Komutu oluştur",
@@ -9108,8 +9108,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "Bunu yeni sunucuda, CashPilot'u tutacak klasörde çalıştırın. Sunucuda Compose ile Docker gerekir.",
-    "source": "f6e4bd3526ac"
+    "text": "Bunu yeni sunucuda, CashPilotClub'ı tutacak klasörde çalıştırın. Sunucuda Compose ile Docker gerekir.",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "Belirtecin süresi bir sunucu onu kullanmadan doldu. Yeni bir komut oluşturun.",
@@ -9164,8 +9164,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "CashPilot'un {days, plural, one {# günlük} other {# günlük}} ölçümü var: havuz {money} yatırdı; bu günler için beklenen yaklaşık {expected} idi.",
-    "source": "badcabc01c89"
+    "text": "CashPilotClub'ın {days, plural, one {# günlük} other {# günlük}} ölçümü var: havuz {money} yatırdı; bu günler için beklenen yaklaşık {expected} idi.",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "Havuzun son bildirdiği hash hızında ({rate}) beklenen: havuz ücretinden önce 30 günde <strong>{amount} {currency}</strong>{usd}. Bu bir tahmindir, borçlu olunan para değildir. {credited}",
@@ -9180,8 +9180,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "CashPilot havuzun ne yatırdığını henüz okumadı.",
-    "source": "c3bf030b34f5"
+    "text": "CashPilotClub havuzun ne yatırdığını henüz okumadı.",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "Ağ zorluğundan ve son blokların ortalama ödülünden ({source}) havuz ücretinden önce tahmin edilir. Bir havuz herhangi bir ayda daha fazla veya daha az yatırabilir.",
@@ -9256,8 +9256,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "Bu worker, CashPilot'un henüz bariyerle çeviremediği Podman üzerinde çalışıyor, bu yüzden kazanç uygulamaları Podman'ın varsayılan ağında duruyor ve LAN'ınıza ve bu ana makineye ulaşabilir.",
-    "source": "f264ec820120"
+    "text": "Bu worker, CashPilotClub'ın henüz bariyerle çeviremediği Podman üzerinde çalışıyor, bu yüzden kazanç uygulamaları Podman'ın varsayılan ağında duruyor ve LAN'ınıza ve bu ana makineye ulaşabilir.",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug} (bir örnek hâlâ yalıtılmış ağın dışında çalışıyor)",
@@ -9288,28 +9288,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "Yalnızca üzerinde neyin çalıştığını bildiren CashPilot Desktop: komut alacağı bir adres göndermedi. Buradan ona dağıtım yapmak için, onun panosunda \"bu bilgisayarda hizmetleri başlatıp durdurabilir\" seçeneğini açın ve Windows'ta Windows Güvenlik Duvarı'ndan geçmesine izin verin. Ayrıca özel bir ağ adresi veya Tailscale adresi gerekir.",
-    "source": "e3a5e57c44a7"
+    "text": "Yalnızca üzerinde neyin çalıştığını bildiren CashPilotClub Desktop: komut alacağı bir adres göndermedi. Buradan ona dağıtım yapmak için, onun panosunda \"bu bilgisayarda hizmetleri başlatıp durdurabilir\" seçeneğini açın ve Windows'ta Windows Güvenlik Duvarı'ndan geçmesine izin verin. Ayrıca özel bir ağ adresi veya Tailscale adresi gerekir.",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop. Buradan ona hizmet dağıtabilir ve hizmetleri durdurabilirsiniz. Kendi kataloğunun sabitlediği imajları çalıştırır.",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop. Buradan ona hizmet dağıtabilir ve hizmetleri durdurabilirsiniz. Kendi kataloğunun sabitlediği imajları çalıştırır.",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "Docker'a ulaşılamıyor",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "Bu worker bildirim gönderiyor ancak Docker'a ulaşamıyor, bu yüzden CashPilot konteynerlerini başlatamıyor, durduramıyor ve göremiyor. O makinede soket proxy'sini yeniden başlatın (docker restart cashpilot-socket-proxy) ya da proxy yoksa worker'ı yeniden başlatın.",
-    "source": "21682602f3d0"
+    "text": "Bu worker bildirim gönderiyor ancak Docker'a ulaşamıyor, bu yüzden CashPilotClub konteynerlerini başlatamıyor, durduramıyor ve göremiyor. O makinede soket proxy'sini yeniden başlatın (docker restart cashpilot-socket-proxy) ya da proxy yoksa worker'ı yeniden başlatın.",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "Bu worker bildirim gönderiyor ancak Docker'a ulaşamıyor, bu yüzden CashPilot konteynerlerini başlatamıyor, durduramıyor ve göremiyor. O makinede soket proxy'sini yeniden başlatın: docker restart cashpilot-socket-proxy.",
-    "source": "2f93fc043f92"
+    "text": "Bu worker bildirim gönderiyor ancak Docker'a ulaşamıyor, bu yüzden CashPilotClub konteynerlerini başlatamıyor, durduramıyor ve göremiyor. O makinede soket proxy'sini yeniden başlatın: docker restart cashpilot-socket-proxy.",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "Bu worker bildirim gönderiyor ancak Docker'a ulaşamıyor, bu yüzden CashPilot konteynerlerini başlatamıyor, durduramıyor ve göremiyor. O makinede worker konteynerini yeniden başlatın.",
-    "source": "814a83aa3e5e"
+    "text": "Bu worker bildirim gönderiyor ancak Docker'a ulaşamıyor, bu yüzden CashPilotClub konteynerlerini başlatamıyor, durduramıyor ve göremiyor. O makinede worker konteynerini yeniden başlatın.",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "yinelenen ad",
@@ -9432,8 +9432,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "Filo portu kapalı: <code>{path}</code> geçerli bir anahtar değil. Yedeğinizden geri yükleyin ya da silip yeni bir anahtar oluşturmak için CashPilot'u yeniden başlatın. Yeni anahtarla, bu arayüzün anahtarını kontrol eden her makineye veya telefona yeni anahtarın verilmesi gerekir. Pano çalışmaya devam eder.",
-    "source": "1c8ffc9ffa6b"
+    "text": "Filo portu kapalı: <code>{path}</code> geçerli bir anahtar değil. Yedeğinizden geri yükleyin ya da silip yeni bir anahtar oluşturmak için CashPilotClub'ı yeniden başlatın. Yeni anahtarla, bu arayüzün anahtarını kontrol eden her makineye veya telefona yeni anahtarın verilmesi gerekir. Pano çalışmaya devam eder.",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "Anahtarı kopyala",
@@ -9448,8 +9448,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "Filo portu kapalı: diğer kullanıcılar {path} anahtar dosyasını okuyabiliyor ({error}) ve CashPilot onu gizli yapamıyor. Dosyada chmod 600 çalıştırın veya chown ile CashPilot'un çalıştığı kullanıcıya verin, ardından CashPilot'u yeniden başlatın. CashPilot bu dosyayı asla değiştirmez. Pano çalışmaya devam eder.",
-    "source": "32e507376ef9"
+    "text": "Filo portu kapalı: diğer kullanıcılar {path} anahtar dosyasını okuyabiliyor ({error}) ve CashPilotClub onu gizli yapamıyor. Dosyada chmod 600 çalıştırın veya chown ile CashPilotClub'ın çalıştığı kullanıcıya verin, ardından CashPilotClub'ı yeniden başlatın. CashPilotClub bu dosyayı asla değiştirmez. Pano çalışmaya devam eder.",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "<code>{port}</code> portu yayımlanmışsa makineler ve telefonlar desteklediklerinde orada TLS üzerinden rapor verebilir. Bu anahtar, o zaman kontrol edebilmeleri için gösterilir. O zamana kadar başka bir makinenin bu arayüz gibi davranmasını engellemez.",
@@ -9460,12 +9460,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "Filo portu kapalı: CashPilot {path} anahtar dosyasını okuyamıyor ({error}). Dosyanın sahibini veya izinlerini düzeltip CashPilot'u yeniden başlatın. CashPilot bu dosyayı asla değiştirmez. Pano çalışmaya devam eder.",
-    "source": "0ae6304873a4"
+    "text": "Filo portu kapalı: CashPilotClub {path} anahtar dosyasını okuyamıyor ({error}). Dosyanın sahibini veya izinlerini düzeltip CashPilotClub'ı yeniden başlatın. CashPilotClub bu dosyayı asla değiştirmez. Pano çalışmaya devam eder.",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "Filo portu kapalı: CashPilot anahtarını {path} içine yazamadı ({error}).",
-    "source": "b39a3690799c"
+    "text": "Filo portu kapalı: CashPilotClub anahtarını {path} içine yazamadı ({error}).",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "bir yoklama",
@@ -9500,8 +9500,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "CashPilot'un bariyeri ({backend})",
-    "source": "cbb8e768eeef"
+    "text": "CashPilotClub'ın bariyeri ({backend})",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "Engellenen her aralık, kullanılmayan bir adrese bir test bağlantısı alır; bariyerin kendi paket sayacı bu bağlantıyı düşürdüğünü gösterir.",
@@ -9620,12 +9620,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker kilitlendi} other {# worker kilitlendi}}. Kayıt hiç tamamlanmadığı için CashPilot {w, plural, =1 {onun} other {onların}} paylaşılan anahtarını etkin biçimde reddediyor. Worker'ı 1.0.0 veya üzeri bir sürüme yükseltin. Docker worker'ları için /data'nın yazılabilir ve kalıcı olduğundan emin olun. Ardından {w, plural, =1 {yeniden kaydolabilmesi} other {yeniden kaydolabilmeleri}} için {w, plural, =1 {onu} other {onları}} aşağıdan kaldırın.",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, one {# worker kilitlendi} other {# worker kilitlendi}}. Kayıt hiç tamamlanmadığı için CashPilotClub {w, plural, =1 {onun} other {onların}} paylaşılan anahtarını etkin biçimde reddediyor. Worker'ı 1.0.0 veya üzeri bir sürüme yükseltin. Docker worker'ları için /data'nın yazılabilir ve kalıcı olduğundan emin olun. Ardından {w, plural, =1 {yeniden kaydolabilmesi} other {yeniden kaydolabilmeleri}} için {w, plural, =1 {onu} other {onları}} aşağıdan kaldırın.",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker kilitlendi} other {# worker kilitlendi}} ({hidden, plural, one {# konteyner} other {# konteyner}} yukarıda sayılmadı). Kayıt hiç tamamlanmadığı için CashPilot {w, plural, =1 {onun} other {onların}} paylaşılan anahtarını etkin biçimde reddediyor. Worker'ı 1.0.0 veya üzeri bir sürüme yükseltin. Docker worker'ları için /data'nın yazılabilir ve kalıcı olduğundan emin olun. Ardından {w, plural, =1 {yeniden kaydolabilmesi} other {yeniden kaydolabilmeleri}} için {w, plural, =1 {kilitli worker'ı} other {kilitli worker'ları}} aşağıdan kaldırın.",
-    "source": "c2c84815c929"
+    "text": "{w, plural, one {# worker kilitlendi} other {# worker kilitlendi}} ({hidden, plural, one {# konteyner} other {# konteyner}} yukarıda sayılmadı). Kayıt hiç tamamlanmadığı için CashPilotClub {w, plural, =1 {onun} other {onların}} paylaşılan anahtarını etkin biçimde reddediyor. Worker'ı 1.0.0 veya üzeri bir sürüme yükseltin. Docker worker'ları için /data'nın yazılabilir ve kalıcı olduğundan emin olun. Ardından {w, plural, =1 {yeniden kaydolabilmesi} other {yeniden kaydolabilmeleri}} için {w, plural, =1 {kilitli worker'ı} other {kilitli worker'ları}} aşağıdan kaldırın.",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "Okuma zamanı bu tarayıcının saatinden ileride",
@@ -9888,8 +9888,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "Çıkış IP'si her bağlantıda değişir, bu nedenle CashPilot bu kopyaları IP'ye göre gruplamaz.",
-    "source": "015b68b9d4eb"
+    "text": "Çıkış IP'si her bağlantıda değişir, bu nedenle CashPilotClub bu kopyaları IP'ye göre gruplamaz.",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "Değişken",
@@ -9908,8 +9908,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "CashPilot çıkışını görene kadar gruplanmaz.",
-    "source": "66660d460b1c"
+    "text": "CashPilotClub çıkışını görene kadar gruplanmaz.",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "Çıkış henüz görülmedi",
@@ -9964,16 +9964,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Sağlayıcı her bağlantı için yeni bir çıkış IP'si veriyorsa bunu işaretleyin. CashPilot bu durumda bu kopyaları IP'ye göre gruplamaz.",
-    "source": "3856ec4a4111"
+    "text": "Sağlayıcı her bağlantı için yeni bir çıkış IP'si veriyorsa bunu işaretleyin. CashPilotClub bu durumda bu kopyaları IP'ye göre gruplamaz.",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "Değişken çıkış IP'si",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot kayıtlı bir kullanıcıyı veya parolayı asla göstermez. Korumak için alanı boş bırakın. Ana makineyi veya bağlantı noktasını değiştirirseniz yeniden yazın ya da Kaldır'ı işaretleyin.",
-    "source": "96197a513d6a"
+    "text": "CashPilotClub kayıtlı bir kullanıcıyı veya parolayı asla göstermez. Korumak için alanı boş bırakın. Ana makineyi veya bağlantı noktasını değiştirirseniz yeniden yazın ya da Kaldır'ı işaretleyin.",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "Kayıtlı gizli bilgiler",
@@ -10292,8 +10292,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Burada filodan kaldırılır ve bildirim göndermeyi bırakır. Kendiliğinden yeniden katılmaz: o bilgisayarda Ayarlar'ı açın, Her şeyi burada çalıştır'ı, ardından CashPilot'uma katıl'ı seçin.",
-    "source": "5054ae29443d"
+    "text": "Burada filodan kaldırılır ve bildirim göndermeyi bırakır. Kendiliğinden yeniden katılmaz: o bilgisayarda Ayarlar'ı açın, Her şeyi burada çalıştır'ı, ardından CashPilotClub'ıma katıl'ı seçin.",
+    "source": "74f7e758fb67"
   },
   "fleet.remove.after_worker": {
     "text": "Buradaki filodan kaldırılır, ancak worker'ın kendisi çalışmaya devam eder. Yaşam sinyalleri birkaç dakika reddedildikten sonra kendiliğinden yeniden kaydolur. Hemen geri getirmek için o ana makinede /data/.worker_key dosyasını silin ve konteyneri yeniden başlatın.",
@@ -10340,8 +10340,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "Bu worker'ın client_id değeri, yani CashPilot'un onu tanımladığı ID. Aynı ada sahip iki satırın ID'leri her zaman farklıdır; hangisinin hangisi olduğunu böyle ayırt edersiniz.",
-    "source": "15aa1271d206"
+    "text": "Bu worker'ın client_id değeri, yani CashPilotClub'ın onu tanımladığı ID. Aynı ada sahip iki satırın ID'leri her zaman farklıdır; hangisinin hangisi olduğunu böyle ayırt edersiniz.",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "Bu ana makinede kısa ömürlü iki yoklama konteyneri başlatır ve bir kazanç uygulamasının nelere ulaşabildiğini gösterir: LAN'ınız, bu ana makine, Tailscale gibi bir overlay ağı, bulut meta verileri. Hiçbir güvenlik duvarı kuralını değiştirmez.",
@@ -10380,8 +10380,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "Bu makineyi (örneğin bir VPS) kiralamak için her ay ödediğiniz tutar, alanın yanında gösterilen para biriminde. Kira bu para birimiyle kaydedilir. CashPilot kirayı makinenin kazancından düşer.",
-    "source": "efe1a9cc9b3b"
+    "text": "Bu makineyi (örneğin bir VPS) kiralamak için her ay ödediğiniz tutar, alanın yanında gösterilen para biriminde. Kira bu para birimiyle kaydedilir. CashPilotClub kirayı makinenin kazancından düşer.",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "aylık {currency}",
@@ -10404,8 +10404,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "Bu makinenin prizden çektiği güç, watt cinsinden. Bu olmadan CashPilot makinenin çalıştırma maliyetini söyleyemez.",
-    "source": "ec02c8f2abb4"
+    "text": "Bu makinenin prizden çektiği güç, watt cinsinden. Bu olmadan CashPilotClub makinenin çalıştırma maliyetini söyleyemez.",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "Kaydet",
@@ -10440,8 +10440,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "Filo - CashPilot",
-    "source": "03e16879821f"
+    "text": "Filo - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "{service} LAN bariyerinin arkasına taşınmak için yeniden dağıtılsın mı?\n\n- Worker düğümün kimliğini okur, konteyneri bariyerli ağda yenisiyle değiştirir ve yenisinin aynı kimliğe sahip olduğunu denetler.\n- Veri birimi korunur. Kimlik farklıysa düğüm durdurulmuş olarak tutulur ve birim olduğu gibi bırakılır.\n- Düğüm bir dakikadan kısa süre çalışmaz.",
@@ -10484,8 +10484,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "{w, plural, one {# erişilemeyen worker} other {# erişilemeyen worker}} üzerindeki {hidden, plural, one {# konteyner} other {# konteyner}} yukarıda {hidden, plural, =1 {sayılmadı} one {sayılmadı} other {sayılmadı}}. Worker'ları çevrimdışıyken çalışmaya ve kazanmaya devam ederler. CashPilot yalnızca şu anda onları göremiyor.",
-    "source": "38a98859656b"
+    "text": "{w, plural, one {# erişilemeyen worker} other {# erişilemeyen worker}} üzerindeki {hidden, plural, one {# konteyner} other {# konteyner}} yukarıda {hidden, plural, =1 {sayılmadı} one {sayılmadı} other {sayılmadı}}. Worker'ları çevrimdışıyken çalışmaya ve kazanmaya devam ederler. CashPilotClub yalnızca şu anda onları göremiyor.",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "{w, plural, one {# erişilemeyen worker} other {# erişilemeyen worker}} çevrimdışı olmadan önce hiçbir konteyner bildirmedi. Orada şu anda çalışanlar yukarıda sayılmadı.",
@@ -10500,8 +10500,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "CashPilot Desktop kendi uygulamalarını kendisi günceller.",
-    "source": "730aa3fb3fed"
+    "text": "CashPilotClub Desktop kendi uygulamalarını kendisi günceller.",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "Bu makinede Docker'a şu anda erişilemiyor, bu yüzden makinenin uygulamaları kontrol edilmiyor.",
@@ -10540,8 +10540,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "Bir uygulamanın konteyneri yalnızca kayıt deposunda yeni bir derleme olduğunda değişir. Yeni konteyner {seconds, plural, one {# saniye} other {# saniye}} boyunca hatasız çalışmalıdır, aksi halde CashPilot eskisini geri koyar. Bu kontrolü geçemeyen bir derleme o makinede yeniden denenmez.",
-    "source": "cffc6a30db2a"
+    "text": "Bir uygulamanın konteyneri yalnızca kayıt deposunda yeni bir derleme olduğunda değişir. Yeni konteyner {seconds, plural, one {# saniye} other {# saniye}} boyunca hatasız çalışmalıdır, aksi halde CashPilotClub eskisini geri koyar. Bu kontrolü geçemeyen bir derleme o makinede yeniden denenmez.",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "Her makinedeki her uygulama",
@@ -10676,20 +10676,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "Bu telefon, yayımlanmış en yeni sürümden ({ref}) daha eski bir CashPilot Android sürümünde. Daha yeni APK'yı GitHub sürümler sayfasından kurun.",
-    "source": "3df5b6ba4ba6"
+    "text": "Bu telefon, yayımlanmış en yeni sürümden ({ref}) daha eski bir CashPilotClub Android sürümünde. Daha yeni APK'yı GitHub sürümler sayfasından kurun.",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "v{version} mevcut",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "Daha yeni bir sürüm çıktı. CashPilot bu sunucu için yalnızca onu duyurur. Panodan güncellemek için Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucunun güncellemelerine izin verin.",
-    "source": "525238b9f38c"
+    "text": "Daha yeni bir sürüm çıktı. CashPilotClub bu sunucu için yalnızca onu duyurur. Panodan güncellemek için Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucunun güncellemelerine izin verin.",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Daha yeni bir sürüm çıktı. Bu sunucunun worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden onu CashPilot dışında güncelleyin.",
-    "source": "80e4acbe24fe"
+    "text": "Daha yeni bir sürüm çıktı. Bu sunucunun worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden onu CashPilotClub dışında güncelleyin.",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "Daha yeni bir sürüm çıktı. Bu sunucuyu Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde güncelleyin.",
@@ -10708,8 +10708,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "Bu worker sürüm bildirme özelliğinden eski, bu yüzden CashPilot hangi sürüm olduğunu söyleyemiyor. Öğrenmek için onu güncelleyin.",
-    "source": "651aae92102d"
+    "text": "Bu worker sürüm bildirme özelliğinden eski, bu yüzden CashPilotClub hangi sürüm olduğunu söyleyemiyor. Öğrenmek için onu güncelleyin.",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "Bu worker, UI'dan ({ref}) farklı bir sürüm serisinde. Hangisi gerideyse onu güncelleyin. Unraid'de UI ve worker iki ayrı uygulamadır, bu yüzden birini güncellemek diğerini olduğu gibi bırakır.",
@@ -10836,8 +10836,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "CashPilot tarafından zaten dağıtılmış",
-    "source": "c2186dd2936e"
+    "text": "CashPilotClub tarafından zaten dağıtılmış",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "daha önceki bir içe aktarma kayıtlı; kaydetmek onun yerini alır",
@@ -10888,8 +10888,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "Bu dosyalar, CashPilot'un aktarabileceği hiçbir hizmeti kurmuyor.",
-    "source": "bf141741cb60"
+    "text": "Bu dosyalar, CashPilotClub'ın aktarabileceği hiçbir hizmeti kurmuyor.",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "İçe aktarılmayanlar",
@@ -10940,12 +10940,12 @@
     "source": "873f57478d9c"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "Bu ana makinedeki CashPilot güvenlik duvarı tablosu olması gereken her kuralı içermiyor, bu yüzden engellenmesi gereken bir aralığa ulaşılabiliyor olabilir. Worker tabloyu 5 dakika içinde ve bir sonraki dağıtımdan önce yeniden yazar; bundan sonra yeniden kontrol edin.",
-    "source": "7c1282f1f621"
+    "text": "Bu ana makinedeki CashPilotClub güvenlik duvarı tablosu olması gereken her kuralı içermiyor, bu yüzden engellenmesi gereken bir aralığa ulaşılabiliyor olabilir. Worker tabloyu 5 dakika içinde ve bir sonraki dağıtımdan önce yeniden yazar; bundan sonra yeniden kontrol edin.",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "CashPilot'un güvenlik duvarı tablosu bu ana makinede yok. Worker tabloyu yeniden yazana kadar ağındaki kazanç uygulamalarının internet erişimi yok; worker bunu her 5 dakikada bir ve her dağıtımdan önce dener.",
-    "source": "fbe6d95568ca"
+    "text": "CashPilotClub'ın güvenlik duvarı tablosu bu ana makinede yok. Worker tabloyu yeniden yazana kadar ağındaki kazanç uygulamalarının internet erişimi yok; worker bunu her 5 dakikada bir ve her dağıtımdan önce dener.",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "{service} ({container}), başkaları için taşıdığı trafikte {missing} hedeflerini engellemiyor. Kataloğun listesini alması için onu panodan yeniden dağıtın.",
@@ -10956,8 +10956,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "Bir kazanç uygulamasının test bağlantısı, CashPilot'un {ranges} için kendi kuralı tarafından durdurulmadı. Bu ana makinedeki bir şey bu trafiği bariyerin etrafından yönlendiriyor.",
-    "source": "d84118eebe7e"
+    "text": "Bir kazanç uygulamasının test bağlantısı, CashPilotClub'ın {ranges} için kendi kuralı tarafından durdurulmadı. Bu ana makinedeki bir şey bu trafiği bariyerin etrafından yönlendiriyor.",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "Bu ana makine",
@@ -11004,8 +11004,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "Bu worker, CashPilot'un henüz bariyer kuramadığı Podman üzerinde çalışıyor, bu yüzden bu kazanç uygulamaları Podman'ın varsayılan ağında duruyor ve LAN'ınıza ve bu ana makineye ulaşabiliyor: {names}.",
-    "source": "fe077c36b2c9"
+    "text": "Bu worker, CashPilotClub'ın henüz bariyer kuramadığı Podman üzerinde çalışıyor, bu yüzden bu kazanç uygulamaları Podman'ın varsayılan ağında duruyor ve LAN'ınıza ve bu ana makineye ulaşabiliyor: {names}.",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "CASHPILOT_CONTAINER_NETWORK ayarlanmamış, bu yüzden bu kazanç uygulamaları diğer konteynerlerinizin yanında Docker'ın varsayılan köprüsünde duruyor ve hiçbir kural onları ayırt edemez: {names}.",
@@ -11056,8 +11056,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "CashPilot bu hizmetin kazancını sizin yapılandırdığınız bir adresten okur ({url_args}), bu yüzden o adrese UI'dan ulaşılabilmesi gerekir.",
-    "source": "a138f0fa588a"
+    "text": "CashPilotClub bu hizmetin kazancını sizin yapılandırdığınız bir adresten okur ({url_args}), bu yüzden o adrese UI'dan ulaşılabilmesi gerekir.",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "{port} portu gelen bağlantıları kabul etmelidir, yoksa düğüm işini yapamaz.",
@@ -11112,16 +11112,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "Bu CashPilot UI bir geliştirme derlemesi, bu yüzden komutu bir sürüme sabitleyemez. Komutu almak için yayımlanmış bir imaj çalıştırın.",
-    "source": "518777060326"
+    "text": "Bu CashPilotClub UI bir geliştirme derlemesi, bu yüzden komutu bir sürüme sabitleyemez. Komutu almak için yayımlanmış bir imaj çalıştırın.",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "Bu CashPilot UI imajı {name} içermiyor, bu yüzden indirmeyi denetleyemez.",
-    "source": "62b36a4ab7b5"
+    "text": "Bu CashPilotClub UI imajı {name} içermiyor, bu yüzden indirmeyi denetleyemez.",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "{name} bir CashPilot yardımcısı değil.",
-    "source": "295acdc22e01"
+    "text": "{name} bir CashPilotClub yardımcısı değil.",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "Kopyalandı",
@@ -11412,8 +11412,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} geçen ay {gross} kazandı. {missing, select, price {Elektrik fiyatınız} other {Bu makinenin güç tüketimi}} olmadan CashPilot bunun elektriği karşılayıp karşılamadığını söyleyemez ve tahmin yürütmek hiç söylememekten daha kötü olurdu.",
-    "source": "ef79d650153d"
+    "text": "{name} geçen ay {gross} kazandı. {missing, select, price {Elektrik fiyatınız} other {Bu makinenin güç tüketimi}} olmadan CashPilotClub bunun elektriği karşılayıp karşılamadığını söyleyemez ve tahmin yürütmek hiç söylememekten daha kötü olurdu.",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} son 30 günde ölçülebilir hiçbir şey kazanmadı, bu yüzden her elektrik fiyatında para kaybediyor.",
@@ -11460,8 +11460,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "{name} bildirim göndermiyor, bu yüzden CashPilot ne kazandığını göremez. Buradaki hiçbir şey çalıştırmaya değip değmediğini söylemez. Gönderdiği son rakamlar şu anki durum hakkında kanıt değildir.",
-    "source": "94de10b3e3b4"
+    "text": "{name} bildirim göndermiyor, bu yüzden CashPilotClub ne kazandığını göremez. Buradaki hiçbir şey çalıştırmaya değip değmediğini söylemez. Gönderdiği son rakamlar şu anki durum hakkında kanıt değildir.",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "{name} ayda yaklaşık {gross} kazanıyor{heat, select, none {} other {, ısısı da yaklaşık {heat} değerinde}}; karşısında {rent} kira{power, select, none {} other { ve kabaca {power} elektrik}} gideri var.",
@@ -11476,16 +11476,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} için ayda {rent} kira{power, select, none {} unknown {, ayrıca CashPilot'un henüz fiyatlandıramadığı elektrik} other { ve kabaca {power} elektrik}} gideri var. CashPilot bu makinenin ne kazandığını henüz okumadı, bu yüzden ikisini karşılaştıramıyor.",
-    "source": "1352c6c9c741"
+    "text": "{name} için ayda {rent} kira{power, select, none {} unknown {, ayrıca CashPilotClub'ın henüz fiyatlandıramadığı elektrik} other { ve kabaca {power} elektrik}} gideri var. CashPilotClub bu makinenin ne kazandığını henüz okumadı, bu yüzden ikisini karşılaştıramıyor.",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} için bir kira ayarlanmış, ancak şu anda USD'ye bir döviz kuru yok; bu yüzden CashPilot kirayı makinenin kazancıyla karşılaştıramıyor.",
-    "source": "fec3c1fd3a55"
+    "text": "{name} için bir kira ayarlanmış, ancak şu anda USD'ye bir döviz kuru yok; bu yüzden CashPilotClub kirayı makinenin kazancıyla karşılaştıramıyor.",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} ayda yaklaşık {gross} kazanıyor; karşısında {rent} kira gideri var. {missing, select, price {Elektrik fiyatınız} other {Bu makinenin güç tüketimi}} olmadan CashPilot elektriği ekleyemiyor. {losing, select, yes {Yalnızca kira bile kazancından ayda {net} daha fazla tutuyor.} other {Bu yüzden makinenin kendini amorti edip etmediğini henüz söyleyemiyor.}}",
-    "source": "844929385066"
+    "text": "{name} ayda yaklaşık {gross} kazanıyor; karşısında {rent} kira gideri var. {missing, select, price {Elektrik fiyatınız} other {Bu makinenin güç tüketimi}} olmadan CashPilotClub elektriği ekleyemiyor. {losing, select, yes {Yalnızca kira bile kazancından ayda {net} daha fazla tutuyor.} other {Bu yüzden makinenin kendini amorti edip etmediğini henüz söyleyemiyor.}}",
+    "source": "65efc8d21ee9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Bu uç noktadaki yakın zamanlı bir hata nedeniyle bir süre bekleniyor.",
@@ -11508,12 +11508,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "CashPilot bu bakiyeyi okumayı bırakır, bu yüzden diğer hatırlatıcıları güncelliğini yitirir.",
-    "source": "6c08673a025d"
+    "text": "CashPilotClub bu bakiyeyi okumayı bırakır, bu yüzden diğer hatırlatıcıları güncelliğini yitirir.",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "CashPilot'ta {name} {field} bilgisini yenileyin",
-    "source": "bc99f598f404"
+    "text": "CashPilotClub'da {name} {field} bilgisini yenileyin",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{day} {month} {year}",
@@ -11584,16 +11584,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot: {name} bakiyesi çekilebilir",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub: {name} bakiyesi çekilebilir",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "{day} {month} {year} tarihinde, sağlayıcının belirtmediği bir saatte kapanıyor; bu yüzden güvenli son gün bir önceki gündür.",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, hâlâ yapabiliyorsanız şimdi {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {kimlik bilgisini yenileyin} other {{action}}}, bugün kapanıyor",
-    "source": "171355453f33"
+    "text": "CashPilotClub: {name}, hâlâ yapabiliyorsanız şimdi {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {kimlik bilgisini yenileyin} other {{action}}}, bugün kapanıyor",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "Son tarih: {due}.",
@@ -11604,40 +11604,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot: {name}, son tarih geçti, şimdi {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub: {name}, son tarih geçti, şimdi {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot: {name}, {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub: {name}, {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot: {name}, ödeme geldi mi?",
-    "source": "9b586553db52"
+    "text": "CashPilotClub: {name}, ödeme geldi mi?",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot: {name}, bugüne kadar {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub: {name}, bugüne kadar {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot: {name}, yarına kadar {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub: {name}, yarına kadar {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot: {name}, {days, plural, one {# gün} other {# gün}} içinde {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub: {name}, {days, plural, one {# gün} other {# gün}} içinde {action, select, claim {talep edin} withdraw {para çekin} keep-active {etkin tutun} renew {giriş bilgisini yenileyin} other {{action}}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "Sağlayıcı bunu çoktan hesaptan düşmüş olabilir ve bakiye gitmiş olabilir.",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}. Her birini görmek için CashPilot panosunda Bekleyen para bölümünü açın.",
-    "source": "e402e8b102ca"
+    "text": "{names}. Her birini görmek için CashPilotClub panosunda Bekleyen para bölümünü açın.",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot: para kaybetmeden önce yapılacak {n, plural, one {# iş} other {# iş}}",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub: para kaybetmeden önce yapılacak {n, plural, one {# iş} other {# iş}}",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "Geri",
@@ -11688,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilot'ı destekleyen bir referans kodu içerebilir.",
-    "source": "154015fa4558"
+    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilotClub'ı destekleyen bir referans kodu içerebilir.",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "Not {grade}",
@@ -11744,12 +11744,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "Hoş geldiniz - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "Hoş geldiniz - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilot ilk başladığında konteyner günlüklerinde, &ldquo;Setup token to create the owner account&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
-    "source": "e1184d50ebb4"
+    "text": "CashPilotClub ilk başladığında konteyner günlüklerinde, &ldquo;Setup token to create the owner account&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"Setup token to create the owner account\" ile başlayan satırda bulun.",
@@ -11776,8 +11776,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "CashPilot'a hoş geldiniz",
-    "source": "a93477472e4f"
+    "text": "CashPilotClub'a hoş geldiniz",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "Bu hizmetler çalışıyor ve onlara vermediğiniz bir adres bekliyor. Kazandıkları her şey ulaşamayacağınız bir yere gidiyor olabilir.",
@@ -11812,8 +11812,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "CashPilot dışında ayarlı, denetlenmedi",
-    "source": "d953b56656f8"
+    "text": "CashPilotClub dışında ayarlı, denetlenmedi",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "Bazı makinelerde okunacak dağıtım kaydı yok",
@@ -11936,8 +11936,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Bu hizmetler diskte bir düğüm kimliği, bir anahtar deposu veya bir cüzdan tutar ve başka hiçbir yerde kopyası yoktur. CashPilot bu birimleri silmeyi reddeder, ancak onları silinmiş bir diske, yeniden kurulmuş bir makineye veya <code>docker volume rm</code> komutuna karşı koruyamaz. Başka bir yerde bir kopya tutun, sonra her makineyi yedeklendi olarak işaretleyin. Birim değiştiğinde ve altı ay sonra sayfa yeniden sorar. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Nasıl geri yüklenir</a> ya da <a href=\"{base}/settings#set-restore\">Ayarlar'dan geri yükleyin</a>.",
-    "source": "50438d605db5"
+    "text": "Bu hizmetler diskte bir düğüm kimliği, bir anahtar deposu veya bir cüzdan tutar ve başka hiçbir yerde kopyası yoktur. CashPilotClub bu birimleri silmeyi reddeder, ancak onları silinmiş bir diske, yeniden kurulmuş bir makineye veya <code>docker volume rm</code> komutuna karşı koruyamaz. Başka bir yerde bir kopya tutun, sonra her makineyi yedeklendi olarak işaretleyin. Birim değiştiğinde ve altı ay sonra sayfa yeniden sorar. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Nasıl geri yüklenir</a> ya da <a href=\"{base}/settings#set-restore\">Ayarlar'dan geri yükleyin</a>.",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "Bunları yedekleyin",
@@ -11980,8 +11980,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "Makineden çıkmadan önce makinede şifrelenir. Parola ifadesini veya özel anahtarı kaybederseniz bu dosyayı CashPilot dahil hiç kimse açamaz.",
-    "source": "813518ca205a"
+    "text": "Makineden çıkmadan önce makinede şifrelenir. Parola ifadesini veya özel anahtarı kaybederseniz bu dosyayı CashPilotClub dahil hiç kimse açamaz.",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "Parola ifadesi (12+ karakter)",
@@ -12052,8 +12052,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (tüm satırlar)",
-    "source": "9c9d06871433"
+    "text": "CashPilotClub CSV (tüm satırlar)",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly universal: kazanç (tahakkuk esası)",
@@ -12108,8 +12108,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "Katalogdaki her hizmet, onu çalıştıran makineler ve ödeme yaptığı adres. <em>Çalıştığı yer</em>, CashPilot'un bir zamanlar neyi dağıttığından değil, her makinenin kendi bildiriminden gelir. Adresler, her makinenin <em>gerçekten dağıtıldığı</em> belirtimden ya da adres konteynerin içinde ayarlıysa çalışan konteynerden okunur; yani burada gördüğünüz, makinelerinizin gerçekten kullandığı şeydir. Dağıtmadığınız hizmetler en altta katlanmış durur: bir hizmetin cüzdan gerektirdiğini öğrenmenin zamanı, onu dağıtmadan <em>önce</em>dir.",
-    "source": "20fa02b86662"
+    "text": "Katalogdaki her hizmet, onu çalıştıran makineler ve ödeme yaptığı adres. <em>Çalıştığı yer</em>, CashPilotClub'ın bir zamanlar neyi dağıttığından değil, her makinenin kendi bildiriminden gelir. Adresler, her makinenin <em>gerçekten dağıtıldığı</em> belirtimden ya da adres konteynerin içinde ayarlıysa çalışan konteynerden okunur; yani burada gördüğünüz, makinelerinizin gerçekten kullandığı şeydir. Dağıtmadığınız hizmetler en altta katlanmış durur: bir hizmetin cüzdan gerektirdiğini öğrenmenin zamanı, onu dağıtmadan <em>önce</em>dir.",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "Ödeme hedefleri yüklenemedi: {error}",
@@ -12160,8 +12160,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilot gelen transferleri okur. Ödemenin gecikmiş göründüğünü yalnızca değiştiremeyeceğiniz bir eşikte kendiliğinden ödeme yapan bir hizmet için söyler; bunun için bakiyenin bir hafta boyunca bu eşiğin üzerinde kalmış ve artmaya devam etmiş olması ve şimdiye kadar hiçbir şeyin ulaşmamış olması gerekir.",
-    "source": "7e460ac73542"
+    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilotClub gelen transferleri okur. Ödemenin gecikmiş göründüğünü yalnızca değiştiremeyeceğiniz bir eşikte kendiliğinden ödeme yapan bir hizmet için söyler; bunun için bakiyenin bir hafta boyunca bu eşiğin üzerinde kalmış ve artmaya devam etmiş olması ve şimdiye kadar hiçbir şeyin ulaşmamış olması gerekir.",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "transferler ulaştı",
@@ -12176,16 +12176,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "CashPilot tarafından kullanılabilen hiçbir gezgin (explorer) Ethereum Classic transferlerini listelemiyor.",
-    "source": "5ccfadb3401b"
+    "text": "CashPilotClub tarafından kullanılabilen hiçbir gezgin (explorer) Ethereum Classic transferlerini listelemiyor.",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "Gezgin (explorer) okunamadı. CashPilot birkaç dakika içinde yeniden dener.",
-    "source": "62cee2d1aa56"
+    "text": "Gezgin (explorer) okunamadı. CashPilotClub birkaç dakika içinde yeniden dener.",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "Geçmiş tamamen okunamayacak kadar uzun ya da bir ödeme hâlâ beklemede, bu yüzden CashPilot henüz bilemiyor.",
-    "source": "9f4bc18cf15e"
+    "text": "Geçmiş tamamen okunamayacak kadar uzun ya da bir ödeme hâlâ beklemede, bu yüzden CashPilotClub henüz bilemiyor.",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "Bu adres, ait olduğu zincir için geçerli değil.",
@@ -12208,16 +12208,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "Gezgin (explorer) istekleri sınırlıyor. CashPilot birkaç dakika içinde yeniden dener.",
-    "source": "7be832b7a9f6"
+    "text": "Gezgin (explorer) istekleri sınırlıyor. CashPilotClub birkaç dakika içinde yeniden dener.",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "Solana üzerindeki bir token ödemesi, bu adresin geçmişinde listelenmeyen bir token hesabına düşer.",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "CashPilot bu adrese bir şey ulaşıp ulaşmadığını anlayamadı.",
-    "source": "09e1e77ae0a9"
+    "text": "CashPilotClub bu adrese bir şey ulaşıp ulaşmadığını anlayamadı.",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "Dağıtılmamış",
@@ -12300,8 +12300,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "Ödemeler - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "Ödemeler - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "{threshold} minimuma ulaştınız — bu tutar artık çekilebilir.",
@@ -12316,8 +12316,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "{name} zaten {where} üzerinde, bu makineyle aynı genel adresin ({shared_ip}) arkasında çalışıyor. Bu hizmetin IP başına kaç cihaza izin verdiğini kimse belgelemedi, bu yüzden CashPilot bunun sorun olup olmadığını ya da boşa gidip gitmediğini söyleyemez; ikincisine güvenmeden önce sağlayıcının koşullarını kontrol edin.",
-    "source": "ca3b28e8f1ad"
+    "text": "{name} zaten {where} üzerinde, bu makineyle aynı genel adresin ({shared_ip}) arkasında çalışıyor. Bu hizmetin IP başına kaç cihaza izin verdiğini kimse belgelemedi, bu yüzden CashPilotClub bunun sorun olup olmadığını ya da boşa gidip gitmediğini söyleyemez; ikincisine güvenmeden önce sağlayıcının koşullarını kontrol edin.",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "{name} zaten {where} üzerinde, aynı genel adresin ({shared_ip}) arkasında çalışıyor. Bu hizmet IP başına cihaz sınırı belgelemiyor, ancak iki örnek yine de tek bir bağlantıyı paylaşıyor; bu yüzden ikisinin birlikte iki katı değil, aşağı yukarı tek bir örneğin zaten kazandığı kadar kazanmasını bekleyin.",
@@ -12356,32 +12356,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "Bu makinede bir NVIDIA GPU var. {name} ona yalnızca CashPilot'un buradan göremediği NVIDIA Container Toolkit aracılığıyla ulaşır. Kurulu değilse dağıtmadan önce kurun ({toolkit_url}) ve `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` çalıştırın.",
-    "source": "759c6e07cf82"
+    "text": "Bu makinede bir NVIDIA GPU var. {name} ona yalnızca CashPilotClub'ın buradan göremediği NVIDIA Container Toolkit aracılığıyla ulaşır. Kurulu değilse dağıtmadan önce kurun ({toolkit_url}) ve `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` çalıştırın.",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "Bu makine kendini barındırılan bir sunucu/VPS olarak tanıtıyor ve bu hizmet bir ev IP'si gerektiriyor. Veri merkezi adresleri genellikle tespit edilip reddedilir; çok az kazanç ya da hiç kazanç beklemeyin, hesabınız da yasaklanabilir.",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "Bu makine {fam} ({machine}) ve {name} onun için derleme yayımlamıyor, yalnızca {have}. Konteyner başlamaz: Docker yanlış derlemeyi çeker ve konteyner 'exec format error' ile çöker. Tek istisna, yabancı imajları emülasyonla çalıştıran bir Docker'dır (Rosetta ile Docker Desktop ya da binfmt/qemu); CashPilot bunu denetleyemez.",
-    "source": "0cffd846eae2"
+    "text": "Bu makine {fam} ({machine}) ve {name} onun için derleme yayımlamıyor, yalnızca {have}. Konteyner başlamaz: Docker yanlış derlemeyi çeker ve konteyner 'exec format error' ile çöker. Tek istisna, yabancı imajları emülasyonla çalıştıran bir Docker'dır (Rosetta ile Docker Desktop ya da binfmt/qemu); CashPilotClub bunu denetleyemez.",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "Aylarca ayırabileceğiniz en az {min_storage} disk alanı gerekir. Depolama ödemeleri yavaş birikir ve bakiyenin bir kısmı tutulur; düğüm erken bırakılırsa bu kısım kaybedilir. Bir düğümü bir ay çalıştırmak, hiç çalıştırmamaktan daha kötüdür.",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "Bunun için bir ev IP'si gerekir. Bir VPS veya veri merkezi bağlantısında genellikle çok daha az kazanır ya da hesap doğrudan yasaklanır. CashPilot bağlantı türünüzü denetleyemez, bu yüzden bu sizin sorumluluğunuzda.",
-    "source": "a670030ae375"
+    "text": "Bunun için bir ev IP'si gerekir. Bir VPS veya veri merkezi bağlantısında genellikle çok daha az kazanır ya da hesap doğrudan yasaklanır. CashPilotClub bağlantı türünüzü denetleyemez, bu yüzden bu sizin sorumluluğunuzda.",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "Göze çarpan bir şey yok; {name} burada normal şekilde çalışmalı.",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "Bu sağlayıcı, yazılımının Docker konteynerlerinde, sanal makinelerde, ev sunucularında veya para kazanma amacıyla çalıştırılmasını yasaklıyor; CashPilot'un yaptığı da tam olarak bu. Belirttikleri yaptırım, bildirim yapılmadan hesabın kapatılması ve bekleyen her ödemenin iptal edilmesi. Bunu burada dağıtmak, bu riski bilerek kabul etmek demektir.",
-    "source": "db83d6dede6e"
+    "text": "Bu sağlayıcı, yazılımının Docker konteynerlerinde, sanal makinelerde, ev sunucularında veya para kazanma amacıyla çalıştırılmasını yasaklıyor; CashPilotClub'ın yaptığı da tam olarak bu. Belirttikleri yaptırım, bildirim yapılmadan hesabın kapatılması ve bekleyen her ödemenin iptal edilmesi. Bunu burada dağıtmak, bu riski bilerek kabul etmek demektir.",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "{name}, GPU'yu bu makinede zaten çalışan {sharing} ile paylaşıyor. Her birinin tek başına kazanacağından daha az kazanmasını bekleyin.",
@@ -12392,8 +12392,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "En az {min_bandwidth} ister. Bunun altında yine çalışır, yalnızca orantılı olarak daha az kazanır. CashPilot bağlantınızı ölçmez.",
-    "source": "ecd1da928594"
+    "text": "En az {min_bandwidth} ister. Bunun altında yine çalışır, yalnızca orantılı olarak daha az kazanır. CashPilotClub bağlantınızı ölçmez.",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "{name} burada büyük olasılıkla hiçbir şey kazanmayacak. Yine de dağıtabilirsiniz.",
@@ -12456,8 +12456,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "CashPilot, Podman'da kazanç uygulamalarını henüz LAN'dan bariyerle uzak tutamaz: Docker uyumlu API'si bariyerin dayandığı ağ ayarlarını korumaz, bu yüzden {service, select, them {onlar} other {{service}}} bu worker'da bariyerin arkasında çalışamaz. {it, select, them {Onları} other {Onu}} Docker'da veya kendi ağınızda (CASHPILOT_CONTAINER_NETWORK) çalıştırın.",
-    "source": "0d9af079ff6d"
+    "text": "CashPilotClub, Podman'da kazanç uygulamalarını henüz LAN'dan bariyerle uzak tutamaz: Docker uyumlu API'si bariyerin dayandığı ağ ayarlarını korumaz, bu yüzden {service, select, them {onlar} other {{service}}} bu worker'da bariyerin arkasında çalışamaz. {it, select, them {Onları} other {Onu}} Docker'da veya kendi ağınızda (CASHPILOT_CONTAINER_NETWORK) çalıştırın.",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "{network} ağı yok, bu yüzden LAN bariyeri yerinde değil",
@@ -12472,8 +12472,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "CashPilot'tan yapılan son dağıtımı başarısız oldu, bu yüzden worker, CashPilot'tan bir dağıtım başarılı olana kadar bu adı taşıyan her konteyneri (elle geri konulan veya başlatılan biri dahil) durdurulmuş tutar. Onu CashPilot panosundan yeniden dağıtın; Docker ile başlatmak bu engeli kaldırmaz",
-    "source": "1f8e65d484f7"
+    "text": "CashPilotClub'dan yapılan son dağıtımı başarısız oldu, bu yüzden worker, CashPilotClub'dan bir dağıtım başarılı olana kadar bu adı taşıyan her konteyneri (elle geri konulan veya başlatılan biri dahil) durdurulmuş tutar. Onu CashPilotClub panosundan yeniden dağıtın; Docker ile başlatmak bu engeli kaldırmaz",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "{network} üzerinde adres almadan başladı, bu yüzden ağı yok",
@@ -12484,8 +12484,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "bir geri yüklemesi tamamlanmadı, bu yüzden verileri yarım yazılmış olabilir. Hizmeti verileriyle birlikte CashPilot panosundan kaldırın, ardından yedeği yeniden geri yükleyin",
-    "source": "df335b3cc4db"
+    "text": "bir geri yüklemesi tamamlanmadı, bu yüzden verileri yarım yazılmış olabilir. Hizmeti verileriyle birlikte CashPilotClub panosundan kaldırın, ardından yedeği yeniden geri yükleyin",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "başlatıldıktan sonra geri okunamadı ({error})",
@@ -12556,8 +12556,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "CashPilot'un oluşturmadığı {name} adlı bir konteyner, yeni tünelin ihtiyaç duyduğu adı tutuyor.",
-    "source": "713d0d61b762"
+    "text": "CashPilotClub'ın oluşturmadığı {name} adlı bir konteyner, yeni tünelin ihtiyaç duyduğu adı tutuyor.",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "Bu tüneldeki bir konteyner worker'ın kayıtlı kimliğiyle eşleşmediği veya worker'ın bunun için henüz kayıtlı bir kimliği olmadığı için kurtarma atlandı.",
@@ -12572,12 +12572,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "Vergileriniz için {year} gelir dökümünüzü 1 Şubat'tan önce indirin. Bundan sonra CashPilot {year} yılının ilk okumalarını silmeye başlar.",
-    "source": "a002e412c5a1"
+    "text": "Vergileriniz için {year} gelir dökümünüzü 1 Şubat'tan önce indirin. Bundan sonra CashPilotClub {year} yılının ilk okumalarını silmeye başlar.",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: {year} gelir dökümünüzü indirin",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub: {year} gelir dökümünüzü indirin",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "Kazanç uygulamalarını bu ana makinedeki bariyerli bir VM içinde çalıştırır. Bunu ana makinede root olarak çalıştırın. Filo anahtarınızı ister ve önce ne yapacağını gösterir.",
@@ -12716,8 +12716,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot en son sürümü GitHub'da denetler. Düğme, tek seferlik bir yardımcı konteynerden sizin için <code>docker compose pull &amp;&amp; docker compose up -d</code> komutunu çalıştırır.</p><p>Compose dosyanızın sabitlediği imaj serisinin en yeni yamasını kurar. Daha yeni bir seriye geçmek, imaj etiketlerini düzenlemek demektir: önce <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> dosyasını okuyun, ardından önce UI ana makinesini, sonra her worker'ı güncelleyin.</p><p>Compose ile yönetilmeyen bir kurulumda bunun yerine elle çalıştırılacak komutlar gösterilir.</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>CashPilotClub en son sürümü GitHub'da denetler. Düğme, tek seferlik bir yardımcı konteynerden sizin için <code>docker compose pull &amp;&amp; docker compose up -d</code> komutunu çalıştırır.</p><p>Compose dosyanızın sabitlediği imaj serisinin en yeni yamasını kurar. Daha yeni bir seriye geçmek, imaj etiketlerini düzenlemek demektir: önce <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> dosyasını okuyun, ardından önce UI ana makinesini, sonra her worker'ı güncelleyin.</p><p>Compose ile yönetilmeyen bir kurulumda bunun yerine elle çalıştırılacak komutlar gösterilir.</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "Her sunucunun çalıştırdığı sürüm ve onu sizin için güncelleyen bir düğme.",
@@ -12764,12 +12764,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Yalnızca yerleşik toplayıcısı olan hizmetler listelenir. Her biri, burada verdiğiniz giriş bilgileriyle sağlayıcıdaki bakiyenizi okur.</p><p>Kaydet yalnızca o hizmetin alanlarını gönderir. Boş bıraktığınız bir gizli değer, kayıtlı değerini korur.</p><p>CashPilot, <code>CASHPILOT_COLLECT_INTERVAL</code> aksini belirtmedikçe her 60 dakikada bir kendiliğinden toplar. Şimdi topla tüm hizmetleri aynı anda okur ve pano sonucu kısa bir süre sonra gösterir.</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>Yalnızca yerleşik toplayıcısı olan hizmetler listelenir. Her biri, burada verdiğiniz giriş bilgileriyle sağlayıcıdaki bakiyenizi okur.</p><p>Kaydet yalnızca o hizmetin alanlarını gönderir. Boş bıraktığınız bir gizli değer, kayıtlı değerini korur.</p><p>CashPilotClub, <code>CASHPILOT_COLLECT_INTERVAL</code> aksini belirtmedikçe her 60 dakikada bir kendiliğinden toplar. Şimdi topla tüm hizmetleri aynı anda okur ve pano sonucu kısa bir süre sonra gösterir.</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "Her hizmetteki bakiyenizi okumak için CashPilot tarafından kullanılan giriş bilgileri. Bir hizmeti takip etmek için onu dağıtmanız gerekmez: yalnızca giriş bilgilerinizi ekleyin.",
-    "source": "b25d86c9d8d2"
+    "text": "Her hizmetteki bakiyenizi okumak için CashPilotClub tarafından kullanılan giriş bilgileri. Bir hizmeti takip etmek için onu dağıtmanız gerekmez: yalnızca giriş bilgilerinizi ekleyin.",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "Kazanç toplama",
@@ -12836,8 +12836,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Daha fazla bilgi: CashPilot çalışırken hangi ayarlar asla değiştirilemez",
-    "source": "d770cc7e8a7c"
+    "text": "Daha fazla bilgi: CashPilotClub çalışırken hangi ayarlar asla değiştirilemez",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>Docker <code>-e</code> ile verilen bir ayar kilitli görünür. Üç ayar çalışma sırasında hiç değiştirilemez:</p><ul><li>Oturum anahtarı, kullanımdaki oturumları imzalar.</li><li>Veri dizini, açık veritabanının bulunduğu yerdir.</li><li>Filo anahtarı, kaydedilmiş worker'ların zaten elinde tuttuğu anahtardır.</li></ul>",
@@ -12848,8 +12848,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Başlangıçta CashPilot tarafından bir kez okunan ayarlar. Birini değiştirmek için compose dosyanızda veya Unraid şablonunuzda ayarlayın, ardından konteyneri yeniden oluşturun: docker compose up -d çalıştırın veya şablonu uygulayın. Yalnızca yeniden başlatmak eski değeri korur.",
-    "source": "4b5d23230931"
+    "text": "Başlangıçta CashPilotClub tarafından bir kez okunan ayarlar. Birini değiştirmek için compose dosyanızda veya Unraid şablonunuzda ayarlayın, ardından konteyneri yeniden oluşturun: docker compose up -d çalıştırın veya şablonu uygulayın. Yalnızca yeniden başlatmak eski değeri korur.",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "Ortam",
@@ -12880,8 +12880,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>Bir ID, hizmetini kaldırdıktan sonra da burada kalır. Cihazı sağlayıcıda bulmak veya yeni bir makineye aynı ID'yi vermek için kullanın.</p><ul><li>Her Göster ve Kopyala işlemi denetim günlüğüne yazılır.</li><li>Parolalar, anahtarlar ve cüzdan kurtarma ifadeleri burada asla saklanmaz.</li><li>Değiştir, bir makineye yeni bir ID verir. ID ekle, CashPilot ile yapılan bir dağıtımda kullanılmamış bir ID'yi saklar.</li><li>Tümünü indir parolanızı ister, çünkü dosya her ID'yi eksiksiz içerir.</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>Bir ID, hizmetini kaldırdıktan sonra da burada kalır. Cihazı sağlayıcıda bulmak veya yeni bir makineye aynı ID'yi vermek için kullanın.</p><ul><li>Her Göster ve Kopyala işlemi denetim günlüğüne yazılır.</li><li>Parolalar, anahtarlar ve cüzdan kurtarma ifadeleri burada asla saklanmaz.</li><li>Değiştir, bir makineye yeni bir ID verir. ID ekle, CashPilotClub ile yapılan bir dağıtımda kullanılmamış bir ID'yi saklar.</li><li>Tümünü indir parolanızı ister, çünkü dosya her ID'yi eksiksiz içerir.</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "Her hizmetin makine başına dağıtıldığı cihaz ID'si. Bir değer, siz gösterene veya kopyalayana kadar gizli kalır.",
@@ -12916,8 +12916,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Dosyalardaki hiçbir şey çalıştırılmaz veya indirilmez. CashPilot dosyaları saklamaz.</p><p>Kaydedilen içe aktarmalar şifrelenmiş olarak burada kalır; böylece bunları daha sonra başka makinelere de dağıtabilirsiniz.</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>Dosyalardaki hiçbir şey çalıştırılmaz veya indirilmez. CashPilotClub dosyaları saklamaz.</p><p>Kaydedilen içe aktarmalar şifrelenmiş olarak burada kalır; böylece bunları daha sonra başka makinelere de dağıtabilirsiniz.</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "Ya da bunun yerine tek bir dosya yapıştırın",
@@ -12932,8 +12932,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Önce dosyalarınızı kontrol edin. Ardından bu adım, CashPilot tarafından aktarılabilecek her hizmeti listeler.",
-    "source": "a4a75073f3ca"
+    "text": "Önce dosyalarınızı kontrol edin. Ardından bu adım, CashPilotClub tarafından aktarılabilecek her hizmeti listeler.",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "Dağıtın",
@@ -12944,8 +12944,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Hizmetlerinizi money4band, CashFactory veya InternetIncome'dan aktarın. CashPilot, bir şey kaydetmeden önce bulduklarını gösterir.",
-    "source": "3bcadbc4469c"
+    "text": "Hizmetlerinizi money4band, CashFactory veya InternetIncome'dan aktarın. CashPilotClub, bir şey kaydetmeden önce bulduklarını gösterir.",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "Ayarlar bölümleri",
@@ -13016,12 +13016,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "Anahtarı gösterin ve kopyalayın. CashPilot önce parolanızı ister ve gösterme işlemini denetim günlüğüne yazar.",
-    "source": "2fff7668adc1"
+    "text": "Anahtarı gösterin ve kopyalayın. CashPilotClub önce parolanızı ister ve gösterme işlemini denetim günlüğüne yazar.",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "CashPilot tarafından saklanan tüm giriş bilgilerinin şifresini tek bir anahtar çözer.",
-    "source": "1e10389dc6c8"
+    "text": "CashPilotClub tarafından saklanan tüm giriş bilgilerinin şifresini tek bir anahtar çözer.",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "Giriş bilgisi şifreleme anahtarı",
@@ -13068,8 +13068,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Sizi neyin rahatsız edeceğini seçin: zildeki sayı ve telefonunuza gelen anlık bildirimler. Zil listesi ve Pano her sorunu her zaman gösterir. Bu seçimler, bu CashPilot kurulumunu kullanan herkes için geçerlidir.",
-    "source": "db5920777918"
+    "text": "Sizi neyin rahatsız edeceğini seçin: zildeki sayı ve telefonunuza gelen anlık bildirimler. Zil listesi ve Pano her sorunu her zaman gösterir. Bu seçimler, bu CashPilotClub kurulumunu kullanan herkes için geçerlidir.",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "Bir kazanç uygulaması e-posta gönderdi veya ağınızı yokladı",
@@ -13152,16 +13152,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "Hiçbir kanal kurulmadı, bu yüzden CashPilot dışına hiçbir anlık bildirim gönderilmez. Uyarılar yalnızca zilde görünür.",
-    "source": "76b73f2461c0"
+    "text": "Hiçbir kanal kurulmadı, bu yüzden CashPilotClub dışına hiçbir anlık bildirim gönderilmez. Uyarılar yalnızca zilde görünür.",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "Her şey",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Her uyarı ve her hatırlatma. CashPilot bu şekilde başlar.",
-    "source": "ff7ef3aec387"
+    "text": "Her uyarı ve her hatırlatma. CashPilotClub bu şekilde başlar.",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "Yalnızca para",
@@ -13300,8 +13300,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "Ayarlar - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "Ayarlar - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "Geri",
@@ -13420,8 +13420,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "Kurulum Sihirbazı - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "Kurulum Sihirbazı - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name} (istediği: {why})",
@@ -13512,8 +13512,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "{env_prefix} değişkenlerini CashPilot kendisi ayarlar; reddedilenler: {blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "{env_prefix} değişkenlerini CashPilotClub kendisi ayarlar; reddedilenler: {blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "Konteyner dağıtımı başarısız oldu",
@@ -13572,8 +13572,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "Bu dosya bir CashPilot yedek paketi değil",
-    "source": "bfa2ba22bbaf"
+    "text": "Bu dosya bir CashPilotClub yedek paketi değil",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "Bu dosya bir parola ifadesine değil, bir anahtara mühürlenmiş. Özel anahtarı asla panodan geçmez: onu yedekleme rehberindeki komut satırı adımlarıyla geri yükleyin.",
@@ -13824,8 +13824,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "Konteyneri değiştirmeden önce tam olarak hangisi olduğunu doğrulaması için CashPilot-Desktop'u güncelleyin.",
-    "source": "bdd0b6611372"
+    "text": "Konteyneri değiştirmeden önce tam olarak hangisi olduğunu doğrulaması için CashPilotClub Desktop'u güncelleyin.",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "''{source}'' birim bağlaması engellendi",
@@ -13844,8 +13844,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "Bu worker {version, select, none {daha yeni bir CashPilot} other {CashPilot {version}}} çalıştırıyor ve mevcut bir konteyneri yalnızca UI hangi konteyneri değiştirdiğini onayladığında değiştirir; bu UI bunu yapamayacak kadar eski. UI'ı güncelleyin, ardından {then, select, start {kopyayı yeniden başlatın} other {yeniden dağıtın}}. Hiçbir şey değiştirilmedi.",
-    "source": "f535e7acbaea"
+    "text": "Bu worker {version, select, none {daha yeni bir CashPilotClub} other {CashPilotClub {version}}} çalıştırıyor ve mevcut bir konteyneri yalnızca UI hangi konteyneri değiştirdiğini onayladığında değiştirir; bu UI bunu yapamayacak kadar eski. UI'ı güncelleyin, ardından {then, select, start {kopyayı yeniden başlatın} other {yeniden dağıtın}}. Hiçbir şey değiştirilmedi.",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "Worker'ın Docker daemon'u yanıt vermedi, bu yüzden denetimi çalıştıramıyor.",

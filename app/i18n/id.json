@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "Aktivitas - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "Aktivitas - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "tidak diketahui",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "{name} telah menonaktifkan akun ini. Memulai ulang tidak akan membantu: hanya {name} yang dapat mengaktifkannya kembali, jadi hubungi dukungan mereka. CashPilot membiarkan kontainer layanan ini apa adanya.",
-    "source": "45ce9a80687b"
+    "text": "{name} telah menonaktifkan akun ini. Memulai ulang tidak akan membantu: hanya {name} yang dapat mengaktifkannya kembali, jadi hubungi dukungan mereka. CashPilotClub membiarkan kontainer layanan ini apa adanya.",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "{container} membuka koneksi email ke {n, plural, other {# tujuan}} di internet (port {ports}). Aplikasi penghasil tidak punya alasan untuk mengirim email; dengan cara inilah sebuah exit node membuat alamat Anda masuk daftar sebagai sumber spam.",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "Kebijakan restart-nya adalah \"{policies}\", sehingga Docker tidak akan memulainya lagi dengan sendirinya; menerapkannya ulang dari CashPilot akan mengatur unless-stopped.",
-    "source": "eec1e58e5954"
+    "text": "Kebijakan restart-nya adalah \"{policies}\", sehingga Docker tidak akan memulainya lagi dengan sendirinya; menerapkannya ulang dari CashPilotClub akan mengatur unless-stopped.",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "Mulai dari dasbor. Jika Anda sengaja menghentikannya, hentikan juga dari dasbor: penghentian yang dilakukan di sana membuat peringatan ini tidak muncul.",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "Pemilik melihat ID lengkap dan tautan untuk menambahkannya di lonceng notifikasi CashPilot.",
-    "source": "4555f8d249af"
+    "text": "Pemilik melihat ID lengkap dan tautan untuk menambahkannya di lonceng notifikasi CashPilotClub.",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {Satu perangkat yang diterapkan tidak ada di akun {name} Anda dan tidak menghasilkan untuk siapa pun: {masked}.} other {# perangkat yang diterapkan tidak ada di akun {name} Anda dan tidak menghasilkan untuk siapa pun: {masked}.}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "Worker ''{name}'' tidak dapat menjangkau Docker sejak {since} UTC. {fix} Caranya: {doc} Kontainernya tetap berjalan, tetapi CashPilot tidak dapat memulai, menghentikan, atau memperbaruinya.",
-    "source": "7d7ddb724179"
+    "text": "Worker ''{name}'' tidak dapat menjangkau Docker sejak {since} UTC. {fix} Caranya: {doc} Kontainernya tetap berjalan, tetapi CashPilotClub tidak dapat memulai, menghentikan, atau memperbaruinya.",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "Pembaruan Docker yang mengganti socket-nya menyebabkan hal ini. Memasang folder socket di proxy, bukan file socket-nya, mencegah hal ini terjadi lagi.",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot: worker ''{name}'' tidak dapat menjangkau Docker",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub: worker ''{name}'' tidak dapat menjangkau Docker",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "{name} belum menghasilkan apa pun sejak CashPilot mulai membacanya{span}. Penyebab umum: perangkat tidak terhubung ke akun Anda, penyedia belum memiliki permintaan untuk IP atau wilayah Anda, atau node tidak dapat dijangkau dari luar. Peringatan ini hilang dengan sendirinya saat saldo bertambah.",
-    "source": "4d73a8bac2f4"
+    "text": "{name} belum menghasilkan apa pun sejak CashPilotClub mulai membacanya{span}. Penyebab umum: perangkat tidak terhubung ke akun Anda, penyedia belum memiliki permintaan untuk IP atau wilayah Anda, atau node tidak dapat dijangkau dari luar. Peringatan ini hilang dengan sendirinya saat saldo bertambah.",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "{name} belum menghasilkan apa pun sejak CashPilot mulai membacanya pada {since}{span}. Penyebab umum: perangkat tidak terhubung ke akun Anda, penyedia belum memiliki permintaan untuk IP atau wilayah Anda, atau node tidak dapat dijangkau dari luar. Peringatan ini hilang dengan sendirinya saat saldo bertambah.",
-    "source": "60d1bf6e7995"
+    "text": "{name} belum menghasilkan apa pun sejak CashPilotClub mulai membacanya pada {since}{span}. Penyebab umum: perangkat tidak terhubung ke akun Anda, penyedia belum memiliki permintaan untuk IP atau wilayah Anda, atau node tidak dapat dijangkau dari luar. Peringatan ini hilang dengan sendirinya saat saldo bertambah.",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "{name} belum menghasilkan sejak {last}{span}; {rhythm}. Penyebab umum: tidak ada permintaan untuk IP atau wilayah Anda saat ini, perangkat diputus dari akun Anda, atau node tidak dapat dijangkau dari luar. Layanan sering sepi untuk sementara lalu aktif lagi; peringatan ini hilang dengan sendirinya saat saldo bertambah.",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "CashPilot mencatat {name} sebagai sudah diterapkan, tetapi tidak ada mesin yang menjalankannya, sehingga tidak menghasilkan. Terapkan lagi, atau lupakan penerapan itu jika Anda sengaja menghapusnya.",
-    "source": "8b188173a79f"
+    "text": "CashPilotClub mencatat {name} sebagai sudah diterapkan, tetapi tidak ada mesin yang menjalankannya, sehingga tidak menghasilkan. Terapkan lagi, atau lupakan penerapan itu jika Anda sengaja menghapusnya.",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "CashPilot mencatat {name} sebagai sudah diterapkan (diterapkan di {boxes}), tetapi tidak ada mesin yang menjalankannya, sehingga tidak menghasilkan. Terapkan lagi, atau lupakan penerapan itu jika Anda sengaja menghapusnya.",
-    "source": "231523c2b377"
+    "text": "CashPilotClub mencatat {name} sebagai sudah diterapkan (diterapkan di {boxes}), tetapi tidak ada mesin yang menjalankannya, sehingga tidak menghasilkan. Terapkan lagi, atau lupakan penerapan itu jika Anda sengaja menghapusnya.",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "Saldo turun sebesar {amount} {currency} — apakah ini pembayaran? Konfirmasi atau tolak.",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "Saldo turun sebesar {amount}, yang setidaknya sama dengan pembayaran minimum layanan ini sebesar {threshold}. Itu biasanya berarti Anda telah dibayar — tetapi koreksi dari penyedia bisa terlihat sama persis, sehingga CashPilot tidak akan mencatatnya sebagai penghasilan sampai Anda mengonfirmasinya.",
-    "source": "1e4a2e11e77f"
+    "text": "Saldo turun sebesar {amount}, yang setidaknya sama dengan pembayaran minimum layanan ini sebesar {threshold}. Itu biasanya berarti Anda telah dibayar — tetapi koreksi dari penyedia bisa terlihat sama persis, sehingga CashPilotClub tidak akan mencatatnya sebagai penghasilan sampai Anda mengonfirmasinya.",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} jam {m} menit",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot: {earner} telah berhenti berjalan",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub: {earner} telah berhenti berjalan",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "{svc} melalui {proxy} ({earner}) pernah ditambahkan di {box}, tetapi mesin itu tidak lagi menjalankannya, sehingga tidak menghasilkan. Tambahkan salinan itu lagi dari halaman Armada, atau hapus di sana jika Anda sengaja menghapusnya.",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot: {earner} hilang dari {box}",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub: {earner} hilang dari {box}",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "Batas lalu lintas {proxy} tidak lagi menghentikan salinannya (periode baru telah dimulai, atau batasnya dinaikkan atau dimatikan), tetapi CashPilot tidak memulai {svc} ({earner}) di {box} lagi: hal itu akan mengganti kontainer yang tidak dapat dicocokkan worker dengan ID tersimpannya. Tekan Mulai untuk salinan ini di bagian Proxy pada halaman Armada untuk meninjau kontainernya.",
-    "source": "9601247f268e"
+    "text": "Batas lalu lintas {proxy} tidak lagi menghentikan salinannya (periode baru telah dimulai, atau batasnya dinaikkan atau dimatikan), tetapi CashPilotClub tidak memulai {svc} ({earner}) di {box} lagi: hal itu akan mengganti kontainer yang tidak dapat dicocokkan worker dengan ID tersimpannya. Tekan Mulai untuk salinan ini di bagian Proxy pada halaman Armada untuk meninjau kontainernya.",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot: {svc} di {box} memerlukan persetujuan Anda untuk dimulai",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub: {svc} di {box} memerlukan persetujuan Anda untuk dimulai",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "worker tidak menyebutkan alasannya",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "CashPilot melewati pemulihan untuk {svc} melalui {proxy} di {box}. {reason}.",
-    "source": "ebf4ef5af0a6"
+    "text": "CashPilotClub melewati pemulihan untuk {svc} melalui {proxy} di {box}. {reason}.",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot: pemulihan untuk {svc} di {box} dilewati",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub: pemulihan untuk {svc} di {box} dilewati",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "Terowongan {tunnel} milik {proxy} di {box} tidak berjalan sejak {since} UTC, sehingga salinan yang keluar melaluinya ({copies}) tidak punya jalan keluar dan tidak menghasilkan. Mulai salah satunya dari halaman Armada, yang akan menghidupkan kembali terowongan itu, atau hapus salinan itu di sana jika Anda sengaja menghapus terowongannya.",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot: {tunnel} telah berhenti berjalan",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub: {tunnel} telah berhenti berjalan",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "Terowongan {tunnel} milik {proxy} di {box} hilang, sehingga salinan yang keluar melaluinya ({copies}) tidak punya jalan keluar dan tidak menghasilkan. Mulai salah satunya dari halaman Armada, yang akan menghidupkan kembali terowongan itu, atau hapus salinan itu di sana jika Anda sengaja menghapus terowongannya.",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot: {tunnel} hilang dari {box}",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub: {tunnel} hilang dari {box}",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "Perubahan terowongan {proxy} di {box} dimulai {age} yang lalu, dan worker tidak dapat menyelesaikannya. Alasan: {reason}. Salinan yang sudah berada di terowongan baru {tunnel} ({copies}) menunggunya, dan CashPilot tidak dapat mengetahui apakah salinan itu menghasilkan sampai perubahan itu selesai. Worker mencoba lagi pada setiap sinyal aktif, jadi peringatan ini hilang dengan sendirinya setelah penyebabnya diperbaiki. Jika proxy mati atau login-nya salah, perbaiki di bagian Proxy pada halaman Armada.",
-    "source": "99a279ef2abb"
+    "text": "Perubahan terowongan {proxy} di {box} dimulai {age} yang lalu, dan worker tidak dapat menyelesaikannya. Alasan: {reason}. Salinan yang sudah berada di terowongan baru {tunnel} ({copies}) menunggunya, dan CashPilotClub tidak dapat mengetahui apakah salinan itu menghasilkan sampai perubahan itu selesai. Worker mencoba lagi pada setiap sinyal aktif, jadi peringatan ini hilang dengan sendirinya setelah penyebabnya diperbaiki. Jika proxy mati atau login-nya salah, perbaiki di bagian Proxy pada halaman Armada.",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot: perubahan terowongan {proxy} di {box} macet",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub: perubahan terowongan {proxy} di {box} macet",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{slug} di {worker}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}. CashPilot menghentikan setiap salinan yang berjalan melalui proxy ini.",
-    "source": "624a36f00f85"
+    "text": "{reason}. CashPilotClub menghentikan setiap salinan yang berjalan melalui proxy ini.",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}. Belum dapat dihentikan, mencoba lagi pada setiap sinyal aktif: {still}.",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "{name} di {box} mengirim {sent} per jam selama {hours, plural, other {# jam}}; salinan lainnya mengirim {peers} per jam. Aplikasi ini berjalan tetapi hampir tidak mendapat pekerjaan: periksa log-nya, dan mulai ulang dari dasbor jika ini berlanjut. CashPilot tidak memulai ulangnya dengan sendirinya.",
-    "source": "7abbb6f034de"
+    "text": "{name} di {box} mengirim {sent} per jam selama {hours, plural, other {# jam}}; salinan lainnya mengirim {peers} per jam. Aplikasi ini berjalan tetapi hampir tidak mendapat pekerjaan: periksa log-nya, dan mulai ulang dari dasbor jika ini berlanjut. CashPilotClub tidak memulai ulangnya dengan sendirinya.",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot: {name} di {box} hampir tidak membawa lalu lintas",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub: {name} di {box} hampir tidak membawa lalu lintas",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "di bawah {mb} MB",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot: {name} menonaktifkan akun Anda",
-    "source": "94f07c038039"
+    "text": "CashPilotClub: {name} menonaktifkan akun Anda",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot: {name} menjangkau ke dalam jaringan Anda",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub: {name} menjangkau ke dalam jaringan Anda",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot: {name} mengirim email",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub: {name} mengirim email",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot: kolektor {name} gagal",
-    "source": "06b6121db594"
+    "text": "CashPilotClub: kolektor {name} gagal",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot: kolektor {name} gagal (kredensial ditolak)",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub: kolektor {name} gagal (kredensial ditolak)",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot: kolektor {name} gagal (halaman berubah)",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub: kolektor {name} gagal (halaman berubah)",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot: kolektor {name} gagal (penyedia tidak dapat dijangkau)",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub: kolektor {name} gagal (penyedia tidak dapat dijangkau)",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot: perangkat {name} tidak ada di akun Anda",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub: perangkat {name} tidak ada di akun Anda",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot: {name} sedang sepi",
-    "source": "afea7d433510"
+    "text": "CashPilotClub: {name} sedang sepi",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot: {name} hilang dari sebuah mesin",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub: {name} hilang dari sebuah mesin",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot: {name} tidak berjalan di mesin mana pun",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub: {name} tidak berjalan di mesin mana pun",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot: {name} memerlukan perhatian",
-    "source": "3db986ced058"
+    "text": "CashPilotClub: {name} memerlukan perhatian",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot: saldo {name} turun — apakah ini pembayaran?",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub: saldo {name} turun — apakah ini pembayaran?",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot: {name} mencapai batas lalu lintasnya",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub: {name} mencapai batas lalu lintasnya",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot: {name} telah berhenti berjalan",
-    "source": "b765363bc589"
+    "text": "CashPilotClub: {name} telah berhenti berjalan",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot: worker ''{name}'' menjadi offline",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub: worker ''{name}'' menjadi offline",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "Worker ''{name}'': tidak ada sinyal aktif selama lebih dari {minutes, plural, other {# menit}}. Kontainernya tetap berjalan dan menghasilkan, tetapi CashPilot tidak dapat melihat atau mengelolanya sampai worker itu tersambung kembali.",
-    "source": "9344797dec5a"
+    "text": "Worker ''{name}'': tidak ada sinyal aktif selama lebih dari {minutes, plural, other {# menit}}. Kontainernya tetap berjalan dan menghasilkan, tetapi CashPilotClub tidak dapat melihat atau mengelolanya sampai worker itu tersambung kembali.",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "Offline sejak {since} UTC. Kontainernya tetap berjalan dan menghasilkan, tetapi CashPilot tidak dapat melihat atau mengelolanya sampai worker itu tersambung kembali.",
-    "source": "ae5bd0346708"
+    "text": "Offline sejak {since} UTC. Kontainernya tetap berjalan dan menghasilkan, tetapi CashPilotClub tidak dapat melihat atau mengelolanya sampai worker itu tersambung kembali.",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "tindakan harus salah satu dari {actions}",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "Cadangan ini bukan milik layanan di katalog CashPilot ini.",
-    "source": "f98a0f7a78c3"
+    "text": "Cadangan ini bukan milik layanan di katalog CashPilotClub ini.",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "Identitas cadangan ini sudah berjalan di {elsewhere}. Dua mesin dengan satu identitas terlihat oleh penyedia sebagai satu node, yang mungkin digabungkan atau diblokir olehnya. Hapus dulu layanan di sana; jika mesin itu sudah hilang untuk selamanya, hapus mesin itu di halaman Armada. Jika Anda tahu mesin itu kini menjalankan node lain, Lupakan baris cadangan ini untuk mesin itu di Pengaturan, ID perangkat.",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "{names} tidak dapat membaca Docker saat ini, sehingga CashPilot tidak dapat mengetahui apakah {slug} berjalan di sana.",
-    "source": "a70fc8a9bbb2"
+    "text": "{names} tidak dapat membaca Docker saat ini, sehingga CashPilotClub tidak dapat mengetahui apakah {slug} berjalan di sana.",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "Tidak dapat menghapus pemilik terakhir",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "CashPilot Desktop menambahkan salinan yang berjalan melalui proxy hanya di komputer itu. Terapkan {name} melalui proxy dari CashPilot Desktop di sana. Tidak ada yang diterapkan.",
-    "source": "02bbc196b5df"
+    "text": "CashPilotClub Desktop menambahkan salinan yang berjalan melalui proxy hanya di komputer itu. Terapkan {name} melalui proxy dari CashPilotClub Desktop di sana. Tidak ada yang diterapkan.",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "CashPilot Desktop tidak dapat menerima permintaan ini dari dasbor.",
-    "source": "b1189e0adca8"
+    "text": "CashPilotClub Desktop tidak dapat menerima permintaan ini dari dasbor.",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "CashPilot Desktop menjalankan satu salinan setiap layanan dari sini. Tambahkan salinan lain di komputer itu.",
-    "source": "cab3f528a406"
+    "text": "CashPilotClub Desktop menjalankan satu salinan setiap layanan dari sini. Tambahkan salinan lain di komputer itu.",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "CashPilot Desktop memperbarui dirinya dari aplikasinya sendiri. Pilih worker Docker di sini.",
-    "source": "1ad25928927f"
+    "text": "CashPilotClub Desktop memperbarui dirinya dari aplikasinya sendiri. Pilih worker Docker di sini.",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "CashPilot mendeteksi penarikan dana untuk layanan ini yang menunggu di peringatan. Konfirmasi atau tolak dulu, agar penarikan dana yang sama tidak dihitung dua kali.",
-    "source": "196202df99ab"
+    "text": "CashPilotClub mendeteksi penarikan dana untuk layanan ini yang menunggu di peringatan. Konfirmasi atau tolak dulu, agar penarikan dana yang sama tidak dihitung dua kali.",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "File ini tidak dibuat oleh CashPilot ini, sehingga CashPilot tidak dapat mengetahui identitas atau dompet siapa yang ada di dalamnya. Ketik {service} untuk tetap memulihkannya.",
-    "source": "4b1aeb58674a"
+    "text": "File ini tidak dibuat oleh CashPilotClub ini, sehingga CashPilotClub tidak dapat mengetahui identitas atau dompet siapa yang ada di dalamnya. Ketik {service} untuk tetap memulihkannya.",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "Kunci enkripsi CashPilot bersifat sementara, sehingga CashPilot tidak akan menyimpan kredensial. Setel CASHPILOT_ENCRYPTION_KEY atau perbaiki direktori data, lalu mulai ulang.",
-    "source": "49965aa0b15c"
+    "text": "Kunci enkripsi CashPilotClub bersifat sementara, sehingga CashPilotClub tidak akan menyimpan kredensial. Setel CASHPILOT_ENCRYPTION_KEY atau perbaiki direktori data, lalu mulai ulang.",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "Ubah image dengan mengedit layanan kustom",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "Perbarui CashPilot Desktop agar dapat memverifikasi ID kontainer sendiri.",
-    "source": "d5bfd7f0c2ba"
+    "text": "Perbarui CashPilotClub Desktop agar dapat memverifikasi ID kontainer sendiri.",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "Perbarui worker ini agar dapat memverifikasi ID kontainer sendiri.",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "Kontainer sudah ada. Perbarui worker agar CashPilot dapat mengidentifikasinya sebelum menggantinya.",
-    "source": "387245593ca0"
+    "text": "Kontainer sudah ada. Perbarui worker agar CashPilotClub dapat mengidentifikasinya sebelum menggantinya.",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "Kontainer berubah atau memerlukan persetujuan. Tinjau lalu gunakan Terapkan ulang.",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "Perangkat ini hanya melapor ke CashPilot, sehingga server tidak dapat menerapkan ke perangkat itu atau mengendalikannya. Tambahkan layanan di aplikasi CashPilot pada perangkat itu, atau pilih worker Docker.",
-    "source": "b07aaae6514b"
+    "text": "Perangkat ini hanya melapor ke CashPilotClub, sehingga server tidak dapat menerapkan ke perangkat itu atau mengendalikannya. Tambahkan layanan di aplikasi CashPilotClub pada perangkat itu, atau pilih worker Docker.",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "{box} tidak menyebutkan apakah ia menjalankan layanan hanya melalui proxy; perbarui mesin itu. {name} mempertahankan rutenya; tidak ada yang berubah.",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "File ini lebih besar daripada cadangan apa pun yang dibuat CashPilot.",
-    "source": "6229f43be33a"
+    "text": "File ini lebih besar daripada cadangan apa pun yang dibuat CashPilotClub.",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "File ini disegel dengan kunci, bukan frasa sandi. Kunci privatnya tidak pernah melewati dasbor: pulihkan dengan langkah baris perintah di panduan cadangan.",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "Permintaan penerapan CashPilot Desktop tidak valid.",
-    "source": "e6df0ab42e5b"
+    "text": "Permintaan penerapan CashPilotClub Desktop tidak valid.",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "Port katalog tidak valid untuk {slug}: {exc}",
@@ -1356,16 +1356,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "Node ini sudah berjalan dengan dompet lain, dan CashPilot tidak menggantinya. Untuk mengganti dompet, hapus dulu layanan beserta datanya. Tidak ada yang diterapkan.",
-    "source": "452ee397aab6"
+    "text": "Node ini sudah berjalan dengan dompet lain, dan CashPilotClub tidak menggantinya. Untuk mengganti dompet, hapus dulu layanan beserta datanya. Tidak ada yang diterapkan.",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "Belum diautentikasi",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "Bukan paket cadangan CashPilot.",
-    "source": "e4ebb344cab4"
+    "text": "Bukan paket cadangan CashPilotClub.",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "{name} tidak lagi diterapkan di mesin ini",
@@ -1412,8 +1412,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "Sebutkan mata uang pembayaran penarikan sebelumnya ini. CashPilot hanya menganggap {currency} untuk penarikan bertanggal hari ini.",
-    "source": "6269e2f732d0"
+    "text": "Sebutkan mata uang pembayaran penarikan sebelumnya ini. CashPilotClub hanya menganggap {currency} untuk penarikan bertanggal hari ini.",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "period harus week, month, year, atau all",
@@ -1536,8 +1536,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "{name} hanya berjalan di mesin yang menyimpan dompetnya. Terapkan dari CashPilot Desktop di mesin itu.",
-    "source": "6be0d779d9ba"
+    "text": "{name} hanya berjalan di mesin yang menyimpan dompetnya. Terapkan dari CashPilotClub Desktop di mesin itu.",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "{box} menjalankan layanan hanya melalui proxy, sehingga {name} tidak dapat berjalan dari IP-nya sendiri. Rutenya tetap; tidak ada yang berubah.",
@@ -1644,12 +1644,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilot tidak menjalankannya melalui proxy.",
-    "source": "bb4eaad9630d"
+    "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilotClub tidak menjalankannya melalui proxy.",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilot tidak menjalankannya melalui proxy ({source}).",
-    "source": "09cc57cfda37"
+    "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilotClub tidak menjalankannya melalui proxy ({source}).",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "Ketentuan {name} melarang menjalankannya melalui proxy atau VPN.",
@@ -1716,8 +1716,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "Server ini hanya mengumumkan rilis baru. Di Pengaturan, Tentang dan pembaruan, setel Pembaruan dari CashPilot ke Diizinkan untuk server ini, lalu coba lagi.",
-    "source": "c241c70651c1"
+    "text": "Server ini hanya mengumumkan rilis baru. Di Pengaturan, Tentang dan pembaruan, setel Pembaruan dari CashPilotClub ke Diizinkan untuk server ini, lalu coba lagi.",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "Mode pembaruan harus announce atau managed.",
@@ -1804,8 +1804,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "Worker belum mengonfirmasi. CashPilot menanyakannya lagi pada setiap sinyal aktifnya dan menghapus salinan itu setelah worker mengonfirmasi.",
-    "source": "184b97e4c2dd"
+    "text": "Worker belum mengonfirmasi. CashPilotClub menanyakannya lagi pada setiap sinyal aktifnya dan menghapus salinan itu setelah worker mengonfirmasi.",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "Worker ini belum selesai mendaftar, sehingga tidak dapat memeriksa konfirmasi kata sandi. Tunggu sinyal aktif berikutnya lalu coba lagi.",
@@ -1840,12 +1840,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "Alamat worker ini tidak dapat diurai, sehingga CashPilot tidak mengirim apa pun kepadanya.",
-    "source": "a0e673796ddf"
+    "text": "Alamat worker ini tidak dapat diurai, sehingga CashPilotClub tidak mengirim apa pun kepadanya.",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "Alamat worker ini adalah http:// biasa ke {raw_url}, yang bukan alamat privat, sehingga CashPilot tidak mengirim apa pun kepadanya: kuncinya akan melintasi internet tanpa enkripsi. Di worker itu, setel CASHPILOT_WORKER_URL ke alamat https:// atau ke alamat http:// di jaringan Anda sendiri: {private_hosts_text}.",
-    "source": "3e66e46136fb"
+    "text": "Alamat worker ini adalah http:// biasa ke {raw_url}, yang bukan alamat privat, sehingga CashPilotClub tidak mengirim apa pun kepadanya: kuncinya akan melintasi internet tanpa enkripsi. Di worker itu, setel CASHPILOT_WORKER_URL ke alamat https:// atau ke alamat http:// di jaringan Anda sendiri: {private_hosts_text}.",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "Server ini belum selesai bergabung ke armada Anda, jadi belum punya kunci yang terkonfirmasi. Tunggu heartbeat berikutnya lalu coba lagi.",
@@ -1864,8 +1864,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "Worker ini terlalu lama untuk menjauhkan frasa pemulihan dompet dari CashPilot dan dari pengaturan kontainer. Perbarui worker, lalu terapkan lagi. Tidak ada yang diterapkan.",
-    "source": "b28f06945a79"
+    "text": "Worker ini terlalu lama untuk menjauhkan frasa pemulihan dompet dari CashPilotClub dan dari pengaturan kontainer. Perbarui worker, lalu terapkan lagi. Tidak ada yang diterapkan.",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "worker-nya terlalu lama untuk membangunnya ulang tanpa menjalankan salinan yang sedang berhenti; perbarui worker",
@@ -2024,24 +2024,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "{name} menonaktifkan akun ini, sehingga akun ini tidak menghasilkan apa pun dan CashPilot tidak dapat membaca saldonya. Memulai ulang tidak akan membantu: hubungi {name} untuk mengaktifkannya kembali. CashPilot membiarkan kontainer layanan ini apa adanya.",
-    "source": "99eb281647ae"
+    "text": "{name} menonaktifkan akun ini, sehingga akun ini tidak menghasilkan apa pun dan CashPilotClub tidak dapat membaca saldonya. Memulai ulang tidak akan membantu: hubungi {name} untuk mengaktifkannya kembali. CashPilotClub membiarkan kontainer layanan ini apa adanya.",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "{name} menonaktifkan akun ini, sehingga akun ini tidak menghasilkan apa pun dan saldonya tidak dapat diperbarui: {amount} adalah pembacaan terakhir. Memulai ulang tidak akan membantu: hubungi {name} untuk mengaktifkannya kembali. CashPilot membiarkan kontainer layanan ini apa adanya.",
-    "source": "6dd4583688c7"
+    "text": "{name} menonaktifkan akun ini, sehingga akun ini tidak menghasilkan apa pun dan saldonya tidak dapat diperbarui: {amount} adalah pembacaan terakhir. Memulai ulang tidak akan membantu: hubungi {name} untuk mengaktifkannya kembali. CashPilotClub membiarkan kontainer layanan ini apa adanya.",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "kontainer tidak cocok dengan katalog: {what}. {fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "Terapkan ulang di sini: CashPilot mempertahankan pengaturan yang dipakai saat menerapkannya.",
-    "source": "06c867245756"
+    "text": "Terapkan ulang di sini: CashPilotClub mempertahankan pengaturan yang dipakai saat menerapkannya.",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "CashPilot tidak memiliki catatan tentang cara kontainer ini diterapkan, sehingga tidak dapat membangunnya ulang tanpa kehilangan pengaturannya. Buat ulang dengan pengaturan di atas, atau hapus lalu terapkan lagi dari halaman layanan.",
-    "source": "97c459b8d935"
+    "text": "CashPilotClub tidak memiliki catatan tentang cara kontainer ini diterapkan, sehingga tidak dapat membangunnya ulang tanpa kehilangan pengaturannya. Buat ulang dengan pengaturan di atas, atau hapus lalu terapkan lagi dari halaman layanan.",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "Perbaiki kredensial",
@@ -2068,32 +2068,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "CashPilot tidak dapat memeriksa masa berlaku kredensial. Muat ulang halaman untuk mencoba lagi.",
-    "source": "238a4b736772"
+    "text": "CashPilotClub tidak dapat memeriksa masa berlaku kredensial. Muat ulang halaman untuk mencoba lagi.",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "CashPilot tidak dapat memeriksa apakah setiap penerapan yang tercatat masih berjalan. Muat ulang halaman untuk mencoba lagi.",
-    "source": "7953aa8fabc4"
+    "text": "CashPilotClub tidak dapat memeriksa apakah setiap penerapan yang tercatat masih berjalan. Muat ulang halaman untuk mencoba lagi.",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "CashPilot tidak dapat memeriksa pembayaran yang menunggu jawaban. Muat ulang halaman untuk mencoba lagi.",
-    "source": "d7bc79f62dd0"
+    "text": "CashPilotClub tidak dapat memeriksa pembayaran yang menunggu jawaban. Muat ulang halaman untuk mencoba lagi.",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "CashPilot tidak dapat membaca saldo ini. Angka yang ditampilkan adalah yang terakhir terbaca.",
-    "source": "0e93922bd723"
+    "text": "CashPilotClub tidak dapat membaca saldo ini. Angka yang ditampilkan adalah yang terakhir terbaca.",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "CashPilot tidak dapat memuat daftar worker, sehingga tidak dapat mengetahui mesin mana yang melapor.",
-    "source": "f9c815d7f988"
+    "text": "CashPilotClub tidak dapat memuat daftar worker, sehingga tidak dapat mengetahui mesin mana yang melapor.",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "belum melapor sejak {when}. Kontainernya mungkin masih berjalan, tetapi CashPilot tidak dapat melihatnya.",
-    "source": "5e642fb0f6fd"
+    "text": "belum melapor sejak {when}. Kontainernya mungkin masih berjalan, tetapi CashPilotClub tidak dapat melihatnya.",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "belum melapor sejak {when}. Aplikasinya mungkin masih berjalan, tetapi CashPilot tidak dapat melihatnya.",
-    "source": "310d72e4e6d2"
+    "text": "belum melapor sejak {when}. Aplikasinya mungkin masih berjalan, tetapi CashPilotClub tidak dapat melihatnya.",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "Buka armada",
@@ -2112,8 +2112,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "ponsel tidak dapat mengetahui apakah aplikasi ini berjalan. Beri aplikasi CashPilot akses notifikasi dan akses penggunaan di ponsel agar dapat memeriksanya.",
-    "source": "b59092592b3a"
+    "text": "ponsel tidak dapat mengetahui apakah aplikasi ini berjalan. Beri aplikasi CashPilotClub akses notifikasi dan akses penggunaan di ponsel agar dapat memeriksanya.",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "Perpanjang",
@@ -2200,8 +2200,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "CashPilot {latest} sudah tersedia — Anda menjalankan {current}.",
-    "source": "01ecf4f8c665"
+    "text": "CashPilotClub {latest} sudah tersedia — Anda menjalankan {current}.",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "CashPilotClub {version} memperbaiki masalah keamanan. Anda menjalankan {current}.",
@@ -2360,8 +2360,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "Untuk penarikan dana yang tidak tertangkap CashPilot, seperti yang dilakukan sebelum CashPilot dipasang. Penarikan ini ikut dihitung dalam total penghasilan.",
-    "source": "00e41359bf44"
+    "text": "Untuk penarikan dana yang tidak tertangkap CashPilotClub, seperti yang dilakukan sebelum CashPilotClub dipasang. Penarikan ini ikut dihitung dalam total penghasilan.",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "Penarikan dana tidak dapat dimuat.",
@@ -2504,8 +2504,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "Image Docker yang dikelola komunitas, bukan diterbitkan oleh penyedia atau CashPilot",
-    "source": "8c1b27ec08a2"
+    "text": "Image Docker yang dikelola komunitas, bukan diterbitkan oleh penyedia atau CashPilotClub",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "bervariasi",
@@ -2564,8 +2564,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "Minimum penyedia ini ditetapkan dalam {min} dan saldonya tercatat dalam {currency}. Tanpa kurs, keduanya tidak dapat dibandingkan, jadi CashPilot tidak akan menebak. Periksa dasbor penyedia itu sendiri.",
-    "source": "e001290fe895"
+    "text": "Minimum penyedia ini ditetapkan dalam {min} dan saldonya tercatat dalam {currency}. Tanpa kurs, keduanya tidak dapat dibandingkan, jadi CashPilotClub tidak akan menebak. Periksa dasbor penyedia itu sendiri.",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "Belum dapat dipastikan",
@@ -2608,16 +2608,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "CashPilot belum memiliki kolektor penghasilan untuk layanan ini, sehingga tidak dapat membaca saldo. Layanan ini mungkin tetap berjalan dan menghasilkan — periksa dasbor penyedia itu sendiri.",
-    "source": "8411c01a2630"
+    "text": "CashPilotClub belum memiliki kolektor penghasilan untuk layanan ini, sehingga tidak dapat membaca saldo. Layanan ini mungkin tetap berjalan dan menghasilkan — periksa dasbor penyedia itu sendiri.",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "Belum ada penghasilan yang terbaca untuk layanan ini. Tambahkan kredensialnya di Pengaturan → Pengumpulan penghasilan, atau tunggu pengumpulan per jam berikutnya jika Anda sudah menambahkannya.",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "{name} tidak ada di katalog layanan, sehingga CashPilot tidak tahu apa pun tentang penarikan dananya.",
-    "source": "272aedeadf0e"
+    "text": "{name} tidak ada di katalog layanan, sehingga CashPilotClub tidak tahu apa pun tentang penarikan dananya.",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>Catatan</strong> {notes}",
@@ -2900,12 +2900,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}.</strong> Anda sendiri yang menambahkan <code>{image}</code>. Image ini menerima variabel yang Anda setel untuknya dan berjalan tanpa kapabilitas tambahan, tanpa perangkat, tanpa jaringan host, dan tanpa port yang dibuka, dengan batas memori {mem}, serta hanya menyimpan data di volumenya sendiri, yang dipasang di <code>{path}</code>. CashPilot tidak dapat membaca penghasilannya, sehingga dasbor tidak menampilkan saldo untuknya. Jalankan hanya image yang Anda percayai.",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}.</strong> Anda sendiri yang menambahkan <code>{image}</code>. Image ini menerima variabel yang Anda setel untuknya dan berjalan tanpa kapabilitas tambahan, tanpa perangkat, tanpa jaringan host, dan tanpa port yang dibuka, dengan batas memori {mem}, serta hanya menyimpan data di volumenya sendiri, yang dipasang di <code>{path}</code>. CashPilotClub tidak dapat membaca penghasilannya, sehingga dasbor tidak menampilkan saldo untuknya. Jalankan hanya image yang Anda percayai.",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}.</strong> Anda sendiri yang menambahkan <code>{image}</code>. Image ini menerima variabel yang Anda setel untuknya dan berjalan tanpa kapabilitas tambahan, tanpa perangkat, tanpa jaringan host, dan tanpa port yang dibuka, dengan batas memori {mem}, serta tidak menyimpan data di antara penerapan ulang. CashPilot tidak dapat membaca penghasilannya, sehingga dasbor tidak menampilkan saldo untuknya. Jalankan hanya image yang Anda percayai.",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}.</strong> Anda sendiri yang menambahkan <code>{image}</code>. Image ini menerima variabel yang Anda setel untuknya dan berjalan tanpa kapabilitas tambahan, tanpa perangkat, tanpa jaringan host, dan tanpa port yang dibuka, dengan batas memori {mem}, serta tidak menyimpan data di antara penerapan ulang. CashPilotClub tidak dapat membaca penghasilannya, sehingga dasbor tidak menampilkan saldo untuknya. Jalankan hanya image yang Anda percayai.",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "Perintah (opsional)",
@@ -2924,8 +2924,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "Hapus layanan kustom {slug}? CashPilot melupakan definisinya dan variabel yang tersimpan.",
-    "source": "32bab5e4d614"
+    "text": "Hapus layanan kustom {slug}? CashPilotClub melupakan definisinya dan variabel yang tersimpan.",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "{slug} dihapus",
@@ -2940,12 +2940,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "CashPilot belum meninjau image yang Anda tambahkan di sini. Image ini mendapat variabel yang Anda setel dan berjalan dengan batasan yang sama seperti setiap layanan katalog: tanpa kapabilitas tambahan, tanpa perangkat, tanpa jaringan host, tanpa port yang dibuka. CashPilot tidak dapat membaca penghasilannya.",
-    "source": "cc5e1ea54590"
+    "text": "CashPilotClub belum meninjau image yang Anda tambahkan di sini. Image ini mendapat variabel yang Anda setel dan berjalan dengan batasan yang sama seperti setiap layanan katalog: tanpa kapabilitas tambahan, tanpa perangkat, tanpa jaringan host, tanpa port yang dibuka. CashPilotClub tidak dapat membaca penghasilannya.",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "Jalankan image yang tidak tercantum di katalog, dari Docker Hub atau registry mana pun. CashPilot menerapkannya dengan batasan yang sama seperti setiap layanan katalog, tetapi tidak dapat membaca penghasilannya.",
-    "source": "2436b6650d4d"
+    "text": "Jalankan image yang tidak tercantum di katalog, dari Docker Hub atau registry mana pun. CashPilotClub menerapkannya dengan batasan yang sama seperti setiap layanan katalog, tetapi tidak dapat membaca penghasilannya.",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "Variabel lingkungan",
@@ -3020,8 +3020,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "Image dari pengguna, tidak ditinjau oleh CashPilot",
-    "source": "227f42221ab8"
+    "text": "Image dari pengguna, tidak ditinjau oleh CashPilotClub",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "tidak berubah",
@@ -3068,12 +3068,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "CashPilot Desktop menjalankan satu salinan setiap layanan dari sini",
-    "source": "5e2dc6ef6975"
+    "text": "CashPilotClub Desktop menjalankan satu salinan setiap layanan dari sini",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop: menjalankan image yang dipatok katalognya sendiri, satu salinan per layanan",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop: menjalankan image yang dipatok katalognya sendiri, satu salinan per layanan",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "Isi semua kolom wajib",
@@ -3144,20 +3144,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}: salinan-salinan ini masih memakai nama perangkat yang didapat setiap mesin sebelum CashPilot memberi setiap mesin namanya sendiri.\n\n{lines}\n\nTekan OK untuk mengganti namanya, agar penyedia menghitung setiap mesin secara terpisah. Penyedia mungkin mencantumkannya sebagai perangkat baru. Tekan Batal untuk mempertahankan nama saat ini.",
-    "source": "77655dcd676d"
+    "text": "{slug}: salinan-salinan ini masih memakai nama perangkat yang didapat setiap mesin sebelum CashPilotClub memberi setiap mesin namanya sendiri.\n\n{lines}\n\nTekan OK untuk mengganti namanya, agar penyedia menghitung setiap mesin secara terpisah. Penyedia mungkin mencantumkannya sebagai perangkat baru. Tekan Batal untuk mempertahankan nama saat ini.",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}: salinan-salinan ini masih memakai nama perangkat yang didapat setiap mesin sebelum CashPilot memberi setiap mesin namanya sendiri.\n\n{lines}\n\nTidak diganti namanya:\n{skipped}\n\nTekan OK untuk mengganti namanya, agar penyedia menghitung setiap mesin secara terpisah. Penyedia mungkin mencantumkannya sebagai perangkat baru. Tekan Batal untuk mempertahankan nama saat ini.",
-    "source": "e48d434fbd94"
+    "text": "{slug}: salinan-salinan ini masih memakai nama perangkat yang didapat setiap mesin sebelum CashPilotClub memberi setiap mesin namanya sendiri.\n\n{lines}\n\nTidak diganti namanya:\n{skipped}\n\nTekan OK untuk mengganti namanya, agar penyedia menghitung setiap mesin secara terpisah. Penyedia mungkin mencantumkannya sebagai perangkat baru. Tekan Batal untuk mempertahankan nama saat ini.",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}: memerlukan {missing}, yang tidak ada catatannya. Terapkan lagi dengan kolom itu terisi untuk mengganti namanya.",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "Ubah jumlah instans untuk {slug}? CashPilot akan mengganti kontainer yang ada di mesin tempat Anda mengubah jumlahnya.",
-    "source": "ea83c8f857e0"
+    "text": "Ubah jumlah instans untuk {slug}? CashPilotClub akan mengganti kontainer yang ada di mesin tempat Anda mengubah jumlahnya.",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "Saya memahami kontainer ini menggunakan image pihak ketiga dan akan menerima kredensial akun saya.",
@@ -3324,8 +3324,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Nilai-nilai ini dibaca dari lingkungan saat CashPilot dimulai, sehingga mengubahnya di sini tidak berpengaruh. Setel di <code>docker-compose.yml</code> Anda lalu jalankan <code>docker compose up -d</code>, atau ubah di template Unraid lalu terapkan. Keduanya membuat ulang kontainer; memulai ulang saja tetap memakai nilai lama. Menyimpan akan menyimpan nilainya, tetapi tidak ada yang membacanya kembali — kolom ini dipertahankan agar nilai tersimpan yang sudah ada tetap terlihat dan tidak menghilang.",
-    "source": "921a22ea4746"
+    "text": "Nilai-nilai ini dibaca dari lingkungan saat CashPilotClub dimulai, sehingga mengubahnya di sini tidak berpengaruh. Setel di <code>docker-compose.yml</code> Anda lalu jalankan <code>docker compose up -d</code>, atau ubah di template Unraid lalu terapkan. Keduanya membuat ulang kontainer; memulai ulang saja tetap memakai nilai lama. Menyimpan akan menyimpan nilainya, tetapi tidak ada yang membacanya kembali — kolom ini dipertahankan agar nilai tersimpan yang sudah ada tetap terlihat dan tidak menghilang.",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "Hanya pengaturan yang tidak terkunci yang muncul di sini.",
@@ -3396,16 +3396,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "Perbarui CashPilot Desktop",
-    "source": "8cd91e4b89f6"
+    "text": "Perbarui CashPilotClub Desktop",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "Jalankan CashPilot Desktop dengan variabel lingkungan CASHPILOT_EARNER_SECRETS=file, lalu terapkan ulang setiap aplikasi penghasil",
-    "source": "38927a7dedc3"
+    "text": "Jalankan CashPilotClub Desktop dengan variabel lingkungan CASHPILOT_EARNER_SECRETS=file, lalu terapkan ulang setiap aplikasi penghasil",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, other {Terapkan ulang # aplikasi penghasil di CashPilot Desktop}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, other {Terapkan ulang # aplikasi penghasil di CashPilotClub Desktop}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "Mode file aktif",
@@ -3596,12 +3596,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "CashPilot tidak dapat membaca daftar worker, sehingga tidak mengenal host ini",
-    "source": "9157804752dc"
+    "text": "CashPilotClub tidak dapat membaca daftar worker, sehingga tidak mengenal host ini",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "CashPilot tidak tahu host mana yang menjalankan layanan ini",
-    "source": "816e33fb1daa"
+    "text": "CashPilotClub tidak tahu host mana yang menjalankan layanan ini",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, other {# host}} tidak melapor.",
@@ -3612,40 +3612,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "Tambahkan dulu sebuah mesin dan layanan ke CashPilot.",
-    "source": "889b7a55ba37"
+    "text": "Tambahkan dulu sebuah mesin dan layanan ke CashPilotClub.",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "ID yang tidak dipakai CashPilot saat menerapkan, seperti ID dari sebelum Anda memakai CashPilot. ID ini disimpan di sini dan ditawarkan saat Anda menerapkan layanan ini lagi. CashPilot tidak menganggapnya sedang berjalan di mesin.",
-    "source": "1222dcc6da78"
+    "text": "ID yang tidak dipakai CashPilotClub saat menerapkan, seperti ID dari sebelum Anda memakai CashPilotClub. ID ini disimpan di sini dan ditawarkan saat Anda menerapkan layanan ini lagi. CashPilotClub tidak menganggapnya sedang berjalan di mesin.",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "File cadangan yang dibuat atau dipulihkan CashPilot ini. Memulihkannya lagi tidak memerlukan konfirmasi ketik.",
-    "source": "c916e75a48d6"
+    "text": "File cadangan yang dibuat atau dipulihkan CashPilotClub ini. Memulihkannya lagi tidak memerlukan konfirmasi ketik.",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "Mesin",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "Dilaporkan oleh node itu sendiri, tidak diperiksa oleh CashPilot.",
-    "source": "8c16b4ce487d"
+    "text": "Dilaporkan oleh node itu sendiri, tidak diperiksa oleh CashPilotClub.",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "Ubah",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "Ubah {label} dari {service} di {box}? CashPilot membangun ulang instans layanan ini di worker ini beserta salinan via proxy-nya yang sedang berjalan. Penyedia mungkin melihat perangkat baru.",
-    "source": "d0238e8da5c3"
+    "text": "Ubah {label} dari {service} di {box}? CashPilotClub membangun ulang instans layanan ini di worker ini beserta salinan via proxy-nya yang sedang berjalan. Penyedia mungkin melihat perangkat baru.",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "Tidak dapat mengubah ID: {error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "CashPilot membuat ulang kontainer {service} di {box} dengan ID baru, dan tidak mengubah apa pun selain itu. Bagi penyedia, ini perangkat baru. Salinan tambahan dan salinan via proxy-nya di mesin ini mendapat ID yang dibuat dari ID baru: yang sedang berjalan berubah sekarang, dan salinan via proxy yang berhenti mempertahankan ID lamanya sampai Anda menambahkannya lagi ke proxy-nya.",
-    "source": "e15809d1ec04"
+    "text": "CashPilotClub membuat ulang kontainer {service} di {box} dengan ID baru, dan tidak mengubah apa pun selain itu. Bagi penyedia, ini perangkat baru. Salinan tambahan dan salinan via proxy-nya di mesin ini mendapat ID yang dibuat dari ID baru: yang sedang berjalan berubah sekarang, dan salinan via proxy yang berhenti mempertahankan ID lamanya sampai Anda menambahkannya lagi ke proxy-nya.",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}: catatan perubahan: {notes}",
@@ -3712,16 +3712,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "Lupakan ID perangkat ini? CashPilot tidak akan dapat menampilkan atau menawarkannya lagi.",
-    "source": "0e57c8cfbdd7"
+    "text": "Lupakan ID perangkat ini? CashPilotClub tidak akan dapat menampilkan atau menawarkannya lagi.",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "Tidak dapat melupakan ID: {error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "Lupakan ID perangkat ini? Worker tidak pernah mengonfirmasi penerapan ini, sehingga mesin mungkin masih mulai berjalan dengan ID ini. CashPilot kemudian tidak akan memperingatkan Anda sebelum mesin lain memakai ID yang sama.",
-    "source": "40cf3f90a7e0"
+    "text": "Lupakan ID perangkat ini? Worker tidak pernah mengonfirmasi penerapan ini, sehingga mesin mungkin masih mulai berjalan dengan ID ini. CashPilotClub kemudian tidak akan memperingatkan Anda sebelum mesin lain memakai ID yang sama.",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "Tidak dapat memuat layanan dan mesin: {error}",
@@ -3752,8 +3752,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "CashPilot tidak menyimpan ID sebelumnya untuk kolom ini.",
-    "source": "677ffa49245a"
+    "text": "CashPilotClub tidak menyimpan ID sebelumnya untuk kolom ini.",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "Tidak dapat membaca ID sebelumnya: {error}",
@@ -3844,12 +3844,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "Biarkan kosong untuk memakai image katalog. Image kustom menerima kredensial {name} Anda dan berjalan dengan hak yang persis sama seperti yang diberikan katalog kepada {name}: tanpa kapabilitas, perangkat, atau port tambahan. CashPilot mempertahankannya pada setiap penerapan ulang sampai Anda mengosongkan kolom ini.",
-    "source": "bcac1b8bed10"
+    "text": "Biarkan kosong untuk memakai image katalog. Image kustom menerima kredensial {name} Anda dan berjalan dengan hak yang persis sama seperti yang diberikan katalog kepada {name}: tanpa kapabilitas, perangkat, atau port tambahan. CashPilotClub mempertahankannya pada setiap penerapan ulang sampai Anda mengosongkan kolom ini.",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "Biarkan kosong untuk memakai image katalog (<code>{image}</code>). Image kustom menerima kredensial {name} Anda dan berjalan dengan hak yang persis sama seperti yang diberikan katalog kepada {name}: tanpa kapabilitas, perangkat, atau port tambahan. CashPilot mempertahankannya pada setiap penerapan ulang sampai Anda mengosongkan kolom ini.",
-    "source": "b76b9110a48e"
+    "text": "Biarkan kosong untuk memakai image katalog (<code>{image}</code>). Image kustom menerima kredensial {name} Anda dan berjalan dengan hak yang persis sama seperti yang diberikan katalog kepada {name}: tanpa kapabilitas, perangkat, atau port tambahan. CashPilotClub mempertahankannya pada setiap penerapan ulang sampai Anda mengosongkan kolom ini.",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "Image",
@@ -3896,8 +3896,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "CASHPILOT_ENCRYPTION_KEY berisi kunci yang sama. Hapus salinan di folder data, dan sejak itu CashPilot membaca kunci dari variabel tersebut.",
-    "source": "40c7bb91f6c6"
+    "text": "CASHPILOT_ENCRYPTION_KEY berisi kunci yang sama. Hapus salinan di folder data, dan sejak itu CashPilotClub membaca kunci dari variabel tersebut.",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "Tidak dapat memuat status kunci: {error}",
@@ -3920,8 +3920,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "Setelah ini, CashPilot hanya dapat membaca kredensial Anda dengan kunci yang Anda simpan di luar folder data. Pastikan salinan itu aman terlebih dahulu.",
-    "source": "53358aec8075"
+    "text": "Setelah ini, CashPilotClub hanya dapat membaca kredensial Anda dengan kunci yang Anda simpan di luar folder data. Pastikan salinan itu aman terlebih dahulu.",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "Hapus {path}?",
@@ -3980,16 +3980,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "CashPilot menambahkan perangkat ini dengan kredensial yang tersimpan di Pengaturan → Pengumpulan penghasilan.",
-    "source": "ad42c6e9163b"
+    "text": "CashPilotClub menambahkan perangkat ini dengan kredensial yang tersimpan di Pengaturan → Pengumpulan penghasilan.",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "Buka tautan",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "Penyedia belum mengenal perangkat baru ini. CashPilot terus mencoba menambahkannya selama satu hari dan memberi tahu Anda jika tidak berhasil.",
-    "source": "c886f09ad469"
+    "text": "Penyedia belum mengenal perangkat baru ini. CashPilotClub terus mencoba menambahkannya selama satu hari dan memberi tahu Anda jika tidak berhasil.",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "Tautkan perangkat ini ke akun Anda",
@@ -4132,8 +4132,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "Ini berlaku untuk semua orang yang menggunakan CashPilot ini.",
-    "source": "6fbabfb723b7"
+    "text": "Ini berlaku untuk semua orang yang menggunakan CashPilotClub ini.",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "Tunda",
@@ -4500,8 +4500,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, other {# mesin masih memakai}} nama perangkat yang didapat setiap mesin sebelum CashPilot memberi setiap mesin namanya sendiri, sehingga {slug} mungkin menghitungnya sebagai satu perangkat.",
-    "source": "59f81dcef729"
+    "text": "{n, plural, other {# mesin masih memakai}} nama perangkat yang didapat setiap mesin sebelum CashPilotClub memberi setiap mesin namanya sendiri, sehingga {slug} mungkin menghitungnya sebagai satu perangkat.",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "Memeriksa file...",
@@ -4528,8 +4528,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "CashPilot ini mengenali file ini:",
-    "source": "2de7f6710bbc"
+    "text": "CashPilotClub ini mengenali file ini:",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "Identitas ini berjalan, atau mungkin sedang dimulai, di {boxes}. Dua mesin dengan satu identitas terlihat oleh penyedia sebagai satu node, yang mungkin digabungkan atau diblokir olehnya. Hapus dulu di sana.",
@@ -4564,8 +4564,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "File ini tidak dibuat oleh CashPilot ini, sehingga CashPilot tidak dapat mengetahui identitas atau dompet siapa yang ada di dalamnya. Pulihkan hanya file yang Anda buat sendiri. Untuk melanjutkan, ketik <strong>{service}</strong>:",
-    "source": "4fea2e3af5bf"
+    "text": "File ini tidak dibuat oleh CashPilotClub ini, sehingga CashPilotClub tidak dapat mengetahui identitas atau dompet siapa yang ada di dalamnya. Pulihkan hanya file yang Anda buat sendiri. Untuk melanjutkan, ketik <strong>{service}</strong>:",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "volume <code>{volume}</code> di <code>{target}</code>",
@@ -4588,8 +4588,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "Pool menahan hadiah sampai ambang pembayarannya. CashPilot mencantumkan saldo pool yang dilacak sebagai terakumulasi. Pembayaran masuk ke dompet Anda.",
-    "source": "70399bcd4de1"
+    "text": "Pool menahan hadiah sampai ambang pembayarannya. CashPilotClub mencantumkan saldo pool yang dilacak sebagai terakumulasi. Pembayaran masuk ke dompet Anda.",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "Pool menyimpan saldo Anda di akunnya sampai Anda meminta penarikan. Periksa saldonya di dasbor pool.",
@@ -4608,8 +4608,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "Layanan ini memiliki NET_ADMIN, sehingga dapat mengubah jaringan namespace-nya sendiri. CashPilot memberinya namespace sendiri yang satu-satunya jalan keluarnya adalah gerbang yang memuat firewall proxy. Layanan ini tetap kurang terbatasi dibanding layanan tanpa hak itu.",
-    "source": "236da6f8dfea"
+    "text": "Layanan ini memiliki NET_ADMIN, sehingga dapat mengubah jaringan namespace-nya sendiri. CashPilotClub memberinya namespace sendiri yang satu-satunya jalan keluarnya adalah gerbang yang memuat firewall proxy. Layanan ini tetap kurang terbatasi dibanding layanan tanpa hak itu.",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "Layanan ini memiliki NET_RAW, sehingga dapat mengirim paket mentah. Paket itu hanya sampai ke gerbangnya, tetapi layanan ini kurang terbatasi dibanding layanan tanpa hak itu.",
@@ -4704,8 +4704,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "CashPilot tidak dapat membaca penghasilan layanan kustom. Periksa di dasbor penyedia itu sendiri.",
-    "source": "5846619cded4"
+    "text": "CashPilotClub tidak dapat membaca penghasilan layanan kustom. Periksa di dasbor penyedia itu sendiri.",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "{name} menonaktifkan akun ini, sehingga saldo yang ditampilkan adalah yang terakhir terbaca dan tidak dapat diperbarui. Kredensialnya tidak bermasalah; hanya {name} yang dapat mengaktifkannya kembali.",
@@ -4744,8 +4744,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "CashPilot belum membaca saldo untuk layanan ini",
-    "source": "73c257f143f3"
+    "text": "CashPilotClub belum membaca saldo untuk layanan ini",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "Docker tidak dapat melaporkan statistik kontainer ini",
@@ -4768,8 +4768,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "CashPilot tidak dapat membaca saldo ini — periksa kredensial pelacakan penghasilan",
-    "source": "34601e994d8f"
+    "text": "CashPilotClub tidak dapat membaca saldo ini — periksa kredensial pelacakan penghasilan",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "Docker tidak dapat melaporkan statistik untuk layanan ini",
@@ -4796,8 +4796,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "Dijalankan di luar CashPilot — kelola di tempat Anda menjalankannya",
-    "source": "37077c1b09f6"
+    "text": "Dijalankan di luar CashPilotClub — kelola di tempat Anda menjalankannya",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "Lihat detail pembayaran",
@@ -4848,8 +4848,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "Kontainer ini dijalankan di luar CashPilot, sehingga CashPilot tidak dapat menghentikan, memulai ulang, atau membaca log-nya.",
-    "source": "4ba7f3416f63"
+    "text": "Kontainer ini dijalankan di luar CashPilotClub, sehingga CashPilotClub tidak dapat menghentikan, memulai ulang, atau membaca log-nya.",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "tidak stabil · {crashes, plural, other {# kali crash}}",
@@ -4900,8 +4900,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot secara aktif menolak kunci bersama untuk {n, plural, =1 {worker ini} other {worker-worker ini}} karena pendaftaran tidak pernah selesai. Tingkatkan ke worker versi 1.0.0 atau yang lebih baru. Untuk worker Docker, pastikan /data dapat ditulis dan persisten. Lalu buka Armada dan hapus {n, plural, =1 {worker itu} other {worker-worker itu}} agar {n, plural, =1 {worker itu} other {worker-worker itu}} dapat mendaftar lagi.",
-    "source": "08eb81ec2389"
+    "text": "CashPilotClub secara aktif menolak kunci bersama untuk {n, plural, =1 {worker ini} other {worker-worker ini}} karena pendaftaran tidak pernah selesai. Tingkatkan ke worker versi 1.0.0 atau yang lebih baru. Untuk worker Docker, pastikan /data dapat ditulis dan persisten. Lalu buka Armada dan hapus {n, plural, =1 {worker itu} other {worker-worker itu}} agar {n, plural, =1 {worker itu} other {worker-worker itu}} dapat mendaftar lagi.",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "Layanan diperbarui",
@@ -4956,8 +4956,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot tidak dapat membaca {names}. Lonceng mencantumkan kesalahannya.",
-    "source": "b886fc22994e"
+    "text": "CashPilotClub tidak dapat membaca {names}. Lonceng mencantumkan kesalahannya.",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "Jalankan pengumpulan untuk memeriksa login yang tersimpan.",
@@ -4972,8 +4972,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot hanya menampilkan penghasilan untuk layanan yang login-nya Anda tambahkan di sini.",
-    "source": "3430891c5d70"
+    "text": "CashPilotClub hanya menampilkan penghasilan untuk layanan yang login-nya Anda tambahkan di sini.",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, other {# kolektor kekurangan satu nilai}}",
@@ -4984,8 +4984,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot melewati {names} sampai setiap nilai wajib diisi.",
-    "source": "48bd0b681e21"
+    "text": "CashPilotClub melewati {names} sampai setiap nilai wajib diisi.",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "Pengumpulan telah berhenti",
@@ -5064,16 +5064,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot mungkin tidak sedang membaca saldo tersebut sekarang. Simpan login baru.",
-    "source": "432f3d3e8b5c"
+    "text": "CashPilotClub mungkin tidak sedang membaca saldo tersebut sekarang. Simpan login baru.",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "Login {name} akan segera kedaluwarsa",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "Login ini mungkin berhenti berfungsi sekitar {date}. Perbarui agar CashPilot tetap dapat membaca saldo tersebut.",
-    "source": "ad4e85c389d1"
+    "text": "Login ini mungkin berhenti berfungsi sekitar {date}. Perbarui agar CashPilotClub tetap dapat membaca saldo tersebut.",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "Login ini mendekati masa berlakunya yang biasa. Perbarui sebelum pengumpulan berhenti.",
@@ -5084,8 +5084,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "Perbarui worker CashPilot di {boxes}.",
-    "source": "36131035f17b"
+    "text": "Perbarui worker CashPilotClub di {boxes}.",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "Beberapa pemeriksaan gagal dimuat. Muat ulang halaman untuk mencoba lagi.",
@@ -5360,12 +5360,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "Lupakan penerapan {slug} di mesin itu? Ini hanya menghapus catatan CashPilot; tidak ada kontainer yang disentuh.",
-    "source": "a619c9bfef43"
+    "text": "Lupakan penerapan {slug} di mesin itu? Ini hanya menghapus catatan CashPilotClub; tidak ada kontainer yang disentuh.",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "Lupakan penerapan {slug}? Ini hanya menghapus catatan CashPilot; tidak ada kontainer yang disentuh.",
-    "source": "7af6ffd691b5"
+    "text": "Lupakan penerapan {slug}? Ini hanya menghapus catatan CashPilotClub; tidak ada kontainer yang disentuh.",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "Penerapan {slug} dilupakan",
@@ -5440,8 +5440,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "CashPilot tidak dapat membaca stempel waktu ini",
-    "source": "c9df710210d0"
+    "text": "CashPilotClub tidak dapat membaca stempel waktu ini",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "Pembaruan sudah berjalan — dasbor dapat dimulai ulang kapan saja. Muat ulang halaman ini dalam satu menit.",
@@ -5452,8 +5452,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "Perbarui CashPilot sekarang? Ini akan menarik image terbaru dari seri yang Anda patok dan membuat ulang kontainer CashPilot — dasbor akan hilang sebentar.",
-    "source": "8b9009df5984"
+    "text": "Perbarui CashPilotClub sekarang? Ini akan menarik image terbaru dari seri yang Anda patok dan membuat ulang kontainer CashPilotClub — dasbor akan hilang sebentar.",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "Perbarui worker sekarang? Ini akan menarik image worker terbaru dari seri yang Anda patok dan membuat ulang worker. Dasbor tetap seperti adanya; perbarui dasbor dengan docker compose pull && docker compose up -d.",
@@ -5476,16 +5476,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "CashPilot menampilkan rilis baru untuk server ini dan tidak pernah memperbaruinya. Pilih Diizinkan untuk memperbaruinya dari sini. Pipeline Anda sendiri tetap dapat memperbaruinya dalam kedua kasus.",
-    "source": "28c5bff3be2d"
+    "text": "CashPilotClub menampilkan rilis baru untuk server ini dan tidak pernah memperbaruinya. Pilih Diizinkan untuk memperbaruinya dari sini. Pipeline Anda sendiri tetap dapat memperbaruinya dalam kedua kasus.",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "Pembaruan dari CashPilot",
-    "source": "c161e26b8dc3"
+    "text": "Pembaruan dari CashPilotClub",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "Terkunci di server: worker-nya menyetel CASHPILOT_UPGRADE_MODE, jadi CashPilot hanya mengumumkan rilis baru di sini. Perbarui di luar CashPilot.",
-    "source": "09dd4b13ce3f"
+    "text": "Terkunci di server: worker-nya menyetel CASHPILOT_UPGRADE_MODE, jadi CashPilotClub hanya mengumumkan rilis baru di sini. Perbarui di luar CashPilotClub.",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "Diizinkan",
@@ -5504,12 +5504,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Instalasi ini tidak dikelola oleh Docker Compose, sehingga CashPilot tidak dapat memperbarui dirinya sendiri. Perbarui secara manual: tarik image baru, lalu buat ulang kontainer <code>cashpilot-ui</code> dan <code>cashpilot-worker</code> dengan cara yang sama seperti saat Anda membuatnya. Jika instalasi mengunci tag image, atur tag baru sebelum membuat ulang kontainer.",
-    "source": "ac863f02a9f4"
+    "text": "Instalasi ini tidak dikelola oleh Docker Compose, sehingga CashPilotClub tidak dapat memperbarui dirinya sendiri. Perbarui secara manual: tarik image baru, lalu buat ulang kontainer <code>cashpilot-ui</code> dan <code>cashpilot-worker</code> dengan cara yang sama seperti saat Anda membuatnya. Jika instalasi mengunci tag image, atur tag baru sebelum membuat ulang kontainer.",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "Memasang patch terbaru dari seri yang Anda patok dan membuat ulang kontainer CashPilot.",
-    "source": "176e12d00ff9"
+    "text": "Memasang patch terbaru dari seri yang Anda patok dan membuat ulang kontainer CashPilotClub.",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "Atau salin baris dari \"# BEGIN socket proxy policy\" sampai \"# END socket proxy policy\", serta baris CASHPILOT_PROXY_POLICY, dari",
@@ -5648,12 +5648,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "Tidak ada yang dihapus dari {box}. Data {slug} di sana menyimpan identitas node atau dompet, dan CashPilot Desktop menghapusnya hanya di komputer itu. Untuk menghapus kontainernya saja, tekan Hapus lagi dan pertahankan datanya.",
-    "source": "4252842e7b7c"
+    "text": "Tidak ada yang dihapus dari {box}. Data {slug} di sana menyimpan identitas node atau dompet, dan CashPilotClub Desktop menghapusnya hanya di komputer itu. Untuk menghapus kontainernya saja, tekan Hapus lagi dan pertahankan datanya.",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "Tidak ada yang dihapus dari {box}. Data {slug} di sana berisi pemulihan sebagian, dan CashPilot Desktop menghapusnya hanya di komputer itu. Penghapusan tidak dapat selesai selama data itu masih ada: hapus di CashPilot Desktop pada komputer itu.",
-    "source": "22ef38bd862f"
+    "text": "Tidak ada yang dihapus dari {box}. Data {slug} di sana berisi pemulihan sebagian, dan CashPilotClub Desktop menghapusnya hanya di komputer itu. Penghapusan tidak dapat selesai selama data itu masih ada: hapus di CashPilotClub Desktop pada komputer itu.",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}. {notes}",
@@ -5720,12 +5720,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "CashPilot membuat dompet baru untuk {slug} di {box}. 12 kata ini adalah frasa pemulihannya. CashPilot tidak menyimpannya.",
-    "source": "91e43e86572f"
+    "text": "CashPilotClub membuat dompet baru untuk {slug} di {box}. 12 kata ini adalah frasa pemulihannya. CashPilotClub tidak menyimpannya.",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "CashPilot tidak pernah menyimpan frasa pemulihan. Frasa itu hanya ada di volume data milik node sendiri, di mesin yang menjalankannya. Frasa dompet baru ditampilkan sekali, tepat setelah penerapan: catatlah. Penerapan ulang mempertahankan dompet yang sudah dimiliki node.",
-    "source": "32f991eead56"
+    "text": "CashPilotClub tidak pernah menyimpan frasa pemulihan. Frasa itu hanya ada di volume data milik node sendiri, di mesin yang menjalankannya. Frasa dompet baru ditampilkan sekali, tepat setelah penerapan: catatlah. Penerapan ulang mempertahankan dompet yang sudah dimiliki node.",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "Gunakan dompet yang sudah saya miliki",
@@ -5828,8 +5828,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "Pasang aplikasi di perangkat Anda, lalu CashPilot akan melacak penghasilan Anda secara otomatis.",
-    "source": "c124df6b46f5"
+    "text": "Pasang aplikasi di perangkat Anda, lalu CashPilotClub akan melacak penghasilan Anda secara otomatis.",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "Tidak dapat memuat layanan. Apakah API berjalan?",
@@ -5848,8 +5848,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>Hanya {platforms}.</strong> Tidak ada image Docker, jadi CashPilot tidak dapat menerapkannya.",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>Hanya {platforms}.</strong> Tidak ada image Docker, jadi CashPilotClub tidak dapat menerapkannya.",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "Tidak ada layanan untuk kategori yang dipilih.",
@@ -5892,8 +5892,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>Pool yang dilacak.</strong> CashPilot tidak menjalankan penambang untuknya. Arahkan penambang Anda sendiri ke pool, lalu simpan alamat pembayaran Anda, dan CashPilot akan membaca saldo yang disimpan pool untuk Anda.",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>Pool yang dilacak.</strong> CashPilotClub tidak menjalankan penambang untuknya. Arahkan penambang Anda sendiri ke pool, lalu simpan alamat pembayaran Anda, dan CashPilotClub akan membaca saldo yang disimpan pool untuk Anda.",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "Pool yang dilacak — penambang Anda, alamat pembayaran Anda",
@@ -5992,16 +5992,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilot tidak punya reset lewat e-mail. Siapa pun yang menjalankan server dapat melakukannya dari konsol kontainer CashPilot UI: <code>python -m app.users list</code> menampilkan akun-akunnya, lalu <code>python -m app.users reset-password USERNAME</code> menetapkan kata sandi baru. Layanan, penghasilan, dan kredensial tersimpan Anda tidak terpengaruh. Jangan hapus volume data: itu akan menghapus kredensial tersimpan Anda. Langkah lengkap: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "CashPilotClub tidak punya reset lewat e-mail. Siapa pun yang menjalankan server dapat melakukannya dari konsol kontainer CashPilotClub UI: <code>python -m app.users list</code> menampilkan akun-akunnya, lalu <code>python -m app.users reset-password USERNAME</code> menetapkan kata sandi baru. Layanan, penghasilan, dan kredensial tersimpan Anda tidak terpengaruh. Jangan hapus volume data: itu akan menghapus kredensial tersimpan Anda. Langkah lengkap: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "Sudah punya akun? <a href=\"{base}/login\">Masuk</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "Masuk ke instans CashPilot Anda",
-    "source": "acec6631f063"
+    "text": "Masuk ke instans CashPilotClub Anda",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "Masuk",
@@ -6100,8 +6100,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "Beranda CashPilot",
-    "source": "dc5d32853859"
+    "text": "Beranda CashPilotClub",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "Aktivitas",
@@ -6276,8 +6276,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "Katalog Layanan - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "Katalog Layanan - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "Tandai sebagai sudah diklaim atau dilewati.",
@@ -6748,8 +6748,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "Dasbor - CashPilot",
-    "source": "91edd9180b19"
+    "text": "Dasbor - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "Semua kontainer",
@@ -6792,8 +6792,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Selesai, Tunda, dan Bisukan berlaku untuk semua orang yang menggunakan CashPilot ini.",
-    "source": "a436348b1e60"
+    "text": "Selesai, Tunda, dan Bisukan berlaku untuk semua orang yang menggunakan CashPilotClub ini.",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "Pengaturan notifikasi",
@@ -6868,8 +6868,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} bukan penyedia yang dikenal CashPilot. Atur ke salah satu dari {providers}, atau hapus untuk menonaktifkan CAPTCHA saat masuk.",
-    "source": "7adcb11886ec"
+    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} bukan penyedia yang dikenal CashPilotClub. Atur ke salah satu dari {providers}, atau hapus untuk menonaktifkan CAPTCHA saat masuk.",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} bukan alamat IPv4",
@@ -6900,8 +6900,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "{name} memerlukan GPU {vendor}, dan CashPilot tidak dapat mengetahui render node mana yang akan diteruskan worker ini: {exc} Jadi tidak ada ekspor compose untuk worker ini. Terapkan dari dasbor.",
-    "source": "b2de9b7e99d0"
+    "text": "{name} memerlukan GPU {vendor}, dan CashPilotClub tidak dapat mengetahui render node mana yang akan diteruskan worker ini: {exc} Jadi tidak ada ekspor compose untuk worker ini. Terapkan dari dasbor.",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "{name} memerlukan GPU {vendor}, yang diteruskan file compose melalui render node mesin tempat file itu berjalan, dan render node itu berbeda dari mesin ke mesin. Ekspor untuk worker yang akan menjalankannya (worker_id), agar file menyebut node milik worker itu, atau terapkan dari dasbor.",
@@ -6912,8 +6912,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "{name} hanya berjalan di balik pagar LAN worker CashPilot, jadi tidak ada ekspor Compose untuknya. Terapkan dari dasbor.",
-    "source": "0f8acb4e1a2a"
+    "text": "{name} hanya berjalan di balik pagar LAN worker CashPilotClub, jadi tidak ada ekspor Compose untuknya. Terapkan dari dasbor.",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "Layanan {slug} tidak punya image Docker",
@@ -6928,8 +6928,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "CashPilot mengatur sendiri variabel {env_prefix}, jadi worker menolak {key}",
-    "source": "57a39b65ad08"
+    "text": "CashPilotClub mengatur sendiri variabel {env_prefix}, jadi worker menolak {key}",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "Perintah harus satu baris dengan paling banyak {max_command} karakter",
@@ -6984,8 +6984,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "Tidak dapat menyimpan kunci enkripsi kredensial ke {fernet_key_file}: {fernet_key_persist_error}. Kredensial yang dienkripsi sekarang tidak akan pernah dapat dibaca lagi setelah mulai ulang, jadi CashPilot menolak untuk dijalankan. Perbaiki izin atau mount volume untuk direktori data (CASHPILOT_DATA_DIR), berikan kunci lewat CASHPILOT_ENCRYPTION_KEY atau CASHPILOT_ENCRYPTION_KEY_FILE, atau setel CASHPILOT_ALLOW_EPHEMERAL_KEY=true jika Anda memang menginginkan instans sekali pakai.",
-    "source": "03003e0a9cb6"
+    "text": "Tidak dapat menyimpan kunci enkripsi kredensial ke {fernet_key_file}: {fernet_key_persist_error}. Kredensial yang dienkripsi sekarang tidak akan pernah dapat dibaca lagi setelah mulai ulang, jadi CashPilotClub menolak untuk dijalankan. Perbaiki izin atau mount volume untuk direktori data (CASHPILOT_DATA_DIR), berikan kunci lewat CASHPILOT_ENCRYPTION_KEY atau CASHPILOT_ENCRYPTION_KEY_FILE, atau setel CASHPILOT_ALLOW_EPHEMERAL_KEY=true jika Anda memang menginginkan instans sekali pakai.",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "kunci enkripsi kredensial bersifat sementara",
@@ -7000,8 +7000,8 @@
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "CashPilot tidak dapat membaca GPU mesin ini ({reason}), jadi tidak dapat memilih render node {vendor_names} yang akan diteruskan.",
-    "source": "b73484934fda"
+    "text": "CashPilotClub tidak dapat membaca GPU mesin ini ({reason}), jadi tidak dapat memilih render node {vendor_names} yang akan diteruskan.",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "{path} kosong",
@@ -7132,8 +7132,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "Worker ini tidak memiliki runtime gVisor yang terdaftar dengan --network=host (runsc-hostnet), yang diperlukan DNS Docker di jaringan CashPilot. Jalankan perintah instalasi gVisor dari halaman Armada, atau biarkan {service} pada Standar.",
-    "source": "0436edbadb93"
+    "text": "Worker ini tidak memiliki runtime gVisor yang terdaftar dengan --network=host (runsc-hostnet), yang diperlukan DNS Docker di jaringan CashPilotClub. Jalankan perintah instalasi gVisor dari halaman Armada, atau biarkan {service} pada Standar.",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "{service} memerlukan raw socket, dan worker ini tidak memiliki runtime gVisor yang terdaftar dengan --network=host dan --net-raw (runsc-hostnet-raw). Jalankan perintah instalasi gVisor dari halaman Armada, atau biarkan {service} pada Standar.",
@@ -7444,8 +7444,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "Tidak memperbarui: proxy socket Docker akan menolak membuat ulang {refused}. Compose akan berhenti di tengah jalan. Folder host dapat diizinkan dengan menambahkannya ke {env} di file .env di samping file compose Anda; hal lain apa pun harus dihapus dari layanan CashPilot di file tersebut, atau perbarui secara manual: {manual}",
-    "source": "2e437d7e9e17"
+    "text": "Tidak memperbarui: proxy socket Docker akan menolak membuat ulang {refused}. Compose akan berhenti di tengah jalan. Folder host dapat diizinkan dengan menambahkannya ke {env} di file .env di samping file compose Anda; hal lain apa pun harus dihapus dari layanan CashPilotClub di file tersebut, atau perbarui secara manual: {manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "Tidak memperbarui: {drift}. Ini terjadi saat port atau alamat diatur di baris perintah (misalnya CASHPILOT_UI_PORT=8088 docker compose up -d). Pembaruan tidak dapat melihat shell Anda, hanya file .env di samping file compose Anda. Letakkan nilainya di sana, atau perbarui secara manual: {manual}",
@@ -7584,8 +7584,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "{image} menjalankan sistem init sebagai proses utamanya (/sbin/init, biasanya systemd), yang memerlukan kontainer privileged dengan pohon cgroup host. CashPilot tidak pernah memberikan itu, jadi kontainer akan langsung keluar dan terus dimulai ulang tanpa henti. Gunakan tag non-init dari image itu (sering ':lite') atau image katalog.",
-    "source": "0433645c9a30"
+    "text": "{image} menjalankan sistem init sebagai proses utamanya (/sbin/init, biasanya systemd), yang memerlukan kontainer privileged dengan pohon cgroup host. CashPilotClub tidak pernah memberikan itu, jadi kontainer akan langsung keluar dan terus dimulai ulang tanpa henti. Gunakan tag non-init dari image itu (sering ':lite') atau image katalog.",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "Pengaturan runtime memberi {slug} runtime {runtime}, yang tidak disediakan daemon Docker host ini. Tersedia: {available}. Daftarkan di /etc/docker/daemon.json lalu mulai ulang Docker, atau ubah CASHPILOT_CONTAINER_RUNTIME.",
@@ -7720,16 +7720,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "Host atau port berubah, jadi ketik {what} lagi, atau centang {remove} untuk menyimpan tanpa {n, plural, =1 {nilai itu} other {nilai-nilai itu}}. CashPilot tidak pernah mengirim rahasia tersimpan ke server selain server tempat rahasia itu dimasukkan.",
-    "source": "e30203aa0900"
+    "text": "Host atau port berubah, jadi ketik {what} lagi, atau centang {remove} untuk menyimpan tanpa {n, plural, =1 {nilai itu} other {nilai-nilai itu}}. CashPilotClub tidak pernah mengirim rahasia tersimpan ke server selain server tempat rahasia itu dimasukkan.",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "Host harus berupa nama host atau alamat IPv4",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "Server login berubah, jadi ketik {what} lagi. CashPilot tidak pernah mengirim rahasia tersimpan ke server selain server tempat rahasia itu dimasukkan.",
-    "source": "5ca16855de92"
+    "text": "Server login berubah, jadi ketik {what} lagi. CashPilotClub tidak pernah mengirim rahasia tersimpan ke server selain server tempat rahasia itu dimasukkan.",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "Server login harus berupa URL https:// tanpa nama pengguna, kata sandi, query, atau fragmen",
@@ -7844,12 +7844,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "Kontainer bernama {final} yang tidak dibuat oleh CashPilot menghalangi",
-    "source": "e5054c3d52f3"
+    "text": "Kontainer bernama {final} yang tidak dibuat oleh CashPilotClub menghalangi",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "Kontainer bernama {name} yang tidak dibuat oleh CashPilot menghalangi, jadi {keep} dan terowongannya dibiarkan seperti semula. Hapus atau ganti nama kontainer itu lalu terapkan lagi.",
-    "source": "c25bd71ca2c3"
+    "text": "Kontainer bernama {name} yang tidak dibuat oleh CashPilotClub menghalangi, jadi {keep} dan terowongannya dibiarkan seperti semula. Hapus atau ganti nama kontainer itu lalu terapkan lagi.",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why}, dan salinannya tidak dapat dipindahkan kembali ke {name} ({exc})",
@@ -7916,8 +7916,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "CashPilot tidak dapat menyimpan ke disk bahwa {name} {stopped, select, yes {telah dihentikan} other {tidak lagi dihentikan}} ({exc})",
-    "source": "5acd1f25ff29"
+    "text": "CashPilotClub tidak dapat menyimpan ke disk bahwa {name} {stopped, select, yes {telah dihentikan} other {tidak lagi dihentikan}} ({exc})",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "Tidak dapat mencatat bahwa {name} {stopped, select, yes {dihentikan} other {tidak lagi dihentikan}} ({exc}); kontainer itu dibiarkan seperti semula",
@@ -7972,8 +7972,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "{name} memegang {held, select, devices {perangkat host} requests {permintaan perangkat} gpu {izin GPU dari katalog} other {{caps}}}, yang tidak pernah didapat salinan via proxy, jadi {name} tidak dipindahkan, begitu pula salinan lain di terowongannya. Hapus {name}, lalu terapkan lagi dari CashPilot jika Anda menginginkannya.",
-    "source": "1b147a2e1e29"
+    "text": "{name} memegang {held, select, devices {perangkat host} requests {permintaan perangkat} gpu {izin GPU dari katalog} other {{caps}}}, yang tidak pernah didapat salinan via proxy, jadi {name} tidak dipindahkan, begitu pula salinan lain di terowongannya. Hapus {name}, lalu terapkan lagi dari CashPilotClub jika Anda menginginkannya.",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "{name} ditinggalkan oleh penerapan yang tidak selesai, jadi dibiarkan seperti semula",
@@ -7992,8 +7992,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "Ada jaringan bernama {name} yang tidak dibuat oleh CashPilot dan menghalangi",
-    "source": "0fa999060a6a"
+    "text": "Ada jaringan bernama {name} yang tidak dibuat oleh CashPilotClub dan menghalangi",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Tidak ada salinan via proxy dari {slug} melalui proxy {proxy_id} di worker ini",
@@ -8276,8 +8276,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "Node ini sudah punya dompet lain, dan CashPilot tidak mengganti dompet. Tampilkan dulu frasa pemulihannya dari dasbor; untuk mengganti dompet, hapus layanan beserta datanya. Tidak ada yang diterapkan.",
-    "source": "fdee605a814b"
+    "text": "Node ini sudah punya dompet lain, dan CashPilotClub tidak mengganti dompet. Tampilkan dulu frasa pemulihannya dari dasbor; untuk mengganti dompet, hapus layanan beserta datanya. Tidak ada yang diterapkan.",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "Node ini tidak punya file dompet.",
@@ -8288,20 +8288,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "File konfigurasi node bukan mapping YAML, jadi CashPilot tidak mengubahnya. Tidak ada yang diterapkan.",
-    "source": "eaa2355b49bb"
+    "text": "File konfigurasi node bukan mapping YAML, jadi CashPilotClub tidak mengubahnya. Tidak ada yang diterapkan.",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "File konfigurasi node bukan YAML yang valid, jadi CashPilot tidak mengubahnya. Perbaiki atau hapus file itu, lalu terapkan lagi. Tidak ada yang diterapkan.",
-    "source": "4ae8c0bb2920"
+    "text": "File konfigurasi node bukan YAML yang valid, jadi CashPilotClub tidak mengubahnya. Perbaiki atau hapus file itu, lalu terapkan lagi. Tidak ada yang diterapkan.",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "Image node tidak dapat membuat dompet. Tidak ada yang diterapkan.",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "Image node tidak mencetak dompet yang dapat dibaca CashPilot. Tidak ada yang diterapkan.",
-    "source": "0f084b7efb1e"
+    "text": "Image node tidak mencetak dompet yang dapat dibaca CashPilotClub. Tidak ada yang diterapkan.",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {Kata {list} bukan kata BIP-39.} other {Kata-kata {list} bukan kata BIP-39.}} Periksa ejaannya.",
@@ -8344,8 +8344,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "Halaman ini tidak memakai https, jadi CashPilot tidak dapat mengakses clipboard. Teksnya sudah dipilih, tekan Ctrl/Cmd+C.",
-    "source": "81096146b7ef"
+    "text": "Halaman ini tidak memakai https, jadi CashPilotClub tidak dapat mengakses clipboard. Teksnya sudah dipilih, tekan Ctrl/Cmd+C.",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "Terapkan <code>{image}</code> di setiap server, atau pasang <a href=\"https://github.com/GeiserX/CashPilot-android\">aplikasi Android</a> di ponsel Anda.",
@@ -8356,8 +8356,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Di komputer dengan <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a>, pilih <strong>Gabung ke CashPilot saya</strong> (saat pertama kali dijalankan, atau di Pengaturan pada <strong>Cara komputer ini berjalan</strong>). Tekan <strong>Salin</strong> di bawah dan tempel blok itu ke <strong>Tempel dari Tambah mesin</strong>.",
-    "source": "14729f773e66"
+    "text": "Di komputer dengan <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, pilih <strong>Gabung ke CashPilotClub saya</strong> (saat pertama kali dijalankan, atau di Pengaturan pada <strong>Cara komputer ini berjalan</strong>). Tekan <strong>Salin</strong> di bawah dan tempel blok itu ke <strong>Tempel dari Tambah mesin</strong>.",
+    "source": "fb0ab524429b"
   },
   "fleet.add.docker_env": {
     "text": "Untuk worker Docker, atur variabel lingkungan berikut:",
@@ -8372,8 +8372,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "Ini adalah kunci pendaftaran. Kunci ini adalah <code>CASHPILOT_API_KEY</code> pada kontainer UI jika variabel itu diatur. Jika tidak, CashPilot membuatnya di <code>/fleet/.fleet_key</code>. Gunakan kunci yang sama di semua worker. Setiap worker memakainya hanya untuk bergabung, lalu mendapatkan kuncinya sendiri.",
-    "source": "6f7086cbc990"
+    "text": "Ini adalah kunci pendaftaran. Kunci ini adalah <code>CASHPILOT_API_KEY</code> pada kontainer UI jika variabel itu diatur. Jika tidak, CashPilotClub membuatnya di <code>/fleet/.fleet_key</code>. Gunakan kunci yang sama di semua worker. Setiap worker memakainya hanya untuk bergabung, lalu mendapatkan kuncinya sendiri.",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "Halaman ini dibuka di alamat loopback, yang tidak dapat dijangkau server lain. Masukkan alamat LAN atau Tailscale server ini di <code>CASHPILOT_UI_URL</code>. Instalasi bawaan hanya mendengarkan di 127.0.0.1, jadi atur <code>CASHPILOT_BIND_ADDR</code> terlebih dahulu (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">caranya</a>).",
@@ -8400,8 +8400,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "Komputer dengan CashPilot Desktop",
-    "source": "e7d8fea6c6e0"
+    "text": "Komputer dengan CashPilotClub Desktop",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8416,8 +8416,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "Setiap mesin menjalankan satu worker CashPilot. Kontainer diurutkan sesuai urutan yang dilaporkan worker.",
-    "source": "11cabf94e630"
+    "text": "Setiap mesin menjalankan satu worker CashPilotClub. Kontainer diurutkan sesuai urutan yang dilaporkan worker.",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "Mesin",
@@ -8488,8 +8488,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "Perangkat baru {id}: CashPilot terus mencoba menambahkannya ke akun Anda selama sehari dan memberi tahu Anda jika tidak berhasil.",
-    "source": "fad337c33170"
+    "text": "Perangkat baru {id}: CashPilotClub terus mencoba menambahkannya ke akun Anda selama sehari dan memberi tahu Anda jika tidak berhasil.",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "Perangkat baru {id}: {steps}",
@@ -8536,8 +8536,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Lalu lintasnya keluar melalui proxy. Penyedia melihat <strong>satu perangkat lagi</strong>. CashPilot memeriksa bahwa IP proxy adalah IP lain hanya jika mesin mengetahui IP-nya sendiri.",
-    "source": "faaecc45152b"
+    "text": "Lalu lintasnya keluar melalui proxy. Penyedia melihat <strong>satu perangkat lagi</strong>. CashPilotClub memeriksa bahwa IP proxy adalah IP lain hanya jika mesin mengetahui IP-nya sendiri.",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>Yang asli tidak berubah.</strong> Ia tetap berjalan di jalur mesin itu sendiri.",
@@ -8548,8 +8548,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Beberapa layanan tidak dapat berjalan di balik proxy, dan beberapa penyedia melarangnya. CashPilot menolak jenis pertama, dan meminta Anda menerima risiko jenis kedua.",
-    "source": "ab20fe2b2392"
+    "text": "Beberapa layanan tidak dapat berjalan di balik proxy, dan beberapa penyedia melarangnya. CashPilotClub menolak jenis pertama, dan meminta Anda menerima risiko jenis kedua.",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "Sembunyikan",
@@ -8612,8 +8612,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "perangkat baru. Mesin ini tidak mengetahui IP-nya sendiri, jadi CashPilot tidak dapat memeriksa bahwa IP proxy adalah IP yang berbeda.",
-    "source": "d7dcbe63787e"
+    "text": "perangkat baru. Mesin ini tidak mengetahui IP-nya sendiri, jadi CashPilotClub tidak dapat memeriksa bahwa IP proxy adalah IP yang berbeda.",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "Keluar dari",
@@ -8672,16 +8672,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Pilih mesin, layanan yang berjalan di mesin itu, dan proxy. CashPilot memeriksa layanan tersebut sebelum Anda menjalankan salinan.",
-    "source": "810921ce8f5a"
+    "text": "Pilih mesin, layanan yang berjalan di mesin itu, dan proxy. CashPilotClub memeriksa layanan tersebut sebelum Anda menjalankan salinan.",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "Tambahkan proxy terlebih dahulu. Setelah itu Anda dapat menjalankan salinan melaluinya.",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "CashPilot tidak dapat membaca apa yang diperlukan layanan ini di belakang proxy ini ({error}). Salinan tidak dapat berjalan sampai CashPilot dapat membacanya.",
-    "source": "ff273e29f44f"
+    "text": "CashPilotClub tidak dapat membaca apa yang diperlukan layanan ini di belakang proxy ini ({error}). Salinan tidak dapat berjalan sampai CashPilotClub dapat membacanya.",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "Belum ada mesin yang dapat menjalankan salinan via proxy",
@@ -8736,8 +8736,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "Untuk memulai, kontainer {id} untuk {slug} di {box} mungkin perlu diganti. Izinkan CashPilot menggantinya?",
-    "source": "234f590bb87e"
+    "text": "Untuk memulai, kontainer {id} untuk {slug} di {box} mungkin perlu diganti. Izinkan CashPilotClub menggantinya?",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {{name} dapat berjalan melalui proxy ini setelah Anda menerima satu risiko.} other {{name} dapat berjalan melalui proxy ini setelah Anda menerima # risiko.}}",
@@ -8812,8 +8812,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Titik keluar belum terlihat. CashPilot mengelompokkannya menurut IP setelah melihat titik keluarnya.",
-    "source": "51249c5c07fe"
+    "text": "Titik keluar belum terlihat. CashPilotClub mengelompokkannya menurut IP setelah melihat titik keluarnya.",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "Docker menandai kontainernya sebagai mati.",
@@ -8952,8 +8952,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "sewa per bulan, tanpa biaya listrik, yang belum dapat dihitung oleh CashPilot",
-    "source": "656501d6986f"
+    "text": "sewa per bulan, tanpa biaya listrik, yang belum dapat dihitung oleh CashPilotClub",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "sewa per bulan",
@@ -9008,8 +9008,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "bersih per bulan sebelum biaya listrik, yang belum dapat dihitung oleh CashPilot",
-    "source": "7802a32ef8e6"
+    "text": "bersih per bulan sebelum biaya listrik, yang belum dapat dihitung oleh CashPilotClub",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "bersih per bulan",
@@ -9028,8 +9028,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot memerlukan konsumsi daya sebuah mesin untuk menampilkan biaya listriknya. “Atur di Mesin” membuka kolom watt mesin tersebut di tabel Mesin.",
-    "source": "4802073de15a"
+    "text": "CashPilotClub memerlukan konsumsi daya sebuah mesin untuk menampilkan biaya listriknya. “Atur di Mesin” membuka kolom watt mesin tersebut di tabel Mesin.",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "Atur di Mesin",
@@ -9060,8 +9060,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "Jalankan worker CashPilot di sebuah server dan worker itu muncul di sini. Langkah-langkahnya ada di Tambah mesin di bawah.",
-    "source": "83de23064d60"
+    "text": "Jalankan worker CashPilotClub di sebuah server dan worker itu muncul di sini. Langkah-langkahnya ada di Tambah mesin di bawah.",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "Belum ada mesin",
@@ -9084,8 +9084,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "Isi ini, dan CashPilot menulis perintah untuk ditempel di server baru. Perintah itu berisi token sebagai pengganti kunci bersama. Token berlaku sekali, dalam satu jam.",
-    "source": "e28f4a201e22"
+    "text": "Isi ini, dan CashPilotClub menulis perintah untuk ditempel di server baru. Perintah itu berisi token sebagai pengganti kunci bersama. Token berlaku sekali, dalam satu jam.",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "Buat perintah",
@@ -9108,8 +9108,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "Jalankan ini di server baru, di folder yang akan berisi CashPilot. Server memerlukan Docker dengan Compose.",
-    "source": "f6e4bd3526ac"
+    "text": "Jalankan ini di server baru, di folder yang akan berisi CashPilotClub. Server memerlukan Docker dengan Compose.",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "Token kedaluwarsa sebelum dipakai server. Buat perintah baru.",
@@ -9164,8 +9164,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "CashPilot punya pembacaan untuk {days, plural, other {# hari}}: pool mengkreditkan {money}, dibandingkan sekitar {expected} yang diharapkan untuk hari-hari tersebut.",
-    "source": "badcabc01c89"
+    "text": "CashPilotClub punya pembacaan untuk {days, plural, other {# hari}}: pool mengkreditkan {money}, dibandingkan sekitar {expected} yang diharapkan untuk hari-hari tersebut.",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "Perkiraan pada hashrate yang terakhir dilaporkan pool ({rate}): <strong>{amount} {currency}</strong>{usd} dalam 30 hari, sebelum biaya pool. Ini perkiraan, bukan uang yang terutang. {credited}",
@@ -9180,8 +9180,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "CashPilot belum membaca apa yang dikreditkan pool.",
-    "source": "c3bf030b34f5"
+    "text": "CashPilotClub belum membaca apa yang dikreditkan pool.",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "Diperkirakan dari tingkat kesulitan jaringan dan rata-rata reward blok terbaru ({source}), sebelum biaya pool. Pool bisa mengkreditkan lebih banyak atau lebih sedikit pada bulan mana pun.",
@@ -9256,8 +9256,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "Worker ini berjalan di Podman, yang belum dapat dipagari CashPilot, jadi aplikasi penghasilnya berada di jaringan bawaan Podman dan dapat menjangkau LAN Anda dan host ini.",
-    "source": "f264ec820120"
+    "text": "Worker ini berjalan di Podman, yang belum dapat dipagari CashPilotClub, jadi aplikasi penghasilnya berada di jaringan bawaan Podman dan dapat menjangkau LAN Anda dan host ini.",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug} (sebuah instans masih berjalan di luar jaringan terisolasi)",
@@ -9288,28 +9288,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "CashPilot Desktop yang hanya melaporkan apa yang berjalan di sana: aplikasi itu tidak mengirim alamat untuk menerima perintah. Untuk menerapkan ke sana dari sini, aktifkan \"dapat memulai dan menghentikan layanan di komputer ini\" di dasbornya dan, di Windows, izinkan melalui Windows Firewall. Aplikasi itu juga memerlukan alamat jaringan privat atau Tailscale.",
-    "source": "e3a5e57c44a7"
+    "text": "CashPilotClub Desktop yang hanya melaporkan apa yang berjalan di sana: aplikasi itu tidak mengirim alamat untuk menerima perintah. Untuk menerapkan ke sana dari sini, aktifkan \"dapat memulai dan menghentikan layanan di komputer ini\" di dasbornya dan, di Windows, izinkan melalui Windows Firewall. Aplikasi itu juga memerlukan alamat jaringan privat atau Tailscale.",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop. Anda dapat menerapkan layanan ke sana dan menghentikannya dari sini. Aplikasi itu menjalankan image yang dipatok oleh katalognya sendiri.",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop. Anda dapat menerapkan layanan ke sana dan menghentikannya dari sini. Aplikasi itu menjalankan image yang dipatok oleh katalognya sendiri.",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "Docker tak terjangkau",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "Worker ini melapor tetapi tidak dapat menjangkau Docker, jadi CashPilot tidak dapat memulai, menghentikan, atau melihat kontainernya. Mulai ulang proxy soket di mesin itu (docker restart cashpilot-socket-proxy), atau worker jika tidak ada proxy.",
-    "source": "21682602f3d0"
+    "text": "Worker ini melapor tetapi tidak dapat menjangkau Docker, jadi CashPilotClub tidak dapat memulai, menghentikan, atau melihat kontainernya. Mulai ulang proxy soket di mesin itu (docker restart cashpilot-socket-proxy), atau worker jika tidak ada proxy.",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "Worker ini melapor tetapi tidak dapat menjangkau Docker, jadi CashPilot tidak dapat memulai, menghentikan, atau melihat kontainernya. Mulai ulang proxy soket di mesin itu: docker restart cashpilot-socket-proxy.",
-    "source": "2f93fc043f92"
+    "text": "Worker ini melapor tetapi tidak dapat menjangkau Docker, jadi CashPilotClub tidak dapat memulai, menghentikan, atau melihat kontainernya. Mulai ulang proxy soket di mesin itu: docker restart cashpilot-socket-proxy.",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "Worker ini melapor tetapi tidak dapat menjangkau Docker, jadi CashPilot tidak dapat memulai, menghentikan, atau melihat kontainernya. Mulai ulang kontainer worker di mesin itu.",
-    "source": "814a83aa3e5e"
+    "text": "Worker ini melapor tetapi tidak dapat menjangkau Docker, jadi CashPilotClub tidak dapat memulai, menghentikan, atau melihat kontainernya. Mulai ulang kontainer worker di mesin itu.",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "nama duplikat",
@@ -9432,8 +9432,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "Port armada ditutup: <code>{path}</code> bukan kunci yang valid. Pulihkan dari cadangan Anda, atau hapus lalu mulai ulang CashPilot untuk membuat kunci baru. Dengan kunci baru, setiap mesin atau ponsel yang memeriksa kunci UI ini harus diberi kunci yang baru. Dasbor tetap berjalan.",
-    "source": "1c8ffc9ffa6b"
+    "text": "Port armada ditutup: <code>{path}</code> bukan kunci yang valid. Pulihkan dari cadangan Anda, atau hapus lalu mulai ulang CashPilotClub untuk membuat kunci baru. Dengan kunci baru, setiap mesin atau ponsel yang memeriksa kunci UI ini harus diberi kunci yang baru. Dasbor tetap berjalan.",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "Salin kunci",
@@ -9448,8 +9448,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "Port armada ditutup: pengguna lain dapat membaca file kuncinya {path} ({error}), dan CashPilot tidak dapat menjadikannya privat. Jalankan chmod 600 pada file itu, atau chown ke pengguna yang menjalankan CashPilot, lalu mulai ulang CashPilot. CashPilot tidak pernah mengganti file ini. Dasbor tetap berjalan.",
-    "source": "32e507376ef9"
+    "text": "Port armada ditutup: pengguna lain dapat membaca file kuncinya {path} ({error}), dan CashPilotClub tidak dapat menjadikannya privat. Jalankan chmod 600 pada file itu, atau chown ke pengguna yang menjalankan CashPilotClub, lalu mulai ulang CashPilotClub. CashPilotClub tidak pernah mengganti file ini. Dasbor tetap berjalan.",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "Jika port <code>{port}</code> dipublikasikan, mesin dan ponsel dapat melapor lewat TLS di sana setelah mendukungnya. Kunci ini ditampilkan agar mereka dapat memeriksanya saat itu. Sampai saat itu, kunci ini tidak mencegah mesin lain menyamar sebagai UI ini.",
@@ -9460,12 +9460,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "Port armada ditutup: CashPilot tidak dapat membaca file kuncinya {path} ({error}). Perbaiki pemilik atau izin file itu, lalu mulai ulang CashPilot. CashPilot tidak pernah mengganti file ini. Dasbor tetap berjalan.",
-    "source": "0ae6304873a4"
+    "text": "Port armada ditutup: CashPilotClub tidak dapat membaca file kuncinya {path} ({error}). Perbaiki pemilik atau izin file itu, lalu mulai ulang CashPilotClub. CashPilotClub tidak pernah mengganti file ini. Dasbor tetap berjalan.",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "Port armada ditutup: CashPilot tidak dapat menulis kuncinya di {path} ({error}).",
-    "source": "b39a3690799c"
+    "text": "Port armada ditutup: CashPilotClub tidak dapat menulis kuncinya di {path} ({error}).",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "sebuah probe",
@@ -9500,8 +9500,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "Pagar CashPilot ({backend})",
-    "source": "cbb8e768eeef"
+    "text": "Pagar CashPilotClub ({backend})",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "Setiap rentang yang diblokir mendapat satu koneksi uji ke alamat yang tidak terpakai; penghitung paket milik pagar sendiri menunjukkan bahwa koneksi itu dibuang.",
@@ -9620,12 +9620,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, other {# worker terkunci}}. CashPilot secara aktif menolak kunci bersama {w, plural, =1 {miliknya} other {milik mereka}} karena pendaftaran tidak pernah selesai. Tingkatkan ke worker versi 1.0.0 atau yang lebih baru. Untuk worker Docker, pastikan /data dapat ditulis dan persisten. Lalu hapus {w, plural, =1 {worker itu} other {worker-worker itu}} di bawah agar {w, plural, =1 {ia} other {mereka}} dapat mendaftar lagi.",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, other {# worker terkunci}}. CashPilotClub secara aktif menolak kunci bersama {w, plural, =1 {miliknya} other {milik mereka}} karena pendaftaran tidak pernah selesai. Tingkatkan ke worker versi 1.0.0 atau yang lebih baru. Untuk worker Docker, pastikan /data dapat ditulis dan persisten. Lalu hapus {w, plural, =1 {worker itu} other {worker-worker itu}} di bawah agar {w, plural, =1 {ia} other {mereka}} dapat mendaftar lagi.",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, other {# worker terkunci}} ({hidden, plural, other {# kontainer}} tidak dihitung di atas). CashPilot secara aktif menolak kunci bersama {w, plural, =1 {miliknya} other {milik mereka}} karena pendaftaran tidak pernah selesai. Tingkatkan ke worker versi 1.0.0 atau yang lebih baru. Untuk worker Docker, pastikan /data dapat ditulis dan persisten. Lalu hapus {w, plural, =1 {worker yang terkunci} other {worker-worker yang terkunci}} di bawah agar {w, plural, =1 {ia} other {mereka}} dapat mendaftar lagi.",
-    "source": "c2c84815c929"
+    "text": "{w, plural, other {# worker terkunci}} ({hidden, plural, other {# kontainer}} tidak dihitung di atas). CashPilotClub secara aktif menolak kunci bersama {w, plural, =1 {miliknya} other {milik mereka}} karena pendaftaran tidak pernah selesai. Tingkatkan ke worker versi 1.0.0 atau yang lebih baru. Untuk worker Docker, pastikan /data dapat ditulis dan persisten. Lalu hapus {w, plural, =1 {worker yang terkunci} other {worker-worker yang terkunci}} di bawah agar {w, plural, =1 {ia} other {mereka}} dapat mendaftar lagi.",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "Waktu pembacaan lebih maju daripada browser ini",
@@ -9888,8 +9888,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "IP keluar berganti di setiap koneksi, jadi CashPilot tidak mengelompokkan salinan ini menurut IP.",
-    "source": "015b68b9d4eb"
+    "text": "IP keluar berganti di setiap koneksi, jadi CashPilotClub tidak mengelompokkan salinan ini menurut IP.",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "Berganti-ganti",
@@ -9908,8 +9908,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Tidak dikelompokkan sampai CashPilot melihat IP keluarnya.",
-    "source": "66660d460b1c"
+    "text": "Tidak dikelompokkan sampai CashPilotClub melihat IP keluarnya.",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "IP keluar belum terlihat",
@@ -9964,16 +9964,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Centang jika penyedia memberikan IP keluar baru untuk setiap koneksi. CashPilot kemudian tidak mengelompokkan salinan ini menurut IP.",
-    "source": "3856ec4a4111"
+    "text": "Centang jika penyedia memberikan IP keluar baru untuk setiap koneksi. CashPilotClub kemudian tidak mengelompokkan salinan ini menurut IP.",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "IP keluar berganti-ganti",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot tidak pernah menampilkan pengguna atau kata sandi yang tersimpan. Biarkan kolom kosong untuk mempertahankannya. Jika Anda mengubah host atau port, ketik lagi atau centang Hapus.",
-    "source": "96197a513d6a"
+    "text": "CashPilotClub tidak pernah menampilkan pengguna atau kata sandi yang tersimpan. Biarkan kolom kosong untuk mempertahankannya. Jika Anda mengubah host atau port, ketik lagi atau centang Hapus.",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "Rahasia yang tersimpan",
@@ -10292,8 +10292,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Komputer itu dihapus dari armada di sini dan berhenti melapor. Komputer itu tidak bergabung lagi dengan sendirinya: di komputer itu, buka Pengaturan, pilih Jalankan semuanya di sini, lalu Gabung ke CashPilot saya.",
-    "source": "5054ae29443d"
+    "text": "Komputer itu dihapus dari armada di sini dan berhenti melapor. Komputer itu tidak bergabung lagi dengan sendirinya: di komputer itu, buka Pengaturan, pilih Jalankan semuanya di sini, lalu Gabung ke CashPilotClub saya.",
+    "source": "74f7e758fb67"
   },
   "fleet.remove.after_worker": {
     "text": "Worker dihapus dari armada di sini, tetapi worker itu sendiri tetap berjalan. Worker akan mendaftar ulang sendiri setelah beberapa menit sinyal aktifnya ditolak. Untuk segera mengembalikannya, hapus /data/.worker_key di host itu lalu mulai ulang kontainernya.",
@@ -10340,8 +10340,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "client_id worker ini, id yang dipakai CashPilot sebagai kuncinya. Dua baris dengan nama yang sama selalu punya id yang berbeda; dengan cara inilah Anda membedakannya.",
-    "source": "15aa1271d206"
+    "text": "client_id worker ini, id yang dipakai CashPilotClub sebagai kuncinya. Dua baris dengan nama yang sama selalu punya id yang berbeda; dengan cara inilah Anda membedakannya.",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "Jalankan dua kontainer probe berumur pendek di host ini dan tampilkan apa yang dapat dijangkau aplikasi penghasil: LAN Anda, host ini, jaringan overlay seperti Tailscale, metadata cloud. Tidak mengubah aturan firewall apa pun.",
@@ -10380,8 +10380,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "Biaya yang Anda bayar setiap bulan untuk menyewa mesin ini, misalnya VPS, dalam mata uang yang ditampilkan di samping kolom. Sewa disimpan dengan mata uang tersebut. CashPilot mengurangkan sewa dari penghasilan mesin ini.",
-    "source": "efe1a9cc9b3b"
+    "text": "Biaya yang Anda bayar setiap bulan untuk menyewa mesin ini, misalnya VPS, dalam mata uang yang ditampilkan di samping kolom. Sewa disimpan dengan mata uang tersebut. CashPilotClub mengurangkan sewa dari penghasilan mesin ini.",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "{currency} per bulan",
@@ -10404,8 +10404,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "Daya dari stopkontak yang dipakai mesin ini, dalam watt. Tanpa angka ini CashPilot tidak dapat mengatakan berapa biaya menjalankan mesin itu.",
-    "source": "ec02c8f2abb4"
+    "text": "Daya dari stopkontak yang dipakai mesin ini, dalam watt. Tanpa angka ini CashPilotClub tidak dapat mengatakan berapa biaya menjalankan mesin itu.",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "Simpan",
@@ -10440,8 +10440,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "Armada - CashPilot",
-    "source": "03e16879821f"
+    "text": "Armada - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "Terapkan ulang {service} untuk memindahkannya ke balik pagar LAN?\n\n- Worker membaca identitas node, mengganti kontainer di jaringan berpagar, dan memeriksa bahwa kontainer baru punya identitas yang sama.\n- Volume data dipertahankan. Jika identitasnya berbeda, node ditahan berhenti dan volume dibiarkan seperti semula.\n- Node mati kurang dari satu menit.",
@@ -10484,8 +10484,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "{hidden, plural, other {# kontainer}} di {w, plural, other {# worker yang tidak terjangkau}} tidak dihitung di atas. Kontainer itu tetap berjalan dan menghasilkan selama worker-nya offline. CashPilot hanya tidak dapat melihatnya saat ini.",
-    "source": "38a98859656b"
+    "text": "{hidden, plural, other {# kontainer}} di {w, plural, other {# worker yang tidak terjangkau}} tidak dihitung di atas. Kontainer itu tetap berjalan dan menghasilkan selama worker-nya offline. CashPilotClub hanya tidak dapat melihatnya saat ini.",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "{w, plural, other {# worker yang tidak terjangkau}} tidak melaporkan kontainer apa pun sebelum offline. Apa pun yang berjalan di sana sekarang tidak dihitung di atas.",
@@ -10500,8 +10500,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "CashPilot Desktop memperbarui aplikasinya sendiri.",
-    "source": "730aa3fb3fed"
+    "text": "CashPilotClub Desktop memperbarui aplikasinya sendiri.",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "Docker saat ini tidak dapat dijangkau di mesin ini, sehingga aplikasinya tidak diperiksa.",
@@ -10540,8 +10540,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "Kontainer sebuah aplikasi hanya berubah jika registry-nya memiliki build baru. Kontainer baru harus berjalan selama {seconds, plural, other {# detik}} tanpa kegagalan, atau CashPilot akan mengembalikan kontainer yang lama. Build yang gagal dalam pemeriksaan ini tidak dicoba lagi di mesin tersebut.",
-    "source": "cffc6a30db2a"
+    "text": "Kontainer sebuah aplikasi hanya berubah jika registry-nya memiliki build baru. Kontainer baru harus berjalan selama {seconds, plural, other {# detik}} tanpa kegagalan, atau CashPilotClub akan mengembalikan kontainer yang lama. Build yang gagal dalam pemeriksaan ini tidak dicoba lagi di mesin tersebut.",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "Setiap aplikasi di setiap mesin",
@@ -10676,20 +10676,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "Ponsel ini memakai rilis CashPilot Android yang lebih lama daripada rilis terbaru yang diterbitkan ({ref}). Pasang APK yang lebih baru dari halaman rilis GitHub.",
-    "source": "3df5b6ba4ba6"
+    "text": "Ponsel ini memakai rilis CashPilotClub Android yang lebih lama daripada rilis terbaru yang diterbitkan ({ref}). Pasang APK yang lebih baru dari halaman rilis GitHub.",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "v{version} tersedia",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "Ada rilis yang lebih baru. CashPilot hanya mengumumkannya untuk server ini. Untuk memperbarui dari dasbor, izinkan pembaruan untuk server ini di Pengaturan, Tentang dan pembaruan.",
-    "source": "525238b9f38c"
+    "text": "Ada rilis yang lebih baru. CashPilotClub hanya mengumumkannya untuk server ini. Untuk memperbarui dari dasbor, izinkan pembaruan untuk server ini di Pengaturan, Tentang dan pembaruan.",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Ada rilis yang lebih baru. Worker server ini menyetel CASHPILOT_UPGRADE_MODE, jadi perbarui di luar CashPilot.",
-    "source": "80e4acbe24fe"
+    "text": "Ada rilis yang lebih baru. Worker server ini menyetel CASHPILOT_UPGRADE_MODE, jadi perbarui di luar CashPilotClub.",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "Ada rilis yang lebih baru. Perbarui server ini di Pengaturan, Tentang dan pembaruan.",
@@ -10708,8 +10708,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "Worker ini lebih tua daripada fitur pelaporan versi, jadi CashPilot tidak dapat mengetahui rilis mana yang dipakainya. Perbarui untuk mengetahuinya.",
-    "source": "651aae92102d"
+    "text": "Worker ini lebih tua daripada fitur pelaporan versi, jadi CashPilotClub tidak dapat mengetahui rilis mana yang dipakainya. Perbarui untuk mengetahuinya.",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "Worker ini memakai seri rilis yang berbeda dari UI ({ref}). Perbarui mana pun yang tertinggal. Di Unraid, UI dan worker adalah dua aplikasi terpisah, jadi memperbarui salah satunya tidak memperbarui yang lain.",
@@ -10836,8 +10836,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "sudah diterapkan oleh CashPilot",
-    "source": "c2186dd2936e"
+    "text": "sudah diterapkan oleh CashPilotClub",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "impor sebelumnya sudah disimpan; menyimpan akan menggantinya",
@@ -10888,8 +10888,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "File-file ini tidak menyiapkan layanan apa pun yang dapat dipindahkan CashPilot.",
-    "source": "bf141741cb60"
+    "text": "File-file ini tidak menyiapkan layanan apa pun yang dapat dipindahkan CashPilotClub.",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "Tidak diimpor",
@@ -10940,12 +10940,12 @@
     "source": "873f57478d9c"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "Tabel firewall CashPilot di host ini tidak memuat semua aturan yang seharusnya, sehingga rentang yang seharusnya diblokir mungkin dapat dijangkau. Worker menulis ulang tabel itu dalam 5 menit dan sebelum penerapan berikutnya; periksa lagi setelah itu.",
-    "source": "7c1282f1f621"
+    "text": "Tabel firewall CashPilotClub di host ini tidak memuat semua aturan yang seharusnya, sehingga rentang yang seharusnya diblokir mungkin dapat dijangkau. Worker menulis ulang tabel itu dalam 5 menit dan sebelum penerapan berikutnya; periksa lagi setelah itu.",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "Tabel firewall CashPilot tidak ada di host ini. Aplikasi penghasil di jaringannya tidak punya akses internet sampai worker menulisnya lagi, yang dicobanya setiap 5 menit dan sebelum setiap penerapan.",
-    "source": "fbe6d95568ca"
+    "text": "Tabel firewall CashPilotClub tidak ada di host ini. Aplikasi penghasil di jaringannya tidak punya akses internet sampai worker menulisnya lagi, yang dicobanya setiap 5 menit dan sebelum setiap penerapan.",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "{service} ({container}) tidak memblokir {missing} untuk lalu lintas yang dibawanya bagi orang lain. Terapkan ulang dari dasbor agar memakai daftar dari katalog.",
@@ -10956,8 +10956,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "Koneksi uji dari aplikasi penghasil tidak dihentikan oleh aturan CashPilot sendiri untuk {ranges}. Ada sesuatu di host ini yang merutekan lalu lintas itu melewati pagar.",
-    "source": "d84118eebe7e"
+    "text": "Koneksi uji dari aplikasi penghasil tidak dihentikan oleh aturan CashPilotClub sendiri untuk {ranges}. Ada sesuatu di host ini yang merutekan lalu lintas itu melewati pagar.",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "Host ini",
@@ -11004,8 +11004,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "Worker ini berjalan di Podman, yang belum dapat diberi pagar oleh CashPilot, sehingga aplikasi penghasil ini berada di jaringan bawaan Podman dan dapat menjangkau LAN Anda serta host ini: {names}.",
-    "source": "fe077c36b2c9"
+    "text": "Worker ini berjalan di Podman, yang belum dapat diberi pagar oleh CashPilotClub, sehingga aplikasi penghasil ini berada di jaringan bawaan Podman dan dapat menjangkau LAN Anda serta host ini: {names}.",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "CASHPILOT_CONTAINER_NETWORK tidak diatur, sehingga aplikasi penghasil ini berada di bridge bawaan Docker bersama kontainer Anda yang lain dan tidak ada aturan yang dapat memisahkannya: {names}.",
@@ -11056,8 +11056,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "CashPilot membaca penghasilan layanan ini dari alamat yang Anda atur ({url_args}), jadi alamat itu harus tetap dapat dijangkau dari UI.",
-    "source": "a138f0fa588a"
+    "text": "CashPilotClub membaca penghasilan layanan ini dari alamat yang Anda atur ({url_args}), jadi alamat itu harus tetap dapat dijangkau dari UI.",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "Port {port} harus menerima koneksi masuk, atau node tidak dapat menjalankan tugasnya.",
@@ -11112,16 +11112,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "UI CashPilot ini adalah build pengembangan, jadi tidak dapat mematok perintah ke sebuah rilis. Jalankan image yang sudah dirilis untuk mendapatkannya.",
-    "source": "518777060326"
+    "text": "UI CashPilotClub ini adalah build pengembangan, jadi tidak dapat mematok perintah ke sebuah rilis. Jalankan image yang sudah dirilis untuk mendapatkannya.",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "Image UI CashPilot ini tidak menyertakan {name}, jadi tidak dapat memeriksa unduhannya.",
-    "source": "62b36a4ab7b5"
+    "text": "Image UI CashPilotClub ini tidak menyertakan {name}, jadi tidak dapat memeriksa unduhannya.",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "{name} bukan helper CashPilot.",
-    "source": "295acdc22e01"
+    "text": "{name} bukan helper CashPilotClub.",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "Disalin",
@@ -11412,8 +11412,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} menghasilkan {gross} bulan lalu. Tanpa {missing, select, price {harga listrik Anda} other {konsumsi daya mesin ini}}, CashPilot tidak dapat mengatakan apakah itu menutupi biaya listrik, dan menebak akan lebih buruk daripada tidak mengatakan apa-apa.",
-    "source": "ef79d650153d"
+    "text": "{name} menghasilkan {gross} bulan lalu. Tanpa {missing, select, price {harga listrik Anda} other {konsumsi daya mesin ini}}, CashPilotClub tidak dapat mengatakan apakah itu menutupi biaya listrik, dan menebak akan lebih buruk daripada tidak mengatakan apa-apa.",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} tidak menghasilkan apa pun yang terukur dalam 30 hari terakhir, jadi mesin ini merugi pada harga listrik berapa pun.",
@@ -11460,8 +11460,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "{name} tidak melapor, jadi CashPilot tidak dapat melihat penghasilannya. Tidak ada informasi di sini yang menyatakan apakah mesin ini layak dijalankan. Angka terakhir yang dikirimnya bukan bukti tentang keadaan sekarang.",
-    "source": "94de10b3e3b4"
+    "text": "{name} tidak melapor, jadi CashPilotClub tidak dapat melihat penghasilannya. Tidak ada informasi di sini yang menyatakan apakah mesin ini layak dijalankan. Angka terakhir yang dikirimnya bukan bukti tentang keadaan sekarang.",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "{name} menghasilkan sekitar {gross} per bulan{heat, select, none {} other {, panasnya bernilai sekitar {heat},}} dibandingkan sewa {rent}{power, select, none {} other { dan listrik sekitar {power}}}.",
@@ -11476,16 +11476,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} memakan biaya sewa {rent} per bulan{power, select, none {} unknown {, ditambah listrik yang belum dapat dihitung harganya oleh CashPilot} other { dan listrik sekitar {power}}}. CashPilot belum membaca penghasilannya, jadi belum dapat membandingkan keduanya.",
-    "source": "1352c6c9c741"
+    "text": "{name} memakan biaya sewa {rent} per bulan{power, select, none {} unknown {, ditambah listrik yang belum dapat dihitung harganya oleh CashPilotClub} other { dan listrik sekitar {power}}}. CashPilotClub belum membaca penghasilannya, jadi belum dapat membandingkan keduanya.",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} memiliki sewa yang diatur, tetapi kurs ke USD tidak tersedia saat ini, jadi CashPilot tidak dapat membandingkan sewa dengan penghasilan mesin itu.",
-    "source": "fec3c1fd3a55"
+    "text": "{name} memiliki sewa yang diatur, tetapi kurs ke USD tidak tersedia saat ini, jadi CashPilotClub tidak dapat membandingkan sewa dengan penghasilan mesin itu.",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} menghasilkan sekitar {gross} per bulan dibandingkan sewa {rent}. Tanpa {missing, select, price {harga listrik Anda} other {konsumsi daya mesin ini}}, CashPilot tidak dapat menambahkan biaya listrik. {losing, select, yes {Sewanya saja sudah {net} per bulan lebih besar daripada penghasilannya.} other {Jadi CashPilot belum dapat mengatakan apakah mesin ini menutup biayanya sendiri.}}",
-    "source": "844929385066"
+    "text": "{name} menghasilkan sekitar {gross} per bulan dibandingkan sewa {rent}. Tanpa {missing, select, price {harga listrik Anda} other {konsumsi daya mesin ini}}, CashPilotClub tidak dapat menambahkan biaya listrik. {losing, select, yes {Sewanya saja sudah {net} per bulan lebih besar daripada penghasilannya.} other {Jadi CashPilotClub belum dapat mengatakan apakah mesin ini menutup biayanya sendiri.}}",
+    "source": "65efc8d21ee9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Menunda percobaan setelah kegagalan baru-baru ini dari endpoint ini.",
@@ -11508,12 +11508,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "CashPilot berhenti membaca saldo ini, sehingga pengingat lainnya menjadi usang.",
-    "source": "6c08673a025d"
+    "text": "CashPilotClub berhenti membaca saldo ini, sehingga pengingat lainnya menjadi usang.",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "Perbarui {field} {name} di CashPilot",
-    "source": "bc99f598f404"
+    "text": "Perbarui {field} {name} di CashPilotClub",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{day} {month} {year}",
@@ -11584,16 +11584,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot: saldo {name} dapat ditarik",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub: saldo {name} dapat ditarik",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "Ini ditutup pada {day} {month} {year} pada jam yang tidak disebutkan penyedia, jadi sehari sebelumnya adalah hari terakhir yang aman.",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik dana} keep-active {jaga tetap aktif} renew {perbarui kredensial} other {{action}}} sekarang jika masih bisa, ditutup hari ini",
-    "source": "171355453f33"
+    "text": "CashPilotClub: {name}, {action, select, claim {klaim} withdraw {tarik dana} keep-active {jaga tetap aktif} renew {perbarui kredensial} other {{action}}} sekarang jika masih bisa, ditutup hari ini",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "Tenggat {due}.",
@@ -11604,40 +11604,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} sekarang, tenggatnya sudah lewat",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} sekarang, tenggatnya sudah lewat",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot: {name}, apakah pembayarannya sudah masuk?",
-    "source": "9b586553db52"
+    "text": "CashPilotClub: {name}, apakah pembayarannya sudah masuk?",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} paling lambat hari ini",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} paling lambat hari ini",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} paling lambat besok",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} paling lambat besok",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} dalam {days, plural, other {# hari}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} dalam {days, plural, other {# hari}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "Penyedia mungkin sudah menghapusnya dari pembukuan, dan saldonya mungkin sudah hilang.",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}. Buka dasbor CashPilot, Uang yang menunggu, untuk melihat masing-masing.",
-    "source": "e402e8b102ca"
+    "text": "{names}. Buka dasbor CashPilotClub, Uang yang menunggu, untuk melihat masing-masing.",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot: {n, plural, other {# hal}} yang harus dilakukan sebelum Anda kehilangan uang",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub: {n, plural, other {# hal}} yang harus dilakukan sebelum Anda kehilangan uang",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "Kembali",
@@ -11688,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilot tanpa biaya bagi Anda.",
-    "source": "154015fa4558"
+    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilotClub tanpa biaya bagi Anda.",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "Nilai {grade}",
@@ -11744,12 +11744,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "Selamat datang - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "Selamat datang - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Ditampilkan sekali di log kontainer saat CashPilot pertama kali dijalankan, pada baris yang diawali &ldquo;Setup token to create the owner account&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilot ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
-    "source": "e1184d50ebb4"
+    "text": "Ditampilkan sekali di log kontainer saat CashPilotClub pertama kali dijalankan, pada baris yang diawali &ldquo;Setup token to create the owner account&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilotClub ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"Setup token to create the owner account\".",
@@ -11776,8 +11776,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "Selamat datang di CashPilot",
-    "source": "a93477472e4f"
+    "text": "Selamat datang di CashPilotClub",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "Layanan ini sedang berjalan dan mengharapkan alamat yang belum Anda berikan. Apa pun yang dihasilkannya mungkin dikirim ke tempat yang tidak dapat Anda jangkau.",
@@ -11812,8 +11812,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "Diatur di luar CashPilot, tidak diperiksa",
-    "source": "d953b56656f8"
+    "text": "Diatur di luar CashPilotClub, tidak diperiksa",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "Tidak ada catatan penerapan untuk dibaca di beberapa mesin",
@@ -11936,8 +11936,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Layanan ini menyimpan identitas node, keystore, atau dompet di disk, dan tidak ada tempat lain yang menyimpan salinannya. CashPilot menolak menghapus volume ini, tetapi tidak dapat melindunginya dari disk yang dihapus, mesin yang dibangun ulang, atau <code>docker volume rm</code>. Simpan salinannya di tempat lain, lalu tandai setiap mesin sebagai sudah dicadangkan. Halaman ini bertanya lagi saat volume berubah, dan setelah enam bulan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cara memulihkan</a>, atau <a href=\"{base}/settings#set-restore\">pulihkan dari Pengaturan</a>.",
-    "source": "50438d605db5"
+    "text": "Layanan ini menyimpan identitas node, keystore, atau dompet di disk, dan tidak ada tempat lain yang menyimpan salinannya. CashPilotClub menolak menghapus volume ini, tetapi tidak dapat melindunginya dari disk yang dihapus, mesin yang dibangun ulang, atau <code>docker volume rm</code>. Simpan salinannya di tempat lain, lalu tandai setiap mesin sebagai sudah dicadangkan. Halaman ini bertanya lagi saat volume berubah, dan setelah enam bulan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cara memulihkan</a>, atau <a href=\"{base}/settings#set-restore\">pulihkan dari Pengaturan</a>.",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "Cadangkan ini",
@@ -11980,8 +11980,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "Dienkripsi di mesin, sebelum keluar dari mesin. Jika frasa sandi atau kunci pribadi hilang, file ini tidak dapat dibuka oleh siapa pun, termasuk CashPilot.",
-    "source": "813518ca205a"
+    "text": "Dienkripsi di mesin, sebelum keluar dari mesin. Jika frasa sandi atau kunci pribadi hilang, file ini tidak dapat dibuka oleh siapa pun, termasuk CashPilotClub.",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "Frasa sandi (12+ karakter)",
@@ -12052,8 +12052,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CSV CashPilot (semua baris)",
-    "source": "9c9d06871433"
+    "text": "CSV CashPilotClub (semua baris)",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly universal: penghasilan (basis akrual)",
@@ -12108,8 +12108,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "Setiap layanan di katalog, mesin yang menjalankannya, dan alamat tujuan pembayarannya. <em>Berjalan di</em> berasal dari laporan masing-masing mesin, bukan dari apa yang pernah diterapkan CashPilot. Alamat dibaca dari spesifikasi yang <em>benar-benar dipakai</em> saat setiap mesin diterapkan, atau dari kontainer yang berjalan jika alamat diatur di dalamnya, jadi yang Anda lihat di sini adalah yang benar-benar dipakai mesin Anda. Layanan yang belum Anda terapkan dilipat di bagian bawah: saat yang tepat untuk mengetahui bahwa sebuah layanan memerlukan dompet adalah <em>sebelum</em> Anda menerapkannya.",
-    "source": "20fa02b86662"
+    "text": "Setiap layanan di katalog, mesin yang menjalankannya, dan alamat tujuan pembayarannya. <em>Berjalan di</em> berasal dari laporan masing-masing mesin, bukan dari apa yang pernah diterapkan CashPilotClub. Alamat dibaca dari spesifikasi yang <em>benar-benar dipakai</em> saat setiap mesin diterapkan, atau dari kontainer yang berjalan jika alamat diatur di dalamnya, jadi yang Anda lihat di sini adalah yang benar-benar dipakai mesin Anda. Layanan yang belum Anda terapkan dilipat di bagian bawah: saat yang tepat untuk mengetahui bahwa sebuah layanan memerlukan dompet adalah <em>sebelum</em> Anda menerapkannya.",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "Tidak dapat memuat tujuan pembayaran: {error}",
@@ -12160,8 +12160,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Kolom on-chain juga menunjukkan apakah ada sesuatu yang pernah masuk ke setiap alamat. Saldo yang rendah tidak membuktikan apa pun, karena Anda mungkin sudah memindahkan uangnya, jadi CashPilot membaca transfer masuk. CashPilot menyatakan pembayaran tampaknya terlambat hanya untuk layanan yang membayar secara otomatis pada batas minimum yang tidak dapat Anda ubah, setelah saldo berada di atas batas itu dan terus bertambah selama seminggu sementara belum pernah ada yang masuk.",
-    "source": "7e460ac73542"
+    "text": "Kolom on-chain juga menunjukkan apakah ada sesuatu yang pernah masuk ke setiap alamat. Saldo yang rendah tidak membuktikan apa pun, karena Anda mungkin sudah memindahkan uangnya, jadi CashPilotClub membaca transfer masuk. CashPilotClub menyatakan pembayaran tampaknya terlambat hanya untuk layanan yang membayar secara otomatis pada batas minimum yang tidak dapat Anda ubah, setelah saldo berada di atas batas itu dan terus bertambah selama seminggu sementara belum pernah ada yang masuk.",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "transfer sudah masuk",
@@ -12176,16 +12176,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "Tidak ada explorer yang dapat digunakan CashPilot yang mencantumkan transfer Ethereum Classic.",
-    "source": "5ccfadb3401b"
+    "text": "Tidak ada explorer yang dapat digunakan CashPilotClub yang mencantumkan transfer Ethereum Classic.",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "Explorer tidak dapat dibaca. CashPilot akan mencoba lagi dalam beberapa menit.",
-    "source": "62cee2d1aa56"
+    "text": "Explorer tidak dapat dibaca. CashPilotClub akan mencoba lagi dalam beberapa menit.",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "Riwayatnya terlalu panjang untuk dibaca seluruhnya, atau ada pembayaran yang masih tertunda, jadi CashPilot belum dapat memastikannya.",
-    "source": "9f4bc18cf15e"
+    "text": "Riwayatnya terlalu panjang untuk dibaca seluruhnya, atau ada pembayaran yang masih tertunda, jadi CashPilotClub belum dapat memastikannya.",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "Alamat ini tidak valid untuk chain-nya.",
@@ -12208,16 +12208,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "Explorer sedang membatasi permintaan. CashPilot akan mencoba lagi dalam beberapa menit.",
-    "source": "7be832b7a9f6"
+    "text": "Explorer sedang membatasi permintaan. CashPilotClub akan mencoba lagi dalam beberapa menit.",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "Pembayaran token Solana masuk ke akun token yang tidak tercantum dalam riwayat alamat ini.",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "CashPilot tidak dapat memastikan apakah ada sesuatu yang masuk ke alamat ini.",
-    "source": "09e1e77ae0a9"
+    "text": "CashPilotClub tidak dapat memastikan apakah ada sesuatu yang masuk ke alamat ini.",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "Belum diterapkan",
@@ -12300,8 +12300,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "Pembayaran - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "Pembayaran - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "Anda telah mencapai minimum {threshold} — saldo ini dapat ditarik sekarang.",
@@ -12316,8 +12316,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "{name} sudah berjalan di {where}, di balik alamat publik yang sama ({shared_ip}) dengan mesin ini. Belum ada yang mendokumentasikan berapa perangkat per IP yang diizinkan layanan ini, jadi CashPilot tidak dapat memberi tahu apakah itu tidak masalah atau sia-sia — periksa ketentuan penyedia sebelum mengandalkan yang kedua.",
-    "source": "ca3b28e8f1ad"
+    "text": "{name} sudah berjalan di {where}, di balik alamat publik yang sama ({shared_ip}) dengan mesin ini. Belum ada yang mendokumentasikan berapa perangkat per IP yang diizinkan layanan ini, jadi CashPilotClub tidak dapat memberi tahu apakah itu tidak masalah atau sia-sia — periksa ketentuan penyedia sebelum mengandalkan yang kedua.",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "{name} sudah berjalan di {where}, di balik alamat publik yang sama ({shared_ip}). Layanan ini tidak mendokumentasikan batas perangkat per IP, tetapi kedua instans tetap berbagi satu koneksi, jadi perkirakan keduanya menghasilkan kurang lebih sama dengan yang sudah dihasilkan satu instans, bukan dua kali lipat.",
@@ -12356,32 +12356,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "Mesin ini punya GPU NVIDIA. {name} hanya dapat menjangkaunya melalui NVIDIA Container Toolkit, yang tidak dapat dilihat CashPilot dari sini. Jika belum terpasang, pasang ({toolkit_url}) lalu jalankan `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` sebelum Anda menerapkan.",
-    "source": "759c6e07cf82"
+    "text": "Mesin ini punya GPU NVIDIA. {name} hanya dapat menjangkaunya melalui NVIDIA Container Toolkit, yang tidak dapat dilihat CashPilotClub dari sini. Jika belum terpasang, pasang ({toolkit_url}) lalu jalankan `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` sebelum Anda menerapkan.",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "Mesin ini mengidentifikasi dirinya sebagai server hosting/VPS, dan layanan ini memerlukan IP residensial. Alamat pusat data biasanya terdeteksi dan ditolak — perkirakan penghasilan kecil atau nol, dan kemungkinan akun diblokir.",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "Mesin ini {fam} ({machine}) dan {name} tidak menerbitkan build untuknya, hanya {have}. Kontainer tidak akan dimulai: Docker menarik build yang salah dan kontainer mati dengan 'exec format error'. Satu-satunya pengecualian adalah Docker yang menjalankan image asing lewat emulasi (Docker Desktop dengan Rosetta, atau binfmt/qemu), yang tidak dapat diperiksa CashPilot.",
-    "source": "0cffd846eae2"
+    "text": "Mesin ini {fam} ({machine}) dan {name} tidak menerbitkan build untuknya, hanya {have}. Kontainer tidak akan dimulai: Docker menarik build yang salah dan kontainer mati dengan 'exec format error'. Satu-satunya pengecualian adalah Docker yang menjalankan image asing lewat emulasi (Docker Desktop dengan Rosetta, atau binfmt/qemu), yang tidak dapat diperiksa CashPilotClub.",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "Memerlukan setidaknya {min_storage} disk yang dapat Anda sediakan selama berbulan-bulan. Pembayaran penyimpanan bertambah perlahan dan sebagian saldo ditahan lalu hilang jika node ditinggalkan lebih awal — menjalankannya selama sebulan lebih buruk daripada tidak menjalankannya sama sekali.",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "Layanan ini memerlukan IP residensial. Di VPS atau koneksi pusat data, penghasilannya biasanya jauh lebih kecil, atau akunnya langsung diblokir. CashPilot tidak dapat memeriksa jenis koneksi Anda, jadi ini tanggung jawab Anda.",
-    "source": "a670030ae375"
+    "text": "Layanan ini memerlukan IP residensial. Di VPS atau koneksi pusat data, penghasilannya biasanya jauh lebih kecil, atau akunnya langsung diblokir. CashPilotClub tidak dapat memeriksa jenis koneksi Anda, jadi ini tanggung jawab Anda.",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "Tidak ada yang menonjol — {name} seharusnya berfungsi normal di sini.",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "Penyedia ini melarang menjalankan perangkat lunaknya di kontainer Docker, di mesin virtual, di server rumah, atau demi uang — yang justru dilakukan CashPilot. Sanksi yang mereka nyatakan adalah menutup akun tanpa pemberitahuan dan membatalkan pembayaran yang tertunda. Menerapkannya di sini berarti menerima risiko itu dengan sadar.",
-    "source": "db83d6dede6e"
+    "text": "Penyedia ini melarang menjalankan perangkat lunaknya di kontainer Docker, di mesin virtual, di server rumah, atau demi uang — yang justru dilakukan CashPilotClub. Sanksi yang mereka nyatakan adalah menutup akun tanpa pemberitahuan dan membatalkan pembayaran yang tertunda. Menerapkannya di sini berarti menerima risiko itu dengan sadar.",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "{name} berbagi GPU dengan {sharing}, yang sudah berjalan di mesin ini. Perkirakan masing-masing menghasilkan lebih sedikit daripada jika berjalan sendiri.",
@@ -12392,8 +12392,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "Membutuhkan setidaknya {min_bandwidth}. Di bawah itu layanan tetap berjalan, hanya menghasilkan lebih sedikit secara proporsional. CashPilot tidak mengukur koneksi Anda.",
-    "source": "ecd1da928594"
+    "text": "Membutuhkan setidaknya {min_bandwidth}. Di bawah itu layanan tetap berjalan, hanya menghasilkan lebih sedikit secara proporsional. CashPilotClub tidak mengukur koneksi Anda.",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "{name} kemungkinan besar tidak akan menghasilkan apa pun di sini. Anda tetap dapat menerapkannya.",
@@ -12456,8 +12456,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "CashPilot belum bisa menjauhkan aplikasi penghasil dari LAN dengan pagar di Podman: API yang kompatibel dengan Docker tidak menyimpan pengaturan jaringan yang menjadi sandaran pagar, jadi {service, select, them {mereka tidak bisa} other {{service} tidak bisa}} berada di balik pagar di worker ini. {it, select, them {Jalankan mereka} other {Jalankannya}} di Docker atau di jaringan Anda sendiri (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "0d9af079ff6d"
+    "text": "CashPilotClub belum bisa menjauhkan aplikasi penghasil dari LAN dengan pagar di Podman: API yang kompatibel dengan Docker tidak menyimpan pengaturan jaringan yang menjadi sandaran pagar, jadi {service, select, them {mereka tidak bisa} other {{service} tidak bisa}} berada di balik pagar di worker ini. {it, select, them {Jalankan mereka} other {Jalankannya}} di Docker atau di jaringan Anda sendiri (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "jaringan {network} tidak ada, jadi pagar LAN belum terpasang",
@@ -12472,8 +12472,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "penerapan terakhirnya dari CashPilot gagal, jadi worker menahan setiap kontainer dengan nama ini tetap berhenti, termasuk yang dipasang kembali atau dimulai secara manual, sampai penerapan dari CashPilot berhasil. Terapkan ulang dari dasbor CashPilot; memulainya dengan Docker tidak mencabut penahanan ini",
-    "source": "1f8e65d484f7"
+    "text": "penerapan terakhirnya dari CashPilotClub gagal, jadi worker menahan setiap kontainer dengan nama ini tetap berhenti, termasuk yang dipasang kembali atau dimulai secara manual, sampai penerapan dari CashPilotClub berhasil. Terapkan ulang dari dasbor CashPilotClub; memulainya dengan Docker tidak mencabut penahanan ini",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "kontainer itu dimulai tanpa alamat di {network}, jadi tidak memiliki jaringan",
@@ -12484,8 +12484,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "pemulihannya tidak selesai, jadi datanya mungkin baru setengah tertulis. Hapus layanan beserta datanya dari dasbor CashPilot, lalu pulihkan cadangan lagi",
-    "source": "df335b3cc4db"
+    "text": "pemulihannya tidak selesai, jadi datanya mungkin baru setengah tertulis. Hapus layanan beserta datanya dari dasbor CashPilotClub, lalu pulihkan cadangan lagi",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "kontainer itu tidak dapat dibaca kembali setelah dimulai ({error})",
@@ -12556,8 +12556,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "Kontainer bernama {name} yang tidak dibuat oleh CashPilot memegang nama yang diperlukan terowongan baru.",
-    "source": "713d0d61b762"
+    "text": "Kontainer bernama {name} yang tidak dibuat oleh CashPilotClub memegang nama yang diperlukan terowongan baru.",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "Pemulihan dilewati karena sebuah kontainer di tunnel ini tidak cocok dengan ID tersimpan milik worker, atau worker belum memiliki ID tersimpan untuknya.",
@@ -12572,12 +12572,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "Unduh ekspor penghasilan {year} Anda untuk pajak sebelum 1 Februari. Setelah itu, CashPilot mulai menghapus pembacaan pertama dari {year}.",
-    "source": "a002e412c5a1"
+    "text": "Unduh ekspor penghasilan {year} Anda untuk pajak sebelum 1 Februari. Setelah itu, CashPilotClub mulai menghapus pembacaan pertama dari {year}.",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: unduh ekspor penghasilan {year} Anda",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub: unduh ekspor penghasilan {year} Anda",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "Menjalankan aplikasi penghasil di dalam VM berpagar di host ini. Jalankan perintah ini di host sebagai root. Perintah ini meminta kunci armada Anda dan terlebih dahulu menampilkan apa yang akan dilakukannya.",
@@ -12716,8 +12716,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot memeriksa GitHub untuk rilis terbaru. Tombol ini menjalankan <code>docker compose pull &amp;&amp; docker compose up -d</code> untuk Anda, dari kontainer pembantu sekali jalan.</p><p>Tombol ini memasang patch terbaru dari seri image yang dipatok file compose Anda. Pindah ke seri yang lebih baru berarti mengedit tag image: baca <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> terlebih dahulu, lalu perbarui host UI lebih dulu dan setiap worker sesudahnya.</p><p>Instalasi yang tidak dikelola oleh Compose akan mendapatkan perintah manual sebagai gantinya.</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>CashPilotClub memeriksa GitHub untuk rilis terbaru. Tombol ini menjalankan <code>docker compose pull &amp;&amp; docker compose up -d</code> untuk Anda, dari kontainer pembantu sekali jalan.</p><p>Tombol ini memasang patch terbaru dari seri image yang dipatok file compose Anda. Pindah ke seri yang lebih baru berarti mengedit tag image: baca <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> terlebih dahulu, lalu perbarui host UI lebih dulu dan setiap worker sesudahnya.</p><p>Instalasi yang tidak dikelola oleh Compose akan mendapatkan perintah manual sebagai gantinya.</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "Versi yang dijalankan setiap server, dan tombol yang memperbaruinya untuk Anda.",
@@ -12764,12 +12764,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Hanya layanan dengan kolektor bawaan yang ditampilkan. Masing-masing membaca saldo Anda di penyedia dengan login yang Anda berikan di sini.</p><p>Simpan hanya mengirim kolom milik layanan tersebut. Rahasia yang Anda biarkan kosong tetap memakai nilai yang tersimpan.</p><p>CashPilot mengumpulkan secara otomatis, setiap 60 menit kecuali <code>CASHPILOT_COLLECT_INTERVAL</code> menentukan lain. Kumpulkan sekarang membaca semua layanan sekaligus, dan dasbor menampilkan hasilnya sesaat kemudian.</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>Hanya layanan dengan kolektor bawaan yang ditampilkan. Masing-masing membaca saldo Anda di penyedia dengan login yang Anda berikan di sini.</p><p>Simpan hanya mengirim kolom milik layanan tersebut. Rahasia yang Anda biarkan kosong tetap memakai nilai yang tersimpan.</p><p>CashPilotClub mengumpulkan secara otomatis, setiap 60 menit kecuali <code>CASHPILOT_COLLECT_INTERVAL</code> menentukan lain. Kumpulkan sekarang membaca semua layanan sekaligus, dan dasbor menampilkan hasilnya sesaat kemudian.</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "Login yang digunakan CashPilot untuk membaca saldo Anda di setiap layanan. Anda tidak perlu menerapkan layanan untuk melacaknya: cukup tambahkan kredensial Anda.",
-    "source": "b25d86c9d8d2"
+    "text": "Login yang digunakan CashPilotClub untuk membaca saldo Anda di setiap layanan. Anda tidak perlu menerapkan layanan untuk melacaknya: cukup tambahkan kredensial Anda.",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "Pengumpulan penghasilan",
@@ -12836,8 +12836,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Pelajari lebih lanjut: pengaturan mana yang tidak pernah dapat diubah selama CashPilot berjalan",
-    "source": "d770cc7e8a7c"
+    "text": "Pelajari lebih lanjut: pengaturan mana yang tidak pernah dapat diubah selama CashPilotClub berjalan",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>Pengaturan yang diberikan dengan Docker <code>-e</code> ditampilkan terkunci. Tiga pengaturan sama sekali tidak dapat diubah saat runtime:</p><ul><li>Kunci sesi menandatangani login yang sedang digunakan.</li><li>Direktori data adalah tempat basis data yang terbuka berada.</li><li>Kunci armada adalah kunci yang sudah dipegang oleh worker yang telah terdaftar.</li></ul>",
@@ -12848,8 +12848,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Pengaturan yang dibaca CashPilot sekali, saat dimulai. Untuk mengubahnya, atur di file compose atau template Unraid Anda, lalu buat ulang kontainer: jalankan docker compose up -d, atau terapkan template. Memulai ulang saja tetap memakai nilai lama.",
-    "source": "4b5d23230931"
+    "text": "Pengaturan yang dibaca CashPilotClub sekali, saat dimulai. Untuk mengubahnya, atur di file compose atau template Unraid Anda, lalu buat ulang kontainer: jalankan docker compose up -d, atau terapkan template. Memulai ulang saja tetap memakai nilai lama.",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "Lingkungan",
@@ -12880,8 +12880,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>ID tetap ada di sini setelah Anda menghapus layanannya. Gunakan untuk menemukan perangkat di penyedia, atau untuk memberi mesin baru ID yang sama.</p><ul><li>Setiap Tampilkan dan Salin dicatat di log audit.</li><li>Kata sandi, kunci, dan frasa pemulihan dompet tidak pernah disimpan di sini.</li><li>Ubah memberi mesin ID baru. Tambah ID menyimpan ID yang tidak digunakan CashPilot saat menerapkan.</li><li>Unduh semua meminta kata sandi Anda, karena file tersebut berisi setiap ID secara lengkap.</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>ID tetap ada di sini setelah Anda menghapus layanannya. Gunakan untuk menemukan perangkat di penyedia, atau untuk memberi mesin baru ID yang sama.</p><ul><li>Setiap Tampilkan dan Salin dicatat di log audit.</li><li>Kata sandi, kunci, dan frasa pemulihan dompet tidak pernah disimpan di sini.</li><li>Ubah memberi mesin ID baru. Tambah ID menyimpan ID yang tidak digunakan CashPilotClub saat menerapkan.</li><li>Unduh semua meminta kata sandi Anda, karena file tersebut berisi setiap ID secara lengkap.</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "ID perangkat yang digunakan saat setiap layanan diterapkan, per mesin. Nilai tetap tersembunyi sampai Anda menampilkan atau menyalinnya.",
@@ -12916,8 +12916,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Tidak ada isi file yang dijalankan atau diunduh. CashPilot tidak menyimpan file tersebut.</p><p>Impor yang disimpan tetap ada di sini, terenkripsi, agar Anda dapat menerapkannya ke lebih banyak mesin nanti.</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>Tidak ada isi file yang dijalankan atau diunduh. CashPilotClub tidak menyimpan file tersebut.</p><p>Impor yang disimpan tetap ada di sini, terenkripsi, agar Anda dapat menerapkannya ke lebih banyak mesin nanti.</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "Atau tempel satu file saja",
@@ -12932,8 +12932,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Periksa file Anda terlebih dahulu. Setelah itu, langkah ini mencantumkan setiap layanan yang dapat dibawa CashPilot.",
-    "source": "a4a75073f3ca"
+    "text": "Periksa file Anda terlebih dahulu. Setelah itu, langkah ini mencantumkan setiap layanan yang dapat dibawa CashPilotClub.",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "Terapkan",
@@ -12944,8 +12944,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Bawa layanan Anda dari money4band, CashFactory, atau InternetIncome. CashPilot menampilkan apa yang ditemukannya sebelum menyimpan apa pun.",
-    "source": "3bcadbc4469c"
+    "text": "Bawa layanan Anda dari money4band, CashFactory, atau InternetIncome. CashPilotClub menampilkan apa yang ditemukannya sebelum menyimpan apa pun.",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "Bagian pengaturan",
@@ -13016,12 +13016,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "Tampilkan kunci dan salin. CashPilot meminta kata sandi Anda terlebih dahulu dan mencatat penampilan kunci itu di log audit.",
-    "source": "2fff7668adc1"
+    "text": "Tampilkan kunci dan salin. CashPilotClub meminta kata sandi Anda terlebih dahulu dan mencatat penampilan kunci itu di log audit.",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "Satu kunci mendekripsi semua kredensial yang disimpan CashPilot.",
-    "source": "1e10389dc6c8"
+    "text": "Satu kunci mendekripsi semua kredensial yang disimpan CashPilotClub.",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "Kunci enkripsi kredensial",
@@ -13068,8 +13068,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Pilih apa yang mengganggu Anda: angka pada lonceng dan push ke ponsel Anda. Daftar lonceng dan Dasbor selalu menampilkan setiap masalah. Pilihan ini berlaku untuk semua orang yang menggunakan CashPilot ini.",
-    "source": "db5920777918"
+    "text": "Pilih apa yang mengganggu Anda: angka pada lonceng dan push ke ponsel Anda. Daftar lonceng dan Dasbor selalu menampilkan setiap masalah. Pilihan ini berlaku untuk semua orang yang menggunakan CashPilotClub ini.",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "Aplikasi penghasil mengirim email atau memindai jaringan Anda",
@@ -13152,16 +13152,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "Belum ada saluran yang disiapkan, jadi tidak ada push yang keluar dari CashPilot. Lonceng adalah satu-satunya tempat peringatan ditampilkan.",
-    "source": "76b73f2461c0"
+    "text": "Belum ada saluran yang disiapkan, jadi tidak ada push yang keluar dari CashPilotClub. Lonceng adalah satu-satunya tempat peringatan ditampilkan.",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "Semua",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Setiap peringatan dan setiap pengingat. CashPilot dimulai dengan pengaturan ini.",
-    "source": "ff7ef3aec387"
+    "text": "Setiap peringatan dan setiap pengingat. CashPilotClub dimulai dengan pengaturan ini.",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "Hanya uang",
@@ -13300,8 +13300,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "Pengaturan - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "Pengaturan - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "Kembali",
@@ -13420,8 +13420,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "Wizard Penyiapan - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "Wizard Penyiapan - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name}, yang meminta {why}",
@@ -13512,8 +13512,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "CashPilot mengatur sendiri variabel {env_prefix}; ditolak: {blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "CashPilotClub mengatur sendiri variabel {env_prefix}; ditolak: {blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "Penerapan kontainer gagal",
@@ -13572,8 +13572,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "File itu bukan paket cadangan CashPilot",
-    "source": "bfa2ba22bbaf"
+    "text": "File itu bukan paket cadangan CashPilotClub",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "File ini disegel dengan kunci, bukan dengan frasa sandi. Kunci pribadinya tidak pernah melewati dasbor: pulihkan dengan langkah baris perintah di panduan cadangan.",
@@ -13824,8 +13824,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "Perbarui CashPilot-Desktop agar dapat mengonfirmasi kontainer yang tepat sebelum menggantinya.",
-    "source": "bdd0b6611372"
+    "text": "Perbarui CashPilotClub Desktop agar dapat mengonfirmasi kontainer yang tepat sebelum menggantinya.",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "Mount volume ''{source}'' diblokir",
@@ -13844,8 +13844,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "Worker ini menjalankan {version, select, none {CashPilot yang lebih baru} other {CashPilot {version}}} dan hanya mengganti kontainer yang ada jika UI mengonfirmasi kontainer mana yang diganti, sedangkan UI ini terlalu lama untuk melakukannya. Perbarui UI, lalu {then, select, start {Mulai salinan itu lagi} other {terapkan ulang}}. Tidak ada yang diubah.",
-    "source": "f535e7acbaea"
+    "text": "Worker ini menjalankan {version, select, none {CashPilotClub yang lebih baru} other {CashPilotClub {version}}} dan hanya mengganti kontainer yang ada jika UI mengonfirmasi kontainer mana yang diganti, sedangkan UI ini terlalu lama untuk melakukannya. Perbarui UI, lalu {then, select, start {Mulai salinan itu lagi} other {terapkan ulang}}. Tidak ada yang diubah.",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "Daemon Docker milik worker tidak menjawab, jadi worker tidak dapat menjalankan pemeriksaan.",
