@@ -11991,6 +11991,10 @@
     "text": "La version exécutée par chaque serveur, et un bouton qui la met à jour pour vous.",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "Vous aimez CashPilotClub ? Soutenez-le sur <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> ou <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.supporter.body": {
     "text": "Si vous soutenez CashPilotClub, collez ici la clé que vous avez reçue. Elle ajoute seulement une marque de remerciement à cette page. Rien dans CashPilotClub n'est réservé à ceux qui l'ont, et ce serveur la vérifie hors ligne.",
     "source": "0a9800f32353"
