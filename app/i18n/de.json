@@ -8643,6 +8643,10 @@
     "text": "Diese Verdienst-Apps sind noch außerhalb des isolierten Netzwerks und können dein LAN erreichen: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Diese Verdienst-Apps sind nicht für {network} eingerichtet, das Netzwerk, in dem dieser Worker seine Verdienst-Apps betreibt: {names}. Eine Verdienst-App in einem anderen Netzwerk erreicht alles, was dieses Netzwerk erreicht, und eine von Hand dorthin verschobene kehrt beim Neuerstellen in ihr altes Netzwerk zurück. Stelle jede auf ihrer Dienstseite neu bereit, um sie in {network} zu bringen.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Dieser Worker läuft auf Podman, das CashPilot noch nicht absperren kann, daher liegen seine Verdienst-Apps im Standardnetzwerk von Podman und können dein LAN und diesen Host erreichen.",
     "source": "f264ec820120"

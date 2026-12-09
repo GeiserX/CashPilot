@@ -8643,6 +8643,10 @@
     "text": "Estas apps de ingresos siguen fuera de la red aislada y pueden llegar a tu LAN: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Estas apps de ingresos no están configuradas en {network}, la red en la que este worker ejecuta las apps de ingresos: {names}. Una app de ingresos en otra red llega a todo lo que llega esa red, y una movida a mano vuelve a su red anterior cuando se recrea. Vuelve a desplegar cada una desde la página de su servicio para ponerla en {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Este worker se ejecuta en Podman, al que CashPilot todavía no puede poner barrera, así que sus apps de ingresos están en la red predeterminada de Podman y pueden llegar a tu LAN y a este host.",
     "source": "f264ec820120"

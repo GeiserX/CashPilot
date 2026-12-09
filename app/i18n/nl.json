@@ -8643,6 +8643,10 @@
     "text": "Deze verdien-apps staan nog buiten het geïsoleerde netwerk en kunnen je LAN bereiken: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Deze verdien-apps zijn niet ingesteld op {network}, het netwerk waarop deze worker de verdien-apps draait: {names}. Een verdien-app op een ander netwerk bereikt alles wat dat netwerk bereikt, en een die met de hand is verplaatst, gaat terug naar zijn oude netwerk als hij opnieuw wordt aangemaakt. Rol elke app opnieuw uit vanaf de pagina van zijn dienst om hem op {network} te zetten.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Deze worker draait op Podman, dat CashPilot nog niet kan afschermen, dus de verdien-apps staan op het standaardnetwerk van Podman en kunnen je LAN en deze host bereiken.",
     "source": "f264ec820120"

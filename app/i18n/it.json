@@ -8643,6 +8643,10 @@
     "text": "Queste app di guadagno sono ancora fuori dalla rete isolata e possono raggiungere la tua LAN: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Queste app di guadagno non sono configurate su {network}, la rete su cui questo worker esegue le app di guadagno: {names}. Un'app di guadagno su un'altra rete raggiunge tutto ciò che raggiunge quella rete, e una spostata a mano torna alla sua vecchia rete quando viene ricreata. Ridistribuisci ciascuna dalla pagina del suo servizio per metterla su {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Questo worker gira su Podman, che CashPilot non sa ancora isolare con una barriera, quindi le sue app di guadagno stanno sulla rete predefinita di Podman e possono raggiungere la tua LAN e questo host.",
     "source": "f264ec820120"

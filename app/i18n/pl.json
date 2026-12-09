@@ -8643,6 +8643,10 @@
     "text": "Te aplikacje zarobkowe są nadal poza izolowaną siecią i mają dostęp do twojej sieci LAN: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Te aplikacje zarobkowe nie są skonfigurowane w sieci {network}, w której ten worker uruchamia aplikacje zarobkowe: {names}. Aplikacja zarobkowa w innej sieci ma dostęp do wszystkiego, do czego sięga ta sieć, a przeniesiona ręcznie wraca do swojej starej sieci po ponownym utworzeniu. Wdróż ponownie każdą z nich ze strony jej usługi, aby umieścić ją w sieci {network}.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Ten worker działa w środowisku Podman, którego CashPilot nie potrafi jeszcze otoczyć barierą, więc jego aplikacje zarobkowe są w domyślnej sieci Podman i mają dostęp do twojej sieci LAN i tego hosta.",
     "source": "f264ec820120"

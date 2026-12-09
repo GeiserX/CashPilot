@@ -8643,6 +8643,10 @@
     "text": "다음 수익 앱은 아직 격리된 네트워크 밖에 있어 LAN에 접근할 수 있습니다: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "다음 수익 앱은 이 워커가 수익 앱을 실행하는 네트워크인 {network}에 설정되어 있지 않습니다: {names}. 다른 네트워크의 수익 앱은 그 네트워크가 닿는 모든 곳에 접근할 수 있고, 수동으로 옮긴 앱은 다시 생성되면 이전 네트워크로 돌아갑니다. {network}에 두려면 각 앱을 서비스 페이지에서 재배포하세요.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "이 워커는 Podman에서 실행되는데, CashPilot은 아직 Podman에 차단벽을 설치할 수 없습니다. 따라서 수익 앱이 Podman 기본 네트워크에 있으며 LAN과 이 호스트에 접근할 수 있습니다.",
     "source": "f264ec820120"

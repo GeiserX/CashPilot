@@ -8643,6 +8643,10 @@
     "text": "以下收益应用仍在隔离网络之外，可以访问你的局域网：{names}。",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "以下收益应用未配置在 {network} 上，这是此 worker 运行收益应用所用的网络：{names}。位于其他网络上的收益应用可以访问该网络能访问的一切，而手动移过去的应用在重新创建时会回到原来的网络。请从各自的服务页面重新部署，将其放到 {network} 上。",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "此工作节点运行在 Podman 上，CashPilot 目前还无法为其设置隔离墙，因此其收益应用位于 Podman 的默认网络上，可以访问你的局域网和此主机。",
     "source": "f264ec820120"

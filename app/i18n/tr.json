@@ -8643,6 +8643,10 @@
     "text": "Bu kazanç uygulamaları hâlâ yalıtılmış ağın dışında ve LAN'ınıza ulaşabilir: {names}.",
     "source": "db653086a698"
   },
+  "fleet.fence.outside_operator": {
+    "text": "Bu kazanç uygulamaları, bu worker'ın kazanç uygulamalarını çalıştırdığı ağ olan {network} için kurulmamış: {names}. Başka bir ağdaki kazanç uygulaması o ağın ulaştığı her yere ulaşabilir ve elle taşınan bir uygulama yeniden oluşturulduğunda eski ağına döner. Her birini {network} ağına almak için hizmet sayfasından yeniden dağıtın.",
+    "source": "809b05c7932a"
+  },
   "fleet.fence.podman": {
     "text": "Bu worker, CashPilot'un henüz bariyerle çeviremediği Podman üzerinde çalışıyor, bu yüzden kazanç uygulamaları Podman'ın varsayılan ağında duruyor ve LAN'ınıza ve bu ana makineye ulaşabilir.",
     "source": "f264ec820120"
