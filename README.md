@@ -9,6 +9,9 @@
   <a href="https://github.com/GeiserX/CashPilot/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/GeiserX/CashPilot?style=flat-square"></a>
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
   <a href="https://github.com/GeiserX/CashPilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/GeiserX/CashPilot?style=flat-square&logo=github"></a>
+<!-- BEGIN GENERATED: earners-badge -->
+<a href="#supported-services"><img alt="63 earners" src="https://img.shields.io/badge/earners-63-2ea44f?style=flat-square"></a>
+<!-- END GENERATED: earners-badge -->
   <a href="https://owndata.club/projects/cashpilot/"><img alt="Member of OwnDataClub" src="https://owndata.club/assets/badge/member.svg"></a>
 </p>
 
