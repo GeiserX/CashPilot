@@ -2219,8 +2219,8 @@ mysterium.referral.bonus.referrer:
   text: "आपके योग्य दोस्तों की मासिक कमाई का 1% से 5%, लेवल के अनुसार (महीने में 14 दिन चालू रहने पर दोस्त योग्य होता है; केवल आवासीय IP)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "पहले महीने की आपकी कमाई पर 5% बोनस"
-  source: "b9c71e6e8f68"
+  text: "पहले महीने की आपकी कमाई पर 5% बोनस (केवल आवासीय IP)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "पिछले महीने के MystNodes इनाम क्लेम करें"
   source: "2d467a0c60a5"

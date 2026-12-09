@@ -804,7 +804,7 @@ mysterium.cashout.notes: "No button to press. Each node settles on Polygon by it
 mysterium.payout.notes: "The beneficiary wallet is set AFTER deploy, via TequilAPI or the node WebUI -- not by an env var, so it cannot be read from the container spec."
 mysterium.collector.credential_hint: "Use your MystNodes account email and password (same as <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
 mysterium.referral.bonus.referrer: "1% to 5% of your qualified friends' monthly earnings, by level (a friend qualifies with 14 days of uptime in the month; residential IPs only)"
-mysterium.referral.bonus.referee: "5% bonus on your earnings in your first month"
+mysterium.referral.bonus.referee: "5% bonus on your earnings in your first month (residential IPs only)"
 mysterium.obligations.claim-monthly-rewards-pool.title: "Claim last month's MystNodes rewards"
 mysterium.obligations.claim-monthly-rewards-pool.loss: "Rewards not claimed within 30 days of the monthly distribution are forfeited and go back into the next month's pool."
 mysterium.obligations.claim-monthly-rewards-pool.how: "Open the Rewards page and swap your points for MYST."

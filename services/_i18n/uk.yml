@@ -2219,8 +2219,8 @@ mysterium.referral.bonus.referrer:
   text: "Від 1% до 5% щомісячного доходу ваших кваліфікованих друзів, залежно від рівня (друг кваліфікується після 14 днів роботи на місяць; лише домашні IP)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "Бонус 5% до вашого доходу в перший місяць"
-  source: "b9c71e6e8f68"
+  text: "Бонус 5% до вашого доходу в перший місяць (лише домашні IP)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Отримайте винагороди MystNodes за минулий місяць"
   source: "2d467a0c60a5"

@@ -2219,8 +2219,8 @@ mysterium.referral.bonus.referrer:
   text: "De 1% a 5% dos ganhos mensais dos seus amigos qualificados, conforme o nível (um amigo se qualifica com 14 dias de atividade no mês; somente IPs residenciais)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "Bônus de 5% sobre seus ganhos no primeiro mês"
-  source: "b9c71e6e8f68"
+  text: "Bônus de 5% sobre seus ganhos no primeiro mês (somente IPs residenciais)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Resgate as recompensas do MystNodes do mês passado"
   source: "2d467a0c60a5"
