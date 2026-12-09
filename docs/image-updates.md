@@ -1,8 +1,11 @@
 # App image updates
 
-Most apps in the catalog follow a tag, such as `latest`, `lite` or no tag at
-all. The provider ships each new build under the same tag. CashPilotClub checks
-these tags once a day and installs the new builds. You control this on the
+Every catalog app that the worker deploys is pinned by digest, and a
+CashPilotClub release moves those pins. Some apps still follow a tag, such as
+`latest`, `lite` or no tag at all: your own custom services, an image you set
+by hand, and a copy deployed before its catalog entry was pinned. The
+publisher ships each new build under the same tag. CashPilotClub checks these tags
+once a day and installs the new builds. You control this on the
 **Fleet** page, in the **App image updates** section.
 
 This page is about the images of the apps that CashPilotClub deploys. To update
