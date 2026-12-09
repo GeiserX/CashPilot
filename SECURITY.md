@@ -169,7 +169,7 @@ The reasoning in full is in [Direction and Roadmap](https://geiserx.github.io/Ca
 
 The images in the table below are signed with Sigstore. No key exists: a short-lived certificate names the GitHub workflow that built the image. Each signed image also carries a build provenance attestation, and the CashPilot images also carry an SBOM (a list of the packages in the image). Check an image before you run it.
 
-Signing starts with the first CashPilot release after v3.3.0 for `drumsergio/cashpilot`, `drumsergio/cashpilot-worker` and `drumsergio/cashpilot-tunnel`. The other images in the table are signed from their first revision tag (`<version>-r<N>`) published after that. A tag published before signing started has no signature or attestation. `drumsergio/cashpilot-teneo-beacon` is not signed yet.
+Signing starts with the first CashPilot release after v3.3.0 for `drumsergio/cashpilot`, `drumsergio/cashpilot-worker` and `drumsergio/cashpilot-tunnel`. The other images in the table are signed from their first revision tag (`<version>-r<N>`) published after that. A tag published before signing started has no signature or attestation. For `drumsergio/cashpilot-teneo-beacon`, signing starts with `0.6.0-r2`.
 
 Resolve the tag to its digest once, then check that one digest with both tools. A tag can move between two commands; a digest cannot.
 
@@ -204,6 +204,7 @@ The same commands work for every image in the table. Use a tag that the image pu
 | `drumsergio/cashpilot-anyone` | `anyone-image.yml` |
 | `drumsergio/cashpilot-krig` | `krig-image.yml` |
 | `drumsergio/cashpilot-srbminer-multi` | `srbminer-multi-image.yml` |
+| `drumsergio/cashpilot-teneo-beacon` | `teneo-beacon-image.yml` |
 
 To read the SBOM of the CashPilot images:
 
