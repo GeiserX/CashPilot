@@ -282,3 +282,11 @@ class TestTheContentSecurityPolicyNamesNoOtherHost:
         csp = resp.headers["content-security-policy"]
         nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
         assert csp == _content_security_policy(nonce)
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_the_worker_serves_no_api_docs(path):
+    """The worker port has no Swagger page (CDN load) and no schema for strangers."""
+    from app.worker_api import app as worker_app
+
+    assert TestClient(worker_app).get(path).status_code == 404
