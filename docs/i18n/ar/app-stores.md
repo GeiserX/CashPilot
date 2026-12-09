@@ -20,6 +20,8 @@ source_hash: 66d4fbfd102f
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+يحتاج Unraid إلى ترخيص. إن لم يكن لديك ترخيص بعد، يمكنك شراؤه عبر [رابط الإحالة](https://unraid.net/pricing?via=b4de8c) الخاص بنا. رابط إحالة: تحصل CashPilotClub على 10% من سعر الترخيص، دون أي تكلفة إضافية عليك.
+
 ابحث عن **CashPilot** في تبويب Apps وثبّت ثلاثة قوالب:
 `cashpilot` (لوحة التحكم) و`cashpilot-socket-proxy` و`cashpilot-worker`.
 

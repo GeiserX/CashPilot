@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "适用于这些文件的加密货币税务工具，部分有折扣：<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">工具与优惠</a>。",
-    "source": "bbf7b6daccfb"
+    "text": "适用于此文件的加密货币税务工具：<a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>、<a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a>（使用代码 <code>CRYPTOTAX10</code> 可享 10% 折扣）、<a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a>（使用代码 <code>G962413</code> 可享 10% 折扣）以及<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">更多</a>。推荐链接：CashPilotClub 会就付费方案获得佣金，不会让你多花任何钱。",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "目录中的每个服务、运行它的机器以及它付款的地址。<em>运行于</em>来自每台机器自己的报告，而不是 CashPilot 曾经部署过什么。地址读取自每台机器<em>实际部署</em>时使用的规格，如果地址是在容器内部设置的，则读取自正在运行的容器，因此你在这里看到的就是你的机器真正在使用的。你尚未部署的服务折叠在底部：了解一个服务需要钱包的时机，是在你部署它<em>之前</em>。",

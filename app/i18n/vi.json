@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Công cụ thuế tiền mã hóa cho các file này, một số có giảm giá: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Công cụ và ưu đãi</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Công cụ thuế tiền mã hóa cho file này: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (giảm 10% với mã <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (giảm 10% với mã <code>G962413</code>) và <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">công cụ khác</a>. Liên kết giới thiệu: CashPilotClub nhận hoa hồng trên các gói trả phí, bạn không mất thêm chi phí nào.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Mọi dịch vụ trong danh mục, các máy chạy nó và địa chỉ mà nó thanh toán vào. <em>Chạy trên</em> lấy từ báo cáo riêng của từng máy, không phải từ những gì CashPilot từng triển khai. Địa chỉ được đọc từ cấu hình mà từng máy <em>thực sự được triển khai</em> với, hoặc từ container đang chạy khi địa chỉ được đặt bên trong nó, nên những gì bạn thấy ở đây là những gì các máy của bạn thực sự đang dùng. Các dịch vụ bạn chưa triển khai được thu gọn ở dưới cùng: thời điểm để biết một dịch vụ cần ví là <em>trước khi</em> bạn triển khai nó.",

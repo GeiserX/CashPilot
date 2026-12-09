@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "เครื่องมือภาษีคริปโตสำหรับไฟล์เหล่านี้ บางรายการมีส่วนลด: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">เครื่องมือและส่วนลด</a>",
-    "source": "bbf7b6daccfb"
+    "text": "เครื่องมือภาษีคริปโตสำหรับไฟล์นี้: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (ลด 10% ด้วยโค้ด <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (ลด 10% ด้วยโค้ด <code>G962413</code>) และ<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">อื่น ๆ</a> ลิงก์แนะนำ: CashPilotClub ได้รับค่าคอมมิชชันจากแพ็กเกจแบบชำระเงิน โดยไม่มีค่าใช้จ่ายเพิ่มสำหรับคุณ",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "ทุกบริการในแคตตาล็อก เครื่องที่รันบริการนั้น และที่อยู่ที่บริการจ่ายเงินให้ <em>ทำงานบน</em> มาจากรายงานของแต่ละเครื่องเอง ไม่ได้มาจากสิ่งที่ CashPilot เคยติดตั้งใช้งาน ที่อยู่อ่านจากข้อกำหนดที่ใช้ <em>ติดตั้งใช้งานจริง</em> บนแต่ละเครื่อง หรือจากคอนเทนเนอร์ที่กำลังทำงานเมื่อที่อยู่ตั้งค่าไว้ภายในคอนเทนเนอร์ สิ่งที่เห็นที่นี่จึงเป็นสิ่งที่เครื่องของคุณใช้อยู่จริง บริการที่คุณยังไม่ได้ติดตั้งใช้งานจะถูกพับไว้ที่ด้านล่าง: เวลาที่ควรรู้ว่าบริการต้องใช้กระเป๋าเงินคือ <em>ก่อน</em> ติดตั้งใช้งาน",
