@@ -6279,6 +6279,258 @@
     "text": "Каталог сервісів - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "Позначте її як отриману або пропущену.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "Уже триває інше отримання. Спробуйте ще раз за хвилину.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Цей сервіс не має тут щоденної винагороди, що використовується.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Зараз нічого отримувати.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub не може отримати цю винагороду. Натомість відкрийте сторінку провайдера.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "Лише власник може дозволити CashPilotClub отримувати винагороди зі збереженими даними входу.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Отримання для цього сервісу призупинено. Спершу отримайте винагороду на сторінці провайдера.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "Остання спроба не вдалася, тож CashPilotClub зачекає кілька хвилин, перш ніж знову звернутися до провайдера.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub не отримує її за вас: умови {name} забороняють будь-який доступ, окрім їхнього власного сайту чи застосунку.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "Умови {name} це дозволяють, але CashPilotClub поки не вміє її отримувати.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "Збережіть дані входу {name} у розділі «Налаштування», щоб CashPilotClub міг її отримувати.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "Умови {name} цього не забороняють, тож CashPilotClub може отримувати її з вашими збереженими даними входу.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "Умови на {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "Умови на {host}, перевірено {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub не отримує її за вас: умови {name} не дозволяють цього явно.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "Перевірити зараз",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Не вдалося перевірити щоденні винагороди. Це не означає, що все гаразд.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "Отримати",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Щоденна винагорода",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "Отримайте її в застосунку {name}.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "Отримайте її в розширенні браузера {name}.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Останнє: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Сума",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Ким",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Записів про отримання поки немає.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Результат",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Час",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Журнал отримання",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Уже отримано",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Не сьогодні",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub перестав отримувати цю винагороду. Провайдер показав капчу або відхилив збережені дані входу. Отримайте її на сторінці провайдера.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Наступна з {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "Відкрити {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "Відкрито {time}. Ви її отримали?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "Вхід відхилено",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Капча, потрібні ви",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Отримано",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Помилка",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Нічого отримувати",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Сторінку відкрито",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Забагато запитів",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Пропущено",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "Отримано",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "Отримати зараз",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Потрібні ви",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Невідомо",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Поки нічого",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Щоденні винагороди",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "Отримано.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "Отримано: {amount}.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Не отримано: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Позначено як отримане.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Цього разу пропущено.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Зараз нічого отримувати.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "Автоотримання",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Кнопка «Отримати»",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Ви",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Не перевірялося останні 6 годин",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "Чекає {amount}",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Раз на день (скидання о 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Раз на місяць",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Щогодини} one {Кожну # годину} few {Кожні # години} many {Кожні # годин} other {Кожні # години}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, IP-адреса LAN, link-local або Tailscale (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x або IPv6 fc00::/7 чи fe80::/10), однокомпонентне ім'я, наприклад cashpilot-ui, або ім'я в зоні .local, .lan, .home.arpa, .internal чи .ts.net",
     "source": "dcdf317191a3"

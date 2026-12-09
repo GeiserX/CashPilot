@@ -545,6 +545,7 @@ const CP = (() => {
       loadEarningsChart('7'),
       loadPayoutQueue(),
       loadMoneyWaiting(),
+      loadDailyRewards(),
       loadUsagePanel(),
     ]);
 
@@ -555,6 +556,7 @@ const CP = (() => {
       loadServicesTable();
       loadPayoutQueue();
       loadMoneyWaiting();
+      loadDailyRewards();
       loadUsagePanel();
     }, 3600000);
   }
@@ -1202,6 +1204,246 @@ const CP = (() => {
 
   function obligationUnmute(slug, rule) {
     return obligationPost(slug, rule, { action: 'unmute' }, t('app.obl.unmuted'));
+  }
+
+  // Daily rewards (/api/claims, docs/daily-rewards.md): a reward the provider
+  // gives only to someone who comes and takes it. Most providers' terms allow
+  // nothing but their own page, so Claim opens that page in a new tab and the
+  // user answers "I claimed it" or "Not today". Only where the terms allow it
+  // and CashPilotClub has an adapter does the owner's Claim call the provider.
+  // Catalog text and the quoted clause only go through escapeHtml.
+  const CLAIM_TAGS = {
+    due: ['warn', 'claims.tag.due'],
+    done: ['ok', 'claims.tag.done'],
+    waiting: ['ask', 'claims.tag.waiting'],
+    needs_you: ['fail', 'claims.tag.needs_you'],
+    unknown: ['unknown', 'claims.tag.unknown'],
+  };
+  const CLAIM_RESULTS = ['claimed', 'skipped', 'opened', 'not_due', 'captcha', 'rate_limited', 'auth', 'error'];
+
+  function claimTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function claimWindow(item) {
+    if (item.window === 'rolling') return t('claims.window.rolling', { n: Number(item.hours) || 24 });
+    return item.window === 'month' ? t('claims.window.month') : t('claims.window.day');
+  }
+
+  function claimResult(result) {
+    return CLAIM_RESULTS.includes(result) ? t(`claims.result.${result}`) : escapeHtml(result || ''); // i18n-keys: claims.result.claimed, claims.result.skipped, claims.result.opened, claims.result.not_due, claims.result.captcha, claims.result.rate_limited, claims.result.auth, claims.result.error
+  }
+
+  function claimAmount(amount, currency) {
+    if (amount == null || !currency) return '';
+    return `${formatAmount(amount, currency)} ${currency}`;
+  }
+
+  // Why CashPilotClub will not claim it by itself: the terms first, with the
+  // provider's own words and a link to them, so nobody has to take our word.
+  function claimAutoReason(item) {
+    const auto = item.auto || {};
+    const name = escapeHtml(item.name);
+    let text;
+    if (auto.offered) text = t('claims.auto.offered', { name });
+    else if (auto.reason === 'forbidden') text = t('claims.auto.forbidden', { name });
+    else if (auto.reason === 'no_adapter') text = t('claims.auto.no_adapter', { name });
+    else if (auto.reason === 'no_credentials') text = t('claims.auto.no_credentials', { name });
+    else text = t('claims.auto.unknown', { name });
+    const parts = [`<span class="claim-auto-text">${text}</span>`];
+    if (auto.clause) parts.push(`<q class="claim-clause">${escapeHtml(auto.clause)}</q>`);
+    let host = '';
+    try { host = auto.source ? new URL(auto.source).hostname : ''; } catch (_) { host = ''; }
+    if (host) {
+      const label = auto.checked
+        ? t('claims.auto.terms_checked', { host: escapeHtml(host), date: escapeHtml(obligationDate(auto.checked)) })
+        : t('claims.auto.terms', { host: escapeHtml(host) });
+      parts.push(`<a class="claim-terms" href="${escapeHtml(auto.source)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    }
+    return parts.join(' ');
+  }
+
+  function claimRow(item) {
+    let [level, tagKey] = CLAIM_TAGS[item.state] || CLAIM_TAGS.unknown;
+    // "Not today" closes the window too, but nothing was claimed: say so.
+    if (item.state === 'done' && item.last && item.last.result === 'skipped') [level, tagKey] = ['ask', 'claims.result.skipped'];
+    const tag = t(tagKey); // i18n-keys: claims.tag.due, claims.tag.done, claims.tag.waiting, claims.tag.needs_you, claims.tag.unknown, claims.result.skipped
+    const slug = escapeHtml(item.slug);
+    const name = escapeHtml(item.name);
+    const parts = [`<span class="mw-title">${escapeHtml(item.what)}</span>`];
+    const facts = [claimWindow(item)];
+    if (item.state === 'due' && item.amount != null) facts.push(t('claims.waiting_amount', { amount: escapeHtml(claimAmount(item.amount, item.currency)) }));
+    if (item.next_window_at) facts.push(t('claims.next', { time: escapeHtml(claimTime(item.next_window_at)) }));
+    if (item.state === 'unknown') facts.push(t('claims.unknown_why'));
+    parts.push(`<span class="mw-when">${facts.join(' · ')}</span>`);
+    if (item.state === 'needs_you') parts.push(`<span class="mw-loss">${t('claims.needs_you')}</span>`);
+    // An open page already asks "Did you get it?" below; saying "Last: Page opened" too repeats it.
+    if (item.last && !(item.opened_at && item.last.result === 'opened')) {
+      const amount = claimAmount(item.last.amount, item.last.currency);
+      parts.push(`<span class="mw-loss">${t('claims.last', { result: claimResult(item.last.result), time: escapeHtml(claimTime(item.last.at)) })}${amount ? ` · ${escapeHtml(amount)}` : ''}</span>`);
+    }
+    if (item.opened_at) parts.push(`<span class="mw-loss claim-asked">${t('claims.opened_ask', { time: escapeHtml(claimTime(item.opened_at)) })}</span>`);
+    if (item.how) parts.push(`<div class="mw-meta"><details class="mw-how"><summary>${t('app.obl.how')}</summary><span class="mw-how-body">${escapeHtml(item.how)}</span></details></div>`);
+
+    const bar = [];
+    const open = item.state !== 'done' && item.state !== 'waiting';
+    if (item.manual === 'call' && _isOwner) {
+      if (open && item.state !== 'needs_you') {
+        bar.push(`<button class="btn btn-primary btn-sm" data-action="claimRewardCall" data-a1="${slug}" data-a2="event">${t('claims.claim')}</button>`);
+      }
+      if (item.state === 'unknown') {
+        bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardCheck" data-a1="${slug}" data-a2="event">${t('claims.check')}</button>`);
+      }
+    } else if (item.url && open) {
+      // Opened from the click itself: a tab opened after an await is a popup.
+      bar.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-action="claimRewardOpen" data-a1="${slug}">${t('claims.open', { name })}</a>`);
+    } else if (open && item.claim !== 'dashboard') {
+      parts.push(`<span class="mw-loss">${item.claim === 'extension' ? t('claims.in_extension', { name }) : t('claims.in_app', { name })}</span>`);
+    }
+    if (_canWrite && open && item.manual !== 'call') {
+      bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardMark" data-a1="${slug}" data-a2="claimed" data-a3="event">${t('claims.mark_claimed')}</button>`);
+      bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardMark" data-a1="${slug}" data-a2="skipped" data-a3="event">${t('claims.mark_skipped')}</button>`);
+    }
+    if (bar.length) parts.push(`<div class="mw-bar">${bar.join('')}</div>`);
+    return `
+      <div class="attn-row attn-${level} mw-row claim-row" data-claim="${slug}">
+        <span class="attn-tag">${tag}</span>
+        <span class="attn-what">${name}</span>
+        <div class="mw-main">${parts.join('')}</div>
+      </div>`;
+  }
+
+  async function loadDailyRewards() {
+    const section = document.getElementById('daily-rewards');
+    const list = document.getElementById('daily-rewards-list');
+    const count = document.getElementById('daily-rewards-count');
+    if (!section || !list) return;
+    let data;
+    try {
+      data = await api('/api/claims');
+    } catch (err) {
+      console.warn('Could not check the daily rewards:', err);
+      section.hidden = false;
+      if (count) count.textContent = '';
+      list.innerHTML = `<div class="attn-row attn-unknown"><span class="attn-tag">${t('app.obl.unknown_tag')}</span><span class="attn-what">${t('claims.title')}</span><span class="attn-why">${t('claims.check_failed')}</span><span class="attn-actions"></span></div>`;
+      return;
+    }
+    const items = data.items || [];
+    // Due first, then what needs a person, then the rest.
+    const order = { needs_you: 0, due: 1, unknown: 2, waiting: 3, done: 4 };
+    items.sort((a, b) => (order[a.state] ?? 5) - (order[b.state] ?? 5));
+    list.innerHTML = items.map(claimRow).join('');
+    const due = items.filter(i => i.state === 'due' || i.state === 'needs_you').length;
+    if (count) count.textContent = due ? String(due) : '';
+    // Hidden when no service in use has a reward to claim.
+    section.hidden = !items.length;
+  }
+
+  // The link opens the provider's page by itself (target=_blank); this only
+  // records that it was opened, so the row can ask "Did you get it?".
+  async function claimRewardOpen(slug) {
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/claim`, { method: 'POST' });
+    } catch (err) {
+      console.warn('Could not record the opened claim page:', err);
+    }
+    await loadDailyRewards();
+  }
+
+  function claimButton(ev) {
+    const button = ev && ev.target ? ev.target.closest('button') : null;
+    if (button) button.disabled = true;
+  }
+
+  async function claimRewardCall(slug, ev) {
+    claimButton(ev);
+    try {
+      const res = await api(`/api/claims/${encodeURIComponent(slug)}/claim`, { method: 'POST' });
+      if (res.result === 'claimed') {
+        const amount = claimAmount(res.amount, res.currency);
+        toast(amount ? t('claims.toast.claimed_amount', { amount }) : t('claims.toast.claimed'), 'success');
+      } else if (res.result === 'not_due') {
+        toast(t('claims.toast.not_due'), 'info');
+      } else {
+        toast(t('claims.toast.failed', { result: claimResult(res.result) }), 'error');
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await Promise.all([loadDailyRewards(), loadMoneyWaiting()]);
+  }
+
+  async function claimRewardCheck(slug, ev) {
+    claimButton(ev);
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/check`, { method: 'POST' });
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await loadDailyRewards();
+  }
+
+  async function claimRewardMark(slug, result, ev) {
+    // Both answers go quiet at once: a second click must not log a second mark.
+    const row = ev && ev.target ? ev.target.closest('.claim-row') : null;
+    if (row) row.querySelectorAll('button[data-action="claimRewardMark"]').forEach(b => { b.disabled = true; });
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/mark`, { method: 'POST', body: { result } });
+      toast(result === 'claimed' ? t('claims.toast.marked_claimed') : t('claims.toast.marked_skipped'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await Promise.all([loadDailyRewards(), loadMoneyWaiting()]);
+  }
+
+  // The service detail: what the reward is, how to claim it, why
+  // CashPilotClub will or will not claim it by itself, and the claim log.
+  // Shown for any service the catalog lists a reward for, in use or not.
+  async function loadDailyRewardCard(svc) {
+    const card = document.getElementById('daily-reward-card');
+    const body = document.getElementById('daily-reward-body');
+    const reward = svc && svc.daily_reward;
+    if (!card || !body || !reward || reward.exists !== true) return;
+    const item = {
+      slug: svc.slug, name: svc.name, what: reward.what || '', how: reward.how || '',
+      window: reward.window, hours: reward.hours, claim: reward.claim, url: reward.url || '',
+      // Without a live row (not in use here) "allowed" still needs the saved
+      // login before CashPilotClub can claim; never fall through to "unclear".
+      auto: { verdict: (reward.auto_claim || {}).verdict,
+        reason: (reward.auto_claim || {}).verdict === 'allowed' ? 'no_credentials' : (reward.auto_claim || {}).verdict,
+        clause: (reward.auto_claim || {}).clause, source: (reward.auto_claim || {}).source,
+        checked: (reward.auto_claim || {}).checked },
+    };
+    let entries = [];
+    try {
+      const [listed, log] = await Promise.all([
+        api('/api/claims').catch(() => null),
+        api(`/api/claims/${encodeURIComponent(svc.slug)}/log?limit=10`),
+      ]);
+      const live = listed && (listed.items || []).find(i => i.slug === svc.slug);
+      if (live) Object.assign(item, { auto: live.auto });
+      entries = (log && log.entries) || [];
+    } catch (err) {
+      console.warn('Could not load the claim log:', err);
+    }
+    const rows = entries.map(e => {
+      const amount = claimAmount(e.amount, e.currency);
+      const by = t(`claims.trigger.${['auto', 'user', 'system'].includes(e.trigger) ? e.trigger : 'manual'}`); // i18n-keys: claims.trigger.manual, claims.trigger.auto, claims.trigger.user, claims.trigger.system
+      return `<tr><td>${escapeHtml(claimTime(e.at))}</td><td>${by}</td><td>${claimResult(e.result)}</td><td>${escapeHtml(amount)}</td></tr>`;
+    }).join('');
+    body.innerHTML = `
+      <p class="claim-what">${escapeHtml(item.what)} <span class="mw-nb">(${claimWindow(item)})</span></p>
+      ${item.how ? `<p class="claim-how">${escapeHtml(item.how)}</p>` : ''}
+      ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
+      <p class="claim-auto">${claimAutoReason(item)}</p>
+      <h5 class="sd-h claim-log-h">${t('claims.log.title')}</h5>
+      ${rows
+        ? `<table class="claim-log"><thead><tr><th>${t('claims.log.time')}</th><th>${t('claims.log.by')}</th><th>${t('claims.log.result')}</th><th>${t('claims.log.amount')}</th></tr></thead><tbody>${rows}</tbody></table>`
+        : `<p class="empty-state-text">${t('claims.log.empty')}</p>`}`;
+    card.style.display = '';
   }
 
   // How far off is the next payout for this one service.
@@ -5330,6 +5572,7 @@ const CP = (() => {
       // created by the line above. Not awaited, so a slow earnings query never
       // holds up the rest of the modal.
       loadPayoutProgress();
+      loadDailyRewardCard(svc);
       loadDeployRisk();
       loadRouteChoices(svc.slug, body);
       loadDeviceRenames(slug);
@@ -5559,6 +5802,12 @@ const CP = (() => {
          data-currency="${escapeHtml(svc.cashout?.currency || '')}" class="sd-block" style="display:none;">
       <h4 class="sd-h">${t('app.detail.payout_progress')}</h4>
       <div id="payout-progress-body"></div>
+    </div>
+    <!-- The daily reward (docs/daily-rewards.md): filled by loadDailyRewardCard,
+         hidden for a service the catalog lists no reward for. -->
+    <div id="daily-reward-card" class="sd-block" style="display:none;">
+      <h4 class="sd-h">${t('claims.detail.title')}</h4>
+      <div id="daily-reward-body"></div>
     </div>
     <!-- What running this actually does with the machine and the connection.
          Filled by loadDeployRisk once the modal exists. This belongs at the
@@ -9290,6 +9539,10 @@ const CP = (() => {
     obligationSnooze,
     obligationMute,
     obligationUnmute,
+    claimRewardOpen,
+    claimRewardCall,
+    claimRewardCheck,
+    claimRewardMark,
     taxReminderDone,
     saveNotifications,
     notifyPreset,

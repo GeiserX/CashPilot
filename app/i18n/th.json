@@ -6279,6 +6279,258 @@
     "text": "แคตตาล็อกบริการ - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "ทำเครื่องหมายว่าเคลมแล้วหรือข้ามแล้ว",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "มีการเคลมอื่นกำลังทำงานอยู่ โปรดลองอีกครั้งในอีกหนึ่งนาที",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "บริการนี้ไม่มีรางวัลรายวันที่ใช้งานอยู่ที่นี่",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "ขณะนี้ไม่มีอะไรให้เคลม",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub เคลมรางวัลนี้ไม่ได้ โปรดเปิดหน้าของผู้ให้บริการแทน",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "มีเพียงเจ้าของเท่านั้นที่อนุญาตให้ CashPilotClub เคลมด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้ได้",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "การเคลมของบริการนี้หยุดชั่วคราวอยู่ โปรดเคลมในหน้าของผู้ให้บริการก่อน",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "การลองครั้งล่าสุดล้มเหลว CashPilotClub จึงรอสักครู่ก่อนถามผู้ให้บริการอีกครั้ง",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub ไม่เคลมรางวัลนี้แทน เพราะเงื่อนไขของ {name} ห้ามการเข้าถึงใดๆ นอกจากผ่านเว็บไซต์หรือแอปของตนเอง",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "เงื่อนไขของ {name} อนุญาต แต่ CashPilotClub ยังเคลมรางวัลนี้ไม่ได้",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "บันทึกข้อมูลเข้าสู่ระบบ {name} ในการตั้งค่า เพื่อให้ CashPilotClub เคลมได้",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "เงื่อนไขของ {name} ไม่ได้ห้ามไว้ CashPilotClub จึงเคลมรางวัลนี้ได้ด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "เงื่อนไขบน {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "เงื่อนไขบน {host} ตรวจสอบเมื่อ {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub ไม่เคลมรางวัลนี้แทน เพราะเงื่อนไขของ {name} ไม่ได้อนุญาตไว้อย่างชัดเจน",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "ตรวจสอบตอนนี้",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "ตรวจสอบรางวัลรายวันไม่ได้ ซึ่งไม่ได้หมายความว่าทุกอย่างเรียบร้อย",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "เคลม",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "รางวัลรายวัน",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "เคลมในแอป {name}",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "เคลมในส่วนขยายเบราว์เซอร์ {name}",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "ล่าสุด: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "จำนวนเงิน",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "โดย",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "ยังไม่มีการเคลมที่บันทึกไว้",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "ผลลัพธ์",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "เวลา",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "บันทึกการเคลม",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "เคลมเองแล้ว",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "ข้ามวันนี้",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub หยุดเคลมรางวัลนี้แล้ว ผู้ให้บริการแสดง CAPTCHA หรือปฏิเสธข้อมูลเข้าสู่ระบบที่บันทึกไว้ โปรดเคลมในหน้าของผู้ให้บริการ",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "ครั้งถัดไปตั้งแต่ {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "เปิด {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "เปิดเมื่อ {time} ได้รับแล้วหรือยัง?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "ข้อมูลเข้าสู่ระบบถูกปฏิเสธ",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA ต้องดำเนินการ",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "เคลมแล้ว",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "ข้อผิดพลาด",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "ไม่มีอะไรให้เคลม",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "เปิดหน้าแล้ว",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "คำขอมากเกินไป",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "ข้ามแล้ว",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "เคลมแล้ว",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "เคลมเลย",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "ต้องดำเนินการ",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "ไม่ทราบ",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "ยังไม่มี",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "รางวัลรายวัน",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "เคลมแล้ว",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "เคลม {amount} แล้ว",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "เคลมไม่สำเร็จ: {result}",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "ทำเครื่องหมายว่าเคลมแล้ว",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "ข้ามครั้งนี้แล้ว",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "ขณะนี้ไม่มีอะไรให้เคลม",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "เคลมอัตโนมัติ",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "ปุ่มเคลม",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "คุณ",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "ไม่ได้ตรวจสอบในช่วง 6 ชั่วโมงที่ผ่านมา",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} รออยู่",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "วันละครั้ง (รีเซ็ตเวลา 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "เดือนละครั้ง",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {ทุกชั่วโมง} other {ทุก # ชั่วโมง}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, IP ของ LAN, link-local หรือ Tailscale (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x หรือ IPv6 fc00::/7 หรือ fe80::/10) ชื่อแบบส่วนเดียว เช่น cashpilot-ui หรือชื่อภายใต้ .local, .lan, .home.arpa, .internal หรือ .ts.net",
     "source": "dcdf317191a3"

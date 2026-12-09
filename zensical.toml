@@ -54,6 +54,7 @@ nav = [
       { "App stores" = "app-stores.md" },
       { "How it works" = "how-it-works.md" },
       { "Money waiting: reminders" = "reminders.md" },
+      { "Daily rewards" = "daily-rewards.md" },
       { "On-chain payout balances" = "onchain.md" },
       { "Income export for taxes" = "income-export.md" },
       { FAQ = "faq.md" },

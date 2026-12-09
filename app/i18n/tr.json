@@ -6279,6 +6279,258 @@
     "text": "Hizmet Kataloğu - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "Talep edildi ya da atlandı olarak işaretleyin.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "Başka bir talep çalışıyor. Bir dakika sonra yeniden deneyin.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Bu hizmetin burada kullanılan bir günlük ödülü yok.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Şu anda talep edilecek bir şey yok.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub bu ödülü talep edemiyor. Bunun yerine sağlayıcının sayfasını açın.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "CashPilotClub'ın kayıtlı giriş bilgisiyle talep etmesine yalnızca sahip izin verebilir.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Bu hizmet için talep etme duraklatıldı. Önce ödülü sağlayıcının sayfasında talep edin.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "Son deneme başarısız oldu; CashPilotClub sağlayıcıya yeniden sormadan önce birkaç dakika bekler.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub bu ödülü sizin yerinize talep etmez: {name} koşulları kendi siteleri veya uygulamaları dışındaki her türlü erişimi yasaklıyor.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name} koşulları buna izin veriyor, ancak CashPilotClub bu ödülü henüz talep edemiyor.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "CashPilotClub'ın talep edebilmesi için {name} giriş bilgisini Ayarlar'a kaydedin.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name} koşulları bunu yasaklamıyor, bu yüzden CashPilotClub kayıtlı giriş bilginizle bu ödülü talep edebilir.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "{host} üzerindeki koşullar",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host} üzerindeki koşullar, {date} tarihinde kontrol edildi",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub bu ödülü sizin yerinize talep etmez: {name} koşulları buna açıkça izin vermiyor.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "Şimdi kontrol et",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Günlük ödüller kontrol edilemedi. Bu, her şeyin yolunda olduğu anlamına gelmez.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "Talep et",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Günlük ödül",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "{name} uygulamasında talep edin.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "{name} tarayıcı uzantısında talep edin.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Son: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Tutar",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Kaynak",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Henüz kayıtlı talep yok.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Sonuç",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Zaman",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Talep günlüğü",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Talep ettim",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Bugün değil",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub bu ödülü talep etmeyi bıraktı. Sağlayıcı bir captcha gösterdi ya da kayıtlı giriş bilgisini reddetti. Ödülü sağlayıcının sayfasında talep edin.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Sonraki: {time} itibarıyla",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} aç",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "{time} açıldı. Ödülü aldınız mı?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "Giriş reddedildi",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Captcha, sizi bekliyor",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Talep edildi",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Hata",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Talep edilecek bir şey yok",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Sayfa açıldı",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Çok fazla istek",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Atlandı",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "Talep edildi",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "Şimdi talep et",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Sizi bekliyor",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Bilinmiyor",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Henüz yok",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Günlük ödüller",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "Talep edildi.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount} talep edildi.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Talep edilemedi: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Talep edildi olarak işaretlendi.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Bu sefer atlandı.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Şu anda talep edilecek bir şey yok.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "Otomatik talep",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Talep et düğmesi",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Siz",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Son 6 saattir kontrol edilmedi",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} bekliyor",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Günde bir kez (00:00 UTC'de sıfırlanır)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Ayda bir kez",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Her saat} one {# saatte bir} other {# saatte bir}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, bir LAN, link-local veya Tailscale IP'si (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x ya da IPv6 fc00::/7 veya fe80::/10), cashpilot-ui gibi tek etiketli bir ad ya da .local, .lan, .home.arpa, .internal veya .ts.net altındaki bir ad",
     "source": "dcdf317191a3"

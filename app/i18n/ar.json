@@ -6279,6 +6279,258 @@
     "text": "كتالوج الخدمات - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "ضع علامة «تمت المطالبة» أو «تم التخطي».",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "هناك مطالبة أخرى قيد التشغيل. حاول مرة أخرى بعد دقيقة.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "لا توجد لهذه الخدمة مكافأة يومية مستخدمة هنا.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "لا شيء للمطالبة به الآن.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "لا يستطيع CashPilotClub المطالبة بهذه المكافأة. افتح صفحة المزوّد بدلًا من ذلك.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "لا يمكن إلا للمالك السماح لـ CashPilotClub بالمطالبة باستخدام معلومات الدخول المحفوظة.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "المطالبة متوقفة مؤقتًا لهذه الخدمة. طالِب بها أولًا من صفحة المزوّد.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "فشلت المحاولة الأخيرة، لذا ينتظر CashPilotClub بضع دقائق قبل أن يسأل المزوّد مرة أخرى.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "لا يطالب CashPilotClub بها نيابةً عنك: تحظر شروط {name} أي وصول غير موقعهم أو تطبيقهم.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "تسمح شروط {name} بذلك، لكن CashPilotClub لا يستطيع المطالبة بها بعد.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "احفظ معلومات دخول {name} في الإعدادات كي يتمكن CashPilotClub من المطالبة بها.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "لا تحظر شروط {name} ذلك، لذا يمكن لـ CashPilotClub المطالبة بها باستخدام معلومات الدخول المحفوظة.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "الشروط على {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "الشروط على {host}، تم التحقق في {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "لا يطالب CashPilotClub بها نيابةً عنك: لا تسمح شروط {name} بذلك صراحةً.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "الفحص الآن",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "تعذّر التحقق من المكافآت اليومية. هذا لا يعني أن كل شيء على ما يرام.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "المطالبة",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "المكافأة اليومية",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "طالِب بها في تطبيق {name}.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "طالِب بها في إضافة المتصفح الخاصة بـ {name}.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "الأخيرة: {result}، {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "المبلغ",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "بواسطة",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "لا توجد مطالبات مسجّلة بعد.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "النتيجة",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "الوقت",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "سجل المطالبات",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "طالبتُ بها",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "ليس اليوم",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "توقف CashPilotClub عن المطالبة بهذه المكافأة. عرض المزوّد فحص CAPTCHA أو رفض معلومات الدخول المحفوظة. طالِب بها من صفحة المزوّد.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "التالية بدءًا من {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "فتح {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "فُتحت الصفحة {time}. هل حصلت عليها؟",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "رُفض تسجيل الدخول",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA، يحتاج إليك",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "تمت المطالبة",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "خطأ",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "لا شيء للمطالبة به",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "فُتحت الصفحة",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "طلبات كثيرة جدًا",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "تم التخطي",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "تمت المطالبة",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "المطالبة الآن",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "يحتاج إليك",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "غير معروف",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "لا شيء بعد",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "المكافآت اليومية",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "تمت المطالبة.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "تمت المطالبة بـ {amount}.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "لم تتم المطالبة: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "وُضعت علامة «تمت المطالبة».",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "تم التخطي هذه المرة.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "لا شيء للمطالبة به الآن.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "مطالبة تلقائية",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "زر المطالبة",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "أنت",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "لم يُتحقق منها خلال آخر 6 ساعات",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} في الانتظار",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "مرة يوميًا (تُعاد عند 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "مرة شهريًا",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {كل ساعة} =2 {كل ساعتين} zero {كل # ساعة} one {كل # ساعة} two {كل # ساعة} few {كل # ساعات} many {كل # ساعة} other {كل # ساعة}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost، أو عنوان IP لشبكة محلية أو ربط محلي (link-local) أو Tailscale (10.x.x.x أو 172.16-31.x.x أو 192.168.x.x أو 169.254.x.x أو 100.64-127.x.x، أو IPv6 fc00::/7 أو fe80::/10)، أو اسم من مقطع واحد مثل cashpilot-ui، أو اسم ضمن .local أو .lan أو .home.arpa أو .internal أو .ts.net",
     "source": "dcdf317191a3"

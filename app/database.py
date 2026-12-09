@@ -1158,6 +1158,47 @@ CREATE TABLE IF NOT EXISTS image_updates (
 
 CREATE INDEX IF NOT EXISTS idx_image_updates_target
     ON image_updates (worker_id, slug, new_image);
+
+-- Daily rewards (app/claims.py, docs/daily-rewards.md): per service, whether
+-- the owner switched auto-claim on, why it is paused, when the job may try
+-- next, and the provider's last status read. One row per service per install:
+-- the provider account is shared, so the switch is the household's. `posts`
+-- counts claim requests in the window named by `posts_window`. No secret and
+-- no on-chain id is ever stored here.
+CREATE TABLE IF NOT EXISTS claim_state (
+    slug            TEXT    PRIMARY KEY,
+    auto_enabled    INTEGER NOT NULL DEFAULT 0,
+    enabled_by      INTEGER,
+    enabled_at      TEXT,
+    paused          TEXT,
+    failures        INTEGER NOT NULL DEFAULT 0,
+    posts           INTEGER NOT NULL DEFAULT 0,
+    posts_window    TEXT,
+    next_attempt_at TEXT,
+    status_due      INTEGER,
+    status_amount   REAL,
+    status_currency TEXT,
+    status_at       TEXT,
+    hold_until      TEXT,
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- What each claim did: one row per claim, open, skip and failed attempt.
+-- `detail` is a short code CashPilotClub wrote (app/claim_adapters.py), never
+-- a provider's answer. `actor` is users.id, NULL for the job.
+CREATE TABLE IF NOT EXISTS claim_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug        TEXT    NOT NULL,
+    at          TEXT    NOT NULL,
+    trigger     TEXT    NOT NULL,
+    result      TEXT    NOT NULL,
+    amount      REAL,
+    currency    TEXT,
+    detail      TEXT    NOT NULL DEFAULT '',
+    actor       INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_claim_log_slug_at ON claim_log (slug, at);
 """
 
 
@@ -5977,8 +6018,12 @@ async def purge_old_data() -> int:
         c7 = await db.execute("DELETE FROM activity_samples WHERE window_end < ?", (activity_cutoff,))
         c8 = await db.execute("DELETE FROM activity_hourly WHERE hour < ?", (activity_cutoff,))
         c9 = await db.execute("DELETE FROM audit_events WHERE created_at < datetime('now', ?)", (cutoff,))
+        c10 = await db.execute(
+            "DELETE FROM claim_log WHERE at < ?",
+            ((datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat(),),
+        )
         await db.commit()
-        return sum((c.rowcount or 0) for c in (c1, c1b, c2, c3, c4, c5, c6, c7, c8, c9))
+        return sum((c.rowcount or 0) for c in (c1, c1b, c2, c3, c4, c5, c6, c7, c8, c9, c10))
     finally:
         _forget_health_scores()
         await db.close()
@@ -6756,6 +6801,128 @@ async def set_obligation_action(
             (*params, slug, rule),
         )
         await db.commit()
+    finally:
+        await db.close()
+
+
+# --- Daily rewards (app/claims.py; tables claim_state and claim_log above) ---
+
+_CLAIM_STATE_COLUMNS = frozenset(
+    {
+        "auto_enabled",
+        "enabled_by",
+        "enabled_at",
+        "paused",
+        "failures",
+        "posts",
+        "posts_window",
+        "next_attempt_at",
+        "status_due",
+        "status_amount",
+        "status_currency",
+        "status_at",
+        "hold_until",
+    }
+)
+
+
+async def get_claim_state() -> dict[str, dict[str, Any]]:
+    """Every claim_state row, keyed by slug."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT * FROM claim_state")
+        return {r["slug"]: dict(r) for r in await cursor.fetchall()}
+    finally:
+        await db.close()
+
+
+async def set_claim_state(slug: str, **values: Any) -> None:
+    """Set some columns of one service's claim_state row. Unnamed columns keep their value."""
+    unknown = set(values) - _CLAIM_STATE_COLUMNS
+    if unknown:
+        raise ValueError(f"claim_state has no column {', '.join(sorted(unknown))}")
+    db = await _get_db()
+    try:
+        await db.execute("INSERT INTO claim_state (slug) VALUES (?) ON CONFLICT (slug) DO NOTHING", (slug,))
+        if values:
+            sets = ", ".join(f"{column} = ?" for column in values)
+            await db.execute(
+                f"UPDATE claim_state SET {sets}, updated_at = datetime('now') WHERE slug = ?",  # noqa: S608 - names checked above
+                (*values.values(), slug),
+            )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def add_claim_log(
+    slug: str,
+    *,
+    at: str,
+    trigger: str,
+    result: str,
+    amount: float | None = None,
+    currency: str | None = None,
+    detail: str = "",
+    actor: int | None = None,
+) -> None:
+    db = await _get_db()
+    try:
+        await db.execute(
+            "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, actor) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, at, trigger, result, amount, currency, detail, actor),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def get_claim_log(slug: str, limit: int = 50) -> list[dict[str, Any]]:
+    """The newest claim_log rows of one service, newest first."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "SELECT at, trigger, result, amount, currency, detail FROM claim_log WHERE slug = ? "
+            "ORDER BY at DESC, id DESC LIMIT ?",
+            (slug, max(1, min(int(limit), 500))),
+        )
+        return [dict(r) for r in await cursor.fetchall()]
+    finally:
+        await db.close()
+
+
+async def get_claim_marks(before: str | None = None) -> dict[str, dict[str, Any]]:
+    """Per slug: the newest row, the newest claimed/skipped time and the newest opened time.
+
+    ``before`` (an ISO time) leaves out rows written later: a row from a clock
+    that ran ahead must not hide the real claims before it.
+    """
+    cutoff = before or "9999"
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            """
+            SELECT slug,
+                   MAX(CASE WHEN result IN ('claimed', 'skipped') THEN at END) AS last_satisfied,
+                   MAX(CASE WHEN result = 'opened' THEN at END) AS last_opened
+            FROM claim_log WHERE at <= ? GROUP BY slug
+            """,
+            (cutoff,),
+        )
+        marks = {r["slug"]: dict(r) for r in await cursor.fetchall()}
+        cursor = await db.execute(
+            """
+            SELECT l.slug, l.at, l.trigger, l.result, l.amount, l.currency, l.detail FROM claim_log l
+            WHERE l.id = (SELECT id FROM claim_log m WHERE m.slug = l.slug AND m.at <= ?
+                          ORDER BY m.at DESC, m.id DESC LIMIT 1)
+            """,
+            (cutoff,),
+        )
+        for r in await cursor.fetchall():
+            row = dict(r)
+            marks.setdefault(row.pop("slug"), {})["last"] = row
+        return marks
     finally:
         await db.close()
 

@@ -6279,6 +6279,258 @@
     "text": "Danh mục dịch vụ - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "Hãy đánh dấu là đã nhận hoặc đã bỏ qua.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "Một lần nhận thưởng khác đang chạy. Hãy thử lại sau một phút.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Dịch vụ này không có phần thưởng hằng ngày nào đang dùng ở đây.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Hiện chưa có gì để nhận.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub không thể nhận phần thưởng này. Hãy mở trang của nhà cung cấp.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "Chỉ chủ sở hữu mới có thể cho phép CashPilotClub nhận thưởng bằng thông tin đăng nhập đã lưu.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Việc nhận thưởng cho dịch vụ này đang tạm dừng. Hãy nhận thưởng trên trang của nhà cung cấp trước.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "Lần thử gần nhất thất bại, nên CashPilotClub đợi vài phút rồi mới hỏi lại nhà cung cấp.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub không nhận thưởng thay bạn: điều khoản của {name} cấm mọi cách truy cập ngoài trang web hoặc ứng dụng của chính họ.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "Điều khoản của {name} cho phép, nhưng CashPilotClub chưa thể nhận phần thưởng này.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "Hãy lưu thông tin đăng nhập {name} trong Cài đặt để CashPilotClub có thể nhận thưởng.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "Điều khoản của {name} không cấm việc này, nên CashPilotClub có thể nhận thưởng bằng thông tin đăng nhập bạn đã lưu.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "Điều khoản trên {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "Điều khoản trên {host}, đã kiểm tra {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub không nhận thưởng thay bạn: điều khoản của {name} không cho phép rõ ràng.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "Kiểm tra ngay",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Không thể kiểm tra phần thưởng hằng ngày. Điều này không có nghĩa là mọi thứ đều ổn.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "Nhận thưởng",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Phần thưởng hằng ngày",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "Hãy nhận thưởng trong ứng dụng {name}.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "Hãy nhận thưởng trong tiện ích trình duyệt {name}.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Lần cuối: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Số tiền",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Bởi",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Chưa có lần nhận thưởng nào được ghi lại.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Kết quả",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Thời gian",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Nhật ký nhận thưởng",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Tôi đã nhận",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Hôm nay thì không",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub đã ngừng nhận phần thưởng này. Nhà cung cấp đã hiện captcha hoặc từ chối thông tin đăng nhập đã lưu. Hãy nhận thưởng trên trang của nhà cung cấp.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Lần tới từ {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "Mở {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "Đã mở {time}. Bạn đã nhận được chưa?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "Đăng nhập bị từ chối",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Captcha, cần bạn",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Đã nhận",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Lỗi",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Không có gì để nhận",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Đã mở trang",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Quá nhiều yêu cầu",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Đã bỏ qua",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "Đã nhận",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "Nhận ngay",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Cần bạn",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Không xác định",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Chưa có gì",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Phần thưởng hằng ngày",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "Đã nhận.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "Đã nhận {amount}.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Chưa nhận được: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Đã đánh dấu là đã nhận.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Đã bỏ qua lần này.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Hiện chưa có gì để nhận.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "Tự động nhận",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Nút Nhận thưởng",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Bạn",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Chưa kiểm tra trong 6 giờ qua",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} đang chờ",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Mỗi ngày một lần (đặt lại lúc 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Mỗi tháng một lần",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Mỗi giờ} one {Mỗi # giờ} other {Mỗi # giờ}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, một IP LAN, link-local hoặc Tailscale (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, hoặc IPv6 fc00::/7 hoặc fe80::/10), một tên chỉ có một nhãn như cashpilot-ui, hoặc một tên thuộc .local, .lan, .home.arpa, .internal hoặc .ts.net",
     "source": "dcdf317191a3"

@@ -6279,6 +6279,258 @@
     "text": "सेवा कैटलॉग - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "इसे क्लेम किया गया या छोड़ा गया के रूप में चिह्नित करें।",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "एक और क्लेम चल रहा है। एक मिनट बाद फिर से कोशिश करें।",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "इस सेवा का यहाँ कोई दैनिक रिवॉर्ड इस्तेमाल में नहीं है।",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "अभी क्लेम करने को कुछ नहीं है।",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub इसे क्लेम नहीं कर सकता। इसके बजाय प्रदाता का पेज खोलें।",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "केवल स्वामी ही CashPilotClub को सहेजे गए लॉगिन से क्लेम करने दे सकता है।",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "इस सेवा के लिए क्लेम करना रुका हुआ है। पहले इसे प्रदाता के पेज पर क्लेम करें।",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "पिछली कोशिश विफल रही, इसलिए CashPilotClub प्रोवाइडर से दोबारा पूछने से पहले कुछ मिनट रुकता है।",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub इसे आपके लिए क्लेम नहीं करता: {name} की शर्तें उनकी अपनी साइट या ऐप के अलावा किसी भी पहुँच की मनाही करती हैं।",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name} की शर्तें इसकी अनुमति देती हैं, लेकिन CashPilotClub अभी इसे क्लेम नहीं कर सकता।",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "{name} का लॉगिन सेटिंग्स में सहेजें, ताकि CashPilotClub इसे क्लेम कर सके।",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name} की शर्तें इसकी मनाही नहीं करतीं, इसलिए CashPilotClub आपके सहेजे गए लॉगिन से इसे क्लेम कर सकता है।",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "{host} पर शर्तें",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host} पर शर्तें, {date} को जाँची गईं",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub इसे आपके लिए क्लेम नहीं करता: {name} की शर्तें इसकी साफ़ अनुमति नहीं देतीं।",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "अभी जाँचें",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "दैनिक रिवॉर्ड नहीं जाँचे जा सके। इसका मतलब यह नहीं कि सब ठीक है।",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "क्लेम करें",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "दैनिक रिवॉर्ड",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "इसे {name} ऐप में क्लेम करें।",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "इसे {name} ब्राउज़र एक्सटेंशन में क्लेम करें।",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "पिछला: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "राशि",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "किसने",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "अभी तक कोई क्लेम दर्ज नहीं हुआ।",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "परिणाम",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "समय",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "क्लेम लॉग",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "मैंने क्लेम कर लिया",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "आज नहीं",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub ने इसे क्लेम करना बंद कर दिया है। प्रदाता ने CAPTCHA दिखाया या सहेजा गया लॉगिन अस्वीकार कर दिया। इसे प्रदाता के पेज पर क्लेम करें।",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "अगला {time} से",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} खोलें",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "पेज {time} खोला गया। क्या आपको मिला?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "लॉगिन अस्वीकार हुआ",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA, आपकी ज़रूरत",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "क्लेम किया गया",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "त्रुटि",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "क्लेम करने को कुछ नहीं",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "पेज खोला गया",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "बहुत ज़्यादा अनुरोध",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "छोड़ा गया",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "क्लेम किया गया",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "अभी क्लेम करें",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "आपकी ज़रूरत",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "अज्ञात",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "अभी कुछ नहीं",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "दैनिक रिवॉर्ड",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "क्लेम किया गया।",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount} क्लेम किया गया।",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "क्लेम नहीं हुआ: {result}।",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "क्लेम किया गया के रूप में चिह्नित किया।",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "इस बार छोड़ दिया।",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "अभी क्लेम करने को कुछ नहीं है।",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "ऑटो-क्लेम",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "क्लेम बटन",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "आप",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "पिछले 6 घंटों में नहीं जाँचा गया",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} इंतज़ार में",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "दिन में एक बार (00:00 UTC पर रीसेट)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "महीने में एक बार",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {हर घंटे} one {हर # घंटे} other {हर # घंटे}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, एक LAN, link-local या Tailscale IP (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, या IPv6 fc00::/7 या fe80::/10), cashpilot-ui जैसा एक-लेबल वाला नाम, या .local, .lan, .home.arpa, .internal या .ts.net के अंतर्गत कोई नाम",
     "source": "dcdf317191a3"

@@ -20,6 +20,7 @@ from app.collectors.herominers import HeroMinersKaspaCollector
 from app.collectors.honeygain import HoneygainCollector
 from app.collectors.idlepay import IdlePayCollector
 from app.collectors.iproyal import IPRoyalCollector
+from app.collectors.mysterium_claim import MysteriumClaimAdapter
 from app.collectors.mystnodes import MystNodesCollector
 from app.collectors.ocean import OceanCollector
 from app.collectors.packetstream import PacketStreamCollector
@@ -209,6 +210,16 @@ def _collector_kwargs(slug: str, config: dict[str, str]) -> tuple[dict[str, str]
         elif val:
             kwargs[arg_name] = val
     return kwargs, missing
+
+
+#: Claim adapters (app/claim_adapters.py), per slug. A new entry needs a live
+#: read of the provider's terms first (services/_schema.yml, daily_reward).
+CLAIM_ADAPTERS: dict[str, type] = {"mysterium": MysteriumClaimAdapter}
+
+
+def has_credentials(slug: str, config: dict[str, str]) -> bool:
+    """Whether every required credential of ``slug``'s collector is saved."""
+    return slug in COLLECTOR_MAP and not _collector_kwargs(slug, config)[1]
 
 
 def build_collector(slug: str, config: dict[str, str]) -> BaseCollector | None:

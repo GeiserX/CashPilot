@@ -17714,6 +17714,7 @@ async def _restore_upload(
 from app.routers import activity as activity_router  # noqa: E402
 from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
+from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
@@ -17732,6 +17733,7 @@ app.include_router(pages_router.router)
 app.include_router(users_router.router)
 app.include_router(importers_router.router)
 app.include_router(obligations_router.router)
+app.include_router(claims_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
@@ -17741,6 +17743,15 @@ app.include_router(supporter_router.router)
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
 obligations_router.evaluate = lambda: _evaluate_obligations()
 notifications_router.now = lambda: _obligations_now()
+claims_router.local_now = lambda: _obligations_now()
+
+
+async def _claims_in_use() -> set[str]:
+    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
+    return await _services_in_use(summary)
+
+
+claims_router.in_use = lambda: _claims_in_use()
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic
