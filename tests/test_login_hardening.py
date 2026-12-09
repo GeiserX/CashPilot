@@ -327,17 +327,16 @@ class TestSmallAuthBugs:
 
 
 class TestContentSecurityPolicy:
-    def test_script_src_names_only_the_chart_js_file(self, db):
-        """sec-auth-8 / sec-data-3: the whole jsdelivr host is a known CSP bypass."""
+    def test_script_src_names_no_third_party_host(self, db):
+        """sec-auth-8 / sec-data-3: Chart.js is served from /static, so no CDN is allowed."""
         csp = _client().get("/login").headers["content-security-policy"]
         directives = {d.split()[0]: d.split()[1:] for d in csp.split("; ") if d}
-        assert "https://cdn.jsdelivr.net" not in directives["script-src"]
-        assert main._CHART_JS_URL in directives["script-src"]
+        assert "https://cdn.jsdelivr.net" not in " ".join(directives["script-src"])
+        assert [s for s in directives["script-src"] if not s.startswith("'nonce-")] == ["'self'"]
         assert directives["connect-src"] == ["'self'"]
 
-    def test_the_csp_path_matches_the_script_the_page_loads(self):
-        """If base.html moves to another chart.js version the CSP must follow."""
+    def test_the_page_loads_chart_js_from_static(self):
         from pathlib import Path
 
         base = (Path(main.__file__).parent / "templates" / "base.html").read_text(encoding="utf-8")
-        assert f'src="{main._CHART_JS_URL}"' in base
+        assert 'src="/static/vendor/chart.js/chart.umd.js?v={{ app_version() }}"' in base

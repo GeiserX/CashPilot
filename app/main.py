@@ -3980,9 +3980,6 @@ metrics.setup(app)
 _HSTS_TRUST_PROXY = os.getenv("CASHPILOT_TRUSTED_PROXY", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-# The one third-party script the pages load (app/templates/base.html).
-_CHART_JS_URL = "https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
-
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -4068,12 +4065,12 @@ def _content_security_policy(
     frame_src = f"frame-src 'self'{more('frame-src')}; " if extra.get("frame-src") else ""
     return (
         "default-src 'self'; "
-        # Only the one CDN file the pages load (chart.js, with SRI in
-        # base.html). The whole jsdelivr host would let an injected
-        # <script src> load any npm package or GitHub file.
-        f"script-src 'self' {_CHART_JS_URL} 'nonce-{nonce}'{more('script-src')}; "
-        f"style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{more('style-src')}; "
-        "font-src 'self' https://fonts.gstatic.com; "
+        # No third-party host: the fonts and Chart.js are served from
+        # /static, so a page asks nobody else for anything. The sign-in
+        # CAPTCHA, when the owner turns it on, is the one exception (extra).
+        f"script-src 'self' 'nonce-{nonce}'{more('script-src')}; "
+        f"style-src 'self' 'unsafe-inline'{more('style-src')}; "
+        "font-src 'self'; "
         "img-src 'self' data:; "
         f"connect-src 'self'{more('connect-src')}; "
         f"{frame_src}"

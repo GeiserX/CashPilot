@@ -241,7 +241,7 @@ Runs only when `release.yml` calls it (`workflow_call`) or by hand (`workflow_di
 - **SQLite data retention**: 400-day retention with daily purge job.
 - **Collection interval**: 1 hour. Earnings cached in SQLite, served instantly.
 - **Health check deduplication**: Multi-instance services record only one health event per slug per check cycle (best status wins).
-- **Google Fonts**: Use async preload pattern to avoid blocking page render.
+- **No third-party loads in the browser**: IBM Plex (`app/static/fonts`, rules in `app/static/css/fonts.css`) and Chart.js (`app/static/vendor/chart.js`) are served from `/static`, and the CSP names no other host. `tests/test_no_third_party_loads.py` fails on a new CDN, font or pixel URL.
 - **First earnings baseline**: a platform's FIRST reading has no predecessor, so it contributes nothing to any earned figure — the delta is only taken when a previous reading exists in the same currency. No synthetic row is written, and none should be: inventing a prior-day balance would make the first real reading look like a gain.
 
 ### Service-Specific: MystNodes / Mysterium
