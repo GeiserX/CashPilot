@@ -3,8 +3,9 @@
 
 Each control maps to one or more pytest node IDs. Every control runs in its own
 pytest invocation so a failure in one control is recorded accurately without
-hiding the results of the others. Exits 0 only when every control passes with at
-least one executed test; exits 1 otherwise so CI goes red when a control breaks.
+hiding the results of the others. A control passes only when pytest exits 0, at
+least one test passed, and no test was skipped, deselected, xfailed or xpassed.
+Exits 0 only when every control passes; exits 1 otherwise so CI goes red.
 
 Output schema (one top-level key per control):
     {
@@ -54,7 +55,24 @@ CONTROL_TESTS: dict[str, list[str]] = {
     ],
 }
 
-_PASSED_RE = re.compile(r"\b(\d+)\s+passed\b")
+# One "<count> <outcome>" pair of pytest's final summary line, for example
+# "12 passed, 1 skipped, 3 deselected, 2 warnings in 4.20s".
+_OUTCOME_RE = re.compile(r"\b(\d+) (passed|failed|errors?|skipped|deselected|xfailed|xpassed)\b")
+_SUMMARY_LINE_RE = re.compile(r"\bin \d+(?:\.\d+)?s\b")
+# Any of these means part of the control was not really run, so it is not verified.
+_NOT_RUN = ("failed", "error", "skipped", "deselected", "xfailed", "xpassed")
+
+
+def summary_counts(output: str) -> dict[str, int]:
+    """Count the outcomes on pytest's final summary line; empty if there is none."""
+    for line in reversed(output.splitlines()):
+        if _SUMMARY_LINE_RE.search(line):
+            counts: dict[str, int] = {}
+            for number, outcome in _OUTCOME_RE.findall(line):
+                key = "error" if outcome.startswith("error") else outcome
+                counts[key] = counts.get(key, 0) + int(number)
+            return counts
+    return {}
 
 
 def resolve_commit(repo_root: Path) -> str:
@@ -92,11 +110,13 @@ def run_control(
         check=False,
     )
     output = (proc.stdout or "") + (proc.stderr or "")
-    match = _PASSED_RE.search(output)
-    passed_count = int(match.group(1)) if match else 0
-    # Require exit 0 AND at least one test actually passed (guards against
-    # exit 5 / deselected / empty node IDs ever being stamped as passed).
-    passed = proc.returncode == 0 and passed_count > 0
+    counts = summary_counts(output)
+    # Require exit 0, at least one passed test, and nothing skipped, deselected,
+    # xfailed or xpassed: pytest exits 0 for those too, and a control whose test
+    # did not run is not verified.
+    passed = (
+        proc.returncode == 0 and counts.get("passed", 0) > 0 and not any(counts.get(outcome, 0) for outcome in _NOT_RUN)
+    )
 
     record: dict[str, object] = {
         "test_ids": list(test_ids),
