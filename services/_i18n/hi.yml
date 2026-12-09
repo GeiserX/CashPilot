@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "अपने MystNodes खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> वाले ही)।"
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "हर उस दोस्त पर 5 MYST जिसका नोड 5 MYST कमाए (सिर्फ़ आवासीय IP)"
-  source: "5b851641f2a7"
+  text: "आपके योग्य दोस्तों की मासिक कमाई का 1% से 5%, लेवल के अनुसार (महीने में 14 दिन चालू रहने पर दोस्त योग्य होता है; केवल आवासीय IP)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "आपके नोड के पहले 5 MYST कमाते ही 5 MYST (आवासीय IP, mystnodes.com पर क्लेम किया गया नोड)"
-  source: "0368a5944c49"
+  text: "पहले महीने की आपकी कमाई पर 5% बोनस"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "पिछले महीने के MystNodes इनाम क्लेम करें"
   source: "2d467a0c60a5"

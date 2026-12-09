@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في MystNodes (نفس بيانات <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST عن كل صديق تكسب عقدته 5 MYST (عناوين IP المنزلية فقط)"
-  source: "5b851641f2a7"
+  text: "من 1% إلى 5% من أرباح أصدقائك المؤهلين الشهرية، حسب المستوى (يتأهل الصديق بعد 14 يومًا من التشغيل في الشهر؛ عناوين IP السكنية فقط)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST بمجرد أن تكسب عقدتك أول 5 MYST (عنوان IP منزلي، وعقدة مُطالَب بها على mystnodes.com)"
-  source: "0368a5944c49"
+  text: "مكافأة 5% على أرباحك في شهرك الأول"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "طالب بمكافآت MystNodes للشهر الماضي"
   source: "2d467a0c60a5"

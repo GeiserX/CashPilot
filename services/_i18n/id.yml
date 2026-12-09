@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "Gunakan email dan kata sandi akun MystNodes Anda (sama dengan <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST per teman yang node-nya menghasilkan 5 MYST (hanya IP residensial)"
-  source: "5b851641f2a7"
+  text: "1% hingga 5% dari penghasilan bulanan teman yang memenuhi syarat, sesuai level (teman memenuhi syarat dengan 14 hari aktif dalam sebulan; hanya IP residensial)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST begitu node Anda menghasilkan 5 MYST pertamanya (IP residensial, node diklaim di mystnodes.com)"
-  source: "0368a5944c49"
+  text: "Bonus 5% dari penghasilan Anda di bulan pertama"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Klaim reward MystNodes bulan lalu"
   source: "2d467a0c60a5"

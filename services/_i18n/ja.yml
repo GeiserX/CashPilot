@@ -2204,11 +2204,11 @@ mysterium.collector.credential_hint:
   text: "MystNodes アカウントのメールアドレスとパスワードを使用してください(<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> と同じです)。"
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "ノードが 5 MYST を稼いだ友だち 1 人につき 5 MYST(住宅用 IP のみ)"
-  source: "5b851641f2a7"
+  text: "条件を満たした友達の月間収益の1%〜5%（レベルによる。その月に14日間稼働すると条件を満たします。住宅用IPのみ）"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "あなたのノードが最初の 5 MYST を稼いだ時点で 5 MYST(住宅用 IP、mystnodes.com でノードを登録済み)"
-  source: "0368a5944c49"
+  text: "最初の1か月の収益に5%のボーナス"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "先月の MystNodes 報酬を受け取ってください"
   source: "2d467a0c60a5"
