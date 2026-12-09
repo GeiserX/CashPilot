@@ -6755,6 +6755,18 @@
     "text": "Servicios",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Descartar",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Dar una estrella en GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Ya tienes tu primer pago. Si CashPilotClub te ha ayudado, una estrella en GitHub ayuda a que otras personas lo encuentren.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Panel - CashPilotClub",
     "source": "b49d8c7fc620"

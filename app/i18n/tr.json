@@ -6755,6 +6755,18 @@
     "text": "Hizmetler",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Kapat",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub'da yıldız ver",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "İlk ödemeniz geldi. CashPilotClub işinize yaradıysa GitHub'da bir yıldız, başkalarının da onu bulmasına yardımcı olur.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Pano - CashPilotClub",
     "source": "b49d8c7fc620"

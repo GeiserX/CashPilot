@@ -6755,6 +6755,18 @@
     "text": "サービス",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "閉じる",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub でスターを付ける",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "初めての支払いが届きました。CashPilotClub が役に立ったなら、GitHub でスターを付けると他の人が見つけやすくなります。",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "ダッシュボード - CashPilotClub",
     "source": "b49d8c7fc620"

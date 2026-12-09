@@ -12727,7 +12727,9 @@ async def api_confirm_payout(request: Request, payout_id: int, method: str = "")
     # stored alert would be restored on the next restart and ask again about a
     # payout the user already confirmed.
     await _retire_payout_alert(payout_id)
-    return {"ok": True, "id": payout_id, "confirmed": True}
+    # The first confirmed payout arms the one-time star note (app/routers/star_prompt.py).
+    star_prompt = await star_prompt_router.arm()
+    return {"ok": True, "id": payout_id, "confirmed": True, "star_prompt": star_prompt}
 
 
 @app.post("/api/earnings/payouts/{payout_id}/reject")
@@ -18042,6 +18044,7 @@ from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import star_prompt as star_prompt_router  # noqa: E402
 from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
@@ -18060,6 +18063,7 @@ app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
 app.include_router(supporter_router.router)
+app.include_router(star_prompt_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.

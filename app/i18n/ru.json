@@ -6755,6 +6755,18 @@
     "text": "Сервисы",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Скрыть",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Поставить звезду на GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Первая выплата получена. Если CashPilotClub помог, звезда на GitHub поможет другим его найти.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Панель — CashPilotClub",
     "source": "b49d8c7fc620"

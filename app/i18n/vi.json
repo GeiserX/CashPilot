@@ -6755,6 +6755,18 @@
     "text": "Dịch vụ",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "Bỏ qua",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Gắn sao trên GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Khoản thanh toán đầu tiên của bạn đã về. Nếu CashPilotClub có ích, một ngôi sao trên GitHub giúp người khác tìm thấy nó.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "Bảng điều khiển - CashPilotClub",
     "source": "b49d8c7fc620"

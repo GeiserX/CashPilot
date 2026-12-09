@@ -6755,6 +6755,18 @@
     "text": "서비스",
     "source": "604dce445e32"
   },
+  "dashboard.star.dismiss": {
+    "text": "닫기",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub에서 별 주기",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "첫 지급이 들어왔습니다. CashPilotClub이 도움이 되었다면 GitHub에 별을 남겨 다른 사람들이 찾을 수 있도록 도와주십시오.",
+    "source": "260ee7f64de2"
+  },
   "dashboard.title": {
     "text": "대시보드 - CashPilotClub",
     "source": "b49d8c7fc620"
