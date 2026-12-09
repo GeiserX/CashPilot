@@ -11352,7 +11352,7 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Податкові інструменти для криптовалют для цього файлу: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (знижка 10% з кодом <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (знижка 10% з кодом <code>G962413</code>) та <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">інші</a>. Реферальні посилання: CashPilotClub отримує комісію з платних тарифів, для вас це нічого не коштує.",
+    "text": "Податкові інструменти для криптовалют для цього файлу: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (знижка 10% з кодом <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (знижка 10% з кодом <code>G962413</code>) та <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">інші</a>. Реферальні посилання: CashPilotClub отримує комісію з платних тарифів, без додаткових витрат для вас.",
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
