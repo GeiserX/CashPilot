@@ -1887,6 +1887,18 @@
     "text": "Błąd sieci — czy serwer działa?",
     "source": "6b2c8bc4f145"
   },
+  "app.ask.delete": {
+    "text": "Usuń",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Aby potwierdzić, wpisz {name}",
+    "source": "7051305c311e"
+  },
   "app.attn.boxes": {
     "text": "Maszyny",
     "source": "5509dc678c23"

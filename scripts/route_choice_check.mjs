@@ -334,12 +334,12 @@ for (const [routeValue, want] of [['0', []], ['', [{ path: '/api/deploy/honeygai
   const api = async (path, opts) => { calls.push({ path, route: opts.body.route }); return {}; };
   const live = new Function(
     'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink',
-    'wizardState', '_confirmDeviceRenames', 'window',
+    'wizardState', '_confirmDeviceRenames', 'askConfirm',
     ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_deployToWorkers',
       'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;'
       + '\nreturn { _routeSwitchBoxes, deployServiceToWorkers };',
   )(escapeHtml, dom, api, () => {}, async () => true, () => undefined, () => undefined, () => {}, { deployed: [] },
-    async () => false, { confirm: () => true });
+    async () => false, async () => true);
   live._routeSwitchBoxes(dom.select);
   await live.deployServiceToWorkers('honeygain');
   assert.deepEqual(
@@ -440,9 +440,9 @@ console.log('Device names: a box that runs only the routed service is checked to
       : { status: 'stopped', durable: false, warning });
     const { [name]: fn } = fns(
       [name],
-      ['api', 'toast', 'loadServicesTable', 'openServiceDetail', '_instanceQuery', 'stoppableCopies', 'confirm'],
+      ['api', 'toast', 'loadServicesTable', 'openServiceDetail', '_instanceQuery', 'stoppableCopies', 'askConfirm'],
       [api, (msg, kind) => toasts.push([kind, msg]), () => {}, () => {}, () => '',
-        () => [{ worker_id: 1, instance: 1, node: 'box1' }], () => true],
+        () => [{ worker_id: 1, instance: 1, node: 'box1' }], async () => true],
     );
     await (name === 'workerAction' ? fn('honeygain', 'stop', 1, 1) : fn('honeygain', 1, 1));
     assert.ok(

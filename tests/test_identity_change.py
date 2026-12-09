@@ -777,16 +777,17 @@ let listFails = false;
 const api = (path) => path === '/api/identities'
   ? (listFails ? Promise.reject(new Error('offline')) : Promise.resolve(rows))
   : new Promise(r => { release = () => r({ status: 'deployed' }); });
-const window = { confirm: () => true };
+const window = {};
+const askConfirm = async () => true;
 const toasts = [];
 const toast = (msg, kind) => toasts.push(kind);
 // loadIdentities also tells the Settings overview what it read; nothing to show here.
-const fns = new Function('escapeHtml', 'document', 'api', 'window', 'toast',
+const fns = new Function('escapeHtml', 'document', 'api', 'window', 'toast', 'askConfirm',
   `const settingsNote = () => {};
    ${cut('  function identityRowsHtml(rows) {', '  // The form for an id CashPilot did not deploy with.')}
    ${cut('  // The rows last listed, by id, for the Change form', '  // Every id in full, as a file.')}
    return { loadIdentities, openIdentityChange, closeIdentityChange, changeIdentity };`
-)(escapeHtml, document, api, window, toast);
+)(escapeHtml, document, api, window, toast, askConfirm);
 const scenarios = {};
 scenarios.failed = async () => {
   await fns.loadIdentities();
@@ -804,6 +805,8 @@ scenarios.change = async () => {
   fns.openIdentityChange(1);
   document.getElementById('identity-change-value-1').value = 'sdk-node-new';
   const pending = fns.changeIdentity(1);
+  // The owner's yes is awaited, then the redeploy goes out and waits for release().
+  await new Promise(r => setTimeout(r, 0));
   fns.openIdentityChange(2);
   document.getElementById('identity-change-value-2').value = 'half typed';
   release();
