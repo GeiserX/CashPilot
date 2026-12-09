@@ -9,28 +9,12 @@
   <meta name="color-scheme" content="dark light">
   <title>{% block title %}CashPilot{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="/static/css/fonts.css?v={{ app_version() }}">
   <link rel="stylesheet" href="/static/css/style.css?v={{ app_version() }}">
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" data-async-style>
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"></noscript>
   <script nonce="{{ csp_nonce(request) }}">
     {% include "_theme_prepaint.html" %}
   </script>
   {% block head %}{% endblock %}
-  <script nonce="{{ csp_nonce(request) }}">
-    // Async font loading used an inline onload= handler, which a nonce cannot
-    // cover — a nonce applies to a script element, never to an inline event
-    // attribute. Same effect, one listener, no 'unsafe-inline'.
-    function asyncStyleSwap() {
-      document.querySelectorAll('link[data-async-style]').forEach((link) => {
-        if (link.rel === 'stylesheet') return;
-        link.addEventListener('load', () => { link.rel = 'stylesheet'; }, { once: true });
-        if (link.sheet) link.rel = 'stylesheet';
-      });
-    }
-    asyncStyleSwap();
-  </script>
 </head>
 <body data-page="{% block page %}{% endblock %}">
 {# Every sidebar link below compares `active_page`, and .sidebar-link.active is
@@ -296,7 +280,9 @@
   {% if user %}
   <script nonce="{{ csp_nonce(request) }}">window._userRole = '{{ user.r }}';</script>
   {% endif %}
-  <script async src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
+  {# Chart.js 4.4.8, the npm package's dist/chart.umd.js served from /static, so the
+     page loads nothing from a CDN. Source and sha256: app/static/vendor/chart.js/README.txt. #}
+  <script async src="/static/vendor/chart.js/chart.umd.js?v={{ app_version() }}" integrity="sha384-sitkSLEO56SJYRloHWybrHos3JVvByQSlOZYJ1HiExytjxUlVOernDbpQcOgwtW8"></script>
   {% include "_i18n_scripts.html" %}
   <script src="/static/js/app.js?v={{ app_version() }}"></script>
   {% block scripts %}{% endblock %}
