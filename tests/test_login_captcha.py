@@ -525,9 +525,9 @@ class TestCsp:
     def test_off_the_policy_is_the_global_one(self):
         assert _content_security_policy("N") == (
             "default-src 'self'; "
-            "script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-N'; "
-            "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
-            "font-src 'self' https://fonts.gstatic.com; "
+            "script-src 'self' 'nonce-N'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "font-src 'self'; "
             "img-src 'self' data:; "
             "connect-src 'self'; "
             "frame-ancestors 'none'; "
