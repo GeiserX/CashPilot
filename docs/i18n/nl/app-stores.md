@@ -47,7 +47,7 @@ vindt de proxy geen beleid en biedt hij geen socket aan.
    `/var/run/cashpilot-docker`, waar de proxy de gefilterde
    socket aanbiedt.
 
-De worker schermt zijn verdien-apps standaard af van je LAN (**LAN isolation** is
+Bij een nieuwe installatie schermt de worker zijn verdien-apps af van je LAN (**LAN isolation** is
 `auto`). Zet **Settings**, **Docker**, **Preserve user defined networks** op
 **Yes**, anders blijven de verdien-apps na elke herstart uit totdat de worker
 ze terugzet.

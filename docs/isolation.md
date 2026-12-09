@@ -21,8 +21,10 @@ The second one you *can* reduce.
 
 ## LAN isolation by default
 
-A worker fences its earners off your LAN, the host it runs on, your tailnet and
-cloud metadata by itself. A new install needs no setup for it.
+On Docker, a worker fences its earners off your LAN, the host it runs on, your
+tailnet and cloud metadata by itself. A new install needs no setup for it. An
+upgraded install keeps its earners where they were until you turn it on, and
+Podman gets no fence ([Modes](#modes)).
 
 How it works:
 

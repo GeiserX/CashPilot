@@ -49,6 +49,7 @@ COUNTED_FILES = [
     "docs/index.md",
     "docs/getting-started.md",
     "docs/comparison.md",
+    "docs/security-defaults.md",
     "CLAUDE.md",
     "ROADMAP.md",
     *sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "docs/i18n").glob("*/getting-started.md")),

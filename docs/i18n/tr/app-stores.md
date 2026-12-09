@@ -45,7 +45,7 @@ proxy hiçbir politika bulamaz ve hiçbir soket sunmaz.
    **Proxy policy fingerprint** alanına girin. Worker ve proxy, proxy'nin filtrelenmiş
    soketi sunduğu `/var/run/cashpilot-docker` ana makine klasörünü paylaşır.
 
-Worker, kazanç uygulamalarını varsayılan olarak LAN'ınızdan bariyerle ayırır
+Yeni bir kurulumda worker, kazanç uygulamalarını LAN'ınızdan bariyerle ayırır
 (**LAN isolation** değeri `auto`). **Settings**, **Docker**, **Preserve user defined networks**
 ayarını **Yes** yapın; aksi halde kazanç uygulamaları her yeniden başlatmadan sonra,
 worker onları geri taşıyana kadar kapalı kalır.

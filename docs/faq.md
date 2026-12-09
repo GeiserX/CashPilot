@@ -156,7 +156,7 @@ Storage nodes, relays and VPN exits, and GPU work use the most. [Budgeting a sma
 docker restart cashpilot-socket-proxy
 ```
 
-The restart binds the new socket, and the worker finds Docker again at its next heartbeat. You do not have to restart the worker. On Unraid, restart the `cashpilot-socket-proxy` container the same way. On TrueNAS, and on an Unraid worker installed before the proxy template, the worker holds the socket itself, so restart the worker.
+The restart binds the new socket, and the worker finds Docker again at its next heartbeat. You do not have to restart the worker. On Unraid, restart the `cashpilot-socket-proxy` container the same way. On TrueNAS, on Cosmos, and on an Unraid worker installed before the proxy template, the worker holds the socket itself, so restart the worker.
 
 **Lasting fix.** Bind the socket's folder, not the socket file. A folder bind shows a replaced socket at once. In the `cashpilot-socket-proxy` service of your compose file, replace the line `- /var/run/docker.sock:/var/run/docker.sock:ro` with the bind below, and add the `SOCKGUARD_UPSTREAM_SOCKET` line to its `environment`:
 

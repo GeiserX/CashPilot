@@ -46,7 +46,7 @@ Apps タブで **CashPilot** を検索し、3 つのテンプレートをイン�
    フォルダー `/var/run/cashpilot-docker` を共有し、プロキシはそこでフィルタリングされた
    ソケットを提供します。
 
-ワーカーは、デフォルトで収益アプリを LAN からフェンスで隔離します(**LAN isolation** は
+新規インストールでは、ワーカーは収益アプリを LAN からフェンスで隔離します(**LAN isolation** は
 `auto`)。**Settings**、**Docker**、**Preserve user defined networks** を
 **Yes** に設定してください。そうしないと、再起動のたびに、ワーカーが元に戻すまで
 収益アプリが停止したままになります。

@@ -40,7 +40,7 @@ If you ran multiple instances through proxies in IGM, add each proxy under **Fle
 ## What changes in CashPilotClub { #what-changes-in-cashpilot }
 
 - **Open source (GPLv3):** CashPilotClub is fully open source with no closed-source binary, no dev fee, and no hidden URL shorteners.
-- **Network isolation:** On Linux, CashPilotClub can fence earner containers off your LAN, host, tailnet, and cloud metadata by default ([Network isolation](../isolation.md)).
+- **Network isolation:** On Docker, a new CashPilotClub install fences earner containers off your LAN, host, tailnet, and cloud metadata by default ([Network isolation](../isolation.md)).
 - **No Watchtower:** CashPilotClub never mounts `docker.sock` into Watchtower or pulls floating `:latest` tags automatically. Image updates are explicit and reviewable ([App image updates](../image-updates.md)).
 - **Encrypted credentials:** Provider credentials are encrypted at rest with a Fernet key (`/data/.fernet_key`).
 - **Unified earnings tracking:** CashPilotClub collects balances across your providers and boxes in one view, confirms payouts before counting them as income, and exports CSV reports for taxes ([Income export](../income-export.md)).

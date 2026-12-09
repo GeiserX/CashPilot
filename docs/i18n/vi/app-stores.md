@@ -47,7 +47,7 @@ proxy không tìm thấy chính sách và không phục vụ socket nào.
    máy chủ `/var/run/cashpilot-docker`, nơi proxy phục vụ socket
    đã lọc.
 
-Theo mặc định, worker dựng hàng rào ngăn các ứng dụng kiếm tiền của nó khỏi LAN của bạn (**LAN isolation** là
+Trên bản cài mới, worker dựng hàng rào ngăn các ứng dụng kiếm tiền của nó khỏi LAN của bạn (**LAN isolation** là
 `auto`). Hãy đặt **Settings**, **Docker**, **Preserve user defined networks** thành
 **Yes**, nếu không các ứng dụng kiếm tiền sẽ ngừng hoạt động sau mỗi lần khởi động lại cho đến khi worker chuyển
 chúng trở lại.

@@ -47,7 +47,7 @@ il proxy non trova alcuna policy e non serve alcun socket.
    dell'host `/var/run/cashpilot-docker`, dove il proxy serve il socket
    filtrato.
 
-Per impostazione predefinita il worker isola con una barriera le sue app di guadagno dalla tua LAN (**LAN isolation** è
+In una nuova installazione il worker isola con una barriera le sue app di guadagno dalla tua LAN (**LAN isolation** è
 `auto`). Imposta **Settings**, **Docker**, **Preserve user defined networks** su
 **Yes**, altrimenti le app di guadagno restano ferme dopo ogni riavvio finché il worker non
 le riporta indietro.

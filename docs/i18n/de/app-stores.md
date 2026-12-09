@@ -47,7 +47,7 @@ anderen Ordner findet der Proxy keine Richtlinie und bietet keinen Socket an.
    Host-Ordner `/var/run/cashpilot-docker`, in dem der Proxy den gefilterten
    Socket anbietet.
 
-Der Worker sperrt seine Verdienst-Apps standardmäßig von deinem LAN ab (**LAN isolation** ist
+Bei einer neuen Installation sperrt der Worker seine Verdienst-Apps von deinem LAN ab (**LAN isolation** ist
 `auto`). Setze **Settings**, **Docker**, **Preserve user defined networks** auf
 **Yes**, sonst bleiben die Verdienst-Apps nach jedem Neustart außer Betrieb, bis der Worker
 sie zurückverschiebt.

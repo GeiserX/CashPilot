@@ -47,7 +47,7 @@ le proxy ne trouve aucune politique et ne sert aucun socket.
    de l'hôte `/var/run/cashpilot-docker`, où le proxy sert le socket
    filtré.
 
-Par défaut, le worker isole ses apps de gains de votre réseau local par une barrière (**LAN isolation** vaut
+Sur une nouvelle installation, le worker isole ses apps de gains de votre réseau local par une barrière (**LAN isolation** vaut
 `auto`). Réglez **Settings**, **Docker**, **Preserve user defined networks** sur
 **Yes**, sinon les apps de gains restent arrêtées après chaque redémarrage jusqu'à ce que le worker les
 y replace.
