@@ -228,7 +228,7 @@ store and the only key that can decrypt it.
 Keeping them apart means a compromised or misbehaving worker cannot simply read
 every provider password you have entered. It does not make the worker safe to
 expose (a worker with the Docker socket is as privileged as the host, which is
-why its API binds to loopback by default), but it does stop one component's
+why its API is unpublished or bound to loopback by default in Docker Compose), but it does stop one component's
 blast radius from automatically including the other's secrets.
 
 **`/fleet` is shared, deliberately.** It holds only the enrolment key, which both
