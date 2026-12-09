@@ -143,7 +143,7 @@ We list the gaps so that you can decide with all the facts. The details are in [
 
 ### Last verified by CI
 
-Each row below reads its date from `/verified.json`, written by CI after running the control's tests on `main` (and weekly on schedule). If the stamp has not been published yet, the cell shows `not yet verified`.
+Each row below reads its date from `/verified.json`. CI writes that file each time it publishes this site from `main` (on every docs change and once a day), after it runs the control's tests. A control counts as verified only when every one of its tests ran and passed. If the file is missing, or a test failed or was skipped, the cell shows `not yet verified`.
 
 | Control | Tests run | Status |
 |---|---|---|

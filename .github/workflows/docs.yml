@@ -132,8 +132,12 @@ jobs:
         run: python -I .github/scripts/site-check.py site
 
       # Publish CI-verified security control stamps alongside the docs site at
-      # /verified.json without committing to main. Fails if any control test breaks.
+      # /verified.json without committing to main. A failing control or a failed
+      # install must not stop the docs from deploying: the stamp then says
+      # passed: false, or is missing, and the pages show "not yet verified".
+      # security-verify-stamp.yml and the test workflow are the checks that go red.
       - name: Generate security verification stamp
+        continue-on-error: true
         run: |
           pip install uv --quiet
           uv sync --frozen --extra dev
