@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "أدوات ضرائب العملات المشفّرة لهذه الملفات، وبعضها بخصم: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">أدوات وخصومات</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "أدوات ضرائب العملات المشفّرة لهذا الملف: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>، و<a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (خصم 10% بالرمز <code>CRYPTOTAX10</code>)، و<a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (خصم 10% بالرمز <code>G962413</code>)، و<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">المزيد</a>. روابط إحالة: تحصل CashPilotClub على عمولة من الخطط المدفوعة، دون أي تكلفة إضافية عليك.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "كل خدمة في الكتالوج، والآلات التي تشغّلها، والعنوان الذي تدفع إليه. يأتي <em>يعمل على</em> من تقرير كل آلة نفسها، لا مما نشره CashPilot ذات مرة. تُقرأ العناوين من المواصفات التي <em>نُشرت بها فعلًا</em> كل آلة، أو من الحاوية العاملة حين يكون العنوان مضبوطًا داخلها، لذا فما تراه هنا هو ما تستخدمه آلاتك حقًا. الخدمات التي لم تنشرها مطويّة في الأسفل: الوقت المناسب لمعرفة أن خدمة تحتاج إلى محفظة هو <em>قبل</em> أن تنشرها.",

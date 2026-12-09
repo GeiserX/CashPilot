@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Alat pajak kripto untuk file ini, sebagian dengan diskon: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Alat &amp; diskon</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Alat pajak kripto untuk file ini: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (diskon 10% dengan kode <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (diskon 10% dengan kode <code>G962413</code>) dan <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">lainnya</a>. Tautan referal: CashPilotClub mendapat komisi dari paket berbayar, tanpa biaya tambahan bagi Anda.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Setiap layanan di katalog, mesin yang menjalankannya, dan alamat tujuan pembayarannya. <em>Berjalan di</em> berasal dari laporan masing-masing mesin, bukan dari apa yang pernah diterapkan CashPilot. Alamat dibaca dari spesifikasi yang <em>benar-benar dipakai</em> saat setiap mesin diterapkan, atau dari kontainer yang berjalan jika alamat diatur di dalamnya, jadi yang Anda lihat di sini adalah yang benar-benar dipakai mesin Anda. Layanan yang belum Anda terapkan dilipat di bagian bawah: saat yang tepat untuk mengetahui bahwa sebuah layanan memerlukan dompet adalah <em>sebelum</em> Anda menerapkannya.",

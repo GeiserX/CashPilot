@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Narzędzia do podatków od kryptowalut dla tych plików, niektóre ze zniżką: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Narzędzia i zniżki</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Narzędzia do podatków od kryptowalut dla tego pliku: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% zniżki z kodem <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% zniżki z kodem <code>G962413</code>) i <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">inne</a>. Linki polecające: CashPilotClub otrzymuje prowizję od płatnych planów, bez dodatkowych kosztów dla ciebie.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Każda usługa z katalogu, maszyny, na których działa, i adres, na który wypłaca. <em>Działa na</em> pochodzi z własnego raportu każdej maszyny, a nie z tego, co CashPilot kiedyś wdrożył. Adresy są odczytywane ze specyfikacji, z którą każda maszyna została <em>faktycznie wdrożona</em>, albo z działającego kontenera, gdy adres jest ustawiony w jego wnętrzu, więc widzisz tu to, czego twoje maszyny naprawdę używają. Niewdrożone usługi są zwinięte na dole: o tym, że usługa wymaga portfela, trzeba się dowiedzieć <em>przed</em> jej wdrożeniem.",

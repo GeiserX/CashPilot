@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Krypto-Steuertools für diese Dateien, einige mit Rabatt: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Tools &amp; Rabatte</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Krypto-Steuertools für diese Datei: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10 % Rabatt mit dem Code <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10 % Rabatt mit dem Code <code>G962413</code>) und <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">mehr</a>. Empfehlungslinks: CashPilotClub erhält bei kostenpflichtigen Tarifen eine Provision, ohne Mehrkosten für dich.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Jeder Dienst im Katalog, die Rechner, auf denen er läuft, und die Adresse, an die er auszahlt. <em>Läuft auf</em> stammt aus dem eigenen Bericht jedes Rechners, nicht aus dem, was CashPilot einmal bereitgestellt hat. Adressen werden aus der Spezifikation gelesen, mit der jeder Rechner <em>tatsächlich bereitgestellt</em> wurde, oder aus dem laufenden Container, wenn die Adresse darin gesetzt ist; was du hier siehst, ist also das, was deine Rechner wirklich verwenden. Dienste, die du nicht bereitgestellt hast, sind unten eingeklappt: Der richtige Zeitpunkt, um zu erfahren, dass ein Dienst eine Wallet braucht, ist <em>bevor</em> du ihn bereitstellst.",

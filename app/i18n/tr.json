@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Bu dosyalar için kripto vergi araçları, bazıları indirimli: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Araçlar ve indirimler</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Bu dosya için kripto vergi araçları: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (<code>CRYPTOTAX10</code> koduyla %10 indirim), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (<code>G962413</code> koduyla %10 indirim) ve <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">diğerleri</a>. Referans bağlantıları: CashPilotClub ücretli planlardan komisyon kazanır, size ek maliyeti yoktur.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Katalogdaki her hizmet, onu çalıştıran makineler ve ödeme yaptığı adres. <em>Çalıştığı yer</em>, CashPilot'un bir zamanlar neyi dağıttığından değil, her makinenin kendi bildiriminden gelir. Adresler, her makinenin <em>gerçekten dağıtıldığı</em> belirtimden ya da adres konteynerin içinde ayarlıysa çalışan konteynerden okunur; yani burada gördüğünüz, makinelerinizin gerçekten kullandığı şeydir. Dağıtmadığınız hizmetler en altta katlanmış durur: bir hizmetin cüzdan gerektirdiğini öğrenmenin zamanı, onu dağıtmadan <em>önce</em>dir.",

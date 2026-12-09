@@ -20,6 +20,8 @@ socket, điều đó tương đương quyền root trên máy chủ.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid cần giấy phép. Nếu bạn chưa có, bạn có thể mua qua [liên kết giới thiệu](https://unraid.net/pricing?via=b4de8c) của chúng tôi. Liên kết giới thiệu: CashPilotClub nhận 10% giá giấy phép, bạn không mất thêm chi phí nào.
+
 Tìm **CashPilot** trong thẻ Apps và cài ba template:
 `cashpilot` (bảng điều khiển), `cashpilot-socket-proxy` và `cashpilot-worker`.
 

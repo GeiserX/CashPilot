@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # تصدير الدخل للضرائب { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 
 قد يرفض Koinly وسمًا على إيداع بعملة ورقية، مثل دفعة بـ USD إلى PayPal. وعندها لا يحتسب ذلك الصف دخلًا. راجع تقرير الدخل في Koinly، وخذ الدخل بالعملة الورقية من ملف CSV من CashPilot إذا أغفله Koinly.
 
-استورد الملف إلى محفظة في Koinly بوصفه ملف CSV مخصصًا. ألا تملك حسابًا في Koinly بعد؟ يمكنك التسجيل عبر [رابط الإحالة](https://koinly.io/?via=FFF185D5) الخاص بـ CashPilot (لا يكلّفك شيئًا؛ ويدفع Koinly للمشروع عمولة على الخطط المدفوعة) أو الانتقال مباشرة إلى [koinly.io](https://koinly.io).
+استورد الملف إلى محفظة في Koinly بوصفه ملف CSV مخصصًا. ألا تملك حسابًا في Koinly بعد؟ يمكنك التسجيل عبر [رابط الإحالة](https://koinly.io/?via=FFF185D5) الخاص بـ CashPilot (لا يكلّفك شيئًا؛ ويدفع Koinly للمشروع عمولة على الخطط المدفوعة).
 
 ## الاستيراد إلى أداة أخرى { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 نسّق Date بالشكل YYYY-MM-DD HH:mm:ss بتوقيت UTC. اضبط Received Amount من amount وReceived Currency من coin. واترك حقلي Sent كليهما فارغين. للقيم المعروفة، اربط local_value وlocal_currency بالعمودين الاختياريين Net Worth Amount وNet Worth Currency. واستخدم العمود Tag للقيمة mining أو reward حسب الاقتضاء. والعمودان Description وTxHash اختياريان. [قالب Koinly Universal](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-ألا تملك حسابًا في Koinly بعد؟ يمكنك التسجيل عبر [رابط الإحالة](https://koinly.io/?via=FFF185D5) الخاص بـ CashPilot (لا يكلّفك شيئًا؛ ويدفع Koinly للمشروع عمولة على الخطط المدفوعة) أو الانتقال مباشرة إلى [koinly.io](https://koinly.io).
+ألا تملك حسابًا في Koinly بعد؟ يمكنك التسجيل عبر [رابط الإحالة](https://koinly.io/?via=FFF185D5) الخاص بـ CashPilot (لا يكلّفك شيئًا؛ ويدفع Koinly للمشروع عمولة على الخطط المدفوعة).
 
 ### CoinTracking { #cointracking }
 

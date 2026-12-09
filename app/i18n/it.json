@@ -11352,8 +11352,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Strumenti fiscali per le cripto adatti a questi file, alcuni scontati: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Strumenti e sconti</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Strumenti fiscali per le cripto adatti a questo file: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% di sconto con il codice <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% di sconto con il codice <code>G962413</code>) e <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">altri</a>. Link referral: CashPilotClub riceve una commissione sui piani a pagamento, senza costi aggiuntivi per te.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Ogni servizio del catalogo, le macchine che lo eseguono e l'indirizzo su cui paga. <em>Funziona su</em> proviene dal rapporto di ciascuna macchina, non da ciò che CashPilot ha distribuito in passato. Gli indirizzi sono letti dalla specifica con cui ogni macchina è stata <em>effettivamente distribuita</em>, oppure dal container in esecuzione quando l'indirizzo è impostato al suo interno, quindi quello che vedi qui è ciò che le tue macchine usano davvero. I servizi che non hai distribuito sono raccolti in fondo: il momento di scoprire che un servizio richiede un wallet è <em>prima</em> di distribuirlo.",
