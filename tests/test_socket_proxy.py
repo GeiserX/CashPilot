@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import os
+import posixpath
 import re
 import sys
 from contextlib import asynccontextmanager
@@ -218,11 +219,149 @@ def test_the_proxy_is_pinned_and_holds_the_socket_read_only(name):
     assert ":-}" not in binds and ":-," not in binds
 
 
+#: Where the host's Docker daemon listens. A bind of the socket, or of any
+#: folder above it, hands a container root on the host.
+RAW_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
+#: The .env line that keeps cashpilot-migrate from starting (UPGRADING.md, 4.0).
+MIGRATE_SWITCH = "CASHPILOT_MIGRATE_ON_UP"
+
+
+def _interpolate(value: object, env: dict[str, str]) -> str:
+    """Compose's ${VAR:-default}, ${VAR-default} and ${VAR}, innermost first so a
+    nested default resolves too. Whatever is left with a `$` is a form this does
+    not read, and the socket check below treats it as the socket."""
+    text, inner = str(value), re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^${}]*))?\}")
+    while True:
+        done = inner.sub(lambda m: env.get(m.group(1)) or m.group(2) or "", text)
+        if done == text:
+            return text
+        text = done
+
+
+def _is_raw_socket(source: str) -> bool:
+    if "$" in source:
+        return True  # fail closed on a variable the check could not resolve
+    if not source.startswith("/"):
+        return False  # a relative folder next to the compose file
+    source = posixpath.normpath("/" + source.lstrip("/"))
+    return source.endswith(".sock") or any(s == source or s.startswith(source.rstrip("/") + "/") for s in RAW_SOCKETS)
+
+
+def _holds_the_raw_socket(svc: dict, compose: dict) -> bool:
+    if svc.get("volumes_from"):
+        return True  # whatever another container mounts, this one gets too
+    named = compose.get("volumes") or {}
+    for mount in svc.get("volumes") or []:
+        if "docker.sock" in str(mount):
+            return True
+        raw = str(mount.get("source", "")) if isinstance(mount, dict) else str(mount)
+        if re.match(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?(:|$)", raw):
+            return True  # the whole source is one variable: .env decides, so anything
+        # Interpolate first: a ${VAR:-default} has a colon of its own.
+        if isinstance(mount, dict):
+            source = _interpolate(mount.get("source", ""), {})
+        else:
+            source = _interpolate(mount, {}).split(":", 1)[0]
+        if source in named:
+            # A named volume, unless its driver binds a host folder.
+            opts = (named[source] or {}).get("driver_opts") or {}
+            if "bind" not in str(opts.get("o", "")):
+                continue
+            source = _interpolate(opts.get("device", ""), {})
+        if _is_raw_socket(source):
+            return True
+    return False
+
+
+def _starts_by_default(svc: dict, env: dict[str, str]) -> bool:
+    """Whether `docker compose up -d`, with this .env, starts the service.
+
+    Compose 2.24 and newer read `scale`; 2.17 to 2.23 read `deploy.replicas`
+    alone. A service either one would start counts as started."""
+    if svc.get("profiles"):
+        return False
+
+    def count(value: object) -> int | None:
+        return None if value is None else int(_interpolate(value, env) or 1)
+
+    scale, replicas = count(svc.get("scale")), count((svc.get("deploy") or {}).get("replicas"))
+    new = next((c for c in (scale, replicas) if c is not None), 1)
+    old = replicas if replicas is not None else (scale if scale and scale > 1 else 1)
+    return new != 0 or old != 0
+
+
+def _raw_socket_holders(name: str, env: dict[str, str]) -> set[str]:
+    compose = _compose(name)
+    return {
+        svc_name
+        for svc_name, svc in compose["services"].items()
+        if _starts_by_default(svc, env) and _holds_the_raw_socket(svc, compose)
+    }
+
+
 @pytest.mark.parametrize("name", COMPOSE_FILES)
-def test_only_the_proxy_and_the_one_shot_migration_bind_the_socket(name):
-    for svc_name, svc in _compose(name)["services"].items():
-        if svc_name not in ("cashpilot-socket-proxy", "cashpilot-migrate"):
-            assert not any("docker.sock" in str(v) for v in svc.get("volumes") or []), svc_name
+def test_no_service_that_starts_by_default_holds_the_raw_socket_but_the_proxy(name):
+    """The proxy is the one service that holds the host's socket, read-only.
+
+    The only other is the one-shot migration, which old installs still need at
+    their first `up` on this file, so in 3.x it starts by default. It must
+    carry the .env switch that stops it, and with the switch set, the proxy
+    alone holds the socket. A new service that binds the socket, a folder above
+    it or another container's volumes fails here, whatever its name."""
+    assert _raw_socket_holders(name, {}) <= {"cashpilot-socket-proxy", "cashpilot-migrate"}
+    assert _raw_socket_holders(name, {MIGRATE_SWITCH: "0"}) == {"cashpilot-socket-proxy"}
+    migrate = _compose(name)["services"]["cashpilot-migrate"]
+    switch = f"${{{MIGRATE_SWITCH}:-1}}"
+    assert migrate["scale"] == switch, "4.0 flips the default to 0, not before"
+    # With scale alone at 0, Compose 2.17 to 2.23 still starts the migration
+    # and stops making the proxy and the worker wait for it.
+    assert migrate["deploy"] == {"replicas": switch}
+    assert f"`{MIGRATE_SWITCH}`" in (ROOT / "docs" / "configuration.md").read_text()
+
+
+def test_the_raw_socket_check_sees_every_way_in():
+    """The check above, against the mounts it must catch and the ones it must not."""
+    named = {
+        "volumes": {
+            "cashpilot_docker_api": {},
+            "hostrun": {"driver": "local", "driver_opts": {"type": "none", "o": "bind", "device": "/var/run"}},
+        }
+    }
+    held = [
+        {"volumes": ["/var/run/docker.sock:/var/run/docker.sock"]},
+        {"volumes": ["/var/run/docker.sock:/var/run/docker.sock:ro"]},
+        {"volumes": ["/run/docker.sock:/sock"]},
+        {"volumes": ["/var/run:/host-run"]},
+        {"volumes": ["/:/host"]},
+        {"volumes": ["${SOCK:-/var/run/docker.sock}:/var/run/docker.sock"]},
+        {"volumes": [{"type": "bind", "source": "/var/run/", "target": "/r"}]},
+        {"volumes": ["/run/user/1000/podman/podman.sock:/var/run/docker.sock"]},
+        {"volumes_from": ["cashpilot-socket-proxy"]},
+        # Variables Compose reads and a narrow pattern would not.
+        {"volumes": ["${docker_sock:-/var/run/docker.sock}:/var/run/docker.sock"]},
+        {"volumes": ["${A:-${B:-/var/run}}:/host-run"]},
+        {"volumes": ["$SOCK:/var/run/docker.sock"]},
+        {"volumes": ["${HOST_RUN}:/host-run"]},
+        {"volumes": ["/var/./run/../run:/host-run"]},
+        # A named volume whose driver binds the host folder.
+        {"volumes": ["hostrun:/host-run"]},
+    ]
+    for svc in held:
+        assert _holds_the_raw_socket(svc, named), svc
+    free = [
+        {"volumes": ["cashpilot_docker_api:/run/cashpilot-docker"]},
+        {"volumes": ["./cashpilot-migrate-state:/state", "/var/lib/data:/data"]},
+        {},
+    ]
+    for svc in free:
+        assert not _holds_the_raw_socket(svc, named), svc
+    both = {"scale": "${X:-1}", "deploy": {"replicas": "${X:-1}"}}
+    assert not _starts_by_default(both, {"X": "0"})
+    assert _starts_by_default(both, {})
+    assert not _starts_by_default({"profiles": ["tools"]}, {})
+    assert not _starts_by_default({"deploy": {"replicas": 0}}, {})
+    # Scale alone at 0: Compose 2.17 to 2.23 starts it anyway.
+    assert _starts_by_default({"scale": 0}, {})
 
 
 #: Compose files whose worker the in-app update recreates through the proxy:
@@ -261,6 +400,9 @@ def test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else(name):
         assert migrate["entrypoint"] == ["python", "-m", "app.owner_migrate"]
         assert migrate["restart"] == "no"
         condition = {"cashpilot-migrate": {"condition": "service_completed_successfully"}}
+    # One container at most: the fixed container_name refuses a second.
+    assert migrate["scale"] == "${CASHPILOT_MIGRATE_ON_UP:-1}"
+    assert migrate["deploy"] == {"replicas": "${CASHPILOT_MIGRATE_ON_UP:-1}"}
     assert migrate["image"] == services["cashpilot-worker"]["image"]
     assert migrate["network_mode"] == "none"
     assert migrate["cap_drop"] == ["ALL"]

@@ -26,10 +26,18 @@ services:
   # The backups (<volume>-pre-isolation) and the volumes this file renamed are
   # never deleted: UPGRADING.md says how to remove them. It holds the raw
   # socket only while it runs; a second run finds nothing to do.
+  # Once its log ends in "Migration complete", set CASHPILOT_MIGRATE_ON_UP=0
+  # in .env: Compose then never starts it, and only the proxy holds the
+  # socket. 4.0 makes 0 the default (UPGRADING.md).
   cashpilot-migrate:
     image: drumsergio/cashpilot-worker:3.7
     pull_policy: always
     container_name: cashpilot-migrate
+    # Both keys, one value: Compose 2.17 to 2.23 reads only replicas, and
+    # with scale alone at 0 it starts this anyway and stops waiting for it.
+    scale: ${CASHPILOT_MIGRATE_ON_UP:-1}
+    deploy:
+      replicas: ${CASHPILOT_MIGRATE_ON_UP:-1}
     user: "0:0"
     entrypoint: ["python", "-m", "app.owner_migrate"]
     environment:

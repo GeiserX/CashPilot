@@ -29,7 +29,10 @@ store, https://github.com/GeiserX/umbrel-app-store.
   recreate containers before the proxy starts. In CasaOS, it then exits. In
   Runtipi, it sleeps with the socket still mounted because Runtipi treats an
   exited service as a stopped app. It runs with no network or added
-  capabilities. `scripts/socket_proxy_policy.py` writes the proxy's policy
+  capabilities. Runtipi's copy carries `scale: ${CASHPILOT_MIGRATE_ON_UP:-1}`
+  like the shipped compose files, so `CASHPILOT_MIGRATE_ON_UP=0` in the app's
+  user config stops it once it has run. CasaOS's copy cannot: CasaOS would
+  read the variable as empty. `scripts/socket_proxy_policy.py` writes the proxy's policy
   into these files along with the shipped compose files.
 - CasaOS interpolates its file twice (on import, then again when Compose loads
   what it saved). So the CasaOS file writes each `$` in the policy as `$$$$`,

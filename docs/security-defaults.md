@@ -385,6 +385,10 @@ external service.
 **Moving an existing install.** Docker cannot add a label to an existing
 volume or network, so the compose files run a one-shot `cashpilot-migrate`
 service before the proxy starts. It holds the raw socket only while it runs.
+In 3.x it runs at every `docker compose up`. Once it has said *Migration
+complete*, `CASHPILOT_MIGRATE_ON_UP=0` in `.env` stops Compose starting it, and
+then only the proxy holds the socket. 4.0 makes that the default
+([UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)).
 For each earner the worker started it copies every unlabelled volume to a
 backup (`<volume>-pre-isolation`) and checks the copy, recreates the volume
 with the label, copies the data back and checks it against the backup, then
