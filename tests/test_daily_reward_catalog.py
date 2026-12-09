@@ -76,6 +76,9 @@ def _auto(**over) -> dict:
         {"checked": 20261209},
         {"source": "http://acme.io/pot"},
         {"auto_claim": None},
+        {"auto_claim": "allowed"},  # a bare verdict, not a mapping
+        {"url": "https://[acme.io/pot"},  # urlsplit refuses it: refused, never a crash
+        {"auto_claim": _auto(source="https://[acme.io/terms")},
         {"auto_claim": _auto(verdict="maybe")},
         {"auto_claim": _auto(verdict="forbidden", clause=None)},
         {"auto_claim": _auto(source="https://")},
@@ -91,6 +94,11 @@ def test_a_bad_block_is_refused(override):
     if override.get("auto_claim", "") is None:
         del data["daily_reward"]["auto_claim"]
     assert catalog.validate_daily_reward(data)
+
+
+@pytest.mark.parametrize("block", ["yes", ["exists"], None])
+def test_a_block_that_is_not_a_mapping_is_refused(block):
+    assert catalog.validate_daily_reward({"daily_reward": block}) == "daily_reward must be a mapping"
 
 
 def test_a_dashboard_claim_needs_a_link_but_an_app_claim_does_not():
