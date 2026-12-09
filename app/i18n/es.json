@@ -1875,6 +1875,50 @@
     "text": "La URL del worker apunta a una dirección de loopback, de enlace local o sin especificar",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Cuerpo de la solicitud",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# operación.} other {# operaciones.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Descargar openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Los scripts y los agentes obtienen el mismo esquema con la clave de API de administrador:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Páginas e inicio de sesión",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Referencia de la API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Grupos de endpoints",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Todos los endpoints que responde este servidor de CashPilotClub, leídos de su esquema OpenAPI. Solo el propietario y la clave de API de administrador pueden abrir esta página y el esquema.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parámetros",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "obligatorio",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Referencia de la API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "¿Desplegar de todos modos?",
     "source": "816a7b90cc85"
@@ -11970,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "Abrir el sitio del proveedor sin código de referido",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "Referencia de la API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Todos los endpoints, y el esquema OpenAPI que los scripts obtienen con la clave de API de administrador.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Más información: qué hace el botón de actualizar",

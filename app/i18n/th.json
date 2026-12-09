@@ -1875,6 +1875,50 @@
     "text": "URL ของเวิร์กเกอร์ชี้ไปยังที่อยู่ loopback/link-local/unspecified",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "เนื้อหาคำขอ",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {# การดำเนินการ}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "ดาวน์โหลด openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "สคริปต์และเอเจนต์ดึงสคีมาเดียวกันนี้ด้วยคีย์ API ของผู้ดูแล:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "หน้าและการลงชื่อเข้าใช้",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "ข้อมูลอ้างอิง API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "กลุ่มเอนด์พอยต์",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "ทุกเอนด์พอยต์ที่เซิร์ฟเวอร์ CashPilotClub นี้ตอบ อ่านจากสคีมา OpenAPI ของเซิร์ฟเวอร์ มีเพียงเจ้าของและคีย์ API ของผู้ดูแลเท่านั้นที่เปิดหน้านี้และสคีมาได้",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "พารามิเตอร์",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "จำเป็น",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "ข้อมูลอ้างอิง API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "ติดตั้งใช้งานต่อไปหรือไม่?",
     "source": "816a7b90cc85"
@@ -11970,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "เปิดเว็บไซต์ผู้ให้บริการโดยไม่ใช้รหัสแนะนำ",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "ข้อมูลอ้างอิง API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "ทุกเอนด์พอยต์ และสคีมา OpenAPI ที่สคริปต์ดึงด้วยคีย์ API ของผู้ดูแล",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "ดูเพิ่มเติม: ปุ่มอัปเดตทำอะไร",

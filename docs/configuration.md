@@ -62,6 +62,17 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_ONCHAIN_URL_<CHAIN>` | Chain's public explorer or RPC | Base URL for a [Payouts lookup](onchain.md). Set an empty value in the UI container to turn off the chain. | - |
 | `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
 
+### The API schema
+
+The UI publishes no schema to anonymous callers: `/docs`, `/redoc` and `/openapi.json` answer 404. The owner gets it in two places instead:
+
+- **`/api/openapi.json`**, the OpenAPI schema of every endpoint, for scripts and agents. It answers an owner session or the `CASHPILOT_ADMIN_API_KEY` bearer. Any other caller gets 401 (no credentials) or 403 (another role or key, including `CASHPILOT_READONLY_API_KEY` and the fleet key).
+- **`/api/docs`**, the same schema as a page in the app's theme: each endpoint with its method, parameters and request body. Open it from **Settings → About and updates → API reference**.
+
+```sh
+curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/openapi.json
+```
+
 ## Worker
 
 | Variable | Default | What it does | Precedence |

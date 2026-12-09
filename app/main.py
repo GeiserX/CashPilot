@@ -3917,8 +3917,8 @@ app = FastAPI(
     lifespan=lifespan,
     # Off by default. FastAPI serves these unauthenticated, and this app's
     # schema is a map of its own admin surface — every route, parameter and
-    # body shape, including the worker and payout endpoints. Nothing here
-    # needs them in a self-hosted deployment.
+    # body shape, including the worker and payout endpoints. The owner gets
+    # the schema at /api/openapi.json and /api/docs (app/routers/api_docs.py).
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -17281,6 +17281,7 @@ async def _restore_upload(
 # splitting the low-regression route groups into app.routers.
 # ---------------------------------------------------------------------------
 from app.routers import activity as activity_router  # noqa: E402
+from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
@@ -17301,6 +17302,7 @@ app.include_router(importers_router.router)
 app.include_router(obligations_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
+app.include_router(api_docs_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
