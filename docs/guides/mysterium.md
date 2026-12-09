@@ -252,8 +252,8 @@ problem in the next section.
 
 ### Routers that rewrite UDP source ports
 
-**Symptom.** The node is online, its port check says `All ports [...] are
-reachable` and the log shows `Method:manual Success:true`, yet it earns
+**Symptom.** The node is online, its port check says
+`All ports [...] are reachable` and the log shows `Method:manual Success:true`, yet it earns
 nothing. Every session ends after about 60 seconds with 0 bytes either way:
 
 ```bash

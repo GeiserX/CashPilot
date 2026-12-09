@@ -1,0 +1,63 @@
+---
+source_hash: b9821f4054b3
+---
+# ProxyLite { #proxylite }
+
+> **Categoria:** Condivisione di banda | **Stato:** Attivo
+>
+> **Sito web:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+>
+> <small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
+
+## Descrizione { #description }
+
+ProxyLite monetizza il tuo traffico internet condividendo la banda con organizzazioni verificate. Funziona sia su connessioni residenziali sia su VPS e datacenter. La configurazione è semplice e richiede solo un ID utente dalla dashboard. Offre una generosa commissione referral del 15% a vita.
+
+## Stime dei guadagni { #earning-estimates }
+
+| Metrica | Valore |
+|--------|-------|
+| Intervallo mensile | 0 - 3 $ (stima) |
+| Per | dispositivo |
+| Pagamento minimo | 5 $ |
+| Frequenza dei pagamenti | Su richiesta |
+| Metodi di pagamento | Criptovalute, PayPal |
+
+> Gli IP residenziali guadagnano di più. Le connessioni VPS e datacenter sono accettate a tariffe inferiori.
+
+## Requisiti { #requirements }
+
+| Requisito | Valore |
+|-------------|-------|
+| IP residenziale | No |
+| Banda minima | Nessuna |
+| GPU richiesta | No |
+| Archiviazione minima | Nessuna |
+| Piattaforme supportate | Docker, Windows, Linux |
+
+## Istruzioni di configurazione { #setup-instructions }
+
+### 1. Crea un account { #1-create-an-account }
+
+Registrati su [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Apri il link, poi accedi con Google o VK sul sito nella stessa finestra del browser prima di installare l’app, in modo che il referral venga conservato.
+
+<small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
+
+### 2. Recupera le credenziali { #2-get-your-credentials }
+
+Dopo la registrazione del passaggio 1, il tuo User ID è visibile nella dashboard su `lk.proxylite.ru`. È un ID numerico (ad esempio `521465`).
+
+### 3. Distribuisci con CashPilotClub { #3-deploy-with-cashpilot }
+
+Nell’interfaccia web di CashPilotClub, apri **Catalog** (Catalogo) e fai clic su **Add** (Aggiungi) nella riga **ProxyLite**, oppure fai clic su **+ Add service** (+ Aggiungi servizio) nella barra in alto e selezionalo lì. Incolla il tuo User ID, poi fai clic su **Deploy ProxyLite** (Distribuisci ProxyLite).
+
+## Configurazione Docker { #docker-configuration }
+
+- **Immagine:** `proxylite/proxyservice`
+- **Piattaforme:** linux/amd64
+
+### Variabili d’ambiente { #environment-variables }
+
+| Variabile | Etichetta | Obbligatoria | Segreto | Descrizione |
+|----------|-------|:--------:|:------:|-------------|
+| `USER_ID` | User ID | Sì | No | L’ID del tuo account ProxyLite (disponibile nella dashboard su lk.proxylite.ru dopo la registrazione) |
