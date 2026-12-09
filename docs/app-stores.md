@@ -117,6 +117,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot and pins
 an exact image digest. TrueNAS's own bots move it to new releases, so it can be
 a few releases behind the newest CashPilot.
 
+### Umbrel
+
+Add the GeiserX community app store in umbrelOS: open the App Store, click
+the **⋯** menu, select **Community App Stores**, and paste
+https://github.com/GeiserX/umbrel-app-store
+
+Then install CashPilot from that store. It installs the dashboard only,
+through Umbrel's app gateway. When you first open it, use the password that
+Umbrel shows as the CashPilot setup token. Then choose your own CashPilot
+owner password. To run earners, connect a worker on a separate Linux machine
+or virtual machine from the Fleet page.
+
 ## Waiting for review
 
 ### CasaOS
@@ -137,12 +149,6 @@ That file pins an exact release. Before you import it, set both image tags
 release from https://github.com/GeiserX/CashPilot/releases. The proxy policy
 in the file follows `main`; if the worker's status page says its policy is
 out of date, import the file again.
-
-### Umbrel
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-The CashPilot Umbrel package installs the dashboard through Umbrel’s app gateway. When you first open it, use the password displayed by Umbrel as the CashPilot setup token. Choose your own CashPilot owner password. To run earners, connect a worker on a separate Linux machine or virtual machine from the Fleet page.
 
 ## Prepared, not yet submitted
 

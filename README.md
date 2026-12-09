@@ -82,6 +82,13 @@ The command checks the released Compose file against its published SHA-256 befor
 
 Open [http://localhost:8080](http://localhost:8080). Get the one-time token from `cd cashpilot && docker compose logs cashpilot-ui` and enter it on the welcome page to create your owner account. If port 8080 is already in use, add `CASHPILOT_UI_PORT=8088` to `cashpilot/.env` and rerun the command. The dashboard listens on loopback and the worker port is private. See [Getting started](https://geiserx.github.io/CashPilot/getting-started/) for Compose setup, remote access and updates.
 
+Other ways to install:
+
+- Unraid: in the Apps tab (Community Applications), search for CashPilot. Install CashPilot, its socket proxy and its worker.
+- Umbrel: add the community app store https://github.com/GeiserX/umbrel-app-store. It installs the dashboard only. The earners run on a CashPilot worker on another machine.
+
+Each one is set up in [App stores](https://geiserx.github.io/CashPilot/app-stores/).
+
 ## Supported Services
 
 CashPilot supports <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->24<!-- /n --> in beta, <!-- n:catalogued -->75<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
