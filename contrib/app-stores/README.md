@@ -8,13 +8,13 @@ nothing here triggers a release.
 |---|---|---|
 | `casaos/CashPilot/` | CasaOS app store | `Apps/CashPilot/` in https://github.com/IceWhaleTech/CasaOS-AppStore |
 | `runtipi/cashpilot/` | Runtipi app store | `apps/cashpilot/` in https://github.com/runtipi/runtipi-appstore |
-| `umbrel/cashpilot/` | Umbrel app store | `cashpilot/` in https://github.com/getumbrel/umbrel-apps |
 
-Unraid Community Applications and the TrueNAS community train are not here:
-the Unraid templates live in `unraid/` and, byte for byte, in
-GeiserX/docker-templates under `drumsergio/`, and the
+Unraid Community Applications, the TrueNAS community train and Umbrel are not
+here: the Unraid templates live in `unraid/` and, byte for byte, in
+GeiserX/docker-templates under `drumsergio/`, the
 TrueNAS app is maintained in https://github.com/truenas/apps under
-`ix-dev/community/cashpilot`.
+`ix-dev/community/cashpilot`, and the Umbrel app lives in our community app
+store, https://github.com/GeiserX/umbrel-app-store.
 
 ## Packages with local workers
 
@@ -53,16 +53,3 @@ holds the Runtipi file to the same proxy rules as the shipped compose files.
 4. Run `uv run python scripts/socket_proxy_policy.py --check`, then
    `uv run pytest tests/test_app_store_templates.py tests/test_socket_proxy.py`.
 5. Copy the folder into your fork of the store and open the pull request there.
-
-## Umbrel package
-
-The app gateway serves the CashPilot dashboard. Install workers on separate
-Linux machines or VMs using the [fleet guide](../../docs/fleet.md). The gateway forwards heartbeats, earnings imports and worker retirements to
-CashPilot. CashPilot authenticates those requests with the fleet enrollment or
-per-worker key. Find the enrollment key on the dashboard Fleet page.
-
-When refreshing the package, update the manifest and the dashboard image
-together. Use the release's multi-platform digest. Test new installs,
-restarts, upgrades, and removal in a disposable Umbrel environment. Verify
-an external worker can enroll and that the dashboard and worker keep their
-state in their respective installations.

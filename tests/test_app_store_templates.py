@@ -58,7 +58,7 @@ def _ids(paths: list[Path]) -> list[str]:
 
 
 COMPOSE = _compose_files()
-WORKER_COMPOSE = [p for p in COMPOSE if p.relative_to(STORES).parts[0] != "umbrel"]
+WORKER_COMPOSE = COMPOSE
 
 
 def test_the_packages_are_found():
