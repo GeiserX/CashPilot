@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "Użyj e-maila i hasła swojego konta MystNodes (tych samych co w <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST za każdego znajomego, którego węzeł zarobi 5 MYST (tylko IP domowe)"
-  source: "5b851641f2a7"
+  text: "Od 1% do 5% miesięcznych zarobków zakwalifikowanych znajomych, zależnie od poziomu (znajomy kwalifikuje się po 14 dniach pracy w miesiącu; tylko domowe adresy IP)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST, gdy Twój węzeł zarobi pierwsze 5 MYST (IP domowy, węzeł przypisany na mystnodes.com)"
-  source: "0368a5944c49"
+  text: "5% premii od zarobków w pierwszym miesiącu"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Odbierz nagrody MystNodes z zeszłego miesiąca"
   source: "2d467a0c60a5"

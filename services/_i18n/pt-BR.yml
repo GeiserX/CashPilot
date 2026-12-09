@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "Use o e-mail e a senha da sua conta MystNodes (os mesmos de <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST por amigo cujo nó ganhe 5 MYST (apenas IPs residenciais)"
-  source: "5b851641f2a7"
+  text: "De 1% a 5% dos ganhos mensais dos seus amigos qualificados, conforme o nível (um amigo se qualifica com 14 dias de atividade no mês; somente IPs residenciais)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST quando o seu nó ganhar os primeiros 5 MYST (IP residencial, nó reivindicado em mystnodes.com)"
-  source: "0368a5944c49"
+  text: "Bônus de 5% sobre seus ganhos no primeiro mês"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Resgate as recompensas do MystNodes do mês passado"
   source: "2d467a0c60a5"

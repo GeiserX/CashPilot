@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "Використайте електронну пошту й пароль свого акаунта MystNodes (ті самі, що на <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST за кожного друга, чий вузол заробить 5 MYST (лише домашні IP)"
-  source: "5b851641f2a7"
+  text: "Від 1% до 5% щомісячного доходу ваших кваліфікованих друзів, залежно від рівня (друг кваліфікується після 14 днів роботи на місяць; лише домашні IP)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST, щойно ваш вузол заробить перші 5 MYST (домашня IP, вузол прив'язано на mystnodes.com)"
-  source: "0368a5944c49"
+  text: "Бонус 5% до вашого доходу в перший місяць"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Отримайте винагороди MystNodes за минулий місяць"
   source: "2d467a0c60a5"

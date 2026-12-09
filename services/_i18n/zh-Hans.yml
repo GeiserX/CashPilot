@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "使用你的 MystNodes 账户邮箱和密码（与 <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> 相同）。"
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "好友的节点赚到 5 MYST 后，每位好友奖励 5 MYST（仅限住宅 IP）"
-  source: "5b851641f2a7"
+  text: "合格好友每月收益的 1% 至 5%，按等级计算（好友当月在线满 14 天即合格；仅限住宅 IP）"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "你的节点赚到首个 5 MYST 后奖励 5 MYST（住宅 IP，且已在 mystnodes.com 上认领节点）"
-  source: "0368a5944c49"
+  text: "首月收益额外 5% 奖励"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "领取上个月的 MystNodes 奖励"
   source: "2d467a0c60a5"

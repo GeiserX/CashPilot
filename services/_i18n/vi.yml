@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "Dùng email và mật khẩu tài khoản MystNodes của bạn (giống với <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST cho mỗi người bạn có nút kiếm được 5 MYST (chỉ IP dân cư)"
-  source: "5b851641f2a7"
+  text: "1% đến 5% thu nhập hằng tháng của bạn bè đủ điều kiện, tùy theo cấp (bạn bè đủ điều kiện khi hoạt động 14 ngày trong tháng; chỉ IP dân cư)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST khi nút của bạn kiếm được 5 MYST đầu tiên (IP dân cư, nút đã được nhận trên mystnodes.com)"
-  source: "0368a5944c49"
+  text: "Thưởng 5% trên thu nhập của bạn trong tháng đầu tiên"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Nhận phần thưởng MystNodes của tháng trước"
   source: "2d467a0c60a5"

@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "Gamitin ang email at password ng iyong MystNodes account (pareho sa <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST kada kaibigang kumita ng 5 MYST ang node (residential IP lang)"
-  source: "5b851641f2a7"
+  text: "1% hanggang 5% ng buwanang kita ng mga kwalipikado mong kaibigan, depende sa level (kwalipikado ang kaibigan kapag 14 na araw na naka-online sa buwan; residential IP lang)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST kapag kumita na ang node mo ng unang 5 MYST nito (residential IP, node na na-claim sa mystnodes.com)"
-  source: "0368a5944c49"
+  text: "5% bonus sa kita mo sa unang buwan"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "I-claim ang MystNodes reward noong nakaraang buwan"
   source: "2d467a0c60a5"

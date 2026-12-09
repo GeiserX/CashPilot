@@ -2216,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "MystNodes 계정 이메일과 비밀번호를 사용하십시오(<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>과 동일)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "노드가 5 MYST를 번 친구 한 명당 5 MYST(가정용 IP만 해당)"
-  source: "5b851641f2a7"
+  text: "자격을 갖춘 친구의 월 수익의 1%~5%, 레벨에 따라 지급 (한 달에 14일 가동하면 자격 충족, 주거용 IP만 해당)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "노드가 처음 5 MYST를 벌면 5 MYST(가정용 IP, mystnodes.com에서 노드 등록 필요)"
-  source: "0368a5944c49"
+  text: "첫 달 수익에 5% 보너스"
+  source: "b9c71e6e8f68"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "지난달 MystNodes 보상을 수령하십시오"
   source: "2d467a0c60a5"
