@@ -14413,6 +14413,10 @@ class WorkerHeartbeat(BaseModel):
     # One Activity window (app/activity.py), sent only by a worker the owner
     # switched on. Declared, or pydantic would drop it silently.
     activity: dict[str, Any] | None = None
+    #: A phone still known by its old name (``client_id`` empty) sends its
+    #: random install id here; see ``_phone_move_target``. An older server
+    #: ignores it, so the phone keeps the old name there.
+    new_client_id: str = ""
 
 
 def _android_app_status(running: object) -> str:
@@ -14682,6 +14686,52 @@ async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> tuple[str, 
     return key, worker_id
 
 
+def _phone_move_target(body: WorkerHeartbeat) -> str:
+    """The install id a phone asks to move its worker to, or "".
+
+    The Android app up to 1.1.0 named a phone "<maker> <model> (<first 8 of
+    the Android ID>)", and that name is its client id here. Later versions make
+    a random install id. A phone that paired before keeps sending the
+    old name, with no ``client_id``, and sends the install id as
+    ``new_client_id``. Only a phone, only with no ``client_id``, and only an id
+    of the shape the app makes.
+    """
+    new = body.new_client_id
+    if body.client_id or not new or new == body.name or not enrollment.client_id_ok(new):
+        return ""
+    return new if _is_phone(body.system_info) else ""
+
+
+async def _phone_move_start(body: WorkerHeartbeat, cid: str) -> tuple[str, str]:
+    """The id to look the report up under, and the install id to move it to ("" for none).
+
+    When no worker has the old name, there is nothing to move: the phone moved
+    already and lost the reply, or its worker was removed. It goes on under its
+    install id, and never makes a second worker under the old name.
+    """
+    move_to = _phone_move_target(body)
+    if move_to and await database.get_worker_id(cid) is None:
+        return move_to, ""
+    return cid, move_to
+
+
+async def _move_phone(row: int, old: str, new: str) -> str:
+    """Move worker ``row`` from ``old`` to ``new``; the id the report goes on under.
+
+    Called only once the worker's own key matched: the shared key, which every
+    worker holds, cannot move a worker. The row, its key and its history stay;
+    only the id changes. When the move cannot happen (a worker with the install
+    id exists already), the phone stays under its old name and the reply says so.
+    """
+    try:
+        if await database.move_worker_client_id(row, old, new):
+            logger.info("Phone worker %s now reports under its install id", row)
+            return new
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not move phone worker %s to its install id: %s", row, type(exc).__name__)
+    return old
+
+
 @app.post("/api/workers/heartbeat")
 async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[str, Any]:
     """Receive a heartbeat from a worker. Registers or updates the worker."""
@@ -14689,6 +14739,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     cid = body.client_id or body.name
     if not cid:
         raise HTTPException(status_code=400, detail=t("api.worker_name_client_id_required"))
+    cid, move_to = await _phone_move_start(body, cid)
     token_key = None
     matched_row = None
     if await _uses_enroll_token(_bearer_token(request), cid):
@@ -14702,6 +14753,8 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         request.state.auth_row = None
         state = await _authenticate_worker_heartbeat(request, cid)
         matched_row = request.state.auth_row
+    if move_to and state == "ok" and matched_row is not None:
+        cid = await _move_phone(matched_row, cid, move_to)
     if "miners" in body.system_info:
         body.system_info["miners"] = miner_read.sanitize_snapshot(body.system_info["miners"])
     # Pre-upsert state: upsert_worker unconditionally writes 'online', so the
@@ -14806,6 +14859,11 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         # episode.
         logger.info("Worker '%s' is back online", previous[1])
     resp: dict[str, Any] = {"status": "ok", "worker_id": worker_id}
+    if body.new_client_id:
+        # Any report that asks gets an answer, even when the move is refused.
+        # The id this report was stored under: the phone learns here that it
+        # moved (its install id) or did not (its old name).
+        resp["client_id"] = cid
     if state == "enroll":
         # First contact: mint this worker's own key and hand it back once. Stored
         # unconfirmed until the worker proves receipt by using it (see "ok").
