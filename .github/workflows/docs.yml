@@ -63,6 +63,10 @@ permissions:
 jobs:
   build:
     name: build (strict)
+    permissions:
+      contents: read
+      # Reads the latest earner image scan artifact (the step that adds it).
+      actions: read
     # Public repo: GitHub-hosted runners are free and unlimited here, and the
     # job runs on pull requests, so it must never touch a self-hosted runner.
     runs-on: ubuntu-latest
@@ -145,6 +149,23 @@ jobs:
           # Wheels only, so no build backend comes from PyPI without a hash.
           uv sync --frozen --extra dev --no-build
           uv run python scripts/verify_security_controls.py --output site/verified.json
+      # The weekly scan of the catalog's earner images (earner-image-scan.yml)
+      # publishes its summary here, as /earner-image-scan.json, for the docs
+      # and cashpilot.club to read. Only a run on main that was not a pull
+      # request counts: a fork's pull request can come from a branch named main.
+      # No summary yet, or GitHub not answering, leaves the file out with a
+      # warning; the daily redeploy above tries again.
+      - name: Add the latest earner image scan
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run_id=$(gh run list -R "$REPO" -w earner-image-scan.yml -b main -s success -L 20 \
+            --json databaseId,event --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].databaseId // empty') || run_id=
+          if [ -z "$run_id" ] || ! gh run download "$run_id" -R "$REPO" -n earner-image-scan -D site; then
+            echo "::warning::No earner image scan summary to publish"
+          fi
 
       # Push to main only: workflow_dispatch can be run on any branch, and the
       # push filter above does not apply to it. Same line as docs-pages-helm.yml.
