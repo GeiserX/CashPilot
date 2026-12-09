@@ -1715,7 +1715,7 @@ const CP = (() => {
     const text = hidden > 0
       ? t('fleet.unreachable_note', { hidden, w })
       : t('fleet.unreachable_note_unknown', { w });
-    return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="/fleet">${t('app.services.check_fleet')}</a></div>`;
+    return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="${CP_BASE}/fleet">${t('app.services.check_fleet')}</a></div>`;
   }
 
   async function loadServicesTable() {
@@ -1776,7 +1776,7 @@ const CP = (() => {
           <div class="empty-state empty-state-first">
             <div class="empty-state-title">${t('app.services.empty_title')}</div>
             <div class="empty-state-text">${t('app.services.empty_text')}</div>
-            <a href="/setup" class="btn btn-primary">${t('app.services.add')}</a>
+            <a href="${CP_BASE}/setup" class="btn btn-primary">${t('app.services.add')}</a>
           </div>`;
           return;
         }
@@ -1786,7 +1786,7 @@ const CP = (() => {
           <div class="empty-state">
             <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: escapeHtml(String(unreachable)) }) : t('app.services.unreachable_all')}</div>
             <div class="empty-state-text">${unreachable > 0 ? t('app.services.unreachable_text', { n: unreachable }) : t('app.services.unreachable_text_all')}</div>
-            <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
+            <a href="${CP_BASE}/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`);
         }
         if (lockedOut > 0) {
@@ -1794,7 +1794,7 @@ const CP = (() => {
           <div class="empty-state">
             <div class="empty-state-title">${t('app.services.locked_out_n', { n: escapeHtml(String(lockedOut)) })}</div>
             <div class="empty-state-text">${t('app.services.locked_out_text', { n: lockedOut })}</div>
-            <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
+            <a href="${CP_BASE}/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`);
         }
         container.innerHTML = notices.join('');
@@ -1986,13 +1986,13 @@ const CP = (() => {
       // A proxied copy or its tunnel gone or down: the per-service rows
       // never list proxied copies, so without this the list says nothing is wrong.
       if (a.kind === 'proxied') {
-        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="${CP_BASE}/fleet">${t('app.attn.open_fleet')}</a>` });
         continue;
       }
       // A box that reports in but cannot reach Docker: it looks online and manages nothing.
       // The message is cut at 200 characters, so the doc link is a button of its own.
       if (a.kind === 'docker') {
-        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="${CP_BASE}/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
         continue;
       }
       // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
@@ -2046,7 +2046,7 @@ const CP = (() => {
       if (w.status !== 'online') {
         const info = w.system_info || {};
         const phone = info.device_type === 'android' || String(info.os || '').trim().toLowerCase() === 'android';
-        items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="${CP_BASE}/fleet">${t('app.attn.open_fleet')}</a>` });
       }
     }
     for (const svc of services) {
@@ -3128,7 +3128,7 @@ const CP = (() => {
   async function openCredentialModal(slug) {
     if (slug === 'collection') {
       document.getElementById('notify-dropdown')?.classList.remove('open');
-      location.href = '/settings#set-collection';
+      location.href = CP_BASE + '/settings#set-collection';
       return;
     }
     if (!document.getElementById('cred-modal')) {
@@ -3148,7 +3148,7 @@ const CP = (() => {
           return;
         }
         if (_collectorMetaCache.some(c => c.slug === slug)) {
-          location.href = `/settings#collector-${encodeURIComponent(slug)}`;
+          location.href = CP_BASE + `/settings#collector-${encodeURIComponent(slug)}`;
         }
       }
       return;
@@ -4323,7 +4323,7 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.pool_html')}
           </p>
-          <a href="/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
+          <a href="${CP_BASE}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
           <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
@@ -5058,7 +5058,7 @@ const CP = (() => {
     // deploy, so only the owner gets it. Details opens the modal (description,
     // payouts, deploy risk, custom image, instances), as Deploy used to.
     const addLink = (title) => _isOwner
-      ? `<a href="/setup?service=${encodeURIComponent(svc.slug)}" class="btn btn-ghost btn-sm" title="${escapeHtml(title)}">${t('app.cat.add')}</a>`
+      ? `<a href="${CP_BASE}/setup?service=${encodeURIComponent(svc.slug)}" class="btn btn-ghost btn-sm" title="${escapeHtml(title)}">${t('app.cat.add')}</a>`
       : '';
     const detailsBtn = `<button class="btn btn-link btn-sm" data-action="openServiceDetail" data-a1="${svc.slug}">${t('app.cat.details')}</button>`;
     if (isDeployed) {
@@ -6008,7 +6008,7 @@ const CP = (() => {
       const name = (names && names[row.service]) || row.service;
       const key = pollKey(row.service, row.field);
       const action = disabled
-        ? `<a class="btn btn-secondary btn-sm" href="/#${disabledAccountAnchor(row.service)}" data-poll-key="${key}">${t('app.es.open_dashboard')}</a>`
+        ? `<a class="btn btn-secondary btn-sm" href="${CP_BASE}/#${disabledAccountAnchor(row.service)}" data-poll-key="${key}">${t('app.es.open_dashboard')}</a>`
         : needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-poll-key="${key}">${t('app.credh.update')}</button>`
         : '';
       return `<tr>
@@ -6357,7 +6357,10 @@ const CP = (() => {
   function settingsAttentionHtml(rows) {
     return rows.map(r => {
       const run = r.run ? ` data-action="${escapeHtml(r.run)}"` : (r.open ? ` data-action="openCollectorSection" data-a1="${escapeHtml(r.open)}" data-prevent="1"` : '');
-      const action = r.href ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(r.href)}"${run}>${escapeHtml(r.label)}</a>` : '';
+      // A row's href may be a page from the app's root ('/fleet'): CP_URL adds
+      // a proxy's prefix (base-path.js). The harness has no CP_URL.
+      const href = (globalThis.CP_URL || (p => p))(r.href);
+      const action = r.href ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(href)}"${run}>${escapeHtml(r.label)}</a>` : '';
       return `<div class="attn-row attn-${escapeHtml(r.tone)}" data-poll-key="${pollKey(...r.key)}">
         <span class="attn-tag">${escapeHtml(r.tag)}</span>
         <span class="attn-what">${escapeHtml(r.what)}${r.where ? `<span class="attn-where">${escapeHtml(r.where)}</span>` : ''}</span>
@@ -7267,7 +7270,7 @@ const CP = (() => {
     const step3 = allDone
       ? `<li class="done"><span class="st-t">${t('app.es.step3', { box })} ${done}</span></li>`
       : `<li><span class="st-t">${fileOn && counted ? t('app.es.step3_left', { box, n: left }) : t('app.es.step3', { box })}</span>${escapeHtml(t('app.es.step3_text'))}
-          <div class="s-foot"><a class="btn btn-secondary btn-sm" href="/">${escapeHtml(t('app.es.open_dashboard'))}</a></div></li>`;
+          <div class="s-foot"><a class="btn btn-secondary btn-sm" href="${CP_BASE}/">${escapeHtml(t('app.es.open_dashboard'))}</a></div></li>`;
     const head = !counted ? '' : (fileOn ? t('app.es.left', { n: left }) : t('app.es.to_redeploy', { n: left }));
     return `<div class="steps-head"><h3>${t('app.es.steps_title', { box })}</h3><span class="status-line">${escapeHtml(head)}</span></div>
       <ol class="steps">${step1}${step2}${step3}</ol>
@@ -8692,12 +8695,12 @@ const CP = (() => {
           </div>
           ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
-          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
+          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
           ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
-          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}
+          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="${CP_BASE}/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}
           ${isDocker ? `<a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` : ''}
-          ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
+          ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="${CP_BASE}/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>
       `;
       }).join('') + unavailableHtml);

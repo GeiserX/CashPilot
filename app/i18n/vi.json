@@ -5880,8 +5880,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Đã có tài khoản? <a href=\"/login\">Đăng nhập</a>",
-    "source": "e625f802c68e"
+    "text": "Đã có tài khoản? <a href=\"{base}/login\">Đăng nhập</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Đăng nhập vào bản cài đặt CashPilot của bạn",
@@ -11184,8 +11184,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Các dịch vụ này lưu danh tính nút, keystore hoặc ví trên đĩa, và không nơi nào khác giữ bản sao. CashPilot từ chối xóa các volume này, nhưng không thể bảo vệ chúng khỏi một ổ đĩa bị xóa sạch, một máy được dựng lại hay <code>docker volume rm</code>. Hãy giữ một bản sao ở nơi khác, rồi đánh dấu từng máy là đã sao lưu. Trang này sẽ hỏi lại khi volume thay đổi, và sau sáu tháng. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cách khôi phục</a>, hoặc <a href=\"/settings#set-restore\">khôi phục từ Cài đặt</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Các dịch vụ này lưu danh tính nút, keystore hoặc ví trên đĩa, và không nơi nào khác giữ bản sao. CashPilot từ chối xóa các volume này, nhưng không thể bảo vệ chúng khỏi một ổ đĩa bị xóa sạch, một máy được dựng lại hay <code>docker volume rm</code>. Hãy giữ một bản sao ở nơi khác, rồi đánh dấu từng máy là đã sao lưu. Trang này sẽ hỏi lại khi volume thay đổi, và sau sáu tháng. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cách khôi phục</a>, hoặc <a href=\"{base}/settings#set-restore\">khôi phục từ Cài đặt</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Hãy sao lưu những thứ này",
@@ -11850,6 +11850,10 @@
   "secure_vm.cmd.same_name": {
     "text": "Có hai worker cùng tên {name}. Hãy đổi tên một trong hai, để Secure VM có thể biết máy tính nào là máy chủ của nó.",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM không thể kết nối tới UI qua Home Assistant. Hãy mở CashPilotClub tại địa chỉ riêng của nó (mặc định là cổng 8080) để lấy lệnh cài đặt.",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Cách Secure VM hoạt động",
@@ -12524,8 +12528,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Bạn chuyển từ money4band, CashFactory hoặc InternetIncome sang? <a href=\"/import\">Chuyển thiết lập của bạn sang</a> thay vì nhập lại chúng.",
-    "source": "88f175d3c7cf"
+    "text": "Bạn chuyển từ money4band, CashFactory hoặc InternetIncome sang? <a href=\"{base}/import\">Chuyển thiết lập của bạn sang</a> thay vì nhập lại chúng.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Chọn một hoặc nhiều hạng mục. Bước tiếp theo liệt kê các dịch vụ phù hợp.",

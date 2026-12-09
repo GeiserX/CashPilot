@@ -580,7 +580,7 @@ class TestRegisterRoute:
 
 class TestLogout:
     def test_logout_redirects(self, client):
-        with patch("app.main.auth.clear_session_cookie", side_effect=lambda r: r):
+        with patch("app.main.auth.clear_session_cookie", side_effect=lambda r, *_: r):
             resp = client.post("/logout", follow_redirects=False)
             assert resp.status_code == 303
 

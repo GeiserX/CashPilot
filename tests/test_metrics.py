@@ -190,6 +190,35 @@ class TestMetricsSetup:
         finally:
             metrics.METRICS_ENABLED, metrics.METRICS_TOKEN, metrics._registry, metrics._metrics = orig
 
+    def test_labels_under_a_proxy_prefix_are_route_paths(self):
+        """Under a trusted proxy's prefix (Home Assistant's ingress) the label is
+        the route path: no ingress token in it, and static files still collapse."""
+        from fastapi import FastAPI
+        from fastapi.responses import PlainTextResponse
+        from fastapi.testclient import TestClient
+        from prometheus_client import generate_latest
+
+        from app import base_path
+
+        prefix = "/api/hassio_ingress/SeCrEtToKeN123"
+        orig = (metrics.METRICS_ENABLED, metrics.METRICS_TOKEN, metrics._registry, metrics._metrics.copy())
+        metrics.METRICS_ENABLED = True
+        metrics.METRICS_TOKEN = ""
+        try:
+            app = FastAPI()
+            app.get("/static/js/{name}")(lambda name: PlainTextResponse("x"))
+            metrics.setup(app)
+            app.add_middleware(base_path.BasePathMiddleware, networks=base_path._networks("172.30.32.2"))
+            client = TestClient(app, client=("172.30.32.2", 50000))
+            for name in ("a.js", "b.js"):
+                assert client.get(f"/static/js/{name}", headers={"X-Ingress-Path": prefix}).status_code == 200
+            text = generate_latest(metrics._registry).decode()
+        finally:
+            metrics.METRICS_ENABLED, metrics.METRICS_TOKEN, metrics._registry, metrics._metrics = orig
+        assert 'path="/static/{file}"' in text
+        assert "SeCrEtToKeN123" not in text
+        assert "hassio_ingress" not in text
+
     def test_normalize_path(self):
         assert metrics._normalize_path("/api/services/earnapp") == "/api/services/{slug}"
         assert metrics._normalize_path("/api/deploy/honeygain") == "/api/deploy/{slug}"

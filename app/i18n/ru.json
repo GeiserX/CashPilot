@@ -5880,8 +5880,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Уже есть аккаунт? <a href=\"/login\">Войти</a>",
-    "source": "e625f802c68e"
+    "text": "Уже есть аккаунт? <a href=\"{base}/login\">Войти</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Войдите в свой экземпляр CashPilot",
@@ -11184,8 +11184,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Эти сервисы хранят на диске идентификатор узла, хранилище ключей или кошелёк, и больше нигде нет их копии. CashPilot отказывается удалять эти тома, но не может защитить их от стёртого диска, пересобранной машины или <code>docker volume rm</code>. Храните копию в другом месте, затем отметьте каждую машину как имеющую резервную копию. Страница спросит снова, когда том изменится, и через шесть месяцев. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Как восстановить</a> или <a href=\"/settings#set-restore\">восстановить из настроек</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Эти сервисы хранят на диске идентификатор узла, хранилище ключей или кошелёк, и больше нигде нет их копии. CashPilot отказывается удалять эти тома, но не может защитить их от стёртого диска, пересобранной машины или <code>docker volume rm</code>. Храните копию в другом месте, затем отметьте каждую машину как имеющую резервную копию. Страница спросит снова, когда том изменится, и через шесть месяцев. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Как восстановить</a> или <a href=\"{base}/settings#set-restore\">восстановить из настроек</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Сделайте резервные копии",
@@ -11850,6 +11850,10 @@
   "secure_vm.cmd.same_name": {
     "text": "Два воркера называются {name}. Переименуйте один из них, чтобы Secure VM могла определить, какой компьютер является её хостом.",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM не может подключиться к UI через Home Assistant. Откройте CashPilotClub по его собственному адресу (по умолчанию порт 8080), чтобы получить команду установки.",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Как работает Secure VM",
@@ -12524,8 +12528,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Переходите с money4band, CashFactory или InternetIncome? <a href=\"/import\">Перенесите свои настройки</a> вместо того, чтобы вводить их заново.",
-    "source": "88f175d3c7cf"
+    "text": "Переходите с money4band, CashFactory или InternetIncome? <a href=\"{base}/import\">Перенесите свои настройки</a> вместо того, чтобы вводить их заново.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Выберите одну или несколько. На следующем шаге будут показаны подходящие сервисы.",

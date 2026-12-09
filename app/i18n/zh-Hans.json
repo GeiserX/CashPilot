@@ -5880,8 +5880,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "已有账户？<a href=\"/login\">登录</a>",
-    "source": "e625f802c68e"
+    "text": "已有账户？<a href=\"{base}/login\">登录</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "登录你的 CashPilot 实例",
@@ -11184,8 +11184,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "这些服务在磁盘上保存节点身份、密钥库或钱包，而其他任何地方都没有副本。CashPilot 拒绝删除这些卷，但无法保护它们免受磁盘被清空、机器重建或 <code>docker volume rm</code> 的影响。请在其他地方保存一份副本，然后将每台机器标记为已备份。卷发生变化时以及六个月后，此页面会再次询问。<a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">如何恢复</a>，或者<a href=\"/settings#set-restore\">从“设置”恢复</a>。",
-    "source": "0ea0f2fe135a"
+    "text": "这些服务在磁盘上保存节点身份、密钥库或钱包，而其他任何地方都没有副本。CashPilot 拒绝删除这些卷，但无法保护它们免受磁盘被清空、机器重建或 <code>docker volume rm</code> 的影响。请在其他地方保存一份副本，然后将每台机器标记为已备份。卷发生变化时以及六个月后，此页面会再次询问。<a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">如何恢复</a>，或者<a href=\"{base}/settings#set-restore\">从“设置”恢复</a>。",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "请备份这些",
@@ -11850,6 +11850,10 @@
   "secure_vm.cmd.same_name": {
     "text": "有两个工作节点都叫 {name}。请重命名其中一个，以便 Secure VM 能分辨哪台计算机是它的主机。",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM 无法通过 Home Assistant 访问 UI。请在 CashPilotClub 自己的地址（默认端口 8080）打开它，以获取安装命令。",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Secure VM 的工作原理",
@@ -12524,8 +12528,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "从 money4band、CashFactory 或 InternetIncome 迁移过来？<a href=\"/import\">迁移你的设置</a>，无需重新输入。",
-    "source": "88f175d3c7cf"
+    "text": "从 money4band、CashFactory 或 InternetIncome 迁移过来？<a href=\"{base}/import\">迁移你的设置</a>，无需重新输入。",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "选择一个或多个。下一步会列出符合的服务。",

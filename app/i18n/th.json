@@ -5880,8 +5880,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "มีบัญชีอยู่แล้ว? <a href=\"/login\">ลงชื่อเข้าใช้</a>",
-    "source": "e625f802c68e"
+    "text": "มีบัญชีอยู่แล้ว? <a href=\"{base}/login\">ลงชื่อเข้าใช้</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "ลงชื่อเข้าใช้อินสแตนซ์ CashPilot ของคุณ",
@@ -11184,8 +11184,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "บริการเหล่านี้เก็บข้อมูลระบุตัวตนของโหนด คีย์สโตร์ หรือกระเป๋าเงินไว้บนดิสก์ และไม่มีที่อื่นเก็บสำเนาไว้ CashPilot ปฏิเสธที่จะลบวอลุ่มเหล่านี้ แต่ป้องกันไม่ได้หากดิสก์ถูกล้าง เครื่องถูกติดตั้งใหม่ หรือมีการรัน <code>docker volume rm</code> โปรดเก็บสำเนาไว้ที่อื่น แล้วทำเครื่องหมายว่าแต่ละเครื่องสำรองข้อมูลแล้ว หน้านี้จะถามอีกครั้งเมื่อวอลุ่มเปลี่ยนไป และหลังจากหกเดือน <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">วิธีกู้คืน</a> หรือ<a href=\"/settings#set-restore\">กู้คืนจาก การตั้งค่า</a>",
-    "source": "0ea0f2fe135a"
+    "text": "บริการเหล่านี้เก็บข้อมูลระบุตัวตนของโหนด คีย์สโตร์ หรือกระเป๋าเงินไว้บนดิสก์ และไม่มีที่อื่นเก็บสำเนาไว้ CashPilot ปฏิเสธที่จะลบวอลุ่มเหล่านี้ แต่ป้องกันไม่ได้หากดิสก์ถูกล้าง เครื่องถูกติดตั้งใหม่ หรือมีการรัน <code>docker volume rm</code> โปรดเก็บสำเนาไว้ที่อื่น แล้วทำเครื่องหมายว่าแต่ละเครื่องสำรองข้อมูลแล้ว หน้านี้จะถามอีกครั้งเมื่อวอลุ่มเปลี่ยนไป และหลังจากหกเดือน <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">วิธีกู้คืน</a> หรือ<a href=\"{base}/settings#set-restore\">กู้คืนจาก การตั้งค่า</a>",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "สำรองข้อมูลเหล่านี้",
@@ -11850,6 +11850,10 @@
   "secure_vm.cmd.same_name": {
     "text": "มีเวิร์กเกอร์สองตัวที่ชื่อ {name} เปลี่ยนชื่อตัวใดตัวหนึ่ง เพื่อให้ Secure VM แยกได้ว่าคอมพิวเตอร์เครื่องใดเป็นโฮสต์ของตน",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM เชื่อมต่อกับ UI ผ่าน Home Assistant ไม่ได้ ให้เปิด CashPilotClub ที่ที่อยู่ของตัวเอง (พอร์ต 8080 โดยค่าเริ่มต้น) เพื่อรับคำสั่งติดตั้ง",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Secure VM ทำงานอย่างไร",
@@ -12524,8 +12528,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "ย้ายมาจาก money4band, CashFactory หรือ InternetIncome ใช่ไหม? <a href=\"/import\">นำการตั้งค่าของคุณมา</a> แทนการพิมพ์ใหม่",
-    "source": "88f175d3c7cf"
+    "text": "ย้ายมาจาก money4band, CashFactory หรือ InternetIncome ใช่ไหม? <a href=\"{base}/import\">นำการตั้งค่าของคุณมา</a> แทนการพิมพ์ใหม่",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "เลือกอย่างน้อยหนึ่งรายการ ขั้นตอนถัดไปจะแสดงบริการที่เหมาะสม",

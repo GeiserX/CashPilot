@@ -47,6 +47,7 @@ from app import (
     activity_ui,
     arch,
     auth,
+    base_path,
     captcha,
     catalog,
     compose_generator,
@@ -3971,7 +3972,7 @@ class _SameOriginMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if (
             request.method in _UNSAFE_METHODS
-            and auth.SESSION_COOKIE in request.cookies
+            and auth.session_cookie_name(request) in request.cookies
             and not _is_same_origin(request)
         ):
             return JSONResponse(
@@ -3988,12 +3989,16 @@ app.add_middleware(_SameOriginMiddleware)
 
 
 # Security headers middleware
-def _content_security_policy(nonce: str, extra: dict[str, tuple[str, ...]] | None = None) -> str:
+def _content_security_policy(
+    nonce: str, extra: dict[str, tuple[str, ...]] | None = None, framed_by_self: bool = False
+) -> str:
     """The CSP for one response. ``extra`` adds origins per directive.
 
     Without ``extra`` there is no frame-src, so frames fall back to
     default-src 'self'. With a frame-src origin, 'self' stays in it, so adding
-    an origin never takes that fallback away.
+    an origin never takes that fallback away. ``framed_by_self`` lets a page of
+    the same origin frame this one: Home Assistant shows an add-on's dashboard
+    in a frame on its own page (app/base_path.py), and only such a request gets it.
     """
     extra = extra or {}
 
@@ -4012,7 +4017,7 @@ def _content_security_policy(nonce: str, extra: dict[str, tuple[str, ...]] | Non
         "img-src 'self' data:; "
         f"connect-src 'self'{more('connect-src')}; "
         f"{frame_src}"
-        "frame-ancestors 'none'; "
+        f"frame-ancestors {"'self'" if framed_by_self else "'none'"}; "
         "base-uri 'none'; "
         "object-src 'none'; "
         "form-action 'self'"
@@ -4029,7 +4034,11 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         request.state.csp_nonce = nonce
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        # A request that came through a trusted prefix proxy (Home Assistant's
+        # ingress, app/base_path.py) is shown in a frame on that proxy's page,
+        # which has the same origin. Every other request may not be framed.
+        framed = bool(base_path.of(request))
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if framed else "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         # script-src no longer allows 'unsafe-inline' (bead guw). Inline event
@@ -4053,7 +4062,7 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # login page with the CAPTCHA off, gets the policy unchanged.
         captcha_cfg = getattr(request.state, "captcha", None)
         response.headers["Content-Security-Policy"] = _content_security_policy(
-            nonce, captcha_cfg.provider.csp if captcha_cfg is not None else None
+            nonce, captcha_cfg.provider.csp if captcha_cfg is not None else None, framed_by_self=framed
         )
         # HSTS only when the request is actually HTTPS, so plain-HTTP local dev is never
         # pinned to https (which would hard-break it). Behind a trusted proxy that
@@ -4067,6 +4076,9 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app.add_middleware(_SecurityHeadersMiddleware)
 # Outermost, so every request, its error pages included, knows its language.
 app.add_middleware(i18n.LocaleMiddleware)
+# Outside even that: the prefix a trusted proxy names (Home Assistant's ingress)
+# must be in the scope before anything routes, redirects or renders a link.
+app.add_middleware(base_path.BasePathMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -4092,12 +4104,15 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
     # serialisable either. Encoding then sanitising fixes both without changing
     # the body for any error that was already fine.
     errors = exc.errors()
-    if request.url.path.startswith(("/api/proxies", "/api/deploy/", "/api/workers/", "/api/services/")):
+    # The route path, not the browser's: under a proxy's prefix (Home
+    # Assistant's ingress) the browser's path starts with that prefix.
+    path = base_path.route_path(request)
+    if path.startswith(("/api/proxies", "/api/deploy/", "/api/workers/", "/api/services/")):
         # A proxy body carries its password or auth key, a deploy its env and
         # a wallet seed phrase, a reveal the password, and the default 422
         # echoes the rejected input.
         errors = [{k: v for k, v in err.items() if k not in ("input", "ctx")} for err in errors]
-        if request.url.path.startswith("/api/deploy/"):
+        if path.startswith("/api/deploy/"):
             for error in errors:
                 loc = error.get("loc", ())
                 if len(loc) > 2 and loc[:2] == ("body", "env"):

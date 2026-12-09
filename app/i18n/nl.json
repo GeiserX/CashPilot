@@ -5880,8 +5880,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Heb je al een account? <a href=\"/login\">Inloggen</a>",
-    "source": "e625f802c68e"
+    "text": "Heb je al een account? <a href=\"{base}/login\">Inloggen</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Log in op je CashPilot-instantie",
@@ -11184,8 +11184,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Deze diensten bewaren een node-identiteit, een keystore of een wallet op schijf, en niets anders heeft daar een kopie van. CashPilot weigert deze volumes te verwijderen, maar kan ze niet beschermen tegen een gewiste schijf, een opnieuw opgebouwde machine of <code>docker volume rm</code>. Bewaar ergens anders een kopie en markeer daarna elke machine als geback-upt. De pagina vraagt het opnieuw als het volume verandert, en na zes maanden. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Hoe je herstelt</a>, of <a href=\"/settings#set-restore\">herstel vanuit Instellingen</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Deze diensten bewaren een node-identiteit, een keystore of een wallet op schijf, en niets anders heeft daar een kopie van. CashPilot weigert deze volumes te verwijderen, maar kan ze niet beschermen tegen een gewiste schijf, een opnieuw opgebouwde machine of <code>docker volume rm</code>. Bewaar ergens anders een kopie en markeer daarna elke machine als geback-upt. De pagina vraagt het opnieuw als het volume verandert, en na zes maanden. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Hoe je herstelt</a>, of <a href=\"{base}/settings#set-restore\">herstel vanuit Instellingen</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Maak hier een back-up van",
@@ -11850,6 +11850,10 @@
   "secure_vm.cmd.same_name": {
     "text": "Twee workers heten {name}. Hernoem er een, zodat een Secure VM kan zien welke computer zijn host is.",
     "source": "34e8f02bdb7d"
+  },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Een Secure VM kan de UI niet bereiken via Home Assistant. Open CashPilotClub op zijn eigen adres (standaard poort 8080) om de installatieopdracht te krijgen.",
+    "source": "f24202e6b001"
   },
   "secure_vm.docs": {
     "text": "Hoe de Secure VM werkt",
@@ -12524,8 +12528,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Kom je van money4band, CashFactory of InternetIncome? <a href=\"/import\">Neem je instellingen over</a> in plaats van ze opnieuw te typen.",
-    "source": "88f175d3c7cf"
+    "text": "Kom je van money4band, CashFactory of InternetIncome? <a href=\"{base}/import\">Neem je instellingen over</a> in plaats van ze opnieuw te typen.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Kies er een of meer. De volgende stap toont de diensten die passen.",

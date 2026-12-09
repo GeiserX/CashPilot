@@ -334,12 +334,19 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
   // Another server cannot reach this UI at a loopback address, which is what the
   // page shows on the default install (it listens only on 127.0.0.1).
-  const _loopback = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(window.location.hostname)
+  const _loopbackHost = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(window.location.hostname)
     || window.location.hostname.toLowerCase().endsWith('.localhost');
-  document.getElementById('env-ui-url').textContent = _loopback
+  // Under a proxy's path prefix (Home Assistant's ingress, app/base_path.py) the
+  // page's own address needs that proxy's login, which a box cannot pass, so it
+  // is not offered either: the box needs this dashboard's own port.
+  const _viaPrefix = Boolean(window.CP_BASE);
+  const _loopback = _loopbackHost || _viaPrefix;
+  document.getElementById('env-ui-url').textContent = _viaPrefix
+    ? 'http://<this-server-address>:8080'
+    : _loopback
     ? `${window.location.protocol}//<this-server-address>${window.location.port ? ':' + window.location.port : ''}`
     : window.location.origin;
-  if (_loopback) document.getElementById('env-ui-url-loopback').style.display = '';
+  if (_loopbackHost) document.getElementById('env-ui-url-loopback').style.display = '';
 
   // The fleet port (step 2a): the same host on its own TLS port, and the UI's
   // key a box will pin there. _uiKey is empty when the key could not load, and
@@ -949,7 +956,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
               ? `<button class="btn btn-ghost btn-sm btn-isolation-check" data-worker-id="${w.id}" title="${t('fleet.row.isolation_tip')}">${_isolation[w.id] === 'running' ? t('fleet.row.checking') : t('fleet.row.check_isolation')}</button>`
               : ''}
             ${_isOwner && !isAndroid && (sysInfo.features || []).includes('activity')
-              ? `<a class="btn btn-ghost btn-sm" href="/activity" title="${t('fleet.row.activity_tip')}">${t('fleet.row.activity')}</a>`
+              ? `<a class="btn btn-ghost btn-sm" href="{{ base }}/activity" title="${t('fleet.row.activity_tip')}">${t('fleet.row.activity')}</a>`
               : ''}
             ${_isOwner ? `<button class="btn btn-danger btn-sm btn-remove-worker" data-worker-id="${w.id}" data-worker-name="${esc(w.name)}" data-worker-client="${esc(w.client_id || '')}"${sysInfo.device_type === 'desktop' ? ' data-worker-desktop="1"' : ''} title="${t('fleet.row.remove_tip')}">${t('fleet.row.remove')}</button>` : ''}
           </td>
@@ -2134,7 +2141,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
 })();
 </script>
 {% if user.r == 'owner' %}
-<script src="/static/js/image_updates.js?v={{ app_version() }}"></script>
+<script src="{{ base }}/static/js/image_updates.js?v={{ app_version() }}"></script>
 <script nonce="{{ csp_nonce(request) }}">
 (function() {
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
