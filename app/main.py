@@ -14715,6 +14715,35 @@ async def _phone_move_start(body: WorkerHeartbeat, cid: str) -> tuple[str, str]:
     return cid, move_to
 
 
+async def _phone_moved_meanwhile(exc: HTTPException, cid: str, move_to: str) -> tuple[str, str]:
+    """After a refused report that asked to move: go on under the install id if another report moved it meanwhile.
+
+    Two reports can overlap: the phone gave up on one and sent the next. When
+    the first moves the worker after the second looked it up by its old name,
+    the second finds no key under that name. Refusing it would make the phone
+    drop its own key, and the shared key cannot win it back. Anything else is
+    refused as before.
+    """
+    if not move_to or exc.status_code != 401:
+        raise exc
+    if await database.get_worker_id(cid) is not None or await database.get_worker_id(move_to) is None:
+        raise exc
+    return move_to, ""
+
+
+def _rename_phone_in_memory(old: str, new: str) -> None:
+    """Carry what this process holds about a worker under its old id over to the new one."""
+    for held in (_worker_online_streak, _worker_last_offline_push, _docker_first_seen, _docker_bell):
+        if old in held:
+            held[new] = held.pop(old)
+    for entry in _docker_bell.values():
+        if entry.get("client_id") == old:
+            entry["client_id"] = new
+    for entry in _collector_alerts:
+        if entry.get("kind") == "worker" and entry.get("client_id") == old:
+            entry["client_id"] = new
+
+
 async def _move_phone(row: int, old: str, new: str) -> str:
     """Move worker ``row`` from ``old`` to ``new``; the id the report goes on under.
 
@@ -14726,6 +14755,7 @@ async def _move_phone(row: int, old: str, new: str) -> str:
     try:
         if await database.move_worker_client_id(row, old, new):
             logger.info("Phone worker %s now reports under its install id", row)
+            _rename_phone_in_memory(old, new)
             return new
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not move phone worker %s to its install id: %s", row, type(exc).__name__)
@@ -14751,7 +14781,11 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         state = "token"
     else:
         request.state.auth_row = None
-        state = await _authenticate_worker_heartbeat(request, cid)
+        try:
+            state = await _authenticate_worker_heartbeat(request, cid)
+        except HTTPException as exc:
+            cid, move_to = await _phone_moved_meanwhile(exc, cid, move_to)
+            state = await _authenticate_worker_heartbeat(request, cid)
         matched_row = request.state.auth_row
     if move_to and state == "ok" and matched_row is not None:
         cid = await _move_phone(matched_row, cid, move_to)

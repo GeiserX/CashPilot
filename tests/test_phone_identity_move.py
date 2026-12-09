@@ -132,6 +132,70 @@ class TestTheMove:
         assert [w["client_id"] for w in _workers()] == [iid]
 
 
+class TestOverlappingReports:
+    """The phone gave up on a report and sent the next while the first was still moving the worker."""
+
+    def test_moved_after_the_lookup_but_before_the_key_check(self, client):
+        from app import main
+
+        row, key = _paired_phone(client)
+        iid = _iid()
+        start = main._phone_move_start
+
+        async def other_report_moves_it(body, cid):
+            found = await start(body, cid)
+            assert await database.move_worker_client_id(row, OLD, iid)
+            return found
+
+        with patch("app.main._phone_move_start", other_report_moves_it):
+            r = _beat(client, key, new_client_id=iid)
+        assert r.status_code == 200, r.text
+        assert r.json()["client_id"] == iid
+        assert [(w["id"], w["client_id"]) for w in _workers()] == [(row, iid)]
+        assert asyncio.run(database.get_worker_key_state(iid)) == (key, True)
+
+    def test_moved_after_the_key_check(self, client):
+        from app import main
+
+        row, key = _paired_phone(client)
+        iid = _iid()
+        check = main._authenticate_worker_heartbeat
+
+        async def other_report_moves_it(request, cid):
+            state = await check(request, cid)
+            assert await database.move_worker_client_id(row, OLD, iid)
+            return state
+
+        with patch("app.main._authenticate_worker_heartbeat", other_report_moves_it):
+            r = _beat(client, key, new_client_id=iid)
+        assert r.status_code == 200, r.text
+        assert r.json()["client_id"] == iid
+        assert [(w["id"], w["client_id"]) for w in _workers()] == [(row, iid)]
+
+    def test_a_wrong_key_is_still_refused(self, client):
+        _paired_phone(client)
+        assert _beat(client, "not-the-key", new_client_id=_iid()).status_code == 401
+
+
+class TestWhatTheServerHoldsMoves:
+    def test_an_offline_alert_moves_and_can_clear(self, client):
+        from app import main
+
+        row, key = _paired_phone(client)
+        asyncio.run(database.record_alert("worker", OLD, "offline"))
+        main._worker_online_streak[OLD] = 2
+        iid = _iid()
+        try:
+            _beat(client, key, new_client_id=iid)
+            subjects = [a["subject"] for a in asyncio.run(database.list_alerts())]
+            assert subjects == [iid]
+            assert main._worker_online_streak.get(iid) == 2
+            assert OLD not in main._worker_online_streak
+        finally:
+            main._worker_online_streak.pop(iid, None)
+            main._worker_online_streak.pop(OLD, None)
+
+
 class TestWhenItDoesNotMove:
     def test_the_shared_key_cannot_move_a_worker(self, client):
         """A worker still in its enrolment window takes the shared key, which every worker holds."""
@@ -239,6 +303,13 @@ class TestTheDatabaseMove:
         config = asyncio.run(database.get_config())
         assert config[f"worker_{iid}_watts"] == "1"
         assert config["worker_px_watts"] == "2"
+
+    def test_a_second_move_to_the_same_id_counts_as_done(self, db):
+        row = self._row(OLD)
+        iid = _iid()
+        assert asyncio.run(database.move_worker_client_id(row, OLD, iid))
+        assert asyncio.run(database.move_worker_client_id(row, OLD, iid))
+        assert asyncio.run(database.get_worker_id(iid)) == row
 
     def test_a_row_that_changed_id_meanwhile_is_not_moved(self, db):
         row = self._row(OLD)
