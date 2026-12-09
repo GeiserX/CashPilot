@@ -5171,6 +5171,18 @@
     "text": "На {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Оценка: {low}–{high} в этом месяце",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, one {# сервис без оценки} few {# сервиса без оценки} many {# сервисов без оценки} other {# сервиса без оценки}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Грубая оценка по диапазонам из каталога для развёрнутых вами сервисов, по одному устройству на каждый. Исчезнет, когда придёт первое показание.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} промо",
     "source": "be73911ce3d3"

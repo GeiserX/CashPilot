@@ -5171,6 +5171,18 @@
     "text": "{date} itibarıyla",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Tahmin: bu ay {low}–{high}",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {# hizmetin tahmini yok}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Dağıttığınız hizmetler için kataloğun aralıklarından kaba bir tahmin, her biri için bir cihaz. İlk okuma geldiğinde kaybolur.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} promosyon",
     "source": "be73911ce3d3"

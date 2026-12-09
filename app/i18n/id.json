@@ -5171,6 +5171,18 @@
     "text": "Per {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Perkiraan: {low}–{high} bulan ini",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {# layanan tanpa perkiraan}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Perkiraan kasar dari rentang di katalog untuk layanan yang Anda deploy, satu perangkat per layanan. Hilang saat pembacaan pertama tiba.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} promo",
     "source": "be73911ce3d3"

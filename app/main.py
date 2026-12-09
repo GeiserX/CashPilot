@@ -10807,12 +10807,26 @@ async def api_earnings_summary(request: Request) -> dict[str, Any]:
     # is off in production, so the only two places that could have said anything
     # both said nothing (CashPilot-45k).
     active: int | None = None
+    worker_containers: list[dict[str, Any]] = []
     try:
         worker_containers = await _get_all_worker_containers()
         active = sum(1 for s in worker_containers if s.get("status") == "running")
     except Exception as exc:
         logger.warning("Could not count active services, reporting it as unknown: %s", exc)
     summary["active_services"] = active
+    # Until the first reading arrives, the month card shows what the deployed
+    # services could make, from the catalog's ranges, labelled as an estimate.
+    # None once anything has been read, or when nothing is deployed.
+    summary["expected_month"] = None
+    if not all_earnings:
+        try:
+            deployed = {d["slug"] for d in await database.get_deployments() if d.get("slug")}
+        except Exception as exc:  # noqa: BLE001 - the estimate is optional, the cards are not
+            logger.warning("Could not list deployments for the expected range: %s", exc)
+            deployed = set()
+        deployed |= {s for s in (egress.container_slug(c) for c in worker_containers) if s}
+        if deployed:
+            summary["expected_month"] = catalog.expected_monthly_range(deployed)
     # A total that silently omits holdings is indistinguishable from a correct
     # one. The count was already being computed in database.py and only logged;
     # it now reaches the caller so the card can say the figure is partial.

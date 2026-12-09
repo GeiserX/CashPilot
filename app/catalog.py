@@ -1091,6 +1091,46 @@ def get_service(slug: str) -> dict[str, Any] | None:
     return dict(svc) if svc else None
 
 
+# A provider in one of these states pays nothing, whatever its old range says.
+_PAYS_NOTHING = frozenset({"dead", "broken", "dropped"})
+
+
+def expected_monthly_range(slugs: set[str]) -> dict[str, Any]:
+    """What the deployed services could make in a month, from their catalog ranges.
+
+    The empty dashboard shows this until the first reading arrives, so a new
+    user sees a rough figure, not only a dash. It counts one unit (device, node,
+    GPU, TB) per service, in USD. A slug with no range, a range that is zero at
+    both ends, a range in another currency, a provider marked dead, broken or
+    dropped (it pays nothing), or no catalog entry at all (a custom service) is
+    left out and counted in ``without_estimate``, so the dashboard can say how
+    many it skipped.
+    """
+    low = high = 0.0
+    counted = without = 0
+    for slug in sorted(slugs):
+        service = get_service(slug) or {}
+        earnings = service.get("earnings") or {}
+        lo, hi = earnings.get("monthly_low"), earnings.get("monthly_high")
+        usable = (
+            isinstance(lo, (int, float))
+            and isinstance(hi, (int, float))
+            and not isinstance(lo, bool)
+            and not isinstance(hi, bool)
+            and 0 <= lo <= hi
+            and hi > 0
+            and str(earnings.get("currency") or "USD").upper() == "USD"
+            and service.get("status") not in _PAYS_NOTHING
+        )
+        if usable:
+            low += lo
+            high += hi
+            counted += 1
+        else:
+            without += 1
+    return {"low": round(low, 2), "high": round(high, 2), "services": counted, "without_estimate": without}
+
+
 def draws_device_power(service: dict[str, Any]) -> bool:
     """Whether a tracked service may have its own equipment drawing power."""
     return service.get("category") == "mining" or (service.get("requirements") or {}).get("gpu") is True

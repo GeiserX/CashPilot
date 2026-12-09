@@ -5171,6 +5171,18 @@
     "text": "Em {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Estimativa: {low}–{high} este mês",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, one {# serviço sem estimativa} other {# serviços sem estimativa}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Uma estimativa aproximada a partir das faixas do catálogo para os serviços que você implantou, um dispositivo cada. Ela some quando chega a primeira leitura.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} promocional",
     "source": "be73911ce3d3"

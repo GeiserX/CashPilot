@@ -5171,6 +5171,18 @@
     "text": "ณ {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "ประมาณการ: {low}–{high} เดือนนี้",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {# บริการไม่มีประมาณการ}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "ประมาณการคร่าว ๆ จากช่วงในแคตตาล็อกสำหรับบริการที่ติดตั้งไว้ บริการละหนึ่งอุปกรณ์ จะหายไปเมื่อได้ค่าที่อ่านครั้งแรก",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "โปรโมชัน {amount}",
     "source": "be73911ce3d3"

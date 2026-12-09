@@ -5171,6 +5171,18 @@
     "text": "Stand {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Schätzung: {low}–{high} diesen Monat",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, one {# Dienst ohne Schätzung} other {# Dienste ohne Schätzung}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Eine grobe Schätzung aus den Spannen im Katalog für die Dienste, die du bereitgestellt hast, je ein Gerät. Sie verschwindet, sobald der erste Messwert da ist.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} Werbeguthaben",
     "source": "be73911ce3d3"

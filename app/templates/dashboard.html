@@ -38,6 +38,10 @@
     <div class="stat-label">{{ t('dashboard.money.month') }}</div>
     <div class="stat-value" id="month-earnings">—</div>
     <div class="stat-change" id="month-change"></div>
+    <!-- Until the first reading arrives: what the deployed services could make
+         this month, from the catalog's ranges. An estimate, and it says so; it
+         goes away once real data exists. -->
+    <div id="month-expected-note" class="stat-note" style="display:none;"></div>
   </div>
   <div class="stat-card stat-card-ops">
     <div class="stat-label">{{ t('dashboard.money.containers_up') }}</div>

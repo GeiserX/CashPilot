@@ -5171,6 +5171,18 @@
     "text": "截至 {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "估算：本月 {low}–{high}",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {# 个服务没有估算}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "根据目录中的范围为你已部署的服务做的粗略估算，每个服务按一台设备计。首次读数到达后即消失。",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} 促销赠额",
     "source": "be73911ce3d3"

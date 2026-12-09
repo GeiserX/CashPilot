@@ -5171,6 +5171,18 @@
     "text": "{date} 기준",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "추정: 이번 달 {low}–{high}",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {추정치가 없는 서비스 #개}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "배포한 서비스에 대해 카탈로그의 범위로 낸 대략적인 추정치입니다(서비스마다 기기 1대). 첫 판독값이 들어오면 사라집니다.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} 프로모션",
     "source": "be73911ce3d3"

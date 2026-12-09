@@ -5171,6 +5171,18 @@
     "text": "Tính đến {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Ước tính: {low}–{high} tháng này",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {# dịch vụ chưa có ước tính}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Ước tính sơ bộ từ khoảng trong danh mục cho các dịch vụ bạn đã triển khai, mỗi dịch vụ một thiết bị. Sẽ biến mất khi có lần đọc đầu tiên.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} khuyến mãi",
     "source": "be73911ce3d3"

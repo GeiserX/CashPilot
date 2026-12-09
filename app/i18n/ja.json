@@ -5171,6 +5171,18 @@
     "text": "{date} 時点",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "見積もり：今月 {low}–{high}",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, other {見積もりのないサービス # 件}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "デプロイしたサービスについて、カタログの範囲から出したおおまかな見積もりです（各サービス 1 デバイス）。最初の読み取りが届くと消えます。",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} の販促分",
     "source": "be73911ce3d3"

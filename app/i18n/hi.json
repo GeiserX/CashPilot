@@ -5171,6 +5171,18 @@
     "text": "{date} तक",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "अनुमान: इस महीने {low}–{high}",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, one {# सेवा का अनुमान नहीं है} other {# सेवाओं का अनुमान नहीं है}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "आपके डिप्लॉय की गई सेवाओं के लिए कैटलॉग की सीमाओं से एक मोटा अनुमान, हर सेवा के लिए एक डिवाइस। पहली रीडिंग आते ही यह हट जाता है।",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} प्रोमो",
     "source": "be73911ce3d3"

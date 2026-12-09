@@ -1362,6 +1362,24 @@ const CP = (() => {
       const nothingYet = document.getElementById('no-readings-note');
       if (nothingYet) nothingYet.style.display = data.has_readings === false ? '' : 'none';
 
+      // Before the first reading: what the deployed services could make this
+      // month, summed from the catalog's ranges. It is an estimate and says so,
+      // and it names how many services have no range. Real data replaces it.
+      const expected = document.getElementById('month-expected-note');
+      if (expected) {
+        const range = data.has_readings === false ? data.expected_month : null;
+        const lines = [];
+        if (range && range.services > 0) {
+          lines.push(t('app.stats.expected', { low: estimateAmount(range.low), high: estimateAmount(range.high) }));
+        }
+        if (range && range.without_estimate > 0) {
+          lines.push(t('app.stats.expected_none', { n: range.without_estimate }));
+        }
+        expected.textContent = lines.join(' \u00b7 ');
+        expected.title = lines.length ? t('app.stats.expected_tip') : '';
+        expected.style.display = lines.length ? '' : 'none';
+      }
+
       // A balance keeps its last reading, so a collection that stopped still
       // shows a full total. Say when it was read, and warn once it is old.
       const ageNote = document.getElementById('total-age-note');

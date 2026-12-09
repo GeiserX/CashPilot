@@ -5171,6 +5171,18 @@
     "text": "Per {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Schatting: {low}–{high} deze maand",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, one {# dienst zonder schatting} other {# diensten zonder schatting}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Een ruwe schatting op basis van de bereiken in de catalogus voor de diensten die je hebt uitgerold, één apparaat per dienst. Verdwijnt zodra de eerste meting binnenkomt.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} promotie",
     "source": "be73911ce3d3"

@@ -5171,6 +5171,18 @@
     "text": "Stan na {date}",
     "source": "bd3feb8a76ac"
   },
+  "app.stats.expected": {
+    "text": "Szacunek: {low}–{high} w tym miesiącu",
+    "source": "01f520180131"
+  },
+  "app.stats.expected_none": {
+    "text": "{n, plural, one {# usługa bez szacunku} few {# usługi bez szacunku} many {# usług bez szacunku} other {# usługi bez szacunku}}",
+    "source": "9225ed8ba572"
+  },
+  "app.stats.expected_tip": {
+    "text": "Przybliżony szacunek z zakresów w katalogu dla usług, które wdrożono, po jednym urządzeniu na usługę. Znika, gdy pojawi się pierwszy odczyt.",
+    "source": "1af3678d5d61"
+  },
   "app.stats.promo": {
     "text": "{amount} (promocja)",
     "source": "be73911ce3d3"
