@@ -1795,6 +1795,23 @@ section { margin-bottom: 28px; }
 }
 .money-waiting .attn-foot .btn-link { padding: 0 2px; }
 
+/* ----- Daily rewards (the Money waiting rows, docs/daily-rewards.md) ----- */
+.daily-rewards { margin-top: 16px; }
+.claim-row.attn-ok { border-left-color: var(--success); }
+.claim-row.attn-ok .attn-tag { color: var(--success); }
+.claim-asked { color: var(--text-secondary); }
+.claim-auto { font-size: var(--fs-2); color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.claim-clause { display: block; flex: 1 0 100%; padding: 2px 0 2px 10px; border-left: 1px solid var(--border-light); color: var(--text-primary); font-style: italic; overflow-wrap: anywhere; }
+.claim-terms { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.claim-terms:hover { color: var(--text-primary); }
+#daily-reward-body > p { margin: 0 0 8px; }
+.claim-auto { margin-top: 10px; }
+.claim-log-h { margin-top: 14px; margin-bottom: 4px; }
+.claim-log { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+.claim-log th, .claim-log td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border-color); }
+.claim-log th { color: var(--text-muted); font-weight: 600; }
+.claim-log td:first-child { font-family: var(--font-mono); white-space: nowrap; }
+
 /* ----- Settings > Notifications (one self-contained block, laid out by its own width) ----- */
 .nt { container: nt / inline-size; }
 .nt-group { border: 0; padding: 0; margin: 0 0 24px; min-width: 0; max-width: 900px; }

@@ -6223,6 +6223,258 @@
     "text": "Dienstencatalogus - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "Markeer hem als geclaimd of overgeslagen.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "Er loopt al een andere claim. Probeer het over een minuut opnieuw.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Deze dienst heeft hier geen dagelijkse beloning in gebruik.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Nu niets te claimen.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub kan deze beloning niet claimen. Open in plaats daarvan de pagina van de aanbieder.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "Alleen de eigenaar kan CashPilotClub laten claimen met de opgeslagen login.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Claimen is gepauzeerd voor deze dienst. Claim eerst op de pagina van de aanbieder.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "De laatste poging is mislukt, dus CashPilotClub wacht een paar minuten voordat het de provider opnieuw vraagt.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub claimt deze beloning niet voor je: de voorwaarden van {name} verbieden elke toegang buiten hun eigen site of app.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "De voorwaarden van {name} staan het toe, maar CashPilotClub kan deze beloning nog niet claimen.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "Sla de login van {name} op in Instellingen zodat CashPilotClub deze beloning kan claimen.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "De voorwaarden van {name} verbieden het niet, dus CashPilotClub kan deze beloning claimen met je opgeslagen login.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "Voorwaarden op {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "Voorwaarden op {host}, gecontroleerd op {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub claimt deze beloning niet voor je: de voorwaarden van {name} staan het niet duidelijk toe.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "Nu controleren",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Kon de dagelijkse beloningen niet controleren. Dat betekent niet dat alles in orde is.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "Claimen",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Dagelijkse beloning",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "Claim hem in de app van {name}.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "Claim hem in de browserextensie van {name}.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Laatste: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Bedrag",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Door",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Nog geen claims vastgelegd.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Resultaat",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Tijd",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Claimlogboek",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Ik heb hem geclaimd",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Niet vandaag",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub claimt deze beloning niet meer. De aanbieder toonde een captcha of weigerde de opgeslagen login. Claim hem op de pagina van de aanbieder.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Volgende vanaf {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} openen",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "Geopend {time}. Heb je hem gekregen?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "Login geweigerd",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Captcha, actie nodig",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Geclaimd",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Fout",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Niets te claimen",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Pagina geopend",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Te veel verzoeken",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Overgeslagen",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "Geclaimd",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "Nu claimen",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Actie nodig",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Onbekend",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Nog niets",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Dagelijkse beloningen",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "Geclaimd.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount} geclaimd.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Niet geclaimd: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Als geclaimd gemarkeerd.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Deze keer overgeslagen.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Nu niets te claimen.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "Auto-claim",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Claimknop",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Jij",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Niet gecontroleerd in de afgelopen 6 uur",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} wacht",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Eén keer per dag (reset om 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Eén keer per maand",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Elk uur} one {Elke # uur} other {Elke # uur}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, een LAN-, link-local- of Tailscale-IP-adres (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, of IPv6 fc00::/7 of fe80::/10), een naam uit één label zoals cashpilot-ui, of een naam onder .local, .lan, .home.arpa, .internal of .ts.net",
     "source": "dcdf317191a3"

@@ -6223,6 +6223,258 @@
     "text": "服务目录 - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "请标记为已领取或已跳过。",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "另一个领取正在进行。请一分钟后重试。",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "此服务在这里没有使用中的每日奖励。",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "目前没有可领取的奖励。",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub 无法领取此奖励。请改为打开提供商的页面。",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "只有所有者才能允许 CashPilotClub 使用已保存的登录信息领取。",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "此服务的领取已暂停。请先在提供商的页面上领取。",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "上次尝试失败，CashPilotClub 会等几分钟再向提供商查询。",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub 不会替你领取：{name} 的条款禁止通过其自有网站或应用以外的任何方式访问。",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name} 的条款允许，但 CashPilotClub 目前还无法领取。",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "在设置中保存 {name} 的登录信息，CashPilotClub 才能领取。",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name} 的条款并未禁止，因此 CashPilotClub 可以用你保存的登录信息领取。",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "{host} 上的条款",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host} 上的条款，检查于 {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub 不会替你领取：{name} 的条款未明确允许。",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "立即检查",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "无法检查每日奖励。这并不代表一切正常。",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "领取",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "每日奖励",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "请在 {name} 应用中领取。",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "请在 {name} 浏览器扩展中领取。",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "上次：{result}，{time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "金额",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "操作方",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "暂无领取记录。",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "结果",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "时间",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "领取记录",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "我已领取",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "今天不领",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub 已停止领取此奖励。提供商显示了验证码，或拒绝了已保存的登录信息。请在提供商的页面上领取。",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "下次：{time} 起",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "打开 {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "已于 {time} 打开。你领到了吗？",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "登录被拒绝",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "验证码，需要你处理",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "已领取",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "错误",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "无可领取",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "已打开页面",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "请求过多",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "已跳过",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "已领取",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "立即领取",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "需要你处理",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "未知",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "暂无",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "每日奖励",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "已领取。",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "已领取 {amount}。",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "未领取：{result}。",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "已标记为已领取。",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "本次已跳过。",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "目前没有可领取的奖励。",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "自动领取",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "领取按钮",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "你",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "过去 6 小时内未检查",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} 待领取",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "每天一次（00:00 UTC 重置）",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "每月一次",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {每小时} other {每 # 小时}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost、局域网、链路本地或 Tailscale IP（10.x.x.x、172.16-31.x.x、192.168.x.x、169.254.x.x、100.64-127.x.x，或 IPv6 fc00::/7 或 fe80::/10）、单标签名称（例如 cashpilot-ui），或 .local、.lan、.home.arpa、.internal 或 .ts.net 下的名称",
     "source": "dcdf317191a3"

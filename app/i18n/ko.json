@@ -6223,6 +6223,258 @@
     "text": "서비스 카탈로그 - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "수령함 또는 건너뜀으로 표시하십시오.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "다른 수령이 진행 중입니다. 1분 후에 다시 시도하십시오.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "이 서비스에는 여기에서 사용 중인 일일 보상이 없습니다.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "지금은 수령할 항목이 없습니다.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub은 이 보상을 수령할 수 없습니다. 대신 제공업체 페이지를 여십시오.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "소유자만 CashPilotClub이 저장된 로그인으로 수령하도록 허용할 수 있습니다.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "이 서비스의 수령이 일시 중지되었습니다. 먼저 제공업체 페이지에서 수령하십시오.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "마지막 시도가 실패해서 CashPilotClub이 몇 분 기다린 뒤 제공업체에 다시 요청합니다.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub은 대신 수령하지 않습니다. {name}의 약관은 자체 사이트나 앱 이외의 모든 접근을 금지합니다.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name}의 약관은 이를 허용하지만 CashPilotClub은 아직 수령할 수 없습니다.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "CashPilotClub이 수령할 수 있도록 {name} 로그인을 설정에 저장하십시오.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name}의 약관이 이를 금지하지 않으므로 CashPilotClub이 저장된 로그인으로 수령할 수 있습니다.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "{host}의 약관",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host}의 약관, {date} 확인",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub은 대신 수령하지 않습니다. {name}의 약관이 이를 명확히 허용하지 않습니다.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "지금 확인",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "일일 보상을 확인할 수 없습니다. 모두 괜찮다는 뜻은 아닙니다.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "수령",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "일일 보상",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "{name} 앱에서 수령하십시오.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "{name} 브라우저 확장 프로그램에서 수령하십시오.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "최근: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "금액",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "실행 주체",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "아직 기록된 수령이 없습니다.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "결과",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "시간",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "수령 기록",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "수령했습니다",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "오늘은 건너뛰기",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub이 이 보상 수령을 중단했습니다. 제공업체가 CAPTCHA를 표시했거나 저장된 로그인을 거부했습니다. 제공업체 페이지에서 수령하십시오.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "다음: {time}부터",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} 열기",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "{time}에 열었습니다. 받으셨습니까?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "로그인 거부됨",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA, 조치 필요",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "수령함",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "오류",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "수령할 항목 없음",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "페이지 열림",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "요청이 너무 많음",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "건너뜀",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "수령함",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "지금 수령",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "조치 필요",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "아직 없음",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "일일 보상",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "수령했습니다.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount}을(를) 수령했습니다.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "수령하지 못했습니다: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "수령함으로 표시했습니다.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "이번에는 건너뛰었습니다.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "지금은 수령할 항목이 없습니다.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "자동 수령",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "수령 버튼",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "사용자",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "최근 6시간 동안 확인하지 않음",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} 대기 중",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "하루 한 번(00:00 UTC에 초기화)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "한 달에 한 번",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {매시간} other {#시간마다}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, LAN, 링크 로컬 또는 Tailscale IP(10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, 또는 IPv6 fc00::/7이나 fe80::/10), cashpilot-ui 같은 단일 레이블 이름, 또는 .local, .lan, .home.arpa, .internal, .ts.net 아래의 이름",
     "source": "dcdf317191a3"
