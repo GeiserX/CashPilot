@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilot ilk başladığında konteyner günlüklerinde, &ldquo;Setup token to create the owner account&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
-    "source": "e1184d50ebb4"
+    "text": "CashPilot ilk başladığında konteyner günlüklerinde, &ldquo;{marker}&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"Setup token to create the owner account\" ile başlayan satırda bulun.",
-    "source": "84fba3115830"
+    "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"{marker}\" ile başlayan satırda bulun.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "İlk başlatmada sunucu günlüklerine yazdırılır",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Bu kurulum belirteci kabul edilmedi. Onu sunucu günlüklerinden (docker logs cashpilot-ui), \"Setup token to create the owner account\" ile başlayan satırdan kopyalayın.",
-    "source": "4c24173c90c2"
+    "text": "Bu kurulum belirteci kabul edilmedi. Onu sunucu günlüklerinden (docker logs cashpilot-ui), \"{marker}\" ile başlayan satırdan kopyalayın.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Sahip hesabını oluştur",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band, CashFactory veya InternetIncome'dan mı geçiyorsunuz? Önce sahip hesabını oluşturun, sonra <a href=\"/import\">ayarlarınızı aktarın</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "Bant genişliği, depolama ve işlem gücü hizmetlerini kendi makinelerinizde çalıştırın ve her birinin ne kazandığını tek bir yerde görün.",

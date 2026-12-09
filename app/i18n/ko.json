@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilot이 처음 시작될 때 컨테이너 로그에 한 번 표시되며, &ldquo;Setup token to create the owner account&rdquo;로 시작하는 줄에 있습니다. <code>docker logs cashpilot-ui</code>를 실행하면 볼 수 있습니다. 이 토큰은 사용자가 이 시스템을 설치한 사람임을 증명하므로, 다른 사람이 먼저 소유자 계정을 차지할 수 없습니다.",
-    "source": "e1184d50ebb4"
+    "text": "CashPilot이 처음 시작될 때 컨테이너 로그에 한 번 표시되며, &ldquo;{marker}&rdquo;로 시작하는 줄에 있습니다. <code>docker logs cashpilot-ui</code>를 실행하면 볼 수 있습니다. 이 토큰은 사용자가 이 시스템을 설치한 사람임을 증명하므로, 다른 사람이 먼저 소유자 계정을 차지할 수 없습니다.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "설정 토큰이 필요합니다. 서버 로그(docker logs cashpilot-ui)에서 \"Setup token to create the owner account\"로 시작하는 줄을 찾으십시오.",
-    "source": "84fba3115830"
+    "text": "설정 토큰이 필요합니다. 서버 로그(docker logs cashpilot-ui)에서 \"{marker}\"로 시작하는 줄을 찾으십시오.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "처음 시작할 때 서버 로그에 출력됩니다",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "해당 설정 토큰이 승인되지 않았습니다. 서버 로그(docker logs cashpilot-ui)에서 \"Setup token to create the owner account\"로 시작하는 줄의 토큰을 복사하십시오.",
-    "source": "4c24173c90c2"
+    "text": "해당 설정 토큰이 승인되지 않았습니다. 서버 로그(docker logs cashpilot-ui)에서 \"{marker}\"로 시작하는 줄의 토큰을 복사하십시오.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "소유자 계정 만들기",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band, CashFactory 또는 InternetIncome에서 옮겨 오시나요? 먼저 소유자 계정을 만든 다음 <a href=\"/import\">설정을 가져오십시오</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "대역폭, 스토리지, 컴퓨팅 서비스를 직접 운영하는 머신에서 실행하고, 각 서비스의 수익을 한곳에서 확인하십시오.",

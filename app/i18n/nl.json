@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "Eén keer getoond in de containerlogboeken toen CashPilot voor het eerst startte, op een regel die begint met &ldquo;Setup token to create the owner account&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
-    "source": "e1184d50ebb4"
+    "text": "Eén keer getoond in de containerlogboeken toen CashPilot voor het eerst startte, op een regel die begint met &ldquo;{marker}&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Bij de eerste start in de serverlogboeken afgedrukt",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Dat installatietoken is niet geaccepteerd. Kopieer het uit de serverlogboeken (docker logs cashpilot-ui) — de regel die begint met “Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Dat installatietoken is niet geaccepteerd. Kopieer het uit de serverlogboeken (docker logs cashpilot-ui) — de regel die begint met “{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Het eigenaarsaccount aanmaken",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Stap je over van money4band, CashFactory of InternetIncome? Maak eerst het eigenaarsaccount aan en <a href=\"/import\">neem daarna je instellingen mee</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "Draai diensten voor bandbreedte, opslag en rekenkracht op je eigen machines, en zie op één plek wat elke dienst verdient.",

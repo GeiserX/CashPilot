@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "Ipinapakita nang isang beses sa mga log ng container noong unang nagsimula ang CashPilot, sa linyang nagsisimula sa &ldquo;Setup token to create the owner account&rdquo;. Patakbuhin ang <code>docker logs cashpilot-ui</code> para makita ito. Pinapatunayan nito na ikaw ang nag-install nito, para walang ibang makakaangkin muna sa account ng may-ari.",
-    "source": "e1184d50ebb4"
+    "text": "Ipinapakita nang isang beses sa mga log ng container noong unang nagsimula ang CashPilot, sa linyang nagsisimula sa &ldquo;{marker}&rdquo;. Patakbuhin ang <code>docker logs cashpilot-ui</code> para makita ito. Pinapatunayan nito na ikaw ang nag-install nito, para walang ibang makakaangkin muna sa account ng may-ari.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "Kailangan ang setup token. Hanapin ito sa mga log ng server (docker logs cashpilot-ui) sa linyang nagsisimula sa \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "Kailangan ang setup token. Hanapin ito sa mga log ng server (docker logs cashpilot-ui) sa linyang nagsisimula sa \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Naka-print sa mga log ng server sa unang pagsisimula",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Hindi tinanggap ang setup token na iyan. Kopyahin ito mula sa mga log ng server (docker logs cashpilot-ui) — ang linyang nagsisimula sa \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "Hindi tinanggap ang setup token na iyan. Kopyahin ito mula sa mga log ng server (docker logs cashpilot-ui) — ang linyang nagsisimula sa \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Gawin ang account ng may-ari",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Lilipat mula sa money4band, CashFactory o InternetIncome? Gawin muna ang account ng may-ari, pagkatapos ay <a href=\"/import\">ilipat ang iyong mga setting</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "Magpatakbo ng mga serbisyong bandwidth, storage at compute sa sarili mong mga makina, at tingnan sa iisang lugar kung magkano ang kinikita ng bawat isa.",

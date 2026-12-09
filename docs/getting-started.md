@@ -53,6 +53,8 @@ This starts three long-running containers. Before them, a one-shot
 
 Navigate to [http://localhost:8080](http://localhost:8080) in your browser. Since no account exists yet, you land on the welcome page, which creates the owner account.
 
+On a headless server, the dashboard listens on the server's loopback only. Open a tunnel from your own computer first, then browse http://localhost:8080 there: `ssh -L 8080:localhost:8080 <your-server>`.
+
 !!! tip "Port 8080 already in use?"
     Choose another host port in a `.env` file next to `docker-compose.yml`,
     instead of editing the compose file:
@@ -81,9 +83,10 @@ Navigate to [http://localhost:8080](http://localhost:8080) in your browser. Sinc
     Look for a line like:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    To print only that line: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Copy that token into the **Setup token** field on the **Owner account** step of the welcome page, together with a username and password, to create the first (owner) account. It is only ever shown in the logs, never in a URL, and is discarded permanently once the owner account exists.
 

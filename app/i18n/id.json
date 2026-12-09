@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "Ditampilkan sekali di log kontainer saat CashPilot pertama kali dijalankan, pada baris yang diawali &ldquo;Setup token to create the owner account&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilot ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
-    "source": "e1184d50ebb4"
+    "text": "Ditampilkan sekali di log kontainer saat CashPilot pertama kali dijalankan, pada baris yang diawali &ldquo;{marker}&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilot ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Dicetak di log server saat pertama kali dijalankan",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Token penyiapan itu tidak diterima. Salin dari log server (docker logs cashpilot-ui) — baris yang diawali \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "Token penyiapan itu tidak diterima. Salin dari log server (docker logs cashpilot-ui) — baris yang diawali \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Buat akun pemilik",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Pindah dari money4band, CashFactory, atau InternetIncome? Buat akun pemilik dulu, lalu <a href=\"/import\">bawa pengaturan Anda</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "Jalankan layanan bandwidth, penyimpanan, dan komputasi di mesin Anda sendiri, dan lihat penghasilan masing-masing di satu tempat.",

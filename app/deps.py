@@ -72,6 +72,9 @@ templates.env.globals["theme_default"] = themes.DEFAULT_THEME
 templates.env.globals["theme_config"] = themes.CONFIG
 # The Payouts page recomputes the Koinly accrual window, which needs the purge age.
 templates.env.globals["earnings_retention_days"] = database.RETENTION_DAYS
+# The welcome page names the log line that carries the setup token with the
+# same words the log writes (app/setup_token.py).
+templates.env.globals["setup_token_marker"] = setup_token.LOG_MARKER
 # The page's language (app/i18n): t() looks a key up in it, lang() and
 # lang_dir() go on <html>, languages() fills the picker. All of them read the
 # request's current locale, which app.i18n.LocaleMiddleware sets from the

@@ -70,8 +70,8 @@ class TestTheOwnerAccountCanBeCreatedFromTheDefaultLandingPage:
         assert boundary, "could not isolate the 403 response handling"
         assert re.search(
             r"errEl\.textContent\s*=\s*setupToken\s*"
-            r"\? t\('onboarding\.token\.rejected'\)\s*"
-            r": t\('onboarding\.token\.missing'\)",
+            r"\? t\('onboarding\.token\.rejected', \{ marker: SETUP_TOKEN_MARKER \}\)\s*"
+            r": t\('onboarding\.token\.missing', \{ marker: SETUP_TOKEN_MARKER \}\)",
             message,
         )
 

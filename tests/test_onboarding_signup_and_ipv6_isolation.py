@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
-from app import isolation_check, ratings
+from app import isolation_check, ratings, setup_token
 from app.routers import auth as auth_router
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +127,7 @@ class TestOnboardingSignupProviders:
         env.globals["lang_dir"] = lambda: "ltr"
         env.globals["theme_default"] = "classic"
         env.globals["csp_nonce"] = lambda _req: "nonce"
+        env.globals["setup_token_marker"] = setup_token.LOG_MARKER
 
         tmpl = env.get_template("onboarding.html")
         providers = [

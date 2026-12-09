@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "Выводится один раз в логи контейнера при первом запуске CashPilot, в строке, начинающейся с «Setup token to create the owner account». Выполните <code>docker logs cashpilot-ui</code>, чтобы увидеть его. Он доказывает, что вы — тот, кто это установил, чтобы никто другой не смог первым занять аккаунт владельца.",
-    "source": "e1184d50ebb4"
+    "text": "Выводится один раз в логи контейнера при первом запуске CashPilot, в строке, начинающейся с «{marker}». Выполните <code>docker logs cashpilot-ui</code>, чтобы увидеть его. Он доказывает, что вы — тот, кто это установил, чтобы никто другой не смог первым занять аккаунт владельца.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "Нужен токен настройки. Найдите его в логах сервера (docker logs cashpilot-ui) в строке, начинающейся с «Setup token to create the owner account».",
-    "source": "84fba3115830"
+    "text": "Нужен токен настройки. Найдите его в логах сервера (docker logs cashpilot-ui) в строке, начинающейся с «{marker}».",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Выводится в логи сервера при первом запуске",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Этот токен настройки не принят. Скопируйте его из логов сервера (docker logs cashpilot-ui) — из строки, начинающейся с «Setup token to create the owner account».",
-    "source": "4c24173c90c2"
+    "text": "Этот токен настройки не принят. Скопируйте его из логов сервера (docker logs cashpilot-ui) — из строки, начинающейся с «{marker}».",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Создать аккаунт владельца",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Переходите с money4band, CashFactory или InternetIncome? Сначала создайте учётную запись владельца, затем <a href=\"/import\">перенесите свои настройки</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "Запускайте сервисы трафика, хранилища и вычислений на своих машинах и смотрите, сколько зарабатывает каждый, в одном месте.",

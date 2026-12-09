@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "Affiché une seule fois dans les journaux du conteneur au premier démarrage de CashPilot, sur une ligne commençant par « Setup token to create the owner account ». Lancez <code>docker logs cashpilot-ui</code> pour le voir. Il prouve que vous êtes la personne qui a installé CashPilot, pour que personne d'autre ne puisse s'approprier le compte propriétaire avant vous.",
-    "source": "e1184d50ebb4"
+    "text": "Affiché une seule fois dans les journaux du conteneur au premier démarrage de CashPilot, sur une ligne commençant par « {marker} ». Lancez <code>docker logs cashpilot-ui</code> pour le voir. Il prouve que vous êtes la personne qui a installé CashPilot, pour que personne d'autre ne puisse s'approprier le compte propriétaire avant vous.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "Le jeton de configuration est obligatoire. Vous le trouverez dans les journaux du serveur (docker logs cashpilot-ui), sur la ligne commençant par « Setup token to create the owner account ».",
-    "source": "84fba3115830"
+    "text": "Le jeton de configuration est obligatoire. Vous le trouverez dans les journaux du serveur (docker logs cashpilot-ui), sur la ligne commençant par « {marker} ».",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Affiché dans les journaux du serveur au premier démarrage",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Ce jeton de configuration n'a pas été accepté. Copiez-le depuis les journaux du serveur (docker logs cashpilot-ui) — la ligne commençant par « Setup token to create the owner account ».",
-    "source": "4c24173c90c2"
+    "text": "Ce jeton de configuration n'a pas été accepté. Copiez-le depuis les journaux du serveur (docker logs cashpilot-ui) — la ligne commençant par « {marker} ».",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Créer le compte propriétaire",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Vous venez de money4band, CashFactory ou InternetIncome ? Créez d'abord le compte propriétaire, puis <a href=\"/import\">importez vos réglages</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "Faites tourner des services de bande passante, de stockage et de calcul sur vos propres machines, et voyez ce que chacun rapporte au même endroit.",

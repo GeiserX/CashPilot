@@ -67,6 +67,9 @@
         <h1 class="gate-title">{{ t('onboarding.welcome.title') }}</h1>
         <p class="gate-lede">{{ t('onboarding.welcome.lede') }}</p>
         <p class="gate-lede">{{ t('onboarding.welcome.next') }}</p>
+        <!-- The importer (Settings > Import) is owner-only, so the link works
+             once the account exists; the line says so. -->
+        <p class="form-hint" id="welcome-import">{{ t('onboarding.welcome.import_html') }}</p>
         <div class="gate-actions">
           <button class="btn btn-primary btn-lg" data-action="goToStep" data-a1="2">{{ t('onboarding.welcome.button') }}</button>
         </div>
@@ -106,7 +109,7 @@
           <input class="form-input" type="text" id="setup_token" name="setup_token" required autocomplete="off"
                  spellcheck="false" placeholder="{{ t('onboarding.token.ph') }}">
           <div class="form-hint">
-            {{ t('onboarding.token.hint_html') }}
+            {{ t('onboarding.token.hint_html', marker=setup_token_marker) }}
           </div>
         </div>
         <div class="gate-actions">
@@ -186,6 +189,8 @@
 
   <script nonce="{{ csp_nonce(request) }}">
     document.getElementById('register-form')?.addEventListener('submit', handleRegister);
+    // The start of the log line with the token, as app/setup_token.py writes it.
+    const SETUP_TOKEN_MARKER = {{ setup_token_marker|tojson }};
 
     function goToStep(n) {
       document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
@@ -246,8 +251,8 @@
           // "Please try again" is the worst possible message here: trying again
           // with the same empty token fails identically, forever.
           errEl.textContent = setupToken
-            ? t('onboarding.token.rejected')
-            : t('onboarding.token.missing');
+            ? t('onboarding.token.rejected', { marker: SETUP_TOKEN_MARKER })
+            : t('onboarding.token.missing', { marker: SETUP_TOKEN_MARKER });
         } else if (match) {
           errEl.textContent = match[1];
         } else {

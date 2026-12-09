@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "يظهر مرة واحدة في سجلات الحاوية عند أول تشغيل لـ CashPilot، في سطر يبدأ بـ &ldquo;Setup token to create the owner account&rdquo;. شغّل <code>docker logs cashpilot-ui</code> لرؤيته. إنه يثبت أنك الشخص الذي ثبّت هذا، كي لا يستطيع أحد غيرك المطالبة بحساب المالك أولًا.",
-    "source": "e1184d50ebb4"
+    "text": "يظهر مرة واحدة في سجلات الحاوية عند أول تشغيل لـ CashPilot، في سطر يبدأ بـ &ldquo;{marker}&rdquo;. شغّل <code>docker logs cashpilot-ui</code> لرؤيته. إنه يثبت أنك الشخص الذي ثبّت هذا، كي لا يستطيع أحد غيرك المطالبة بحساب المالك أولًا.",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "رمز الإعداد مطلوب. ستجده في سجلات الخادم (docker logs cashpilot-ui) في السطر الذي يبدأ بـ \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "رمز الإعداد مطلوب. ستجده في سجلات الخادم (docker logs cashpilot-ui) في السطر الذي يبدأ بـ \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "يُطبع في سجلات الخادم عند التشغيل الأول",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "لم يُقبل رمز الإعداد هذا. انسخه من سجلات الخادم (docker logs cashpilot-ui)، من السطر الذي يبدأ بـ \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "لم يُقبل رمز الإعداد هذا. انسخه من سجلات الخادم (docker logs cashpilot-ui)، من السطر الذي يبدأ بـ \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "إنشاء حساب المالك",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "هل تنتقل من money4band أو CashFactory أو InternetIncome؟ أنشئ حساب المالك أولًا، ثم <a href=\"/import\">انقل إعداداتك</a>.",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "شغّل خدمات عرض النطاق والتخزين والحوسبة على آلاتك الخاصة، واطّلع على ما تربحه كل منها في مكان واحد.",

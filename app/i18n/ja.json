@@ -10996,24 +10996,28 @@
     "source": "4afd8eb9c438"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilot の初回起動時に、コンテナのログに 1 回だけ表示されます。「Setup token to create the owner account」で始まる行です。<code>docker logs cashpilot-ui</code> を実行すると確認できます。このトークンは、あなたがこれをインストールした本人であることを証明するもので、他の人が先にオーナーアカウントを取得できないようにします。",
-    "source": "e1184d50ebb4"
+    "text": "CashPilot の初回起動時に、コンテナのログに 1 回だけ表示されます。「{marker}」で始まる行です。<code>docker logs cashpilot-ui</code> を実行すると確認できます。このトークンは、あなたがこれをインストールした本人であることを証明するもので、他の人が先にオーナーアカウントを取得できないようにします。",
+    "source": "2c0668a2fca4"
   },
   "onboarding.token.missing": {
-    "text": "セットアップトークンが必要です。サーバーログ (docker logs cashpilot-ui) の「Setup token to create the owner account」で始まる行にあります。",
-    "source": "84fba3115830"
+    "text": "セットアップトークンが必要です。サーバーログ (docker logs cashpilot-ui) の「{marker}」で始まる行にあります。",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "初回起動時にサーバーログに出力されます",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "そのセットアップトークンは受け付けられませんでした。サーバーログ (docker logs cashpilot-ui) の「Setup token to create the owner account」で始まる行からコピーしてください。",
-    "source": "4c24173c90c2"
+    "text": "そのセットアップトークンは受け付けられませんでした。サーバーログ (docker logs cashpilot-ui) の「{marker}」で始まる行からコピーしてください。",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "オーナーアカウントを作成",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band、CashFactory、InternetIncome から移行しますか？まずオーナーアカウントを作成し、その後 <a href=\"/import\">設定を取り込んでください</a>。",
+    "source": "36fc6118ae0e"
   },
   "onboarding.welcome.lede": {
     "text": "帯域、ストレージ、コンピュートのサービスを自分のマシンで実行し、それぞれの収益を 1 か所で確認できます。",
