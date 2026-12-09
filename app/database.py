@@ -3381,6 +3381,33 @@ async def create_proxy(definition: dict[str, Any]) -> int:
         await db.close()
 
 
+async def create_proxies(items: list[tuple[dict[str, Any], dict[str, Any]]]) -> list[int]:
+    """Add several proxies, each a (definition, state) pair, in one transaction.
+
+    A paste of many proxies (app/proxy_import.py) is added whole or not at all,
+    so a failure part way never leaves half a list to find and remove."""
+    rows = [
+        (encrypt_value(json.dumps(definition, sort_keys=True)), json.dumps(state, sort_keys=True))
+        for definition, state in items
+    ]
+    db = await _get_db()
+    try:
+        ids = []
+        try:
+            for blob, state in rows:
+                cursor = await db.execute(
+                    "INSERT INTO proxies (definition_encrypted, state) VALUES (?, ?)", (blob, state)
+                )
+                ids.append(int(cursor.lastrowid))
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
+        return ids
+    finally:
+        await db.close()
+
+
 async def update_proxy_definition(proxy_id: int, definition: dict[str, Any]) -> bool:
     blob = encrypt_value(json.dumps(definition, sort_keys=True))
     db = await _get_db()
