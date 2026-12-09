@@ -31,7 +31,10 @@ DIGEST = "@sha256:" + "a" * 64
 
 
 def _fake_trivy(tmp_path: Path, broken: str = "") -> str:
-    """A Trivy stand-in: one CRITICAL, two HIGH and one LOW per image; fails on refs containing `broken`."""
+    """A Trivy stand-in: one CRITICAL, two HIGH and one LOW per image; fails on refs containing `broken`.
+
+    Simulates a fresh runner: `trivy version` only reports VulnerabilityDB after at least one `image` scan.
+    """
     report = {
         "ArtifactName": "IMAGE",
         "Metadata": {"OS": {"Family": "alpine", "Name": "3.22.1"}},
@@ -41,11 +44,18 @@ def _fake_trivy(tmp_path: Path, broken: str = "") -> str:
             {"Target": "no packages"},
         ],
     }
-    version = {"Version": "0.76.2", "VulnerabilityDB": {"Version": 2, "UpdatedAt": "2026-12-09T00:00:00Z"}}
+    version_no_db = {"Version": "0.76.2"}
+    version_with_db = {"Version": "0.76.2", "VulnerabilityDB": {"Version": 2, "UpdatedAt": "2026-12-09T00:00:00Z"}}
+    db_marker = tmp_path / ".trivy-db-downloaded"
     path = tmp_path / "trivy"
     path.write_text(
         "#!/bin/sh\n"
-        f"if [ \"$1\" = version ]; then echo '{json.dumps(version)}'; exit 0; fi\n"
+        'if [ "$1" = version ]; then\n'
+        f"  if [ -f \"{db_marker}\" ]; then echo '{json.dumps(version_with_db)}'; "
+        f"else echo '{json.dumps(version_no_db)}'; fi\n"
+        "  exit 0\n"
+        "fi\n"
+        f': > "{db_marker}"\n'
         "for ref; do :; done\n"
         f'if [ -n "{broken}" ] && case "$ref" in *{broken or "@@"}*) true;; *) false;; esac; then\n'
         "  echo 'FATAL unable to find the specified image' >&2; exit 1\n"
@@ -121,9 +131,10 @@ def test_a_full_scan_writes_counts_per_image_and_passes(tmp_path, capsys):
 def test_an_image_with_nothing_trivy_can_read_is_marked_not_clean(tmp_path):
     """A static binary on an empty base gives no Results: zero counts, but packages_found false."""
     trivy = tmp_path / "trivy-empty"
+    version = {"Version": "0.76.2", "VulnerabilityDB": {"Version": 2, "UpdatedAt": "2026-12-09T00:00:00Z"}}
     trivy.write_text(
         "#!/bin/sh\n"
-        'if [ "$1" = version ]; then echo \'{"Version": "0.76.2"}\'; exit 0; fi\n'
+        f"if [ \"$1\" = version ]; then echo '{json.dumps(version)}'; exit 0; fi\n"
         'echo \'{"ArtifactName": "x"}\'\n',
         encoding="utf-8",
     )
@@ -141,6 +152,7 @@ def test_findings_never_fail_the_run(tmp_path):
     """Hundreds of CRITICAL findings are information, not a failure."""
     services = _catalog(tmp_path)
     summary = {
+        "trivy": {"version": "0.76.2", "db_updated_at": "2026-12-09T00:00:00Z", "db_version": 2},
         "image_count": 3,
         "images": [
             {"image": ref, "counts": dict.fromkeys(scan.SEVERITIES, 500)} for ref in scan.pinned_images(services)
@@ -192,8 +204,24 @@ def test_an_empty_or_foreign_summary_fails(tmp_path, summary, error):
 
 def test_an_empty_catalog_read_fails_even_with_an_empty_summary(tmp_path):
     (tmp_path / "services").mkdir()
-    problems = scan.verify({"image_count": 0, "images": []}, scan.pinned_images(tmp_path / "services"))
+    summary = {
+        "trivy": {"version": "0.76.2", "db_updated_at": "2026-12-09T00:00:00Z", "db_version": 2},
+        "image_count": 0,
+        "images": [],
+    }
+    problems = scan.verify(summary, scan.pinned_images(tmp_path / "services"))
     assert problems == ["the catalog has no pinned images: the catalog read is broken"]
+
+
+def test_a_summary_without_trivy_db_date_fails(tmp_path):
+    services = _catalog(tmp_path)
+    summary = {
+        "trivy": {"version": "0.76.2", "db_updated_at": None, "db_version": None},
+        "image_count": 3,
+        "images": [{"image": ref, "counts": dict.fromkeys(scan.SEVERITIES, 0)} for ref in scan.pinned_images(services)],
+    }
+    problems = scan.verify(summary, scan.pinned_images(services))
+    assert problems == ["the summary has no Trivy version or DB date"]
 
 
 def test_the_workflow_runs_weekly_and_checks_the_summary_before_upload():
