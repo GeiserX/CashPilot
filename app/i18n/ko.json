@@ -1875,6 +1875,50 @@
     "text": "워커 URL이 루프백/링크 로컬/지정되지 않은 주소를 가리킵니다",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "요청 본문",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {작업 #개.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json 다운로드",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "스크립트와 에이전트는 관리자 API 키로 같은 스키마를 가져옵니다:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "페이지 및 로그인",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API 참조",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "엔드포인트 그룹",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "이 CashPilotClub 서버가 응답하는 모든 엔드포인트를 OpenAPI 스키마에서 읽어 보여 줍니다. 이 페이지와 스키마는 소유자와 관리자 API 키만 열 수 있습니다.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "매개변수",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "필수",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API 참조 - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "그래도 배포하시겠습니까?",
     "source": "816a7b90cc85"
@@ -11970,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "추천 코드 없이 제공업체 웹사이트 열기",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "API 참조",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "모든 엔드포인트, 그리고 스크립트가 관리자 API 키로 가져오는 OpenAPI 스키마.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "자세히 알아보기: 업데이트 버튼이 하는 일",

@@ -1875,6 +1875,50 @@
     "text": "Die Worker-URL zeigt auf eine Loopback-, Link-Local- oder unspezifizierte Adresse",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Anfragetext",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# Operation.} other {# Operationen.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json herunterladen",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Skripte und Agenten rufen dasselbe Schema mit dem Admin-API-Schlüssel ab:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Seiten und Anmeldung",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API-Referenz",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Endpunktgruppen",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Alle Endpunkte, auf die dieser CashPilotClub-Server antwortet, aus seinem OpenAPI-Schema gelesen. Nur der Eigentümer und der Admin-API-Schlüssel können diese Seite und das Schema öffnen.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parameter",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "erforderlich",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API-Referenz - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Trotzdem bereitstellen?",
     "source": "816a7b90cc85"
@@ -11970,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "Anbieter-Website ohne Empfehlungscode öffnen",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "API-Referenz",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Alle Endpunkte und das OpenAPI-Schema, das Skripte mit dem Admin-API-Schlüssel abrufen.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Mehr erfahren: was die Update-Schaltfläche macht",

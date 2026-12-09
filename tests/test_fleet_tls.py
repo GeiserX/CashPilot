@@ -457,6 +457,8 @@ async def test_heartbeat_gets_the_same_answer_as_on_the_dashboard_port(listener)
         ("GET", "/"),
         ("GET", "/docs"),
         ("GET", "/openapi.json"),
+        ("GET", "/api/openapi.json"),
+        ("GET", "/api/docs"),
         ("GET", "/api/health"),
         ("GET", "/static/css/style.css"),
         ("GET", "/api/workers/heartbeat"),

@@ -38,8 +38,9 @@
    no page has ever highlighted its own nav item (CashPilot-yhkl). The page name
    is already declared by each child through {% raw %}{% block page %}{% endraw %},
    which is what <body data-page> uses, so derive it here rather than making
-   every route pass a second copy of the same string. #}
-{% set active_page = self.page() %}
+   every route pass a second copy of the same string. A page reached from another
+   page's nav item (the API reference, from Settings) sets nav_page to light that one. #}
+{% set active_page = nav_page if nav_page is defined else self.page() %}
 
   <!-- One bar, no sidebar: the page is the fleet, the chrome stays out of its way. -->
   <div class="main-content">
