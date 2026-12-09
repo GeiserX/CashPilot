@@ -372,7 +372,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.REPO }}
           readme-filepath: images/xmrig/README.md
-          short-description: "Unofficial XMRig for CashPilot: upstream built from its XMRig-signed release commit, amd64 and arm64"
+          short-description: "Unofficial XMRig for CashPilotClub, built from the XMRig-signed release commit, amd64 and arm64"
 
   bump:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
