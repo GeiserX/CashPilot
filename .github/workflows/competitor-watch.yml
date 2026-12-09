@@ -1,0 +1,62 @@
+name: Competitor Watch
+
+# Weekly read of the five rival projects' catalogue files (money4band,
+# income-generator, InternetIncome, CashFactory, home-assistant-passive-income).
+# It rebuilds the overlap table in the run summary, pinned to the commit it read
+# in each rival, and opens one issue per provider a rival ships that we neither
+# list nor have recorded in scripts/competitor_aliases.yml. It never writes to
+# the repository and never touches CashPilot-Desktop's catalogue sync.
+
+on:
+  schedule:
+    - cron: "41 6 * * 1" # Mondays, 06:41 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Report what it would open, open nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: competitor-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      # The negative control: a fixture where InternetIncome adds one provider
+      # we lack. The run must decide to open exactly that issue, or the watcher
+      # has gone blind and this job fails before the real read.
+      - name: The watcher still sees a new provider (fixture)
+        run: |
+          python scripts/competitor_watch.py --fixtures tests/fixtures/competitor_watch | tee fixture.txt
+          grep -q "OPEN ISSUE: Shinynet (ii)" fixture.txt
+
+      - name: Read the rival catalogues
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python scripts/competitor_watch.py --dry-run
+          else
+            python scripts/competitor_watch.py
+          fi

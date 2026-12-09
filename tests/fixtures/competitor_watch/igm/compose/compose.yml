@@ -1,0 +1,7 @@
+services:
+  honeygain:
+    image: honeygain/honeygain
+    environment: !override
+      - A=1
+  watchtower-igm:
+    image: x

@@ -202,6 +202,7 @@ nav = [
           { "Per-IP device limits" = "research/per-ip-device-limits.md" },
           { "Our own payouts" = "research/our-payouts.md" },
           { "Self-hosting operability review" = "research/self-hosting-operability.md" },
+          { "Rival catalogues" = "research/competitor-overlap.md" },
         ] },
     ] },
   { Development = [
