@@ -141,6 +141,18 @@ We list the gaps so that you can decide with all the facts. The details are in [
 - `tests/test_setup_token.py`, `tests/test_cleartext_refusal.py`, `tests/test_custom_services.py`, `tests/test_secret_env.py` and `tests/test_image_updates.py` cover the other rows.
 - `tests/test_beads_batch_69.py` fails if the worker's volume and the UI's `/data` are merged.
 
+### Last verified by CI
+
+Each row below reads its date from `/verified.json`, written by CI after running the control's tests on `main` (and weekly on schedule). If the stamp has not been published yet, the cell shows `not yet verified`.
+
+| Control | Tests run | Status |
+|---|---|---|
+| Socket proxy and no privileged mode | `tests/test_socket_proxy.py`, `tests/test_worker_api_coverage.py` | <span data-verified-control="socket_proxy">not yet verified</span> |
+| LAN fence on new installs | `tests/test_lan_fence.py` (`TestTheRuleset`, `TestModes`) | <span data-verified-control="lan_fence">not yet verified</span> |
+| Minimum capabilities and earner hardening | `tests/test_worker_resources.py` (`TestDeployRawHardening`, `TestCapabilitiesArePerSlug`) | <span data-verified-control="min_capabilities">not yet verified</span> |
+| Deployable catalogue images pinned by digest | `tests/test_catalog_image_pins.py` | <span data-verified-control="digest_pinning">not yet verified</span> |
+| Logins encrypted at rest (Fernet) | `tests/test_encryption_key.py` | <span data-verified-control="encrypted_logins">not yet verified</span> |
+
 To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md). Do not open a public issue.
 
 [compose-bind]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L42-L43
