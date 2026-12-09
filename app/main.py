@@ -173,6 +173,22 @@ def _spawn(coro) -> asyncio.Task:
     return task
 
 
+def _queue_ip_quality(ip: str | None) -> None:
+    """Start a background quality lookup for an egress address the UI has just learned.
+
+    Nothing happens when lookups are off (``CASHPILOT_IP_REPUTATION_URL`` empty),
+    for a private address, for one with a cached verdict, or for one already
+    being looked up. Never blocks and never raises: the page reads the cache.
+    """
+    try:
+        addr = ipgeo.claim_lookup(egress.public_ip(ip))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Could not queue an IP quality lookup: %s", type(exc).__name__)
+        return
+    if addr:
+        _spawn(ipgeo.classify_ip_in_thread(addr))
+
+
 # Login rate limiting moved to app.login_rate_limit (bead sux) — it was the last
 # thing the routers genuinely needed from this module, and extracting it is what
 # breaks the main -> routers -> main import cycle.
@@ -9506,6 +9522,8 @@ async def api_test_proxy(
             "last_test": {"ok": True, "at": now_iso, "worker": box, "error": ""},
         },
     )
+    # The test is the one place a rotating proxy's exit is looked up.
+    _queue_ip_quality(exit_ip)
     return {"exit_ip": exit_ip, "country": country, "ms": result.get("ms"), "worker": box}
 
 
@@ -10434,6 +10452,10 @@ async def _account_proxy_traffic(worker_id: int, entries: list[Any]) -> None:
                 continue
             state, crossed = proxies.account(proxy["state"], proxy["definition"], worker_id, counted, now)
             await database.update_proxy_state(proxy_id, state)
+        # A proxy's exit, seen from inside its tunnel. A rotating proxy has a new
+        # one on every reading, so it is looked up only when tested.
+        if not (proxy["definition"] or {}).get("rotating"):
+            _queue_ip_quality(state.get("last_exit_ip"))
         if not state.get("capped_at"):
             # A reset whose start failed leaves the copy marked as the cap's and
             # down; while the proxy stays uncapped, every heartbeat tries again.
@@ -11471,6 +11493,11 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
     _require_auth_api(request)
     workers = [_decoded_worker(w) for w in await database.list_workers()]
     groups = egress.group_by_egress(workers)
+    if check_ip_quality:
+        # Off the event loop: each lookup can take seconds. The verdicts land in
+        # the cache, which classify_egress_ip reads below.
+        claimed = [a for a in {ipgeo.claim_lookup(g["egress_ip"]) for g in groups} if a]
+        await asyncio.gather(*(ipgeo.classify_ip_in_thread(a) for a in claimed))
     return {
         "groups": [
             {
@@ -11480,7 +11507,6 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
                 "ip_quality": egress.classify_egress_ip(
                     g["egress_ip"],
                     fallback_network_type=g["network_type"],
-                    lookup=check_ip_quality,
                 ),
                 "shared": g["shared"],
                 "worker_count": g["worker_count"],
@@ -14863,6 +14889,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
             raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
         raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
     metrics.record_heartbeat(body.name)
+    # The box's own line: look up its quality once per new address, in the
+    # background. A phone is skipped: its carrier address moves with it.
+    if isinstance(body.system_info, dict) and not _is_phone(body.system_info):
+        _queue_ip_quality(body.system_info.get("egress_ip"))
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
     # minute of data.

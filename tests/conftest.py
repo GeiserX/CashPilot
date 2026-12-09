@@ -25,6 +25,10 @@ os.environ.setdefault("CASHPILOT_ISOLATION", "off")
 # opens it on purpose, on an ephemeral loopback port. Set, not defaulted: a value
 # inherited from the shell would otherwise bind a real port in every such test.
 os.environ["CASHPILOT_FLEET_PORT"] = "off"
+# Heartbeats and proxy tests start a background IP quality lookup
+# (app/ipgeo.py). The suite must never send an address to the real service, so
+# lookups are off; tests/test_ip_quality_lookup_fires.py turns them on, mocked.
+os.environ["CASHPILOT_IP_REPUTATION_URL"] = ""
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
