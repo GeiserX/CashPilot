@@ -11,6 +11,7 @@ For bug reports and feature requests, open an issue on GitHub.
 
 For UI work, `uv run python scripts/ui_demo_seed.py /tmp/cp-demo --serve 8100` serves the app with invented demo data (login `demo` / `demo-password-1`), and never touches a real data dir.
 `node scripts/ui_screenshots.mjs http://127.0.0.1:8100 /tmp/shots all` then takes full-page shots of every page and state in every theme in `app/themes.json`: Classic night (the default, no suffix), then `-dark`, `-light`, `-sunrise` and `-warm`. Pass one theme id instead of `all` for just that one. `CP_SCALE=2` takes retina shots, `CP_SHOT_ONLY=<regex>` picks states.
+`node scripts/ui_demo_export.mjs http://127.0.0.1:8100 /tmp/demo` writes the read-only web demo: the pages a viewer sees (signed in as `guest`), their assets and every API answer they read, as static files to serve under `/demo/`. The site at cashpilot.club/demo/ is this output. Re-export it after a UI change so the demo and the README screenshots show the same data.
 
 ## Translating the docs
 
