@@ -95,7 +95,7 @@ flowchart LR
 | A deploy binds `/etc`, `/var/run` or another system folder | System folders are blocked. You can open a specific service folder, never a whole root | [app/worker_api.py][volume-roots] |
 | An earner takes the GPU on a host whose default runtime is `nvidia` | Every container without a catalog GPU grant gets `NVIDIA_VISIBLE_DEVICES=void` | [app/gpu.py][gpu-void] |
 | A custom image you add gets extra rights | A custom service can carry no ports, capabilities, devices, network mode or privileged mode | [app/custom_services.py][custom] |
-| An earner's password shows in `docker inspect` | With `CASHPILOT_EARNER_SECRETS=file`, the worker keeps most catalog passwords out of Docker's container config | [app/secret_env.py][secret-env] |
+| An earner's password shows in `docker inspect` | On a new install, and on an upgraded one once switched in Settings, the worker keeps most catalog passwords out of Docker's container config (`CASHPILOT_EARNER_SECRETS` overrides it) | [app/secret_env.py][secret-env] |
 | A deploy or delete destroys a wallet or node identity | The worker refuses to delete a critical volume without an approval the UI signs after the owner's password check | [app/worker_api.py][critical] |
 | A provider pushes a broken build under the same tag | The daily image update watches each new container for 2 minutes. If it stops, restarts, turns unhealthy or logs a known failure, the worker starts the old container again, and tells you if that fails too. This does not catch a malicious build that keeps running. Images pinned by digest move only with a CashPilot release | [app/image_updates.py][image-updates] |
 
@@ -121,7 +121,9 @@ flowchart LR
 
 We list the gaps so that you can decide with all the facts. The details are in [security defaults](security-defaults.md#docker-socket-proxy).
 
-- The socket proxy is not yet a full root boundary in every setup. Since sockguard 2.4.10 it binds a listed host path only as itself, so a symlink planted in a listed folder leads nowhere. But when one listed path sits inside another, counting `CASHPILOT_COMPOSE_DIR` as listed (a path inside the compose folder, or a path that holds it), a compromised worker can replace the inner one with a symlink and reach the host's `/`. With both unset, no host folder can be bound.
+- The socket proxy compares bind paths as text. Since sockguard 2.4.10 it binds a listed host path only as itself, so a symlink planted in a listed folder leads nowhere. With both `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` unset, no host folder can be bound.
+
+- Nested listed paths are refused at the worker's start. When one listed path sits inside another, counting `CASHPILOT_COMPOSE_DIR` as listed, a compromised worker could replace the inner one with a symlink through a container that binds the outer one, and reach the host's `/`. So a worker behind the proxy does not start with such a list, or with an entry that is `/`, holds the socket, or is a system folder ([app/orchestrator.py][bind-list], `tests/test_bind_list_guard.py`).
 - The raw socket still reaches two places. The one-shot `cashpilot-migrate` holds it as root, with no network and every capability dropped, each time `docker compose up` runs. It starts before the proxy and exits ([docker-compose.yml][compose-migrate]). The TrueNAS app does not ship the proxy yet, so there the worker gets the raw socket ([app stores](app-stores.md)).
 - A compromised worker controls its own earners. It can stop them, read their logs and environment, and delete their volumes, including the critical ones, through Docker directly.
 - A compromised worker can start a container on host networking with `NET_ADMIN`. That container can change the host's network settings and take an earner off the fence. The owner label does not stop it, because the LAN fence's own helper needs the same rights.
@@ -173,6 +175,7 @@ To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/mai
 [volume-roots]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/worker_api.py#L1744-L1760
 [gpu-void]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/gpu.py#L54
 [custom]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/custom_services.py#L9-L15
+[bind-list]: https://github.com/GeiserX/CashPilot/blob/main/app/orchestrator.py
 [secret-env]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/secret_env.py#L1-L25
 [critical]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/worker_api.py#L3304-L3326
 [image-updates]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/image_updates.py#L19-L30

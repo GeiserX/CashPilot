@@ -108,6 +108,9 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
 
     ``kind`` is "docker", "android" or "desktop". ``mode`` is what the worker last reported ("file", "env", "unavailable" for
     a worker image without the shim), or None for a worker older than this.
+    ``source`` is "setting" when CASHPILOT_EARNER_SECRETS decides it and
+    "default" when the worker chose it, None for an older worker, and
+    ``can_switch`` says the worker takes the one-click switch to "file".
     ``in_file`` and ``in_config`` count the containers of services that have a
     secret (and do not opt out): the first got the file, the second still has
     the values in Docker's config and needs a redeploy (or the setting). Both are None
@@ -142,6 +145,10 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
         if not isinstance(info, dict):
             info = {}
         mode = info.get("earner_secrets")
+        # "default" when the worker chose the mode itself: an upgraded one on
+        # "env" then takes the one-click switch (POST /api/workers/{id}/earner-secrets).
+        source = info.get("earner_secrets_source")
+        features = info.get("features") if isinstance(info.get("features"), list) else []
         # What the box is, so the page can say "Android phone" and not offer Docker steps to it.
         kind = "android" if placement.is_android(info) else "desktop" if placement.is_desktop(info) else "docker"
         out.append(
@@ -151,6 +158,8 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
                 "status": worker.get("status") or "",
                 "kind": kind,
                 "mode": mode if mode in ("file", "env", "unavailable") else None,
+                "source": source if source in ("setting", "default") else None,
+                "can_switch": kind == "docker" and "earner_secrets_switch" in features,
                 "in_file": in_file if shaped or not containers else None,
                 "in_config": in_config if shaped or not containers else None,
             }

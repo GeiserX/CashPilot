@@ -7245,6 +7245,8 @@ const CP = (() => {
 
   // The boxes whose steps are open, by worker id: a reload keeps them open.
   const _earnerStepsOpen = new Set();
+  // The one-click switch to file mode, by worker id: {busy}, {done} or {error}.
+  const _earnerSwitch = {};
 
   // The steps for one box, ticked from what it reports: steps 1 and 2 once its
   // mode is "file", step 3 once nothing is left in its container settings.
@@ -7299,6 +7301,11 @@ const CP = (() => {
       const open = _earnerStepsOpen.has(String(row.worker_id));
       const steps = `<button type="button" class="btn btn-secondary btn-sm" aria-expanded="${open}" data-action="toggleEarnerSteps" data-a1="${wid}">${escapeHtml(open ? t('app.es.hide_steps') : t('app.es.show_steps'))}</button>`;
       const updates = `<a class="btn btn-ghost btn-sm" href="#set-about">${escapeHtml(t('app.es.go_updates'))}</a>`;
+      // An upgraded Docker worker that chose "env" itself (CASHPILOT_EARNER_SECRETS
+      // unset) takes the switch in one click, and the redeploys that follow.
+      const sw = _earnerSwitch[String(row.worker_id)];
+      const canSwitch = kind === 'docker' && row.can_switch && row.source === 'default' && !(sw && sw.busy);
+      const switchBtn = label => `<button type="button" class="btn btn-primary btn-sm" data-action="switchEarnerSecrets" data-a1="${wid}">${escapeHtml(label)}</button>`;
       let what;
       let stepsOffered = false;
       if (mode === 'phone') what = `<span>${escapeHtml(t('app.es.do.phone'))}</span>`;
@@ -7315,12 +7322,18 @@ const CP = (() => {
       else if (mode === 'file' && counted && inConfig === 0) what = `<span class="text-ok">${escapeHtml(t('app.es.do.nothing'))}</span>`;
       // On, but the box does not count its earners: nothing more to say about them.
       else if (mode === 'file' && !counted) what = `<span>${escapeHtml(t('app.es.do.file_on'))}</span>`;
+      else if (mode === 'file' && canSwitch) what = `<div class="grp"><span>${escapeHtml(t('app.es.do.redeploy', { n: inConfig }))}</span>${switchBtn(t('app.es.switch.move'))}</div>`;
       else if (mode === 'file') {
         stepsOffered = true;
         what = `<div class="grp"><span>${escapeHtml(t('app.es.do.redeploy', { n: inConfig }))}</span>${steps}</div>`;
-      } else {
+      } else if (canSwitch) what = `<div class="grp"><span>${escapeHtml(t('app.es.switch.offer'))}</span>${switchBtn(t('app.es.switch.turn_on'))}</div>`;
+      else {
         stepsOffered = true;
         what = `<div class="grp"><span>${escapeHtml(t('app.es.do.turn_on'))}</span>${steps}</div>`;
+      }
+      if (sw) {
+        const tone = sw.error ? 'text-fail' : sw.busy ? 'muted' : 'text-ok';
+        what += `<div class="${tone}" role="status">${escapeHtml(sw.error || sw.busy || sw.done)}</div>`;
       }
       const shown = open && stepsOffered;
       return `<tr${shown ? ' class="row-open"' : ''} data-es-worker="${wid}">
@@ -7349,6 +7362,65 @@ const CP = (() => {
       box.innerHTML = `<p class="text-fail">${escapeHtml(t('app.es.load_failed', { error: err.message }))}</p>`;
       settingsNote('earners', null);
     }
+  }
+
+  // The one-click switch for an upgraded Docker worker, as the Fleet page turns
+  // the LAN fence on: the worker records file mode, then each earner that still
+  // keeps a password in Docker's config is redeployed from its recorded spec,
+  // and the worker is asked again which ones still do.
+  async function switchEarnerSecrets(workerId) {
+    const id = String(workerId);
+    const row = (_earnerRows || []).find(r => String(r.worker_id) === id) || {};
+    const render = () => {
+      const el = document.getElementById('earner-secrets-container');
+      if (el) el.innerHTML = earnerSecretsHtml(_earnerRows);
+    };
+    if (row.mode !== 'file' && !confirm(t('app.es.switch.confirm', { box: row.worker || '' }))) return;
+    _earnerSwitch[id] = { busy: t('app.es.switch.turning_on') };
+    render();
+    const url = `/api/workers/${encodeURIComponent(id)}/earner-secrets`;
+    let report;
+    try {
+      report = await api(url, { method: 'POST' });
+    } catch (err) {
+      _earnerSwitch[id] = { error: t('app.es.switch.on_failed', { error: err.message }) };
+      render();
+      return;
+    }
+    const slugs = report.in_config || [];
+    // One earner that cannot be redeployed must not keep the rest in Docker's config.
+    const moved = [];
+    const failed = [];
+    for (let i = 0; i < slugs.length; i++) {
+      const slug = slugs[i];
+      _earnerSwitch[id] = { busy: t('app.es.switch.moving', { slug, i: i + 1, n: slugs.length }) };
+      render();
+      try {
+        await api(`/api/deploy/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(id)}`, { method: 'POST', body: { replace_existing: true } });
+        moved.push(slug);
+      } catch (err) {
+        failed.push(t('app.es.switch.failed_item', { slug, error: err.message }));
+      }
+    }
+    // A deploy that passed is not proof: an earner the worker could not start
+    // from a file (docs/earner-secrets.md) is started the old way.
+    if (moved.length) {
+      try {
+        report = await api(url, { method: 'POST' });
+        const left = new Set(report.in_config || []);
+        for (const slug of moved.filter(s => left.has(s))) {
+          moved.splice(moved.indexOf(slug), 1);
+          failed.push(t('app.es.switch.still_in_config', { slug }));
+        }
+      } catch (err) {
+        for (const slug of moved.splice(0)) failed.push(t('app.es.switch.not_confirmed', { slug, error: err.message }));
+      }
+    }
+    const later = [...(report.in_config_stopped || []), ...(report.in_config_copies || [])];
+    let done = moved.length ? t('app.es.switch.on_moved', { names: moved.join(', ') }) : t('app.es.switch.on');
+    if (later.length) done += ` ${t('app.es.switch.later', { names: later.join(', ') })}`;
+    _earnerSwitch[id] = failed.length ? { error: t('app.es.switch.on_partial', { done, failed: failed.join('; ') }) } : { done };
+    await loadEarnerSecrets();
   }
 
   function toggleEarnerSteps(workerId) {
@@ -9040,6 +9112,7 @@ const CP = (() => {
     loadEarnerSecrets,
     earnerSecretsHtml,
     toggleEarnerSteps,
+    switchEarnerSecrets,
     toggleSettingsIndex,
     openCollectorSection,
     openEncryptionKeyMove,
