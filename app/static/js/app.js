@@ -4304,16 +4304,23 @@ const CP = (() => {
       manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
+    // A real checkbox inside the card, as on the categories step: Tab reaches
+    // each card in order, Space ticks it, and a screen reader reads the name
+    // and whether it is picked. The card's own click stays the mouse's way in;
+    // Space on the box clicks it too, so both go through toggleWizardService.
+    const id = `wiz-svc-${escapeHtml(svc.slug)}`;
     return `
-    <div class="${classes.join(' ')}" data-slug="${svc.slug}" data-action="toggleWizardService" data-a1="${svc.slug}">
+    <div class="${classes.join(' ')}" data-slug="${escapeHtml(svc.slug)}" data-action="toggleWizardService" data-a1="${escapeHtml(svc.slug)}">
+      <input type="checkbox" class="wizard-service-cb" value="${escapeHtml(svc.slug)}"${isSelected ? ' checked' : ''}
+        aria-labelledby="${id}-name" aria-describedby="${id}-desc">
       <div class="service-card-header">
-        <div class="service-icon">${(svc.name || '?')[0]}</div>
+        <div class="service-icon" aria-hidden="true">${escapeHtml((svc.name || '?')[0])}</div>
         <div>
-          <div class="service-name">${escapeHtml(svc.name)}</div>
+          <div class="service-name" id="${id}-name">${escapeHtml(svc.name)}</div>
           <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
         </div>
       </div>
-      <div class="service-desc">${escapeHtml(svc.short_description || '')}</div>
+      <div class="service-desc" id="${id}-desc">${escapeHtml(svc.short_description || '')}</div>
       ${manualNotice}
       <div class="service-meta">
         ${svc.requirements && svc.requirements.residential_ip ? `<span class="badge badge-residential">${svc.requirements.vps_ip === true ? t('app.wiz.residential_preferred') : t('app.wiz.residential')}</span>` : ''}
@@ -4344,6 +4351,10 @@ const CP = (() => {
       wizardState.selectedServices.push(slug);
       card?.classList.add('selected');
     }
+    // The card's checkbox says the same, for the keyboard and a screen reader.
+    // Space on it has already flipped it; a click on the card has not.
+    const box = card?.querySelector('.wizard-service-cb');
+    if (box) box.checked = idx < 0;
   }
 
   async function loadWizardSetupForms() {
