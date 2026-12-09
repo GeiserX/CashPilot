@@ -3868,6 +3868,21 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Daily rewards auto-claim (app/routers/claims.py, docs/daily-rewards.md).
+    # The tick only compares each service's next_attempt_at, where the jitter
+    # lives, and acts for none until the owner switches one on. Two minutes and
+    # 45 seconds out of step with the whole-minute jobs, as the health check is,
+    # so its writes never meet theirs. Not run at startup.
+    scheduler.add_job(
+        claims_router.claims_tick,
+        "interval",
+        minutes=30,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=45),
+        id="claims_tick",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # A backup file uploaded for a restore and then left goes at
     # RESTORE_UPLOAD_TTL on its own timer (_restore_expire); this sweep also
     # deletes a file in the folder no upload of this process knows.
@@ -11348,6 +11363,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     passes. Every role sees it, as on Money waiting, and Done there or here
     hides it for the household. ``tax_export``: the yearly income-export
     reminder, to the owner only, because only the owner can download it.
+    ``claim``: an auto-claim that stopped and needs the owner
+    (claims_router.bell), to the owner only, because only the owner can
+    press Resume.
     """
     now = await _obligations_now()
     today = now.date()
@@ -11379,6 +11397,13 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
                     "can_done": item.can_done,
                 }
             )
+    if owner:
+        # Auto-claim stopped and waits for Resume: listed here even when the
+        # push failed, waits for quiet hours or is switched off.
+        try:
+            entries.extend(await claims_router.bell(locale))
+        except Exception as exc:  # noqa: BLE001 - the other reminders still show
+            logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
         entries.append(
             {
@@ -17487,6 +17512,9 @@ app.include_router(api_docs_router.router)
 obligations_router.evaluate = lambda: _evaluate_obligations()
 notifications_router.now = lambda: _obligations_now()
 claims_router.local_now = lambda: _obligations_now()
+# Alert kind "claim" (notify_prefs "reminders"): a claim the job made, or a
+# pause that needs the owner. Looked up at call time, as the lines above.
+claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
 
 
 async def _claims_in_use() -> set[str]:

@@ -6243,6 +6243,10 @@
     "text": "CashPilotClub はこの報酬を受け取れません。代わりにプロバイダーのページを開いてください。",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "このサービスの自動受け取りは一時停止していません。",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "保存済みのログインで CashPilotClub に受け取りを許可できるのはオーナーだけです。",
     "source": "26b798516d29"
@@ -6255,9 +6259,29 @@
     "text": "前回の試行が失敗したため、CashPilotClub は数分待ってからプロバイダーに再度問い合わせます。",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub は保存済みのログインで {name} にサインインし、報酬を受け取れるようになったら受け取ります。受け取りは {window}に最大 1 回です。{name} の規約はこれを禁止していませんが、言及もしていません。いつでもオフにできます。",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "オンにする",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "CashPilotClub が {name} を代わりに受け取ってもよいですか?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub は代わりに受け取りません。{name} の規約では、自社のサイトやアプリ以外からのアクセスがすべて禁止されています。",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "次の試行: 30 分以内",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "次の試行: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "{name} の規約では許可されていますが、CashPilotClub はまだ受け取りに対応していません。",
@@ -6271,6 +6295,26 @@
     "text": "{name} の規約で禁止されていないため、CashPilotClub が保存済みのログインで受け取れます。",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "自動受け取り: オン",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "1 日",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "1 か月",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {1 時間} other {# 時間}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "自動で受け取る",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "{host} の規約",
     "source": "6e976bbc6267"
@@ -6282,6 +6326,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub は代わりに受け取りません。{name} の規約で明確に許可されていません。",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — 要対応",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "今すぐチェック",
@@ -6359,6 +6407,46 @@
     "text": "{time} に開きました。受け取れましたか?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "自動受け取りを停止しました: {name} が保存済みのログインを拒否しました。設定でログインを修正してから、再開を押してください。",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "自動受け取りを停止しました: {name} が CAPTCHA を表示しました。{name} のページでご自身で受け取ってから、再開を押してください。",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "自動受け取りを停止しました: 直近の受け取りが失敗しました。{name} のページでご自身で受け取ってから、再開を押してください。",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "自動受け取りを停止しました。再開できるのはオーナーだけです。",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} が保存済みのログインを拒否したため、自動受け取りを停止しました。設定で {name} のログインを修正してから、CashPilotClub で再開を押してください。",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} が CAPTCHA を表示したため、自動受け取りを停止しました。{name} のページでご自身で受け取ってから、CashPilotClub で再開を押してください。",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub が {name} の報酬を代わりに受け取りました。",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub が {name} を受け取りました",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "{name} の直近の受け取りが失敗したため、自動受け取りを停止しました。{name} のページでご自身で受け取ってから、CashPilotClub で再開を押してください。",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub で要対応: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "ログイン拒否",
     "source": "e9058a737ec5"
@@ -6391,6 +6479,14 @@
     "text": "スキップ",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "自動受け取りをオフにしました",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "再開",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "受け取り済み",
     "source": "ddcd2779294a"
@@ -6415,6 +6511,14 @@
     "text": "デイリー報酬",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "自動受け取りはオフです。",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "自動受け取りはオンです。",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "受け取りました。",
     "source": "d3cb6a6ed572"
@@ -6438,6 +6542,10 @@
   "claims.toast.not_due": {
     "text": "今は受け取るものがありません。",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "自動受け取りは 30 分以内に再試行します。",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "自動受け取り",

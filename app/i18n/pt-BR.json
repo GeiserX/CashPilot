@@ -6243,6 +6243,10 @@
     "text": "O CashPilotClub não consegue resgatar esta. Abra a página do provedor.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "O resgate automático não está pausado para este serviço.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Só o proprietário pode permitir que o CashPilotClub resgate com o login salvo.",
     "source": "26b798516d29"
@@ -6255,9 +6259,29 @@
     "text": "A última tentativa falhou, então o CashPilotClub espera alguns minutos antes de consultar o provedor de novo.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "O CashPilotClub vai entrar em {name} com o seu login salvo e resgatar a recompensa quando ela estiver disponível, no máximo uma vez a cada {window}. Os termos de {name} não proíbem isso, mas também não o mencionam. Você pode desativar quando quiser.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Ativar",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Deixar o CashPilotClub resgatar {name} para você?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "O CashPilotClub não a resgata por você: os termos de {name} proíbem qualquer acesso que não seja pelo próprio site ou app.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Próxima tentativa: em até 30 minutos",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Próxima tentativa: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "Os termos de {name} permitem, mas o CashPilotClub ainda não consegue resgatá-la.",
@@ -6271,6 +6295,26 @@
     "text": "Os termos de {name} não proíbem isso, então o CashPilotClub pode resgatá-la com o seu login salvo.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Resgate automático ativado",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "dia",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "mês",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {hora} one {# hora} many {# horas} other {# horas}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Resgatar automaticamente para mim",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Termos em {host}",
     "source": "6e976bbc6267"
@@ -6282,6 +6326,10 @@
   "claims.auto.unknown": {
     "text": "O CashPilotClub não a resgata por você: os termos de {name} não permitem isso claramente.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — precisa de você",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Verificar agora",
@@ -6359,6 +6407,46 @@
     "text": "Página aberta {time}. Você recebeu?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Resgate automático parado: {name} recusou o login salvo. Corrija o login em Configurações e depois pressione Retomar.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Resgate automático parado: {name} mostrou um captcha. Resgate-a você mesmo na página de {name} e depois pressione Retomar.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Resgate automático parado: os últimos resgates falharam. Resgate-a você mesmo na página de {name} e depois pressione Retomar.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Resgate automático parado. Só o proprietário pode retomá-lo.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} recusou o login salvo, então o resgate automático parou. Corrija o login de {name} em Configurações e depois pressione Retomar no CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} mostrou um captcha, então o resgate automático parou. Resgate-a você mesmo na página de {name} e depois pressione Retomar no CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "O CashPilotClub resgatou a recompensa de {name} para você.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "O CashPilotClub resgatou {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Os últimos resgates de {name} falharam, então o resgate automático parou. Resgate-a você mesmo na página de {name} e depois pressione Retomar no CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "O CashPilotClub precisa de você: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Login recusado",
     "source": "e9058a737ec5"
@@ -6391,6 +6479,14 @@
     "text": "Pulada",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Resgate automático desativado",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Retomar",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Resgatada",
     "source": "ddcd2779294a"
@@ -6415,6 +6511,14 @@
     "text": "Recompensas diárias",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "O resgate automático está desativado.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "O resgate automático está ativado.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Resgatada.",
     "source": "d3cb6a6ed572"
@@ -6438,6 +6542,10 @@
   "claims.toast.not_due": {
     "text": "Nada para resgatar agora.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "O resgate automático vai tentar de novo em até 30 minutos.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Resgate automático",

@@ -7,6 +7,7 @@ nothing reaches a provider.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import email.utils
 import json
 import random
@@ -214,6 +215,48 @@ class TestNextAttempt:
     @pytest.mark.parametrize("result", ["captcha", "auth", "failures"])
     def test_a_person_must_look_first(self, result):
         assert claims.next_attempt(MONTH, result, now=NOW, rng=random.Random(0)) is None
+
+
+class TestNextTry:
+    """When the job may act next (claims.next_try), as the job and the page both read it."""
+
+    def test_a_hold_later_than_the_next_attempt_wins(self):
+        state = {"next_attempt_at": (NOW - timedelta(minutes=1)).isoformat(),
+                 "hold_until": (NOW + timedelta(hours=2)).isoformat()}  # fmt: skip
+        assert claims.next_try(MONTH, state, NOW) == NOW + timedelta(hours=2)
+        state["next_attempt_at"] = (NOW + timedelta(hours=3)).isoformat()
+        assert claims.next_try(MONTH, state, NOW) == NOW + timedelta(hours=3)
+
+    def test_past_times_mean_now(self):
+        state = {"next_attempt_at": (NOW - timedelta(days=1)).isoformat(),
+                 "hold_until": (NOW - timedelta(minutes=1)).isoformat()}  # fmt: skip
+        assert claims.next_try(MONTH, state, NOW) is None
+        assert claims.next_try(MONTH, {}, NOW) is None
+
+    def test_every_time_next_attempt_can_name_is_kept(self):
+        for result in ("claimed", "not_due", "rate_limited", "error"):
+            for reward in (DAY, MONTH, ROLLING):
+                at = claims.next_attempt(reward, result, now=NOW, rng=random.Random(7), failures=30, retry_after=10**9)
+                assert at > NOW
+                assert claims.next_try(reward, {"next_attempt_at": at.isoformat()}, NOW) == at
+
+    def test_a_time_written_by_a_clock_that_ran_ahead_counts_as_now(self):
+        # Claimed on a clock that read March 2027, then NTP put it back.
+        at = claims.next_attempt(MONTH, "claimed", now=datetime(2027, 3, 5, tzinfo=UTC), rng=random.Random(1))
+        assert claims.next_try(MONTH, {"next_attempt_at": at.isoformat()}, NOW) is None
+        assert claims.next_try(DAY, {"next_attempt_at": (NOW + timedelta(days=3)).isoformat()}, NOW) is None
+
+    def test_a_hold_longer_than_any_backoff_is_ignored(self):
+        far = {"hold_until": (NOW + claims.BACKOFF_MAX + timedelta(hours=1)).isoformat()}
+        assert claims.hold_until(far, NOW) is None and claims.next_try(MONTH, far, NOW) is None
+        near = {"hold_until": (NOW + claims.BACKOFF_MAX).isoformat()}
+        assert claims.hold_until(near, NOW) == NOW + claims.BACKOFF_MAX
+
+    def test_the_row_shows_the_later_of_the_two(self):
+        state = {"auto_enabled": 1, "next_attempt_at": (NOW - timedelta(minutes=5)).isoformat(),
+                 "hold_until": (NOW + timedelta(hours=2)).isoformat()}  # fmt: skip
+        item = _eval(MONTH, state=state, has_adapter=True, has_credentials=True)
+        assert item.auto["next_attempt_at"] == (NOW + timedelta(hours=2)).isoformat()
 
 
 def test_scrub_keeps_no_on_chain_id_and_no_email():
@@ -770,3 +813,457 @@ def test_a_row_from_a_clock_that_ran_ahead_does_not_hide_the_real_claim():
 def test_claim_state_refuses_unknown_columns():
     with pytest.raises(ValueError):
         asyncio.run(database.set_claim_state("acme", auto_enabled=1, password="x"))
+
+
+# ---------------------------------------------------------------------------
+# Auto-claim: the switch, Resume and the job, on a fake clock
+# ---------------------------------------------------------------------------
+
+
+class Clock:
+    """router._now, moved by hand."""
+
+    def __init__(self, at):
+        self.at = at
+
+    def __call__(self):
+        return self.at
+
+
+@pytest.fixture
+def auto(api):
+    from app.routers import claims as router
+
+    client, adapter = api
+    clock = Clock(NOW)
+    pushed = AsyncMock(return_value=True)
+    with (
+        patch.object(router, "_now", clock),
+        patch.object(router, "push", pushed),
+        # A fresh lock on each test's loop: a lock that once waited is bound to that loop.
+        patch.object(router, "claim_lock", asyncio.Lock()),
+    ):
+        yield client, adapter, clock, pushed
+
+
+def _tick(seed=1):
+    from app.routers import claims as router
+
+    asyncio.run(router.claims_tick(rng=random.Random(seed)))
+
+
+def _state(slug="mysterium"):
+    return asyncio.run(database.get_claim_state()).get(slug) or {}
+
+
+def _audit():
+    return [(e["action"], e["target"]) for e in asyncio.run(database.get_audit_events())]
+
+
+def _switch(client, enabled, role="owner", slug="mysterium"):
+    with _as(role):
+        return client.put(f"/api/claims/{slug}/auto", json={"enabled": enabled})
+
+
+def _at(key, slug="mysterium"):
+    return datetime.fromisoformat(_state(slug)[key])
+
+
+class TestAutoSwitch:
+    @pytest.mark.parametrize("role", ["writer", "readonly"])
+    def test_only_the_owner_can_switch_it(self, auto, role):
+        client, *_ = auto
+        assert _switch(client, True, role).status_code == 403
+        assert not _state().get("auto_enabled")
+
+    def test_refused_where_it_is_not_offered(self, auto):
+        client, *_ = auto
+        res = _switch(client, True, slug="honeygain")
+        assert res.status_code == 409 and "forbid" in res.json()["detail"]
+        from app.routers import claims as router
+
+        with patch.object(router.database, "get_config", AsyncMock(return_value={})):
+            res = _switch(client, True)
+        assert res.status_code == 409 and "Settings" in res.json()["detail"]
+        assert not _state().get("auto_enabled") and not _state("honeygain").get("auto_enabled")
+
+    def test_enabled_must_be_a_real_boolean(self, auto):
+        client, *_ = auto
+        assert _switch(client, "yes").status_code == 422
+
+    def test_on_starts_clean_and_off_stops_it_each_with_an_audit_row(self, auto):
+        client, *_ = auto
+        asyncio.run(database.set_claim_state("mysterium", paused="captcha", failures=2, posts=3))
+        res = _switch(client, True)
+        assert res.status_code == 200 and res.json()["auto"]["enabled"] is True
+        state = _state()
+        assert (state["auto_enabled"], state["enabled_by"], state["paused"], state["failures"], state["posts"]) == (
+            1,
+            1,
+            None,
+            0,
+            0,
+        )
+        assert _at("next_attempt_at") == NOW
+        assert _switch(client, True).status_code == 200  # no change, no second row
+        assert _switch(client, False).json()["auto"]["enabled"] is False
+        assert (_state()["auto_enabled"], _state()["next_attempt_at"]) == (0, None)
+        assert _audit() == [("reward_auto_off", "mysterium"), ("reward_auto_on", "mysterium")]
+
+
+class TestAutoTick:
+    def test_nothing_happens_until_the_owner_switches_it_on(self, auto):
+        _, adapter, _, pushed = auto
+        _tick()
+        assert adapter.claims == 0 and _log("mysterium") == [] and not pushed.called
+
+    def test_a_tick_claims_once_and_a_second_in_the_window_does_nothing(self, auto):
+        client, adapter, clock, pushed = auto
+        _switch(client, True)
+        _tick()
+        assert adapter.claims == 1
+        entry = _log("mysterium")[0]
+        assert (entry["trigger"], entry["result"], entry["amount"]) == ("auto", "claimed", 7.0)
+        opens = datetime(2027, 1, 1, tzinfo=UTC)
+        assert opens + timedelta(minutes=15) <= _at("next_attempt_at") <= opens + timedelta(hours=6)
+        assert pushed.await_count == 1
+        kind, subject, title, body, _ = pushed.await_args.args
+        assert (kind, subject) == ("claim", "mysterium:claimed") and "7" not in title + body
+        # Even when told to try again at once, a claimed window is never claimed twice.
+        asyncio.run(database.set_claim_state("mysterium", next_attempt_at=None))
+        clock.at = NOW + timedelta(days=3)
+        _tick()
+        assert adapter.claims == 1 and len(_log("mysterium")) == 1
+        assert _at("next_attempt_at") >= opens + timedelta(minutes=15)
+
+    def test_not_due_rechecks_in_about_six_hours_and_claims_nothing(self, auto):
+        client, adapter, clock, _ = auto
+        adapter.status_result = "not_due"
+        _switch(client, True)
+        _tick()
+        assert adapter.claims == 0 and _log("mysterium") == []
+        at = _at("next_attempt_at")
+        assert NOW + timedelta(hours=6) <= at <= NOW + timedelta(hours=7)
+        clock.at = NOW + timedelta(hours=5, minutes=59)
+        adapter.status_result = "due"
+        _tick()
+        assert adapter.claims == 0
+        clock.at = at
+        _tick()
+        assert adapter.claims == 1
+
+    def test_rate_limited_backs_off_and_honours_retry_after(self, auto):
+        client, adapter, clock, _ = auto
+
+        async def claim():
+            adapter.claims += 1
+            return claim_adapters.Outcome("rate_limited", detail="HTTP 429", retry_after=7200)
+
+        adapter.claim = claim
+        _switch(client, True)
+        _tick()
+        state = _state()
+        assert (state["failures"], state["posts"], state["paused"]) == (1, 1, None)
+        at = _at("next_attempt_at")
+        assert NOW + timedelta(hours=2) <= at <= NOW + timedelta(hours=2, minutes=10)
+        clock.at = NOW + timedelta(hours=1)
+        _tick()
+        assert adapter.claims == 1
+        clock.at = at
+        _tick()
+        assert adapter.claims == 2 and _state()["failures"] == 2
+
+    def test_a_captcha_pauses_and_pushes_never_retries_and_resume_clears_it(self, auto):
+        client, adapter, clock, pushed = auto
+        adapter.claim_result = "captcha"
+        _switch(client, True)
+        _tick()
+        state = _state()
+        assert (state["paused"], state["next_attempt_at"]) == ("captcha", None)
+        kind, subject, title, body, _ = pushed.await_args.args
+        assert (kind, subject) == ("claim", "mysterium:captcha")
+        assert "needs you" in title and "captcha" in body and "Resume" in body
+        assert "https://" in body and "HTTP" not in body
+        with _as("owner"):
+            row = next(i for i in client.get("/api/claims").json()["items"] if i["slug"] == "mysterium")
+        assert row["state"] == "needs_you" and row["auto"]["paused"] == "captcha"
+        clock.at = NOW + timedelta(days=2)
+        _tick()
+        _tick()
+        assert adapter.claims == 1 and pushed.await_count == 1
+        with _as("writer"):
+            assert client.post("/api/claims/mysterium/resume").status_code == 403
+        with _as("owner"):
+            res = client.post("/api/claims/mysterium/resume")
+            assert res.status_code == 200 and res.json()["auto"]["paused"] is None
+            assert client.post("/api/claims/mysterium/resume").status_code == 409
+        state = _state()
+        assert (state["paused"], state["failures"], state["posts"], state["notify_pending"]) == (None, 0, 0, None)
+        assert _at("next_attempt_at") == clock.at
+        assert ("reward_auto_resume", "mysterium") in _audit()
+        adapter.claim_result = "claimed"
+        _tick()
+        assert adapter.claims == 2 and _log("mysterium")[0]["result"] == "claimed"
+
+    def test_resume_keeps_the_wait_the_provider_asked_for(self, auto):
+        client, adapter, clock, _ = auto
+        reads = {"n": 0}
+        real_status = adapter.status
+
+        async def status():
+            reads["n"] += 1
+            return await real_status()
+
+        async def claim():
+            adapter.claims += 1
+            return claim_adapters.Outcome("rate_limited", detail="HTTP 429", retry_after=21600)
+
+        adapter.status, adapter.claim = status, claim
+        _switch(client, True)
+        # Two claim requests already went out in this window: the third pauses.
+        asyncio.run(database.set_claim_state("mysterium", posts=2, posts_window=claims.window_key(MONTH, NOW, None)))
+        _tick()
+        assert (_state()["paused"], adapter.claims) == ("failures", 1)
+        held = _at("hold_until")
+        assert held == NOW + timedelta(hours=6)
+        clock.at = NOW + timedelta(minutes=10)
+        with _as("owner"):
+            res = client.post("/api/claims/mysterium/resume")
+        assert res.status_code == 200 and res.json()["auto"]["paused"] is None
+        # The page names the provider's time, not "within 30 minutes".
+        assert res.json()["auto"]["next_attempt_at"] == held.isoformat()
+        assert _at("hold_until") == held
+        reads["n"] = 0
+        clock.at = NOW + timedelta(hours=5)
+        _tick()
+        assert (reads["n"], adapter.claims) == (0, 1)
+        clock.at = held + timedelta(seconds=1)
+        _tick()
+        assert (reads["n"], adapter.claims) == (1, 2)
+
+    def test_a_next_try_from_a_clock_that_ran_ahead_does_not_stop_the_job(self, auto):
+        client, adapter, _, _ = auto
+        _switch(client, True)
+        # Claimed under a clock that read March 2027; the clock is now right.
+        ahead = claims.next_attempt(MONTH, "claimed", now=datetime(2027, 3, 5, tzinfo=UTC), rng=random.Random(1))
+        asyncio.run(database.set_claim_state("mysterium", next_attempt_at=ahead.isoformat()))
+        _tick()
+        assert adapter.claims == 1 and _log("mysterium")[0]["result"] == "claimed"
+
+    def test_a_next_try_this_month_still_waits(self, auto):
+        client, adapter, _, _ = auto
+        _switch(client, True)
+        asyncio.run(database.set_claim_state("mysterium", next_attempt_at=(NOW + timedelta(days=20)).isoformat()))
+        _tick()
+        assert adapter.claims == 0
+
+    def test_switched_off_during_the_status_read_sends_no_claim(self, auto):
+        client, adapter, _, _ = auto
+        real_status = adapter.status
+
+        async def status():
+            # The owner turns the switch off while the provider answers.
+            await database.set_claim_state("mysterium", auto_enabled=0)
+            return await real_status()
+
+        adapter.status = status
+        _switch(client, True)
+        _tick()
+        assert adapter.claims == 0 and _log("mysterium") == []
+
+    def test_a_push_no_target_took_is_sent_again_on_the_next_tick(self, auto):
+        client, adapter, clock, _ = auto
+        from app import main
+        from app.routers import claims as router
+
+        adapter.claim_result = "captcha"
+        send = AsyncMock(return_value=0)
+        with (
+            patch.object(router, "push", main._push_alert),
+            patch.object(main.notify, "send", send),
+            patch.object(main.notify, "is_enabled", return_value=True),
+            patch.object(main.notify_prefs, "_current", main.notify_prefs.defaults()),
+            patch.object(main, "_obligations_now", AsyncMock(return_value=datetime(2026, 12, 9, 12, tzinfo=UTC))),
+        ):
+            _switch(client, True)
+            _tick()
+            assert send.await_count == 1 and _state()["paused"] == "captcha"
+            # No target took it: kept, and the alert row is gone so nothing dedupes it.
+            assert _state()["notify_pending"] == "captcha"
+            send.return_value = 1
+            clock.at = NOW + timedelta(minutes=30)
+            _tick()
+            assert send.await_count == 2 and _state()["notify_pending"] is None
+            assert "captcha" in send.await_args.args[1]
+            clock.at = NOW + timedelta(hours=3)
+            _tick()
+            assert send.await_count == 2 and adapter.claims == 1
+
+    def test_quiet_hours_hold_a_claim_push_until_they_end(self, auto):
+        client, adapter, clock, _ = auto
+        from app import main
+        from app.routers import claims as router
+
+        send = AsyncMock(return_value=1)
+        local = AsyncMock(return_value=datetime(2026, 12, 9, 2, tzinfo=UTC))
+        with (
+            patch.object(router, "push", main._push_alert),
+            patch.object(main.notify, "send", send),
+            patch.object(main.notify, "is_enabled", return_value=True),
+            # Quiet hours 21:00-09:00 and "Urgent problems only": a claim is no problem.
+            patch.object(
+                main.notify_prefs,
+                "_current",
+                main.notify_prefs.normalize(
+                    {
+                        "quiet": {
+                            "on": True,
+                            "from": "21:00",
+                            "to": "09:00",
+                            "days": list(range(7)),
+                            "let_through": "urgent",
+                        }
+                    }
+                ),
+            ),  # fmt: skip
+            patch.object(main, "_obligations_now", local),
+        ):
+            _switch(client, True)
+            _tick()
+            assert adapter.claims == 1 and send.await_count == 0
+            assert _state()["notify_pending"] == "claimed"
+            clock.at = NOW + timedelta(minutes=30)
+            _tick()
+            assert send.await_count == 0
+            local.return_value = datetime(2026, 12, 9, 9, 30, tzinfo=UTC)
+            clock.at = NOW + timedelta(hours=7)
+            _tick()
+            assert send.await_count == 1 and _state()["notify_pending"] is None
+            assert adapter.claims == 1
+
+    def test_the_owners_bell_lists_a_pause_until_resume(self, auto):
+        client, adapter, _, pushed = auto
+        adapter.claim_result = "captcha"
+        pushed.return_value = False
+        _switch(client, True)
+        _tick()
+
+        def bell(role):
+            with _as(role):
+                alerts = client.get("/api/collector-alerts").json()["alerts"]
+            return [a for a in alerts if a.get("kind") == "reminder" and a.get("category") == "claim"]
+
+        (entry,) = bell("owner")
+        assert entry["slug"] == "mysterium" and "captcha" in entry["error"] and entry["url"].startswith("https://")
+        assert bell("writer") == []
+        with _as("owner"):
+            assert client.post("/api/claims/mysterium/resume").status_code == 200
+        assert bell("owner") == []
+
+    def test_a_refused_login_pauses_with_auth(self, auto):
+        client, adapter, _, pushed = auto
+        adapter.claim_result = "auth"
+        _switch(client, True)
+        _tick()
+        assert (_state()["paused"], _state()["next_attempt_at"]) == ("auth", None)
+        assert pushed.await_args.args[1] == "mysterium:auth" and "login" in pushed.await_args.args[3]
+
+    def test_three_failed_claims_in_a_window_pause_with_failures(self, auto):
+        client, adapter, clock, pushed = auto
+        adapter.claim_result = "error"
+        _switch(client, True)
+        for _ in range(3):
+            _tick()
+            state = _state()
+            if state["next_attempt_at"]:
+                clock.at = datetime.fromisoformat(state["next_attempt_at"]) + timedelta(seconds=1)
+        state = _state()
+        assert adapter.claims == 3
+        assert (state["paused"], state["posts"], state["next_attempt_at"]) == ("failures", 3, None)
+        assert [c.args[1] for c in pushed.await_args_list] == ["mysterium:failures"]
+        clock.at += timedelta(days=1)
+        _tick()
+        assert adapter.claims == 3
+
+    def test_a_failed_status_read_backs_off_without_counting_a_claim(self, auto):
+        client, adapter, _, _ = auto
+        adapter.status_result = "error"
+        _switch(client, True)
+        _tick()
+        state = _state()
+        assert adapter.claims == 0 and (state["posts"], state["failures"], state["paused"]) == (0, 1, None)
+        assert _log("mysterium")[0]["result"] == "error"
+
+    def test_stale_consent_turns_auto_off_when_it_is_no_longer_offered(self, auto):
+        client, adapter, _, _ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        with patch.object(router.database, "get_config", AsyncMock(return_value={})):
+            _tick()
+            _tick()
+        assert adapter.claims == 0
+        assert (_state()["auto_enabled"], _state()["next_attempt_at"]) == (0, None)
+        entry = _log("mysterium")[0]
+        assert (entry["trigger"], entry["result"], entry["detail"]) == ("system", "turned_off", "no_credentials")
+        assert _audit().count(("reward_auto_off", "mysterium")) == 1
+        # The login is back: still off until the owner says yes again.
+        _tick()
+        assert adapter.claims == 0 and _state()["auto_enabled"] == 0
+
+    def test_a_service_no_longer_listed_loses_its_consent_too(self, auto):
+        client, *_ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        with patch.object(router, "in_use", AsyncMock(return_value={"honeygain"})):
+            _tick()
+        assert _state()["auto_enabled"] == 0 and _log("mysterium")[0]["detail"] == "not_listed"
+
+    def test_a_manual_owner_claim_clears_a_stored_captcha_pause(self, auto):
+        client, adapter, _, _ = auto
+        # The owner switched auto-claim off after the captcha, then claimed by hand.
+        asyncio.run(database.set_claim_state("mysterium", auto_enabled=0, paused="captcha", failures=2))
+        with _as("owner"):
+            assert client.post("/api/claims/mysterium/claim").json()["result"] == "claimed"
+        assert (_state()["paused"], _state()["failures"]) == (None, 0)
+
+    def test_one_claim_at_a_time_and_one_failing_service_stops_no_other(self, auto):
+        client, adapter, _, _ = auto
+        from app.routers import claims as router
+
+        running = {"now": 0, "most": 0}
+
+        async def claim():
+            running["now"] += 1
+            running["most"] = max(running["most"], running["now"])
+            await asyncio.sleep(0.01)
+            running["now"] -= 1
+            adapter.claims += 1
+            return claim_adapters.Outcome("claimed", amount=7.0, currency="MYST")
+
+        adapter.claim = claim
+        _switch(client, True)
+        rows = asyncio.run(router.items())
+        mysterium = next(r for r in rows if r.slug == "mysterium")
+        broken = dataclasses.replace(next(r for r in rows if r.slug == "honeygain"), auto={"enabled": True})
+        asyncio.run(database.set_claim_state("honeygain", auto_enabled=1))
+        real = router.run_adapter
+
+        async def run_adapter(slug, action):
+            if slug == "honeygain":
+                raise RuntimeError("secret provider text")
+            return await real(slug, action)
+
+        async def two_ticks():
+            await asyncio.gather(router.claims_tick(rng=random.Random(1)), router.claims_tick(rng=random.Random(2)))
+
+        with (
+            patch.object(router, "items", AsyncMock(return_value=[broken, mysterium])),
+            patch.object(router, "run_adapter", run_adapter),
+        ):
+            asyncio.run(two_ticks())
+        assert adapter.claims == 1 and running["most"] == 1
+        # The broken one backs off like a failed call instead of retrying every tick.
+        assert _state("honeygain")["failures"] == 1
+        assert _at("next_attempt_at", "honeygain") >= NOW + timedelta(minutes=30)

@@ -1806,6 +1806,9 @@ section { margin-bottom: 28px; }
 .claim-terms:hover { color: var(--text-primary); }
 #daily-reward-body > p { margin: 0 0 8px; }
 .claim-auto { margin-top: 10px; }
+.claim-switch { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; cursor: pointer; }
+.claim-switch input:disabled { cursor: not-allowed; }
+.claim-auto-state { font-size: var(--fs-2); color: var(--text-secondary); margin: 6px 0 0; }
 .claim-log-h { margin-top: 14px; margin-bottom: 4px; }
 .claim-log { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
 .claim-log th, .claim-log td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border-color); }

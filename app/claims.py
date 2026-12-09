@@ -94,6 +94,10 @@ def parse_time(value: Any) -> datetime | None:
         return None
 
 
+def _iso(at: datetime | None) -> str | None:
+    return at.isoformat() if at else None
+
+
 def window_start(reward: dict[str, Any], now: datetime) -> datetime | None:
     """Where the current fixed window opened (UTC), or None for a rolling one.
 
@@ -268,7 +272,9 @@ def evaluate(
             "clause": terms.get("clause"),
             "source": terms.get("source"),
             "checked": terms.get("checked"),
-            "next_attempt_at": state.get("next_attempt_at") if offered and state.get("auto_enabled") else None,
+            # The later of the job's own next try and a hold a failed call set,
+            # so the page never promises a try the job will skip.
+            "next_attempt_at": _iso(next_try(reward, state, now)) if offered and state.get("auto_enabled") else None,
         },
     )
 
@@ -306,6 +312,49 @@ def next_attempt(
         return now + backoff(failures, retry_after) + _jitter(rng, JITTER_BACKOFF)
     # captcha, auth, failures: a person has to look first.
     return None
+
+
+def latest_attempt(reward: dict[str, Any], now: datetime) -> datetime:
+    """The latest time ``next_attempt`` can name when called at ``now``.
+
+    A stored time later than this was written under a clock that ran ahead.
+    """
+    now = _utc(now)
+    after_claim = next_window_at(reward, now, now) or now
+    return max(
+        after_claim + JITTER_AFTER_WINDOW[1],
+        now + STATUS_TTL + JITTER_RECHECK[1],
+        now + BACKOFF_MAX + JITTER_BACKOFF[1],
+    )
+
+
+def hold_until(state: dict[str, Any], now: datetime) -> datetime | None:
+    """When a failed call stops holding off the next one; None when no hold applies.
+
+    A hold is at most ``BACKOFF_MAX`` long, so one further out than that was
+    written under a clock that ran ahead, and is ignored as ``trusted`` ignores
+    a log time from the future.
+    """
+    now = _utc(now)
+    until = parse_time(state.get("hold_until"))
+    if until is None or until <= now or until > now + BACKOFF_MAX + CLOCK_SKEW:
+        return None
+    return until
+
+
+def next_try(reward: dict[str, Any], state: dict[str, Any], now: datetime) -> datetime | None:
+    """When the auto-claim job may act next: the later of ``next_attempt_at`` and a hold.
+
+    None means now. A ``next_attempt_at`` later than ``next_attempt`` could ever
+    name from now was written under a clock that ran ahead: it counts as now,
+    or auto-claim would sit idle until that date.
+    """
+    now = _utc(now)
+    at = parse_time(state.get("next_attempt_at"))
+    if at is not None and at > latest_attempt(reward, now) + CLOCK_SKEW:
+        at = None
+    times = [t for t in (at, hold_until(state, now)) if t is not None and t > now]
+    return max(times) if times else None
 
 
 def window_key(reward: dict[str, Any], now: datetime, last_satisfied: datetime | None) -> str:

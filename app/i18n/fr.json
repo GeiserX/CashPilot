@@ -6243,6 +6243,10 @@
     "text": "CashPilotClub ne peut pas réclamer celle-ci. Ouvrez plutôt la page du fournisseur.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "La réclamation auto n'est pas en pause pour ce service.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Seul le propriétaire peut autoriser CashPilotClub à réclamer avec les identifiants enregistrés.",
     "source": "26b798516d29"
@@ -6255,9 +6259,29 @@
     "text": "La dernière tentative a échoué : CashPilotClub attend quelques minutes avant d'interroger à nouveau le fournisseur.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub se connectera à {name} avec vos identifiants enregistrés et réclamera la récompense quand elle sera disponible, au plus une fois par {window}. Les conditions de {name} ne l'interdisent pas, mais ne le mentionnent pas non plus. Vous pouvez la désactiver à tout moment.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Activer",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Laisser CashPilotClub réclamer {name} pour vous ?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub ne la réclame pas pour vous : les conditions de {name} interdisent tout accès autre que leur propre site ou app.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Prochain essai : dans moins de 30 minutes",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Prochain essai : {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "Les conditions de {name} l'autorisent, mais CashPilotClub ne peut pas encore la réclamer.",
@@ -6271,6 +6295,26 @@
     "text": "Les conditions de {name} ne l'interdisent pas : CashPilotClub peut donc la réclamer avec vos identifiants enregistrés.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Réclamation auto activée",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "jour",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "mois",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {heure} one {# heure} many {# heures} other {# heures}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "La réclamer automatiquement pour moi",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Conditions sur {host}",
     "source": "6e976bbc6267"
@@ -6282,6 +6326,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub ne la réclame pas pour vous : les conditions de {name} ne l'autorisent pas clairement.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — action requise",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Vérifier maintenant",
@@ -6359,6 +6407,46 @@
     "text": "Page ouverte {time}. L'avez-vous obtenue ?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Réclamation auto arrêtée : {name} a refusé les identifiants enregistrés. Corrigez-les dans Paramètres, puis appuyez sur Reprendre.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Réclamation auto arrêtée : {name} a affiché un captcha. Réclamez-la vous-même sur la page de {name}, puis appuyez sur Reprendre.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Réclamation auto arrêtée : les dernières réclamations ont échoué. Réclamez-la vous-même sur la page de {name}, puis appuyez sur Reprendre.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Réclamation auto arrêtée. Seul le propriétaire peut la reprendre.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} a refusé les identifiants enregistrés, donc la réclamation auto s'est arrêtée. Corrigez les identifiants {name} dans Paramètres, puis appuyez sur Reprendre dans CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} a affiché un captcha, donc la réclamation auto s'est arrêtée. Réclamez-la vous-même sur la page de {name}, puis appuyez sur Reprendre dans CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub a réclamé la récompense de {name} pour vous.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub a réclamé {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Les dernières réclamations pour {name} ont échoué, donc la réclamation auto s'est arrêtée. Réclamez-la vous-même sur la page de {name}, puis appuyez sur Reprendre dans CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub a besoin de vous : {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Identifiants refusés",
     "source": "e9058a737ec5"
@@ -6391,6 +6479,14 @@
     "text": "Ignorée",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Réclamation auto désactivée",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Reprendre",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Réclamée",
     "source": "ddcd2779294a"
@@ -6415,6 +6511,14 @@
     "text": "Récompenses quotidiennes",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "La réclamation auto est désactivée.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "La réclamation auto est activée.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Réclamée.",
     "source": "d3cb6a6ed572"
@@ -6438,6 +6542,10 @@
   "claims.toast.not_due": {
     "text": "Rien à réclamer pour le moment.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "La réclamation auto réessaiera dans moins de 30 minutes.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Réclamation auto",

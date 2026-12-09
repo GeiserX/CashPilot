@@ -1159,8 +1159,10 @@ CREATE INDEX IF NOT EXISTS idx_image_updates_target
 -- the owner switched auto-claim on, why it is paused, when the job may try
 -- next, and the provider's last status read. One row per service per install:
 -- the provider account is shared, so the switch is the household's. `posts`
--- counts claim requests in the window named by `posts_window`. No secret and
--- no on-chain id is ever stored here.
+-- counts claim requests in the window named by `posts_window`.
+-- `notify_pending` is the auto-claim event whose push has not gone out yet
+-- (no target took it, or quiet hours held it): the job sends it again. No
+-- secret and no on-chain id is ever stored here.
 CREATE TABLE IF NOT EXISTS claim_state (
     slug            TEXT    PRIMARY KEY,
     auto_enabled    INTEGER NOT NULL DEFAULT 0,
@@ -1176,6 +1178,7 @@ CREATE TABLE IF NOT EXISTS claim_state (
     status_currency TEXT,
     status_at       TEXT,
     hold_until      TEXT,
+    notify_pending  TEXT,
     updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -1855,6 +1858,14 @@ async def init_db() -> None:
         if identity_cols and "holders" not in identity_cols:
             applied.append("device_identities.holders")
             await db.execute("ALTER TABLE device_identities ADD COLUMN holders INTEGER NOT NULL DEFAULT 1")
+
+        # claim_state (daily rewards) shipped before the auto-claim job's
+        # pending push. NULL is the truthful backfill: nothing waits to go out.
+        cursor = await db.execute("PRAGMA table_info(claim_state)")
+        claim_state_cols = {row["name"] for row in await cursor.fetchall()}
+        if claim_state_cols and "notify_pending" not in claim_state_cols:
+            applied.append("claim_state.notify_pending")
+            await db.execute("ALTER TABLE claim_state ADD COLUMN notify_pending TEXT")
 
         # Migrate users table: add password_changed_at for session invalidation
         cursor = await db.execute("PRAGMA table_info(users)")
@@ -6758,6 +6769,7 @@ _CLAIM_STATE_COLUMNS = frozenset(
         "status_currency",
         "status_at",
         "hold_until",
+        "notify_pending",
     }
 )
 
@@ -6787,6 +6799,25 @@ async def set_claim_state(slug: str, **values: Any) -> None:
                 (*values.values(), slug),
             )
         await db.commit()
+    finally:
+        await db.close()
+
+
+async def turn_off_claim_auto(slug: str) -> bool:
+    """Switch auto-claim off for ``slug`` when it is on. True only for the call that switched it.
+
+    One conditional UPDATE, so two readers that find the same stale switch at
+    once write one audit row between them, not two.
+    """
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "UPDATE claim_state SET auto_enabled = 0, next_attempt_at = NULL, updated_at = datetime('now') "
+            "WHERE slug = ? AND auto_enabled = 1",
+            (slug,),
+        )
+        await db.commit()
+        return cursor.rowcount > 0
     finally:
         await db.close()
 

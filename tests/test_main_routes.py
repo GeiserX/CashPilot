@@ -3010,6 +3010,9 @@ class TestLifespanScheduler:
                         # App image updates: a tick that starts the daily run
                         # at the owner's hour. NOT spawned at startup.
                         "image_updates",
+                        # Daily rewards auto-claim: compares next_attempt_at
+                        # and acts for no service until the owner opts in.
+                        "claims_tick",
                     }
                     # Every job carries the hardening kwargs (audit fix).
                     for job in jobs.values():
