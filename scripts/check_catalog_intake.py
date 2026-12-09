@@ -47,10 +47,16 @@ from urllib.parse import urlsplit
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from referral_check import code_attributes_url  # noqa: E402  (one anchoring rule for both checks)
+
 BASELINE = ROOT / "scripts" / "catalog_intake_baseline.txt"
 
 LIVE_STATUSES = {"active", "beta"}
 VM_VERDICTS = {"allowed", "refused", "ambiguous"}
+TERMS_KEYS = {"url", "checked", "vm", "vm_quote"}
+CASHOUT_METHODS = {"redirect", "api", "manual", "auto"}  # services/_schema.yml
+PAYOUT_MODELS = {"external", "internal", "minted", "unknown"}
 SCAFFOLD_MARK = "TODO(scaffold)"
 
 #: A digest-pinned reference: anything, then @sha256: and 64 hex digits.
@@ -85,13 +91,15 @@ def image_problem(ref: object, *, refuse_latest: bool = True) -> str | None:
     these rules keep a ``:latest@sha256:`` reference. A new one names a semver
     tag, or no tag at all (``name@sha256:...``) when the image publishes none.
     """
-    if not isinstance(ref, str) or not ref.strip():
+    if ref is None or ref == "":
         return None  # no image: an app, extension or self-managed entry
+    if not isinstance(ref, str) or not ref.strip():
+        return f"{ref!r} is not an image reference"
     name = ref.split("@", 1)[0]
     # The tag is what follows the last colon after the last slash (a registry
     # host may carry a port: registry:5000/name).
     tag = name.rsplit("/", 1)[-1].partition(":")[2]
-    if tag == "latest" and refuse_latest:
+    if tag.lower() == "latest" and refuse_latest:
         return (
             f"{ref!r} uses :latest; pin a semver tag and its @sha256 digest, "
             "or the bare digest (name@sha256:...) when the image has no version tags"
@@ -124,6 +132,9 @@ def terms_findings(terms: object) -> list[str]:
     if not isinstance(terms, dict):
         return ["terms must be a mapping"]
     out = []
+    unknown = sorted(str(k) for k in terms if k not in TERMS_KEYS)
+    if unknown:
+        out.append(f"terms has unknown keys {unknown}; it takes {sorted(TERMS_KEYS)}")
     if not _https(terms.get("url")):
         out.append("terms.url must be the provider's own https:// terms page")
     if not _iso_date(terms.get("checked")):
@@ -157,6 +168,20 @@ def intake_findings(data: dict, guides_dir: pathlib.Path) -> list[str]:
             "referral.program is true but referral.code or referral.signup_url is missing: "
             "a bare sign-up link pays nobody, so get the code before the entry ships"
         )
+    elif program is True:
+        if not _https(ref.get("signup_url")):
+            out.append("referral.signup_url must be an https:// link")
+        elif not code_attributes_url(str(ref.get("code")), str(ref.get("signup_url"))):
+            out.append(
+                "referral.code must sit in referral.signup_url (a query value, a bare query key or a path segment)"
+            )
+    elif program is False and _text(ref.get("code")):
+        out.append("referral.program is false but referral.code is set: say which one is true")
+
+    if data.get("status") not in LIVE_STATUSES:
+        out.append(
+            f"status is {data.get('status')!r}: a new entry is active or beta; a dead or dropped provider is never added"
+        )
 
     if data.get("terms") is None:
         out.append("terms is missing: record terms.url, terms.checked and the VM verdict terms.vm")
@@ -165,11 +190,11 @@ def intake_findings(data: dict, guides_dir: pathlib.Path) -> list[str]:
     if not _https(data.get("website")):
         out.append("website must be an https:// URL")
     cashout = data.get("cashout")
-    if not isinstance(cashout, dict) or not _text(cashout.get("method")):
-        out.append("cashout.method is missing: every entry says how the money comes out")
+    if not isinstance(cashout, dict) or cashout.get("method") not in CASHOUT_METHODS:
+        out.append(f"cashout.method must be one of {sorted(CASHOUT_METHODS)}: every entry says how the money comes out")
     payout = data.get("payout")
-    if not isinstance(payout, dict) or not _text(payout.get("model")):
-        out.append("payout.model is missing (external | internal | minted | unknown)")
+    if not isinstance(payout, dict) or payout.get("model") not in PAYOUT_MODELS:
+        out.append(f"payout.model must be one of {sorted(PAYOUT_MODELS)}")
     disclosure = data.get("disclosure")
     if not isinstance(disclosure, dict) or not (
         _text(disclosure.get("sells")) and _text(disclosure.get("third_party_traffic"))
@@ -203,14 +228,19 @@ def load_baseline(path: pathlib.Path) -> set[str]:
     return slugs
 
 
+def entry_files(services_dir: pathlib.Path) -> list[pathlib.Path]:
+    """Every file the app loads as an entry: .yml and .yaml at any depth,
+    except names starting with "_" (app.catalog.is_service_file)."""
+    files = [*services_dir.rglob("*.yml"), *services_dir.rglob("*.yaml")]
+    return sorted(p for p in files if not any(part.startswith("_") for part in p.relative_to(services_dir).parts))
+
+
 def check(services_dir: pathlib.Path, guides_dir: pathlib.Path, baseline: set[str]) -> list[str]:
     findings: list[str] = []
     seen: set[str] = set()
-    for path in sorted(services_dir.glob("*/*.yml")):
-        if path.parent.name.startswith("_") or path.name.startswith("_"):
-            continue
+    for path in entry_files(services_dir):
         raw = path.read_text(encoding="utf-8")
-        rel = f"{path.parent.name}/{path.name}"
+        rel = path.relative_to(services_dir).as_posix()
         try:
             data = yaml.safe_load(raw)
         except yaml.YAMLError as exc:
@@ -251,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     findings = check(args.services, args.guides, baseline)
     for finding in findings:
         print(finding)
-    total = sum(1 for p in args.services.glob("*/*.yml") if not p.parent.name.startswith("_"))
+    total = len(entry_files(args.services))
     if findings:
         print(f"\n{len(findings)} finding(s). The rules are in the docstring of scripts/check_catalog_intake.py.")
         return 1

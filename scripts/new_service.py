@@ -19,6 +19,7 @@ and sync_docs_nav.py, as for any new service (CLAUDE.md, "Adding a New Service")
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -31,7 +32,7 @@ SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TODO = "TODO(scaffold)"
 
 YAML_TEMPLATE = """\
-name: {name}
+name: {name_yaml}
 slug: {slug}
 category: {category}
 # beta until the entry has run on our own fleet.
@@ -181,6 +182,8 @@ def render_yaml(category: str, slug: str, name: str, image: str, today: str) -> 
     keys = criteria()
     return YAML_TEMPLATE.format(
         name=name,
+        # A JSON string is a YAML scalar too, so a name such as "Foo: Bar" stays one value.
+        name_yaml=json.dumps(name, ensure_ascii=False),
         slug=slug,
         category=category,
         todo=TODO,
@@ -196,7 +199,8 @@ def render_yaml(category: str, slug: str, name: str, image: str, today: str) -> 
 
 
 def render_test(category: str, slug: str, name: str) -> str:
-    return TEST_TEMPLATE.format(name=name, category=category, slug=slug, ident=slug.replace("-", "_"))
+    safe = name.replace("\\", "/").replace('"', "'")  # it lands in a docstring
+    return TEST_TEMPLATE.format(name=safe, category=category, slug=slug, ident=slug.replace("-", "_"))
 
 
 def main(argv: list[str] | None = None) -> int:

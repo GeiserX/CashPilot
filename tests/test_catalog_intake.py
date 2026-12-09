@@ -224,10 +224,147 @@ def test_the_real_catalog_passes():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+#: The catalog as it stood when the rules arrived (2026-12-09). The baseline may
+#: lose entries, never gain one: a count alone would let a new provider take the
+#: place of one that was fixed or removed.
+FROZEN_BASELINE = frozenset(
+    {
+        "2miners-etc",
+        "anyone-protocol",
+        "bitping",
+        "blockcast",
+        "blockmesh",
+        "bytebenefit",
+        "bytelixir",
+        "clore-ai",
+        "dawn",
+        "deeper-network",
+        "earnapp",
+        "earncc",
+        "earnfm",
+        "ebesucher",
+        "flux",
+        "gaganode",
+        "golem",
+        "gradient",
+        "grass",
+        "helium",
+        "herominers-kas",
+        "honeygain",
+        "idlepay",
+        "ionet",
+        "iproyal",
+        "koii",
+        "kryptex-conflux",
+        "kryptex-ergo",
+        "kryptex-nexa",
+        "kryptex-pearl",
+        "kryptex-quai",
+        "kryptex-quantus",
+        "kryptex-ravencoin",
+        "kryptex-tari-cuckaroo29",
+        "kryptex-tari-randomx",
+        "kryptex-xelis",
+        "kryptex-xmr",
+        "mysterium",
+        "network3",
+        "nodepay",
+        "noderr",
+        "nodle",
+        "nosana",
+        "ocean",
+        "onocoy",
+        "packetshare",
+        "packetstream",
+        "passiveapp",
+        "peer2profit",
+        "presearch",
+        "proxybase",
+        "proxybase-xyz",
+        "proxylite",
+        "proxyrack",
+        "repocket",
+        "salad",
+        "sentinel-dvpn",
+        "sia-hostd",
+        "speedshare",
+        "spide",
+        "srbminer-multi",
+        "storj",
+        "supportxmr",
+        "swarm-bee",
+        "teneo",
+        "theta-edge",
+        "titan",
+        "traffmonetizer",
+        "unmineable",
+        "uprock",
+        "urnetwork",
+        "vast-ai",
+        "wipter",
+        "wizardgain",
+        "xmrig",
+    }
+)
+
+
 def test_the_baseline_has_no_entry_added_after_the_rules():
-    """The baseline is the catalog as it stood when the rules arrived. A provider
-    added later fills in its facts instead of joining the list."""
-    assert len(intake.load_baseline(intake.BASELINE)) <= 75
+    """A provider added later fills in its facts instead of joining the list."""
+    assert intake.load_baseline(intake.BASELINE) <= FROZEN_BASELINE
+
+
+@pytest.mark.parametrize(
+    ("ref", "wanted"),
+    [(f"example/node:LATEST@{DIGEST}", ":latest"), (123, "not an image reference"), (["a"], "not an image reference")],
+)
+def test_odd_image_values_are_refused(guides, ref, wanted):
+    findings = intake.intake_findings(_with(docker__image=ref), guides)
+    assert any(wanted in f for f in findings), findings
+
+
+@pytest.mark.parametrize("status", ["dead", "dropped", "broken", None])
+def test_a_dead_provider_is_never_added(guides, status):
+    findings = intake.intake_findings(_with(status=status), guides)
+    assert any("never added" in f for f in findings), findings
+
+
+@pytest.mark.parametrize(
+    ("referral", "wanted"),
+    [
+        ({"program": True, "signup_url": "http://example.com/?ref=CODE1", "code": "CODE1"}, "https"),
+        ({"program": True, "signup_url": "https://example.com/signup", "code": "CODE1"}, "must sit in"),
+        ({"program": True, "signup_url": "https://example.com/?ref=CODE10", "code": "CODE1"}, "must sit in"),
+        ({"program": False, "signup_url": "https://example.com/", "code": "CODE1"}, "program is false"),
+    ],
+)
+def test_a_referral_code_must_be_in_its_link(guides, referral, wanted):
+    findings = intake.intake_findings(_with(referral=referral), guides)
+    assert any(wanted in f for f in findings), findings
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "wanted"),
+    [
+        ("cashout__method", "anything", "cashout.method must be"),
+        ("payout__model", "anything", "payout.model must be"),
+        ("terms__quote", "a typo for vm_quote", "unknown keys"),
+    ],
+)
+def test_values_outside_the_schema_are_refused(guides, field, value, wanted):
+    findings = intake.intake_findings(_with(**{field: value}), guides)
+    assert any(wanted in f for f in findings), findings
+
+
+def test_a_yaml_extension_or_a_subfolder_is_still_checked(tmp_path, guides):
+    """The app loads .yaml files and walks subfolders; the check must see them too."""
+    services = tmp_path / "services"
+    for rel in ("bandwidth/example.yaml", "bandwidth/extra/example.yml"):
+        path = services / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(_with(terms=None)), encoding="utf-8")
+    findings = intake.check(services, guides, set())
+    assert any(f.startswith("bandwidth/example.yaml: terms is missing") for f in findings), findings
+    assert any(f.startswith("bandwidth/extra/example.yml: terms is missing") for f in findings), findings
 
 
 class TestScaffold:
@@ -272,6 +409,11 @@ class TestScaffold:
         for slug in ("Bad_Slug", "new-earner"):
             with pytest.raises(SystemExit):
                 scaffold.main(["depin", slug, "--name", "X", "--root", str(root)])
+
+    def test_a_name_with_yaml_syntax_stays_one_value(self, tmp_path):
+        data = yaml.safe_load(scaffold.render_yaml("bandwidth", "x", 'Foo: Bar # "Pro"', "", "2026-12-09"))
+        assert data["name"] == 'Foo: Bar # "Pro"'
+        compile(scaffold.render_test("bandwidth", "x", 'Say """hi""" \\'), "test_x.py", "exec")
 
     def test_the_template_entry_loads_in_the_app(self, tmp_path):
         """The guide stub is drawn through app.catalog, so the template must pass
