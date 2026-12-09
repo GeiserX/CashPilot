@@ -453,6 +453,7 @@ def serve(port: int, data_dir: Path, *, ready_file: Path | None = None) -> None:
     exchange_rates.refresh = _fixed_rates
     update_check.refresh = _noop
     update_check.refresh_android = _noop
+    update_check.refresh_security = _noop
     main._run_collection = _noop
     # The credential test and the per-node breakdown build a live collector
     # from the seeded placeholder tokens; with no collector they answer locally.

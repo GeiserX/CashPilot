@@ -8583,13 +8583,20 @@ const CP = (() => {
 
   // A newer release is available (CashPilot-w0ss).
   //
-  // Three rules, and they are what keep this from being unwelcome:
+  // Four rules, and they are what keep this from being unwelcome:
   //   * SILENT when unknown. Offline, disabled, never-run, or a dev build all
   //     produce `known: false`, and an unknown state renders NOTHING -- never a
   //     spinner, an error, or a reassuring "up to date" it has not earned.
   //   * NEVER auto-updates. It tells you; you decide.
-  //   * Dismissible PER VERSION. Dismiss 1.20.1 and it stays gone until 1.20.2
-  //     exists, so it cannot become wallpaper.
+  //   * Paused for a WEEK after a dismissal (issue #715). Releases came up to
+  //     seven a day, and a banner for each teaches the operator to dismiss it
+  //     unread. A dismissal hides it for UPDATE_PAUSE_MS whatever new releases
+  //     come, and a version once dismissed stays dismissed.
+  //   * A SECURITY release shows at once, pause or not, until that release has
+  //     itself been dismissed. The server marks it (state.security_latest) from
+  //     a "### Security" section in the release notes.
+  const UPDATE_PAUSE_MS = 7 * 24 * 60 * 60 * 1000;
+
   async function checkForUpdate() {
     const banner = document.getElementById('update-banner');
     if (!banner) return;
@@ -8599,31 +8606,54 @@ const CP = (() => {
     } catch (err) {
       return; // Unknown. Say nothing at all.
     }
-    if (!state || !state.known || !state.behind || !state.latest) return;
+    if (!state || !state.known || !state.latest) return;
+    const security = state.security && state.security_latest ? state.security_latest : null;
+    if (!state.behind && !security) return;
 
-    // Per-version dismissal. Keyed on the version so a NEW release re-appears.
     let dismissed = null;
+    let dismissedAt = 0;
+    let dismissedSecurity = null;
     try {
       dismissed = localStorage.getItem('cp-update-dismissed');
+      dismissedAt = Number(localStorage.getItem('cp-update-dismissed-at')) || 0;
+      dismissedSecurity = localStorage.getItem('cp-update-dismissed-security');
     } catch (err) {
-      dismissed = null; // private mode / storage disabled: just show it
+      // private mode / storage disabled: just show it
     }
-    if (dismissed === state.latest) return;
+    // The newest security release only grows while this version runs, so one
+    // that is not the dismissed one is newer than it.
+    const showSecurity = Boolean(security) && security !== dismissedSecurity;
+    if (!showSecurity) {
+      if (!state.behind) return; // only a security patch, and it was dismissed
+      if (dismissed === state.latest) return;
+      // A stamp in the future (the clock moved back) does not pause anything.
+      const age = Date.now() - dismissedAt;
+      if (dismissedAt && age >= 0 && age < UPDATE_PAUSE_MS) return;
+    }
 
+    const shown = showSecurity ? security : state.latest;
     const text = document.getElementById('update-banner-text');
     const link = document.getElementById('update-banner-link');
     if (text) {
-      text.textContent = t('app.banner.update', { latest: state.latest, current: state.current });
+      text.textContent = showSecurity
+        ? t('app.banner.update_security', { version: security, current: state.current })
+        : t('app.banner.update', { latest: state.latest, current: state.current });
     }
     if (link) {
-      link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(state.latest)}`;
+      link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(shown)}`;
     }
+    banner.classList.toggle('update-banner-security', showSecurity);
     const dismiss = document.getElementById('update-banner-dismiss');
     if (dismiss) {
       dismiss.onclick = () => {
         banner.hidden = true;
         try {
-          localStorage.setItem('cp-update-dismissed', state.latest);
+          // Mark the release the banner named, not the newest one: an older
+          // security release dismissed here must not hide the newest plain
+          // release for good, only for the week.
+          localStorage.setItem('cp-update-dismissed', shown);
+          localStorage.setItem('cp-update-dismissed-at', String(Date.now()));
+          if (security) localStorage.setItem('cp-update-dismissed-security', security);
         } catch (err) {
           /* storage disabled: it will reappear next load, which is acceptable */
         }

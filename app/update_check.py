@@ -21,10 +21,22 @@ unwelcome one:
 * **Answerable.** ``CASHPILOT_UPDATE_CHECK=off`` disables the outbound call
   entirely, for anyone who does not want their install talking to GitHub.
 
-The check is a single unauthenticated GET to the public releases endpoint, once a
-day. It sends no telemetry: GitHub learns an IP asked what the latest release is,
-and nothing else. There is no request body, no identifier, and no version
-reported upstream.
+The check is a few unauthenticated GETs to the public releases endpoints, once a
+day: the newest release, the list of recent releases (to learn which of them fix
+a security problem), and the newest Android release. It sends no telemetry:
+GitHub learns an IP asked which releases exist, and nothing else. There is no
+request body, no identifier, and no version reported upstream.
+
+SECURITY RELEASES (issue #715)
+------------------------------
+Releases came up to seven a day, and a banner for each one teaches the operator
+to dismiss it unread. The dashboard therefore shows a plain release at most once
+a week after a dismissal, and a release that fixes a security problem at once.
+The signal is the release notes: a commit typed ``security:`` lands under a
+``### Security`` heading in the notes git-cliff renders (cliff.toml), and those
+notes are the GitHub release body. The newest release is not enough to judge
+by: a security release on Monday followed by a plain one on Tuesday must still
+count for an install on the version before Monday, so the list is read.
 """
 
 from __future__ import annotations
@@ -46,6 +58,19 @@ logger = logging.getLogger(__name__)
 #: single-object form rather than a paginated list: it is one small response and
 #: it cannot be made expensive by a repository with a long release history.
 LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
+
+#: The recent releases, newest first. Read only for which of them carry a
+#: Security section; the newest tag still comes from LATEST_URL, so a failure
+#: here cannot disturb it. Thirty is a month of daily releases, and an install
+#: further behind than that is behind on more than one security fix anyway.
+RELEASES_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=30"
+
+#: A Markdown heading of level 2 or 3 named Security, as a whole line. git-cliff
+#: writes "### Security" for the `security:` commit group (cliff.toml); the
+#: level-2 form and other cases are taken too, so a hand-edited body still counts.
+#: The carriage return is allowed because GitHub stores bodies edited on the
+#: web with CRLF line ends.
+_SECURITY_HEADING = re.compile(r"^#{2,3}[ \t]+security[ \t]*#*[ \t\r]*$", re.IGNORECASE | re.MULTILINE)
 
 #: The Android client ships on its OWN release track and its versions will never
 #: match the server's. Comparing a phone running 0.3.0 against a UI running
@@ -87,6 +112,13 @@ _last_failed: bool = False
 _android_tag: str | None = None
 _android_checked_at: float = 0.0
 _android_last_failed: bool = False
+
+#: The tags of recent releases whose notes carry a Security section. None is
+#: UNKNOWN (never fetched, or every fetch failed), which state() reads as "no
+#: security release" -- an unreachable list must never raise the alarm.
+_security_tags: tuple[str, ...] | None = None
+_releases_checked_at: float = 0.0
+_releases_last_failed: bool = False
 
 
 def _due(checked_at: float, last_failed: bool) -> bool:
@@ -208,6 +240,63 @@ async def refresh_android(*, force: bool = False) -> str | None:
     return _android_tag
 
 
+def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
+    """The release tags in a releases-list payload whose notes have a Security
+    section, or None if the payload is not a list of releases.
+
+    Drafts and prereleases are skipped: neither is offered to an install. A
+    release whose tag is not a clean vMAJOR.MINOR.PATCH is skipped the same way
+    _parse_tag() refuses it for the newest release.
+    """
+    if not isinstance(payload, list):
+        return None
+    tags: list[str] = []
+    for release in payload:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        tag = _parse_tag(release)
+        body = release.get("body")
+        if tag and isinstance(body, str) and _SECURITY_HEADING.search(body):
+            tags.append(tag)
+    return tuple(tags)
+
+
+async def refresh_security(*, force: bool = False) -> tuple[str, ...] | None:
+    """Fetch which recent releases fix a security problem. None for unknown.
+
+    Same contract and cadence as refresh(): never raises, asks once a day after
+    a fetch that worked and an hour after one that failed, and a failure keeps
+    what was already known. Its own job and its own state, so a failure here
+    leaves the newest-release tag untouched.
+    """
+    global _security_tags, _releases_checked_at, _releases_last_failed
+
+    if not enabled():
+        return None
+    if not force and not _due(_releases_checked_at, _releases_last_failed):
+        return _security_tags
+
+    try:
+        from app import http_client
+
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context()) as client:
+            response = await client.get(RELEASES_URL, headers={"Accept": "application/vnd.github+json"})
+            response.raise_for_status()
+            tags = _security_tags_from(response.json())
+        if tags is None:
+            raise ValueError(t("err.update_check.no_release_list_reply"))
+    except Exception as exc:  # noqa: BLE001 - every failure means the same thing
+        logger.debug("Security release check could not reach %s: %s", RELEASES_URL, exc)
+        _releases_checked_at = time.time()
+        _releases_last_failed = True
+        return _security_tags
+
+    _security_tags = tags
+    _releases_checked_at = time.time()
+    _releases_last_failed = False
+    return tags
+
+
 def android_latest() -> str | None:
     """The cached Android release tag, or None when it is not known.
 
@@ -227,6 +316,11 @@ def state(running: str | None = None) -> dict[str, Any]:
 
     ``known`` is the honest three-valued part: False means we do not know, which
     is NOT the same as "up to date" and must not be rendered as reassurance.
+
+    ``security`` is True when a known release newer than ``running`` fixes a
+    security problem, judged on the FULL version: a security patch in the
+    running series counts, though ``behind`` (series-based) stays False for it.
+    ``security_latest`` is the newest such tag, the one the banner names.
     """
     running = version.current() if running is None else running
     running_series = version.series(running)
@@ -236,6 +330,9 @@ def state(running: str | None = None) -> dict[str, Any]:
     if running_series and latest_series:
         behind = _tuple(latest_series) > _tuple(running_series)
 
+    newer_fixes = [tag for tag in _security_tags or () if version.is_newer(tag, running)]
+    security_latest = max(newer_fixes, key=version.release_tuple) if newer_fixes else None
+
     return {
         "enabled": enabled(),
         # Unknown whenever the check is off, has not run, failed, or this build
@@ -244,6 +341,8 @@ def state(running: str | None = None) -> dict[str, Any]:
         "current": running,
         "latest": _latest_tag,
         "behind": behind,
+        "security": security_latest is not None,
+        "security_latest": security_latest,
     }
 
 
@@ -259,5 +358,7 @@ def _tuple(series_text: str) -> tuple[int, ...]:
 def _reset_for_tests() -> None:
     """Clear the module cache. Tests only."""
     global _latest_tag, _checked_at, _last_failed, _android_tag, _android_checked_at, _android_last_failed
+    global _security_tags, _releases_checked_at, _releases_last_failed
     _latest_tag, _checked_at, _last_failed = None, 0.0, False
     _android_tag, _android_checked_at, _android_last_failed = None, 0.0, False
+    _security_tags, _releases_checked_at, _releases_last_failed = None, 0.0, False
