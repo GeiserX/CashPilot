@@ -12363,6 +12363,10 @@
     "text": "Версия, которую запускает каждый сервер, и кнопка, которая обновит её за вас.",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "Нравится CashPilotClub? Поддержите проект через <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> или <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.supporter.body": {
     "text": "Если вы поддерживаете CashPilotClub, вставьте сюда полученный ключ. Он только добавляет на эту страницу знак благодарности. Ничего в CashPilotClub не закрыто без него, и этот сервер проверяет его офлайн.",
     "source": "0a9800f32353"

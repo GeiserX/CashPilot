@@ -12363,6 +12363,10 @@
     "text": "Her sunucunun çalıştırdığı sürüm ve onu sizin için güncelleyen bir düğme.",
     "source": "730a12526944"
   },
+  "settings.about.support_html": {
+    "text": "CashPilotClub'ı beğendiniz mi? <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> veya <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a> üzerinden destekleyin.",
+    "source": "cfd94b745dbd"
+  },
   "settings.about.supporter.body": {
     "text": "CashPilotClub'ı destekliyorsanız, size gönderilen anahtarı buraya yapıştırın. Bu sayfaya yalnızca bir teşekkür işareti ekler. CashPilotClub'da hiçbir şey ona bağlı değildir ve bu sunucu onu çevrimdışı doğrular.",
     "source": "0a9800f32353"
