@@ -12883,6 +12883,30 @@
     "text": "Sekcje",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "Odznaka do README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Publikujesz konfigurację swojego homelabu? Dodaj tę odznakę do jej README. To statyczny obraz bez żadnych danych z tej instalacji, a ta strona nigdy go nie wczytuje.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Zaproś znajomego",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub uruchamia i śledzi aplikacje do dochodu pasywnego na Twoim własnym sprzęcie.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Znasz kogoś, komu by się przydało? Wyślij mu stronę pobierania. Link nie zawiera kodu, nagrody ani śledzenia.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Udostępnij CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "Ustawienia - CashPilot",
     "source": "6ef94c8edc55"

@@ -12883,6 +12883,30 @@
     "text": "分区",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "README 徽章",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "要公开你的 homelab 配置？把这个徽章加到它的 README 里。这是一张静态图片，不含此安装的任何数据，本页面也从不加载它。",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "邀请朋友",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub 在你自己的硬件上运行并追踪被动收入应用。",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "认识会用得上的人？把下载页发给他们。链接不带任何代码、奖励或跟踪。",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "分享 CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "设置 - CashPilot",
     "source": "6ef94c8edc55"

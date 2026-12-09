@@ -12883,6 +12883,30 @@
     "text": "الأقسام",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "شارة لملف README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "هل تنشر إعداد مختبرك المنزلي؟ أضف هذه الشارة إلى ملف README الخاص به. إنها صورة ثابتة لا تحمل أي بيانات من هذا التثبيت، ولا تحمّلها هذه الصفحة أبدًا.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "دعوة صديق",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "يشغّل CashPilotClub تطبيقات الدخل السلبي ويتابعها على أجهزتك الخاصة.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "هل تعرف شخصًا سيستخدمه؟ أرسل إليه صفحة التنزيل. لا يحمل الرابط أي رمز أو مكافأة أو تتبّع.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "مشاركة CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "الإعدادات - CashPilot",
     "source": "6ef94c8edc55"

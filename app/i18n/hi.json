@@ -12883,6 +12883,30 @@
     "text": "अनुभाग",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "README बैज",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "अपना होमलैब सेटअप प्रकाशित कर रहे हैं? उसके README में यह बैज जोड़ें। यह एक स्थिर इमेज है जिसमें इस इंस्टॉल का कोई डेटा नहीं है, और यह पेज इसे कभी लोड नहीं करता।",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "दोस्त को बुलाएं",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub आपके अपने हार्डवेयर पर पैसिव-इनकम ऐप चलाता और ट्रैक करता है।",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "किसी को जानते हैं जो इसे इस्तेमाल करेगा? उन्हें डाउनलोड पेज भेजें। लिंक में कोई कोड, इनाम या ट्रैकिंग नहीं है।",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub शेयर करें",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "सेटिंग्स - CashPilot",
     "source": "6ef94c8edc55"

@@ -12883,6 +12883,30 @@
     "text": "Mga seksyon",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "README badge",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Ipa-publish mo ba ang homelab setup mo? Idagdag ang badge na ito sa README nito. Static na larawan ito na walang data mula sa install na ito, at hindi ito kailanman nilo-load ng page na ito.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Mag-imbita ng kaibigan",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "Pinapatakbo at sinusubaybayan ng CashPilotClub ang mga passive-income app sa sarili mong hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "May kilala ka bang gagamit nito? Ipadala sa kanila ang download page. Walang code, reward, o tracking ang link.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "I-share ang CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "Settings - CashPilot",
     "source": "6ef94c8edc55"

@@ -12883,6 +12883,30 @@
     "text": "Seções",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "Selo para o README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Vai publicar a configuração do seu homelab? Adicione este selo ao README. É uma imagem estática sem dados desta instalação, e esta página nunca a carrega.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Convidar um amigo",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "O CashPilotClub roda e acompanha apps de renda passiva no seu próprio hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Conhece alguém que usaria? Mande a página de download. O link não leva código, recompensa nem rastreamento.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Compartilhar o CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "Configurações - CashPilot",
     "source": "6ef94c8edc55"
