@@ -85,7 +85,7 @@ def test_the_table_says_which_dead_providers_each_project_still_starts():
     assert dead is not None, "the dead-provider row is gone"
     # Every other project still started IPRoyal Pawns when we checked, so each
     # rival's cell must name it; CashPilot's must not claim to start any.
-    for column, cell in zip(header[2:], dead[2:]):
+    for column, cell in zip(header[2:], dead[2:], strict=True):
         assert "Pawns" in cell, f"{column}: the dead-provider cell does not name Pawns"
     assert dead[1].startswith("None")
 
