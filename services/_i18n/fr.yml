@@ -2207,8 +2207,8 @@ mysterium.referral.bonus.referrer:
   text: "De 1 % à 5 % des gains mensuels de vos amis qualifiés, selon le niveau (un ami est qualifié après 14 jours de disponibilité dans le mois ; IP résidentielles uniquement)"
   source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "Bonus de 5 % sur vos gains du premier mois"
-  source: "b9c71e6e8f68"
+  text: "Bonus de 5 % sur vos gains du premier mois (IP résidentielles uniquement)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Réclamez les récompenses MystNodes du mois dernier"
   source: "2d467a0c60a5"
