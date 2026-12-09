@@ -1,0 +1,39 @@
+name: ClusterFuzzLite batch fuzzing
+
+# Runs every fuzz target in .clusterfuzzlite/ for longer than a pull request
+# can, once a week and on demand. A crash fails the run and attaches the input
+# that caused it.
+
+on:
+  schedule:
+    - cron: "47 2 * * 3" # Wednesdays, 02:47 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cflite-batch
+  cancel-in-progress: false
+
+jobs:
+  batch:
+    # Public repo: GitHub-hosted runners are free and ephemeral.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Build the fuzzers
+        id: build
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: python
+          sanitizer: address
+
+      - name: Run the fuzzers
+        id: run
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fuzz-seconds: 3600
+          mode: batch
+          sanitizer: address
