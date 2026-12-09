@@ -91,6 +91,7 @@ from app import (
     preflight,
     producer_state,
     proxies,
+    proxy_import,
     ratings,
     setup_token,
     state_backup,
@@ -9382,6 +9383,66 @@ async def api_create_proxy(request: Request, _auth: dict[str, Any] = Depends(_re
         # would take it for a missed reset and zero what was counted so far.
         await database.update_proxy_state(proxy_id, proxies.reset_state({}, datetime.now(UTC).date()))
     return proxies.public_view(await _proxy_or_404(proxy_id))
+
+
+#: Settings one paste shares across its proxies; the rest come from each line.
+_IMPORT_SHARED = ("rotating", "cap_gb", "cap_threshold_pct", "reset_day")
+
+
+@app.post("/api/proxies/import")
+async def api_import_proxies(request: Request, _auth: dict[str, Any] = Depends(_require_owner)) -> dict[str, Any]:
+    """Read a pasted list of proxies (app/proxy_import.py) and, unless it is a
+    dry run, add every line that is ready in one transaction.
+
+    A dry run is the default, so a client that leaves ``dry_run`` out gets the
+    preview, never a list of proxies it did not confirm. The answer never holds
+    a user, a password or a line's text: only what the preview table shows."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
+    if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+        raise HTTPException(status_code=400, detail=t("api.proxy_import.send_text"))
+    try:
+        lines = proxy_import.parse(body["text"], str(body.get("default_kind") or "socks5"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    shared = {k: body[k] for k in _IMPORT_SHARED if k in body}
+    # The shared settings are checked once, on a stand-in, so a bad cap is one
+    # error for the request rather than the same error on every line.
+    try:
+        proxies.clean_definition({**shared, "name": "x", "kind": "socks5", "host": "example.net", "port": 1})
+    except proxies.ProxyInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    stored = {p["id"]: p["definition"] for p in await database.list_proxies()}
+    proxy_import.mark_stored(lines, proxy_import.existing_keys(stored))
+    taken = {str(d.get("name") or "") for d in stored.values()}
+    names = proxy_import.names(lines, str(body.get("name_prefix") or ""), taken)
+    ready: list[tuple[proxy_import.Line, dict[str, Any]]] = []
+    for line in lines:
+        if not line.ok:
+            continue
+        try:
+            ready.append((line, proxies.clean_definition(proxy_import.definition(line, names[line.number], shared))))
+        except proxies.ProxyInputError as exc:
+            line.error = str(exc)
+    added: list[dict[str, int]] = []
+    if body.get("dry_run", True) is False and ready:
+        today = datetime.now(UTC).date()
+        # As for one proxy: a reset day starts its first period now.
+        items = [(d, proxies.reset_state({}, today) if d.get("reset_day") else {}) for _, d in ready]
+        ids = await database.create_proxies(items)
+        added = [{"line": line.number, "id": pid} for (line, _), pid in zip(ready, ids, strict=True)]
+    return {
+        "lines": [line.view() for line in lines],
+        "added": added,
+        "counts": {
+            "ok": len(ready),
+            "duplicate": sum(1 for x in lines if x.duplicate_of_line or x.duplicate_of_proxy),
+            "error": sum(1 for x in lines if x.error),
+            "added": len(added),
+        },
+    }
 
 
 @app.patch("/api/proxies/{proxy_id}")
