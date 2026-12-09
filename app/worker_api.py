@@ -1301,6 +1301,8 @@ async def _recheck_status_listing() -> None:
 
 
 _guard_task: asyncio.Task | None = None
+#: The Docker half of the bind-list check, while Docker cannot answer it (_bind_list_recheck_loop).
+_bind_list_task: asyncio.Task | None = None
 #: time.monotonic() when lifespan began: what the sweep's min_age counts from.
 _started_at = time.monotonic()
 
@@ -1361,12 +1363,9 @@ async def _wait_for_docker_loop() -> None:
         "Docker: direct (%s, came back after start)",
         "through the socket proxy" if orchestrator.proxied() else "direct socket",
     )
-    if problem := await asyncio.to_thread(_bind_list_problem_from_docker):
-        # Too late to fail the start: stop the worker instead, before it does
-        # anything through Docker. Its restart policy brings it back to the
-        # start's own check, which then refuses with the same sentence.
-        logger.error("%s", _BIND_LIST_REFUSAL.format(problem=problem))
-        os.kill(os.getpid(), signal.SIGTERM)
+    if problem := await _bind_list_from_docker_or_pending():
+        # Before the worker does anything through Docker.
+        _stop_for_unsafe_bind_list(problem)
         return
     await asyncio.to_thread(_resolve_earner_secrets)
     await _hold_direct_earners()
@@ -1523,14 +1522,63 @@ _BIND_LIST_REFUSAL = (
 
 
 def _bind_list_problem_from_docker() -> str | None:
-    """The bind-list check that needs Docker, behind the proxy only. Never raises."""
+    """The bind-list check that needs Docker, behind the proxy only.
+
+    Raises orchestrator.BindListUnchecked when Docker cannot answer it yet.
+    """
     if not orchestrator.proxied():
         return None
     try:
         return orchestrator.bind_list_problem_from_docker(orchestrator._get_client())
-    except Exception as exc:  # noqa: BLE001 - the start's own check already ran
-        logger.info("Could not check the bind list against Docker: %s", exc)
+    except orchestrator.BindListUnchecked:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any failure means "not known yet"
+        raise orchestrator.BindListUnchecked(str(exc)) from exc
+
+
+def _stop_for_unsafe_bind_list(problem: str) -> None:
+    """Too late to fail the start: stop the worker instead.
+
+    Its restart policy brings it back to the start's own check, which then
+    refuses with the same sentence.
+    """
+    logger.error("%s", _BIND_LIST_REFUSAL.format(problem=problem))
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+async def _bind_list_from_docker_or_pending() -> str | None:
+    """The Docker half of the bind-list check; when Docker cannot say yet, keep it pending.
+
+    A pending check runs again every GUARD_SECONDS (_bind_list_recheck_loop)
+    and stops the worker if it finds a problem. It never passes for want of an answer.
+    """
+    global _bind_list_task
+    try:
+        return await asyncio.to_thread(_bind_list_problem_from_docker)
+    except orchestrator.BindListUnchecked as exc:
+        logger.warning(
+            "Could not check the bind list against Docker yet (%s). Checking again every %d s.",
+            exc,
+            lan_fence.GUARD_SECONDS,
+        )
+        if _bind_list_task is None or _bind_list_task.done():
+            _bind_list_task = asyncio.create_task(_bind_list_recheck_loop())
         return None
+
+
+async def _bind_list_recheck_loop() -> None:
+    """Every GUARD_SECONDS until Docker answers the bind-list check; stop the worker on a problem."""
+    while True:
+        await asyncio.sleep(lan_fence.GUARD_SECONDS)
+        try:
+            problem = await asyncio.to_thread(_bind_list_problem_from_docker)
+        except orchestrator.BindListUnchecked:
+            continue
+        if problem:
+            _stop_for_unsafe_bind_list(problem)
+        else:
+            logger.info("Bind list checked against Docker: no unsafe entry.")
+        return
 
 
 def _resolve_earner_secrets() -> None:
@@ -1586,7 +1634,7 @@ async def lifespan(app: FastAPI):
     # (docs/isolation.md). The public IP is looked up first (bounded by
     # _EGRESS_TOTAL_TIMEOUT), so the first table drops it unless that lookup fails.
     if docker_mode == "direct":
-        _refuse_unsafe_bind_list(await asyncio.to_thread(_bind_list_problem_from_docker))
+        _refuse_unsafe_bind_list(await _bind_list_from_docker_or_pending())
         await asyncio.to_thread(_resolve_earner_secrets)
         # First of all: Docker starts a direct earner again after a reboot, and on
         # a CASHPILOT_PROXIED_ONLY worker each second it runs is traffic from this
@@ -1628,7 +1676,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    for task in (_heartbeat_task, _fence_task, _activity_task, _guard_task, miner_task):
+    for task in (_heartbeat_task, _fence_task, _activity_task, _guard_task, _bind_list_task, miner_task):
         if task and not task.done():
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -4071,13 +4119,14 @@ async def api_earner_secrets(request: Request) -> dict[str, Any]:
         return await asyncio.to_thread(orchestrator.switch_earner_secrets)
     except secret_env.SwitchRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    # Before OSError: requests' errors, and docker's APIError through them, are OSErrors too.
+    except (DockerException, requests.exceptions.RequestException, RuntimeError):
+        raise HTTPException(status_code=503, detail=t("worker.worker_s_docker_daemon_did_2")) from None
     except OSError as exc:
         raise HTTPException(
             status_code=409,
             detail=f"Could not record the choice in {secret_env.FILE_MARKER} ({exc}). Make /data writable.",
         ) from None
-    except (DockerException, requests.exceptions.RequestException):
-        raise HTTPException(status_code=503, detail=t("worker.worker_s_docker_daemon_did_2")) from None
 
 
 @app.get("/api/payout-addresses")

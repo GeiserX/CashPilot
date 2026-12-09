@@ -212,12 +212,27 @@ class TestTheWorkersOwnFolders:
         with patch.object(orchestrator, "_self_container", return_value=me):
             assert "mounts itself" in (orchestrator.bind_list_problem_from_docker(client) or "")
 
-    def test_docker_that_cannot_say_leaves_the_start_check(self, proxied):
-        proxied(binds="/storage/storj")
+    @pytest.mark.parametrize(
+        "me, info",
+        [
+            (RuntimeError("down"), {"DockerRootDir": "/var/lib/docker"}),
+            (None, {"DockerRootDir": "/var/lib/docker"}),
+            ("ok", RuntimeError("down")),
+        ],
+        ids=["own-container-unreadable", "own-container-not-found", "engine-folder-unreadable"],
+    )
+    def test_docker_that_cannot_say_is_not_a_pass(self, proxied, me, info):
+        """An empty answer would let /srv/cashpilot-data/storj through while the worker binds /srv/cashpilot-data."""
+        proxied(binds="/srv/cashpilot-data/storj")
         client = MagicMock()
-        client.info.side_effect = RuntimeError("down")
-        with patch.object(orchestrator, "_self_container", side_effect=RuntimeError("down")):
-            assert orchestrator.bind_list_problem_from_docker(client) is None
+        if isinstance(info, Exception):
+            client.info.side_effect = info
+        else:
+            client.info.return_value = info
+        found = MagicMock(attrs={"Mounts": [{"Type": "bind", "Source": "/srv/cashpilot-data"}]})
+        lookup = {"side_effect": me} if isinstance(me, Exception) else {"return_value": found if me else None}
+        with patch.object(orchestrator, "_self_container", **lookup), pytest.raises(orchestrator.BindListUnchecked):
+            orchestrator.bind_list_problem_from_docker(client)
 
 
 class TestTheStart:
@@ -226,6 +241,53 @@ class TestTheStart:
         monkeypatch.delenv("DOCKER_HOST", raising=False)
         monkeypatch.setenv(orchestrator.BIND_MOUNTS_ENV, "/storage,/storage/storj")
         worker_api._refuse_unsafe_bind_list()
+
+    def test_a_check_docker_could_not_answer_runs_again_and_stops_the_worker(self, proxied, monkeypatch):
+        """Pending, never passed: once Docker can say, a problem stops the worker."""
+        proxied(binds="/srv/cashpilot-data/storj")
+        answers = [orchestrator.BindListUnchecked("down"), orchestrator.BindListUnchecked("down"), "it mounts itself"]
+
+        def check():
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(worker_api, "_bind_list_problem_from_docker", check)
+        monkeypatch.setattr(worker_api.lan_fence, "GUARD_SECONDS", 0)
+        monkeypatch.setattr(worker_api, "_bind_list_task", None)
+        kills = []
+        monkeypatch.setattr(worker_api.os, "kill", lambda pid, sig: kills.append(sig))
+
+        async def run():
+            assert await worker_api._bind_list_from_docker_or_pending() is None
+            await asyncio.wait_for(worker_api._bind_list_task, 5)
+
+        asyncio.run(run())
+        assert kills == [worker_api.signal.SIGTERM] and answers == []
+
+    def test_a_pending_check_that_passes_leaves_the_worker_running(self, proxied, monkeypatch):
+        proxied(binds="/storage/storj")
+        answers = [orchestrator.BindListUnchecked("down"), None]
+
+        def check():
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(worker_api, "_bind_list_problem_from_docker", check)
+        monkeypatch.setattr(worker_api.lan_fence, "GUARD_SECONDS", 0)
+        monkeypatch.setattr(worker_api, "_bind_list_task", None)
+        kills = []
+        monkeypatch.setattr(worker_api.os, "kill", lambda pid, sig: kills.append(sig))
+
+        async def run():
+            await worker_api._bind_list_from_docker_or_pending()
+            await asyncio.wait_for(worker_api._bind_list_task, 5)
+
+        asyncio.run(run())
+        assert kills == [] and answers == []
 
     def test_a_problem_found_once_docker_answers_stops_the_worker(self, proxied):
         proxied(binds="/srv/cashpilot-data/storj")

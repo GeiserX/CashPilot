@@ -3448,7 +3448,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilotClub then redeploys each earner on it that keeps a password in Docker's config, so each one restarts once. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "Switch {box} to file mode? CashPilotClub then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
     "source": "000000000000"
   },
   "app.es.switch.failed_item": {
