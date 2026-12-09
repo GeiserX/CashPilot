@@ -32,13 +32,15 @@ new link to the log.
 ```sh
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   --mount type=volume,src=teneo-beacon,dst=/var/lib/teneo-beacon \
-  drumsergio/cashpilot-teneo-beacon:0.6.0-r1 --version
+  drumsergio/cashpilot-teneo-beacon:0.6.0-r2 --version
 ```
 
 ## Tags and upgrades
 
-- `0.6.0-r1` pins an image revision. The workflow rejects changes to its image inputs.
+- `0.6.0-r2` pins an image revision. The workflow rejects changes to its image inputs.
 - `0.6.0` points to the newest published revision of that Beacon version.
+- From `0.6.0-r2` on, each revision is signed with Sigstore and carries build
+  provenance. See "Verify an image" in the repository's `SECURITY.md`.
 
 For a release bump, download the official `teneo-beacon-x86_64` and
 `teneo-beacon-arm64` assets. Compare their SHA-256 with the release asset
