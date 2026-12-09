@@ -41,6 +41,6 @@ If you ran multiple instances through proxies in IGM, add each proxy under **Fle
 
 - **Open source (GPLv3):** CashPilot is fully open source with no closed-source binary, no dev fee, and no hidden URL shorteners.
 - **Network isolation:** On Docker, a new CashPilot install fences earner containers off your LAN, host, tailnet, and cloud metadata by default ([Network isolation](../isolation.md)).
-- **No Watchtower:** CashPilot never mounts `docker.sock` into Watchtower or pulls floating `:latest` tags automatically. Image updates are explicit and reviewable ([App image updates](../image-updates.md)).
+- **No Watchtower:** CashPilot never mounts `docker.sock` into Watchtower. Catalog earner images are pinned by digest, and only a CashPilotClub release moves those pins. Images that follow a tag such as `latest` (custom services, an image you set by hand) are checked once a day, and a new install updates them by itself. You can turn this off or set it to notify only on the **Fleet** page ([App image updates](../image-updates.md)).
 - **Encrypted credentials:** Provider credentials are encrypted at rest with a Fernet key (`/data/.fernet_key`).
 - **Unified earnings tracking:** CashPilot collects balances across your providers and boxes in one view, confirms payouts before counting them as income, and exports CSV reports for taxes ([Income export](../income-export.md)).

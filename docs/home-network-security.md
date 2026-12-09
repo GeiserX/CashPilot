@@ -289,7 +289,9 @@ The dashboard can command the worker, and the worker can start containers,
 which is close to root on that machine: through the socket proxy with the
 shipped compose files, and with the raw Docker socket, which is root, in the
 [app-store listings](app-stores.md). In Docker Compose the dashboard binds to
-`127.0.0.1` and the worker's port is not published, by default. The Unraid
+`127.0.0.1` by default. The worker's port is not published in
+`docker-compose.yml`, and `docker-compose.fleet.yml` and
+`docker-compose.worker.yml` publish it on `127.0.0.1` only by default. The Unraid
 templates publish both on every interface ([security defaults](security-defaults.md)).
 Either way:
 

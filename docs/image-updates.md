@@ -2,10 +2,11 @@
 
 Every catalog app that the worker deploys is pinned by digest, and a
 CashPilotClub release moves those pins. Some apps still follow a tag, such as
-`latest`, `lite` or no tag at all: your own custom services, an image you set
-by hand, and a copy deployed before its catalog entry was pinned. The
-publisher ships each new build under the same tag. CashPilot checks these tags
-once a day and installs the new builds. You control this on the
+`latest`, `lite` or no tag at all: your own custom services and an image you
+set by hand. The publisher ships each new build under the same tag. CashPilot
+checks these tags once a day and installs the new builds. A copy deployed
+before its catalog entry was pinned is checked too, but it is not updated by
+itself: redeploy it once to move it to the pinned image. You control this on the
 **Fleet** page, in the **App image updates** section.
 
 This page is about the images of the apps that CashPilot deploys. To update

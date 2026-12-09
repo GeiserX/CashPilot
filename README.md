@@ -24,7 +24,7 @@ CashPilot is a self-hosted dashboard for the software that earns from your spare
 
 CashPilot runs closed-source apps from third parties on your machines, so it starts from the safe side:
 
-- Fences earners off your LAN, the host, your tailnet and cloud metadata with its own nftables table, by default on new Docker installs (Podman has no fence) ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
+- Fences earners off your LAN, the host, your tailnet and cloud metadata with its own nftables table, by default on new Docker installs ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). Podman has no fence. You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
 - Keeps the Docker socket away from the worker. In the shipped compose files a socket proxy holds it and filters every call: it refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app and the Cosmos listing do not ship the proxy yet, and an Unraid worker installed before the proxy template still holds the raw socket ([app stores](https://geiserx.github.io/CashPilot/app-stores/)).
 - Drops every capability a service does not declare, and sets `no-new-privileges` and a process limit on every earner.
 - Encrypts every provider login at rest. In Docker Compose the dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs.
