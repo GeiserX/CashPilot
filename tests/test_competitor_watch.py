@@ -121,3 +121,54 @@ def test_every_alias_target_is_a_real_entry():
     catalog = watch.load_catalog(ROOT / "services")
     for label, slug in watch.load_aliases()["same"].items():
         assert slug in catalog.status, f"{label} points at {slug}, which has no catalog entry"
+
+
+def test_a_rival_reading_only_non_providers_is_a_layout_change():
+    aliases = watch.load_aliases()
+    assert watch.providers_only(["Watchtower", "Portainer"], aliases) == []
+    assert watch.providers_only(["Watchtower", "Honeygain"], aliases) == ["Honeygain"]
+
+
+def test_accented_and_non_latin_labels_keep_a_key():
+    assert watch.fold("Grâss") == "grass"
+    key = watch.fold("树木")
+    assert key.startswith("u") and key == watch.fold("树木") and key != watch.fold("森林")
+
+
+def test_an_issue_still_counts_without_its_label_or_marker():
+    """opened_keys reads every issue: a removed label or an edited body never
+    brings the provider back; a pull request never counts."""
+    issues = watch.Issues("token", "owner/repo")
+    pages = [
+        [
+            {"title": "x", "body": "<!-- competitor-watch:shinynet -->"},
+            {"title": "Rival catalogue ships Other Net, which CashPilotClub does not list", "body": "edited"},
+            {"title": "x", "body": "<!-- competitor-watch:fromapr -->", "pull_request": {}},
+        ],
+        [],
+    ]
+    calls = []
+    issues._call = lambda method, url, payload=None: (calls.append(url), pages.pop(0))[1]
+    assert issues.opened_keys() == {"shinynet", "othernet"}
+    assert "labels=" not in calls[0]
+
+
+def test_income_generator_needs_both_of_its_sources(tmp_path):
+    import shutil
+
+    for drop in ("compose", "apps.json"):
+        root = tmp_path / drop
+        shutil.copytree(FIXTURES, root)
+        target = root / "igm" / drop
+        if target.is_dir():
+            shutil.rmtree(target)
+            target.mkdir()
+        else:
+            target.write_text("[]", encoding="utf-8")
+        rival = next(r for r in watch.RIVALS if r.key == "igm")
+        try:
+            watch.read_rival(rival, watch.FixtureSource(root))
+        except ValueError as exc:
+            assert "layout changed" in str(exc)
+        else:
+            raise AssertionError(f"income-generator without {drop} read as fine")

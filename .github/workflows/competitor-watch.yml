@@ -47,8 +47,10 @@ jobs:
       # has gone blind and this job fails before the real read.
       - name: The watcher still sees a new provider (fixture)
         run: |
-          python scripts/competitor_watch.py --fixtures tests/fixtures/competitor_watch | tee fixture.txt
+          # No job summary here: it holds only the real table below.
+          GITHUB_STEP_SUMMARY= python scripts/competitor_watch.py --fixtures tests/fixtures/competitor_watch | tee fixture.txt
           grep -q "OPEN ISSUE: Shinynet (ii)" fixture.txt
+          test "$(grep -c 'OPEN ISSUE:' fixture.txt)" -eq 1
 
       - name: Read the rival catalogues
         env:
