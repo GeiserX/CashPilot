@@ -31,24 +31,45 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 CONTROL_TESTS: dict[str, list[str]] = {
+    # The worker has no raw socket, the proxy is pinned by digest and holds the
+    # socket read-only, the shipped policy refuses privileged containers, and
+    # each policy check is shown to fail on a broken policy.
     "socket_proxy": [
         "tests/test_socket_proxy.py::test_the_worker_has_no_socket_and_reaches_docker_through_the_proxy",
+        "tests/test_socket_proxy.py::test_the_proxy_is_pinned_and_holds_the_socket_read_only",
         "tests/test_socket_proxy.py::test_the_shipped_policy_has_no_problems",
-        "tests/test_socket_proxy.py::test_the_sockguard_digest_matches_the_documented_one",
+        "tests/test_socket_proxy.py::test_each_policy_check_can_fail",
+        "tests/test_socket_proxy.py::test_every_compose_file_carries_the_generated_policy",
         "tests/test_worker_api_coverage.py::TestValidateDeploySpecRejections::test_privileged_rejected",
     ],
+    # The ruleset drops the LAN, tailnet, metadata and the host; a new install
+    # resolves to the fence and defaults to auto; a deploy lands behind it.
     "lan_fence": [
         "tests/test_lan_fence.py::TestTheRuleset",
         "tests/test_lan_fence.py::TestModes",
+        "tests/test_lan_fence.py::TestDeploys",
     ],
+    # cap_drop ALL, no-new-privileges, privileged=False, per-slug capabilities
+    # and the 512 process limit.
     "min_capabilities": [
         "tests/test_worker_resources.py::TestDeployRawHardening",
         "tests/test_worker_resources.py::TestCapabilitiesArePerSlug",
+        "tests/test_worker_resources.py::TestPidsLimitParsing",
     ],
+    # Every deployable catalog image is pinned, and a dead or broken entry
+    # (some carry unpinned images) cannot be deployed.
     "digest_pinning": [
         "tests/test_catalog_image_pins.py::test_active_and_beta_catalog_images_are_digest_pinned",
+        "tests/test_main_deploy_routes.py::TestApiDeploy::test_deploy_dead_service",
+        "tests/test_main_deploy_routes.py::TestApiDeploy::test_deploy_broken_service_refused",
     ],
+    # Stored credentials are ciphertext in the database, not only that a key exists.
     "encrypted_logins": [
+        "tests/test_secure_defaults.py::TestConfigCiphertext::test_a_collector_password_is_stored_with_the_enc_prefix",
+        "tests/test_database.py::TestConfig::test_secret_key_encrypted",
+        "tests/test_database.py::TestEncryption::test_encrypt_decrypt_round_trip",
+        "tests/test_beads_batch_20.py::TestLegacyPlaintextIsEncryptedOnUpgrade::test_a_legacy_password_stops_being_readable_at_rest",
+        "tests/test_deployed_spec.py::TestSpecPersistence::test_the_stored_spec_is_encrypted_at_rest",
         "tests/test_encryption_key.py::test_generates_and_persists_a_key_when_none_exists",
         "tests/test_encryption_key.py::test_key_file_wins_over_the_data_folder_and_the_variable",
         "tests/test_encryption_key.py::test_a_wrong_key_file_in_the_data_folder_is_refused",
