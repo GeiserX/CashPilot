@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: gestakete CLORE levert dagelijkse beloningen op die je 7 dagen later claimt. Elke beloning verloopt 30 dagen daarna."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Open de pagina Proof of Holding en klik ongeveer één keer per week op Claim."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "GPU-rekentijd op je machine."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "Laat een apparaat delen, of vraag een uitbetaling aan. In JumpTask-modus is een gelijkblijvend saldo normaal, dus demp deze herinnering dan."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: één keer per dag een willekeurige prijs in credits, op een dag dat je minstens 1 MB hebt gedeeld."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Open het Honeygain-dashboard en klik op Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "Bandbreedte. Honeygain stuurt verkeer voor webintelligence, contentlevering en marktonderzoek van zakelijke klanten via je verbinding."
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Open de pagina Rewards en wissel je punten in voor MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: elke maand worden je punten een deel van een MYST-pool, dat je claimt op de pagina Rewards."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Open de pagina Rewards en klik vóór het einde van de maand op Claim Rewards."
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "Bandbreedte. Je verbinding wordt gebruikt als exit-node voor het Mysterium-netwerk, dat VPN-, proxy- EN datascrapingdiensten verkoopt. Scrapingverkeer dat vanaf een residentieel IP-adres vertrekt, levert het vaakst klachten op, en je kunt niet kiezen welke van de drie je node doorgeeft."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Dagelijkse check-in in de Nodepay-app."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Open de Nodepay-app en voltooi de dagelijkse check-in."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "De huidige documentatie van Nodepay koppelt signaalbeloningen aan actieve bijdragen, zoals het beantwoorden van prompts en het delen van signalen."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "Levenslang 15% van hun inkomsten"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "Dagelijks cadeau: open elke 24 uur het cadeau voor een willekeurige prijs in munten, doorverwijzingen of een korting."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "Open de bonuspagina, klik twee keer op het cadeau en klik dan op Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "Volgens de app-overeenkomst van ProxyLite mag het het tegoed op het dashboard houden als het de overeenkomst beëindigt wegens een schending van de overeenkomst of van Russisch recht."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "Per internetverbinding verdient één Beacon. Machines in een datacenter verdienen alleen bij hostingproviders die Teneo heeft toegelaten, met de helft van de Fragments en zonder punten of verwijzingsbonus. VPN-verbindingen verdienen nooit."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: zet elke 8 uur je Fragments veilig en verhoog de vermenigvuldiger tot 3x. Een gemist venster verlaagt hem."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Open de app Teneo Beacon en tik op Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "De Fragments van de Beacon leveren alleen USDC op als prijzen in seizoenstrekkingen, dus het draaien ervan levert geen vast bedrag op."
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "Dagelijkse check-in: check één keer per 24 uur per apparaat in en bekijk drie korte advertenties voor extra UPT."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "Open de UpRock-app op elk apparaat en check in."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock sluit servers en virtuele machines uit van het residentiële basistarief van de app."
   source: "73d4e14c0225"

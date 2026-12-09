@@ -180,3 +180,8 @@ rating:
     kind: terms
     source: https://apps.apple.com/us/app/earnfm/id6459364793
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

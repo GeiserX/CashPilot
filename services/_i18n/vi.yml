@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: CLORE đã stake mang lại phần thưởng hằng ngày mà bạn nhận 7 ngày sau đó. Mỗi phần thưởng hết hạn 30 ngày sau thời điểm đó."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Mở trang Proof of Holding và nhấn Claim, khoảng mỗi tuần một lần."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "Thời gian điện toán GPU trên máy của bạn."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "Giữ một thiết bị đang chia sẻ, hoặc gửi yêu cầu rút tiền. Ở chế độ JumpTask, số dư không đổi là bình thường, nên hãy tắt nhắc nhở này."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: một giải thưởng credit ngẫu nhiên mỗi ngày một lần, vào ngày bạn đã chia sẻ ít nhất 1 MB."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Mở bảng điều khiển Honeygain và nhấn Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "Băng thông. Honeygain định tuyến lưu lượng tình báo web, phân phối nội dung và nghiên cứu thị trường cho khách hàng doanh nghiệp qua kết nối của bạn."
   source: "471315c8b509"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Mở trang Rewards và đổi điểm của bạn lấy MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: mỗi tháng điểm của bạn được đổi thành một phần của quỹ MYST, và bạn nhận phần này trên trang Rewards."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Mở trang Rewards và nhấn Claim Rewards trước khi hết tháng."
+  source: "81c268395135"
 mysterium.disclosure.sells:
   text: "Băng thông. Kết nối của bạn được dùng làm nút thoát cho mạng Mysterium, mạng này bán dịch vụ VPN, proxy VÀ thu thập dữ liệu. Lưu lượng thu thập dữ liệu đi ra từ IP dân cư là loại dễ bị khiếu nại nhất, và bạn không thể chọn nút của mình chuyển loại nào trong ba loại đó."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Điểm danh hằng ngày trong ứng dụng Nodepay."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Mở ứng dụng Nodepay và hoàn tất điểm danh hằng ngày."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Tài liệu hiện tại của Nodepay gắn phần thưởng tín hiệu với các đóng góp chủ động như trả lời câu hỏi và chia sẻ tín hiệu."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "15% thu nhập của họ trọn đời"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "Quà hằng ngày: cứ mỗi 24 giờ, mở quà để nhận một phần thưởng ngẫu nhiên là xu, lượt giới thiệu hoặc giảm giá."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "Mở trang bonus, nhấp vào hộp quà hai lần, rồi nhấn Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "Thỏa thuận ứng dụng của ProxyLite cho phép họ giữ tiền trong bảng điều khiển nếu chấm dứt thỏa thuận vì vi phạm thỏa thuận hoặc luật pháp Nga."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "Mỗi kết nối internet chỉ một Beacon kiếm tiền. Máy ở trung tâm dữ liệu chỉ kiếm được trên các nhà cung cấp máy chủ mà Teneo đã cho phép, với một nửa Fragments và không có điểm hay thưởng giới thiệu. Kết nối VPN không bao giờ kiếm được."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: cứ mỗi 8 giờ, cất giữ Fragments của bạn và tăng hệ số nhân lên đến 3x. Lỡ một khung giờ sẽ làm hệ số giảm."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Mở ứng dụng Teneo Beacon và chạm vào Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Fragments của Beacon chỉ trả USDC dưới dạng giải thưởng trong các đợt rút thăm theo mùa, nên chạy nó không mang lại một khoản cố định."
   source: "aa946d8317c0"
@@ -4042,6 +4078,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "Điểm danh hằng ngày: mỗi thiết bị một lần mỗi 24 giờ, điểm danh và xem ba quảng cáo ngắn để nhận thêm UPT."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "Mở ứng dụng UpRock trên từng thiết bị và điểm danh."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock không cho máy chủ và máy ảo hưởng mức cơ bản dân cư của ứng dụng."
   source: "73d4e14c0225"

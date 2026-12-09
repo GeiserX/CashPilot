@@ -264,3 +264,19 @@ rating:
     kind: terms
     source: https://support.honeygain.com/hc/en-us/articles/30688324352668-Is-Honeygain-safe
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Lucky Pot: a random credit prize once a day, on a day you shared at least 1 MB."
+  how: "Open the Honeygain dashboard and press Open Lucky Pot."
+  window: day
+  claim: dashboard
+  url: https://dashboard.honeygain.com/
+  source: https://support.honeygain.com/hc/en-us/articles/30688554635292-What-is-Lucky-Pot
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: forbidden
+    source: https://www.honeygain.com/terms-of-use/
+    clause: "access your account using any method not established in this Agreement, Dashboard, or Honeygain’s website"
+    checked: "2026-12-09"

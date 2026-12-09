@@ -546,6 +546,36 @@
 #   Two reminders need no YAML: cash-out (the balance reached cashout.min_amount and
 #   at least $5; not for method: auto) and credential expiry.
 
+# daily_reward: (optional) a recurring reward the user must ACT to collect: a daily pot,
+#   a check-in, a boost every few hours, a monthly pool claim. Not a payout that settles
+#   by itself, not a one-off airdrop (that is an obligation), and not "claim your accrued
+#   tokens any time" (that is cash-out). Absent means nobody checked, never "no reward".
+#   Shown with a Claim button; app/claims.py offers opt-in auto-claim only on
+#   auto_claim.verdict: allowed AND where CashPilotClub has a claim adapter for the service.
+#   A bad block is dropped with a warning and the service still loads; CI fails on it.
+#     exists: true                 # true | false. With false, only checked (and source).
+#     what: "Lucky Pot: a prize once a day after you share 1 MB that day."   # plain, <= 160
+#     how: "Press Open Lucky Pot on the dashboard."   # (optional) plain, <= 240
+#     window: day                  # rolling | day | month. day and month start at 00:00 UTC
+#                                  # (the 1st for month). Providers rarely say the zone.
+#     hours: 24                    # rolling only: a new claim this many hours after the last
+#     claim: dashboard             # dashboard | app | extension: where the user claims it
+#     url: https://...             # https on the domain of website, cashout.dashboard_url or
+#                                  # referral.signup_url. Required for claim: dashboard.
+#     source: https://...          # (optional) the provider's page that describes the reward
+#     checked: "2026-12-09"        # when someone last read it (quoted)
+#     auto_claim:                  # the verdict on the provider's CURRENT terms for a tool
+#                                  # that claims for the user with the user's own login
+#       verdict: forbidden         # allowed | forbidden | unknown. unknown is never allowed:
+#                                  # ambiguous wording, or terms nobody could read.
+#       source: https://...        # the terms page the clause is on
+#       clause: "access your account using any method not established ..."   # verbatim,
+#                                  # never translated. Required for forbidden. For allowed,
+#                                  # only a clause that really grants it: "no rule against
+#                                  # it" is said by leaving clause out.
+#       checked: "2026-12-09"
+#   what and how are translated (services/_i18n); clause is a quote and stays as written.
+
 # platforms: [windows, macos, linux, android, ios, docker, browser_extension]
 
 # collector:
