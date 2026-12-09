@@ -60,3 +60,36 @@ def test_the_check_catches_a_branch_link():
         "https://raw.githubusercontent.com/engageub/InternetIncome/main",
         "https://github.com/engageub/InternetIncome/raw/main",
     ]
+
+
+def _side_by_side_rows() -> tuple[list[str], dict[str, list[str]]]:
+    """The header cells and the rows of the side-by-side table, by first cell."""
+    text = PAGE.read_text(encoding="utf-8")
+    section = text.split("## Side by side", 1)[1].split("\n### ", 1)[0]
+    lines = [line for line in section.splitlines() if line.startswith("|")]
+    split = [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in lines]
+    header, _rule, *body = split
+    return header, {row[0]: row for row in body}
+
+
+def test_every_row_has_a_cell_for_every_project():
+    header, rows = _side_by_side_rows()
+    assert "CashFactory" in header and "IGM" in header
+    for name, row in rows.items():
+        assert len(row) == len(header), f"row {name!r} has {len(row)} cells for {len(header)} columns"
+
+
+def test_the_table_says_which_dead_providers_each_project_still_starts():
+    header, rows = _side_by_side_rows()
+    dead = next((row for name, row in rows.items() if name.startswith("Dead providers")), None)
+    assert dead is not None, "the dead-provider row is gone"
+    # Every other project still started IPRoyal Pawns when we checked, so each
+    # rival's cell must name it; CashPilot's must not claim to start any.
+    for column, cell in zip(header[2:], dead[2:]):
+        assert "Pawns" in cell, f"{column}: the dead-provider cell does not name Pawns"
+    assert dead[1].startswith("None")
+
+
+def test_the_page_does_not_claim_to_be_the_only_one_with_lan_isolation():
+    # IGM 3.0.0-beta.10 turns IGM Guard on for fresh installs, so this was false.
+    assert "the only one here that keeps earner containers off your LAN" not in PAGE.read_text(encoding="utf-8")

@@ -1,17 +1,17 @@
 # How CashPilot compares
 
-This page compares CashPilot with the other open projects that run several passive income apps in Docker. We checked every project on 2026-11-04. We checked CashPilot again on 2026-11-28, and IGM and InternetIncome again on 2026-12-09. Each cell about another project links to the file it comes from, at a fixed commit, so you can check it yourself. If a cell is wrong or out of date, please [open an issue](https://github.com/GeiserX/CashPilot/issues).
+This page compares CashPilot with the other open projects that run several passive income apps in Docker. We checked every project on 2026-12-09: its newest commit and release, its stars, and the dead providers it still starts. We also read every IGM and CashFactory cell again that day. The money4band and HA add-ons columns describe the releases named below, which we read on 2026-11-04. We read CashPilot's column on 2026-11-28, and InternetIncome's on 2026-12-09. Each cell about another project links to the file it comes from, at a fixed commit, so you can check it yourself. If a cell is wrong or out of date, please [open an issue](https://github.com/GeiserX/CashPilot/issues).
 
 ## Projects compared
 
-| Project | What we checked | Stars on 2026-11-04 | License |
+| Project | What we checked | Stars on 2026-12-09 | License |
 |---|---|---|---|
-| [money4band][m4b-tree] | Release 5.0.0, tag commit `af9d903` (2026-07-25) | 471 | GPL-3.0 |
-| [income-generator][igm-tree] (IGM) | Release 3.0.0-beta.10, tag commit `79f0193` (2026-12-04), plus the README's claims about its closed binary | 238 | Proprietary, [own license v1.4][igm-license] |
-| [InternetIncome][ii-tree] | `main` at `91c3389` (2026-12-07) | 257 | No LICENSE file. The [README][ii-license] allows copying the original and forbids distributing modified copies |
+| [money4band][m4b-tree] | Release 5.0.0, tag commit `af9d903` (2026-07-25) | 476 | GPL-3.0 |
+| [income-generator][igm-tree] (IGM) | Release 3.0.0-beta.10, tag commit `79f0193` (2026-12-04), plus the README's claims about its closed binary | 245 | Proprietary, [own license v1.4][igm-license] |
+| [InternetIncome][ii-tree] | `main` at `91c3389` (2026-12-07) | 259 | No LICENSE file. The [README][ii-license] allows copying the original and forbids distributing modified copies |
 | [CashFactory][cf-tree] | `main` at `0ff4bd0` (2025-04-08) | 410 | The [LICENSE][cf-license-file] file is GPL-3.0, but the [README][cf-license] forbids distributing modified copies |
-| [home-assistant-passive-income][ha-tree] (HA add-ons) | Release 2.0.6, `bf4b9f4` (2026-11-03) | 105 | Unlicense |
-| CashPilot | The current catalog on `main`: the counts in its column are generated, so they move with every catalog change | 77 | GPL-3.0 |
+| [home-assistant-passive-income][ha-tree] (HA add-ons) | Release 2.0.6, `bf4b9f4` (2026-11-03) | 106 | Unlicense |
+| CashPilot | The current catalog on `main`: the counts in its column are generated, so they move with every catalog change | 91 | GPL-3.0 |
 
 money4band had two code lines when we checked. Its default branch `main` (`3bfafb1`) held the 4.x code, and release 5.0.0 was built from a separate history. Since then `main` has moved to 5.x. It is at `de001e9` (2026-11-23), three commits after release 5.1.2. This page compares release 5.0.0.
 
@@ -27,6 +27,7 @@ Left out: [earning-machine](https://github.com/jf-m/earning-machine) and [passiv
 - **CashPilot is the only one here that reads balances from your provider accounts and keeps a history.** money4band 5.0.0 shows estimates from its own catalog, not your accounts. The others link to each provider's dashboard.
 - **CashPilot is the only open-source one here with one UI for many servers.** IGM's README claims fleet management, but that code is in its closed binary.
 - **CashPilot (since v1.70.0) and IGM (since 3.0.0-beta.10, 2026-12-04) keep earner containers off your LAN by default, with limits.** In IGM the default covers new installs and installs with no IGM app yet. An install that already runs IGM apps stays off until you turn IGM Guard on ([release notes][igm-release], [code][igm-guard-mode]). In CashPilot it is on for new installs and for upgraded installs with no earner on Docker's default bridge. An upgraded install whose earners already sit on that bridge keeps them there until you turn isolation on, and a network you name in `CASHPILOT_CONTAINER_NETWORK` gets no fence from CashPilot ([isolation](isolation.md#modes)). Since 2.0.7 Mysterium runs behind the fence too; a node deployed through 2.0.6 stays on the host's network, unfenced, until you redeploy it ([Mysterium behind the fence](mysterium-fence.md)).
+- **Every other project here still starts IPRoyal Pawns, which ended bandwidth sharing in 2026 ([Pawns][pawns-end]).** IGM still offers 5 dead providers, InternetIncome 4, money4band 5.0.0 3 (1 in 5.1.2), CashFactory 2 and the HA add-ons 1 ([row below](#side-by-side)). CashPilotClub keeps a maintained catalogue: it hides every provider it marks dead and refuses to start it, lists each one with the reason in [discontinued services](discontinued-services.md), and checks every provider's links once a week ([workflow][cp-liveness]).
 
 ## Side by side
 
@@ -35,6 +36,7 @@ CashPilot's column describes the current catalog on `main`, not a release: its c
 | | CashPilot | money4band 5.0.0 | IGM | InternetIncome | CashFactory | HA add-ons |
 |---|---|---|---|---|---|---|
 | Apps it can start (see [how we counted](#how-we-counted)) | <!-- n:docker -->30<!-- /n --> run by the worker, plus [custom images](custom-services.md); <!-- n:live -->63<!-- /n --> tracked in total | 15 ([catalog][m4b-catalog]). The README says 35, which [includes][m4b-readme-35] community and dropped apps | 20 ([apps.json][igm-apps]) | 25 ([script][ii-script]) | 11 ([compose file][cf-compose]) | 10 ([add-on folders][ha-tree]) |
+| Dead providers it still starts (see [how we counted](#how-we-counted)) | None. A provider marked dead, broken or dropped is hidden and refused at deploy ([code][cp-undeployable]) | 3 of 15: IPRoyal Pawns, BearShare and PacketShare ([catalog][m4b-catalog]). Release 5.1.2 dropped BearShare and PacketShare and still starts Pawns ([5.1.2][m4b-512-pawns]) | 5 of the 20 in `apps.json`: Pawns, Peer2Profit, SpeedShare, GagaNode and WizardGain ([apps][igm-apps]). Its compose files also still define BearShare and PacketShare, 7 in all ([compose][igm-bearshare], [compose][igm-packetshare]) | 4 of 25: Pawns, PacketShare, Peer2Profit and WizardGain ([script][ii-pawns], [2][ii-packetshare], [3][ii-p2p], [4][ii-wizardgain]). Its Depin block also logs in to Gradient, whose node rewards ended in August 2025 ([script][ii-depin]) | 2 of 11: Pawns and Peer2Profit ([compose][cf-dead]) | 1 of 10: Pawns ([add-on][ha-pawns]) |
 | How you install it | Docker Compose: one UI, plus a worker on each server ([fleet](fleet.md)) | Python CLI or a prebuilt binary that writes a compose file ([release][m4b-tree]) | `curl \| sh` installer ([README][igm-install]) that downloads a closed binary, checked only against a SHA256SUMS file from the same release ([installer][igm-installer-sums]) | One bash script of 1,788 lines that calls `sudo docker run` ([script][ii-script]) | A static compose file plus `setup.sh` run with sudo ([setup][cf-setup]) | A Home Assistant add-on repository; needs Home Assistant OS or Supervised |
 | Many servers, one view | Yes ([fleet](fleet.md)) | No, one stack per device | README claims yes, in the closed binary ([README][igm-features]) | No | No | No |
 | Many proxies or IPs | Yes, through SOCKS5, HTTP CONNECT or Tailscale exit-node proxies ([proxied copies](proxies.md), [notes](#cashpilot-notes)) | Yes ([README][m4b-features], [code][m4b-multiproxy]) | Yes ([README][igm-features], [compose][igm-proxy]) | Yes, its main feature ([README][ii-readme-top]) | No | No |
@@ -81,7 +83,8 @@ Every project here passes app credentials to containers as environment variables
 - **IGM.** Entries in `apps.json`: 20, all enabled. The proxy container, Watchtower and the claim sidecars are not counted.
 - **InternetIncome.** Each `# Starting ... container` comment block in `internetIncome.sh`, other than the proxy and Watchtower blocks: 26. Ebesucher's Chrome and Firefox blocks are one app, and so are EarnFM and EarnFM Fleetshare, which use the same EarnFM account. The Depin extensions block starts Grass and Gradient ([script][ii-depin]), two apps. Total 25. The README table lists 30 apps, some with a signup link only.
 - **CashFactory.** Earning services in `docker-compose.yml`: 11. Portainer, the web server and the two Watchtowers are not counted. One service is commented out.
-- **HA add-ons.** Add-on folders with a config file: 10.
+- **HA add-ons.** Add-on folders with a config file: 10. Nine use `config.yaml` and EarnFM uses `config.yml` ([EarnFM][ha-earnfm]).
+- **Dead providers.** A provider counts as dead when our [discontinued services](discontinued-services.md) page lists it as dead. Pawns counts too: its own page says it no longer offers bandwidth sharing ([Pawns][pawns-end]). We checked each list on 2026-12-09.
 
 We did not check whether each app on each list still pays out.
 
@@ -103,6 +106,7 @@ We did not check whether each app on each list still pays out.
 [m4b-updater]: https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/updater.py#L165-L168
 [m4b-registry]: https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/docker/checker.py#L15-L16
 [m4b-ipscore]: https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/network/ip_scorer.py#L24-L30
+[m4b-512-pawns]: https://github.com/MRColorR/money4band/blob/eebbdd410131e4b0fd4c9f9d49f84dc60e6a0e3d/config/catalog/supported/IPROYALPAWNS.json
 
 [igm-tree]: https://github.com/XternA/income-generator/tree/79f019398b3c5aceecd9a4c00431a21986f7a7e5
 [igm-license]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/LICENSE
@@ -126,6 +130,8 @@ We did not check whether each app on each list still pays out.
 [igm-guard]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/runtime/guard/guard.sh#L149-L185
 [igm-guard-mode]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/runtime/guard/guard.sh#L289-L307
 [igm-guard-switch]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/runtime/guard/guard.sh#L404-L410
+[igm-bearshare]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.hosting.yml#L186-L198
+[igm-packetshare]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.single.yml#L57-L70
 [igm-ipscore]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/ip/ip-score.sh#L94-L97
 
 [ii-tree]: https://github.com/engageub/InternetIncome/tree/91c33890e8c93899e16f9e6bf82e75d9ff42a89b
@@ -137,6 +143,10 @@ We did not check whether each app on each list still pays out.
 [ii-seccomp]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L562
 [ii-password-arg]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1056
 [ii-depin]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1068-L1080
+[ii-pawns]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1007-L1025
+[ii-packetshare]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1049-L1067
+[ii-p2p]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1120-L1138
+[ii-wizardgain]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1194-L1212
 [ii-honeygain]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1095-L1100
 [ii-watchtower]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1439-L1445
 
@@ -150,6 +160,7 @@ We did not check whether each app on each list still pays out.
 [cf-watchtower-ps]: https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml#L131-L145
 [cf-watchtower-efm]: https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml#L254-L268
 [cf-env]: https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env#L25-L26
+[cf-dead]: https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml#L83-L115
 [cf-setup]: https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/setup.sh#L12
 
 [ha-tree]: https://github.com/bvlinsky/home-assistant-passive-income/tree/bf4b9f4558a06fef28154cde51d2aff087713b0e
@@ -157,6 +168,8 @@ We did not check whether each app on each list still pays out.
 [ha-proxyrack]: https://github.com/bvlinsky/home-assistant-passive-income/blob/bf4b9f4558a06fef28154cde51d2aff087713b0e/proxyrack/config.yaml
 [ha-dockerfile]: https://github.com/bvlinsky/home-assistant-passive-income/blob/bf4b9f4558a06fef28154cde51d2aff087713b0e/honeygain/Dockerfile#L1
 [ha-bump]: https://github.com/bvlinsky/home-assistant-passive-income/blob/bf4b9f4558a06fef28154cde51d2aff087713b0e/.github/workflows/update-addon-versions.yml#L5
+[ha-pawns]: https://github.com/bvlinsky/home-assistant-passive-income/blob/bf4b9f4558a06fef28154cde51d2aff087713b0e/pawns/config.yaml
+[ha-earnfm]: https://github.com/bvlinsky/home-assistant-passive-income/blob/bf4b9f4558a06fef28154cde51d2aff087713b0e/earnfm/config.yml
 [ha-options]: https://developers.home-assistant.io/docs/add-ons/configuration#options--schema
 
 [cp-payouts]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/database.py#L541-L557
@@ -178,3 +191,7 @@ We did not check whether each app on each list still pays out.
 [cp-ipgeo]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/app/ipgeo.py#L1-L40
 [cp-image-updates]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/image_updates.py#L19-L30
 [cp-migrate]: https://github.com/GeiserX/CashPilot/blob/47a07fbd3dc1a723fd41c6f22ec6bc9b619699db/docker-compose.yml#L91-L101
+[cp-undeployable]: https://github.com/GeiserX/CashPilot/blob/b9ea4df631f0aa270acd1640784cc184e7370254/app/constants.py#L50-L54
+[cp-liveness]: https://github.com/GeiserX/CashPilot/blob/b9ea4df631f0aa270acd1640784cc184e7370254/.github/workflows/catalog-liveness.yml#L1-L10
+
+[pawns-end]: https://pawns.app/llm-info/

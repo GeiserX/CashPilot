@@ -29,7 +29,6 @@ IGM 的 Web UI、机群管理和安装程序二进制文件都是闭源的，不
 - **money4band 和 IGM 会替你领取每日奖励，CashPilot 不会。** money4band 和 IGM 用 Watchtower 让应用镜像保持最新，而 Watchtower 持有 Docker socket。自 v3.2.1 起，CashPilot 有自己的每日检查，经由它的 socket 代理进行。新安装会自行更新，升级安装则以关闭该检查的状态开始。它会跳过按摘要固定的镜像。新构建失败时，它会重新启动旧容器；如果这也失败，它会告诉你。
 - **CashPilot 是这里唯一一个从你的提供商账户读取余额并保留历史记录的项目。** money4band 5.0.0 显示的是来自它自己目录的估算值，而不是你的账户数据。其他项目则链接到各提供商的仪表板。
 - **CashPilot 是这里唯一一个用一个 UI 管理多台服务器的开源项目。** IGM 的 README 声称有机群管理，但那部分代码在它的闭源二进制文件中。
-- **自 v1.70.0 起，CashPilot 是这里唯一一个默认让收益应用容器远离你 LAN 的项目，但有限制。** 它对新安装开启，也对没有任何收益应用位于 Docker 默认网桥上的升级安装开启。收益应用已经位于该网桥上的升级安装，会一直留在那里，直到你开启隔离；你在 `CASHPILOT_CONTAINER_NETWORK` 中指定的网络不会获得 CashPilot 的隔离墙（[隔离](isolation.md#modes)）。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会留在主机网络上、不受隔离墙保护，直到你重新部署它（[隔离墙之后的 Mysterium](mysterium-fence.md)）。
 
 ## 逐项对比 { #side-by-side }
 
