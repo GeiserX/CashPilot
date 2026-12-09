@@ -1579,7 +1579,16 @@ async def lifespan(app: FastAPI):
     logger.info("CashPilot Worker stopped")
 
 
-app = FastAPI(title="CashPilot Worker", version=version.current(), lifespan=lifespan)
+# No interactive docs: the default /docs page loads Swagger UI from a CDN, and
+# /openapi.json would describe the worker API to anyone who reaches its port.
+app = FastAPI(
+    title="CashPilot Worker",
+    version=version.current(),
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 # Answers that a person reads come in the language the dashboard asks for.
 app.add_middleware(LocaleMiddleware)
 
