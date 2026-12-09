@@ -6,6 +6,10 @@
 
 > **Deprecated:** SpeedShare authentication is completely broken: login no longer works. The project was confirmed dead in their Discord (March 2026). Deployment is blocked. This guide is kept for reference only.
 
+> **What to run instead.** SpeedShare no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)), [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
+>
+> <small>Referral links: the CashPilot maintainer may earn a commission from them.</small>
+
 ## Description
 
 SpeedShare lets you earn by sharing your unused internet bandwidth. Residential IPs only - datacenter and VPS connections are not accepted. There is no official Docker image; the community image (mrcolorrain) provides container support with a referral code and UUID-based authentication.
