@@ -203,9 +203,10 @@ dangerous containers, not only dangerous URLs:
   receiver (the worker narrows these to one exact device), device requests only `nvidia` with the `gpu` capability, runtimes
   only `runc` and the gVisor ones (the worker refuses any other runtime itself,
   before the running container is touched). Host folders only from
-  `CASHPILOT_PROXY_BIND_MOUNTS` and `CASHPILOT_COMPOSE_DIR`, so a bind of `/`
-  or of the socket is refused as long as neither variable lists `/`, the
-  socket or a folder above it: the proxy takes both as given. The body is parsed the way Docker parses it, so
+  `CASHPILOT_PROXY_BIND_MOUNTS` and `CASHPILOT_COMPOSE_DIR`. The proxy takes
+  both as given, so the worker checks them before it starts: it refuses a list
+  with `/`, the socket, a folder above it, a system folder, or one entry inside
+  another (see the nested paths below). The body is parsed the way Docker parses it, so
   `"privileged": true` in lowercase is refused too.
 - **Exec.** Only the exact commands the catalog's readers run (Mysterium's node
   and wallet reads, Anyone Protocol's `anonrc`, the isolation check's firewall
