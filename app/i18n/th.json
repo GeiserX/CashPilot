@@ -1431,6 +1431,10 @@
     "text": "สำเนาผ่านพร็อกซีหยุดอยู่",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "ส่งรายการเป็น JSON ที่มีฟิลด์ \"text\"",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "พร็อกซีนี้ถึงขีดจำกัดแล้ว",
     "source": "7196fa5008fe"
@@ -7355,6 +7359,58 @@
     "text": "ประเภทต้องเป็น socks5, http หรือ tailscale",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub แยกโฮสต์ออกจากชื่อผู้ใช้ในบรรทัดนี้ไม่ได้ ให้เขียนเป็น URL: socks5://user:password@host:port",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "โฮสต์ไม่ใช่ชื่อโฮสต์หรือที่อยู่ IPv4",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "เลือก SOCKS5 หรือ HTTP เป็นประเภทสำหรับบรรทัดที่ไม่ได้ระบุประเภท",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "ไม่รองรับพร็อกซี https:// ให้ใช้ที่อยู่ SOCKS5 หรือ HTTP ของผู้ให้บริการ",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "ไม่รองรับที่อยู่ IPv6 เพราะทันเนลทำงานบน IPv4 ให้ใช้ที่อยู่ IPv4 หรือชื่อโฮสต์ของผู้ให้บริการ",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "ไม่พบพอร์ต ให้เขียนบรรทัดเป็น host:port",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "บรรทัดนี้มีรหัสผ่านแต่ไม่มีชื่อผู้ใช้",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "ที่อยู่พร็อกซีจบที่พอร์ต: ต้องไม่มีพาธ คิวรี หรือแฟรกเมนต์ต่อท้าย",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "ไม่รองรับ SOCKS4 ให้ใช้ที่อยู่ SOCKS5 ของผู้ให้บริการ",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "รายการยาวเกินไป วางได้ครั้งละไม่เกิน {n} อักขระ",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "รายการมีพร็อกซีมากกว่า {n} รายการ เพิ่มได้ครั้งละไม่เกิน {n} รายการ",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "ไม่รู้จักประเภทพร็อกซีนี้ ให้ใช้ socks5://, socks5h:// หรือ http://",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub อ่านบรรทัดนี้ไม่ได้ ให้ใช้ host:port, host:port:user:password, user:password@host:port หรือ URL",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "มีการเปลี่ยนแปลงทันเนลของพร็อกซีนี้อีกรายการที่เริ่มเมื่อ {leftover} วินาทีที่แล้ว และอาจยังทำงานอยู่ โปรดลองอีกครั้งในอีกไม่กี่นาที",
     "source": "3161d917b9ee"
@@ -9606,6 +9662,102 @@
   "fleet.proxy.user_stored": {
     "text": "มีผู้ใช้บันทึกไว้แล้ว",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {เพิ่มพร็อกซี # รายการ}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {เพิ่มพร็อกซี # รายการแล้ว}} ทดสอบแต่ละรายการก่อนเรียกใช้สำเนาผ่านพร็อกซีนั้น",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "วางรายการ",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "ตรวจสอบรายการ",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "ผลตรวจสอบ",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "ประเภท",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "ประเภทสำหรับบรรทัดที่ไม่ได้ระบุ",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "ซ้ำกับบรรทัด {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "เพิ่มไว้แล้วในชื่อ {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "หรืออ่านจากไฟล์",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "หนึ่งพร็อกซีต่อหนึ่งบรรทัด: URL แบบ socks5://, socks5h:// หรือ http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port หรือโฮสต์ พอร์ต ผู้ใช้ และรหัสผ่านที่คั่นด้วยจุลภาคหรือแท็บ บรรทัดที่ขึ้นต้นด้วย # จะถูกข้าม",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "วางรายการที่ได้จากผู้ขายพร็อกซี หรือไฟล์ proxies.txt ของเครื่องมืออื่น CashPilotClub จะตรวจสอบแต่ละบรรทัดก่อน และจะไม่เพิ่มอะไรจนกว่าจะยืนยัน",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "ไม่มี",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "ไม่มีรายการที่จะเพิ่ม",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "ชื่อ",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "พร็อกซีแต่ละรายการจะตั้งชื่อตามชื่อนี้ต่อด้วยตัวเลข: isp 1, isp 2 หากเว้นว่าง แต่ละรายการจะตั้งชื่อตามโฮสต์และพอร์ตของตัวเอง",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "พร้อม",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "ผู้ใช้และรหัสผ่านจะจัดเก็บแบบเข้ารหัส และจะไม่แสดงอีก",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "ตั้งไว้แล้ว",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "สำหรับทุกพร็อกซีในรายการ",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "พร้อม {ok}, มีอยู่แล้ว {dup}, ต้องแก้ไข {bad}",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "บางบริการห้ามใช้พร็อกซีและ VPN ในเงื่อนไข CashPilotClub จะปฏิเสธสำเนาของบริการเหล่านั้น และจะขอให้ยอมรับความเสี่ยงต่อบัญชีสำหรับบริการที่อาจระงับบัญชี",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "พร็อกซี",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "เพิ่มพร็อกซีหลายรายการ",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "เครื่องนี้จะถูกนำออกจากกลุ่มเครื่องที่นี่และหยุดรายงาน และจะไม่เข้าร่วมใหม่เอง: บนคอมพิวเตอร์เครื่องนั้น ให้เปิด “การตั้งค่า” เลือก “รันทุกอย่างที่นี่” แล้วเลือก “เข้าร่วม CashPilot ของฉัน”",

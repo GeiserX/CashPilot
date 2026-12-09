@@ -1431,6 +1431,10 @@
     "text": "De proxy-kopie is gestopt.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Stuur de lijst als JSON met een veld \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Deze proxy heeft zijn limiet bereikt",
     "source": "7196fa5008fe"
@@ -7355,6 +7359,58 @@
     "text": "Het type moet socks5, http of tailscale zijn",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub kan op deze regel de host niet van de gebruikersnaam onderscheiden. Schrijf de regel als URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "De host is geen hostnaam en geen IPv4-adres.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Kies SOCKS5 of HTTP als type voor regels die er geen noemen.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Een https://-proxy wordt niet ondersteund. Gebruik het SOCKS5- of HTTP-adres van de aanbieder.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "IPv6-adressen worden niet ondersteund, omdat de tunnel over IPv4 loopt. Gebruik het IPv4-adres of de hostnaam van de aanbieder.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Geen poort gevonden. Schrijf de regel als host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Deze regel heeft een wachtwoord maar geen gebruikersnaam.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Een proxyadres eindigt bij de poort: geen pad, query of fragment erna.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 wordt niet ondersteund. Gebruik het SOCKS5-adres van de aanbieder.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "De lijst is te lang. Plak maximaal {n} tekens tegelijk.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "De lijst bevat meer dan {n} proxy's. Voeg er maximaal {n} tegelijk toe.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Onbekend proxytype. Gebruik socks5://, socks5h:// of http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub kan deze regel niet lezen. Gebruik host:port, host:port:user:password, user:password@host:port of een URL.",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Een andere wijziging aan de tunnel van deze proxy is {leftover} s geleden gestart en loopt misschien nog. Probeer het over een paar minuten opnieuw.",
     "source": "3161d917b9ee"
@@ -9606,6 +9662,102 @@
   "fleet.proxy.user_stored": {
     "text": "Er is een gebruiker opgeslagen.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# proxy toevoegen} other {# proxy's toevoegen}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# proxy toegevoegd} other {# proxy's toegevoegd}}. Test elke proxy voordat je er kopieën via laat draaien.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Een lijst plakken",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "De lijst controleren",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Controle",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Type",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Type voor regels zonder type",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Zelfde als regel {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Al toegevoegd als {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Of een bestand inlezen",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Eén proxy per regel: URL's met socks5://, socks5h:// of http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, of host, poort, gebruiker en wachtwoord gescheiden door komma's of tabs. Regels die met # beginnen, worden overgeslagen.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Plak de lijst die je van je proxyverkoper krijgt, of de proxies.txt van een andere tool. CashPilotClub controleert eerst elke regel en voegt niets toe tot je bevestigt.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "geen",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Niets toe te voegen",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Naam",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Elke proxy krijgt deze naam met een nummer erachter: isp 1, isp 2. Laat je het leeg, dan krijgt elke proxy de naam van zijn host en poort.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Klaar",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Gebruikers en wachtwoorden worden versleuteld opgeslagen en nooit meer getoond.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "ingesteld",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Voor elke proxy in de lijst",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} klaar, {dup} al aanwezig, {bad} te corrigeren.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Sommige diensten verbieden proxy's en VPN's in hun voorwaarden. CashPilotClub weigert kopieën van die diensten, en vraagt je voor de diensten die je account kunnen schorsen dat risico te accepteren.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy's",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Veel proxy's toevoegen",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Hij wordt hier uit de vloot verwijderd en stopt met melden. Hij sluit zich niet vanzelf weer aan: open op die computer Instellingen, kies Alles hier uitvoeren en daarna Aansluiten bij mijn CashPilot.",

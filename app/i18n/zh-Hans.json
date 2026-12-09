@@ -1431,6 +1431,10 @@
     "text": "代理副本已停止。",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "请以 JSON 发送列表，并包含 \"text\" 字段。",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "此代理已达到其上限",
     "source": "7196fa5008fe"
@@ -7355,6 +7359,58 @@
     "text": "类型必须是 socks5、http 或 tailscale",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub 无法区分这一行中的主机和用户名。请写成 URL：socks5://user:password@host:port。",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "主机既不是主机名，也不是 IPv4 地址。",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "请为未注明类型的行选择 SOCKS5 或 HTTP 作为类型。",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "不支持 https:// 代理。请使用提供商的 SOCKS5 或 HTTP 地址。",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "不支持 IPv6 地址，因为隧道运行在 IPv4 上。请使用提供商的 IPv4 地址或主机名。",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "未找到端口。请将这一行写成 host:port。",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "这一行有密码，但没有用户名。",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "代理地址到端口为止：端口后面不能有路径、查询或片段。",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "不支持 SOCKS4。请使用提供商的 SOCKS5 地址。",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "列表太长。每次最多粘贴 {n} 个字符。",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "列表中的代理超过 {n} 个。每次最多添加 {n} 个。",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "未知的代理类型。请使用 socks5://、socks5h:// 或 http://。",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub 无法读取这一行。请使用 host:port、host:port:user:password、user:password@host:port 或 URL。",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "对此代理隧道的另一项更改已在 {leftover} 秒前开始，可能仍在进行。请过几分钟再试。",
     "source": "3161d917b9ee"
@@ -9606,6 +9662,102 @@
   "fleet.proxy.user_stored": {
     "text": "已存储用户。",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {添加 # 个代理}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {已添加 # 个代理}}。请先逐个测试，再通过它们运行副本。",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "粘贴列表",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "检查列表",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "检查",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "类型",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "未注明类型的行所用的类型",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "与第 {line} 行相同",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "已添加为 {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "或读取文件",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "每行一个代理：socks5://、socks5h:// 或 http:// URL，user:password@host:port，host:port，host:port:user:password，user:password:host:port，或用逗号或制表符分隔的主机、端口、用户和密码。以 # 开头的行会被跳过。",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "粘贴代理卖家给你的列表，或其他工具的 proxies.txt。CashPilotClub 会先检查每一行，在你确认之前不会添加任何内容。",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "无",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "没有可添加的内容",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "名称",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "每个代理以此名称加编号命名：isp 1、isp 2。留空则以各自的主机和端口命名。",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "就绪",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "用户和密码会加密存储，且不会再次显示。",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "已设置",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "适用于列表中的每个代理",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} 个就绪，{dup} 个已存在，{bad} 个需要修复。",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "某些服务在其条款中禁止使用代理和 VPN。CashPilotClub 会拒绝为这些服务创建副本；对于可能暂停你账户的服务，会请你先接受账户风险。",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "代理",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "批量添加代理",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "它会从这里的机群中移除，并停止报告。它不会自行重新加入：在那台电脑上打开“设置”，选择“全部在这里运行”，然后选择“加入我的 CashPilot”。",

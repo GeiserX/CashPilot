@@ -1431,6 +1431,10 @@
     "text": "प्रॉक्सी कॉपी रुकी हुई है।",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "सूची को JSON के रूप में \"text\" फ़ील्ड के साथ भेजें।",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "यह प्रॉक्सी अपनी सीमा तक पहुँच गई है",
     "source": "7196fa5008fe"
@@ -7355,6 +7359,58 @@
     "text": "प्रकार socks5, http या tailscale होना चाहिए",
     "source": "8b3fd9a59e1b"
   },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub इस लाइन में होस्ट और उपयोगकर्ता नाम में फ़र्क नहीं कर पा रहा। इसे URL के रूप में लिखें: socks5://user:password@host:port।",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "होस्ट न तो होस्ट नाम है, न ही IPv4 पता।",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "जिन लाइनों में प्रकार नहीं दिया गया है, उनके लिए प्रकार के रूप में SOCKS5 या HTTP चुनें।",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// प्रॉक्सी समर्थित नहीं है। प्रदाता का SOCKS5 या HTTP पता इस्तेमाल करें।",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "IPv6 पते समर्थित नहीं हैं, क्योंकि टनल IPv4 पर चलता है। प्रदाता का IPv4 पता या होस्ट नाम इस्तेमाल करें।",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "कोई पोर्ट नहीं मिला। लाइन को host:port के रूप में लिखें।",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "इस लाइन में पासवर्ड है, पर उपयोगकर्ता नाम नहीं है।",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "प्रॉक्सी पता पोर्ट पर ख़त्म होता है: उसके बाद कोई पाथ, क्वेरी या फ़्रैगमेंट नहीं होना चाहिए।",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 समर्थित नहीं है। प्रदाता का SOCKS5 पता इस्तेमाल करें।",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "सूची बहुत लंबी है। एक बार में ज़्यादा से ज़्यादा {n} अक्षर पेस्ट करें।",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "सूची में {n} से ज़्यादा प्रॉक्सी हैं। एक बार में ज़्यादा से ज़्यादा {n} जोड़ें।",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "अज्ञात प्रॉक्सी प्रकार। socks5://, socks5h:// या http:// इस्तेमाल करें।",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub यह लाइन नहीं पढ़ पा रहा। host:port, host:port:user:password, user:password@host:port या URL इस्तेमाल करें।",
+    "source": "bf06b2cc5ecf"
+  },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "इस प्रॉक्सी के टनल में एक दूसरा बदलाव {leftover} s पहले शुरू हुआ था और शायद अभी भी चल रहा है। कुछ मिनट में फिर से कोशिश करें।",
     "source": "3161d917b9ee"
@@ -9606,6 +9662,102 @@
   "fleet.proxy.user_stored": {
     "text": "एक उपयोगकर्ता सहेजा हुआ है।",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# प्रॉक्सी जोड़ें} other {# प्रॉक्सी जोड़ें}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# प्रॉक्सी जोड़ा गया} other {# प्रॉक्सी जोड़े गए}}। इनके ज़रिए कॉपियाँ चलाने से पहले हर एक की जाँच करें।",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "सूची पेस्ट करें",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "सूची जाँचें",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "जाँच",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "प्रकार",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "बिना प्रकार वाली लाइनों का प्रकार",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "लाइन {line} जैसी ही",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "{name} नाम से पहले ही जोड़ा जा चुका है",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "या कोई फ़ाइल पढ़ें",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "हर लाइन में एक प्रॉक्सी: socks5://, socks5h:// या http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, या कॉमा या टैब से अलग किए गए होस्ट, पोर्ट, उपयोगकर्ता और पासवर्ड। # से शुरू होने वाली लाइनें छोड़ दी जाती हैं।",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "आपके प्रॉक्सी विक्रेता ने जो सूची दी है उसे पेस्ट करें, या किसी दूसरे टूल की proxies.txt। CashPilotClub पहले हर लाइन जाँचता है और आपकी पुष्टि तक कुछ नहीं जोड़ता।",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "कोई नहीं",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "जोड़ने के लिए कुछ नहीं",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "नाम",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "हर प्रॉक्सी का नाम यही रखा जाता है, उसके बाद एक संख्या: isp 1, isp 2। ख़ाली छोड़ने पर हर प्रॉक्सी का नाम उसके होस्ट और पोर्ट पर रखा जाता है।",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "तैयार",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "उपयोगकर्ता और पासवर्ड एन्क्रिप्ट करके सहेजे जाते हैं और फिर कभी नहीं दिखाए जाते।",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "सेट है",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "सूची के हर प्रॉक्सी के लिए",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} तैयार, {dup} पहले से मौजूद, {bad} ठीक करने हैं।",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "कुछ सेवाएँ अपनी शर्तों में प्रॉक्सी और VPN की मनाही करती हैं। CashPilotClub उनकी कॉपियाँ बनाने से मना करता है, और जो सेवाएँ आपका खाता निलंबित कर सकती हैं, उनके लिए आपसे खाते का जोखिम स्वीकार करने को कहता है।",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "प्रॉक्सी",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "कई प्रॉक्सी जोड़ें",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "इसे यहाँ फ़्लीट से हटा दिया जाता है और यह रिपोर्ट करना बंद कर देता है। यह अपने-आप फिर से नहीं जुड़ता: उस कंप्यूटर पर सेटिंग्स खोलें, 'सब कुछ यहीं चलाएँ' चुनें, फिर 'मेरे CashPilot से जुड़ें' चुनें।",
