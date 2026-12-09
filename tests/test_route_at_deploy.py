@@ -1647,7 +1647,7 @@ class TestTheUiDeploysARoute:
         error = _run(go)
         assert error.status_code == 409
         assert "too old" not in str(error.detail)
-        assert "CashPilot Desktop" in str(error.detail) and "on that computer" in str(error.detail)
+        assert "CashPilotClub Desktop" in str(error.detail) and "on that computer" in str(error.detail)
         assert ui.calls == []
 
 

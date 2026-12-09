@@ -103,7 +103,7 @@ class TestABlindWorkerIsAnAlert:
         alerts.run([_worker()], age=PAST_GRACE)
         assert set(alerts.rows) == {"cid-ct"}, "keyed by client_id, never the cosmetic name"
         [(title, message)] = alerts.pushes
-        assert title == "CashPilot: worker 'geiserct' cannot reach Docker"
+        assert title == "CashPilotClub: worker 'geiserct' cannot reach Docker"
         assert "docker restart cashpilot-socket-proxy" in message
         assert main.DOCKER_LOST_DOC in message
         [entry] = _bell()

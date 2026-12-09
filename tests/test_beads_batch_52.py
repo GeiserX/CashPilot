@@ -89,7 +89,7 @@ class TestTheSweepCatchesBothSpellings:
             '<path d="M12 11.385.6 4.4z"/>',
             "chart.js@4.4.8/dist/chart.umd.min.js",
             "Upgrade that worker to 1.0.0+ with a writable /data",
-            "CashPilot {{ app_version() }}",
+            "CashPilotClub {{ app_version() }}",
         ],
         ids=["css", "svg-path", "cdn-pin", "prose-about-a-minimum", "the-correct-form"],
     )

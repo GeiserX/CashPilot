@@ -173,7 +173,7 @@ console.log('/setup?service=<slug> starts the wizard at the setup step with that
     `${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, capFirst, referralNote, () => '');
   const html = form(pool, []);
   assert.match(html, /<a href="\/settings#collector-ocean"[^>]*>Add your payout address<\/a>/, 'the pool step links to its Settings field');
-  assert.match(html, /CashPilot runs no miner for it/);
+  assert.match(html, /CashPilotClub runs no miner for it/);
   assert.doesNotMatch(html, /Desktop only|Install the app/, 'a pool is never called a desktop app');
   assert.match(html, /href="https:\/\/ocean\.xyz\/getstarted"/, 'the signup link stays the catalog one');
   assert.match(form(app, []), /Desktop only/, 'an app-only service keeps its install text');

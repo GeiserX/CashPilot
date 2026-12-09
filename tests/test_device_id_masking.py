@@ -111,7 +111,7 @@ async def test_no_push_channel_gets_an_earnapp_id_or_claim_link(env, body_of):
         "CASHPILOT_TELEGRAM_CHAT_ID": "",
     }
     with patch.dict(os.environ, {**cleared, **env}), patch("app.notify.httpx.AsyncClient", return_value=http):
-        assert await notify.send(f"CashPilot: {EARNAPP_ID}", f"Open https://earnapp.com/r/{EARNAPP_ID}") == 1
+        assert await notify.send(f"CashPilotClub: {EARNAPP_ID}", f"Open https://earnapp.com/r/{EARNAPP_ID}") == 1
     body = body_of(http.post.call_args.kwargs) + json.dumps(http.post.call_args.kwargs.get("headers") or {})
     assert EARNAPP_ID not in body and "earnapp.com/r/" not in body
     assert "...cdef" in body
