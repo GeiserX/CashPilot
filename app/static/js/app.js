@@ -6490,6 +6490,25 @@ const CP = (() => {
     links.forEach(a => { const el = document.getElementById(a.dataset.idx); if (el) watch.observe(el); });
   }
 
+  // "Invite a friend" (Settings, About): the plain download page, through the
+  // system share sheet where the browser has one, else copied. No code, no
+  // reward and no tracking parameter go with it, and nothing is sent anywhere
+  // by CashPilotClub. A closed share sheet is the user's answer, not an error.
+  const INVITE_URL = 'https://cashpilot.club/download/';
+
+  async function inviteFriend() {
+    const data = { title: 'CashPilotClub', text: t('settings.share.invite_message'), url: INVITE_URL };
+    if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    await copyText(INVITE_URL);
+  }
+
   // A Copy button next to a block of code copies that block. The button carries
   // data-copy, not data-action: the delegated handler does not pass the element.
   async function copyCode(button) {
@@ -8982,6 +9001,7 @@ const CP = (() => {
     toggleLogWrap,
     deployService,
     copyText,
+    inviteFriend,
     toggleWizardService,
     wizardNext,
     wizardPrev,

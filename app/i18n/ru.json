@@ -12515,6 +12515,30 @@
     "text": "Разделы",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "Значок для README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Публикуете конфигурацию своего homelab? Добавьте этот значок в её README. Это статичное изображение без данных из этой установки, и эта страница никогда его не загружает.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Пригласить друга",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub запускает и отслеживает приложения пассивного дохода на вашем собственном оборудовании.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Знаете кого-то, кому это пригодится? Отправьте ему страницу загрузки. В ссылке нет ни кода, ни вознаграждения, ни отслеживания.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Поделиться CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "Настройки — CashPilot",
     "source": "6ef94c8edc55"

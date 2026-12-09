@@ -12515,6 +12515,30 @@
     "text": "Abschnitte",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "README-Badge",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Veröffentlichst du dein Homelab-Setup? Füge dieses Badge in dessen README ein. Es ist ein statisches Bild ohne Daten aus dieser Installation, und diese Seite lädt es nie.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Freund einladen",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub betreibt und verfolgt Apps für passives Einkommen auf deiner eigenen Hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Kennst du jemanden, der es nutzen würde? Schick ihm die Download-Seite. Der Link enthält keinen Code, keine Belohnung und kein Tracking.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub teilen",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "Einstellungen - CashPilot",
     "source": "6ef94c8edc55"

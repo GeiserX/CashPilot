@@ -12515,6 +12515,30 @@
     "text": "Mục",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "Huy hiệu README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Bạn công khai cấu hình homelab của mình? Hãy thêm huy hiệu này vào README. Đây là ảnh tĩnh không chứa dữ liệu nào từ bản cài đặt này, và trang này không bao giờ tải nó.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Mời bạn bè",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub chạy và theo dõi các ứng dụng thu nhập thụ động trên phần cứng của chính bạn.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Bạn biết ai sẽ dùng nó? Hãy gửi họ trang tải về. Liên kết không kèm mã, phần thưởng hay theo dõi nào.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Chia sẻ CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "Cài đặt - CashPilot",
     "source": "6ef94c8edc55"

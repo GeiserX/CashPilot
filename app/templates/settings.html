@@ -344,6 +344,19 @@ services:
   <div class="s-body" id="update-card-container">
     <p class="loading-line">{{ t('settings.loading') }}</p>
   </div>
+  {#- Two buttons, never a prompt: the user comes here to share. Nothing is
+      sent by CashPilotClub: the link is the plain download page (no code, no
+      reward, no tracking parameter), and the badge is a static image that
+      loads only where the user publishes it, never on this page. -#}
+  <div class="s-body s-share" id="share-cashpilotclub">
+    <h3 class="sub-h">{{ t('settings.share.title') }}</h3>
+    <p class="s-sum">{{ t('settings.share.invite_text') }}</p>
+    <div class="codebox"><pre>https://cashpilot.club/download/</pre><button type="button" class="btn btn-ghost btn-sm" data-action="inviteFriend">{{ t('settings.share.invite') }}</button></div>
+    <h3 class="sub-h">{{ t('settings.share.badge') }}</h3>
+    <p class="s-sum">{{ t('settings.share.badge_text') }}</p>
+    <div class="codebox"><pre>[![Earning with CashPilotClub](https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185)](https://cashpilot.club)</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+    <div class="codebox"><pre>&lt;a href="https://cashpilot.club"&gt;&lt;img alt="Earning with CashPilotClub" src="https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185"&gt;&lt;/a&gt;</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+  </div>
   <details class="learn"><summary>{{ t('settings.about.learn') }}</summary>
     <div class="learn-body">{{ t('settings.about.learn_body_html') }}</div>
   </details>

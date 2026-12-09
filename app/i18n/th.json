@@ -12515,6 +12515,30 @@
     "text": "ส่วนต่างๆ",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "ป้าย README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "จะเผยแพร่การตั้งค่าโฮมแล็บของคุณใช่ไหม เพิ่มป้ายนี้ลงใน README ได้ เป็นภาพนิ่งที่ไม่มีข้อมูลจากการติดตั้งนี้ และหน้านี้ไม่โหลดภาพนั้นเลย",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "ชวนเพื่อน",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub รันและติดตามแอปรายได้แบบพาสซีฟบนฮาร์ดแวร์ของคุณเอง",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "รู้จักคนที่น่าจะใช้ไหม ส่งหน้าดาวน์โหลดให้เขา ลิงก์นี้ไม่มีโค้ด ไม่มีรางวัล และไม่มีการติดตาม",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "แชร์ CashPilotClub",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "การตั้งค่า - CashPilot",
     "source": "6ef94c8edc55"

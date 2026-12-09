@@ -2926,6 +2926,9 @@ body.gate { display: flex; flex-direction: column; }
 .codebox pre { flex: 1 1 auto; min-width: 0; margin: 0; padding: 3px 0; font-size: var(--fs-2); line-height: 1.5; color: var(--text-primary);
   white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: none; }
 .codebox .btn { flex: none; }
+.s-share { border-top: 1px solid var(--border-color); padding-top: 12px; }
+.s-share .sub-h + .s-sum { margin-bottom: 4px; }
+.s-share .codebox + .sub-h { margin-top: 14px; }
 
 /* Tables inside cards */
 .s-table { width: 100%; border-collapse: collapse; }

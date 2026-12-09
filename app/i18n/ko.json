@@ -12515,6 +12515,30 @@
     "text": "섹션",
     "source": "9bae918add9a"
   },
+  "settings.share.badge": {
+    "text": "README 배지",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "홈랩 구성을 공개하나요? README에 이 배지를 추가하세요. 이 설치의 데이터가 전혀 없는 정적 이미지이며, 이 페이지는 그것을 불러오지 않습니다.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "친구 초대",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub는 내 하드웨어에서 패시브 인컴 앱을 실행하고 추적합니다.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "쓸 만한 사람을 알고 있나요? 다운로드 페이지를 보내 주세요. 링크에는 코드, 보상, 추적이 전혀 없습니다.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub 공유",
+    "source": "61f655a54109"
+  },
   "settings.title": {
     "text": "설정 - CashPilot",
     "source": "6ef94c8edc55"
