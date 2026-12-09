@@ -125,7 +125,8 @@ class TestThereIsOneDependencySourceOfTruth:
 
     #: Install surfaces that are real, separate toolchains rather than a copy of
     #: what uv.lock already pins.
-    EXEMPT = {"docs/requirements-docs.txt"}
+    #: The .in file is its input: the .txt is compiled from it with every hash.
+    EXEMPT = {"docs/requirements-docs.txt", "docs/requirements-docs.in"}
 
     def _tracked(self):
         result = subprocess.run(

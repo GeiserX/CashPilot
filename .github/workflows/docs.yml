@@ -80,8 +80,11 @@ jobs:
           cache: pip
           cache-dependency-path: docs/requirements-docs.txt
 
+      # Every package, transitive ones included, is pinned by hash in the
+      # compiled file. Bump the top-level pin in docs/requirements-docs.in,
+      # then recompile with the command at the top of requirements-docs.txt.
       - name: Install dependencies
-        run: pip install -r docs/requirements-docs.txt
+        run: pip install --require-hashes -r docs/requirements-docs.txt
 
       # zensical.toml sets `strict = true`; the flag here keeps the build strict
       # even if someone removes that line. `python -m zensical`, never the bare
