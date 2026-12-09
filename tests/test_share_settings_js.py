@@ -49,7 +49,10 @@ def test_the_badge_is_static_and_never_loaded_here():
         "[![Earning with CashPilotClub](https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185)]"
         "(https://cashpilot.club)"
     )
-    assert "https://cashpilot.club" in html and "Earning with CashPilotClub" in html
+    assert html == (
+        '&lt;a href="https://cashpilot.club"&gt;&lt;img alt="Earning with CashPilotClub" '
+        'src="https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185"&gt;&lt;/a&gt;'
+    )
     # Escaped text, never a live <img>: the page must not fetch shields.io.
     assert "<img" not in block and "&lt;img" in html
     assert "{{" not in markdown + html  # no data from the install

@@ -2929,6 +2929,9 @@ body.gate { display: flex; flex-direction: column; }
 .s-share { border-top: 1px solid var(--border-color); padding-top: 12px; }
 .s-share .sub-h + .s-sum { margin-bottom: 4px; }
 .s-share .codebox + .sub-h { margin-top: 14px; }
+/* A snippet broken at any character can end a fraction of a pixel past its
+   box at 320 px; the padding keeps that fraction inside. */
+.s-share .codebox pre { padding-right: 2px; }
 
 /* Tables inside cards */
 .s-table { width: 100%; border-collapse: collapse; }
