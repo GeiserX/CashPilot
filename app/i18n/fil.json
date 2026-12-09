@@ -11716,8 +11716,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Mga crypto tax tool para sa mga file na ito, may ilan na may diskwento: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Mga tool at diskwento</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Mga crypto tax tool para sa file na ito: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% diskwento gamit ang code na <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% diskwento gamit ang code na <code>G962413</code>) at <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">iba pa</a>. Mga referral link: kumikita ang CashPilotClub ng komisyon sa mga bayad na plan, nang walang dagdag na gastos sa iyo.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Bawat serbisyo sa katalogo, ang mga makinang nagpapatakbo nito at ang address na pinagbabayaran nito. Ang <em>Tumatakbo sa</em> ay galing sa sariling ulat ng bawat makina, hindi sa minsang na-deploy ng CashPilot. Binabasa ang mga address mula sa spec na <em>talagang ginamit</em> sa pag-deploy sa bawat makina, o mula sa tumatakbong container kapag sa loob nito naka-set ang address, kaya ang nakikita mo rito ay ang talagang ginagamit ng mga makina mo. Nakatiklop sa ibaba ang mga serbisyong hindi mo pa na-deploy: ang oras para malaman na kailangan ng wallet ang isang serbisyo ay <em>bago</em> mo ito i-deploy.",

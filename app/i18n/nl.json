@@ -11716,8 +11716,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Cryptobelastingtools voor deze bestanden, sommige met korting: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Tools &amp; kortingen</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Cryptobelastingtools voor dit bestand: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% korting met de code <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% korting met de code <code>G962413</code>) en <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">meer</a>. Doorverwijzingslinks: CashPilotClub krijgt een commissie op betaalde abonnementen, zonder extra kosten voor jou.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Elke dienst in de catalogus, de machines die hem draaien en het adres waarnaar hij uitbetaalt. <em>Draait op</em> komt uit de eigen melding van elke machine, niet uit wat CashPilot ooit heeft uitgerold. Adressen worden gelezen uit de specificatie waarmee elke machine <em>echt is uitgerold</em>, of uit de draaiende container als het adres daarbinnen is ingesteld, dus wat je hier ziet, is wat je machines echt gebruiken. Diensten die je niet hebt uitgerold, staan ingeklapt onderaan: het moment om te ontdekken dat een dienst een wallet nodig heeft, is <em>voordat</em> je hem uitrolt.",

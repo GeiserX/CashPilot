@@ -20,6 +20,8 @@ gniazdo, oznacza to uprawnienia roota na hoście.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid wymaga licencji. Jeśli jeszcze jej nie masz, możesz ją kupić przez nasz [link polecający](https://unraid.net/pricing?via=b4de8c). Link polecający: CashPilotClub otrzymuje 10% ceny licencji, bez dodatkowych kosztów dla ciebie.
+
 Wyszukaj **CashPilot** w zakładce Apps i zainstaluj trzy szablony:
 `cashpilot` (panel), `cashpilot-socket-proxy` i `cashpilot-worker`.
 

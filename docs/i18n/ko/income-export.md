@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # 세금 신고용 소득 내보내기 { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Koinly는 세금 보고서 가격을 과세 연도의 거래 수에 따라 매�
 
 Koinly는 PayPal로 받은 USD 지급 같은 법정 화폐 입금에 대해 태그를 거부할 수 있습니다. 그러면 그 행을 소득으로 계산하지 않습니다. Koinly의 소득 보고서를 확인하고, Koinly가 법정 화폐 소득을 빠뜨리면 그 소득은 CashPilot CSV에서 가져오십시오.
 
-파일을 Koinly 지갑에 사용자 지정 CSV 파일로 가져오십시오. 아직 Koinly 계정이 없습니까? CashPilot [추천 링크](https://koinly.io/?via=FFF185D5)를 통해 가입할 수 있습니다(사용자에게는 비용이 들지 않으며, 유료 요금제에 대해 Koinly가 프로젝트에 수수료를 지급합니다). 또는 [koinly.io](https://koinly.io)로 바로 이동할 수도 있습니다.
+파일을 Koinly 지갑에 사용자 지정 CSV 파일로 가져오십시오. 아직 Koinly 계정이 없습니까? CashPilot [추천 링크](https://koinly.io/?via=FFF185D5)를 통해 가입할 수 있습니다(사용자에게는 비용이 들지 않으며, 유료 요금제에 대해 Koinly가 프로젝트에 수수료를 지급합니다).
 
 ## 다른 도구로 가져오기 { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Date는 UTC 기준 YYYY-MM-DD HH:mm:ss 형식으로 쓰십시오. Received Amount는 amount에서, Received Currency는 coin에서 설정하십시오. 두 Sent 필드는 비워 두십시오. 값을 아는 경우 local_value와 local_currency를 선택 열인 Net Worth Amount와 Net Worth Currency에 대응시키십시오. 적절한 경우 Tag 열에 mining 또는 reward를 사용하십시오. Description과 TxHash는 선택 사항입니다. [Koinly Universal 템플릿](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-아직 Koinly 계정이 없습니까? CashPilot [추천 링크](https://koinly.io/?via=FFF185D5)를 통해 가입할 수 있습니다(사용자에게는 비용이 들지 않으며, 유료 요금제에 대해 Koinly가 프로젝트에 수수료를 지급합니다). 또는 [koinly.io](https://koinly.io)로 바로 이동할 수도 있습니다.
+아직 Koinly 계정이 없습니까? CashPilot [추천 링크](https://koinly.io/?via=FFF185D5)를 통해 가입할 수 있습니다(사용자에게는 비용이 들지 않으며, 유료 요금제에 대해 Koinly가 프로젝트에 수수료를 지급합니다).
 
 ### CoinTracking { #cointracking }
 

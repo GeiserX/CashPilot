@@ -2928,7 +2928,7 @@
   "payouts.income.start": "Start date",
   "payouts.income.this_year": "This year",
   "payouts.income.title": "Income for taxes",
-  "payouts.income.tools_html": "Crypto tax tools for these files, some with a discount: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Tools &amp; discounts</a>.",
+  "payouts.income.tools_html": "Crypto tax tools for this file: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% off with code <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% off with code <code>G962413</code>) and <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">more</a>. Referral links: CashPilotClub earns a commission on paid plans, at no extra cost to you.",
   "payouts.lede_html": "Every service in the catalog, the boxes that run it and the address it pays to. <em>Runs on</em> comes from each box's own report, not from what CashPilot once deployed. Addresses are read from the spec each box was <em>actually deployed</em> with, or from the running container when the address is set inside it, so what you see here is what your machines are really using. Services you have not deployed are folded at the bottom: the time to learn a service needs a wallet is <em>before</em> you deploy it.",
   "payouts.load_failed": "Could not load payout destinations: {error}",
   "payouts.loading": "Loading…",
