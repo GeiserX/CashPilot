@@ -1,14 +1,14 @@
 # How CashPilot compares
 
-This page compares CashPilot with the other open projects that run several passive income apps in Docker. We checked every project on 2026-11-04, and CashPilot again on 2026-11-28. Each cell about another project links to the file it comes from, at a fixed commit, so you can check it yourself. If a cell is wrong or out of date, please [open an issue](https://github.com/GeiserX/CashPilot/issues).
+This page compares CashPilot with the other open projects that run several passive income apps in Docker. We checked every project on 2026-11-04. We checked CashPilot again on 2026-11-28, and IGM and InternetIncome again on 2026-12-09. Each cell about another project links to the file it comes from, at a fixed commit, so you can check it yourself. If a cell is wrong or out of date, please [open an issue](https://github.com/GeiserX/CashPilot/issues).
 
 ## Projects compared
 
 | Project | What we checked | Stars on 2026-11-04 | License |
 |---|---|---|---|
 | [money4band][m4b-tree] | Release 5.0.0, tag commit `af9d903` (2026-07-25) | 471 | GPL-3.0 |
-| [income-generator][igm-tree] (IGM) | `main` at `65e900d` (2026-10-20), plus the README's claims about its 3.0.0-beta.9 binary | 238 | Proprietary, [own license v1.4][igm-license] |
-| [InternetIncome][ii-tree] | `main` at `db9338a` (2026-11-03) | 257 | No LICENSE file. The [README][ii-license] allows copying the original and forbids distributing modified copies |
+| [income-generator][igm-tree] (IGM) | Release 3.0.0-beta.10, tag commit `79f0193` (2026-12-04), plus the README's claims about its closed binary | 238 | Proprietary, [own license v1.4][igm-license] |
+| [InternetIncome][ii-tree] | `main` at `91c3389` (2026-12-07) | 257 | No LICENSE file. The [README][ii-license] allows copying the original and forbids distributing modified copies |
 | [CashFactory][cf-tree] | `main` at `0ff4bd0` (2025-04-08) | 410 | The [LICENSE][cf-license-file] file is GPL-3.0, but the [README][cf-license] forbids distributing modified copies |
 | [home-assistant-passive-income][ha-tree] (HA add-ons) | Release 2.0.6, `bf4b9f4` (2026-11-03) | 105 | Unlicense |
 | CashPilot | The current catalog on `main`: the counts in its column are generated, so they move with every catalog change | 77 | GPL-3.0 |
@@ -22,11 +22,11 @@ Left out: [earning-machine](https://github.com/jf-m/earning-machine) and [passiv
 ## Short version
 
 - **InternetIncome, money4band, IGM and, since v1.69.0, CashPilot can earn on many IPs through proxies.** The first three run each app once per proxy, and proxies are InternetIncome's main feature. CashPilot runs extra copies of a service already deployed on a worker, each through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy ([proxied copies](proxies.md)).
-- **InternetIncome starts 23 apps, IGM starts 20 and CashPilot's worker starts <!-- n:docker -->30<!-- /n -->.** CashPilot tracks more services in total (<!-- n:live -->63<!-- /n -->) because it also follows browser extension, desktop and GPU services that it does not run. Since v1.64.0 it can also run any image you name as a [custom service](custom-services.md).
-- **money4band and IGM claim daily rewards for you, and CashPilot does not.** money4band and IGM keep app images current with Watchtower, which holds the Docker socket. Since v3.2.1 CashPilot has its own daily check, through its socket proxy. New installs update by themselves, and upgraded installs start with the check off. It skips images pinned by digest. When a new build fails, it starts the old container again, and tells you if that fails too.
+- **InternetIncome starts 25 apps, IGM starts 20 and CashPilot's worker starts <!-- n:docker -->30<!-- /n -->.** CashPilot tracks more services in total (<!-- n:live -->63<!-- /n -->) because it also follows browser extension, desktop and GPU services that it does not run. Since v1.64.0 it can also run any image you name as a [custom service](custom-services.md).
+- **money4band and IGM claim daily rewards for you, and CashPilot does not.** money4band and IGM keep app images current with Watchtower. In money4band, Watchtower holds the Docker socket. In IGM, it goes through a socket proxy when IGM Guard is on, and holds the socket when Guard is off. Since v3.2.1 CashPilot has its own daily check, through its socket proxy. New installs update by themselves, and upgraded installs start with the check off. It skips images pinned by digest. When a new build fails, it starts the old container again, and tells you if that fails too.
 - **CashPilot is the only one here that reads balances from your provider accounts and keeps a history.** money4band 5.0.0 shows estimates from its own catalog, not your accounts. The others link to each provider's dashboard.
 - **CashPilot is the only open-source one here with one UI for many servers.** IGM's README claims fleet management, but that code is in its closed binary.
-- **Since v1.70.0, CashPilot is the only one here that keeps earner containers off your LAN by default, with limits.** It is on for new installs and for upgraded installs with no earner on Docker's default bridge. An upgraded install whose earners already sit on that bridge keeps them there until you turn isolation on, and a network you name in `CASHPILOT_CONTAINER_NETWORK` gets no fence from CashPilot ([isolation](isolation.md#modes)). Since 2.0.7 Mysterium runs behind the fence too; a node deployed through 2.0.6 stays on the host's network, unfenced, until you redeploy it ([Mysterium behind the fence](mysterium-fence.md)).
+- **CashPilot (since v1.70.0) and IGM (since 3.0.0-beta.10, 2026-12-04) keep earner containers off your LAN by default, with limits.** In IGM the default covers new installs, and an existing install stays off until you turn IGM Guard on ([release notes][igm-release], [code][igm-guard-mode]). In CashPilot it is on for new installs and for upgraded installs with no earner on Docker's default bridge. An upgraded install whose earners already sit on that bridge keeps them there until you turn isolation on, and a network you name in `CASHPILOT_CONTAINER_NETWORK` gets no fence from CashPilot ([isolation](isolation.md#modes)). Since 2.0.7 Mysterium runs behind the fence too; a node deployed through 2.0.6 stays on the host's network, unfenced, until you redeploy it ([Mysterium behind the fence](mysterium-fence.md)).
 
 ## Side by side
 
@@ -34,8 +34,8 @@ CashPilot's column describes the current catalog on `main`, not a release: its c
 
 | | CashPilot | money4band 5.0.0 | IGM | InternetIncome | CashFactory | HA add-ons |
 |---|---|---|---|---|---|---|
-| Apps it can start (see [how we counted](#how-we-counted)) | <!-- n:docker -->30<!-- /n --> run by the worker, plus [custom images](custom-services.md); <!-- n:live -->63<!-- /n --> tracked in total | 15 ([catalog][m4b-catalog]). The README says 35, which [includes][m4b-readme-35] community and dropped apps | 20 ([apps.json][igm-apps]) | 23 ([script][ii-script]) | 11 ([compose file][cf-compose]) | 10 ([add-on folders][ha-tree]) |
-| How you install it | Docker Compose: one UI, plus a worker on each server ([fleet](fleet.md)) | Python CLI or a prebuilt binary that writes a compose file ([release][m4b-tree]) | `curl \| sh` installer ([README][igm-install]) that downloads a closed binary, checked only against a SHA256SUMS file from the same release ([installer][igm-installer-sums]) | One bash script of 1,608 lines that calls `sudo docker run` ([script][ii-script]) | A static compose file plus `setup.sh` run with sudo ([setup][cf-setup]) | A Home Assistant add-on repository; needs Home Assistant OS or Supervised |
+| Apps it can start (see [how we counted](#how-we-counted)) | <!-- n:docker -->30<!-- /n --> run by the worker, plus [custom images](custom-services.md); <!-- n:live -->63<!-- /n --> tracked in total | 15 ([catalog][m4b-catalog]). The README says 35, which [includes][m4b-readme-35] community and dropped apps | 20 ([apps.json][igm-apps]) | 25 ([script][ii-script]) | 11 ([compose file][cf-compose]) | 10 ([add-on folders][ha-tree]) |
+| How you install it | Docker Compose: one UI, plus a worker on each server ([fleet](fleet.md)) | Python CLI or a prebuilt binary that writes a compose file ([release][m4b-tree]) | `curl \| sh` installer ([README][igm-install]) that downloads a closed binary, checked only against a SHA256SUMS file from the same release ([installer][igm-installer-sums]) | One bash script of 1,788 lines that calls `sudo docker run` ([script][ii-script]) | A static compose file plus `setup.sh` run with sudo ([setup][cf-setup]) | A Home Assistant add-on repository; needs Home Assistant OS or Supervised |
 | Many servers, one view | Yes ([fleet](fleet.md)) | No, one stack per device | README claims yes, in the closed binary ([README][igm-features]) | No | No | No |
 | Many proxies or IPs | Yes, through SOCKS5, HTTP CONNECT or Tailscale exit-node proxies ([proxied copies](proxies.md), [notes](#cashpilot-notes)) | Yes ([README][m4b-features], [code][m4b-multiproxy]) | Yes ([README][igm-features], [compose][igm-proxy]) | Yes, its main feature ([README][ii-readme-top]) | No | No |
 | Earnings | <!-- n:collectors -->21<!-- /n --> collectors read balances from your provider accounts and keep a history | Estimates from catalog ranges, not account data ([code][m4b-earnings]) | None found in the scripts | None | None | None |
@@ -43,13 +43,13 @@ CashPilot's column describes the current catalog on `main`, not a release: its c
 | Daily reward claiming | No | Yes, sidecars ([README][m4b-features]) | Yes ([README][igm-features], [compose][igm-sidecars]) | No | No | No |
 | Credentials at rest | Encrypted (Fernet) in the UI's database. Since v3.1.0 the key can live outside the data folder, as a Docker secret or from a secret manager ([notes](#cashpilot-notes)) | Encrypted (Fernet); the key file sits in the data directory ([code][m4b-crypto]) | Encrypted (AES-256 with openssl); the key file sits beside the vault ([code][igm-encryptor]) | Plain text in `properties.conf`; some passwords are passed as `docker run` arguments ([script][ii-password-arg]) | Plain text in `.env` ([file][cf-env]) | Add-on options, stored by the Supervisor in `/data/options.json` ([HA docs][ha-options]) |
 | Earner container settings | Capabilities dropped except those the catalog grants; `no-new-privileges`, a pids limit; privileged refused ([notes](#cashpilot-notes)) | `no-new-privileges` on every non-privileged service ([code][m4b-nnp]); the proxy container is privileged with `NET_ADMIN` ([template][m4b-tun]) | Nothing set on app services; Mysterium gets `NET_ADMIN` ([compose][igm-hosting-myst]); the proxy container gets `NET_ADMIN`, with `no-new-privileges` and a pids limit ([compose][igm-proxy]) | Ebesucher runs with `seccomp=unconfined` ([script][ii-seccomp]); proxy containers and Mysterium get `NET_ADMIN` | Nothing set | No add-on asks for privileged, host network or Docker API access ([example config][ha-config]) |
-| Docker socket mounted into | The socket proxy, which filters every call, and a one-shot migration container ([notes](#cashpilot-notes)) | Watchtower ([template][m4b-watchtower]) | Watchtower, with the raw socket. Its root filesystem is read-only and it sets `no-new-privileges` ([compose][igm-watchtower]) | Five restart helper containers ([script][ii-sock-helper]) and Watchtower ([script][ii-watchtower]) | Portainer, published on ports 8000, 9000 and 9443 on all interfaces ([compose][cf-portainer]), and two Watchtowers ([compose][cf-watchtower-ps], [compose][cf-watchtower-efm]) | None |
+| Docker socket mounted into | The socket proxy, which filters every call, and a one-shot migration container ([notes](#cashpilot-notes)) | Watchtower ([template][m4b-watchtower]) | With IGM Guard on, the default for new installs: a socket proxy (sockguard) on an internal network, which Watchtower calls ([compose][igm-sockguard]). With Guard off: Watchtower, with the raw socket ([compose][igm-watchtower-raw]). Watchtower's root filesystem is read-only and it sets `no-new-privileges` ([compose][igm-watchtower]) | Four restart helper containers ([script][ii-sock-helper]) and Watchtower ([script][ii-watchtower]) | Portainer, published on ports 8000, 9000 and 9443 on all interfaces ([compose][cf-portainer]), and two Watchtowers ([compose][cf-watchtower-ps], [compose][cf-watchtower-efm]) | None |
 | Image tags | <!-- n:pinned -->30<!-- /n --> of the <!-- n:docker -->30<!-- /n --> earner images pinned to a version or digest; the rest float | All 15 app images use `:latest` ([example][m4b-image]); proxy container pinned to v2.6.0, Watchtower to `:1` | Mostly no tag, so Docker uses `latest` ([compose][igm-hosting]). A few apps get a tag from `apps.json`, such as EarnApp's `:alpine` on every platform and Traffmonetizer's ARM tags ([apps][igm-apps]) | Mostly `:latest` ([example][ii-seccomp]); EarnApp `:lite`, Honeygain pinned to 0.6.6 when proxied on amd64 ([script][ii-honeygain]), Traffmonetizer per-arch tags on ARM; Watchtower `:nightly` | `:latest` or no tag, except EarnApp `:lite` ([compose][cf-compose]) | One version per add-on, bumped by a daily CI job ([workflow][ha-bump], [example][ha-dockerfile]) |
 | App image updates | Since v3.2.1, a daily check that you set per fleet, box or app: off, notify only or update automatically. New installs start on update automatically, upgraded installs on off. Images pinned by digest are skipped. A new container that fails within 2 minutes is replaced by the old one, and you are told if the old one does not start ([image updates](image-updates.md), [code][cp-image-updates]) | Watchtower ([template][m4b-watchtower]) | Watchtower every 4 hours ([compose][igm-watchtower]) | Watchtower once a day, if you turn it on ([script][ii-watchtower]) | Two Watchtowers, each limited to one app, PacketStream ([compose][cf-watchtower-ps]) and EarnFM ([compose][cf-watchtower-efm]); the other 9 apps are not updated | Home Assistant's add-on updates |
-| LAN isolation | On by default for new installs ([isolation](isolation.md#lan-isolation-by-default), [notes](#cashpilot-notes)) | Own bridge subnet ([config][m4b-subnet]), which does not block the LAN | None merged | None found | None found | None found |
+| LAN isolation | On by default for new installs ([isolation](isolation.md#lan-isolation-by-default), [notes](#cashpilot-notes)) | Own bridge subnet ([config][m4b-subnet]), which does not block the LAN | IGM Guard, on by default for new installs since 3.0.0-beta.10. A firewall table drops private ranges, the tailnet range, link-local metadata and traffic to the host ([code][igm-guard]). An existing install stays off until you turn it on ([code][igm-guard-mode], [release notes][igm-release]) | None found | None found | None found |
 | ARM | arm64 UI and worker, with a platform check before each deploy ([ARM](arm.md)) | arm64 and armv7 binaries ([release][m4b-release]) | README claims amd64 and arm64, arm32 with limits, and sets up QEMU ([README][igm-arch]) | Needs binfmt emulation for amd64-only images ([README][ii-arm]) | README says it does not work on a Raspberry Pi ([README][cf-raspberry]) | Per add-on; ProxyRack is amd64 only ([config][ha-proxyrack]) |
 | UI | Web UI, plus Desktop, Android, MCP and Home Assistant clients | CLI, menus and a local web dashboard bound to 127.0.0.1 by default ([code][m4b-bind]) | CLI, menus, and per the README a web UI on port 4747 reachable on the LAN ([README][igm-webui]) | None, a script | A bookmarks page on port 80 plus Portainer ([README][cf-ui]) | The Home Assistant add-on panel |
-| Latest release | v3.2.1, 2026-11-29 | 5.1.2, 2026-11-20. This page compares 5.0.0 | 3.0.0-beta.9, 2026-09-23 | No versioned releases | v1.10, 2024-07-17 | 2.0.6, 2026-11-03 |
+| Latest release | v3.6.0, 2026-12-08 | 5.1.2, 2026-11-20. This page compares 5.0.0 | 3.0.0-beta.10, 2026-12-04 | No versioned releases | v1.10, 2024-07-17 | 2.0.10, 2026-11-17. This page compares 2.0.6 |
 | Outbound calls besides the apps | Update check, public-IP lookup, exchange rates and on-chain balances; fonts and Chart.js from CDNs ([notes](#cashpilot-notes)) | GitHub releases, for its update check ([code][m4b-updater]); Docker Hub and ghcr.io, to check image tags ([code][m4b-registry]); when you run the IP check, `api.ipify.org`, `ifconfig.me` or `icanhazip.com` for your public IP and `ip-api.com` over plain HTTP for IP scores ([code][m4b-ipscore]) | GitHub releases ([code][igm-version]); `api.ipify.org`, `ifconfig.me` or `icanhazip.com` for your public IP ([code][igm-ifconfig]); `ip-api.com` over plain HTTP for IP scores ([code][igm-ipscore]). The closed binary was not checked | None found | None found | None found |
 
 ### Notes on CashPilot's column { #cashpilot-notes }
@@ -79,7 +79,7 @@ Every project here passes app credentials to containers as environment variables
 - **CashPilot.** Services in the catalog with status active or beta and a Docker image, not counting GPU compute or mining pools. The number on this page comes from `scripts/generate_readme_tables.py`, and CI fails if it drifts.
 - **money4band 5.0.0.** One JSON file per app in `config/catalog/supported/`: 15. The README's "35 apps" also counts the community catalog, which is off by default ([config][m4b-community]), apps with no Docker image, and dropped apps.
 - **IGM.** Entries in `apps.json`: 20, all enabled. The proxy container, Watchtower and the claim sidecars are not counted.
-- **InternetIncome.** Each `# Starting ... container` comment block in `internetIncome.sh`, other than the proxy and Watchtower blocks: 24. Ebesucher's Chrome and Firefox blocks are one app, and so are EarnFM and EarnFM Fleetshare, which use the same EarnFM account. The Depin extensions block starts Grass and Gradient ([script][ii-depin]), two apps. Total 23. The README table lists 27 apps, some with a signup link only.
+- **InternetIncome.** Each `# Starting ... container` comment block in `internetIncome.sh`, other than the proxy and Watchtower blocks: 26. Ebesucher's Chrome and Firefox blocks are one app, and so are EarnFM and EarnFM Fleetshare, which use the same EarnFM account. The Depin extensions block starts Grass and Gradient ([script][ii-depin]), two apps. Total 25. The README table lists 30 apps, some with a signup link only.
 - **CashFactory.** Earning services in `docker-compose.yml`: 11. Portainer, the web server and the two Watchtowers are not counted. One service is commented out.
 - **HA add-ons.** Add-on folders with a config file: 10.
 
@@ -104,35 +104,40 @@ We did not check whether each app on each list still pays out.
 [m4b-registry]: https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/docker/checker.py#L15-L16
 [m4b-ipscore]: https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/network/ip_scorer.py#L24-L30
 
-[igm-tree]: https://github.com/XternA/income-generator/tree/65e900dcd4342ba011b7093e9800d300804c2f2e
-[igm-license]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/LICENSE
-[igm-apps]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/apps.json
-[igm-features]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/README.md?plain=1#L28-L37
-[igm-install]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/README.md?plain=1#L49
-[igm-webui]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/README.md?plain=1#L79
-[igm-arch]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/README.md?plain=1#L126-L132
+[igm-tree]: https://github.com/XternA/income-generator/tree/79f019398b3c5aceecd9a4c00431a21986f7a7e5
+[igm-license]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/LICENSE
+[igm-apps]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/apps.json
+[igm-features]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/README.md?plain=1#L28-L37
+[igm-install]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/README.md?plain=1#L49
+[igm-webui]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/README.md?plain=1#L79
+[igm-arch]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/README.md?plain=1#L126-L132
 [igm-installer-sums]: https://github.com/XternA/income-generator/blob/662225aa9ca009a991d1c6247a369ef20adc6850/install.sh#L291-L302
-[igm-proxy]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/compose/compose.proxy.yml#L1-L20
-[igm-sidecars]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/compose/compose.service.yml
-[igm-hosting]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/compose/compose.hosting.yml
-[igm-hosting-myst]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/compose/compose.hosting.yml#L105-L114
-[igm-watchtower]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/compose/compose.yml#L1-L23
-[igm-encryptor]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/scripts/encryptor.sh#L15-L22
-[igm-version]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/scripts/core/version.sh#L8
-[igm-ifconfig]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/scripts/core/network.sh#L8-L15
-[igm-ipscore]: https://github.com/XternA/income-generator/blob/65e900dcd4342ba011b7093e9800d300804c2f2e/scripts/ip/ip-score.sh#L94-L97
+[igm-proxy]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.proxy.yml#L1-L48
+[igm-sidecars]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.service.yml
+[igm-hosting]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.hosting.yml
+[igm-hosting-myst]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.hosting.yml#L105-L116
+[igm-watchtower]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.yml#L1-L40
+[igm-encryptor]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/encryptor.sh#L15-L22
+[igm-version]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/core/version.sh#L8
+[igm-ifconfig]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/core/network.sh#L8-L15
+[igm-release]: https://github.com/XternA/income-generator/releases/tag/3.0.0-beta.10
+[igm-sockguard]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.yml#L41-L73
+[igm-watchtower-raw]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/compose/compose.watchtower-raw.yml
+[igm-guard]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/runtime/guard/guard.sh#L149-L185
+[igm-guard-mode]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/runtime/guard/guard.sh#L289-L307
+[igm-ipscore]: https://github.com/XternA/income-generator/blob/79f019398b3c5aceecd9a4c00431a21986f7a7e5/scripts/ip/ip-score.sh#L94-L97
 
-[ii-tree]: https://github.com/engageub/InternetIncome/tree/db9338ab5a77539db8420476742af647b6cf82e5
-[ii-license]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/README.md?plain=1#L139-L142
-[ii-readme-top]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/README.md?plain=1#L1-L6
-[ii-arm]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/README.md?plain=1#L78-L82
-[ii-script]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh
-[ii-sock-helper]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L477
-[ii-seccomp]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L501
-[ii-password-arg]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L908
-[ii-depin]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L920-L932
-[ii-honeygain]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L947-L952
-[ii-watchtower]: https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L1277-L1283
+[ii-tree]: https://github.com/engageub/InternetIncome/tree/91c33890e8c93899e16f9e6bf82e75d9ff42a89b
+[ii-license]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/README.md?plain=1#L142-L145
+[ii-readme-top]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/README.md?plain=1#L1-L6
+[ii-arm]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/README.md?plain=1#L81-L85
+[ii-script]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh
+[ii-sock-helper]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L538
+[ii-seccomp]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L562
+[ii-password-arg]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1056
+[ii-depin]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1068-L1080
+[ii-honeygain]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1095-L1100
+[ii-watchtower]: https://github.com/engageub/InternetIncome/blob/91c33890e8c93899e16f9e6bf82e75d9ff42a89b/internetIncome.sh#L1439-L1445
 
 [cf-tree]: https://github.com/OlivierGaland/CashFactory/tree/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94
 [cf-license-file]: https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/LICENSE

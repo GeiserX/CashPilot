@@ -28,7 +28,7 @@ CashPilot runs closed-source apps from third parties on your machines, so it sta
 - Encrypts every provider login at rest. The dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs.
 - Sends no telemetry, takes no fee of its own, holds no key on a server and offers no key recovery.
 
-[Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilot never does, and scores it against money4band, income-generator, InternetIncome and earning-machine. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. To report a vulnerability, use a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new) ([SECURITY.md](SECURITY.md)).
+[Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilot never does, and scores it against money4band, income-generator, InternetIncome, earning-machine and CashFactory. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. To report a vulnerability, use a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new) ([SECURITY.md](SECURITY.md)).
 
 ## Features
 
