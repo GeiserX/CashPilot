@@ -34,11 +34,13 @@ Exit 0 when the run worked, whatever it found; 1 when a rival could not be read.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,6 +56,8 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "GeiserX/CashPilot")
 LABEL = "competitor-watch"
 MARKER = "<!-- competitor-watch:{key} -->"
 MARKER_RE = re.compile(r"<!-- competitor-watch:([a-z0-9]+) -->")
+TITLE = "Rival catalogue ships {label}, which CashPilotClub does not list"
+TITLE_RE = re.compile(r"Rival catalogue ships (.+), which CashPilotClub does not list$")
 USER_AGENT = "cashpilot-competitor-watch"
 
 
@@ -75,8 +79,16 @@ RIVALS = (
 
 
 def fold(name: str) -> str:
-    """A rival's label folded to lowercase letters and digits."""
-    return re.sub(r"[^a-z0-9]", "", name.lower())
+    """A rival's label folded to lowercase letters and digits.
+
+    Accents are dropped first (NFKD), so "Grâss" is "grass". A label with no
+    ASCII letter or digit at all (a name in another script) gets a short hash,
+    so it is still raised instead of vanishing."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    key = re.sub(r"[^a-z0-9]", "", ascii_name.lower())
+    if key or not name.strip():
+        return key
+    return "u" + hashlib.sha256(name.strip().lower().encode()).hexdigest()[:12]
 
 
 # --------------------------------------------------------------------------- reading
@@ -179,9 +191,15 @@ def read_rival(rival: Rival, source: Source) -> tuple[str, list[str]]:
     elif rival.key == "igm":
         apps = json.loads(source.text(rival, sha, "apps.json"))
         names = [str(app["name"]) for app in apps if isinstance(app, dict) and app.get("name")]
+        if not names:
+            raise ValueError("apps.json gave no app name; its layout changed")
+        composed: list[str] = []
         for name, kind in source.listdir(rival, sha, "compose"):
             if kind == "file" and name.endswith((".yml", ".yaml")):
-                names += _compose_services(source.text(rival, sha, f"compose/{name}"))
+                composed += _compose_services(source.text(rival, sha, f"compose/{name}"))
+        if not composed:
+            raise ValueError("compose/*.yml gave no service; its layout changed")
+        names += composed
     elif rival.key == "ii":
         script = source.text(rival, sha, rival.source)
         names = re.findall(r"#\s*Starting\s+(.+?)\s+containers?\b", script)
@@ -261,6 +279,11 @@ def classify(rival_names: dict[str, list[str]], catalog: Catalog, aliases: dict)
             if item.ours is None:
                 item.known = aliases["known"].get(key)
     return findings
+
+
+def providers_only(labels: list[str], aliases: dict) -> list[str]:
+    """The labels that are providers, without proxies, updaters and dashboards."""
+    return [label for label in labels if fold(label) and fold(label) not in aliases["ignore"]]
 
 
 def new_providers(findings: dict[str, Finding]) -> list[Finding]:
@@ -349,16 +372,25 @@ class Issues:
             return json.loads(body) if body else None
 
     def opened_keys(self) -> set[str]:
-        """Markers of every issue the watcher ever opened, open or closed."""
+        """Every provider the watcher ever raised, open or closed.
+
+        It reads every issue, not only the labelled ones, so taking the label
+        off does not bring the provider back. A provider counts when the body
+        still has its marker or the title is still the one the watcher wrote."""
         keys: set[str] = set()
         page = 1
         while True:
-            url = f"{API}/repos/{self.repo}/issues?labels={LABEL}&state=all&per_page=100&page={page}"
+            url = f"{API}/repos/{self.repo}/issues?state=all&per_page=100&page={page}"
             batch = self._call("GET", url)
             if not batch:
                 return keys
             for issue in batch:
+                if "pull_request" in issue:
+                    continue
                 keys.update(MARKER_RE.findall(issue.get("body") or ""))
+                title = TITLE_RE.match(issue.get("title") or "")
+                if title:
+                    keys.add(fold(title.group(1)))
             page += 1
 
     def ensure_label(self) -> None:
@@ -404,17 +436,18 @@ def run(argv: list[str] | None = None) -> int:
     shas: dict[str, str] = {}
     names: dict[str, list[str]] = {}
     failed: list[str] = []
+    aliases = load_aliases(args.aliases)
     for rival in RIVALS:
         try:
             shas[rival.key], names[rival.key] = read_rival(rival, source)
         except (OSError, urllib.error.URLError, KeyError, ValueError, yaml.YAMLError) as exc:
             failed.append(f"{rival.title} ({rival.repo}): {exc}")
         else:
-            if not names[rival.key]:
+            if not providers_only(names[rival.key], aliases):
                 failed.append(f"{rival.title} ({rival.repo}): read no provider at all; its file layout changed")
 
     catalog = load_catalog(args.services)
-    findings = classify(names, catalog, load_aliases(args.aliases))
+    findings = classify(names, catalog, aliases)
     table = overlap_table(findings, shas, catalog)
     new = new_providers(findings)
 
@@ -441,7 +474,7 @@ def run(argv: list[str] | None = None) -> int:
         report.append("- Every provider the rivals ship is listed by us or recorded as known.")
     text = "\n".join(report) + "\n"
     print(text)
-    if args.summary:
+    if args.summary and str(args.summary) not in ("", "."):
         with open(args.summary, "a", encoding="utf-8") as fh:
             fh.write(text)
     if args.write:
@@ -451,7 +484,7 @@ def run(argv: list[str] | None = None) -> int:
         issues = Issues(token)
         issues.ensure_label()
         for item in to_open:
-            title = f"Rival catalogue ships {item.label}, which CashPilotClub does not list"
+            title = TITLE.format(label=item.label)
             print(f"Opened {issues.open(title, issue_body(item, shas))}")
     return 1 if failed else 0
 
