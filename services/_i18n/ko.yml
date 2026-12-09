@@ -4351,3 +4351,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "이름으로 신원을 밝히지 않고 공개 Monero 주소로 채굴할 수 있습니다."
   source: "752cbb728aac"
+antgain.description:
+  text: "아직 검증되지 않음: AntGain이 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 사이트나 약관 어디에도 회사 이름이 없고, 도메인은 2025년 9월에 만들어졌습니다. AntGain은 사용자의 연결이 자사 네트워크와 공유하는 여유 대역폭에 대해 지급합니다. 요율은 공개하지 않습니다. 수익은 수요와 기록된 트래픽에 따라 달라지며, 수익 규칙은 IP 유형(Mobile, Residential 또는 Hosting)에 따라 다를 수 있습니다. 공식 Docker 이미지는 계정 API 키로 로그인하며 기기 식별 정보를 볼륨에 보관합니다. 출금은 $5부터 암호화폐로 이루어지며, Solana 등 Wallet에 표시되는 네트워크로 받습니다.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "아직 검증되지 않음. 대역폭 공유 - 공개된 요율 없음, $5부터 암호화폐 지급"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API 키"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "시작할 때 클라이언트 업데이트"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "<a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a>에 로그인하여 Account Settings에서 <b>API Key</b>를 찾으십시오. 아직 없다면 <b>Generate API Key</b>를 클릭한 뒤 복사하십시오. 비밀번호처럼 남에게 알려 주지 마십시오. 키를 다시 생성하면 모든 AntGain 컨테이너를 새 키로 재배포하고 볼륨은 유지하십시오. 계정이 필요하십니까? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>에서 가입하십시오"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "0으로 두십시오. CashPilotClub에서는 시작 시 업데이트가 클라이언트를 쓸 수 없으므로(컨테이너에 root 쓰기 재정의가 없음), 1로 설정해도 업데이트 실패가 로그에 남을 뿐입니다. AntGain은 실행 중인 클라이언트를 계속 업데이트할 수 있습니다."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "AntGain 대시보드의 Account Settings에서 API 키를 복사하십시오. 머신마다 별도의 볼륨이 필요합니다. AntGain은 노드의 데이터나 Docker 볼륨을 다른 활성 기기로 절대 복사하지 말라고 안내합니다. CashPilotClub은 ANTGAIN_DOCKER_AUTO_UPDATE를 0으로 설정하므로, 컨테이너가 시작할 때 고정된 클라이언트를 교체하지 않습니다. AntGain은 실행 중인 클라이언트를 계속 업데이트할 수 있습니다."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain은 GB당 요율도 수익 수치도 공개하지 않습니다. 표시되는 트래픽은 현금 가치가 아니며, 수익은 수요와 기록된 트래픽에 따라 달라지고, 연결된 노드에도 트래픽이 없는 기간이 있을 수 있다고 밝힙니다. $1 상한은 신중하게 잡은 임시 값이며 측정값이 아닙니다. 아직 자체 플릿에서 측정하지 않았습니다."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "AntGain 대시보드에서 Wallet을 열고 Review withdrawal options를 선택하십시오. 최소 금액은 출금당 $5이며 Solana도 마찬가지입니다. Wallet이 계정에 제공하는 네트워크 중 하나를 고른 뒤, 그 네트워크의 지갑 주소와 금액을 입력하십시오. 수수료와 처리 시간은 네트워크마다 다를 수 있습니다. 제출하기 전에 Wallet에 표시된 세부 정보를 확인하고, 아무것도 표시되지 않으면 지원팀에 문의하십시오. 두 번째 요청을 보내기 전에 History를 확인하십시오. 요청이 한동안 Pending 또는 Processing 상태로 남아 있을 수 있습니다."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "잔액은 AntGain이 보관하며, 요청 시 암호화폐로 출금합니다. 네트워크는 출금할 때마다 Wallet에 표시된 것 중에서 선택합니다."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "누군가 사용자의 링크로 가입하고 클라이언트를 시작하면 Invite Friends 시작 과제로 $0.70을 한 번 지급합니다. AntGain은 비율을 공개하지 않으며, 현재 조건은 계정에 표시됩니다"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "공개된 내용 없음. 현재 조건은 계정에 표시됩니다"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain은 호스팅 및 데이터 센터 주소를 받아들입니다. 이런 주소에는 Hosting 라벨이 붙으며, 이 라벨에 따라 적용되는 수익 규칙이 달라질 수 있습니다. AntGain은 요율을 공개하지 않습니다."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "대역폭. AntGain은 수요가 있을 때 사용자 연결의 여유 인터넷 용량을 자사 네트워크를 통해 공유합니다. 누가 구매하는지는 밝히지 않습니다."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "예. 수요가 있을 때 다른 사람의 트래픽이 사용자의 연결을 거쳐 갑니다. AntGain은 고객 이름도, 그 트래픽을 어디에 쓰는지도 밝히지 않습니다."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "계정(이메일, 또는 Google이나 GitHub 로그인), 기록된 사용량과 수익, 추천 귀속 정보. 지원 채팅(Chatwoot)은 계정 ID, 이름, 이메일을 받습니다. 개인정보 처리방침에는 노드가 사용자의 기기와 연결에 대해 무엇을 보고하는지 나와 있지 않으며, 항목은 서비스마다 다르다고 합니다. 클라이언트는 비공개 소스입니다."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "실제로 있습니다. 다른 사람의 트래픽이 사용자의 IP로 나가며, AntGain도 공유가 IP 주소의 평판에 영향을 줄 수 있다고 밝힙니다. 공유가 허용된 연결만 공유하고, 인터넷 제공업체가 남용 의심을 알려 오면 노드를 중지하라고 요청합니다."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "여러 계정에 대한 공개된 규칙은 없습니다. 약관은 AntGain의 한도, 정산, 추천 또는 검증 시스템을 조작하려는 시도를 금지하며, 남용을 조사하기 위해 AntGain이 참여를 제한하거나 정지할 수 있도록 합니다. 기기마다 별도의 설정과 데이터 볼륨을 두면 여러 기기를 실행할 수 있습니다. 플릿 소유자와 디바이스 팜은 제공자 프로그램으로 안내됩니다. 계정당 또는 IP당 기기 수 제한은 공개되어 있지 않습니다. 따로 수령할 것은 없습니다. 노드가 실행되는 동안 수익이 쌓이며, 약관에는 봇이나 자동 수령에 대한 언급이 없습니다."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain은 약관, 개인정보 처리방침, About 또는 Contact 페이지 어디에도 회사 이름, 주소, 관할을 밝히지 않습니다. 연락 수단은 지원 양식과 이메일 주소뿐입니다."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "antgain.app 도메인은 2025년 9월 8일에 등록되었습니다."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "약관은 사용자의 인터넷 용량을 제공하는 대역폭 공유 서비스를 설명하지만, 약관과 도움말 페이지 모두 누가 그 용량을 어떤 목적으로 사용하는지, 그런 고객을 어떻게 확인하는지는 밝히지 않습니다."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain은 암호화폐로만 지급하며, 최소 출금액은 출금당 $5입니다. 네트워크, 수수료, 처리 시간은 계정에서만 표시되며, FAQ에 따르면 이용 가능 여부는 달라질 수 있습니다."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "약관에 따르면 요율, 지급 방법, 출금 기준액, 처리 시간, 추천 조건은 변경될 수 있으며, 현재 세부 사항은 계정에서 확인하도록 안내합니다."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "클라이언트는 바이너리로만 공개되며, 개인정보 처리방침에는 노드가 사용자의 기기와 연결에 대해 무엇을 보고하는지 나와 있지 않습니다. 항목과 보존 기간은 서비스마다 다르다고 합니다."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain은 버전 태그가 있는 자체 멀티 아키텍처 Docker 이미지를 공개하며, Linux, macOS 또는 NAS 호스트에서 실행하는 가이드도 제공합니다."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "FAQ에 따르면 호스팅 주소에는 Hosting 라벨이 붙고 이 라벨에 따라 적용되는 수익 규칙이 달라질 수 있습니다. 거부되지는 않습니다."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "출금 시에는 지급 네트워크, 지갑 주소, 금액만 입력하면 됩니다. 가입은 이메일과 코드, 또는 Google이나 GitHub 로그인으로 할 수 있습니다."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "메모리가 5 GB 이상인 NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Ethereum Classic(ETC)을 채굴합니다. Kryptex는 보상을 Bitcoin으로 전환하고, 출금을 요청할 때까지 잔액을 계정에 보관합니다. Kryptex는 ETC 채굴에는 ASIC이 필요하다며 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. CashPilotClub은 이 풀에서 SRBMiner-Multi로 이메일 로그인을 아직 테스트하지 않았습니다."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "NVIDIA GPU로 Ethereum Classic을 채굴하고 계정에 Bitcoin으로 적립"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 계정 이메일"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex 계정의 인증된 이메일입니다."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 머신마다 서로 다른 이름을 지정하십시오. 라틴 문자와 숫자로 최대 32자까지 쓸 수 있으며, 공백이나 다른 문자는 쓸 수 없습니다."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Kryptex의 수치가 아닌 저희의 추정치이며, 전기 요금은 반영하지 않았습니다. 2026-12-09 기준 ETC 네트워크의 해시레이트는 약 151 TH/s였고, 약 13.75초마다 블록당 1.6384 ETC가 지급되었으며, ETC 가격은 약 $4.66였습니다. 이때 60 MH/s 카드는 하루에 약 0.004 ETC, 약 $0.02, 30일이면 약 $0.57를 법니다. 이는 1% 풀 수수료와 0.65% 채굴기 수수료를 빼기 전 금액입니다. 수익은 해시레이트에 비례하므로 한 달에 $1를 벌려면 약 100 MH/s가 필요합니다. Kryptex는 네트워크 난이도가 높아 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. 대개 전기 요금이 벌어들이는 코인보다 더 많이 듭니다."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex는 Ethereum Classic 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning은 수수료가 2%이고 최소 금액은 0.00001 BTC입니다. 온체인 Bitcoin은 수수료가 0.00003 BTC이고 최소 금액은 0.00025 BTC입니다."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "출금할 때까지 Kryptex가 전환된 Bitcoin을 계정에 보관합니다. 대신 ETC 지갑으로 채굴하는 채굴자는 잔액이 풀 페이지에서 설정한 기준액에 도달하면 매시간 ETC로 지급받으며, 네트워크 수수료는 Kryptex가 부담합니다."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "추천한 사용자로부터 Kryptex가 얻는 풀 수수료의 최대 20%"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "보너스는 없으며, 추천으로 인해 수익이 줄어들지 않습니다"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, 메모리 5 GB 이상의 NVIDIA GPU(6 GB 이상 권장), NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi는 Kryptex Pool에서 채굴기 수수료를 0.65% 부과합니다. Kryptex는 별도로 Ethereum Classic PPS+ 풀 수수료 1%를 명시합니다. 출금 수수료는 방법에 따라 다릅니다."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "아니요. SRBMiner-Multi는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex는 계정 이메일, 워커 이름, 해시레이트, IP 주소를 봅니다."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "채굴하기 전에 Kryptex 계정 이메일을 인증하십시오. Kryptex 약관에는 여러 계정, 봇 또는 자동화에 대한 규칙이 없습니다. 추천 FAQ는 자기 자신을 초대하는 것을 사기로 봅니다. 6개월 동안 로그인이나 채굴이 없는 계정은 정지될 수 있으며, 1년이 지나면 삭제될 수 있습니다."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex는 네트워크 난이도가 높아 그래픽 카드로 Ethereum Classic을 채굴하는 것은 쓸모없다고 말합니다."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex는 비활성 계정을 6개월 후 정지하고 1년 후 삭제할 수 있습니다."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "출금 최소 금액과 수수료는 방법에 따라 다릅니다."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex는 Ethereum Classic 보상의 1%를 풀 수수료로 가져갑니다."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi는 Ethereum Classic에서 해싱 시간의 0.65%를 채굴기 수수료로 가져갑니다."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "채굴기는 비공개 소스이므로, 개발자 외에는 누구도 그것이 무엇을 실행하는지 검증할 수 없습니다."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "일부 호스팅 제공업체는 암호화폐 채굴을 금지합니다."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "채굴기는 풀로 작업을 보내며 다른 사람의 트래픽을 중계하지 않습니다."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Ethereum Classic 셰어를 Kryptex Pool에 제출합니다."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex는 Kryptex 계정 없이도 채굴 지갑으로 직접 지급합니다."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex는 자동 전환 계정에서 출금할 때 이메일로 확인하는 절차를 문서로 안내합니다."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool은 저희 지원 문의에 약 5시간 만에 답변했습니다."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ는 미국 상표 출원에서 자사를 Kryptex 채굴 플랫폼을 운영하는 회사로 밝히고 있습니다."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex는 2022년 8월에 채굴 풀을 직접 이용할 수 있도록 개방했습니다."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "아직 입증되지 않음: 찾은 지급 보고는 앱 스토어 리뷰뿐입니다. Trees App은 앱이 실행되는 동안 기기가 공유하는 인터넷 대역폭에 대해 지급합니다. 도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10입니다. Trees Research Inc.는 그 대역폭을 계열사인 Proxidize Ltd에 판매하고, Proxidize Ltd는 이를 시장 조사, 가격 비교, 검색 결과 모니터링용으로 재판매합니다. 또한 Trees Research Inc.는 조건을 충족한 공유로 나무 심기 자금을 댑니다. Docker 이미지도 Linux 클라이언트도 없어서 CashPilotClub은 이를 배포할 수 없습니다. Windows, macOS 또는 Android 앱을 직접 설치하십시오. 네트워크(IP 주소)당 한 기기만 수익을 냅니다. 지급은 $5부터 Tremendous를 통해 이루어지며 PayPal, Cash App, Venmo, 선불 카드, 기프트 카드 또는 일부 지역에서는 은행 계좌로 받습니다.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "아직 입증되지 않음. 대역폭 공유 앱 - 데스크톱 $0.10/GB, Tremendous를 통해 최소 $5"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10이며, 수익은 인터넷 속도와 지역의 수요에 따라 달라집니다. 이 요율이면 한 달 $3은 30 GB에 해당합니다. 사이트의 llms.txt는 기기당 한 달 $10-30을 주장하는데, 공개된 요율로는 한 달에 100-300 GB가 필요합니다. 자체 플릿에서 측정하지 않았습니다. 일부 Google Play 리뷰어는 한 달에 $7처럼 이 상한보다 많은 금액을 보고하지만, 그 수치에는 $2 가입 보너스와 추천 수익이 포함되었을 수 있습니다."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "잔액이 $5에 도달하면 앱이나 dashboard.trees.app의 Balance 페이지에서 현금 인출을 요청하십시오. Trees App은 첫 요청을 수동으로 검토하며 영업일 기준 1-3일이 걸립니다. 이후 요청은 보통 즉시 또는 24시간 이내에 처리됩니다. 지급은 \"Trees App via Tremendous\"가 보내는 Tremendous 이메일로 옵니다. Redeem을 클릭하고 PayPal, Cash App, Venmo, 선불 카드, 기프트 카드 또는 일부 지역에서는 은행 송금을 선택하십시오. 처리 수수료가 부과됩니다. 수수료는 고정되어 있지 않고 방법과 지역에 따라 다르며, 확정하기 전에 Tremendous가 보여 줍니다."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "잔액은 Trees Research Inc.가 보관하며, 요청 시 Tremendous를 통해 USD로 지급합니다. 지갑 주소가 없으므로 표시할 온체인 잔액이 없습니다."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "추천받은 사용자가 버는 금액의 10%를 평생, 그리고 추천받은 사용자가 처음 현금 인출할 때 $2"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 가입 보너스"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "대역폭. Trees Research Inc.는 이를 계열사인 Proxidize Ltd에 판매하고, Proxidize Ltd는 시장 조사, 가격 비교, 검색 결과 모니터링 같은 용도로 기업 고객에게 접근 권한을 재판매합니다."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "예. 사용자의 기기가 프록시 네트워크의 노드가 되며, 웹사이트에는 Proxidize 고객의 트래픽이 사용자의 IP 주소에서 오는 것으로 보입니다."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "이메일, 로그인 토큰, 지급 방법, 추천 코드. 기기 모델, 운영 체제, 고유 기기 식별자, IP 주소, MAC 주소, 연결 지표. 세션 시간, 충돌 로그, 진단 정보. 공인 IP와 가명 계정 ID(예: 해시된 이메일)는 Proxidize Ltd로 전달되며, 개인정보 처리방침에 따르면 미국 주법은 이를 개인정보 판매로 볼 수 있습니다. 법적 이름, 생년월일, 주소, 세금 및 정부 발급 신분증 정보는 필요한 경우 수집됩니다."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "실제로 있습니다. 고객 트래픽이 사용자의 IP로 나가므로 웹사이트가 사용자를 차단하거나 보안 확인을 표시할 수 있고, ISP가 남용 통지를 보낼 수 있습니다. 약관은 일부 ISP, 집주인, 고용주가 대역폭 공유나 프록시 사용을 제한한다고 경고하며, 그 규칙을 지킬 책임을 사용자에게 둡니다."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "1인당 계정 하나, 18세 이상. 다른 사람을 위한 계정, 중복 계정, 계정 공유나 판매는 금지됩니다. 한 계정으로 여러 기기를 실행할 수 있지만, 네트워크(IP 주소)당 한 기기만 수익을 냅니다. 자기 추천, 봇, 추천용으로 구매한 계정은 금지됩니다. 기기는 본인 소유이거나 본인이 관리하는 것이어야 합니다. 약관은 위치, 신원, 기기 또는 트래픽을 속이는 데 쓰이는 VPN, 가상 머신, 에뮬레이터, 디바이스 팜, 자동화 도구를 금지합니다. 자동 수령할 것은 없습니다. 현금 인출은 매번 직접 요청합니다."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "출금할 때마다 처리 수수료가 부과되며, 수수료는 고정되어 있지 않고 방법과 지역에 따라 다릅니다."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "첫 현금 인출은 수동으로 검토되며 영업일 기준 1-3일이 걸립니다."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "약관에 따르면 Trees App은 오류, 사기, 무효한 활동, 조작 또는 약관 위반이 있으면 보상을 보류, 취소 또는 몰수할 수 있습니다."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "약관은 기기나 위치를 속이는 데 쓰이는 VPN, 가상 머신, 에뮬레이터, 디바이스 팜, 자동화 도구를 금지합니다."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "도움말 센터에 따르면 각 기기는 서로 다른 네트워크(IP 주소)에 있어야 하므로, 네트워크당 한 기기만 작동합니다."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "약관에 따르면 Trees App은 고객 확인과 요청 기록을 사용하지만, Proxidize의 고객을 어떻게 확인하는지는 밝히지 않습니다."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "개인정보 처리방침은 기기 식별자와 MAC 주소를 명시하고, 사용자의 IP와 해시된 계정 ID를 Proxidize Ltd로 보내며, 미국 주법이 이를 개인정보 판매로 볼 수 있다고 밝힙니다."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "약관은 지급을 위해 합리적으로 요청되는 신원 또는 세금 정보를 제출하도록 요구합니다."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "개인정보 처리방침은 필요한 경우 정부 발급 신분증 정보와 제재 대상 심사를 명시합니다."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "사이트의 llms.txt는 기기당 한 달 $10-30을 주장합니다. 도움말 센터의 $0.10/GB 요율로는 한 달에 100-300 GB를 공유해야 합니다."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "여러 Google Play 리뷰어는 첫 현금 인출 후나 최소 금액 $5에 가까워지면 수익이 크게 줄어든다고 말합니다."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "trees.app 도메인은 2025년 3월에 등록되었습니다."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "여러 Google Play 리뷰어가 2026년 7월에서 12월 사이에 현금 인출을 했다고 말합니다. 예: \"already cashed out 7 bucks in one month\"(11월 2일), \"made $5 in three days and cashed out\"(7월 18일)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "현금 인출은 $5부터 가능하며 PayPal, 은행 계좌 또는 기프트 카드로 받을 수 있습니다."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "약관은 구매자인 Proxidize Ltd와 그 고객의 용도(시장 조사, 가격 비교, 검색 결과 모니터링 등)를 명시합니다."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "약관은 운영자를 뉴욕에 주소를 둔 델라웨어 법인 Trees Research Inc.로 명시합니다."
+  source: "179bbd1d9e0f"

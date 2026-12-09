@@ -4351,3 +4351,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Puoi minare con un indirizzo Monero pubblico senza identificarti per nome."
   source: "752cbb728aac"
+antgain.description:
+  text: "Non ancora verificato: non abbiamo trovato prove indipendenti che AntGain paghi, né il suo sito né i suoi termini indicano alcuna azienda, e il suo dominio risale a settembre 2025. AntGain paga per la banda inutilizzata che la tua connessione condivide con la sua rete. Non pubblica alcuna tariffa: i guadagni dipendono dalla domanda e dal traffico che registra, e le regole di guadagno possono cambiare in base al tipo di IP (Mobile, Residential o Hosting). L'immagine Docker ufficiale accede con la chiave API del tuo account e conserva l'identità del dispositivo in un volume. I prelievi sono in cripto da $5, sulle reti che mostra il tuo Wallet, come Solana.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "Non ancora verificato. Condivisione di banda - nessuna tariffa pubblicata, pagamenti in cripto da $5"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "Chiave API"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "Aggiorna il client all'avvio"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "Accedi a <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> e trova <b>API Key</b> in Account Settings. Se non ce n'è ancora una, fai clic su <b>Generate API Key</b>, poi copiala. Tienila privata, come una password. Se la rigeneri, ridistribuisci ogni container AntGain con la nuova chiave e mantieni il suo volume. Ti serve un account? Registrati con <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "Lascia 0. In CashPilotClub l'aggiornamento all'avvio non può scrivere il client (il container non ha un permesso di scrittura come root), quindi 1 registra solo un aggiornamento non riuscito. AntGain può comunque aggiornare il client in esecuzione."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "Copia la chiave API da Account Settings nella dashboard di AntGain. Ogni macchina ha bisogno del proprio volume: AntGain dice di non copiare mai i dati di un nodo o il suo volume Docker su un altro dispositivo attivo. CashPilotClub imposta ANTGAIN_DOCKER_AUTO_UPDATE a 0, così il container non sostituisce il client fissato all'avvio. AntGain può comunque aggiornare il client in esecuzione."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain non pubblica alcuna tariffa per GB né alcuna cifra sui guadagni. Dice che il traffico mostrato non è un valore in denaro, che i guadagni dipendono dalla domanda e dal traffico registrato, e che un nodo connesso può avere periodi senza traffico. Il tetto di $1 è un valore provvisorio prudente, non una misurazione. Non ancora misurato sulla nostra flotta."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "Su richiesta"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "Apri Wallet nella dashboard di AntGain e scegli Review withdrawal options. Il minimo è $5 per prelievo, Solana compresa. Scegli una delle reti che il Wallet offre al tuo account, poi inserisci un indirizzo wallet per quella rete e l'importo. Commissioni e tempi di elaborazione possono variare in base alla rete. Controlla i dettagli mostrati dal Wallet prima di inviare, e chiedi al supporto se non ne compare nessuno. Controlla History prima di inviare una seconda richiesta: una richiesta può restare in Pending o Processing per un po'."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "Saldo conservato da AntGain; prelevato su richiesta in cripto. La rete si sceglie a ogni prelievo tra quelle mostrate dal Wallet."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "$0.70 una sola volta, come attività iniziale Invite Friends, quando qualcuno si registra con il tuo link e avvia un client. AntGain non pubblica alcuna percentuale; le condizioni attuali sono mostrate nel tuo account"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "Nulla di pubblicato; le condizioni attuali sono mostrate nell'account"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain accetta indirizzi di hosting e di data center. Li etichetta come Hosting, e l'etichetta può cambiare quali regole di guadagno si applicano. AntGain non pubblica le tariffe."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "Banda. AntGain condivide la capacità internet inutilizzata della tua connessione attraverso la sua rete quando c'è domanda. Non dice chi la compra."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "Sì. Il traffico di terzi passa attraverso la tua connessione quando c'è domanda. AntGain non nomina i suoi clienti né dice per cosa usano il traffico."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "Il tuo account (un'email, o un accesso con Google o GitHub), l'utilizzo e i guadagni registrati, e l'attribuzione dei referral. La chat di supporto (Chatwoot) riceve l'ID, il nome e l'email del tuo account. L'informativa sulla privacy non elenca cosa il nodo comunica sul tuo dispositivo e sulla tua connessione, e dice che i campi variano in base al servizio. Il client è closed source."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "Reale. Il traffico di terzi esce dal tuo IP, e AntGain dice che la condivisione può influire sulla reputazione del tuo indirizzo IP. Ti chiede di condividere solo una connessione che sei autorizzato a condividere, e di fermare il nodo se il tuo provider internet segnala un sospetto abuso."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "Nessuna regola pubblicata sugli account multipli. I termini vietano i tentativi di manipolare i limiti, la contabilità, i referral o i sistemi di convalida di AntGain, e consentono ad AntGain di limitare o sospendere la partecipazione per indagare sugli abusi. Puoi usare più dispositivi, ognuno con la propria configurazione e il proprio volume di dati; i proprietari di flotte e di device farm vengono indirizzati al programma per provider. Non è pubblicato alcun limite di dispositivi per account o per IP. Non c'è nulla da riscattare: i guadagni maturano mentre il nodo è in funzione, e i termini non dicono nulla su bot o riscatto automatico."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain non indica alcuna azienda, indirizzo o giurisdizione nei termini, nell'informativa sulla privacy o nelle pagine About e Contact. Gli unici contatti sono un modulo di supporto e un indirizzo email."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "Il dominio antgain.app è stato registrato l'8 settembre 2025."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "I termini descrivono un servizio di condivisione di banda che rende disponibile la tua capacità internet, ma né i termini né le pagine di aiuto dicono chi usa quella capacità, per cosa, o come vengono verificati quei clienti."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain paga solo in cripto, con un minimo di $5 per prelievo. Reti, commissioni e tempi di elaborazione sono mostrati solo nell'account, e le FAQ dicono che la disponibilità può variare."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "I termini dicono che tariffe, metodi di pagamento, soglie di prelievo, tempi di elaborazione e condizioni di referral possono cambiare, e rimandano all'account per i dettagli attuali."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "Il client è pubblicato solo come binari, e l'informativa sulla privacy non elenca cosa il nodo comunica sul tuo dispositivo e sulla tua connessione. Dice che i campi e i periodi di conservazione variano in base al servizio."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain pubblica una propria immagine Docker multi-arch con tag di versione, con una guida per eseguirla su un host Linux, macOS o NAS."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "Le FAQ dicono che gli indirizzi di hosting sono etichettati come Hosting e che l'etichetta può cambiare quali regole di guadagno si applicano. Non vengono rifiutati."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "Un prelievo chiede solo una rete di pagamento, un indirizzo wallet e un importo. La registrazione richiede un'email e un codice, o un accesso con Google o GitHub."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "Mina Ethereum Classic (ETC) con SRBMiner-Multi su una GPU NVIDIA con almeno 5 GB di memoria. Kryptex converte le ricompense in Bitcoin e conserva il saldo nel tuo account finché non richiedi un prelievo. Kryptex dice che il mining di ETC richiede ASIC e definisce inutile il mining di ETC su GPU. CashPilotClub non ha ancora testato l'accesso via email con SRBMiner-Multi su questo pool."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "Mina Ethereum Classic su una GPU NVIDIA e ricevi un credito in Bitcoin sull'account"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email dell'account Kryptex"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "Nome del worker"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "L'email verificata del tuo account Kryptex."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Dai a ogni macchina un nome diverso nel tuo account Kryptex. Usa fino a 32 lettere latine e cifre, senza spazi né altri caratteri."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor non può passargli la GPU."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Una nostra stima, non una cifra di Kryptex, al lordo dell'elettricità. Il 2026-12-09 la rete ETC girava a circa 151 TH/s, un blocco pagava 1.6384 ETC circa ogni 13.75 secondi, e ETC valeva circa $4.66. Una scheda da 60 MH/s guadagnava quindi circa 0.004 ETC al giorno, circa $0.02, ovvero circa $0.57 in 30 giorni, prima della commissione del pool dell'1% e della commissione del miner dello 0.65%. I guadagni crescono con l'hashrate, quindi per $1 al mese servono circa 100 MH/s. Kryptex dice che il mining di ETC su GPU è inutile per l'alta difficoltà della rete. Di solito l'elettricità costerà più delle monete guadagnate."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "0.00001 BTC tramite Lightning (gli altri metodi variano)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "Su richiesta"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex converte le ricompense Ethereum Classic in BTC e conserva il saldo nel tuo account. Richiedi un prelievo su Kryptex. Ogni metodo ha il suo minimo e la sua commissione. Bitcoin Lightning trattiene il 2% e parte da 0.00001 BTC; Bitcoin on-chain costa 0.00003 BTC e parte da 0.00025 BTC."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "Kryptex conserva i Bitcoin convertiti nel tuo account finché non prelevi. Un miner che mina invece verso un wallet ETC riceve ETC ogni ora quando il saldo raggiunge la soglia impostata nella pagina del pool, e Kryptex paga la commissione di rete."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "Fino al 20% della commissione del pool di Kryptex generata dagli utenti invitati"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "Nessun bonus, e l'invito non riduce i tuoi guadagni"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, una GPU NVIDIA con almeno 5 GB di memoria (consigliati 6 GB o più) e NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "Questa macchina risulta su una connessione di hosting. Controlla i termini del tuo fornitore prima di minare. Alcuni fornitori, tra cui Hetzner Cloud, lo vietano. Controlla i tuoi costi reali dell'elettricità prima di fidarti di una stima di profitto."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi applica una commissione del miner dello 0.65% su Kryptex Pool. Kryptex indica una commissione del pool Ethereum Classic PPS+ separata dell'1%. Le commissioni di prelievo variano in base al metodo."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "calcolo"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "No. SRBMiner-Multi invia il lavoro di mining a Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex vede l'email del tuo account, il nome del worker, l'hashrate e l'indirizzo IP."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "Alcune reti e alcuni resolver DNS bloccano le connessioni ai pool di mining."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "Verifica l'email del tuo account Kryptex prima di minare verso di esso. I termini di Kryptex non hanno regole su account multipli, bot o automazione. Le sue FAQ sui referral definiscono una frode invitare sé stessi. Un account senza accessi né mining per sei mesi può essere sospeso, e dopo un anno eliminato."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex dice che il mining di Ethereum Classic con le schede grafiche è inutile per l'alta difficoltà della rete."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex può sospendere gli account inattivi dopo sei mesi ed eliminarli dopo un anno."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "I minimi e le commissioni di prelievo variano in base al metodo."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex trattiene l'1% delle ricompense Ethereum Classic come commissione del pool."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi trattiene lo 0.65% del tempo di hashing su Ethereum Classic come commissione del miner."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "Il miner è closed source, quindi nessuno al di fuori del suo sviluppatore può verificare cosa esegue."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "Alcuni fornitori di hosting vietano il mining di criptovalute."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "Il miner invia il lavoro al pool e non inoltra il traffico di nessun altro."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi usa un endpoint TLS pubblico per inviare le share Ethereum Classic a Kryptex Pool."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex paga direttamente su un wallet di mining senza richiedere un account Kryptex."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex documenta la conferma via email per i prelievi da un account con conversione automatica."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool ha risposto al nostro messaggio di supporto in circa cinque ore."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "In una domanda di registrazione di marchio negli Stati Uniti, xBlock Ventures OÜ si identifica come la società dietro la piattaforma di mining Kryptex."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex ha aperto i suoi pool di mining all'accesso diretto nell'agosto 2022."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "Non ancora dimostrato: le uniche segnalazioni di pagamento che abbiamo trovato sono recensioni negli store di app. Trees App paga per la banda internet che il tuo dispositivo condivide mentre la sua app è in esecuzione. Il suo centro assistenza indica $0.10 per GB condiviso su un desktop. Trees Research Inc. vende quella banda alla sua affiliata Proxidize Ltd, che la rivende per ricerche di mercato, confronto prezzi e monitoraggio dei risultati di ricerca, e finanzia la piantumazione di alberi con la condivisione idonea. Non esistono un'immagine Docker né un client Linux, quindi CashPilotClub non può distribuirla: installi tu l'app per Windows, macOS o Android. Guadagna un solo dispositivo per rete (indirizzo IP). I pagamenti passano da Tremendous a partire da $5, verso PayPal, Cash App, Venmo, carte prepagate, carte regalo o, in alcune regioni, un conto bancario.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "Non ancora dimostrato. App di condivisione di banda - $0.10/GB su desktop, minimo $5 tramite Tremendous"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "Il centro assistenza indica $0.10 per GB condiviso su un desktop, e dice che i guadagni dipendono dalla velocità di internet e dalla domanda nella tua zona. $3 al mese sono 30 GB a quella tariffa. Il file llms.txt del sito dichiara $10-30 al mese per dispositivo, il che richiede 100-300 GB al mese alla tariffa pubblicata. Non misurato sulla nostra flotta. Alcuni recensori su Google Play riportano più di questo tetto, come $7 in un mese, ma le loro cifre possono includere il bonus di registrazione di $2 e i guadagni da referral."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "Su richiesta"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "Richiedi il prelievo nell'app o nella pagina Balance su dashboard.trees.app quando il saldo raggiunge $5. Trees App controlla a mano il primo, in 1-3 giorni lavorativi; i successivi di solito vengono elaborati subito o entro 24 ore. Il pagamento arriva come email di Tremendous da \"Trees App via Tremendous\". Fai clic su Redeem e scegli PayPal, Cash App, Venmo, una carta prepagata, una carta regalo o, in alcune regioni, un bonifico bancario. Si applica una commissione di elaborazione; non è fissa, dipende dal metodo e dalla regione, e Tremendous la mostra prima che tu confermi."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "Saldo conservato da Trees Research Inc. e pagato in USD tramite Tremendous su richiesta. Non esiste un indirizzo wallet, quindi non c'è un saldo on-chain da mostrare."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "10% di quanto guadagna l'invitato, a vita, più $2 quando l'invitato fa il suo primo prelievo"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "Bonus di registrazione di $2"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "Banda. Trees Research Inc. la vende alla sua affiliata Proxidize Ltd, che rivende l'accesso a clienti aziendali per usi come ricerche di mercato, confronto prezzi e monitoraggio dei risultati di ricerca."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "Sì. Il tuo dispositivo diventa un nodo di una rete proxy, e i siti web vedono il traffico dei clienti di Proxidize come proveniente dal tuo indirizzo IP."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "Email, token di accesso, metodo di pagamento e codici referral; modello del dispositivo, sistema operativo, identificatori univoci del dispositivo, indirizzo IP, indirizzo MAC e metriche di connessione; orari delle sessioni, log degli arresti anomali e diagnostica. Il tuo IP pubblico e un ID account pseudonimo (come un'email sottoposta a hash) vanno a Proxidize Ltd, e l'informativa sulla privacy dice che le leggi di alcuni stati USA possono considerarlo una vendita di dati personali. Nome legale, data di nascita, indirizzo, dati fiscali e del documento d'identità vengono raccolti dove richiesto."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "Reale. Il traffico dei clienti esce con il tuo IP, quindi i siti web possono bloccarti o mostrarti verifiche di sicurezza, e il tuo ISP può inviare segnalazioni di abuso. I termini avvertono che alcuni ISP, proprietari di casa e datori di lavoro limitano la condivisione di banda o l'uso di proxy, e ti rendono responsabile del rispetto delle loro regole."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "Un account per persona, dai 18 anni in su: niente account per un'altra persona, niente account duplicati e niente condivisione o vendita di un account. Più dispositivi possono funzionare con un account, ma guadagna solo uno per rete (indirizzo IP). Niente auto-referral, bot o account acquistati per i referral. I dispositivi devono essere tuoi o sotto il tuo controllo. I termini vietano VPN, macchine virtuali, emulatori, device farm e strumenti automatici usati per falsificare la tua posizione, identità, dispositivo o traffico. Non c'è nulla da riscattare automaticamente: ogni prelievo si richiede a mano."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "Ogni prelievo paga una commissione di elaborazione che non è fissa e dipende dal metodo e dalla regione."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "Il primo prelievo viene controllato a mano e richiede 1-3 giorni lavorativi."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "I termini consentono a Trees App di trattenere, stornare o annullare le ricompense per errori, frodi, attività non valide, manipolazioni o qualsiasi violazione dei suoi termini."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "I termini vietano VPN, macchine virtuali, emulatori, device farm e strumenti automatici usati per falsificare un dispositivo o una posizione."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "Il centro assistenza dice che ogni dispositivo deve stare su una rete diversa (indirizzo IP), quindi funziona solo un dispositivo per rete."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "I termini dicono che Trees App usa la verifica dei clienti e la registrazione delle richieste, ma non come vengono verificati i clienti di Proxidize."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "L'informativa sulla privacy elenca gli identificatori del dispositivo e l'indirizzo MAC, invia il tuo IP e un ID account sottoposto a hash a Proxidize Ltd, e dice che le leggi di alcuni stati USA possono considerarlo una vendita di dati personali."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "I termini richiedono qualsiasi informazione d'identità o fiscale ragionevolmente richiesta per i pagamenti."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "L'informativa sulla privacy elenca i dati del documento d'identità e i controlli sulle liste di sanzioni dove richiesto."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "Il file llms.txt del sito dichiara $10-30 al mese per dispositivo. Ai $0.10/GB del centro assistenza servono 100-300 GB condivisi al mese."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Diversi recensori su Google Play dicono che i guadagni rallentano molto dopo il primo prelievo o vicino al minimo di $5."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "Il dominio trees.app è stato registrato a marzo 2025."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Diversi recensori su Google Play dicono di aver prelevato tra luglio e dicembre 2026, per esempio \"ho già prelevato 7 dollari in un mese\" (2 novembre) e \"ho guadagnato $5 in tre giorni e li ho prelevati\" (18 luglio)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "I prelievi partono da $5 e possono andare su PayPal, su un conto bancario o in carte regalo."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "I termini nominano l'acquirente, Proxidize Ltd, e gli usi dei suoi clienti, come ricerche di mercato, confronto prezzi e monitoraggio dei risultati di ricerca."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "I termini nominano il gestore, Trees Research Inc., una società del Delaware con un indirizzo a New York."
+  source: "179bbd1d9e0f"

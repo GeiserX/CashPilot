@@ -76,6 +76,7 @@ What a cited con or pro may rest on:
 | <a href="#kryptex-xmr">Kryptex Pool (Monero)</a> | B | 15 of 20 | 1 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#earnapp">EarnApp</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.</span> | 2026-12-03 |
 | <a href="#honeygain">Honeygain</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.">The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.</span> | 2026-12-03 |
+| <a href="#kryptex-etc">Kryptex Pool (Ethereum Classic)</a> | C | 13 of 20 | 1 | <span class="ratings-con" title="Kryptex says mining Ethereum Classic on graphics cards is useless because of the network&#x27;s high difficulty.">Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's high difficulty.</span> | 2026-12-09 |
 | <a href="#kryptex-pearl">Kryptex Pool (Pearl)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#kryptex-quantus">Kryptex Pool (Quantus)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#swarm-bee">Swarm (Bee)</a> | C | 13 of 20 | 1 | <span class="ratings-con" title="Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.">Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.</span> | 2026-12-03 |
@@ -96,6 +97,7 @@ What a cited con or pro may rest on:
 | <a href="#kryptex-tari-randomx">Kryptex Pool (Tari RandomX)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.">Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.</span> | 2026-12-04 |
 | <a href="#salad">Salad</a> | D | 10 of 20 | 1 | <span class="ratings-con" title="Salad requires written permission to run its earning app in a virtual machine or emulator.">Salad requires written permission to run its earning app in a virtual machine or emulator.</span> | 2026-12-03 |
 | <a href="#sentinel-dvpn">Sentinel dVPN</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than the node host.">Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than the node host.</span> | 2026-12-03 |
+| <a href="#trees-app">Trees App</a> | D | 10 of 20 | 1 | <span class="ratings-con" title="Each withdrawal pays a processing fee that is not fixed and depends on the method and region.">Each withdrawal pays a processing fee that is not fixed and depends on the method and region.</span> | 2026-12-09 |
 | <a href="#ebesucher">Ebesucher</a> | D | 9 of 20 | 2 | <span class="ratings-con" title="The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.">The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.</span> | 2026-12-03 |
 | <a href="#golem">Golem Network</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="Golem pays only in GLM. It documents payments on Polygon and Ethereum.">Golem pays only in GLM. It documents payments on Polygon and Ethereum.</span> | 2026-12-03 |
 | <a href="#herominers-kas">HeroMiners Kaspa</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="The pool charges a 0.9% fee and holds payouts until your threshold is reached.">The pool charges a 0.9% fee and holds payouts until your threshold is reached.</span> | 2026-12-03 |
@@ -122,6 +124,7 @@ What a cited con or pro may rest on:
 | <a href="#proxylite">ProxyLite</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.">ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.</span> | 2026-12-03 |
 | <a href="#repocket">Repocket</a> | D | 7 of 20 | 1 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-12-03 |
 | <a href="#titan">Titan Network</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="Titan&#x27;s Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.">Titan's Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.</span> | 2026-12-03 |
+| <a href="#antgain">AntGain</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address.">AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address.</span> | 2026-12-09 |
 | <a href="#unmineable">unMineable (CPU mining, paid in your coin)</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="Unclaimed rewards can be forfeited after six months without a mining or referral reward.">Unclaimed rewards can be forfeited after six months without a mining or referral reward.</span> | 2026-12-03 |
 | <a href="#wipter">Wipter</a> | F | 6 of 20 | 3 | <span class="ratings-con" title="Wipter requires a $20 minimum and pays only in USDT on BNB Smart Chain.">Wipter requires a $20 minimum and pays only in USDT on BNB Smart Chain.</span> | 2026-12-03 |
 | <a href="#2miners-etc">2Miners ETC</a> | F | 5 of 20 | 5 | <span class="ratings-con" title="The pool charges a 1% fee and holds payouts until your threshold is reached.">The pool charges a 1% fee and holds payouts until your threshold is reached.</span> | 2026-12-03 |
@@ -253,6 +256,45 @@ What a cited con or pro may rest on:
 - Honeygain says PayPal payouts usually take two to three business days after Tipalti registration. [Source](https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register), checked 2026-12-03.
 - Honeygain's terms name market research, brand protection and web analytics companies as buyers. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-12-03.
 - Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use. [Source](https://support.honeygain.com/hc/en-us/articles/30688324352668-Is-Honeygain-safe), checked 2026-12-03.
+
+<a id="kryptex-etc"></a>
+
+### Kryptex Pool (Ethereum Classic)
+
+**Grade C**, 13 of 20 points, 1 of 10 criteria unchecked, reviewed 2026-12-09. Setup guide: [Kryptex Pool (Ethereum Classic)](guides/kryptex-etc.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Kryptex's ETC payout address sent 1.13015325 ETC to a pool miner on 2026-12-07 (https://etc.blockscout.com/tx/0x089be5d4a772bdab67d6b1e3e0035c54aae7dd3baf890d23654c5d24e8a11e7d), and that miner's pool page lists confirmed payouts every four hours up to 2026-12-09. That shows wallet payouts in ETC only. We found no verifiable report of a Bitcoin withdrawal from account mining of ETC, the mode CashPilotClub runs, and no payout of our own. |
+| Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. Kryptex keeps 1% of rewards as its pool fee, and the miner keeps 0.65% of hashing time. |
+| Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
+| Fit with how CashPilot runs it | Fair | The Kryptex terms say nothing about virtual machines, servers or containers. CashPilotClub runs the miner on an owned machine. Check hosting terms before using a VPS. |
+| Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ethereum Classic shares. |
+| Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
+| Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
+| Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
+| Earnings realism | Fair | Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless. Our estimate from the network hashrate, block reward and price on 2026-12-09 is about $0.02 a day for a 60 MH/s card before electricity, so earnings are small for most. |
+| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. Its terms name only Kryptex.com. |
+
+**Cons**
+
+- Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's high difficulty. [Source](https://pool.kryptex.com/en/articles/how-to-mine-etc-en), checked 2026-12-09.
+- Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-09.
+- Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-12-09.
+- Kryptex keeps 1% of Ethereum Classic rewards as its pool fee. [Source](https://pool.kryptex.com/en/etc), checked 2026-12-09.
+- SRBMiner-Multi keeps 0.65% of hashing time on Ethereum Classic as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-12-09.
+- The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
+
+**Pros**
+
+- The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ethereum Classic shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/etc), checked 2026-12-09.
+- Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
+- Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
+- Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-09.
+- xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
+- Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-09.
 
 <a id="kryptex-pearl"></a>
 
@@ -960,6 +1002,47 @@ What a cited con or pro may rest on:
 - Sentinel publishes its node source code under its own open source licence. [Source](https://github.com/sentinel-official/sentinel-dvpnx), checked 2026-11-04.
 - Sentinel publishes an official Docker image for its dVPN node. [Source](https://docs.sentinel.co/dvpn-nodes/setup), checked 2026-12-03.
 - Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments. [Source](https://docs.sentinel.co/dvpn-nodes/setup/manual/node-config), checked 2026-12-03.
+
+<a id="trees-app"></a>
+
+### Trees App
+
+**Grade D**, 10 of 20 points, 1 of 10 criteria unchecked, reviewed 2026-12-09. Setup guide: [Trees App](guides/trees-app.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Good | We read the Google Play and App Store listings and searched Reddit, Trustpilot, AppBrain and review sites. More than ten Google Play reviewers between July and December 2026 say they cashed out. Three describe a problem with a cash-out (one cancelled, one held in review for over a week, one missing until support fixed it), which is rare next to the reports of payouts. We have no payout of our own. Reddit and Trustpilot did not load. |
+| Payout terms | Fair | A $5 minimum and PayPal through Tremendous, but the processing fee is not fixed and the first cash-out waits for a manual review. |
+| Account safety | Fair | The terms let Trees App withhold, reverse or forfeit rewards for invalid activity or breaches. We found no pattern of bans at cash-out. |
+| Fit with how CashPilot runs it | Fair | CashPilotClub does not run Trees App. There is no Docker image and no Linux client, so you install its own Windows, macOS or Android app. The terms name virtual machines and emulators among banned means to misrepresent a device, and only one device per IP earns. |
+| Traffic transparency | Fair | Names the buyer, Proxidize Ltd, and its uses, and says customers are verified, but not how. |
+| Privacy | Fair | Closed-source app. It collects device identifiers and the MAC address, and passes your IP to Proxidize. |
+| Identity checks | Fair | Sign-in by email code, Google or Apple. The terms reserve identity and tax checks for payouts. |
+| Support | Unknown | Trees App answers Google Play reviews, most recently on 7 December 2026. We have no ticket of our own and found no pattern of ticket outcomes. |
+| Earnings realism | Fair | The help centre gives $0.10/GB on desktop. The site's llms.txt claims $10-30 a month per device. |
+| Longevity | Fair | Trees Research Inc., a Delaware corporation. The domain dates from March 2025 and the iOS app from July 2026. |
+
+**Cons**
+
+- Each withdrawal pays a processing fee that is not fixed and depends on the method and region. [Source](https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees), checked 2026-12-09.
+- The first cash-out is reviewed by hand and takes 1-3 business days. [Source](https://help.trees.app/en/articles/12470776-when-can-i-request-my-cash-out), checked 2026-12-09.
+- The terms let Trees App withhold, reverse or forfeit rewards for errors, fraud, invalid activity, manipulation or any breach of its terms. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
+- The terms ban VPNs, virtual machines, emulators, device farms and automated tools used to misrepresent a device or location. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
+- The help centre says each device must be on a different network (IP address), so only one device per network works. [Source](https://help.trees.app/en/articles/13214540-can-i-use-multiple-devices), checked 2026-12-09.
+- The terms say Trees App uses customer verification and request logging, but not how Proxidize's customers are checked. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
+- The privacy policy lists device identifiers and the MAC address, sends your IP and a hashed account id to Proxidize Ltd, and says US state laws may treat this as a sale of personal information. [Source](https://www.trees.app/privacy-policy), checked 2026-12-09.
+- The terms require any identity or tax information reasonably requested for payouts. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
+- The privacy policy lists government-ID details and sanctions screening where required. [Source](https://www.trees.app/privacy-policy), checked 2026-12-09.
+- The site's llms.txt claims $10-30 a month per device. At the help centre's $0.10/GB that needs 100-300 GB shared a month. [Source](https://www.trees.app/llms.txt), checked 2026-12-09.
+- Several Google Play reviewers say earnings slow down sharply after the first cash-out or near the $5 minimum. [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
+- The trees.app domain was registered in March 2025. [Source](https://pubapi.registry.google/rdap/domain/trees.app), checked 2026-12-09.
+
+**Pros**
+
+- Several Google Play reviewers say they cashed out between July and December 2026, for example "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out" (18 July). [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
+- Cash-outs start at $5 and can go to PayPal, a bank account or gift cards. [Source](https://www.trees.app/), checked 2026-12-09.
+- The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price comparison and search-results monitoring. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
+- The terms name the operator, Trees Research Inc., a Delaware corporation with an address in New York. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 
 <a id="ebesucher"></a>
 
@@ -1834,6 +1917,40 @@ What a cited con or pro may rest on:
 - Titan’s terms list servers among the devices on which its software can run. [Source](https://www.titannet.io/titan_terms_of_use.html), checked 2026-12-03.
 - Titan traces the project to 2021, when it began building a Filecoin retrieval and delivery layer. [Source](https://titannet.gitbook.io/titan-network-en), checked 2026-12-03.
 - Titan’s terms identify Titan Network as a company incorporated in the Cayman Islands. [Source](https://www.titannet.io/titan_terms_of_use.html), checked 2026-12-03.
+
+<a id="antgain"></a>
+
+### AntGain
+
+**Grade F**, 6 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-12-09. Setup guide: [AntGain](guides/antgain.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | We searched for AntGain payout proof, withdrawal reports, reviews and scam reports on Reddit, Trustpilot, YouTube, Telegram and X. We found only AntGain's own pages and one Docker setup blog whose author had not withdrawn yet. |
+| Payout terms | Fair | Crypto only, from $5. The networks, fees and times show only in the account. |
+| Account safety | Unknown | The terms let AntGain suspend participation to investigate abuse and do not say what happens to the balance. We found no reports of banned accounts either way. |
+| Fit with how CashPilot runs it | Good | Official multi-arch Docker image, servers documented, hosting IPs accepted |
+| Traffic transparency | Poor | Does not say who uses the connection, or what for |
+| Privacy | Fair | Closed-source client, node data not listed in the privacy policy |
+| Identity checks | Good | Email sign-up and a wallet address; no ID check published |
+| Support | Unknown | AntGain offers a contact form, dashboard tickets and an email address. We found no pattern of ticket outcomes. |
+| Earnings realism | Unknown | AntGain publishes no rate and no earnings figure. We found no measured earnings from one home connection. |
+| Longevity | Poor | No company is named anywhere. The domain was registered in September 2025. |
+
+**Cons**
+
+- AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address. [Source](https://antgain.app/terms), checked 2026-12-09.
+- The antgain.app domain was registered on 8 September 2025. [Source](https://pubapi.registry.google/rdap/domain/antgain.app), checked 2026-12-09.
+- The terms describe a bandwidth-sharing service that makes your internet capacity available, but neither they nor the help pages say who uses that capacity, what for, or how those customers are checked. [Source](https://antgain.app/terms), checked 2026-12-09.
+- AntGain pays only in crypto, with a $5 minimum per withdrawal. The networks, fees and processing times are shown only in the account, and the FAQ says availability may vary. [Source](https://docs.antgain.app/faq), checked 2026-12-09.
+- The terms say rates, payout methods, withdrawal thresholds, processing times and referral terms can change, and point to the account for the current details. [Source](https://antgain.app/terms), checked 2026-12-09.
+- The client is published as binaries only, and the privacy policy does not list what the node reports about your device and connection. It says the fields and retention periods vary by service. [Source](https://antgain.app/privacy), checked 2026-12-09.
+
+**Pros**
+
+- AntGain publishes its own multi-arch Docker image with version tags, with a guide for running it on a Linux, macOS or NAS host. [Source](https://docs.antgain.app/node/docker), checked 2026-12-09.
+- The FAQ says hosting addresses are labelled Hosting and the label can change which earning rules apply. They are not refused. [Source](https://docs.antgain.app/faq), checked 2026-12-09.
+- A withdrawal asks only for a payout network, a wallet address and an amount. Sign-up takes an email and a code, or a Google or GitHub sign-in. [Source](https://docs.antgain.app/faq), checked 2026-12-09.
 
 <a id="unmineable"></a>
 

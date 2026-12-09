@@ -4351,3 +4351,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Je kunt minen met een openbaar Monero-adres zonder je met je naam bekend te maken."
   source: "752cbb728aac"
+antgain.description:
+  text: "Nog niet geverifieerd: we hebben geen onafhankelijk bewijs gevonden dat AntGain uitbetaalt, nergens op de site of in de voorwaarden wordt een bedrijf genoemd, en het domein dateert van september 2025. AntGain betaalt voor de vrije bandbreedte die je verbinding met zijn netwerk deelt. Het publiceert geen tarief: de inkomsten hangen af van de vraag en van het verkeer dat het registreert, en de verdienregels kunnen per IP-type (Mobile, Residential of Hosting) verschillen. De officiële Docker-image logt in met de API-sleutel van je account en bewaart de apparaatidentiteit op een volume. Opnames zijn in crypto vanaf $5, via de netwerken die je Wallet toont, zoals Solana.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "Nog niet geverifieerd. Bandbreedte delen - geen gepubliceerd tarief, uitbetalingen in crypto vanaf $5"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API-sleutel"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "Client bij het starten bijwerken"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "Log in op <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> en zoek <b>API Key</b> onder Account Settings. Klik op <b>Generate API Key</b> als er nog geen is, en kopieer hem dan. Houd hem geheim, net als een wachtwoord. Als je hem opnieuw aanmaakt, rol dan elke AntGain-container opnieuw uit met de nieuwe sleutel en behoud het volume. Nog geen account? Meld je aan via <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "Laat op 0 staan. In CashPilotClub kan de update bij het starten de client niet wegschrijven (de container mag als root schrijfbeveiliging niet omzeilen), dus 1 logt alleen een mislukte update. AntGain kan de draaiende client nog steeds bijwerken."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "Kopieer de API-sleutel uit Account Settings in het dashboard van AntGain. Elke machine heeft een eigen volume nodig: AntGain zegt dat je de gegevens of het Docker-volume van een node nooit naar een ander actief apparaat mag kopiëren. CashPilotClub zet ANTGAIN_DOCKER_AUTO_UPDATE op 0, zodat de container de vastgezette client bij het starten niet vervangt. AntGain kan de draaiende client nog steeds bijwerken."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain publiceert geen tarief per GB en geen inkomstencijfer. Het zegt dat het getoonde verkeer geen geldwaarde is, dat de inkomsten afhangen van de vraag en het geregistreerde verkeer, en dat een verbonden node periodes zonder verkeer kan hebben. Het plafond van $1 is een voorzichtige plaatshouder, geen meting. Nog niet gemeten op onze eigen vloot."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "Op aanvraag"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "Open Wallet in het dashboard van AntGain en kies Review withdrawal options. Het minimum is $5 per opname, ook voor Solana. Kies een van de netwerken die de Wallet je account aanbiedt, en vul dan een walletadres voor dat netwerk en het bedrag in. Kosten en verwerkingstijden kunnen per netwerk verschillen. Controleer de gegevens die de Wallet toont voordat je verzendt, en vraag het aan support als er geen worden getoond. Kijk in History voordat je een tweede aanvraag stuurt: een aanvraag kan een tijd op Pending of Processing blijven staan."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "Saldo wordt bewaard door AntGain; op aanvraag opgenomen in crypto. Het netwerk wordt per opname gekozen uit de netwerken die de Wallet toont."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "Eenmalig $0.70, als de starttaak Invite Friends, wanneer iemand zich via je link aanmeldt en een client start. AntGain publiceert geen percentage; de actuele voorwaarden staan in je account"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "Niets gepubliceerd; de actuele voorwaarden staan in het account"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain accepteert hosting- en datacenteradressen. Het geeft ze het label Hosting, en dat label kan veranderen welke verdienregels gelden. AntGain publiceert de tarieven niet."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "Bandbreedte. AntGain deelt de vrije internetcapaciteit van je verbinding via zijn netwerk wanneer er vraag is. Het zegt niet wie die koopt."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "Ja. Verkeer van anderen loopt via je verbinding wanneer er vraag is. AntGain noemt zijn klanten niet en zegt niet waarvoor ze het verkeer gebruiken."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "Je account (een e-mailadres, of inloggen met Google of GitHub), geregistreerd gebruik en inkomsten, en de toewijzing van doorverwijzingen. De supportchat (Chatwoot) krijgt je account-ID, naam en e-mailadres. Het privacybeleid somt niet op wat de node over je apparaat en verbinding meldt, en zegt dat de velden per dienst verschillen. De client is closed source."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "Reëel. Verkeer van anderen verlaat het netwerk via jouw IP-adres, en AntGain zegt dat delen de reputatie van je IP-adres kan schaden. Het vraagt je alleen een verbinding te delen die je mag delen, en de node te stoppen als je internetprovider vermoedelijk misbruik meldt."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "Geen gepubliceerde regel over meerdere accounts. De voorwaarden verbieden pogingen om de limieten, de administratie of de doorverwijzings- of validatiesystemen van AntGain te manipuleren, en laten AntGain deelname beperken of opschorten om misbruik te onderzoeken. Je mag meerdere apparaten draaien, elk met een eigen installatie en een eigen datavolume; eigenaren van vloten en apparaatfarms worden naar het providerprogramma verwezen. Er is geen apparaatlimiet per account of per IP gepubliceerd. Er hoeft niets geclaimd te worden: inkomsten lopen op zolang de node draait, en de voorwaarden zeggen niets over bots of automatisch claimen."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain noemt geen bedrijf, adres of jurisdictie in zijn voorwaarden, privacybeleid of op de pagina's About en Contact. De enige contactmogelijkheden zijn een supportformulier en een e-mailadres."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "Het domein antgain.app is geregistreerd op 8 september 2025."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "De voorwaarden beschrijven een dienst voor het delen van bandbreedte die je internetcapaciteit beschikbaar stelt, maar noch de voorwaarden noch de helppagina's zeggen wie die capaciteit gebruikt, waarvoor, of hoe die klanten worden gecontroleerd."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain betaalt alleen in crypto, met een minimum van $5 per opname. De netwerken, kosten en verwerkingstijden worden alleen in het account getoond, en volgens de FAQ kan de beschikbaarheid verschillen."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "Volgens de voorwaarden kunnen tarieven, uitbetalingsmethoden, opnamedrempels, verwerkingstijden en doorverwijzingsvoorwaarden veranderen, en voor de actuele gegevens verwijzen ze naar het account."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "De client wordt alleen als binaries gepubliceerd, en het privacybeleid somt niet op wat de node over je apparaat en verbinding meldt. Het zegt dat de velden en bewaartermijnen per dienst verschillen."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain publiceert een eigen multi-arch Docker-image met versietags, met een handleiding om het op een Linux-, macOS- of NAS-host te draaien."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "Volgens de FAQ krijgen hostingadressen het label Hosting, en dat label kan veranderen welke verdienregels gelden. Ze worden niet geweigerd."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "Voor een opname zijn alleen een uitbetalingsnetwerk, een walletadres en een bedrag nodig. Aanmelden kan met een e-mailadres en een code, of door in te loggen met Google of GitHub."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "Mine Ethereum Classic (ETC) met SRBMiner-Multi op één NVIDIA-GPU met minstens 5 GB geheugen. Kryptex zet de beloningen om in Bitcoin en houdt het saldo op je account aan totdat je een opname aanvraagt. Kryptex zegt dat ETC-mining ASIC's vereist en noemt het minen van ETC met een GPU nutteloos. CashPilotClub heeft het inloggen met e-mail met SRBMiner-Multi op deze pool nog niet getest."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "Mine Ethereum Classic op een NVIDIA-GPU en krijg tegoed in Bitcoin op je account"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mailadres Kryptex-account"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "Workernaam"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Het geverifieerde e-mailadres van je Kryptex-account."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Geef elke machine een eigen naam in je Kryptex-account. Gebruik maximaal 32 Latijnse letters en cijfers, zonder spaties of andere tekens."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor kan de GPU er niet aan doorgeven."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Onze schatting, geen cijfer van Kryptex, vóór stroomkosten. Op 2026-12-09 draaide het ETC-netwerk op ongeveer 151 TH/s, leverde een blok ongeveer elke 13.75 seconden 1.6384 ETC op, en werd ETC verhandeld tegen ongeveer $4.66. Een kaart met 60 MH/s verdient dan ongeveer 0.004 ETC per dag, ongeveer $0.02, of ongeveer $0.57 in 30 dagen, vóór de poolkosten van 1% en de minerkosten van 0.65%. De inkomsten schalen met de hashrate, dus voor $1 per maand is ongeveer 100 MH/s nodig. Kryptex zegt dat GPU-mining van ETC nutteloos is door de hoge moeilijkheidsgraad van het netwerk. Stroom kost meestal meer dan de verdiende munten opbrengen."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (andere methoden verschillen)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "Op aanvraag"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex zet beloningen in Ethereum Classic om in BTC en houdt het saldo op je account aan. Vraag een opname aan bij Kryptex. Elke methode heeft een eigen minimum en eigen kosten. Bitcoin Lightning kost 2% en begint bij 0.00001 BTC; on-chain Bitcoin kost 0.00003 BTC en begint bij 0.00025 BTC."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "Kryptex houdt de omgezette Bitcoin op je account aan totdat je opneemt. Een miner die in plaats daarvan naar een ETC-wallet mint, wordt elk uur in ETC betaald zodra het saldo de drempel bereikt die op de poolpagina is ingesteld, en Kryptex betaalt de netwerkkosten."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "Tot 20% van de poolkosten van Kryptex uit doorverwezen gebruikers"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "Geen bonus, en de doorverwijzing vermindert je inkomsten niet"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, een NVIDIA-GPU met minstens 5 GB geheugen (6 GB of meer aanbevolen) en de NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "Deze machine meldt een hostingverbinding. Controleer de voorwaarden van je provider voordat je gaat minen. Sommige providers, waaronder Hetzner Cloud, verbieden het. Controleer je werkelijke stroomkosten voordat je op een winstschatting vertrouwt."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi rekent 0.65% minerkosten op Kryptex Pool. Kryptex vermeldt aparte poolkosten van 1% voor Ethereum Classic PPS+. De opnamekosten verschillen per methode."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "rekenkracht"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "Nee. SRBMiner-Multi stuurt miningwerk naar Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex ziet het e-mailadres van je account, de workernaam, de hashrate en je IP-adres."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "Sommige netwerken en DNS-resolvers blokkeren verbindingen met miningpools."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "Verifieer het e-mailadres van je Kryptex-account voordat je ernaar gaat minen. De voorwaarden van Kryptex hebben geen regel over meerdere accounts, bots of automatisering. De FAQ over doorverwijzingen noemt jezelf uitnodigen fraude. Een account waarop zes maanden niet is ingelogd of gemined, kan worden opgeschort en na een jaar worden verwijderd."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex zegt dat het minen van Ethereum Classic op videokaarten nutteloos is door de hoge moeilijkheidsgraad van het netwerk."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex kan inactieve accounts na zes maanden opschorten en na een jaar verwijderen."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "Minimale opnamebedragen en kosten verschillen per methode."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex houdt 1% van de beloningen in Ethereum Classic in als poolkosten."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi houdt bij Ethereum Classic 0.65% van de hashtijd in als minerkosten."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "De miner is closed source, dus niemand buiten de ontwikkelaar kan controleren wat hij uitvoert."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "Sommige hostingproviders verbieden het minen van cryptocurrency."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "De miner stuurt werk naar de pool en geeft geen verkeer van anderen door."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi gebruikt een gepubliceerd TLS-eindpunt om shares voor Ethereum Classic naar Kryptex Pool te sturen."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex betaalt rechtstreeks uit naar een mining-wallet zonder dat je een Kryptex-account nodig hebt."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex beschrijft een bevestiging per e-mail voor opnames van een account met automatische omzetting."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool beantwoordde ons supportbericht binnen ongeveer vijf uur."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ noemt zichzelf in een Amerikaanse merkaanvraag het bedrijf achter het miningplatform van Kryptex."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex stelde zijn miningpools in augustus 2022 open voor directe toegang."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "Nog niet bewezen: de enige uitbetalingsmeldingen die we vonden, zijn reviews in app-stores. Trees App betaalt voor de internetbandbreedte die je apparaat deelt terwijl de app draait. Het helpcentrum noemt $0.10 per GB gedeeld op een desktop. Trees Research Inc. verkoopt die bandbreedte aan zijn gelieerde bedrijf Proxidize Ltd, dat haar doorverkoopt voor marktonderzoek, prijsvergelijking en het monitoren van zoekresultaten, en financiert met kwalificerend delen het planten van bomen. Er is geen Docker-image en geen Linux-client, dus CashPilotClub kan het niet uitrollen: je installeert zelf de app voor Windows, macOS of Android. Maar één apparaat per netwerk (IP-adres) verdient. Uitbetalingen gaan via Tremendous vanaf $5, naar PayPal, Cash App, Venmo, prepaidkaarten, cadeaukaarten of, in sommige regio's, een bankrekening.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "Nog niet bewezen. App voor het delen van bandbreedte - $0.10/GB op desktop, minimum $5 via Tremendous"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "Het helpcentrum noemt $0.10 per GB gedeeld op een desktop, en zegt dat de inkomsten afhangen van de internetsnelheid en van de vraag in je regio. $3 per maand is 30 GB tegen dat tarief. De llms.txt van de site belooft $10-30 per maand per apparaat, wat tegen het gepubliceerde tarief 100-300 GB per maand vereist. Niet gemeten op onze eigen vloot. Sommige reviewers op Google Play melden meer dan dit plafond, zoals $7 in een maand, maar hun cijfers kunnen de aanmeldbonus van $2 en inkomsten uit doorverwijzingen bevatten."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "Op aanvraag"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "Vraag de uitbetaling aan in de app of op de pagina Balance op dashboard.trees.app zodra het saldo $5 bereikt. Trees App beoordeelt de eerste met de hand, in 1-3 werkdagen; latere worden meestal direct of binnen 24 uur verwerkt. De uitbetaling komt als een e-mail van Tremendous, van \"Trees App via Tremendous\". Klik op Redeem en kies PayPal, Cash App, Venmo, een prepaidkaart, een cadeaukaart of, in sommige regio's, een bankoverschrijving. Er geldt een verwerkingsvergoeding; die ligt niet vast, hangt af van de methode en de regio, en Tremendous toont die voordat je bevestigt."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "Saldo wordt bewaard door Trees Research Inc. en op aanvraag in USD uitbetaald via Tremendous. Er is geen walletadres, dus er is geen on-chain saldo om te tonen."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "10% van wat de doorverwezen gebruiker verdient, levenslang, plus $2 wanneer de doorverwezen gebruiker voor het eerst uitbetaalt"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 aanmeldbonus"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "Bandbreedte. Trees Research Inc. verkoopt die aan zijn gelieerde bedrijf Proxidize Ltd, dat toegang doorverkoopt aan zakelijke klanten voor toepassingen zoals marktonderzoek, prijsvergelijking en het monitoren van zoekresultaten."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "Ja. Je apparaat wordt een node in een proxynetwerk, en websites zien het verkeer van de klanten van Proxidize als afkomstig van jouw IP-adres."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "E-mailadres, inlogtoken, uitbetalingsmethode en doorverwijzingscodes; apparaatmodel, besturingssysteem, unieke apparaat-ID's, IP-adres, MAC-adres en verbindingsstatistieken; sessietijden, crashlogs en diagnostische gegevens. Je openbare IP-adres en een pseudonieme account-ID (zoals een gehasht e-mailadres) gaan naar Proxidize Ltd, en het privacybeleid zegt dat wetten van Amerikaanse staten dit als verkoop van persoonsgegevens kunnen zien. Wettelijke naam, geboortedatum, adres, fiscale gegevens en gegevens van een identiteitsbewijs worden verzameld waar dat verplicht is."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "Reëel. Verkeer van klanten verlaat het netwerk onder jouw IP-adres, dus websites kunnen je blokkeren of beveiligingscontroles tonen, en je provider kan misbruikmeldingen sturen. De voorwaarden waarschuwen dat sommige providers, verhuurders en werkgevers het delen van bandbreedte of het gebruik van proxy's beperken, en maken jou verantwoordelijk voor het naleven van hun regels."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "Eén account per persoon, vanaf 18 jaar: geen accounts voor een ander, geen dubbele accounts en geen delen of verkopen van een account. Er mogen meerdere apparaten onder één account draaien, maar maar één per netwerk (IP-adres) verdient. Geen zelfdoorverwijzingen, bots of gekochte accounts voor doorverwijzingen. Apparaten moeten van jou zijn of onder jouw beheer staan. De voorwaarden verbieden VPN's, virtuele machines, emulators, apparaatfarms en geautomatiseerde tools die worden gebruikt om je locatie, identiteit, apparaat of verkeer verkeerd voor te stellen. Er is niets automatisch te claimen: elke uitbetaling wordt met de hand aangevraagd."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "Elke opname kost een verwerkingsvergoeding die niet vastligt en afhangt van de methode en de regio."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "De eerste uitbetaling wordt met de hand beoordeeld en duurt 1-3 werkdagen."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "De voorwaarden laten Trees App beloningen inhouden, terugdraaien of laten vervallen bij fouten, fraude, ongeldige activiteit, manipulatie of elke schending van de voorwaarden."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "De voorwaarden verbieden VPN's, virtuele machines, emulators, apparaatfarms en geautomatiseerde tools die worden gebruikt om een apparaat of locatie verkeerd voor te stellen."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "Volgens het helpcentrum moet elk apparaat op een ander netwerk (IP-adres) zitten, dus werkt maar één apparaat per netwerk."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "De voorwaarden zeggen dat Trees App klantverificatie en logging van verzoeken gebruikt, maar niet hoe de klanten van Proxidize worden gecontroleerd."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "Het privacybeleid vermeldt apparaat-ID's en het MAC-adres, stuurt je IP-adres en een gehashte account-ID naar Proxidize Ltd, en zegt dat wetten van Amerikaanse staten dit als verkoop van persoonsgegevens kunnen zien."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "De voorwaarden vereisen alle identiteits- of fiscale gegevens die redelijkerwijs voor uitbetalingen worden gevraagd."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "Het privacybeleid vermeldt gegevens van identiteitsbewijzen en screening op sancties waar dat verplicht is."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "De llms.txt van de site belooft $10-30 per maand per apparaat. Tegen de $0.10/GB van het helpcentrum vereist dat 100-300 GB gedeeld verkeer per maand."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Meerdere reviewers op Google Play zeggen dat de inkomsten sterk afnemen na de eerste uitbetaling of vlak bij het minimum van $5."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "Het domein trees.app is geregistreerd in maart 2025."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Meerdere reviewers op Google Play zeggen dat ze tussen juli en december 2026 hebben uitbetaald, bijvoorbeeld \"already cashed out 7 bucks in one month\" (2 november) en \"made $5 in three days and cashed out\" (18 juli)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "Uitbetalingen beginnen bij $5 en kunnen naar PayPal, een bankrekening of cadeaukaarten gaan."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "De voorwaarden noemen de koper, Proxidize Ltd, en de toepassingen van zijn klanten, zoals marktonderzoek, prijsvergelijking en het monitoren van zoekresultaten."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "De voorwaarden noemen de exploitant, Trees Research Inc., een bedrijf uit Delaware met een adres in New York."
+  source: "179bbd1d9e0f"

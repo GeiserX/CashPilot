@@ -4351,3 +4351,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "你可以使用公开的门罗币地址挖矿，无需透露姓名。"
   source: "752cbb728aac"
+antgain.description:
+  text: "尚未验证：我们没有找到 AntGain 会付款的独立证据，其网站和条款中都没有写明任何公司名称，其域名注册于 2025 年 9 月。AntGain 按你的网络连接与其网络共享的闲置带宽付费。它不公布费率：收益取决于需求和它记录的流量，收益规则可能因 IP 类型（Mobile、Residential 或 Hosting）而不同。官方 Docker 镜像用你的账户 API 密钥登录，并把设备身份保存在卷中。提现以加密货币支付，$5 起，可通过 Wallet 中显示的网络提现，例如 Solana。\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "尚未验证。带宽共享 - 未公布费率，加密货币付款，$5 起"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API 密钥"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "启动时更新客户端"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "登录 <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a>，在 Account Settings 中找到 <b>API Key</b>。如果还没有，点击 <b>Generate API Key</b>，然后复制它。像对待密码一样保密。如果你重新生成了密钥，请用新密钥重新部署每个 AntGain 容器，并保留其卷。还没有账户？通过 <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> 注册"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "保持为 0。在 CashPilotClub 中，启动时的更新无法写入客户端（容器没有以 root 身份写入的覆盖权限），所以设为 1 只会在日志中记录一次失败的更新。AntGain 仍然可以更新正在运行的客户端。"
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "从 AntGain 仪表板的 Account Settings 中复制 API 密钥。每台机器需要自己的卷：AntGain 表示，绝不要把节点的数据或 Docker 卷复制到另一台正在运行的设备上。CashPilotClub 把 ANTGAIN_DOCKER_AUTO_UPDATE 设为 0，因此容器启动时不会替换固定版本的客户端。AntGain 仍然可以更新正在运行的客户端。"
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain 既不公布每 GB 的费率，也不公布收益数字。它表示，显示的流量不代表现金价值，收益取决于需求和记录的流量，已连接的节点也可能有一段时间没有流量。$1 的上限是一个谨慎的占位值，而非测量结果。尚未在我们自己的机群上实测。"
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "按需申请"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "在 AntGain 仪表板中打开 Wallet，选择 Review withdrawal options。每笔提现最低 $5，Solana 也一样。从 Wallet 为你的账户提供的网络中选择一个，然后输入该网络的钱包地址和金额。手续费和处理时间可能因网络而异。提交前请核对 Wallet 显示的详细信息，如果没有显示，请联系客服。提交第二笔申请前请先查看 History：一笔申请可能会在一段时间内处于 Pending 或 Processing 状态。"
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "余额由 AntGain 持有；按申请以加密货币提现。每次提现时从 Wallet 显示的网络中选择。"
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "有人通过你的链接注册并启动客户端后，作为 Invite Friends 入门任务一次性获得 $0.70。AntGain 未公布任何比例；当前条款显示在你的账户中"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "未公布；当前条款显示在账户中"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain 接受托管和数据中心地址。它会将其标记为 Hosting，该标签可能改变适用的收益规则。AntGain 不公布费率。"
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "带宽。在有需求时，AntGain 通过其网络共享你的网络连接的闲置带宽。它没有说明买家是谁。"
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "是。在有需求时，他人的流量会经过你的网络连接。AntGain 没有说明其客户是谁，也没有说明他们用这些流量做什么。"
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "你的账户（邮箱，或 Google 或 GitHub 登录）、记录的使用量和收益，以及推荐归属。客服聊天（Chatwoot）会获得你的账户 ID、姓名和邮箱。隐私政策没有列出节点会报告你的设备和网络连接的哪些信息，只说字段因服务而异。客户端是闭源的。"
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "确实存在。他人的流量从你的 IP 出口，AntGain 也表示共享可能影响你的 IP 地址信誉。它要求你只共享你有权共享的网络连接，并在你的互联网服务商报告疑似滥用时停止节点。"
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "没有公布关于多个账户的规则。条款禁止试图操纵 AntGain 的限制、计费、推荐或验证系统，并允许 AntGain 为调查滥用而限制或暂停参与。你可以运行多台设备，每台都有自己的设置和数据卷；机群所有者和设备农场会被引导到服务商计划。没有公布每个账户或每个 IP 的设备数量上限。无需领取：节点运行期间收益会自动累积，条款也没有提到机器人或自动领取。"
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain 的条款、隐私政策、About 或 Contact 页面都没有写明公司名称、地址或司法管辖区。唯一的联系方式是一个客服表单和一个邮箱地址。"
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "antgain.app 域名注册于 2025 年 9 月 8 日。"
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "条款描述的是一项提供你的网络容量的带宽共享服务，但条款和帮助页面都没有说明谁在使用这些容量、用于什么目的，以及如何审核这些客户。"
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain 只以加密货币付款，每笔提现最低 $5。网络、手续费和处理时间只在账户中显示，FAQ 表示可用性可能有所不同。"
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "条款表示，费率、付款方式、提现门槛、处理时间和推荐条款都可能变更，当前详情请查看账户。"
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "客户端仅以二进制文件形式发布，隐私政策没有列出节点会报告你的设备和网络连接的哪些信息，只说字段和保留期限因服务而异。"
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain 发布了自己的多架构 Docker 镜像，带有版本标签，并提供在 Linux、macOS 或 NAS 主机上运行它的指南。"
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "FAQ 表示，托管地址会被标记为 Hosting，该标签可能改变适用的收益规则。这些地址不会被拒绝。"
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "提现只需提供付款网络、钱包地址和金额。注册只需邮箱和验证码，或使用 Google 或 GitHub 登录。"
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "用一张显存至少 5 GB 的 NVIDIA GPU 通过 SRBMiner-Multi 挖 Ethereum Classic（ETC）。Kryptex 会把奖励换成比特币，并把余额保存在你的账户中，直到你申请提现。Kryptex 表示 ETC 挖矿需要 ASIC，并称用 GPU 挖 ETC 毫无用处。CashPilotClub 尚未在该矿池上测试 SRBMiner-Multi 的邮箱登录方式。"
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "用 NVIDIA GPU 挖 Ethereum Classic，以比特币计入账户余额"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 账户邮箱"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "矿工名"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "你的 Kryptex 账户中已验证的邮箱。"
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "在你的 Kryptex 账户中为每台机器取一个不同的名称。最多 32 个拉丁字母和数字，不能有空格或其他字符。"
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor 无法将 GPU 直通给它。"
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "这是我们的估算，不是 Kryptex 的数字，未扣除电费。2026-12-09 时，ETC 全网算力约为 151 TH/s，约每 13.75 秒出一个块，每块奖励 1.6384 ETC，ETC 价格约为 $4.66。按此计算，一张 60 MH/s 的显卡每天约赚 0.004 ETC，约合 $0.02，30 天约 $0.57，这还未扣除 1% 的矿池费和 0.65% 的挖矿软件费。收益与算力成正比，所以每月赚 $1 需要约 100 MH/s。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "通过 Lightning 为 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "按需申请"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex 把 Ethereum Classic 奖励换成 BTC，并把余额保存在你的账户中。请在 Kryptex 上申请提现。每种方式都有各自的最低额和手续费。比特币 Lightning 收取 2%，最低 0.00001 BTC；链上比特币收取 0.00003 BTC，最低 0.00025 BTC。"
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "Kryptex 把换得的比特币保存在你的账户中，直到你提现。如果矿工改为挖到 ETC 钱包，则余额达到矿池页面上设置的门槛后，每小时以 ETC 付款，网络手续费由 Kryptex 承担。"
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "Kryptex 从被推荐用户获得的矿池费的最高 20%"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "没有奖励，推荐也不会减少你的收益"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64、一张显存至少 5 GB 的 NVIDIA GPU（建议 6 GB 或以上）以及 NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "这台机器报告的是机房网络连接。挖矿前请查看你的服务商条款。一些服务商（包括 Hetzner Cloud）禁止挖矿。在相信收益估算之前，请先核算你的实际电费。"
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi 在 Kryptex Pool 上收取 0.65% 的挖矿软件费。Kryptex 另行列出 1% 的 Ethereum Classic PPS+ 矿池费。提现手续费因方式而异。"
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "算力"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "否。SRBMiner-Multi 向 Kryptex Pool 提交挖矿工作。"
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex 能看到你的账户邮箱、矿工名、算力和 IP 地址。"
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "一些网络和 DNS 解析器会屏蔽与矿池的连接。"
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "向 Kryptex 账户挖矿之前，请先验证该账户的邮箱。Kryptex 的条款没有关于多个账户、机器人或自动化的规则。其推荐 FAQ 将邀请自己视为欺诈。六个月内没有登录或挖矿的账户可能被暂停，一年后可能被删除。"
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex 表示，由于全网难度很高，用显卡挖 Ethereum Classic 毫无用处。"
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex 可以在账户闲置六个月时暂停该账户，在一年时删除该账户。"
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "提现最低额和手续费因方式而异。"
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex 收取 Ethereum Classic 奖励的 1% 作为矿池费。"
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi 在 Ethereum Classic 上抽取 0.65% 的哈希时间作为挖矿软件费用。"
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "该挖矿软件是闭源的，因此除其开发者外，没有人能审计它运行的内容。"
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "一些托管服务商禁止加密货币挖矿。"
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "挖矿软件向矿池发送工作，不转发任何他人的流量。"
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi 使用公开的 TLS 端点向 Kryptex Pool 提交 Ethereum Classic 份额。"
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex 直接向挖矿钱包付款，无需 Kryptex 账户。"
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex 的文档说明，从自动兑换账户提现需要邮箱确认。"
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool 在大约五小时内回复了我们的支持消息。"
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ 在一份美国商标申请中表明自己是 Kryptex 挖矿平台背后的公司。"
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex 于 2022 年 8 月开放其矿池，供用户直接使用。"
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "尚未得到证实：我们找到的付款报告只有应用商店评论。Trees App 在其应用运行期间，按你的设备共享的网络带宽付费。其帮助中心给出的价格为桌面端每 GB $0.10。Trees Research Inc. 把这些带宽卖给其关联公司 Proxidize Ltd，后者再将其转售，用于市场调研、比价和搜索结果监测；Trees Research Inc. 还会用符合条件的共享为植树提供资金。没有 Docker 镜像，也没有 Linux 客户端，因此 CashPilotClub 无法部署它：你需要自己安装 Windows、macOS 或 Android 应用。每个网络（IP 地址）只有一台设备能获得收益。付款通过 Tremendous 发放，$5 起，可提到 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可提到银行账户。\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "尚未得到证实。带宽共享应用 - 桌面端 $0.10/GB，通过 Tremendous 付款，最低 $5"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "帮助中心给出的价格为桌面端每 GB $0.10，并表示收益取决于网速和你所在地区的需求。按此费率，每月 $3 相当于 30 GB。网站的 llms.txt 声称每台设备每月可赚 $10-30，按公布的费率需要每月 100-300 GB。尚未在我们自己的机群上实测。一些 Google Play 评论者报告的收益高于这个上限，例如一个月 $7，但这些数字可能包含 $2 的注册奖励和推荐收益。"
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "按需申请"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "余额达到 $5 后，在应用中或 dashboard.trees.app 的 Balance 页面申请提现。Trees App 会人工审核第一笔提现，需要 1-3 个工作日；之后的提现通常会立即处理，或在 24 小时内处理。付款会以 Tremendous 邮件的形式发送，发件人为 \"Trees App via Tremendous\"。点击 Redeem，然后选择 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可选择银行转账。需支付处理费；该费用不固定，取决于方式和地区，Tremendous 会在你确认前显示。"
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "余额由 Trees Research Inc. 持有，按申请通过 Tremendous 以 USD 支付。没有钱包地址，因此没有可显示的链上余额。"
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "被推荐人收益的 10%，终身有效，另外在被推荐人首次提现时再得 $2"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 注册奖励"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "带宽。Trees Research Inc. 把它卖给其关联公司 Proxidize Ltd，后者再把访问权限转售给企业客户，用于市场调研、比价和搜索结果监测等。"
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "是。你的设备会成为代理网络中的一个节点，网站会看到 Proxidize 客户的流量来自你的 IP 地址。"
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "邮箱、登录令牌、付款方式和推荐码；设备型号、操作系统、唯一设备标识符、IP 地址、MAC 地址和连接指标；会话时间、崩溃日志和诊断信息。你的公网 IP 和一个假名账户 ID（例如经过哈希处理的邮箱）会发送给 Proxidize Ltd，隐私政策称美国的州法律可能将此视为出售个人信息。在需要时会收集法定姓名、出生日期、地址、税务和政府身份证件信息。"
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "确实存在。客户流量以你的 IP 出口，因此网站可能会封锁你或向你显示安全验证，你的 ISP 也可能发来滥用通知。条款警告说，一些 ISP、房东和雇主会限制带宽共享或代理使用，并要求你自行负责遵守他们的规定。"
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "每人一个账户，须年满 18 岁：不得为他人开设账户、不得重复开户，也不得共享或出售账户。一个账户下可以运行多台设备，但每个网络（IP 地址）只有一台能获得收益。禁止自我推荐、机器人或为推荐而购买的账户。设备必须归你所有或由你控制。条款禁止使用 VPN、虚拟机、模拟器、设备农场和自动化工具来伪造你的位置、身份、设备或流量。没有可自动领取的内容：每次提现都需手动申请。"
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "每次提现都要支付处理费，该费用不固定，取决于方式和地区。"
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "第一笔提现需人工审核，需要 1-3 个工作日。"
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "条款允许 Trees App 因错误、欺诈、无效活动、操纵或任何违反其条款的行为而扣留、撤销或没收奖励。"
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "条款禁止使用 VPN、虚拟机、模拟器、设备农场和自动化工具来伪造设备或位置。"
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "帮助中心表示，每台设备必须位于不同的网络（IP 地址），因此每个网络只有一台设备能用。"
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "条款表示 Trees App 会进行客户验证并记录请求，但没有说明如何审核 Proxidize 的客户。"
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "隐私政策列出了设备标识符和 MAC 地址，会把你的 IP 和经过哈希处理的账户 ID 发送给 Proxidize Ltd，并称美国的州法律可能将此视为出售个人信息。"
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "条款要求提供为付款而合理要求的任何身份或税务信息。"
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "隐私政策列出了在需要时收集的政府身份证件信息和制裁筛查。"
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "网站的 llms.txt 声称每台设备每月可赚 $10-30。按帮助中心的 $0.10/GB 计算，每月需要共享 100-300 GB。"
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "多位 Google Play 评论者表示，在第一次提现之后或接近 $5 最低额时，收益会大幅放缓。"
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "trees.app 域名注册于 2025 年 3 月。"
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "多位 Google Play 评论者表示他们在 2026 年 7 月至 12 月间成功提现，例如 \"already cashed out 7 bucks in one month\"（11 月 2 日）和 \"made $5 in three days and cashed out\"（7 月 18 日）。"
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "提现 $5 起，可提到 PayPal、银行账户或礼品卡。"
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "条款写明了买家 Proxidize Ltd，以及其客户的用途，例如市场调研、比价和搜索结果监测。"
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "条款写明了运营方 Trees Research Inc.，这是一家特拉华州公司，地址在纽约。"
+  source: "179bbd1d9e0f"
