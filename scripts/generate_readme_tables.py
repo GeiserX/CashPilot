@@ -93,7 +93,7 @@ def _is_pinned(image: str) -> bool:
 
 
 _LABELS = {
-    DOCKER: "Run in Docker by CashPilot",
+    DOCKER: "Bandwidth, DePIN, storage and sensor earners in Docker",
     EXTENSION: "Browser extensions, apps, and self-managed nodes, tracked",
     GPU: "GPU compute, tracked",
     MINING: "Crypto mining",
@@ -144,6 +144,10 @@ def counts() -> dict[str, int]:
         "mining_pools": tracked_pools,
         "manual_miners": len(mining) - hosted_miners - tracked_pools,
         "collectors": len(COLLECTOR_MAP),
+        # The README pitch says how many providers' balances CashPilot reads.
+        # A collector kept for a dead provider (IPRoyal) reads nothing a new
+        # user can sign up for, so this count leaves it out.
+        "collectors_live": len(COLLECTOR_MAP.keys() & {s.get("slug") for s in live}),
     }
     out["tracked"] = out["extension"] + out["gpu"] + out["mining_pools"]
     # The comparison page says how many of the run-by-the-worker images are
