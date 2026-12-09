@@ -4309,3 +4309,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Puwede kang mag-mine gamit ang public na Monero address nang hindi nagpapakilala sa pangalan."
   source: "752cbb728aac"
+antgain.description:
+  text: "Hindi pa beripikado: wala pa kaming nakitang independiyenteng patunay na nagbabayad ang AntGain, walang pinapangalanang kumpanya saanman sa site o sa mga termino nito, at Setyembre 2025 pa lang ang domain nito. Nagbabayad ang AntGain para sa sobrang bandwidth na shine-share ng koneksyon mo sa network nito. Wala itong inilalathalang rate: nakadepende ang kita sa demand at sa traffic na itinatala nito, at puwedeng mag-iba ang mga patakaran sa kita ayon sa uri ng IP (Mobile, Residential o Hosting). Nagsa-sign in ang opisyal na Docker image gamit ang API key ng account mo at itinatago nito ang identity ng device sa isang volume. Nasa crypto ang mga withdrawal mula $5, sa mga network na ipinapakita ng Wallet mo, gaya ng Solana.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "Hindi pa beripikado. Bandwidth sharing - walang inilalathalang rate, mga crypto payout mula $5"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API key"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "I-update ang client sa pag-start"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "Mag-sign in sa <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> at hanapin ang <b>API Key</b> sa Account Settings. I-click ang <b>Generate API Key</b> kung wala pa, saka ito kopyahin. Panatilihin itong pribado, gaya ng password. Kapag nag-generate ka ulit, i-redeploy ang bawat AntGain container gamit ang bagong key at panatilihin ang volume nito. Kailangan ng account? Mag-sign up sa <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "Iwan sa 0. Sa CashPilotClub, hindi kayang isulat ng update sa pag-start ang client (walang write override bilang root ang container), kaya nagla-log lang ng bigong update ang 1. Kaya pa ring i-update ng AntGain ang tumatakbong client."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "Kopyahin ang API key mula sa Account Settings sa dashboard ng AntGain. Kailangan ng bawat makina ang sarili nitong volume: sinasabi ng AntGain na huwag kailanman kopyahin ang data o Docker volume ng isang node sa ibang aktibong device. Itinatakda ng CashPilotClub ang ANTGAIN_DOCKER_AUTO_UPDATE sa 0, kaya hindi pinapalitan ng container ang naka-pin na client kapag nag-start ito. Kaya pa ring i-update ng AntGain ang tumatakbong client."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "Walang inilalathalang rate kada GB o halaga ng kita ang AntGain. Sinasabi nitong hindi halagang pera ang ipinapakitang traffic, nakadepende ang kita sa demand at sa naitalang traffic, at puwedeng may mga panahong walang traffic ang isang nakakonektang node. Isang maingat na placeholder ang $1 na ceiling, hindi isang sukat. Hindi pa nasusukat sa sarili naming fleet."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "Buksan ang Wallet sa dashboard ng AntGain at piliin ang Review withdrawal options. $5 ang minimum kada withdrawal, kasama ang Solana. Pumili ng isa sa mga network na iniaalok ng Wallet sa account mo, saka ilagay ang wallet address para sa network na iyon at ang halaga. Puwedeng mag-iba ang mga fee at tagal ng pagproseso ayon sa network. Tingnan ang mga detalyeng ipinapakita ng Wallet bago mag-submit, at magtanong sa support kung walang ipinapakita. Tingnan ang History bago magpadala ng ikalawang request: puwedeng manatiling Pending o Processing ang isang request nang matagal-tagal."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "Balanseng hawak ng AntGain; wini-withdraw sa crypto kapag hiniling. Pinipili ang network sa bawat withdrawal mula sa mga ipinapakita ng Wallet."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "$0.70 nang isang beses, bilang getting-started task na Invite Friends, kapag may nag-sign up gamit ang link mo at nagpatakbo ng client. Walang inilalathalang porsiyento ang AntGain; nasa account mo ang kasalukuyang mga termino"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "Walang inilalathala; nasa account ang kasalukuyang mga termino"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "Tinatanggap ng AntGain ang mga hosting at datacenter na address. Nilalagyan nito ang mga ito ng label na Hosting, at puwedeng baguhin ng label kung aling mga patakaran sa kita ang ilalapat. Hindi inilalathala ng AntGain ang mga rate."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "Bandwidth. Ibinabahagi ng AntGain ang sobrang internet capacity ng koneksyon mo sa network nito kapag may demand. Hindi nito sinasabi kung sino ang bumibili nito."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "Oo. Dumadaan sa koneksyon mo ang traffic ng ibang partido kapag may demand. Hindi pinapangalanan ng AntGain ang mga customer nito o sinasabi kung para saan nila ginagamit ang traffic."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "Ang account mo (isang email, o sign-in sa Google o GitHub), naitalang paggamit at kita, at referral attribution. Natatanggap ng support chat (Chatwoot) ang account ID, pangalan at email mo. Hindi inililista ng privacy policy kung ano ang iniuulat ng node tungkol sa device at koneksyon mo, at sinasabi nitong iba-iba ang mga field ayon sa serbisyo. Closed source ang client."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "Totoo. Lumalabas ang traffic ng ibang partido sa IP mo, at sinasabi ng AntGain na puwedeng maapektuhan ng pag-share ang reputasyon ng IP address mo. Hinihiling nitong i-share mo lang ang koneksyong pinapayagan kang i-share, at itigil ang node kapag nag-ulat ang internet provider mo ng hinihinalang abuso."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "Walang inilalathalang patakaran tungkol sa maraming account. Ipinagbabawal ng mga termino ang mga pagtatangkang manipulahin ang mga limitasyon, accounting, referral o validation system ng AntGain, at pinapayagan ang AntGain na limitahan o i-suspend ang paglahok para imbestigahan ang abuso. Puwede kang magpatakbo ng ilang device, bawat isa ay may sariling setup at data volume; itinuturo sa provider program ang mga may-ari ng fleet at device farm. Walang inilalathalang limitasyon sa device kada account o kada IP. Walang kailangang i-claim: naiipon ang kita habang tumatakbo ang node, at walang sinasabi ang mga termino tungkol sa bot o auto-claim."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "Walang pinapangalanang kumpanya, address o hurisdiksyon ang AntGain sa mga termino, privacy policy, o sa mga pahinang About o Contact nito. Isang support form at isang email address lang ang mga contact."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "Nairehistro ang domain na antgain.app noong 8 Setyembre 2025."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "Inilalarawan ng mga termino ang isang bandwidth-sharing service na ginagawang available ang internet capacity mo, pero hindi sinasabi ng mga ito o ng mga help page kung sino ang gumagamit ng capacity na iyon, para saan, o paano sinusuri ang mga customer na iyon."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "Sa crypto lang nagbabayad ang AntGain, na may $5 na minimum kada withdrawal. Sa account lang ipinapakita ang mga network, fee at tagal ng pagproseso, at sinasabi ng FAQ na puwedeng mag-iba ang availability."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "Sinasabi ng mga termino na puwedeng magbago ang mga rate, paraan ng payout, withdrawal threshold, tagal ng pagproseso at mga termino ng referral, at itinuturo ang account para sa kasalukuyang mga detalye."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "Inilalathala lang ang client bilang mga binary, at hindi inililista ng privacy policy kung ano ang iniuulat ng node tungkol sa device at koneksyon mo. Sinasabi nitong iba-iba ang mga field at tagal ng pag-iimbak ayon sa serbisyo."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "Naglalathala ang AntGain ng sarili nitong multi-arch na Docker image na may mga version tag, kasama ang gabay sa pagpapatakbo nito sa Linux, macOS o NAS na host."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "Sinasabi ng FAQ na nilalagyan ng label na Hosting ang mga hosting address at puwedeng baguhin ng label kung aling mga patakaran sa kita ang ilalapat. Hindi tinatanggihan ang mga ito."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "Payout network, wallet address at halaga lang ang hinihingi ng isang withdrawal. Email at code, o sign-in sa Google o GitHub, lang ang kailangan sa pag-sign up."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "Mag-mine ng Ethereum Classic (ETC) gamit ang SRBMiner-Multi sa isang NVIDIA GPU na may hindi bababa sa 5 GB na memory. Kino-convert ng Kryptex ang mga reward sa Bitcoin at hawak nito ang balanse sa account mo hanggang mag-request ka ng withdrawal. Sinasabi ng Kryptex na kailangan ng mga ASIC para sa ETC mining at tinatawag nitong walang silbi ang GPU mining ng ETC. Hindi pa nasusubukan ng CashPilotClub ang email login gamit ang SRBMiner-Multi sa pool na ito."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "Mag-mine ng Ethereum Classic sa NVIDIA GPU at makakuha ng account credit sa Bitcoin"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email ng Kryptex account"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "Pangalan ng worker"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Ang verified na email sa iyong Kryptex account."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Bigyan ng magkakaibang pangalan ang bawat makina sa iyong Kryptex account. Gumamit ng hanggang 32 Latin na titik at numero, walang space o ibang character."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "Hindi kayang ipasa ng gVisor ang GPU dito."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Tantiya namin ito, hindi numero ng Kryptex, bago ang kuryente. Noong 2026-12-09, tumatakbo ang ETC network sa mga 151 TH/s, nagbabayad ang isang block ng 1.6384 ETC halos bawat 13.75 segundo, at nasa mga $4.66 ang presyo ng ETC. Noon, kumikita ang isang 60 MH/s na card ng mga 0.004 ETC kada araw, mga $0.02, o mga $0.57 sa loob ng 30 araw, bago ang 1% na pool fee at ang 0.65% na miner fee. Sumasabay ang kita sa hashrate, kaya kailangan ng mga 100 MH/s para sa $1 kada buwan. Sinasabi ng Kryptex na walang silbi ang GPU mining ng ETC dahil sa mataas na difficulty ng network. Kadalasang mas malaki ang gastos sa kuryente kaysa sa halaga ng kinikitang coin."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "0.00001 BTC sa Lightning (iba-iba sa ibang paraan)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kino-convert ng Kryptex ang mga Ethereum Classic reward sa BTC at hawak nito ang balanse sa account mo. Mag-request ng withdrawal sa Kryptex. May sariling minimum at fee ang bawat paraan. 2% ang kinukuha ng Bitcoin Lightning at nagsisimula ito sa 0.00001 BTC; 0.00003 BTC ang bayad sa on-chain na Bitcoin at nagsisimula ito sa 0.00025 BTC."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "Hawak ng Kryptex ang na-convert na Bitcoin sa account mo hanggang mag-withdraw ka. Ang miner na nagmi-mine sa isang ETC wallet sa halip ay binabayaran ng ETC bawat oras kapag umabot na ang balanse sa threshold na itinakda sa pool page, at ang Kryptex ang nagbabayad ng network fee."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "Hanggang 20% ng pool fee ng Kryptex mula sa mga ni-refer na user"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "Walang bonus, at hindi binabawasan ng referral ang kita mo"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, isang NVIDIA GPU na may hindi bababa sa 5 GB na memory (inirerekomenda ang 6 GB o higit pa) at NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "Hosting connection ang iniuulat ng makinang ito. Tingnan ang mga termino ng iyong provider bago mag-mine. May mga provider, kasama ang Hetzner Cloud, na nagbabawal nito. Alamin ang totoong gastos mo sa kuryente bago umasa sa isang tantiya ng kita."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "0.65% na miner fee ang sinisingil ng SRBMiner-Multi sa Kryptex Pool. May hiwalay na 1% na Ethereum Classic PPS+ pool fee na nakalista ang Kryptex. Iba-iba ang withdrawal fee ayon sa paraan."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "compute"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "Hindi. Ipinapasa ng SRBMiner-Multi ang mining work sa Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Nakikita ng Kryptex ang email ng iyong account, pangalan ng worker, hashrate at IP address."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "May mga network at DNS resolver na nagba-block ng koneksyon sa mga mining pool."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "I-verify ang email ng iyong Kryptex account bago mag-mine papunta rito. Walang patakaran ang mga termino ng Kryptex tungkol sa maraming account, bot o automation. Tinatawag na fraud ng referral FAQ nito ang pag-imbita sa sarili mo. Puwedeng i-suspend ang account na walang login o mining sa loob ng anim na buwan, at burahin pagkalipas ng isang taon."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Sinasabi ng Kryptex na walang silbi ang pag-mine ng Ethereum Classic sa mga graphics card dahil sa mataas na difficulty ng network."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Puwedeng i-suspend ng Kryptex ang mga inactive na account sa ikaanim na buwan at burahin ang mga ito sa isang taon."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "Iba-iba ang withdrawal minimum at fee ayon sa paraan."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kinukuha ng Kryptex ang 1% ng Ethereum Classic rewards bilang pool fee nito."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "Kinukuha ng SRBMiner-Multi ang 0.65% ng hashing time sa Ethereum Classic bilang miner fee."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "Closed source ang miner, kaya walang sinuman sa labas ng developer nito ang makakapag-audit kung ano ang pinapatakbo nito."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "May mga hosting provider na nagbabawal ng cryptocurrency mining."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "Nagpapadala ang miner ng trabaho sa pool at hindi nagpapasa ng traffic ng ibang tao."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "Gumagamit ang SRBMiner-Multi ng isang public na TLS endpoint para magpasa ng mga Ethereum Classic share sa Kryptex Pool."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Direktang nagbabayad ang Kryptex sa isang mining wallet nang hindi kailangan ng Kryptex account."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Nakadokumento sa Kryptex ang email confirmation para sa mga withdrawal mula sa auto-convert na account."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Sinagot ng Kryptex Pool ang aming support message sa loob ng mga limang oras."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "Sa isang U.S. trademark filing, ipinakikilala ng xBlock Ventures OÜ ang sarili nito bilang kumpanya sa likod ng Kryptex mining platform."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Binuksan ng Kryptex ang mga mining pool nito para sa direktang access noong Agosto 2022."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "Hindi pa napapatunayan: mga review sa app store lang ang mga ulat ng payout na nakita namin. Nagbabayad ang Trees App para sa internet bandwidth na shine-share ng device mo habang tumatakbo ang app nito. Ayon sa help centre nito, $0.10 kada GB na shine-share sa desktop. Ibinebenta ng Trees Research Inc. ang bandwidth na iyon sa affiliate nitong Proxidize Ltd, na muling nagbebenta nito para sa market research, paghahambing ng presyo at pagmo-monitor ng search results, at pinopondohan ng Trees Research Inc. ang pagtatanim ng puno mula sa kwalipikadong pag-share. Walang Docker image at walang Linux client, kaya hindi ito ma-deploy ng CashPilotClub: ikaw mismo ang mag-i-install ng Windows, macOS o Android app. Isang device lang kada network (IP address) ang kumikita. Dumadaan sa Tremendous ang mga payout mula $5, papunta sa PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank account.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "Hindi pa napapatunayan. Bandwidth sharing app - $0.10/GB sa desktop, $5 na minimum sa Tremendous"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "Ayon sa help centre, $0.10 kada GB na shine-share sa desktop, at nakadepende ang kita sa bilis ng internet at sa demand sa lugar mo. Sa rate na iyon, 30 GB ang katumbas ng $3 kada buwan. Sinasabi ng llms.txt ng site na $10-30 kada buwan kada device, na nangangailangan ng 100-300 GB kada buwan sa inilathalang rate. Hindi pa nasusukat sa sarili naming fleet. May ilang reviewer sa Google Play na nag-uulat ng higit sa ceiling na ito, gaya ng $7 sa isang buwan, pero puwedeng kasama sa mga numero nila ang $2 na sign-up bonus at kita mula sa referral."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "Mag-request ng cash-out sa app o sa Balance page sa dashboard.trees.app kapag umabot na sa $5 ang balanse. Mano-manong sinusuri ng Trees App ang una, sa loob ng 1-3 business day; ang mga sumunod ay kadalasang napoproseso agad o sa loob ng 24 oras. Dumarating ang payout bilang email ng Tremendous mula sa \"Trees App via Tremendous\". I-click ang Redeem at piliin ang PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank transfer. May processing fee; hindi ito nakapirmi, nakadepende ito sa paraan at rehiyon, at ipinapakita ito ng Tremendous bago ka magkumpirma."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "Balanseng hawak ng Trees Research Inc. at binabayaran sa USD sa pamamagitan ng Tremendous kapag hiniling. Walang wallet address, kaya walang on-chain na balanseng maipapakita."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "10% ng kinikita ng referee, habambuhay, dagdag pa ang $2 sa unang cash-out ng referee"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 na sign-up bonus"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "Bandwidth. Ibinebenta ito ng Trees Research Inc. sa affiliate nitong Proxidize Ltd, na muling nagbebenta ng access sa mga business customer para sa mga gamit gaya ng market research, paghahambing ng presyo at pagmo-monitor ng search results."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "Oo. Nagiging node ang device mo sa isang proxy network, at nakikita ng mga website ang traffic ng mga customer ng Proxidize na nagmumula sa IP address mo."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "Email, sign-in token, paraan ng payout at mga referral code; modelo ng device, operating system, mga natatanging device identifier, IP address, MAC address at mga sukatan ng koneksyon; oras ng session, crash log at diagnostics. Napupunta sa Proxidize Ltd ang public IP mo at isang pseudonymous na account id (gaya ng hashed na email), at sinasabi ng privacy policy na puwedeng ituring ito ng mga batas ng estado sa US bilang pagbebenta ng personal na impormasyon. Kinokolekta ang legal na pangalan, petsa ng kapanganakan, address, at mga detalye ng buwis at government ID kung kinakailangan."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "Totoo. Lumalabas ang traffic ng mga customer sa ilalim ng IP mo, kaya puwede kang i-block ng mga website o pakitaan ng mga security challenge, at puwedeng magpadala ang ISP mo ng mga abuse notice. Nagbababala ang mga termino na may ilang ISP, landlord at employer na naglilimita sa bandwidth sharing o paggamit ng proxy, at ikaw ang responsable sa pagsunod sa mga patakaran nila."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "Isang account bawat tao, 18 taong gulang pataas: bawal gumawa ng account para sa ibang tao, bawal ang duplicate na account at bawal i-share o ibenta ang account. Puwedeng tumakbo ang ilang device sa ilalim ng isang account, pero isa lang kada network (IP address) ang kumikita. Bawal ang self-referral, bot o biniling account para sa referral. Dapat sa iyo o nasa kontrol mo ang mga device. Ipinagbabawal ng mga termino ang VPN, virtual machine, emulator, device farm at mga automated tool na ginagamit para magkunwari tungkol sa lokasyon, pagkakakilanlan, device o traffic mo. Walang i-a-auto-claim: mano-manong hinihiling ang bawat cash-out."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "May processing fee ang bawat withdrawal na hindi nakapirmi at nakadepende sa paraan at rehiyon."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "Mano-manong sinusuri ang unang cash-out at tumatagal ito ng 1-3 business day."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "Pinapayagan ng mga termino ang Trees App na pigilan, bawiin o kumpiskahin ang mga reward dahil sa error, fraud, di-wastong aktibidad, manipulasyon o anumang paglabag sa mga termino nito."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "Ipinagbabawal ng mga termino ang VPN, virtual machine, emulator, device farm at mga automated tool na ginagamit para magkunwari tungkol sa device o lokasyon."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "Sinasabi ng help centre na dapat nasa magkaibang network (IP address) ang bawat device, kaya isang device lang kada network ang gumagana."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "Sinasabi ng mga termino na gumagamit ang Trees App ng customer verification at request logging, pero hindi kung paano sinusuri ang mga customer ng Proxidize."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "Inililista ng privacy policy ang mga device identifier at ang MAC address, ipinapadala ang IP mo at isang hashed na account id sa Proxidize Ltd, at sinasabing puwedeng ituring ito ng mga batas ng estado sa US bilang pagbebenta ng personal na impormasyon."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "Hinihingi ng mga termino ang anumang impormasyon sa pagkakakilanlan o buwis na makatwirang hinihiling para sa mga payout."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "Inililista ng privacy policy ang mga detalye ng government ID at sanctions screening kung kinakailangan."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "Sinasabi ng llms.txt ng site na $10-30 kada buwan kada device. Sa $0.10/GB ng help centre, kailangan diyan ng 100-300 GB na shine-share kada buwan."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Sinasabi ng ilang reviewer sa Google Play na biglang bumabagal ang kita pagkatapos ng unang cash-out o kapag malapit na sa $5 na minimum."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "Nairehistro ang domain na trees.app noong Marso 2025."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Sinasabi ng ilang reviewer sa Google Play na nakapag-cash out sila sa pagitan ng Hulyo at Disyembre 2026, halimbawa \"nakapag-cash out na ng 7 dolyar sa isang buwan\" (2 Nobyembre) at \"kumita ng $5 sa tatlong araw at nag-cash out\" (18 Hulyo)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "Nagsisimula sa $5 ang mga cash-out at puwedeng ipadala sa PayPal, bank account o gift card."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "Pinapangalanan ng mga termino ang mamimili, ang Proxidize Ltd, at ang mga gamit ng mga customer nito, gaya ng market research, paghahambing ng presyo at pagmo-monitor ng search results."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "Pinapangalanan ng mga termino ang operator, ang Trees Research Inc., isang korporasyon sa Delaware na may address sa New York."
+  source: "179bbd1d9e0f"

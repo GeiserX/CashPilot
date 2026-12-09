@@ -4309,3 +4309,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Anda dapat menambang dengan alamat Monero publik tanpa mengungkapkan nama Anda."
   source: "752cbb728aac"
+antgain.description:
+  text: "Belum terverifikasi: kami belum menemukan bukti independen bahwa AntGain melakukan pembayaran, tidak ada nama perusahaan di mana pun di situs maupun ketentuannya, dan domainnya berasal dari September 2025. AntGain membayar bandwidth tidak terpakai yang dibagikan koneksi Anda ke jaringannya. AntGain tidak memublikasikan tarif: penghasilan bergantung pada permintaan dan lalu lintas yang dicatatnya, dan aturan penghasilan dapat berbeda menurut jenis IP (Mobile, Residential, atau Hosting). Image Docker resmi masuk dengan kunci API akun Anda dan menyimpan identitas perangkat di volume. Penarikan dalam kripto mulai $5, di jaringan yang ditampilkan Wallet Anda, seperti Solana.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "Belum terverifikasi. Berbagi bandwidth - tanpa tarif yang dipublikasikan, pembayaran kripto mulai $5"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "Kunci API"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "Perbarui klien saat start"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "Masuk di <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> dan cari <b>API Key</b> di Account Settings. Klik <b>Generate API Key</b> jika belum ada, lalu salin. Rahasiakan kunci ini seperti kata sandi. Jika Anda membuatnya ulang, terapkan ulang setiap kontainer AntGain dengan kunci baru dan pertahankan volumenya. Perlu akun? Daftar melalui <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "Biarkan 0. Di CashPilotClub, pembaruan saat start tidak dapat menulis klien (kontainer tidak punya override tulis sebagai root), jadi nilai 1 hanya mencatat pembaruan yang gagal. AntGain tetap dapat memperbarui klien yang sedang berjalan."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "Salin kunci API dari Account Settings di dasbor AntGain. Setiap mesin memerlukan volume sendiri: AntGain melarang menyalin data node atau volume Docker ke perangkat aktif lain. CashPilotClub mengatur ANTGAIN_DOCKER_AUTO_UPDATE ke 0, sehingga kontainer tidak mengganti klien versi tetap saat start. AntGain tetap dapat memperbarui klien yang sedang berjalan."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain tidak memublikasikan tarif per GB maupun angka penghasilan. AntGain menyatakan bahwa lalu lintas yang ditampilkan bukan nilai uang, penghasilan bergantung pada permintaan dan lalu lintas yang tercatat, dan node yang terhubung bisa mengalami periode tanpa lalu lintas. Batas atas $1 adalah angka sementara yang hati-hati, bukan hasil pengukuran. Belum diukur di armada kami sendiri."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "Sesuai permintaan"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "Buka Wallet di dasbor AntGain dan pilih Review withdrawal options. Minimumnya $5 per penarikan, termasuk Solana. Pilih salah satu jaringan yang ditawarkan Wallet untuk akun Anda, lalu masukkan alamat dompet untuk jaringan tersebut dan jumlahnya. Biaya dan waktu pemrosesan dapat berbeda menurut jaringan. Periksa detail yang ditampilkan Wallet sebelum mengirim, dan tanyakan ke dukungan jika tidak ada yang ditampilkan. Periksa History sebelum mengirim permintaan kedua: permintaan bisa tetap berstatus Pending atau Processing cukup lama."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "Saldo disimpan oleh AntGain; ditarik sesuai permintaan dalam kripto. Jaringan dipilih untuk setiap penarikan dari jaringan yang ditampilkan Wallet."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "$0.70 sekali, sebagai tugas awal Invite Friends, saat seseorang mendaftar dengan tautan Anda dan menjalankan klien. AntGain tidak memublikasikan persentase; ketentuan terkini ditampilkan di akun Anda"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan; ketentuan terkini ditampilkan di akun"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain menerima alamat hosting dan pusat data. AntGain memberinya label Hosting, dan label itu dapat mengubah aturan penghasilan yang berlaku. AntGain tidak memublikasikan tarifnya."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "Bandwidth. AntGain membagikan kapasitas internet koneksi Anda yang tidak terpakai melalui jaringannya saat ada permintaan. AntGain tidak menyebutkan siapa pembelinya."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "Ya. Lalu lintas pihak lain melewati koneksi Anda saat ada permintaan. AntGain tidak menyebutkan pelanggannya atau untuk apa mereka memakai lalu lintas itu."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "Akun Anda (email, atau masuk dengan Google atau GitHub), penggunaan dan penghasilan yang tercatat, serta atribusi referal. Obrolan dukungan (Chatwoot) menerima ID akun, nama, dan email Anda. Kebijakan privasi tidak mencantumkan apa yang dilaporkan node tentang perangkat dan koneksi Anda, dan menyatakan bahwa kolom datanya berbeda menurut layanan. Kliennya bersifat closed source."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "Nyata. Lalu lintas pihak lain keluar melalui IP Anda, dan AntGain menyatakan bahwa berbagi dapat memengaruhi reputasi alamat IP Anda. AntGain meminta Anda hanya membagikan koneksi yang memang boleh Anda bagikan, dan menghentikan node jika penyedia internet Anda melaporkan dugaan penyalahgunaan."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "Tidak ada aturan yang dipublikasikan tentang banyak akun. Ketentuan melarang upaya memanipulasi batas, perhitungan, sistem referal, atau sistem validasi AntGain, dan mengizinkan AntGain membatasi atau menangguhkan partisipasi untuk menyelidiki penyalahgunaan. Anda boleh menjalankan beberapa perangkat, masing-masing dengan pengaturan dan volume data sendiri; pemilik armada dan device farm diarahkan ke program penyedia. Tidak ada batas perangkat per akun atau per IP yang dipublikasikan. Tidak ada yang perlu diklaim: penghasilan bertambah selama node berjalan, dan ketentuan tidak menyebut apa pun tentang bot atau klaim otomatis."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain tidak menyebutkan nama perusahaan, alamat, atau yurisdiksi di ketentuan, kebijakan privasi, maupun halaman About atau Contact-nya. Satu-satunya kontak adalah formulir dukungan dan sebuah alamat email."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "Domain antgain.app didaftarkan pada 8 September 2025."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "Ketentuan menggambarkan layanan berbagi bandwidth yang menyediakan kapasitas internet Anda, tetapi baik ketentuan maupun halaman bantuan tidak menyebutkan siapa yang memakai kapasitas itu, untuk apa, atau bagaimana pelanggan tersebut diperiksa."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain hanya membayar dalam kripto, dengan minimum $5 per penarikan. Jaringan, biaya, dan waktu pemrosesan hanya ditampilkan di akun, dan FAQ menyatakan ketersediaannya dapat berbeda-beda."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "Ketentuan menyatakan bahwa tarif, metode pembayaran, ambang penarikan, waktu pemrosesan, dan ketentuan referal dapat berubah, dan merujuk ke akun untuk detail terkini."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "Klien hanya dipublikasikan dalam bentuk biner, dan kebijakan privasi tidak mencantumkan apa yang dilaporkan node tentang perangkat dan koneksi Anda. Kebijakan itu menyatakan bahwa kolom data dan masa penyimpanannya berbeda menurut layanan."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain memublikasikan image Docker multi-arsitektur miliknya sendiri dengan tag versi, beserta panduan untuk menjalankannya di host Linux, macOS, atau NAS."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "FAQ menyatakan bahwa alamat hosting diberi label Hosting dan label itu dapat mengubah aturan penghasilan yang berlaku. Alamat tersebut tidak ditolak."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "Penarikan hanya meminta jaringan pembayaran, alamat dompet, dan jumlah. Pendaftaran memerlukan email dan kode, atau masuk dengan Google atau GitHub."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "Tambang Ethereum Classic (ETC) dengan SRBMiner-Multi di satu GPU NVIDIA dengan memori minimal 5 GB. Kryptex mengonversi reward ke Bitcoin dan menyimpan saldo di akun Anda sampai Anda mengajukan penarikan. Kryptex menyatakan bahwa penambangan ETC memerlukan ASIC dan menyebut penambangan ETC dengan GPU tidak berguna. CashPilotClub belum menguji login email dengan SRBMiner-Multi di pool ini."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "Tambang Ethereum Classic di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email akun Kryptex"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "Nama worker"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email terverifikasi di akun Kryptex Anda."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Beri setiap mesin nama yang berbeda di akun Kryptex Anda. Gunakan hingga 32 huruf Latin dan angka, tanpa spasi atau karakter lain."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor tidak dapat meneruskan GPU ke layanan ini."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Perkiraan kami, bukan angka dari Kryptex, sebelum biaya listrik. Pada 2026-12-09 jaringan ETC berjalan di sekitar 151 TH/s, satu blok membayar 1.6384 ETC kira-kira setiap 13.75 detik, dan harga ETC sekitar $4.66. Kartu 60 MH/s saat itu menghasilkan sekitar 0.004 ETC per hari, sekitar $0.02, atau sekitar $0.57 dalam 30 hari, sebelum biaya pool 1% dan biaya miner 0.65%. Penghasilan sebanding dengan hashrate, jadi $1 per bulan memerlukan sekitar 100 MH/s. Kryptex menyatakan penambangan ETC dengan GPU tidak berguna karena tingkat kesulitan jaringan yang tinggi. Biaya listrik biasanya lebih besar daripada nilai koin yang dihasilkan."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "0.00001 BTC melalui Lightning (metode lain bervariasi)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "Sesuai permintaan"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex mengonversi reward Ethereum Classic ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Bitcoin Lightning mengenakan biaya 2% dengan minimum 0.00001 BTC; Bitcoin on-chain dikenai biaya 0.00003 BTC dengan minimum 0.00025 BTC."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "Kryptex menyimpan Bitcoin hasil konversi di akun Anda sampai Anda menariknya. Penambang yang menambang ke dompet ETC dibayar dalam ETC setiap jam begitu saldonya mencapai ambang yang diatur di halaman pool, dan Kryptex menanggung biaya jaringan."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "Hingga 20% dari biaya pool Kryptex dari pengguna yang diajak"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "Tidak ada bonus, dan referal tidak mengurangi penghasilan Anda"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, GPU NVIDIA dengan memori minimal 5 GB (disarankan 6 GB atau lebih), dan NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "Mesin ini melaporkan koneksi hosting. Periksa ketentuan penyedia Anda sebelum menambang. Beberapa penyedia, termasuk Hetzner Cloud, melarangnya. Periksa biaya listrik Anda yang sebenarnya sebelum mengandalkan perkiraan keuntungan."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi mengenakan biaya miner 0.65% di Kryptex Pool. Kryptex mencantumkan biaya pool Ethereum Classic PPS+ terpisah sebesar 1%. Biaya penarikan bervariasi menurut metode."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "komputasi"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "Tidak. SRBMiner-Multi mengirim hasil kerja penambangan ke Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex melihat email akun, nama worker, hashrate, dan alamat IP Anda."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "Beberapa jaringan dan resolver DNS memblokir koneksi ke pool penambangan."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "Verifikasi email akun Kryptex Anda sebelum menambang ke akun tersebut. Ketentuan Kryptex tidak memiliki aturan tentang banyak akun, bot, atau otomatisasi. FAQ referalnya menyebut mengundang diri sendiri sebagai penipuan. Akun yang tidak login atau menambang selama enam bulan dapat ditangguhkan, dan setelah satu tahun dihapus."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex menyatakan bahwa menambang Ethereum Classic dengan kartu grafis tidak berguna karena tingkat kesulitan jaringan yang tinggi."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex dapat menangguhkan akun yang tidak aktif setelah enam bulan dan menghapusnya setelah satu tahun."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "Minimum dan biaya penarikan bervariasi menurut metode."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex menahan 1% dari imbalan Ethereum Classic sebagai biaya pool."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi mengambil 0.65% waktu hashing untuk Ethereum Classic sebagai biaya miner."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "Miner ini bersifat closed source, jadi tidak ada orang di luar pengembangnya yang dapat mengaudit apa yang dijalankannya."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "Beberapa penyedia hosting melarang penambangan mata uang kripto."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "Miner mengirim hasil kerja ke pool dan tidak meneruskan lalu lintas orang lain."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi menggunakan endpoint TLS yang dipublikasikan untuk mengirim share Ethereum Classic ke Kryptex Pool."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex membayar langsung ke dompet penambangan tanpa memerlukan akun Kryptex."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex mendokumentasikan konfirmasi email untuk penarikan dari akun konversi otomatis."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool menjawab pesan dukungan kami dalam waktu sekitar lima jam."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ menyatakan dirinya sebagai perusahaan di balik platform penambangan Kryptex dalam pengajuan merek dagang di AS."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex membuka pool penambangannya untuk akses langsung pada Agustus 2022."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "Belum terbukti: satu-satunya laporan pembayaran yang kami temukan adalah ulasan di toko aplikasi. Trees App membayar bandwidth internet yang dibagikan perangkat Anda selama aplikasinya berjalan. Pusat bantuannya menyebut $0.10 per GB yang dibagikan di desktop. Trees Research Inc. menjual bandwidth itu ke afiliasinya, Proxidize Ltd, yang menjualnya kembali untuk riset pasar, perbandingan harga, dan pemantauan hasil pencarian, dan Trees Research Inc. mendanai penanaman pohon dari berbagi yang memenuhi syarat. Tidak ada image Docker maupun klien Linux, jadi CashPilotClub tidak dapat menerapkannya: Anda sendiri yang memasang aplikasi Windows, macOS, atau Android. Hanya satu perangkat per jaringan (alamat IP) yang menghasilkan. Pembayaran dikirim melalui Tremendous mulai $5, ke PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, rekening bank.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "Belum terbukti. Aplikasi berbagi bandwidth - $0.10/GB di desktop, minimum $5 melalui Tremendous"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "Pusat bantuan menyebut $0.10 per GB yang dibagikan di desktop, dan menyatakan penghasilan bergantung pada kecepatan internet dan permintaan di daerah Anda. $3 per bulan setara dengan 30 GB pada tarif itu. llms.txt di situsnya mengklaim $10-30 per bulan per perangkat, yang memerlukan 100-300 GB per bulan pada tarif yang dipublikasikan. Belum diukur di armada kami sendiri. Beberapa pengulas Google Play melaporkan lebih dari batas atas ini, misalnya $7 dalam sebulan, tetapi angka mereka mungkin sudah termasuk bonus pendaftaran $2 dan penghasilan referal."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "Sesuai permintaan"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "Ajukan pencairan di aplikasi atau di halaman Balance di dashboard.trees.app begitu saldo mencapai $5. Trees App meninjau pencairan pertama secara manual, dalam 1-3 hari kerja; pencairan berikutnya biasanya langsung diproses atau dalam 24 jam. Pembayaran datang sebagai email Tremendous dari \"Trees App via Tremendous\". Klik Redeem lalu pilih PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, transfer bank. Ada biaya pemrosesan; biayanya tidak tetap, bergantung pada metode dan wilayah, dan Tremendous menampilkannya sebelum Anda mengonfirmasi."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "Saldo disimpan oleh Trees Research Inc. dan dibayarkan dalam USD melalui Tremendous sesuai permintaan. Tidak ada alamat dompet, jadi tidak ada saldo on-chain yang bisa ditampilkan."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "10% dari penghasilan orang yang diajak, seumur hidup, ditambah $2 saat orang yang diajak pertama kali mencairkan dana"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "Bonus pendaftaran $2"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "Bandwidth. Trees Research Inc. menjualnya ke afiliasinya, Proxidize Ltd, yang menjual kembali aksesnya ke pelanggan bisnis untuk keperluan seperti riset pasar, perbandingan harga, dan pemantauan hasil pencarian."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "Ya. Perangkat Anda menjadi node dalam jaringan proxy, dan situs web melihat lalu lintas pelanggan Proxidize sebagai lalu lintas yang berasal dari alamat IP Anda."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "Email, token masuk, metode pembayaran, dan kode referal; model perangkat, sistem operasi, pengenal perangkat unik, alamat IP, alamat MAC, dan metrik koneksi; waktu sesi, log crash, dan diagnostik. IP publik Anda dan ID akun pseudonim (misalnya email yang di-hash) dikirim ke Proxidize Ltd, dan kebijakan privasi menyatakan bahwa hukum negara bagian AS dapat menganggap ini sebagai penjualan informasi pribadi. Nama resmi, tanggal lahir, alamat, serta data pajak dan tanda pengenal resmi pemerintah dikumpulkan jika diwajibkan."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "Nyata. Lalu lintas pelanggan keluar melalui IP Anda, sehingga situs web dapat memblokir Anda atau menampilkan tantangan keamanan, dan ISP Anda dapat mengirim pemberitahuan penyalahgunaan. Ketentuan memperingatkan bahwa sebagian ISP, pemilik tempat tinggal, dan pemberi kerja membatasi berbagi bandwidth atau penggunaan proxy, dan membebankan tanggung jawab kepada Anda untuk mematuhi aturan mereka."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "Satu akun per orang, berusia 18 tahun ke atas: tidak boleh membuat akun untuk orang lain, tidak boleh ada akun ganda, dan tidak boleh berbagi atau menjual akun. Beberapa perangkat boleh berjalan di bawah satu akun, tetapi hanya satu per jaringan (alamat IP) yang menghasilkan. Tidak boleh ada referal diri sendiri, bot, atau akun yang dibeli untuk referal. Perangkat harus milik Anda sendiri atau berada di bawah kendali Anda. Ketentuan melarang VPN, mesin virtual, emulator, device farm, dan alat otomatis yang dipakai untuk memalsukan lokasi, identitas, perangkat, atau lalu lintas Anda. Tidak ada yang bisa diklaim otomatis: setiap pencairan diajukan secara manual."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "Setiap penarikan dikenai biaya pemrosesan yang tidak tetap dan bergantung pada metode serta wilayah."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "Pencairan pertama ditinjau secara manual dan memakan waktu 1-3 hari kerja."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "Ketentuan mengizinkan Trees App menahan, membatalkan, atau menyita reward karena kesalahan, penipuan, aktivitas tidak sah, manipulasi, atau pelanggaran apa pun terhadap ketentuannya."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "Ketentuan melarang VPN, mesin virtual, emulator, device farm, dan alat otomatis yang dipakai untuk memalsukan perangkat atau lokasi."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "Pusat bantuan menyatakan setiap perangkat harus berada di jaringan (alamat IP) yang berbeda, jadi hanya satu perangkat per jaringan yang berfungsi."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "Ketentuan menyatakan Trees App menggunakan verifikasi pelanggan dan pencatatan permintaan, tetapi tidak menjelaskan bagaimana pelanggan Proxidize diperiksa."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "Kebijakan privasi mencantumkan pengenal perangkat dan alamat MAC, mengirim IP Anda dan ID akun yang di-hash ke Proxidize Ltd, dan menyatakan bahwa hukum negara bagian AS dapat menganggap ini sebagai penjualan informasi pribadi."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "Ketentuan mewajibkan informasi identitas atau pajak apa pun yang diminta secara wajar untuk pembayaran."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "Kebijakan privasi mencantumkan data tanda pengenal resmi pemerintah dan pemeriksaan sanksi jika diwajibkan."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "llms.txt di situsnya mengklaim $10-30 per bulan per perangkat. Dengan tarif $0.10/GB dari pusat bantuan, itu memerlukan 100-300 GB yang dibagikan per bulan."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Beberapa pengulas Google Play mengatakan penghasilan melambat tajam setelah pencairan pertama atau saat mendekati minimum $5."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "Domain trees.app didaftarkan pada Maret 2025."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Beberapa pengulas Google Play mengatakan mereka mencairkan dana antara Juli dan Desember 2026, misalnya \"sudah mencairkan 7 dolar dalam sebulan\" (2 November) dan \"dapat $5 dalam tiga hari lalu dicairkan\" (18 Juli)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "Pencairan mulai $5 dan dapat dikirim ke PayPal, rekening bank, atau kartu hadiah."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "Ketentuan menyebutkan pembelinya, Proxidize Ltd, dan penggunaan oleh pelanggannya, seperti riset pasar, perbandingan harga, dan pemantauan hasil pencarian."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "Ketentuan menyebutkan operatornya, Trees Research Inc., sebuah perusahaan Delaware dengan alamat di New York."
+  source: "179bbd1d9e0f"

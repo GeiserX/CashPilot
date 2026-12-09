@@ -335,16 +335,16 @@ Check free space on the filesystem that holds the directory that applies.
 
 ## Supported Services
 
-CashPilot supports **<!-- n:live -->63<!-- /n --> services** that are active or in beta, across six categories:
+CashPilot supports **<!-- n:live -->66<!-- /n --> services** that are active or in beta, across six categories:
 
-- **Bandwidth Sharing** (<!-- n:bandwidth -->18<!-- /n -->): share your internet bandwidth for passive income
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): decentralized physical infrastructure networks
+- **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): share your internet bandwidth for passive income
+- **DePIN** (<!-- n:depin -->17<!-- /n -->): decentralized physical infrastructure networks
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): rent out your GPU for AI and compute workloads
 - **Storage** (<!-- n:storage -->3<!-- /n -->): share disk space on decentralized storage networks
-- **Mining** (<!-- n:mining -->18<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->19<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
 - **Sensors**: stream GNSS correction data from an [onocoy station](guides/onocoy.md)
 
-Of these, **<!-- n:docker -->30<!-- /n -->** can be deployed and managed automatically via Docker. The catalog also tracks <!-- n:tracked -->30<!-- /n --> external services (<!-- n:extension -->19<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists. A further <!-- n:manual_miners -->3<!-- /n --> mining entries link to external setup guides and provider dashboards.
+Of these, **<!-- n:docker -->32<!-- /n -->** can be deployed and managed automatically via Docker. The catalog also tracks <!-- n:tracked -->31<!-- /n --> external services (<!-- n:extension -->20<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists. A further <!-- n:manual_miners -->3<!-- /n --> mining entries link to external setup guides and provider dashboards.
 
 Browse the full catalog in the [Service Guides](guides/index.md) section.
 
