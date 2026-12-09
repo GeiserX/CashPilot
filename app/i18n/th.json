@@ -2111,6 +2111,10 @@
     "text": "CashPilot {latest} พร้อมให้ใช้งานแล้ว — เวอร์ชันที่ใช้อยู่คือ {current}",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} แก้ไขปัญหาด้านความปลอดภัย คุณใช้ {current} อยู่",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "เพิ่มลงในบัญชี",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: ค่าเริ่มต้นต้องเป็นหนึ่งในธีม และ id ต้องไม่ซ้ำกัน",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "ไม่มีรายการรุ่นในคำตอบ",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "ไม่มีแท็กรุ่นเผยแพร่ในการตอบกลับ",

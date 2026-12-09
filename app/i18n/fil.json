@@ -2111,6 +2111,10 @@
     "text": "Available na ang CashPilot {latest} — {current} ang pinapatakbo mo.",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "Inaayos ng CashPilotClub {version} ang isang problema sa seguridad. Gamit mo ang {current}.",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "Idagdag sa account",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: dapat isa sa mga tema ang default, at dapat unique ang mga id",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "walang listahan ng mga release sa sagot",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "walang release tag sa sagot",

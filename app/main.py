@@ -3787,6 +3787,18 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Which recent releases fix a security problem, so the banner can show one
+    # at once instead of after its weekly pause (issue #715). Its own job so a
+    # failure reading the list cannot touch the newest-release tag above.
+    scheduler.add_job(
+        update_check.refresh_security,
+        "interval",
+        seconds=update_check.SCHEDULER_TICK_SECONDS,
+        id="update_check_security",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # Proxy traffic caps that reset on a day of the month (app/proxies.py).
     scheduler.add_job(
         _run_proxy_cap_resets,
@@ -3841,7 +3853,7 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=300,
     )
     scheduler.start()
-    # Kick both release checks NOW rather than waiting out the first 24-hour
+    # Kick the release checks NOW rather than waiting out the first 24-hour
     # interval. APScheduler's interval trigger does not fire on start, and this
     # container is recreated on every deploy -- so on an install that ships more
     # often than daily the check would never run at all, and the update banner
@@ -3850,6 +3862,7 @@ async def lifespan(app: FastAPI):
     # already lands on UNKNOWN.
     _spawn(update_check.refresh())
     _spawn(update_check.refresh_android())
+    _spawn(update_check.refresh_security())
     # Retention too, for the same reason: its 24-hour interval counts from
     # process start, so an install that restarts more than once a day (every
     # release recreates this container) never purged anything at all.
@@ -13203,6 +13216,8 @@ async def api_update_status(request: Request) -> dict[str, Any]:
 
     ``known`` is the honest field. False means we do not know, which is NOT the
     same as up to date, and the UI must not render it as reassurance.
+    ``security`` says a newer release fixes a security problem; the banner shows
+    that one at once rather than after its weekly pause (issue #715).
     """
     _require_auth_api(request)
     return update_check.state()

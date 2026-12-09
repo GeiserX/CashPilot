@@ -2111,6 +2111,10 @@
     "text": "Dostępny jest CashPilot {latest} — używasz wersji {current}.",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} naprawia problem z bezpieczeństwem. Używasz {current}.",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "Dodaj do konta",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: motyw domyślny musi być jednym z motywów, a identyfikatory muszą być unikalne",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "brak listy wydań w odpowiedzi",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "brak tagu wydania w odpowiedzi",

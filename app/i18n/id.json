@@ -2111,6 +2111,10 @@
     "text": "CashPilot {latest} sudah tersedia — Anda menjalankan {current}.",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} memperbaiki masalah keamanan. Anda menjalankan {current}.",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "Tambahkan ke akun",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: tema bawaan harus salah satu dari tema yang ada, dan id harus unik",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "tidak ada daftar rilis dalam balasan",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "tidak ada tag rilis dalam balasan",

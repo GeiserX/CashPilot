@@ -2111,6 +2111,10 @@
     "text": "CashPilot {latest} está disponible; estás usando {current}.",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} corrige un problema de seguridad. Usas {current}.",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "Añadir a la cuenta",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: el predeterminado debe ser uno de los temas y los id deben ser únicos",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "no hay lista de versiones en la respuesta",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "no hay etiqueta de versión en la respuesta",

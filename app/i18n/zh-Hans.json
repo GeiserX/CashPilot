@@ -2111,6 +2111,10 @@
     "text": "CashPilot {latest} 已发布——你正在运行 {current}。",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} 修复了一个安全问题。你正在运行 {current}。",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "添加到账户",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json：默认值必须是其中一个主题，且 id 必须唯一",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "回复中没有版本列表",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "回复中没有发行标签",

@@ -2111,6 +2111,10 @@
     "text": "CashPilot {latest} kullanıma sunuldu — şu anda {current} sürümünü çalıştırıyorsunuz.",
     "source": "01ecf4f8c665"
   },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} bir güvenlik sorununu düzeltiyor. Kullandığınız sürüm {current}.",
+    "source": "ed5f18e0a423"
+  },
   "app.bell.add_to_account": {
     "text": "Hesaba ekle",
     "source": "b19cccfa0ef7"
@@ -7650,6 +7654,10 @@
   "err.themes.app_themes_json_default_must": {
     "text": "app/themes.json: varsayılan, temalardan biri olmalı ve ID'ler benzersiz olmalıdır",
     "source": "15a7b35c2e44"
+  },
+  "err.update_check.no_release_list_reply": {
+    "text": "yanıtta sürüm listesi yok",
+    "source": "2681a7c1d6f4"
   },
   "err.update_check.no_release_tag_reply": {
     "text": "yanıtta sürüm etiketi yok",
