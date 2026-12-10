@@ -10944,8 +10944,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Dağıtımdan önce çalıştırmayı planladığınız sağlayıcılarda hesap oluşturun. Komisyona göre değil, ölçülen uygunluk ve güvenliğe göre sıralanır.",
-    "source": "30827e7ed244"
+    "text": "Dağıtımdan önce çalıştırmayı planladığınız sağlayıcılarda hesap oluşturun. Ölçülen uygunluk ve güvenliğe göre sıralanır.",
+    "source": "6eb19d11d187"
   },
   "onboarding.providers.signup": {
     "text": "Kaydol",

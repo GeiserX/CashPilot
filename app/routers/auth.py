@@ -366,8 +366,7 @@ async def do_logout(request: Request):
 
 def onboarding_signup_providers() -> list[dict[str, object]]:
     """Active/beta account-based providers for first-run onboarding, ordered by
-    measured fit and safety (rating grade, score, fewer unknowns, name) — never
-    by referral commission or catalog priority.
+    measured fit and safety (rating grade, score, fewer unknowns, name).
     """
     from app import catalog, ratings
 

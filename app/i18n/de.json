@@ -10944,8 +10944,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Erstelle Konten bei den Anbietern, die du vor dem Bereitstellen nutzen möchtest. Sortiert nach gemessener Eignung und Sicherheit, niemals nach Provision.",
-    "source": "30827e7ed244"
+    "text": "Erstelle Konten bei den Anbietern, die du vor dem Bereitstellen nutzen möchtest. Sortiert nach gemessener Eignung und Sicherheit.",
+    "source": "6eb19d11d187"
   },
   "onboarding.providers.signup": {
     "text": "Registrieren",

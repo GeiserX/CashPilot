@@ -10944,8 +10944,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Crie contas nos provedores que pretende executar antes de implantar. Ordenados por adequação e segurança medidas, nunca por comissão.",
-    "source": "30827e7ed244"
+    "text": "Crie contas nos provedores que pretende executar antes de implantar. Ordenados por adequação e segurança medidas.",
+    "source": "6eb19d11d187"
   },
   "onboarding.providers.signup": {
     "text": "Cadastrar",
