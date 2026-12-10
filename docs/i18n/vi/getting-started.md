@@ -1,5 +1,5 @@
 ---
-source_hash: 394dce27a20d
+source_hash: bcbdbb904f57
 ---
 # Bắt đầu { #getting-started }
 
@@ -19,16 +19,16 @@ source_hash: 394dce27a20d
     ```
 
 - Một máy chủ Linux, macOS hoặc Windows (amd64 hoặc arm64)
-- Còn trống ít nhất 1 GB RAM cho CashPilot và các dịch vụ nó quản lý
-- **Mỗi máy chủ Docker chỉ một CashPilot.** Xem cảnh báo bên dưới.
+- Còn trống ít nhất 1 GB RAM cho CashPilotClub và các dịch vụ nó quản lý
+- **Mỗi máy chủ Docker chỉ một CashPilotClub.** Xem cảnh báo bên dưới.
 
-!!! warning "Mỗi máy chủ Docker chỉ một CashPilot"
-    Đừng chạy hai bản cài CashPilot trên cùng một máy chủ Docker. Các file compose
+!!! warning "Mỗi máy chủ Docker chỉ một CashPilotClub"
+    Đừng chạy hai bản cài CashPilotClub trên cùng một máy chủ Docker. Các file compose
     dùng tên container cố định (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), nên bản sao thứ hai của file sẽ lỗi vì trùng
     tên. Nếu bạn đổi tên để tránh lỗi đó, hai bản cài vẫn dùng chung
     máy chủ. Mỗi worker quản lý mọi container mang nhãn của
-    CashPilot, bất kể bản cài nào đã tạo ra nó. Vì vậy mỗi bảng điều khiển sẽ liệt kê,
+    CashPilotClub, bất kể bản cài nào đã tạo ra nó. Vì vậy mỗi bảng điều khiển sẽ liệt kê,
     dừng và thay thế các ứng dụng kiếm tiền của bản kia. Hai bản cài còn dùng chung
     mạng `cashpilot-isolated`, tên các ứng dụng kiếm tiền (`cashpilot-<service>`),
     cổng trên máy chủ và các volume như `mysterium-data`. Với bản cài thứ hai,
@@ -75,7 +75,7 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
     giữ ánh xạ cổng bạn đã tự sửa: bản cập nhật trong ứng dụng cũng chấp nhận cách đó.
 
 !!! warning "Cần mã thiết lập cho lần chạy đầu"
-    Ở lần khởi động đầu tiên, CashPilot tạo một mã thiết lập dùng một lần và in nó ra nhật ký của container **cashpilot-ui**:
+    Ở lần khởi động đầu tiên, CashPilotClub tạo một mã thiết lập dùng một lần và in nó ra nhật ký của container **cashpilot-ui**:
 
     ```bash
     docker compose logs cashpilot-ui
@@ -98,7 +98,7 @@ Có hai loại dịch vụ cần xem kỹ trước: các dịch vụ chỉ trả
 
 ### 4. Thêm dịch vụ bằng trình hướng dẫn { #4-add-services-with-the-wizard }
 
-Khi tài khoản chủ sở hữu đã tồn tại, **Add services** (Thêm dịch vụ) mở trình hướng dẫn cài đặt; về sau, nút **+ Add service** (+ Thêm dịch vụ) trên thanh trên cùng sẽ mở lại nó. Chọn các nhóm, rồi chọn dịch vụ. Với mỗi dịch vụ, trình hướng dẫn hiển thị một liên kết **Sign Up** (Đăng ký), chỉ hỏi những thông tin đăng nhập mà dịch vụ đó cần (email và mật khẩu, API token, v.v.) và cho bạn chọn các worker sẽ chạy nó. Nhấn **Deploy** (Triển khai) và CashPilot sẽ kéo image, tạo container và bắt đầu theo dõi nó.
+Khi tài khoản chủ sở hữu đã tồn tại, **Add services** (Thêm dịch vụ) mở trình hướng dẫn cài đặt; về sau, nút **+ Add service** (+ Thêm dịch vụ) trên thanh trên cùng sẽ mở lại nó. Chọn các nhóm, rồi chọn dịch vụ. Với mỗi dịch vụ, trình hướng dẫn hiển thị một liên kết **Sign Up** (Đăng ký), chỉ hỏi những thông tin đăng nhập mà dịch vụ đó cần (email và mật khẩu, API token, v.v.) và cho bạn chọn các worker sẽ chạy nó. Nhấn **Deploy** (Triển khai) và CashPilotClub sẽ kéo image, tạo container và bắt đầu theo dõi nó.
 
 ### 5. Theo dõi trên bảng điều khiển { #5-watch-it-on-the-dashboard }
 
@@ -108,8 +108,8 @@ Bảng điều khiển hiển thị mỗi dịch vụ đã triển khai cùng tr
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilot UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilot Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -167,7 +167,7 @@ Cổng web của UI bên trong container cố định là `8080` (đặt qua `CM
     [mặc định bảo mật](security-defaults.md) dặn bạn đừng làm.
 
 !!! warning "Quyền truy cập Docker socket"
-    Worker quản lý container của các dịch vụ qua Docker, nhưng nó không mount `/var/run/docker.sock`. Container `cashpilot-socket-proxy` giữ socket và chỉ chuyển cho worker những lệnh gọi mà worker thực hiện, từ chối các container đặc quyền và các bind của thư mục máy chủ mà bạn chưa liệt kê ([những gì nó từ chối](security-defaults.md#docker-socket-proxy)). Bản cập nhật trong ứng dụng là tùy chọn bật: nó chỉ chạy khi có `CASHPILOT_COMPOSE_DIR=<this folder>` trong `.env` cạnh file compose, và thiết lập đó cho phép container bind thư mục ấy, làm proxy yếu đi ([cái giá của nó](security-defaults.md#docker-socket-proxy)). Hãy để trống và cập nhật bằng `docker compose pull && docker compose up -d`. Worker vẫn kiểm soát mọi container trên máy chủ, nên để bảo mật tốt nhất, hãy chạy CashPilot trên một máy hoặc VLAN riêng.
+    Worker quản lý container của các dịch vụ qua Docker, nhưng nó không mount `/var/run/docker.sock`. Container `cashpilot-socket-proxy` giữ socket và chỉ chuyển cho worker những lệnh gọi mà worker thực hiện, từ chối các container đặc quyền và các bind của thư mục máy chủ mà bạn chưa liệt kê ([những gì nó từ chối](security-defaults.md#docker-socket-proxy)). Bản cập nhật trong ứng dụng là tùy chọn bật: nó chỉ chạy khi có `CASHPILOT_COMPOSE_DIR=<this folder>` trong `.env` cạnh file compose, và thiết lập đó cho phép container bind thư mục ấy, làm proxy yếu đi ([cái giá của nó](security-defaults.md#docker-socket-proxy)). Hãy để trống và cập nhật bằng `docker compose pull && docker compose up -d`. Worker vẫn kiểm soát mọi container trên máy chủ, nên để bảo mật tốt nhất, hãy chạy CashPilotClub trên một máy hoặc VLAN riêng.
 
 !!! tip "Lưu giữ khóa bí mật"
     Thông tin đăng nhập được mã hóa bằng `CASHPILOT_ENCRYPTION_KEY`, **không phải** `CASHPILOT_SECRET_KEY`, khóa này chỉ ký các phiên đăng nhập. Khóa mã hóa được tự tạo ở lần chạy đầu và lưu tại `/data/.fernet_key`. **Hãy sao lưu file đó.** Nếu volume được tạo lại mà không có nó, một khóa mới sẽ được tạo và mọi thông tin đăng nhập đã lưu sẽ vĩnh viễn không đọc được. Việc đặt `CASHPILOT_ENCRYPTION_KEY` là để khôi phục bản sao lưu đó; file khóa luôn được ưu tiên, nên đặt nó trên một bản cài đang hoạt động tốt sẽ không thay đổi gì.
@@ -175,7 +175,7 @@ Cổng web của UI bên trong container cố định là `8080` (đặt qua `CM
 !!! tip "Mật khẩu và bí mật trong UI"
     Bạn có thể đổi mật khẩu của mình bất cứ lúc nào từ menu ảnh đại diện -> **Change password** (Đổi mật khẩu) (mọi vai trò đều dùng được); việc này đăng xuất các phiên khác của bạn. Trong **Settings** (Cài đặt), các bí mật đã lưu chỉ ghi được: nhập một giá trị để thay đổi, hoặc để trống trường để giữ giá trị hiện có. Thông tin đăng nhập đã lưu không bao giờ được gửi lại trình duyệt.
 
-## Cập nhật CashPilot { #updating-cashpilot }
+## Cập nhật CashPilotClub { #updating-cashpilot }
 
 File compose ghim một dòng phiên bản major.minor, như `drumsergio/cashpilot:X.Y`, nên `pull` sẽ tải bản vá mới nhất của dòng đó:
 
@@ -192,14 +192,14 @@ image mới nhất trước.
 **Từ bảng điều khiển.** **Settings** (Cài đặt), **About and updates** (Giới thiệu và cập nhật) chạy cùng hai
 lệnh đó cho bạn từ một container trợ giúp tồn tại trong thời gian ngắn. Container trợ giúp đọc các
 file compose của bạn và `.env` nằm cạnh chúng (hoặc các file bạn đã truyền bằng
-`--env-file`), không bao giờ đọc shell mà bạn dùng để khởi động CashPilot. Giả sử bạn khởi động nó bằng `CASHPILOT_UI_PORT=8088 docker compose up -d`.
+`--env-file`), không bao giờ đọc shell mà bạn dùng để khởi động CashPilotClub. Giả sử bạn khởi động nó bằng `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Bản cập nhật sẽ đưa bảng điều khiển về lại cổng 8080, nên nó dừng lại và cho bạn biết lý do
 thay vì làm vậy. Hãy đưa giá trị đó vào `.env` và nút sẽ hoạt động.
 
-Mỗi máy chủ bắt đầu ở **Announce only** (Chỉ thông báo): CashPilot hiển thị các bản phát hành mới của nó và không bao giờ cập nhật nó. Đặt **Updates from CashPilot** (Cập nhật từ CashPilot) thành **Allowed** (Cho phép) cho máy chủ đó trong cùng thẻ để có nút.
+Mỗi máy chủ bắt đầu ở **Announce only** (Chỉ thông báo): CashPilotClub hiển thị các bản phát hành mới của nó và không bao giờ cập nhật nó. Đặt **Updates from CashPilotClub** (Cập nhật từ CashPilotClub) thành **Allowed** (Cho phép) cho máy chủ đó trong cùng thẻ để có nút.
 
 !!! note "Bạn **không** cần build lại"
-    CashPilot phát hành sẵn các image đa kiến trúc trên Docker Hub
+    CashPilotClub phát hành sẵn các image đa kiến trúc trên Docker Hub
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` chỉ liên quan nếu bạn cố ý
@@ -229,15 +229,15 @@ ví dụ với một mục cron hằng ngày:
 ```
 
 Hoặc chạy một công cụ tự cập nhật như [Watchtower](https://containrrr.dev/watchtower/)
-hay [Diun](https://crazymax.dev/diun/) cho các container CashPilot. Những công cụ này
-là tùy chọn. CashPilot không đi kèm trình cập nhật nào.
+hay [Diun](https://crazymax.dev/diun/) cho các container CashPilotClub. Những công cụ này
+là tùy chọn. CashPilotClub không đi kèm trình cập nhật nào.
 
 ### Dọn dẹp image cũ { #cleaning-up-old-images }
 
-CashPilot chỉ xóa một image sau khi một [bản cập nhật image ứng dụng](image-updates.md)
+CashPilotClub chỉ xóa một image sau khi một [bản cập nhật image ứng dụng](image-updates.md)
 đã thay thế nó, và chỉ trên worker có Docker socket gốc. Ngoài trường hợp đó, mỗi lần cập nhật và mỗi lần triển khai lại
 có thể để lại image trước đó trên đĩa. Trên một đội máy thử nghiệm gồm ba máy chủ, các image
-CashPilot và ứng dụng kiếm tiền cũ tổng cộng khoảng 3 GB. Con số đó nhỏ so với
+CashPilotClub và ứng dụng kiếm tiền cũ tổng cộng khoảng 3 GB. Con số đó nhỏ so với
 những gì các chương trình khác trên cùng máy chủ thường để lại, nên hãy xem
 toàn bộ máy chủ:
 
@@ -247,7 +247,7 @@ docker system df
 
 Giá trị `RECLAIMABLE` trên dòng `Images` là dung lượng Docker có thể giải phóng.
 
-**Vì sao CashPilot không làm việc này cho bạn.** Worker kết nối tới Docker qua
+**Vì sao CashPilotClub không làm việc này cho bạn.** Worker kết nối tới Docker qua
 socket proxy. Với image, proxy cho phép nó kéo một image và đọc một image theo tên,
 ngoài ra không gì khác. Nó không thể liệt kê image của máy chủ hay xóa image nào. Một worker
 làm được điều đó cũng sẽ thấy và xóa được image của mọi chương trình khác trên máy chủ.
@@ -280,7 +280,7 @@ Trong cron, `--force` bỏ qua bước xác nhận.
     và image bạn tự build trên máy mà không thể kéo lại.
 
 **Bước 2: xóa các tag đã ghim cũ.** Một image được ghim vào một phiên bản vẫn giữ tag
-sau khi bạn chuyển sang phiên bản mới hơn, nên `prune` bỏ qua nó. Các image CashPilot sau
+sau khi bạn chuyển sang phiên bản mới hơn, nên `prune` bỏ qua nó. Các image CashPilotClub sau
 được ghim:
 
 | Kho | Cái gì ghim nó |
@@ -330,7 +330,7 @@ Hãy kiểm tra dung lượng trống trên hệ thống file chứa thư mục 
 
 ## Các dịch vụ được hỗ trợ { #supported-services }
 
-CashPilot hỗ trợ **<!-- n:live -->66<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
+CashPilotClub hỗ trợ **<!-- n:live -->66<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
 
 - **Chia sẻ băng thông** (<!-- n:bandwidth -->19<!-- /n -->): chia sẻ băng thông internet của bạn để có thu nhập thụ động
 - **DePIN** (<!-- n:depin -->17<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
@@ -339,7 +339,7 @@ CashPilot hỗ trợ **<!-- n:live -->66<!-- /n --> dịch vụ** đang hoạt �
 - **Đào coin** (<!-- n:mining -->19<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
 - **Cảm biến**: truyền dữ liệu hiệu chỉnh GNSS từ một [trạm onocoy](guides/onocoy.md)
 
-Trong số đó, **<!-- n:docker -->32<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->31<!-- /n --> dịch vụ bên ngoài (<!-- n:extension -->20<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập. <!-- n:manual_miners -->3<!-- /n --> mục đào coin khác có liên kết đến hướng dẫn thiết lập bên ngoài và trang tổng quan của nhà cung cấp.
+Trong số đó, **<!-- n:docker -->32<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->31<!-- /n --> dịch vụ bên ngoài (<!-- n:extension -->20<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilotClub đọc số dư của chúng ở những nơi có bộ thu thập. <!-- n:manual_miners -->3<!-- /n --> mục đào coin khác có liên kết đến hướng dẫn thiết lập bên ngoài và trang tổng quan của nhà cung cấp.
 
 Xem toàn bộ danh mục trong mục [Hướng dẫn dịch vụ](guides/index.md).
 
@@ -349,4 +349,4 @@ Xem toàn bộ danh mục trong mục [Hướng dẫn dịch vụ](guides/index.
 - [Quản lý đội máy](fleet.md) -- Triển khai trên nhiều máy chủ
 - [Bảo vệ mạng gia đình](home-network-security.md) -- Giữ các container tránh xa LAN của bạn, và khi nào gVisor có ích
 - [Hướng dẫn dịch vụ](guides/index.md) -- Hướng dẫn cài đặt chi tiết cho từng dịch vụ
-- [Gỡ bỏ hoàn toàn CashPilot](uninstall.md) -- Xóa mọi thứ nó đã tạo, để bắt đầu lại hoặc để rời đi
+- [Gỡ bỏ hoàn toàn CashPilotClub](uninstall.md) -- Xóa mọi thứ nó đã tạo, để bắt đầu lại hoặc để rời đi

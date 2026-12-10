@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # 工作原理 { #how-it-works }
 
-CashPilot 采用 **UI + 工作节点**拆分架构。UI 从不接触 Docker：所有容器操作都经由工作节点完成。这种分离是核心设计原则，也是多服务器机群管理得以实现的基础。
+CashPilotClub 采用 **UI + 工作节点**拆分架构。UI 从不接触 Docker：所有容器操作都经由工作节点完成。这种分离是核心设计原则，也是多服务器机群管理得以实现的基础。
 
 ## 组件 { #components }
 
 | 组件 | 镜像 | 端口 | Docker 访问 | 用途 |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | 无 | Web 仪表板、收益采集、服务目录、凭据存储、计划任务 |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | 经由 `cashpilot-socket-proxy` | Docker 容器生命周期、健康状况报告、向 UI 发送心跳 |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | 无 | Web 仪表板、收益采集、服务目录、凭据存储、计划任务 |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | 经由 `cashpilot-socket-proxy` | Docker 容器生命周期、健康状况报告、向 UI 发送心跳 |
 
 **没有独立模式**。每台运行 Docker 容器的服务器都需要一个工作节点。UI 是纯粹的仪表板/调度器：它可以运行在任何机器上，包括没有 Docker 的机器。
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

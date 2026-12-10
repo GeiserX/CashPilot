@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # 常见问题 { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-请把这个值保留在 `.env` 中，或者把它移到密钥文件中（[指南](encryption-key.md)）。CashPilot 不会把来自该变量的密钥写入 `/data`，所以之后如果启动时没有这个变量，就没有能读取已恢复凭据的密钥，CashPilot 会拒绝启动。`/data` 中的文件始终优先于环境变量，所以在已经有密钥的实例上设置 `CASHPILOT_ENCRYPTION_KEY` 不会改变任何东西，是安全的。如果某个密钥无法解密任何一个已存储的凭据，启动就会停止，因此错误的值不会蒙混过关。
+请把这个值保留在 `.env` 中，或者把它移到密钥文件中（[指南](encryption-key.md)）。CashPilotClub 不会把来自该变量的密钥写入 `/data`，所以之后如果启动时没有这个变量，就没有能读取已恢复凭据的密钥，CashPilotClub 会拒绝启动。`/data` 中的文件始终优先于环境变量，所以在已经有密钥的实例上设置 `CASHPILOT_ENCRYPTION_KEY` 不会改变任何东西，是安全的。如果某个密钥无法解密任何一个已存储的凭据，启动就会停止，因此错误的值不会蒙混过关。
 
 要让密钥永久留在数据文件夹之外，请参阅[数据文件夹之外的加密密钥](encryption-key.md)。
 
-如果 CashPilot 根本无法把密钥写入磁盘（因为 `/data` 不可写或未挂载），它会拒绝启动，而不是用一个下次重启就会消失的密钥加密你的凭据。如果这确实是你想要的，请设置 `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`。
+如果 CashPilotClub 根本无法把密钥写入磁盘（因为 `/data` 不可写或未挂载），它会拒绝启动，而不是用一个下次重启就会消失的密钥加密你的凭据。如果这确实是你想要的，请设置 `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`。
 
 <a id="forgot-password"></a>
 
 ### 忘记密码或用户名 { #forgot-password-or-username }
 
-CashPilot 没有通过电子邮件重置的功能。由运行服务器的人从 CashPilot UI 容器的控制台重置密码。你的服务、收益和已保存的凭据不受影响：它们是用 `/data/.fernet_key` 加密的，而不是用你的密码。
+CashPilotClub 没有通过电子邮件重置的功能。由运行服务器的人从 CashPilotClub UI 容器的控制台重置密码。你的服务、收益和已保存的凭据不受影响：它们是用 `/data/.fernet_key` 加密的，而不是用你的密码。
 
-`python -m app.users` 命令需要 CashPilot 2.3 或更高版本。在 2.2 或更早版本上，它会以 `No module named app.users` 失败。请先更新：使用 Docker Compose 时，把 `drumsergio/cashpilot` 和 `drumsergio/cashpilot-worker` 的标签改为 `2.3` 或更高（像 `2.2` 或 `2.2.9` 这样的固定标签会一直停留在那个版本），然后运行 `docker compose up -d`（[更新 CashPilot](getting-started.md#updating-cashpilot)）。在 Unraid 上，更新该容器。
+`python -m app.users` 命令需要 CashPilotClub 2.3 或更高版本。在 2.2 或更早版本上，它会以 `No module named app.users` 失败。请先更新：使用 Docker Compose 时，把 `drumsergio/cashpilot` 和 `drumsergio/cashpilot-worker` 的标签改为 `2.3` 或更高（像 `2.2` 或 `2.2.9` 这样的固定标签会一直停留在那个版本），然后运行 `docker compose up -d`（[更新 CashPilotClub](getting-started.md#updating-cashpilot)）。在 Unraid 上，更新该容器。
 
 1. 列出账户。这也会显示你忘记的用户名。用户名区分大小写。
 
@@ -68,7 +68,7 @@ CashPilot 没有通过电子邮件重置的功能。由运行服务器的人从 
 3. 如果可能有其他人访问过该账户，请现在重启 UI 容器（`docker restart cashpilot-ui`）。仍以该用户身份登录的浏览器只有在重启后才会退出登录。如果你只是忘记了密码，重启是可选的。
 4. 用新密码登录，然后从头像菜单（右上角）的 **Change password** (修改密码) 修改它。
 
-容器名称取决于你安装 CashPilot 的方式：
+容器名称取决于你安装 CashPilotClub 的方式：
 
 | 安装方式 | UI 容器 |
 |---|---|
@@ -119,19 +119,19 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **不要**删除数据卷：那会抹掉 `/data/.fernet_key`，并连带抹掉每一个已保存的凭据。也**不要**从 `users` 表中删除行。
 
-**如何彻底删除 CashPilot？**
+**如何彻底删除 CashPilotClub？**
 
-`docker compose down -v` 只会删除 CashPilot 自己的容器。它部署的服务会继续运行，它们的数据、隔离网络和一个防火墙表也会保留下来。[彻底删除 CashPilot](uninstall.md) 会删除所有这些内容，说明哪些东西会永久丢失，并演示如何确认没有任何残留。
+`docker compose down -v` 只会删除 CashPilotClub 自己的容器。它部署的服务会继续运行，它们的数据、隔离网络和一个防火墙表也会保留下来。[彻底删除 CashPilotClub](uninstall.md) 会删除所有这些内容，说明哪些东西会永久丢失，并演示如何确认没有任何残留。
 
 **安全性如何？**
 
-CashPilot 部署的每个服务都运行在自己的容器中，所有 Linux capability 都被移除（少数服务只加回它们声明的那些），并设置了 `--security-opt no-new-privileges`，所以容器内的进程无法提升权限。除了服务声明的卷之外，容器看不到你的主机文件系统。在新安装中，工作节点还会用隔离墙把它们与你的 LAN、主机、tailnet 和云元数据隔开，因此它们只能访问互联网，访问不到任何本地资源（[网络隔离](isolation.md)）。在 Podman 上没有隔离墙：收益应用运行在 Podman 的默认网络上，可以访问你的 LAN，**Fleet** (机群) 页面会对此给出提示（[网络隔离](isolation.md)列出了可选方案）。从 1.70 之前的版本升级而来的安装，会把收益应用留在 Docker 的默认网桥上，可以访问你的 LAN，直到你在 **Fleet** (机群) 页面上点击 **Turn on isolation** (开启隔离)。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会一直留在主机网络上，直到你重新部署它（[把你的 Mysterium 节点移到隔离墙之后](mysterium-fence.md)）。[保护你的家庭网络](home-network-security.md)介绍了另一种做法：为你自己的网桥设置防火墙。服务凭据使用 Fernet 对称加密进行静态加密。UI 没有 Docker 访问权限。使用随附的 compose 文件时，工作节点从不会拿到原始的 Docker socket：它通过 `cashpilot-socket-proxy` 访问 Docker，该代理拒绝特权容器以及对 `/` 或 socket 的绑定（除非你把其中之一，或 socket 之上的某个文件夹，写进 `CASHPILOT_PROXY_BIND_MOUNTS` 或 `CASHPILOT_COMPOSE_DIR`：代理会照单全收），并把工作节点限制在带有其所有者标签的容器、卷和网络上（[安全默认设置](security-defaults.md)）。TrueNAS 应用，以及在代理模板推出之前安装的 Unraid 工作节点，仍然在工作节点中挂载原始 socket，这相当于主机上的 root（[应用商店](app-stores.md)）。
+CashPilotClub 部署的每个服务都运行在自己的容器中，所有 Linux capability 都被移除（少数服务只加回它们声明的那些），并设置了 `--security-opt no-new-privileges`，所以容器内的进程无法提升权限。除了服务声明的卷之外，容器看不到你的主机文件系统。在新安装中，工作节点还会用隔离墙把它们与你的 LAN、主机、tailnet 和云元数据隔开，因此它们只能访问互联网，访问不到任何本地资源（[网络隔离](isolation.md)）。在 Podman 上没有隔离墙：收益应用运行在 Podman 的默认网络上，可以访问你的 LAN，**Fleet** (机群) 页面会对此给出提示（[网络隔离](isolation.md)列出了可选方案）。从 1.70 之前的版本升级而来的安装，会把收益应用留在 Docker 的默认网桥上，可以访问你的 LAN，直到你在 **Fleet** (机群) 页面上点击 **Turn on isolation** (开启隔离)。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会一直留在主机网络上，直到你重新部署它（[把你的 Mysterium 节点移到隔离墙之后](mysterium-fence.md)）。[保护你的家庭网络](home-network-security.md)介绍了另一种做法：为你自己的网桥设置防火墙。服务凭据使用 Fernet 对称加密进行静态加密。UI 没有 Docker 访问权限。使用随附的 compose 文件时，工作节点从不会拿到原始的 Docker socket：它通过 `cashpilot-socket-proxy` 访问 Docker，该代理拒绝特权容器以及对 `/` 或 socket 的绑定（除非你把其中之一，或 socket 之上的某个文件夹，写进 `CASHPILOT_PROXY_BIND_MOUNTS` 或 `CASHPILOT_COMPOSE_DIR`：代理会照单全收），并把工作节点限制在带有其所有者标签的容器、卷和网络上（[安全默认设置](security-defaults.md)）。TrueNAS 应用，以及在代理模板推出之前安装的 Unraid 工作节点，仍然在工作节点中挂载原始 socket，这相当于主机上的 root（[应用商店](app-stores.md)）。
 
-尽管如此，没有任何配置是万无一失的。你运行的仍然是会把外部流量转发经过你网络的第三方软件。与直接在主机上运行这些服务相比，Docker 隔离大大缩小了攻击面，但并不能消除所有风险。我们建议在专用机器或 VLAN 上运行 CashPilot，及时更新 Docker 和主机操作系统，并在部署任何服务之前审查其开源代码。
+尽管如此，没有任何配置是万无一失的。你运行的仍然是会把外部流量转发经过你网络的第三方软件。与直接在主机上运行这些服务相比，Docker 隔离大大缩小了攻击面，但并不能消除所有风险。我们建议在专用机器或 VLAN 上运行 CashPilotClub，及时更新 Docker 和主机操作系统，并在部署任何服务之前审查其开源代码。
 
 **服务容器崩溃了会怎样？**
 
-CashPilot 会持续监控容器健康状况。如果服务容器意外退出，它会被自动重启。仪表板会显示每个运行中服务的运行时间和健康状况。
+CashPilotClub 会持续监控容器健康状况。如果服务容器意外退出，它会被自动重启。仪表板会显示每个运行中服务的运行时间和健康状况。
 
 **重新部署后，我的 Mysterium 节点无法启动。为什么？**
 
@@ -139,7 +139,7 @@ CashPilot 会持续监控容器健康状况。如果服务容器意外退出，�
 
 **我的代理副本在运行，但什么也赚不到。为什么？**
 
-代理可能拒绝连接到该收益应用的服务器，或者只允许 80 和 443 端口。CashPilot 的 **Test** (测试) 只检查代理能否访问互联网。[通过代理探测收益应用的服务器](proxies.md#probe-an-earners-servers-through-the-proxy)演示了如何检查收益应用自己的主机和端口。
+代理可能拒绝连接到该收益应用的服务器，或者只允许 80 和 443 端口。CashPilotClub 的 **Test** (测试) 只检查代理能否访问互联网。[通过代理探测收益应用的服务器](proxies.md#probe-an-earners-servers-through-the-proxy)演示了如何检查收益应用自己的主机和端口。
 
 **哪些服务比较重，应该在哪里运行？**
 
@@ -149,7 +149,7 @@ CashPilot 会持续监控容器健康状况。如果服务容器意外退出，�
 
 ### Docker 更新后工作节点失去了 Docker { #the-worker-lost-docker-after-a-docker-update }
 
-**你看到的现象。** 工作节点在 **Fleet** (机群) 页面上保持在线，但 CashPilot 无法启动、停止或更新它的容器。**Fleet** (机群) 页面会在该工作节点旁显示 **Docker unreachable** (无法访问 Docker)。10 分钟后，工作节点的健康检查失败（`docker ps` 显示工作节点为 `unhealthy`）。30 分钟后，铃铛和你的通知会提示该工作节点无法访问 Docker。`docker logs cashpilot-socket-proxy` 显示 `upstream Docker socket unreachable`，使用当前的 compose 文件时，`docker ps` 会在大约 3 分钟内显示代理为 `unhealthy`。你的收益应用会继续运行。
+**你看到的现象。** 工作节点在 **Fleet** (机群) 页面上保持在线，但 CashPilotClub 无法启动、停止或更新它的容器。**Fleet** (机群) 页面会在该工作节点旁显示 **Docker unreachable** (无法访问 Docker)。10 分钟后，工作节点的健康检查失败（`docker ps` 显示工作节点为 `unhealthy`）。30 分钟后，铃铛和你的通知会提示该工作节点无法访问 Docker。`docker logs cashpilot-socket-proxy` 显示 `upstream Docker socket unreachable`，使用当前的 compose 文件时，`docker ps` 会在大约 3 分钟内显示代理为 `unhealthy`。你的收益应用会继续运行。
 
 **原因。** 随附的 compose 文件把 socket 文件 `/var/run/docker.sock` 绑定到 `cashpilot-socket-proxy` 中。文件绑定只持有那一个文件。Docker 更新（例如 `unattended-upgrades` 安装新的 `docker-ce`）会重启 Docker，而 Docker 会在同一路径上创建一个新的 socket 文件。开启 Docker 的 live-restore 时，代理会在这次重启中继续运行，并保留旧文件。旧文件上不再有任何东西应答。
 
@@ -188,4 +188,4 @@ docker restart cashpilot-socket-proxy
 - 使用 rootless Docker 时，socket 位于 `/run/user/<your uid>`，那是一个单独的挂载。请把该文件夹用作 `source`。
 - 在 Podman 上，请保留文件绑定。我们还没有在那里测试过文件夹绑定。
 
-随附的文件保留文件绑定，因为文件夹绑定需要 Compose 2.30 和 Linux，而 CashPilot 也支持更早的 Compose 版本和 Docker Desktop。你下载的较新 compose 文件不包含你的修改，所以替换文件后请再改一次。
+随附的文件保留文件绑定，因为文件夹绑定需要 Compose 2.30 和 Linux，而 CashPilotClub 也支持更早的 Compose 版本和 Docker Desktop。你下载的较新 compose 文件不包含你的修改，所以替换文件后请再改一次。

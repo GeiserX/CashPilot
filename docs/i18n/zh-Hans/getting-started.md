@@ -1,5 +1,5 @@
 ---
-source_hash: 394dce27a20d
+source_hash: bcbdbb904f57
 ---
 # 快速入门 { #getting-started }
 
@@ -19,15 +19,15 @@ source_hash: 394dce27a20d
     ```
 
 - 一台 Linux、macOS 或 Windows 主机（amd64 或 arm64）
-- 至少 1 GB 可用内存，供 CashPilot 及其管理的服务使用
-- **每台 Docker 主机只运行一个 CashPilot。** 见下面的警告。
+- 至少 1 GB 可用内存，供 CashPilotClub 及其管理的服务使用
+- **每台 Docker 主机只运行一个 CashPilotClub。** 见下面的警告。
 
-!!! warning "每台 Docker 主机只运行一个 CashPilot"
-    不要在同一台 Docker 主机上运行两套 CashPilot。compose 文件
+!!! warning "每台 Docker 主机只运行一个 CashPilotClub"
+    不要在同一台 Docker 主机上运行两套 CashPilotClub。compose 文件
     使用固定的容器名（`cashpilot-ui`、`cashpilot-worker`、
     `cashpilot-socket-proxy`），所以第二份文件会因名称冲突而失败。
     即使你改名绕过这一点，两套安装仍然共用这台主机。每个工作节点都会管理
-    所有带有 CashPilot 标签的容器，不管是哪套安装创建的。因此每个仪表板
+    所有带有 CashPilotClub 标签的容器，不管是哪套安装创建的。因此每个仪表板
     都会列出、停止并替换另一套的收益应用。两者还会共用
     `cashpilot-isolated` 网络、收益应用的名称（`cashpilot-<service>`）、
     它们的主机端口以及 `mysterium-data` 这样的卷。要装第二套，
@@ -74,7 +74,7 @@ source_hash: 394dce27a20d
     保留你自己修改过的端口映射：应用内更新也接受它。
 
 !!! warning "首次运行需要设置令牌"
-    首次启动时，CashPilot 会生成一个一次性设置令牌，并把它打印到 **cashpilot-ui** 容器的日志中：
+    首次启动时，CashPilotClub 会生成一个一次性设置令牌，并把它打印到 **cashpilot-ui** 容器的日志中：
 
     ```bash
     docker compose logs cashpilot-ui
@@ -97,7 +97,7 @@ source_hash: 394dce27a20d
 
 ### 4. 用向导添加服务 { #4-add-services-with-the-wizard }
 
-所有者账户创建后，**Add services** (添加服务) 会打开设置向导；之后，顶栏中的 **+ Add service** (+ 添加服务) 按钮可以再次打开它。先选类别，再选服务。对每个服务，向导都会显示一个 **Sign Up** (注册) 链接，只询问该服务需要的凭据（邮箱和密码、API 令牌等），并让你选择在哪些工作节点上运行它。点击 **Deploy** (部署)，CashPilot 就会拉取镜像、创建容器并开始监控它。
+所有者账户创建后，**Add services** (添加服务) 会打开设置向导；之后，顶栏中的 **+ Add service** (+ 添加服务) 按钮可以再次打开它。先选类别，再选服务。对每个服务，向导都会显示一个 **Sign Up** (注册) 链接，只询问该服务需要的凭据（邮箱和密码、API 令牌等），并让你选择在哪些工作节点上运行它。点击 **Deploy** (部署)，CashPilotClub 就会拉取镜像、创建容器并开始监控它。
 
 ### 5. 在仪表板上查看 { #5-watch-it-on-the-dashboard }
 
@@ -107,8 +107,8 @@ source_hash: 394dce27a20d
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilot UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilot Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -165,7 +165,7 @@ UI 在容器内的 Web 端口固定为 `8080`（通过容器的 `CMD` 设置）�
     而这两点正是[安全默认设置](security-defaults.md)页面告诉你不要做的。
 
 !!! warning "Docker Socket 访问"
-    工作节点通过 Docker 管理服务容器，但它不挂载 `/var/run/docker.sock`。`cashpilot-socket-proxy` 容器持有该 socket，只把工作节点发出的调用传过去，并拒绝特权容器以及你未列出的主机文件夹绑定（[它拒绝什么](security-defaults.md#docker-socket-proxy)）。应用内更新需要主动开启：只有在 compose 文件旁边的 `.env` 中写入 `CASHPILOT_COMPOSE_DIR=<this folder>` 时它才会运行，而这个设置允许容器绑定该文件夹，会削弱代理的保护（[这样做的代价](security-defaults.md#docker-socket-proxy)）。不设置它，并用 `docker compose pull && docker compose up -d` 更新。工作节点仍然控制主机上的每一个容器，所以为了最佳安全性，请在专用机器或 VLAN 上运行 CashPilot。
+    工作节点通过 Docker 管理服务容器，但它不挂载 `/var/run/docker.sock`。`cashpilot-socket-proxy` 容器持有该 socket，只把工作节点发出的调用传过去，并拒绝特权容器以及你未列出的主机文件夹绑定（[它拒绝什么](security-defaults.md#docker-socket-proxy)）。应用内更新需要主动开启：只有在 compose 文件旁边的 `.env` 中写入 `CASHPILOT_COMPOSE_DIR=<this folder>` 时它才会运行，而这个设置允许容器绑定该文件夹，会削弱代理的保护（[这样做的代价](security-defaults.md#docker-socket-proxy)）。不设置它，并用 `docker compose pull && docker compose up -d` 更新。工作节点仍然控制主机上的每一个容器，所以为了最佳安全性，请在专用机器或 VLAN 上运行 CashPilotClub。
 
 !!! tip "密钥的持久保存"
     凭据用 `CASHPILOT_ENCRYPTION_KEY` 加密，**而不是** `CASHPILOT_SECRET_KEY`，后者只用于签名登录会话。加密密钥在首次运行时自动生成，并保存在 `/data/.fernet_key`。**请备份这个文件。** 如果卷在没有它的情况下被重建，就会生成新的密钥，所有已存储的凭据都将永久无法读取。设置 `CASHPILOT_ENCRYPTION_KEY` 是为了恢复那份备份；密钥文件始终优先，所以在一个正常的实例上设置它不会改变任何东西。
@@ -173,7 +173,7 @@ UI 在容器内的 Web 端口固定为 `8080`（通过容器的 `CMD` 设置）�
 !!! tip "UI 中的密码和机密"
     你可以随时从头像菜单 -> **Change password** (修改密码) 修改自己的密码（所有角色都可用）；这会让你的其他会话退出登录。在 **Settings** (设置) 中，已存储的机密是只写的：输入一个值来修改它，或者把字段留空以保留现有的值。已保存的凭据永远不会发回浏览器。
 
-## 更新 CashPilot { #updating-cashpilot }
+## 更新 CashPilotClub { #updating-cashpilot }
 
 compose 文件固定的是一个 major.minor 系列，例如 `drumsergio/cashpilot:X.Y`，所以 `pull` 会获取该系列最新的补丁版本：
 
@@ -190,14 +190,14 @@ docker compose up -d
 **从仪表板更新。** **Settings** (设置)、**About and updates** (关于与更新) 会通过一个短时存在的辅助容器
 替你运行同样的两条命令。辅助容器读取你的
 compose 文件以及它们旁边的 `.env`（或你通过
-`--env-file` 传入的文件），从不读取你启动 CashPilot 时所用的 shell。假设你用 `CASHPILOT_UI_PORT=8088 docker compose up -d` 启动了它。
+`--env-file` 传入的文件），从不读取你启动 CashPilotClub 时所用的 shell。假设你用 `CASHPILOT_UI_PORT=8088 docker compose up -d` 启动了它。
 更新会把仪表板放回 8080，所以它会停下来并告诉你原因，
 而不会继续。把这个值写进 `.env`，按钮就能正常工作。
 
-每台服务器都从 **Announce only**（仅通知）开始：CashPilot 会显示它的新版本，但从不更新它。要出现按钮，请在同一张卡片中把该服务器的 **Updates from CashPilot**（来自 CashPilot 的更新）设为 **Allowed**（允许）。
+每台服务器都从 **Announce only**（仅通知）开始：CashPilotClub 会显示它的新版本，但从不更新它。要出现按钮，请在同一张卡片中把该服务器的 **Updates from CashPilotClub**（来自 CashPilotClub 的更新）设为 **Allowed**（允许）。
 
 !!! note "你**不**需要重新构建"
-    CashPilot 在 Docker Hub 上提供预构建的多架构镜像
+    CashPilotClub 在 Docker Hub 上提供预构建的多架构镜像
     （[`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot)、
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)）。
     只有当你有意用 `docker-compose.build.yml` 从源码构建时，`docker compose build` / `--build`
@@ -226,16 +226,16 @@ compose 文件以及它们旁边的 `.env`（或你通过
 0 4 * * *  cd /path/to/cashpilot && docker compose pull && docker compose up -d
 ```
 
-或者针对 CashPilot 容器运行一个自动更新工具，例如 [Watchtower](https://containrrr.dev/watchtower/)
+或者针对 CashPilotClub 容器运行一个自动更新工具，例如 [Watchtower](https://containrrr.dev/watchtower/)
 或 [Diun](https://crazymax.dev/diun/)。这些
-都是可选的。CashPilot 不自带更新工具。
+都是可选的。CashPilotClub 不自带更新工具。
 
 ### 清理旧镜像 { #cleaning-up-old-images }
 
-CashPilot 只有在[应用镜像更新](image-updates.md)替换了某个镜像之后才会删除它，
+CashPilotClub 只有在[应用镜像更新](image-updates.md)替换了某个镜像之后才会删除它，
 而且只在拥有原始 Docker socket 的工作节点上这样做。除此之外，每次更新和每次重新部署
 都可能把上一个镜像留在磁盘上。在一个由三台服务器组成的测试机群上，旧的
-CashPilot 和收益应用镜像总共约 3 GB。与同一主机上其他程序通常留下的东西相比，
+CashPilotClub 和收益应用镜像总共约 3 GB。与同一主机上其他程序通常留下的东西相比，
 这并不大，所以请查看
 整台主机：
 
@@ -245,7 +245,7 @@ docker system df
 
 `Images` 行上的 `RECLAIMABLE` 值就是 Docker 可以释放的空间。
 
-**为什么 CashPilot 不替你做这件事。** 工作节点通过
+**为什么 CashPilotClub 不替你做这件事。** 工作节点通过
 socket 代理访问 Docker。对于镜像，代理只允许它拉取一个镜像和按名称读取一个镜像，
 别的都不行。它无法列出主机的镜像，也无法删除镜像。一个能够做到这些的工作节点
 也会看到并删除主机上所有其他程序的镜像。
@@ -277,7 +277,7 @@ docker image prune
     以及你在本地构建、无法再次拉取的镜像。
 
 **第 2 步：删除旧的固定标签。** 固定到某个版本的镜像在你
-换到更新版本后仍保留它的标签，所以 `prune` 会跳过它。以下 CashPilot 镜像
+换到更新版本后仍保留它的标签，所以 `prune` 会跳过它。以下 CashPilotClub 镜像
 是固定的：
 
 | 仓库 | 由什么固定 |
@@ -325,7 +325,7 @@ Docker 的数据根目录下，但并不总是如此。`docker info --format '{{
 
 ## 支持的服务 { #supported-services }
 
-CashPilot 支持 **<!-- n:live -->66<!-- /n --> 个**处于活跃或测试阶段的服务，分为六个类别：
+CashPilotClub 支持 **<!-- n:live -->66<!-- /n --> 个**处于活跃或测试阶段的服务，分为六个类别：
 
 - **带宽共享**（<!-- n:bandwidth -->19<!-- /n -->）：共享你的互联网带宽，获得被动收入
 - **DePIN**（<!-- n:depin -->17<!-- /n -->）：去中心化物理基础设施网络
@@ -334,7 +334,7 @@ CashPilot 支持 **<!-- n:live -->66<!-- /n --> 个**处于活跃或测试阶段
 - **挖矿**（<!-- n:mining -->19<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
 - **传感器**：从 [onocoy 基站](guides/onocoy.md)流式传输 GNSS 校正数据
 
-其中，**<!-- n:docker -->32<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪 <!-- n:tracked -->31<!-- /n --> 个（<!-- n:extension -->20<!-- /n --> 个浏览器扩展、应用或自行管理的节点、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。 另外有 <!-- n:manual_miners -->3<!-- /n --> 个挖矿条目提供外部配置指南和服务商面板的链接。
+其中，**<!-- n:docker -->32<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪 <!-- n:tracked -->31<!-- /n --> 个（<!-- n:extension -->20<!-- /n --> 个浏览器扩展、应用或自行管理的节点、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilotClub 会读取它们的余额。 另外有 <!-- n:manual_miners -->3<!-- /n --> 个挖矿条目提供外部配置指南和服务商面板的链接。
 
 在[服务指南](guides/index.md)部分浏览完整目录。
 
@@ -344,4 +344,4 @@ CashPilot 支持 **<!-- n:live -->66<!-- /n --> 个**处于活跃或测试阶段
 - [机群管理](fleet.md) -- 在多台服务器上部署
 - [保护你的家庭网络](home-network-security.md) -- 让容器远离你的 LAN，以及 gVisor 何时有用
 - [服务指南](guides/index.md) -- 每个服务的详细设置说明
-- [彻底删除 CashPilot](uninstall.md) -- 删除它创建的一切，以便重新开始或彻底离开
+- [彻底删除 CashPilotClub](uninstall.md) -- 删除它创建的一切，以便重新开始或彻底离开

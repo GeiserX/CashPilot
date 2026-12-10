@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Nasıl çalışır { #how-it-works }
 
-CashPilot, ayrık bir **arayüz + worker** mimarisi kullanır. Arayüz Docker'a hiçbir zaman dokunmaz -- tüm konteyner işlemleri worker'lar üzerinden yapılır. Bu ayrım temel bir tasarım ilkesidir ve çok sunuculu filo yönetimini mümkün kılan şey de budur.
+CashPilotClub, ayrık bir **arayüz + worker** mimarisi kullanır. Arayüz Docker'a hiçbir zaman dokunmaz -- tüm konteyner işlemleri worker'lar üzerinden yapılır. Bu ayrım temel bir tasarım ilkesidir ve çok sunuculu filo yönetimini mümkün kılan şey de budur.
 
 ## Bileşenler { #components }
 
 | Bileşen | İmaj | Port | Docker erişimi | Amaç |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Yok | Web panosu, kazanç toplama, hizmet kataloğu, kimlik bilgisi saklama, zamanlama |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy` üzerinden | Docker konteyner yaşam döngüsü, sağlık bildirimi, arayüze yaşam sinyalleri |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Yok | Web panosu, kazanç toplama, hizmet kataloğu, kimlik bilgisi saklama, zamanlama |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy` üzerinden | Docker konteyner yaşam döngüsü, sağlık bildirimi, arayüze yaşam sinyalleri |
 
 **Bağımsız bir mod yoktur**. Docker konteynerleri çalıştıran her sunucunun bir worker'a ihtiyacı vardır. Arayüz saf bir pano/zamanlayıcıdır -- Docker olmayan bir makine dahil herhangi bir makinede çalışabilir.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

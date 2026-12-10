@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Tari RandomX madenciliği için CPU üzerinde XMRig çalıştırın.
 
-CashPilot’ta kataloğu açın, Madencilik’i ve ardından Kryptex Pool (Tari RandomX) seçeneğini seçin. Madencilik kullanıcı adını ve worker adını girin, ardından çalıştırın.
+CashPilotClub’da kataloğu açın, Madencilik’i ve ardından Kryptex Pool (Tari RandomX) seçeneğini seçin. Madencilik kullanıcı adını ve worker adını girin, ardından çalıştırın.
 
 [Havuz sayfasında kabul edilen payları kontrol edin.](https://pool.kryptex.com/xtm-rx)
 

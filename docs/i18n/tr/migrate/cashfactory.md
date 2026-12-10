@@ -1,16 +1,16 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # CashFactory'den geçiş { #moving-from-cashfactory }
 
-CashPilot, CashFactory'nin `.env` dosyasını okuyabilir ve hizmet oturum bilgilerinizi taşıyabilir,
-böylece onları yeniden yazmanız gerekmez. CashPilot kaydetmeden önce her şeyi siz kontrol edersiniz.
+CashPilotClub, CashFactory'nin `.env` dosyasını okuyabilir ve hizmet oturum bilgilerinizi taşıyabilir,
+böylece onları yeniden yazmanız gerekmez. CashPilotClub kaydetmeden önce her şeyi siz kontrol edersiniz.
 
 ## Başlamadan önce { #before-you-start }
 
-CashPilot sahip hesabına ve en az bir CashPilot worker'ına ihtiyacınız var.
+CashPilotClub sahip hesabına ve en az bir CashPilotClub worker'ına ihtiyacınız var.
 
-Aynı hizmetleri bir makineye CashPilot'tan dağıtmadan önce o makinedeki CashFactory'yi
+Aynı hizmetleri bir makineye CashPilotClub'dan dağıtmadan önce o makinedeki CashFactory'yi
 durdurun. Tek bir bağlantının arkasındaki iki kopya tek bir kopya gibi kazanır ve aynı EarnApp
 cihaz ID'si iki kez çalışmamalıdır. CashFactory klasöründe `docker compose down` çalıştırın.
 CashFactory'nin
@@ -25,7 +25,7 @@ CashFactory klasörünüzdeki `.env` dosyasını, yani
 [örnekten](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env) doldurduğunuz dosyayı kullanın.
 
 Docker Compose bu dosyayı okur ve tek tırnak içinde olmayan değerlerdeki `$` işaretini genişletir.
-Böyle bir değer dosyada göründüğü gibi değildir, bu yüzden CashPilot tahmin yürütmek yerine
+Böyle bir değer dosyada göründüğü gibi değildir, bu yüzden CashPilotClub tahmin yürütmek yerine
 onu yeniden yazmanızı ister.
 
 ## Nasıl içe aktarılır { #how-to-import }
@@ -40,7 +40,7 @@ onu yeniden yazmanızı ister.
 
 ## Neler taşınır { #what-comes-over }
 
-| CashFactory uygulaması | Okunan anahtarlar | CashPilot hizmeti | Neler taşınır |
+| CashFactory uygulaması | Okunan anahtarlar | CashPilotClub hizmeti | Neler taşınır |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | cihaz ID'si, böylece bağlı cihazınız kazanmaya devam eder |
 | `honeygain` | `HONEYGAIN_EMAIL`, `HONEYGAIN_PASSWD` | Honeygain | e-posta, parola |
@@ -58,25 +58,25 @@ sayılır ve yer tutuculardan başka bir şeyi olmayan bir hizmet tablonun dış
 
 ## Hiçbir zaman taşınmayanlar { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot her cihazı çalıştığı worker'ın adıyla adlandırır, böylece iki
+- **`DEVICE_NAME`.** CashPilotClub her cihazı çalıştığı worker'ın adıyla adlandırır, böylece iki
   worker hiçbir zaman aynı adı bildirmez. Eski cihazlarınız, siz onları her sağlayıcının
   panosundan kaldırana kadar orada çevrimdışı olarak listelenmeye devam eder.
 - **Bitping.** CashFactory, Bitping oturum bilgilerini `.env` içinde değil, bir Docker biriminde
   tutar; bu yüzden içe aktarmanın okuyacak bir şeyi yoktur ve Bitping satırı göstermez. Oturum
   bilgilerini Bitping'in dağıtım formuna yazın.
-- **Portainer ve Watchtower.** CashPilot kendi konteynerlerini yönetir ve günceller.
+- **Portainer ve Watchtower.** CashPilotClub kendi konteynerlerini yönetir ve günceller.
 
 ## Kazanç takibi { #earnings-tracking }
 
 Honeygain ve IPRoyal Pawns için konteyner oturum bilgileri aynı zamanda hesap oturum bilgileridir,
-bu yüzden CashPilot, siz onları **Settings** (Ayarlar) içinde zaten ayarlamadıysanız, bunların kazanç
+bu yüzden CashPilotClub, siz onları **Settings** (Ayarlar) içinde zaten ayarlamadıysanız, bunların kazanç
 kimlik bilgilerini de doldurur. Diğer tüm hizmetler için kazanç oturum bilgilerini
 **Settings > Earnings collection** (Ayarlar > Kazanç toplama) içinde ekleyin.
 
 ## Güvenlik { #safety }
 
 - Dosyadaki hiçbir şey çalıştırılmaz veya genişletilmez ve içindeki hiçbir adres çekilmez.
-- Dosya bir kez okunur ve saklanmaz. Kaydettikleriniz, CashPilot'taki diğer tüm kimlik
+- Dosya bir kez okunur ve saklanmaz. Kaydettikleriniz, CashPilotClub'daki diğer tüm kimlik
   bilgileri gibi şifrelenmiş olarak saklanır.
 - Gizli değerler sayfada yalnızca "set" (ayarlı) olarak gösterilir.
 - Kaydedilen içe aktarmalar siz **Forget** (Unut) düğmesine basana kadar içe aktarma sayfasında

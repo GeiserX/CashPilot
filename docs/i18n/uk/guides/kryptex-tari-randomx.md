@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Запустіть XMRig на CPU, щоб майнити Tari RandomX.
 
-У CashPilot відкрийте каталог, виберіть Майнінг, а потім Kryptex Pool (Tari RandomX). Введіть ім’я майнера й ім’я воркера та запустіть майнер.
+У CashPilotClub відкрийте каталог, виберіть Майнінг, а потім Kryptex Pool (Tari RandomX). Введіть ім’я майнера й ім’я воркера та запустіть майнер.
 
 [Перевірте прийняті шари на сторінці пулу.](https://pool.kryptex.com/xtm-rx)
 

@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # 应用商店 { #app-stores }
 
-你可以从多种家庭服务器系统的应用商店安装 CashPilot。
+你可以从多种家庭服务器系统的应用商店安装 CashPilotClub。
 含有本地工作节点的软件包会安装仪表板（`drumsergio/cashpilot`）和工作节点
 （`drumsergio/cashpilot-worker`），工作节点负责启动和停止服务
 容器。Unraid 模板以及 CasaOS 和 Runtipi 软件包也会
@@ -110,13 +110,13 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板会将仪表�
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot 位于 TrueNAS 的 **community** train（应用渠道）中。打开 Apps，再打开 Discover Apps，
+CashPilotClub 位于 TrueNAS 的 **community** train（应用渠道）中。打开 Apps，再打开 Discover Apps，
 然后搜索 **CashPilot**。
 
 应用定义维护在
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot ，并固定
 一个确切的镜像摘要。由 TrueNAS 自己的机器人把它更新到新版本，所以它可能
-比最新的 CashPilot 落后几个版本。
+比最新的 CashPilotClub 落后几个版本。
 
 ## 等待审核 { #waiting-for-review }
 
@@ -143,7 +143,7 @@ https://github.com/GeiserX/CashPilot/releases 上的最新版本。文件中的�
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-CashPilot 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilot 设置令牌，然后设置自己的 CashPilot 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
+CashPilotClub 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilotClub 设置令牌，然后设置自己的 CashPilotClub 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
 
 ## 已准备，尚未提交 { #prepared-not-yet-submitted }
 
@@ -155,7 +155,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 **Settings**、**App stores** 下添加 GeiserX 应用商店：
 https://github.com/GeiserX/runtipi-appstore
 
-其中的 CashPilot 应用会安装同样的 socket 代理。它保留了旧版本的服务名称
+其中的 CashPilotClub 应用会安装同样的 socket 代理。它保留了旧版本的服务名称
 和数据文件夹，所以更新会就地替换它们。
 
 ## 其他系统 { #other-systems }

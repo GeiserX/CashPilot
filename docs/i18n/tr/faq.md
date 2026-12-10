@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # SSS { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-Değeri `.env` dosyasında tutun ya da bir anahtar dosyasına taşıyın ([rehber](encryption-key.md)). CashPilot değişkenden gelen bir anahtarı `/data` içine yazmaz; bu yüzden daha sonra değişken olmadan yapılan bir başlatmada geri yüklenen kimlik bilgilerini okuyabilecek bir anahtar olmaz ve CashPilot başlamayı reddeder. `/data` içindeki dosya her zaman ortam değişkeninden önceliklidir, bu yüzden zaten bir anahtarı olan bir kurulumda `CASHPILOT_ENCRYPTION_KEY` ayarlamak hiçbir şeyi değiştirmez ve güvenlidir. Saklanan kimlik bilgilerinin hiçbirinin şifresini çözemeyen bir anahtar başlatmayı durdurur, bu yüzden yanlış bir değer gözden kaçamaz.
+Değeri `.env` dosyasında tutun ya da bir anahtar dosyasına taşıyın ([rehber](encryption-key.md)). CashPilotClub değişkenden gelen bir anahtarı `/data` içine yazmaz; bu yüzden daha sonra değişken olmadan yapılan bir başlatmada geri yüklenen kimlik bilgilerini okuyabilecek bir anahtar olmaz ve CashPilotClub başlamayı reddeder. `/data` içindeki dosya her zaman ortam değişkeninden önceliklidir, bu yüzden zaten bir anahtarı olan bir kurulumda `CASHPILOT_ENCRYPTION_KEY` ayarlamak hiçbir şeyi değiştirmez ve güvenlidir. Saklanan kimlik bilgilerinin hiçbirinin şifresini çözemeyen bir anahtar başlatmayı durdurur, bu yüzden yanlış bir değer gözden kaçamaz.
 
 Anahtarı kalıcı olarak veri klasörünün dışında tutmak için [Veri klasörünün dışındaki şifreleme anahtarı](encryption-key.md) sayfasına bakın.
 
-CashPilot anahtarı diske hiç yazamazsa (`/data` yazılamaz veya bağlanmamış olduğu için), kimlik bilgilerinizi bir sonraki yeniden başlatmada kaybolacak bir anahtarla şifrelemek yerine başlamayı reddeder. Gerçekten istediğiniz buysa `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` ayarlayın.
+CashPilotClub anahtarı diske hiç yazamazsa (`/data` yazılamaz veya bağlanmamış olduğu için), kimlik bilgilerinizi bir sonraki yeniden başlatmada kaybolacak bir anahtarla şifrelemek yerine başlamayı reddeder. Gerçekten istediğiniz buysa `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` ayarlayın.
 
 <a id="forgot-password"></a>
 
 ### Parolayı veya kullanıcı adını unuttum { #forgot-password-or-username }
 
-CashPilot'ta e-postayla sıfırlama yoktur. Parolayı, sunucuyu çalıştıran kişi CashPilot UI konteynerinin konsolundan sıfırlar. Hizmetleriniz, kazançlarınız ve kaydedilmiş kimlik bilgileriniz etkilenmez: bunlar parolanızla değil, `/data/.fernet_key` ile şifrelenir.
+CashPilotClub'da e-postayla sıfırlama yoktur. Parolayı, sunucuyu çalıştıran kişi CashPilotClub UI konteynerinin konsolundan sıfırlar. Hizmetleriniz, kazançlarınız ve kaydedilmiş kimlik bilgileriniz etkilenmez: bunlar parolanızla değil, `/data/.fernet_key` ile şifrelenir.
 
-`python -m app.users` komutu CashPilot 2.3 veya daha yenisini gerektirir. 2.2 veya daha eski sürümlerde `No module named app.users` hatasıyla başarısız olur. Önce güncelleyin: Docker Compose ile `drumsergio/cashpilot` ve `drumsergio/cashpilot-worker` etiketlerini `2.3` veya daha yenisine değiştirin (`2.2` ya da `2.2.9` gibi bir sabitleme o sürümde kalır), ardından `docker compose up -d` çalıştırın ([CashPilot'u güncelleme](getting-started.md#updating-cashpilot)). Unraid'de konteyneri güncelleyin.
+`python -m app.users` komutu CashPilotClub 2.3 veya daha yenisini gerektirir. 2.2 veya daha eski sürümlerde `No module named app.users` hatasıyla başarısız olur. Önce güncelleyin: Docker Compose ile `drumsergio/cashpilot` ve `drumsergio/cashpilot-worker` etiketlerini `2.3` veya daha yenisine değiştirin (`2.2` ya da `2.2.9` gibi bir sabitleme o sürümde kalır), ardından `docker compose up -d` çalıştırın ([CashPilotClub'ı güncelleme](getting-started.md#updating-cashpilot)). Unraid'de konteyneri güncelleyin.
 
 1. Hesapları listeleyin. Bu, unuttuğunuz bir kullanıcı adını da gösterir. Kullanıcı adları büyük/küçük harfe duyarlıdır.
 
@@ -68,7 +68,7 @@ CashPilot'ta e-postayla sıfırlama yoktur. Parolayı, sunucuyu çalıştıran k
 3. Hesaba başka birinin erişmiş olma ihtimali varsa UI konteynerini şimdi yeniden başlatın (`docker restart cashpilot-ui`). O kullanıcı olarak hâlâ oturumu açık olan tarayıcıların oturumu yalnızca yeniden başlatmadan sonra kapanır. Yalnızca parolayı unuttuysanız yeniden başlatma isteğe bağlıdır.
 4. Yeni parolayla oturum açın, ardından onu avatar menüsünden (sağ üst) **Change password** (Parolayı değiştir) ile değiştirin.
 
-Konteyner adı CashPilot'u nasıl kurduğunuza bağlıdır:
+Konteyner adı CashPilotClub'ı nasıl kurduğunuza bağlıdır:
 
 | Kurulum | UI konteyneri |
 |---|---|
@@ -119,19 +119,19 @@ Veritabanı olmayan bir yol "no database" hatası verir ve komut orada hiçbir �
 
 Veri birimini **silmeyin**: bu, `/data/.fernet_key` dosyasını ve onunla birlikte kaydedilmiş her kimlik bilgisini siler. `users` tablosundan satır da **silmeyin**.
 
-**CashPilot'u tamamen nasıl kaldırırım?**
+**CashPilotClub'ı tamamen nasıl kaldırırım?**
 
-`docker compose down -v` yalnızca CashPilot'un kendi konteynerlerini kaldırır. Dağıttığı hizmetler çalışmaya devam eder; onların verileri, bariyerli ağ ve bir güvenlik duvarı tablosu yerinde kalır. [CashPilot'u tamamen kaldırma](uninstall.md) sayfası bunların hepsini kaldırır, nelerin kalıcı olarak kaybolduğunu söyler ve geride hiçbir şey kalmadığını nasıl kontrol edeceğinizi gösterir.
+`docker compose down -v` yalnızca CashPilotClub'ın kendi konteynerlerini kaldırır. Dağıttığı hizmetler çalışmaya devam eder; onların verileri, bariyerli ağ ve bir güvenlik duvarı tablosu yerinde kalır. [CashPilotClub'ı tamamen kaldırma](uninstall.md) sayfası bunların hepsini kaldırır, nelerin kalıcı olarak kaybolduğunu söyler ve geride hiçbir şey kalmadığını nasıl kontrol edeceğinizi gösterir.
 
 **Güvenlik ne durumda?**
 
-CashPilot'un dağıttığı her hizmet, tüm Linux yetkileri (capabilities) kaldırılmış olarak (birkaç hizmet yalnızca bildirdiklerini geri ekler) ve `--security-opt no-new-privileges` ayarlanmış olarak kendi konteynerinde çalışır; böylece içerideki bir süreç ayrıcalık kazanamaz. Konteynerler, bir hizmetin bildirdiği birimlerin ötesinde ana makinenizin dosya sistemini göremez. Yeni bir kurulumda worker ayrıca onları LAN'ınızdan, ana makineden, tailnet'inizden ve bulut meta verilerinden bariyerle ayırır; böylece internete ulaşırlar ama yerel hiçbir şeye ulaşmazlar ([Ağ yalıtımı](isolation.md)). Podman'da bariyer kullanılamaz: kazanç uygulamaları LAN'ınıza ulaşabilen Podman'ın varsayılan ağında çalışır ve **Fleet** (Filo) sayfası bunu belirtir (seçenekleri [Ağ yalıtımı](isolation.md) listeler). 1.70'ten önceki bir sürümden yükseltilmiş bir kurulum, **Fleet** (Filo) sayfasında **Turn on isolation** (Yalıtımı aç) düğmesine tıklayana kadar kazanç uygulamalarını LAN'ınıza ulaşabilen Docker'ın varsayılan köprüsünde tutar. 2.0.7'den beri Mysterium da bariyerin arkasında çalışır; 2.0.6 ve öncesiyle dağıtılmış bir düğüm, siz onu yeniden dağıtana kadar ana makinenin ağında kalır ([Mysterium düğümünüzü bariyerin arkasına taşıma](mysterium-fence.md)). [Ev ağınızı koruma](home-network-security.md) sayfası bunun yerine kendi köprünüzü güvenlik duvarıyla korumayı anlatır. Hizmet kimlik bilgileri diskte Fernet simetrik şifrelemesiyle şifrelenir. Arayüzün Docker erişimi yoktur. Birlikte gelen compose dosyalarıyla worker'a ham Docker soketi hiçbir zaman verilmez: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Proxy ayrıcalıklı konteynerleri ve `/` ya da soketin bağlanmasını reddeder (bunlardan birini ya da soketin üstündeki bir klasörü `CASHPILOT_PROXY_BIND_MOUNTS` veya `CASHPILOT_COMPOSE_DIR` içine koymadığınız sürece: proxy bunları verildiği gibi kabul eder) ve worker'ı sahip etiketini taşıyan konteynerler, birimler ve ağlarla sınırlar ([varsayılan güvenlik ayarları](security-defaults.md)). TrueNAS uygulaması ve proxy şablonundan önce kurulmuş bir Unraid worker'ı ise ham soketi hâlâ worker'a bağlar; bu da ana makinede root demektir ([uygulama mağazaları](app-stores.md)).
+CashPilotClub'ın dağıttığı her hizmet, tüm Linux yetkileri (capabilities) kaldırılmış olarak (birkaç hizmet yalnızca bildirdiklerini geri ekler) ve `--security-opt no-new-privileges` ayarlanmış olarak kendi konteynerinde çalışır; böylece içerideki bir süreç ayrıcalık kazanamaz. Konteynerler, bir hizmetin bildirdiği birimlerin ötesinde ana makinenizin dosya sistemini göremez. Yeni bir kurulumda worker ayrıca onları LAN'ınızdan, ana makineden, tailnet'inizden ve bulut meta verilerinden bariyerle ayırır; böylece internete ulaşırlar ama yerel hiçbir şeye ulaşmazlar ([Ağ yalıtımı](isolation.md)). Podman'da bariyer kullanılamaz: kazanç uygulamaları LAN'ınıza ulaşabilen Podman'ın varsayılan ağında çalışır ve **Fleet** (Filo) sayfası bunu belirtir (seçenekleri [Ağ yalıtımı](isolation.md) listeler). 1.70'ten önceki bir sürümden yükseltilmiş bir kurulum, **Fleet** (Filo) sayfasında **Turn on isolation** (Yalıtımı aç) düğmesine tıklayana kadar kazanç uygulamalarını LAN'ınıza ulaşabilen Docker'ın varsayılan köprüsünde tutar. 2.0.7'den beri Mysterium da bariyerin arkasında çalışır; 2.0.6 ve öncesiyle dağıtılmış bir düğüm, siz onu yeniden dağıtana kadar ana makinenin ağında kalır ([Mysterium düğümünüzü bariyerin arkasına taşıma](mysterium-fence.md)). [Ev ağınızı koruma](home-network-security.md) sayfası bunun yerine kendi köprünüzü güvenlik duvarıyla korumayı anlatır. Hizmet kimlik bilgileri diskte Fernet simetrik şifrelemesiyle şifrelenir. Arayüzün Docker erişimi yoktur. Birlikte gelen compose dosyalarıyla worker'a ham Docker soketi hiçbir zaman verilmez: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Proxy ayrıcalıklı konteynerleri ve `/` ya da soketin bağlanmasını reddeder (bunlardan birini ya da soketin üstündeki bir klasörü `CASHPILOT_PROXY_BIND_MOUNTS` veya `CASHPILOT_COMPOSE_DIR` içine koymadığınız sürece: proxy bunları verildiği gibi kabul eder) ve worker'ı sahip etiketini taşıyan konteynerler, birimler ve ağlarla sınırlar ([varsayılan güvenlik ayarları](security-defaults.md)). TrueNAS uygulaması ve proxy şablonundan önce kurulmuş bir Unraid worker'ı ise ham soketi hâlâ worker'a bağlar; bu da ana makinede root demektir ([uygulama mağazaları](app-stores.md)).
 
-Yine de hiçbir kurulum kusursuz değildir. Dış trafiği ağınız üzerinden yönlendiren üçüncü taraf yazılımları çalıştırmaya devam ediyorsunuz. Docker yalıtımı, bu hizmetleri doğrudan ana makinenizde çalıştırmaya kıyasla saldırı yüzeyini önemli ölçüde azaltır, ancak tüm riski ortadan kaldırmaz. CashPilot'u ayrı bir makinede veya VLAN'da çalıştırmanızı, Docker'ı ve ana makinenizin işletim sistemini güncel tutmanızı ve herhangi bir hizmeti dağıtmadan önce açık kaynak kodunu incelemenizi öneririz.
+Yine de hiçbir kurulum kusursuz değildir. Dış trafiği ağınız üzerinden yönlendiren üçüncü taraf yazılımları çalıştırmaya devam ediyorsunuz. Docker yalıtımı, bu hizmetleri doğrudan ana makinenizde çalıştırmaya kıyasla saldırı yüzeyini önemli ölçüde azaltır, ancak tüm riski ortadan kaldırmaz. CashPilotClub'ı ayrı bir makinede veya VLAN'da çalıştırmanızı, Docker'ı ve ana makinenizin işletim sistemini güncel tutmanızı ve herhangi bir hizmeti dağıtmadan önce açık kaynak kodunu incelemenizi öneririz.
 
 **Bir hizmet konteyneri çökerse ne olur?**
 
-CashPilot konteyner sağlığını sürekli izler. Bir hizmet konteyneri beklenmedik şekilde çıkarsa otomatik olarak yeniden başlatılır. Pano, çalışan her hizmet için çalışma süresini ve sağlık durumunu gösterir.
+CashPilotClub konteyner sağlığını sürekli izler. Bir hizmet konteyneri beklenmedik şekilde çıkarsa otomatik olarak yeniden başlatılır. Pano, çalışan her hizmet için çalışma süresini ve sağlık durumunu gösterir.
 
 **Mysterium düğümüm yeniden dağıtımdan sonra başlamıyor. Neden?**
 
@@ -139,7 +139,7 @@ En yaygın neden, UDP aralığındaki bir portu ana makinedeki başka bir progra
 
 **Proxy kopyam çalışıyor ama hiçbir şey kazanmıyor. Neden?**
 
-Proxy o kazanç uygulamasının sunucularına bağlanmayı reddediyor ya da yalnızca 80 ve 443 portlarına izin veriyor olabilir. CashPilot'un **Test** (Test et) kontrolü yalnızca proxy'nin internete ulaştığını kontrol eder. [Bir kazanç uygulamasının sunucularını proxy üzerinden yoklayın](proxies.md#probe-an-earners-servers-through-the-proxy) bölümü, kazanç uygulamasının kendi ana makinesini ve portunu nasıl kontrol edeceğinizi gösterir.
+Proxy o kazanç uygulamasının sunucularına bağlanmayı reddediyor ya da yalnızca 80 ve 443 portlarına izin veriyor olabilir. CashPilotClub'ın **Test** (Test et) kontrolü yalnızca proxy'nin internete ulaştığını kontrol eder. [Bir kazanç uygulamasının sunucularını proxy üzerinden yoklayın](proxies.md#probe-an-earners-servers-through-the-proxy) bölümü, kazanç uygulamasının kendi ana makinesini ve portunu nasıl kontrol edeceğinizi gösterir.
 
 **Hangi hizmetler ağırdır ve nerede çalışmalıdır?**
 
@@ -149,7 +149,7 @@ En çok kaynağı depolama düğümleri, relay'ler ve VPN çıkışları ile GPU
 
 ### Worker bir Docker güncellemesinden sonra Docker'ı kaybetti { #the-worker-lost-docker-after-a-docker-update }
 
-**Ne görürsünüz.** Worker **Fleet** (Filo) sayfasında çevrimiçi kalır, ancak CashPilot onun konteynerlerini başlatamaz, durduramaz veya güncelleyemez. **Fleet** (Filo) sayfası worker'ın yanında **Docker unreachable** (Docker'a ulaşılamıyor) gösterir. 10 dakika sonra worker'ın sağlık kontrolü başarısız olur (`docker ps` worker'ı `unhealthy` olarak gösterir). 30 dakika sonra zil simgesi ve bildirimleriniz worker'ın Docker'a ulaşamadığını söyler. `docker logs cashpilot-socket-proxy` `upstream Docker socket unreachable` gösterir ve güncel bir compose dosyasıyla `docker ps` proxy'yi yaklaşık 3 dakika içinde `unhealthy` olarak gösterir. Kazanç uygulamalarınız çalışmaya devam eder.
+**Ne görürsünüz.** Worker **Fleet** (Filo) sayfasında çevrimiçi kalır, ancak CashPilotClub onun konteynerlerini başlatamaz, durduramaz veya güncelleyemez. **Fleet** (Filo) sayfası worker'ın yanında **Docker unreachable** (Docker'a ulaşılamıyor) gösterir. 10 dakika sonra worker'ın sağlık kontrolü başarısız olur (`docker ps` worker'ı `unhealthy` olarak gösterir). 30 dakika sonra zil simgesi ve bildirimleriniz worker'ın Docker'a ulaşamadığını söyler. `docker logs cashpilot-socket-proxy` `upstream Docker socket unreachable` gösterir ve güncel bir compose dosyasıyla `docker ps` proxy'yi yaklaşık 3 dakika içinde `unhealthy` olarak gösterir. Kazanç uygulamalarınız çalışmaya devam eder.
 
 **Neden.** Birlikte gelen compose dosyaları `/var/run/docker.sock` soket dosyasını `cashpilot-socket-proxy` içine bağlar. Bir dosya bağlaması o tek dosyayı tutar. Bir Docker güncellemesi (örneğin yeni bir `docker-ce` kuran `unattended-upgrades`) Docker'ı yeniden başlatır ve Docker aynı yolda yeni bir soket dosyası oluşturur. Docker'ın live-restore özelliği açıkken proxy bu yeniden başlatma boyunca çalışmaya devam eder ve eski dosyayı tutar. Eski dosyada hiçbir şey yanıt vermez.
 
@@ -188,4 +188,4 @@ Ardından `docker compose up -d` çalıştırın. Aynı değişiklik `docker-com
 - Rootless Docker'da soket ayrı bir bağlama olan `/run/user/<your uid>` içindedir. `source` olarak o klasörü kullanın.
 - Podman'da dosya bağlamasını koruyun. Klasör bağlamasını orada test etmedik.
 
-Birlikte gelen dosyalar dosya bağlamasını korur, çünkü klasör bağlaması Compose 2.30 ve Linux gerektirir; CashPilot ise eski Compose sürümlerini ve Docker Desktop'ı da destekler. İndirdiğiniz daha yeni bir compose dosyası sizin değişikliğinizi içermez, bu yüzden dosyayı değiştirdikten sonra değişikliği yeniden yapın.
+Birlikte gelen dosyalar dosya bağlamasını korur, çünkü klasör bağlaması Compose 2.30 ve Linux gerektirir; CashPilotClub ise eski Compose sürümlerini ve Docker Desktop'ı da destekler. İndirdiğiniz daha yeni bir compose dosyası sizin değişikliğinizi içermez, bu yüzden dosyayı değiştirdikten sonra değişikliği yeniden yapın.

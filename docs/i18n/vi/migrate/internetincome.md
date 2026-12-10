@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Chuyển từ InternetIncome { #moving-from-internetincome }
 
-CashPilot có thể đọc `properties.conf` của InternetIncome, cùng các file nơi nó
+CashPilotClub có thể đọc `properties.conf` của InternetIncome, cùng các file nơi nó
 giữ id thiết bị EarnApp và ProxyRack của bạn, và chuyển chúng sang. Bạn kiểm tra
-mọi thứ trước khi CashPilot lưu.
+mọi thứ trước khi CashPilotClub lưu.
 
 ## Trước khi bắt đầu { #before-you-start }
 
-Bạn cần tài khoản chủ sở hữu CashPilot và ít nhất một worker CashPilot.
+Bạn cần tài khoản chủ sở hữu CashPilotClub và ít nhất một worker CashPilotClub.
 
 Hãy dừng InternetIncome trên một máy trước khi bạn triển khai cùng các dịch vụ đó ở đó từ
-CashPilot. Hai bản chạy sau cùng một kết nối chỉ kiếm tiền như một, và cùng một id thiết bị
+CashPilotClub. Hai bản chạy sau cùng một kết nối chỉ kiếm tiền như một, và cùng một id thiết bị
 không được chạy hai lần. Trong thư mục InternetIncome, hãy chạy:
 
 ```bash
@@ -35,7 +35,7 @@ Từ thư mục InternetIncome:
 - `proxyrack.txt`, nếu bạn đã chạy ProxyRack. Mỗi dòng một UUID thiết bị
   ([dòng 817 đến 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot lấy thiết bị đầu tiên trong mỗi file: thiết bị mà container chính của bạn
+CashPilotClub lấy thiết bị đầu tiên trong mỗi file: thiết bị mà container chính của bạn
 đã dùng và thiết bị bạn đã liên kết với tài khoản. Các dòng khác thuộc về các bản sao
 qua proxy, và trang sẽ cho bạn biết nó đã bỏ qua bao nhiêu dòng.
 
@@ -45,7 +45,7 @@ Một giá trị trong dấu nháy đơn được lấy đúng như đã viết,
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 khuyên. Một giá trị ngoài dấu nháy đơn có chứa `$`, dấu backtick, dấu cách hoặc
 một ký tự khác mà shell sẽ thay đổi thì không giống những gì file hiển thị, nên
-CashPilot yêu cầu bạn nhập lại thay vì chạy shell để tìm ra giá trị đó.
+CashPilotClub yêu cầu bạn nhập lại thay vì chạy shell để tìm ra giá trị đó.
 
 ## Cách nhập { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot yêu cầu bạn nhập lại thay vì chạy shell để tìm ra giá
 
 ## Những gì được chuyển sang { #what-comes-over }
 
-| Ứng dụng InternetIncome | Các khóa được đọc | Dịch vụ CashPilot | Những gì được chuyển sang |
+| Ứng dụng InternetIncome | Các khóa được đọc | Dịch vụ CashPilotClub | Những gì được chuyển sang |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | khóa API (thêm email của bạn) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
@@ -81,17 +81,17 @@ Các ứng dụng sau được liệt kê nhưng không được chuyển sang:
 
 | Ứng dụng InternetIncome | Lý do |
 |---|---|
-| `urnetwork` | InternetIncome dùng một token phiên. CashPilot đăng nhập URnetwork bằng email và mật khẩu của bạn. |
-| `grass` | Grass chạy dưới dạng tiện ích trình duyệt. CashPilot chỉ theo dõi nó, bằng access token từ bảng điều khiển Grass. |
-| `titan`, `ebesucher`, `wipter` | CashPilot theo dõi các ứng dụng này, nhưng không có container nào để triển khai. |
+| `urnetwork` | InternetIncome dùng một token phiên. CashPilotClub đăng nhập URnetwork bằng email và mật khẩu của bạn. |
+| `grass` | Grass chạy dưới dạng tiện ích trình duyệt. CashPilotClub chỉ theo dõi nó, bằng access token từ bảng điều khiển Grass. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub theo dõi các ứng dụng này, nhưng không có container nào để triển khai. |
 | `peer2profit` | Không còn hoạt động. |
 
-Thiết lập của các ứng dụng mà CashPilot không có (antGain, Adnade và các ứng dụng khác) được
+Thiết lập của các ứng dụng mà CashPilotClub không có (antGain, Adnade và các ứng dụng khác) được
 liệt kê theo tên là không được đọc.
 
 ## Những gì không bao giờ được chuyển sang { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot đặt tên mỗi thiết bị theo worker mà nó chạy trên đó, để
+- **`DEVICE_NAME`.** CashPilotClub đặt tên mỗi thiết bị theo worker mà nó chạy trên đó, để
   hai worker không bao giờ báo cùng một tên. Các thiết bị cũ của bạn vẫn được liệt kê là
   ngoại tuyến trong bảng điều khiển của từng nhà cung cấp cho đến khi bạn xóa chúng ở đó.
 - **Proxy** (`USE_PROXIES`, `proxies.txt`). Thêm từng proxy trong mục **Proxies** (Proxy)
@@ -107,13 +107,13 @@ liệt kê theo tên là không được đọc.
 ## Theo dõi thu nhập { #earnings-tracking }
 
 Với Honeygain, IPRoyal Pawns và Bitping, thông tin đăng nhập của container cũng là
-thông tin đăng nhập tài khoản, nên CashPilot cũng điền luôn thông tin thu thập thu nhập của chúng, trừ khi bạn
+thông tin đăng nhập tài khoản, nên CashPilotClub cũng điền luôn thông tin thu thập thu nhập của chúng, trừ khi bạn
 đã đặt chúng trong **Settings** (Cài đặt). Với mọi dịch vụ khác, hãy thêm thông tin đăng nhập để thu thập thu nhập
 trong **Settings > Earnings collection** (Cài đặt > Thu thập thu nhập).
 
 ## Mysterium { #mysterium }
 
-Việc nhập sẽ bật Mysterium, nhưng CashPilot khởi động một nút mới với một
+Việc nhập sẽ bật Mysterium, nhưng CashPilotClub khởi động một nút mới với một
 danh tính mới. Keystore của nút cũ và mọi khoản thu nhập chưa thanh toán vẫn nằm trong
 thư mục `mysterium-data` của InternetIncome. Hãy thanh toán chúng trước, hoặc làm theo
 [hướng dẫn Mysterium](../guides/mysterium.md) để chuyển danh tính sang.
@@ -122,7 +122,7 @@ thư mục `mysterium-data` của InternetIncome. Hãy thanh toán chúng trư�
 
 - Không có gì trong các file được chạy hay khai triển, và không địa chỉ nào trong đó được truy cập.
 - Các file được đọc một lần và không được giữ lại. Những gì bạn lưu được lưu trữ mã hóa, như
-  mọi thông tin đăng nhập khác trong CashPilot.
+  mọi thông tin đăng nhập khác trong CashPilotClub.
 - Các bí mật chỉ hiển thị là "set" (đã đặt) trên trang.
 - Các lần nhập đã lưu ở lại trên trang nhập cho đến khi bạn nhấn **Forget** (Quên), để bạn có thể
   triển khai chúng tới nhiều worker hơn sau này.
