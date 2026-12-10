@@ -64,6 +64,9 @@ def _auto(**over) -> dict:
         {"what": "<b>prize</b>"},
         {"how": "x" * 241},
         {"window": "week"},
+        {"window": ["day"]},  # a YAML list: refused, never a TypeError that stops the catalog load
+        {"claim": ["dashboard"]},
+        {"auto_claim": _auto(verdict=["allowed"])},
         {"window": "rolling"},  # no hours
         {"window": "rolling", "hours": 0},
         {"window": "rolling", "hours": 745},
@@ -99,6 +102,15 @@ def test_a_bad_block_is_refused(override):
 @pytest.mark.parametrize("block", ["yes", ["exists"], None])
 def test_a_block_that_is_not_a_mapping_is_refused(block):
     assert catalog.validate_daily_reward({"daily_reward": block}) == "daily_reward must be a mapping"
+
+
+def test_a_registry_suffix_is_never_the_providers_domain():
+    data = _service(url="https://attacker.co.uk/pot")
+    data.update(website="https://acme.co.uk", cashout={}, referral={})
+    assert "must be https on the domain" in catalog.validate_daily_reward(data)
+    # The fix keeps sibling subdomains of a plain name.tld.
+    assert catalog.validate_daily_reward(_service(url="https://www.acme.io/pot")) is None
+    assert catalog.validate_daily_reward(_service(url="https://dashboard.acme.io/pot")) is None
 
 
 def test_a_dashboard_claim_needs_a_link_but_an_app_claim_does_not():

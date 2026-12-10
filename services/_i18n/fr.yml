@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System : chaque mois, vos points deviennent une part d'une cagnotte de MYST, que vous réclamez sur la page Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Ouvrez la page Rewards et cliquez sur Claim Rewards avant la fin du mois."
-  source: "81c268395135"
+  text: "Ouvrez la page Rewards et cliquez sur Claim Rewards dans les 30 jours suivant la distribution mensuelle."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "De la bande passante. Votre connexion sert de nœud de sortie au réseau Mysterium, qui vend des services de VPN, de proxy ET de collecte de données. Le trafic de collecte qui sort d'une IP résidentielle est l'usage le plus susceptible de provoquer des plaintes, et vous ne pouvez pas choisir lequel des trois votre nœud transporte."
   source: "004fea96f9af"

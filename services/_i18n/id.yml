@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: setiap bulan poin Anda menjadi bagian dari pool MYST, yang Anda klaim di halaman Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Buka halaman Rewards dan tekan Claim Rewards sebelum akhir bulan."
-  source: "81c268395135"
+  text: "Buka halaman Rewards dan tekan Claim Rewards dalam 30 hari setelah pembagian bulanan."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Bandwidth. Koneksi Anda digunakan sebagai exit node untuk jaringan Mysterium, yang menjual layanan VPN, proxy, DAN pengambilan data (scraping). Lalu lintas scraping yang keluar dari IP residensial adalah penggunaan yang paling mungkin mengundang keluhan, dan Anda tidak dapat memilih mana dari ketiganya yang dibawa node Anda."
   source: "004fea96f9af"

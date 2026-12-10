@@ -469,7 +469,7 @@ rating:
 daily_reward:
   exists: true
   what: "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page."
-  how: "Open the Rewards page and press Claim Rewards before the month ends."
+  how: "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution."
   window: month
   claim: dashboard
   url: https://my.mystnodes.com/rewards

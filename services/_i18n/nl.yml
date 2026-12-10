@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: elke maand worden je punten een deel van een MYST-pool, dat je claimt op de pagina Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Open de pagina Rewards en klik vóór het einde van de maand op Claim Rewards."
-  source: "81c268395135"
+  text: "Open de pagina Rewards en klik binnen 30 dagen na de maandelijkse verdeling op Claim Rewards."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Bandbreedte. Je verbinding wordt gebruikt als exit-node voor het Mysterium-netwerk, dat VPN-, proxy- EN datascrapingdiensten verkoopt. Scrapingverkeer dat vanaf een residentieel IP-adres vertrekt, levert het vaakst klachten op, en je kunt niet kiezen welke van de drie je node doorgeeft."
   source: "004fea96f9af"

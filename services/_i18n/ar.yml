@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: كل شهر تتحول نقاطك إلى حصة من مجمع MYST، وتطالب بها في صفحة Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "افتح صفحة Rewards واضغط Claim Rewards قبل نهاية الشهر."
-  source: "81c268395135"
+  text: "افتح صفحة Rewards واضغط Claim Rewards خلال 30 يومًا من التوزيع الشهري."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "عرض النطاق. يُستخدم اتصالك كعقدة خروج لشبكة Mysterium، التي تبيع خدمات VPN والبروكسي وجمع البيانات أيضًا. حركة مرور جمع البيانات الخارجة من عنوان IP منزلي هي الاستخدام الأكثر ترجيحًا لجلب الشكاوى، ولا يمكنك اختيار أي من الثلاثة تحمله عقدتك."
   source: "004fea96f9af"

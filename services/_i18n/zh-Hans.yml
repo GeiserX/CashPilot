@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System：每个月你的积分会变成 MYST 奖励池中的一份，你在 Rewards 页面领取。"
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "打开 Rewards 页面，在月底前点击 Claim Rewards。"
-  source: "81c268395135"
+  text: "打开 Rewards 页面，在每月分配后的 30 天内点击 Claim Rewards。"
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "带宽。你的网络连接被用作 Mysterium 网络的出口节点，该网络出售 VPN、代理以及数据抓取服务。从住宅 IP 发出的抓取流量最容易招来投诉，而你无法选择节点承载这三者中的哪一种。"
   source: "004fea96f9af"

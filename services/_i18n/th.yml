@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: ทุกเดือนคะแนนจะถูกแปลงเป็นส่วนแบ่งของพูล MYST ซึ่งเคลมได้ที่หน้า Rewards"
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "เปิดหน้า Rewards แล้วกด Claim Rewards ก่อนสิ้นเดือน"
-  source: "81c268395135"
+  text: "เปิดหน้า Rewards แล้วกด Claim Rewards ภายใน 30 วันหลังการแจกรายเดือน"
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "แบนด์วิดท์ การเชื่อมต่อนี้ถูกใช้เป็นโหนดทางออกของเครือข่าย Mysterium ซึ่งขายบริการ VPN พร็อกซี และการเก็บข้อมูลเว็บ ทราฟฟิกการเก็บข้อมูลเว็บที่ออกจาก IP ที่อยู่อาศัยเป็นการใช้งานที่มีแนวโน้มถูกร้องเรียนมากที่สุด และเลือกไม่ได้ว่าโหนดจะรับส่งแบบใดในสามแบบนี้"
   source: "004fea96f9af"

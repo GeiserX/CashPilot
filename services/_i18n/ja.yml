@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: 毎月ポイントが MYST プールの分配分に変わり、Rewards ページで受け取ります。"
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Rewards ページを開き、月末までに Claim Rewards を押してください。"
-  source: "81c268395135"
+  text: "Rewards ページを開き、毎月の配布から 30 日以内に Claim Rewards を押してください。"
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "帯域です。あなたの回線は Mysterium ネットワークの出口ノードとして使われ、このネットワークは VPN、プロキシ、そしてデータスクレイピングのサービスを販売しています。住宅用 IP から出ていくスクレイピングのトラフィックは最も苦情を招きやすい用途で、ノードがこの 3 つのどれを運ぶかは選べません。"
   source: "004fea96f9af"

@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: каждый месяц ваши очки превращаются в долю пула MYST, которую вы получаете на странице Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Откройте страницу Rewards и нажмите Claim Rewards до конца месяца."
-  source: "81c268395135"
+  text: "Откройте страницу Rewards и нажмите Claim Rewards в течение 30 дней после ежемесячного распределения."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Трафик. Ваше подключение используется как выходной узел сети Mysterium, которая продаёт услуги VPN, прокси И сбора данных (скрейпинга). Трафик скрейпинга с домашнего IP чаще всего вызывает жалобы, и вы не можете выбрать, какой из трёх видов трафика проходит через ваш узел."
   source: "004fea96f9af"

@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: her ay puanlarınız bir MYST havuzundan paya dönüşür ve bu payı Rewards sayfasında talep edersiniz."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Rewards sayfasını açın ve ay bitmeden Claim Rewards düğmesine basın."
-  source: "81c268395135"
+  text: "Rewards sayfasını açın ve aylık dağıtımdan sonraki 30 gün içinde Claim Rewards'a basın."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Bant genişliği. Bağlantınız, VPN, proxy VE veri kazıma hizmetleri satan Mysterium ağı için çıkış düğümü olarak kullanılır. Bir ev IP'sinden çıkan kazıma trafiği, şikâyet çekme olasılığı en yüksek kullanımdır ve düğümünüzün bu üçünden hangisini taşıyacağını seçemezsiniz."
   source: "004fea96f9af"
