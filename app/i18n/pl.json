@@ -1747,6 +1747,18 @@
     "text": "Każdy, kto zobaczy frazę seed, może wydać środki z tego portfela. Wpisz hasło, aby ją zobaczyć.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} nie może działać przez {proxy}: jeden plik WireGuard to jeden tunel, a ten tunel jest już używany gdzie indziej albo {name} potrzebuje własnego tunelu. Dodaj dla niego drugie proxy WireGuard z innym plikiem od dostawcy VPN.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "To proxy nie może stać się VPN WireGuard: jego kopie działają w więcej niż jednym tunelu, a jeden plik WireGuard to jeden tunel. Usuń kopie, aż będą dzielić jedno urządzenie i żadna nie będzie działać osobno, albo dodaj nowe proxy WireGuard.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Ten VPN ma kopie, więc test uruchomiłby drugi tunel z tym samym plikiem WireGuard, a serwer VPN utrzymuje tylko jeden: kopie straciłyby połączenie. Wiersz każdej kopii pokazuje wyjście, które dostaje.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Worker odpowiedział bez kopii zapasowej.",
     "source": "c8db7983c5f3"
@@ -7304,8 +7316,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "Wklej plik WireGuard od swojego dostawcy VPN albo wybierz go przyciskiem Wybierz plik.",
-    "source": "754acdc1bf5c"
+    "text": "Wklej plik WireGuard od dostawcy VPN albo wybierz go w polu „Albo wybierz plik .conf”.",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub nie potrafi odróżnić hosta od nazwy użytkownika w tej linii. Zapisz ją jako URL: socks5://user:password@host:port.",
@@ -7744,8 +7756,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "Wklej plik WireGuard albo wybierz go przyciskiem Wybierz plik.",
-    "source": "6b4146f87a4a"
+    "text": "Wklej plik WireGuard albo wybierz go w polu „Albo wybierz plik .conf”.",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint to adres IPv6. Tunel działa na IPv4: poproś dostawcę VPN o plik, w którym endpoint jest adresem IPv4 lub nazwą hosta.",

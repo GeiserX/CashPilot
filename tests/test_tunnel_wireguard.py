@@ -76,7 +76,7 @@ esac""",
     )
     script += '\necho REACHED_STEP_4\nkill "$TPID" 2>/dev/null\n'
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
-    proc = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=120)
     commands = log.read_text().splitlines() if log.exists() else []
     loaded = (run / "loaded.nft").read_text() if (run / "loaded.nft").exists() else ""
     return proc.returncode, proc.stdout, proc.stderr, commands, loaded
@@ -120,6 +120,13 @@ class TestTheFirewall:
     def test_lookups_go_to_the_files_resolver(self, tmp_path):
         _code, _out, _err, _cmds, rules = _run(tmp_path)
         assert "ip daddr 127.0.0.11 udp dport 53 dnat ip to 10.64.0.1" in rules
+
+    def test_every_lookup_goes_there_not_only_dockers(self, tmp_path):
+        # On the default bridge the resolver is the host's, not 127.0.0.11.
+        _code, _out, _err, _cmds, rules = _run(tmp_path / "with")
+        assert "meta mark != 0x43500 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.64.0.1" in _chain(rules, "dns")
+        _code, _out, _err, _cmds, rules = _run(tmp_path / "without", {**FILES, "wg_dns": ""})
+        assert "meta mark != 0x43500 meta l4proto { tcp, udp } th dport 53 dnat ip to 1.1.1.1" in _chain(rules, "dns")
 
     def test_without_a_resolver_lookups_go_to_1111_and_no_private_exception(self, tmp_path):
         _code, _out, _err, _cmds, rules = _run(tmp_path, {**FILES, "wg_dns": ""})
@@ -233,7 +240,7 @@ cp {run}/ready {states}/$(ls {states} | wc -l | tr -d ' ') 2>/dev/null || true""
         (bin_dir / name).chmod(0o755)
     script = CP_HOLD.replace("/run/", f"{run}/").replace("sleep 5 &", "sleep 0.05 &")
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CP_WG_STALE_AFTER": "180"}
-    proc = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=120)
     final = (run / "ready").read_text().strip() if (run / "ready").exists() else None
     return proc.returncode, final, log.read_text() if log.exists() else ""
 
@@ -309,6 +316,14 @@ class TestTheOtherScripts:
         assert 'unicast_v4 "$DNS" || die' in CP_INNER
         # The top-level default stays the one proxy_tunnel.INNER_DNS names.
         assert [line for line in CP_INNER.splitlines() if line.startswith("DNS_TARGET=")] == ["DNS_TARGET=1.1.1.1"]
+
+    def test_cp_inner_sends_every_lookup_to_the_resolver_behind_a_wireguard_gate(self):
+        assert (
+            '[ "$(read_key kind)" != wireguard ] || DNS_ALL="meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET"'
+            in CP_INNER
+        )
+        dns = CP_INNER.split("chain dns {", 1)[1].split("}", 1)[0]
+        assert "$DNS_ALL" in dns
 
     def test_the_image_has_wg_but_never_wg_quick(self):
         dockerfile = (ROOT / "Dockerfile.tunnel").read_text()

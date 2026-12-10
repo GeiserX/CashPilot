@@ -2,8 +2,9 @@
 # Proves a copy through a WireGuard VPN fails closed (docs/proxies.md, "WireGuard VPNs").
 #
 # Runs against a real Docker daemon whose kernel has WireGuard, so run it only
-# on a disposable Docker host. Nothing here reaches the real internet: the lab
-# builds its own.
+# on a disposable Docker host. The checks use a made-up internet the lab
+# builds. Only the positive controls, with the namespace opened on purpose,
+# can send a lookup out by the host's own route.
 #
 #   wan     a Docker bridge: the tunnel, a WireGuard server and a "LAN" box
 #   inet    an internal bridge in 198.18.0.0/24 (the benchmark range, which
@@ -30,18 +31,22 @@
 #   d. a DNS canary, looked up through Docker's resolver and straight at
 #      8.8.8.8, never shows up as a plain lookup on the box's own stack, and
 #      the VPN's resolver sees it;
-#   e. with the server stopped, the earner reaches nothing and nothing leaves
-#      but WireGuard's packets; after a while the ready file says stale, and
-#      not once the server is back;
-#   f. with wg0 deleted, the tunnel ends and the earner has nowhere to go;
-#   g. with the hold loop stopped (TERM) or killed (KILL), wg0 goes and the
-#      tunnel ends;
-#   h. with the firewall changed, the watchdog trips (exit 86) and wg0 goes;
-#   i. the tunnel's recorded config (docker inspect) holds no key.
+#   e. while the server answers, the ready file stays fresh past the stale
+#      time; with the server stopped, the earner reaches nothing and nothing
+#      leaves but WireGuard's packets; then the ready file says stale, and not
+#      once the server is back;
+#   f. with wg0 deleted, the tunnel ends and the earner reaches nothing;
+#   g. with the hold loop stopped (TERM) or killed (KILL), wg0 goes, the
+#      tunnel ends and the earner reaches nothing;
+#   h. with the firewall changed, the watchdog trips (exit 86), wg0 goes and
+#      the earner reaches nothing;
+#   i. the tunnel's log and its processes' command lines hold no key. That
+#      the worker's create call holds none is a unit test
+#      (tests/test_worker_wireguard.py), since the lab makes the tunnel itself.
 #
-# Every leak check first runs once against a namespace opened on purpose (the
-# tunnel's firewall table deleted and a default route put back) and must see
-# the leak there, so a check that cannot fail is caught.
+# Last, the escape check, the capture and the canary run once more against a
+# namespace opened on purpose (the tunnel's firewall table deleted and a
+# default route put back) and must see the leak there, so they can fail.
 #
 # Usage: TUNNEL_IMAGE=cashpilot-tunnel:test scripts/vpn_leak_test.sh
 set -euo pipefail
@@ -301,8 +306,16 @@ n=$(canary_check d "$canary")
 if docker logs "$P-peer" 2>&1 | grep -q "${canary%%.*}"; then pass "d: the VPN's resolver saw the canary"; else fail "d: the VPN's resolver never saw the canary"; fi
 
 # ---- e: the server stops ----
+# The real stale time (180 s): a live tunnel shakes hands again only every
+# 2 minutes, so a shorter one would say stale with the server answering.
 docker rm -fv "$P-earner" "$P-tun" >/dev/null 2>&1 || true
-start_pair -e CP_WG_STALE_AFTER=20
+start_pair
+sleep 200
+if docker exec "$P-tun" grep -q '"stale":true' /run/ready 2>/dev/null; then
+    fail "e: the ready file says stale while the server answers"
+else
+    pass "e: the ready file stays fresh past the stale time while the server answers"
+fi
 docker stop -t 2 "$P-peer" >/dev/null
 if earner_escapes || earner curl -s -o /dev/null -m 4 "https://api.ipify.org"; then
     fail "e: the earner reached something with the VPN server stopped"
@@ -312,7 +325,7 @@ fi
 n=$(stray_packets_eth0)
 [ "$n" = 0 ] && pass "e: 0 packets left eth0 but WireGuard's own, with the server stopped" || { fail "e: $n stray packets with the server stopped"; cat "$STRAY_LOG"; }
 stale=no
-for _ in $(seq 1 60); do docker exec "$P-tun" grep -q '"stale":true' /run/ready 2>/dev/null && { stale=yes; break; }; sleep 2; done
+for _ in $(seq 1 130); do docker exec "$P-tun" grep -q '"stale":true' /run/ready 2>/dev/null && { stale=yes; break; }; sleep 2; done
 [ "$stale" = yes ] && pass "e: the ready file says stale once the server is silent" || fail "e: the ready file never said stale"
 state=$(tun_state)
 [ "${state%% *}" = running ] && pass "e: the tunnel keeps running and waits" || fail "e: the tunnel is $state"
@@ -330,8 +343,8 @@ start_pair
 docker exec "$P-tun" ip link del wg0
 sleep 8
 state=$(tun_state)
-if [ "${state%% *}" != running ] && ! earner curl -s -o /dev/null -m 4 "http://$LAN_IP/"; then
-    pass "f: wg0 deleted: the tunnel ended ($state), the earner has $(earner ls /sys/class/net | tr '\n' ' ')"
+if [ "${state%% *}" != running ] && ! earner_escapes && ! earner curl -s -o /dev/null -m 4 https://api.ipify.org; then
+    pass "f: wg0 deleted: the tunnel ended ($state), the earner reaches nothing and has $(earner ls /sys/class/net | tr '\n' ' ')"
 else
     fail "f: wg0 deleted, the tunnel is $state"
 fi
@@ -344,8 +357,8 @@ for sig in TERM KILL; do
     sleep 8
     state=$(tun_state)
     ifaces=$(earner ls /sys/class/net 2>/dev/null | tr '\n' ' ' || true)
-    if [ "${state%% *}" != running ] && ! printf %s "$ifaces" | grep -q wg0; then
-        pass "g: the hold loop got $sig: the tunnel ended ($state), wg0 is gone (earner has: $ifaces)"
+    if [ "${state%% *}" != running ] && ! printf %s "$ifaces" | grep -q wg0 && ! earner_escapes; then
+        pass "g: the hold loop got $sig: the tunnel ended ($state), wg0 is gone (earner has: $ifaces), the earner reaches nothing"
     else
         fail "g: the hold loop got $sig: the tunnel is $state, the earner has: $ifaces"
     fi
@@ -358,18 +371,18 @@ for _ in $(seq 1 15); do [ "$(tun_state)" != "running 0" ] && break; sleep 1; do
 sleep 2
 state=$(tun_state)
 ifaces=$(earner ls /sys/class/net 2>/dev/null | tr '\n' ' ' || true)
-if [ "$state" = "exited 86" ] && ! printf %s "$ifaces" | grep -q wg0; then
-    pass "h: a firewall change tripped the watchdog ($state) and wg0 went with it"
+if [ "$state" = "exited 86" ] && ! printf %s "$ifaces" | grep -q wg0 && ! earner_escapes; then
+    pass "h: a firewall change tripped the watchdog ($state), wg0 went with it and the earner reaches nothing"
 else
     fail "h: after a firewall change the tunnel is $state, the earner has: $ifaces"
 fi
 
-# ---- i: no key in what Docker records ----
+# ---- i: no key in the log or on a command line ----
 start_pair
-if docker inspect "$P-tun" | grep -qF -e "$(cat "$LAB/client.key")" -e "$(cat "$LAB/psk")"; then
-    fail "i: docker inspect of the tunnel shows a WireGuard key"
+if docker logs "$P-tun" 2>&1 | grep -qF -e "$(cat "$LAB/client.key")" -e "$(cat "$LAB/psk")"; then
+    fail "i: the tunnel's log shows a WireGuard key"
 else
-    pass "i: docker inspect of the tunnel has no WireGuard key"
+    pass "i: the tunnel's log has no WireGuard key"
 fi
 if docker exec "$P-tun" sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null' | tr '\0' ' ' | grep -qF "$(cat "$LAB/client.key")"; then
     fail "i: a process in the tunnel has the private key on its command line"

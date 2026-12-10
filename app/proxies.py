@@ -518,6 +518,20 @@ def routed_spec(spec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def runs_alone(svc: dict[str, Any]) -> bool:
+    """Whether a copy of ``svc`` gets a tunnel of its own, behind a gate
+    (proxy_tunnel.needs_isolation): one that needs NET_ADMIN, NET_RAW or the
+    tun device. The other copies through a proxy on a box share one tunnel."""
+    return any(key in ("net_admin", "net_raw", "tun_device") for key in acknowledgements(svc))
+
+
+def wireguard_tunnels(copies: list[tuple[int, str, bool]]) -> set[tuple[int, str]]:
+    """The tunnels a WireGuard proxy's copies run in: one per box for those
+    that share, and one each for a copy that runs alone (an isolated copy, a
+    routed service). ``copies``: (worker id, slug, runs alone)."""
+    return {(worker_id, slug if alone else "") for worker_id, slug, alone in copies}
+
+
 def route_of(spec: dict[str, Any] | None) -> int | None:
     """The proxy a deployment record says the service runs through, or None for the box's own IP."""
     route = (spec or {}).get("route")

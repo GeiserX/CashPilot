@@ -1747,6 +1747,18 @@
     "text": "시드 문구를 본 사람은 누구나 이 지갑의 자금을 쓸 수 있습니다. 보려면 비밀번호를 입력하십시오.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name}은(는) {proxy}를 통해 실행할 수 없습니다. WireGuard 파일 하나는 터널 하나이며, 그 터널이 이미 다른 곳에서 쓰이고 있거나 {name}에 전용 터널이 필요합니다. VPN 제공업체의 다른 파일로 두 번째 WireGuard 프록시를 추가하십시오.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "이 프록시는 WireGuard VPN이 될 수 없습니다. 복사본이 둘 이상의 터널에서 실행 중이며, WireGuard 파일 하나는 터널 하나입니다. 복사본이 한 박스를 공유하고 단독으로 실행되는 것이 없을 때까지 복사본을 제거하거나, 새 WireGuard 프록시를 추가하십시오.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "이 VPN에는 복사본이 있으므로 테스트하면 같은 WireGuard 파일로 두 번째 터널이 시작되고, VPN 서버는 하나만 유지합니다. 그러면 복사본의 연결이 끊깁니다. 각 복사본의 행에 받는 출구가 표시됩니다.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "워커가 백업 없이 응답했습니다.",
     "source": "c8db7983c5f3"
@@ -7304,8 +7316,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "VPN 제공업체가 준 WireGuard 파일을 붙여 넣거나 '파일 선택'으로 선택하십시오.",
-    "source": "754acdc1bf5c"
+    "text": "VPN 제공업체에서 받은 WireGuard 파일을 붙여 넣거나 '또는 .conf 파일 선택'에서 선택하십시오.",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub이 이 줄에서 호스트와 사용자 이름을 구분할 수 없습니다. URL 형식으로 작성하십시오: socks5://user:password@host:port.",
@@ -7744,8 +7756,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "WireGuard 파일을 붙여 넣거나 '파일 선택'으로 선택하십시오.",
-    "source": "6b4146f87a4a"
+    "text": "WireGuard 파일을 붙여 넣거나 '또는 .conf 파일 선택'에서 선택하십시오.",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint가 IPv6 주소입니다. 터널은 IPv4에서 동작하므로, VPN 제공업체에 Endpoint가 IPv4 주소나 호스트 이름인 파일을 요청하십시오.",

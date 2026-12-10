@@ -1747,6 +1747,18 @@
     "text": "Wer die Seed-Phrase sieht, kann über diese Wallet verfügen. Gib dein Passwort ein, um sie zu sehen.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} kann nicht über {proxy} laufen: Eine WireGuard-Datei ist ein Tunnel, und dieser Tunnel wird schon anderswo genutzt, oder {name} braucht einen eigenen Tunnel. Füge dafür einen zweiten WireGuard-Proxy mit einer anderen Datei deines VPN-Anbieters hinzu.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Dieser Proxy kann kein WireGuard-VPN werden: Seine Kopien laufen in mehr als einem Tunnel, und eine WireGuard-Datei ist ein Tunnel. Entferne Kopien, bis sie sich eine Box teilen und keine allein läuft, oder füge einen neuen WireGuard-Proxy hinzu.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Dieses VPN hat Kopien, daher würde ein Test einen zweiten Tunnel mit derselben WireGuard-Datei starten, und der VPN-Server behält nur einen: Die Kopien würden ihre Verbindung verlieren. Die Zeile jeder Kopie zeigt den Ausgang, den sie bekommt.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Der Worker hat ohne Sicherung geantwortet.",
     "source": "c8db7983c5f3"
@@ -7304,8 +7316,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "Füge die WireGuard-Datei ein, die dir dein VPN-Anbieter gegeben hat, oder wähle sie mit „Datei auswählen“ aus.",
-    "source": "754acdc1bf5c"
+    "text": "Füge die WireGuard-Datei deines VPN-Anbieters ein oder wähle sie unter „Oder wähle die .conf-Datei“ aus.",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub kann in dieser Zeile den Host nicht vom Benutzernamen unterscheiden. Schreib sie als URL: socks5://user:password@host:port.",
@@ -7744,8 +7756,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "Füge die WireGuard-Datei ein oder wähle sie mit „Datei auswählen“ aus.",
-    "source": "6b4146f87a4a"
+    "text": "Füge die WireGuard-Datei ein oder wähle sie unter „Oder wähle die .conf-Datei“ aus.",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Der Endpoint ist eine IPv6-Adresse. Der Tunnel läuft über IPv4: Bitte deinen VPN-Anbieter um eine Datei mit einer IPv4-Adresse oder einem Hostnamen als Endpoint.",

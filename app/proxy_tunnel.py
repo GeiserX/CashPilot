@@ -6427,6 +6427,21 @@ def _read_exit(sidecar: Any, *, check_gate: bool = True) -> dict[str, Any] | Non
     return result if isinstance(result, dict) and _is_ip(result.get("ip")) else None
 
 
+def _gate_stale(sidecar: Any | None) -> bool:
+    """Whether an isolated copy's gate says its WireGuard server went quiet.
+
+    The gate runs cp-wg-hold, since it owns wg0; the copy's own tunnel writes
+    /run/ready once and never marks it. Unknown reads as not stale."""
+    if sidecar is None or not is_isolated(sidecar):
+        return False
+    try:
+        gate = _gate_of(orchestrator._get_client(), sidecar)
+    except Exception:  # noqa: BLE001 - unknown is not stale
+        return False
+    info = _read_exit(gate, check_gate=False) if gate is not None else None
+    return bool((info or {}).get("stale"))
+
+
 def _ready_missing(sidecar: Any) -> bool:
     """Whether the running tunnel answered that /run/ready is not there. An exec that fails is not known: False."""
     if sidecar.status != "running":
@@ -6887,9 +6902,9 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
                 "exit_ip": (exit_info or {}).get("ip"),
                 "exit_country": (exit_info or {}).get("country"),
                 # A WireGuard server that has not answered for 3 minutes
-                # (tunnel/cp-wg-hold). An isolated copy's flag sits in its
-                # gate's /run/ready, which this row does not read.
-                "exit_stale": bool((exit_info or {}).get("stale")),
+                # (tunnel/cp-wg-hold), in the tunnel's own /run/ready or, for
+                # an isolated copy, in its gate's, which owns wg0.
+                "exit_stale": exit_info is not None and (bool(exit_info.get("stale")) or _gate_stale(sidecar)),
             }
         )
         if aside and tunnel_owners.get(_tunnel_id_of(earner)) == slug:
