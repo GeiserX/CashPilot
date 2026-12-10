@@ -111,6 +111,12 @@ def test_each_platform_is_one_os_arch(guides, platforms):
     assert any("one platform per item" in f for f in findings), findings
 
 
+@pytest.mark.parametrize("platforms", [True, 7, "linux/amd64", {"linux/amd64": 1}])
+def test_a_platforms_value_that_is_not_a_list_is_a_finding(guides, platforms):
+    findings = intake.intake_findings(_with(docker__platforms=platforms), guides)
+    assert "docker.platforms must be a list, one platform per item" in findings, findings
+
+
 def test_real_platform_lists_pass(guides):
     platforms = ["linux/amd64", "linux/arm64/v8", "linux/arm/v7", "linux/386", "linux/riscv64"]
     assert intake.intake_findings(_with(docker__platforms=platforms), guides) == []

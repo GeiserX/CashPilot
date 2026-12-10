@@ -166,8 +166,10 @@ def intake_findings(data: dict, guides_dir: pathlib.Path, *, new: bool = True) -
     docker = data.get("docker") if isinstance(data.get("docker"), dict) else {}
     if (docker.get("image") or docker.get("image_by_arch")) and not docker.get("platforms"):
         out.append("docker.platforms must list what the registry publishes for the image")
+    elif (docker.get("image") or docker.get("image_by_arch")) and not isinstance(docker.get("platforms"), list):
+        out.append("docker.platforms must be a list, one platform per item")
     elif docker.get("image") or docker.get("image_by_arch"):
-        odd = [p for p in docker.get("platforms") or [] if not (isinstance(p, str) and PLATFORM.fullmatch(p))]
+        odd = [p for p in docker.get("platforms") if not (isinstance(p, str) and PLATFORM.fullmatch(p))]
         if odd:
             out.append(f"docker.platforms has {odd[0]!r}: one platform per item, such as linux/amd64 or linux/arm/v7")
 
