@@ -33,11 +33,14 @@ time.sleep(600)
 
 
 def _alive(pid: int) -> bool:
+    """Whether pid is a running process. A zombie (killed, not yet reaped by
+    its parent) still answers os.kill(pid, 0), but it serves nothing."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return True
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False)
+    return bool(state.stdout.strip()) and not state.stdout.strip().startswith("Z")
 
 
 def test_a_wrapper_that_does_not_exit_takes_its_companions_with_it():
@@ -54,3 +57,17 @@ def test_a_wrapper_that_does_not_exit_takes_its_companions_with_it():
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)
         proc.stdout.close()
+
+
+def test_a_killed_process_nobody_has_reaped_is_not_running():
+    # PR #1238 review: a killed companion stays a zombie until its new parent
+    # reaps it, and os.kill(pid, 0) still answers for a zombie.
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    try:
+        assert _alive(proc.pid), "the positive control: a sleeping process is running"
+        os.kill(proc.pid, signal.SIGKILL)
+        time.sleep(0.5)  # now a zombie: killed, not yet reaped by this test
+        assert not _alive(proc.pid), "a zombie was counted as a running server"
+    finally:
+        proc.kill()
+        proc.wait()
