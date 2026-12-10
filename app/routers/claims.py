@@ -217,6 +217,37 @@ def held(state: dict[str, Any]) -> bool:
     return until is not None and _now() < until
 
 
+def _paused(state: dict[str, Any]) -> bool:
+    return bool(state.get("auto_enabled") and state.get("paused"))
+
+
+async def _window_satisfied(slug: str) -> bool:
+    """Whether a claim or a skip already closed the current window, read from the log now."""
+    reward = claims.reward_of(catalog.get_service(slug) or {})
+    if reward is None:
+        return False
+    now = _now()
+    marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
+    return claims.satisfied(reward, now, claims.parse_time((marks.get(slug) or {}).get("last_satisfied")))
+
+
+async def _locked_state(slug: str, *, window: bool) -> dict[str, Any]:
+    """Read the state again inside ``claim_lock``, just before a provider call.
+
+    The checks before the lock awaited the database, and the job (or another
+    tab) may have taken the lock meanwhile: claimed, been told to wait, or
+    paused on a captcha. Raises the same 409 the checks before the lock give.
+    """
+    state = (await database.get_claim_state()).get(slug) or {}
+    if _paused(state):
+        raise HTTPException(status_code=409, detail=t("claims.api.paused"))
+    if held(state):
+        raise HTTPException(status_code=409, detail=t("claims.api.wait"))
+    if window and await _window_satisfied(slug):
+        raise HTTPException(status_code=409, detail=t("claims.api.not_due"))
+    return state
+
+
 async def pause_on(slug: str, outcome: claim_adapters.Outcome) -> None:
     """A captcha or a refused login stops auto-claim until the owner presses Resume."""
     if outcome.result in ("captcha", "auth"):
@@ -247,18 +278,21 @@ async def api_claim(slug: str, request: Request) -> dict[str, Any]:
     if claim_lock.locked():
         raise HTTPException(status_code=409, detail=t("claims.api.busy"))
     async with claim_lock:
+        await _locked_state(slug, window=True)
         outcome = await run_adapter(slug, "claim")
-    result = "not_due" if outcome.result == "due" else outcome.result
-    await record(
-        slug,
-        result,
-        trigger="manual",
-        uid=uid,
-        amount=outcome.amount if result == "claimed" else None,
-        currency=outcome.currency if result == "claimed" else None,
-        detail=outcome.detail,
-    )
-    await pause_on(slug, outcome)
+        result = "not_due" if outcome.result == "due" else outcome.result
+        # Written before the lock goes, so the job, next in line, finds the
+        # claim in the log and the pause in the state.
+        await record(
+            slug,
+            result,
+            trigger="manual",
+            uid=uid,
+            amount=outcome.amount if result == "claimed" else None,
+            currency=outcome.currency if result == "claimed" else None,
+            detail=outcome.detail,
+        )
+        await pause_on(slug, outcome)
     await database.add_audit_event("reward_claim", slug, result, actor=user)
     return {
         "slug": slug,
@@ -299,8 +333,12 @@ async def api_claim_check(slug: str, request: Request) -> dict[str, Any]:
         if claim_lock.locked():
             raise HTTPException(status_code=409, detail=t("claims.api.busy"))
         async with claim_lock:
-            outcome = await run_adapter(slug, "status")
-        if outcome.result not in ("due", "not_due"):
-            await record(slug, outcome.result, trigger="manual", detail=outcome.detail)
-            await pause_on(slug, outcome)
+            state = await _locked_state(slug, window=False)
+            last = claims.trusted(claims.parse_time(state.get("status_at")), _now())
+            # The job may have read the status while this waited: that read stands.
+            if last is None or _now() - last >= CHECK_COOLDOWN:
+                outcome = await run_adapter(slug, "status")
+                if outcome.result not in ("due", "not_due"):
+                    await record(slug, outcome.result, trigger="manual", detail=outcome.detail)
+                    await pause_on(slug, outcome)
     return (await _item(slug)).as_dict()

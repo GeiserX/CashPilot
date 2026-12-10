@@ -7,6 +7,7 @@ nothing reaches a provider.
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import json
 import random
 from datetime import UTC, datetime, timedelta
@@ -376,6 +377,72 @@ class TestMysteriumAdapter:
         adapter, _ = _myst(handler)
         assert _run(adapter.status()).detail == "HTTP 500"
 
+    @pytest.mark.parametrize(
+        ("body", "detail"),
+        [
+            ({"status": "pending"}, "not awarded"),
+            ({"status": "awarded", "amount": 0}, "not awarded"),
+            ({}, "not awarded"),
+            ({"status": "Held: wallet 0xabc, ask me@example.org"}, "unknown status"),
+            ({"status": "Suspended"}, "unknown status"),
+        ],
+    )
+    def test_a_status_word_never_reaches_the_log(self, body, detail):
+        def handler(request):
+            return _login_ok(request) or httpx.Response(200, json=body)
+
+        adapter, _ = _myst(handler)
+        out = _run(adapter.claim())
+        assert (out.result, out.detail) == ("not_due", detail)
+
+    def test_a_redirect_on_the_status_read_is_an_error_not_a_status(self):
+        def handler(request):
+            if request.method == "POST" and request.url.path.endswith("/reward/claim"):
+                return httpx.Response(200, json={"txHash": TX})
+            return _login_ok(request) or httpx.Response(
+                302, headers={"location": "/maintenance"}, json={"status": "claimed"}
+            )
+
+        adapter, calls = _myst(handler)
+        out = _run(adapter.claim())
+        assert (out.result, out.detail) == ("error", "HTTP 302")
+        assert ("POST", "/api/v2/reward-program/reward/claim") not in calls
+
+    def test_an_html_challenge_page_on_a_200_is_a_captcha(self):
+        page = "<html><script src='/cdn-cgi/challenge-platform/x.js'></script>Verify you are human</html>"
+
+        def handler(request):
+            return _login_ok(request) or httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+        adapter, _ = _myst(handler)
+        assert _run(adapter.status()).result == "captcha"
+        # The sign-in too: a 200 challenge page there must not read as a broken login.
+        adapter, _ = _myst(lambda request: httpx.Response(200, headers={"content-type": "text/html"}, text=page))
+        assert _run(adapter.status()).result == "captcha"
+
+    def test_a_plain_html_page_or_a_marker_in_json_is_no_captcha(self):
+        def handler(request):
+            return _login_ok(request) or httpx.Response(200, headers={"content-type": "text/html"}, text="<p>hi</p>")
+
+        adapter, _ = _myst(handler)
+        assert _run(adapter.status()).result == "error"
+        adapter, _ = _myst(lambda request: _login_ok(request) or httpx.Response(200, json={"status": "captcha"}))
+        assert _run(adapter.status()).detail == "unknown status"
+        plain = httpx.Response(403, headers={"content-type": "text/html"}, text="<h1>Forbidden</h1>")
+        assert not claim_adapters.is_challenge(plain)
+
+    def test_retry_after_as_an_http_date(self):
+        def resp(value):
+            return httpx.Response(429, headers={"retry-after": value})
+
+        soon = email.utils.format_datetime(datetime.now(UTC) + timedelta(seconds=600), usegmt=True)
+        assert 590 < claim_adapters._retry_after(resp(soon)) <= 600
+        past = email.utils.format_datetime(datetime.now(UTC) - timedelta(minutes=5), usegmt=True)
+        assert claim_adapters._retry_after(resp(past)) is None
+        assert claim_adapters._retry_after(resp("soon")) is None
+        assert claim_adapters._retry_after(httpx.Response(429)) is None
+        assert claim_adapters._retry_after(resp("120")) == 120.0
+
     def test_only_mysterium_has_an_adapter(self):
         assert set(CLAIM_ADAPTERS) == {"mysterium"}
         assert claim_adapters.build("mysterium", {}) is None
@@ -565,6 +632,104 @@ class TestRoutes:
         state = asyncio.run(database.get_claim_state())["mysterium"]
         held = datetime.fromisoformat(state["hold_until"]) - datetime.now(UTC)
         assert timedelta(minutes=9) < held <= timedelta(minutes=10)
+
+    @pytest.mark.parametrize(
+        ("meanwhile", "key"),
+        [
+            ("claimed", "claims.api.not_due"),
+            ("held", "claims.api.wait"),
+            ("paused", "claims.api.paused"),
+        ],
+    )
+    def test_a_claim_reads_the_state_again_inside_the_lock(self, api, meanwhile, key):
+        """The job may claim, be told to wait or pause while the checks before the lock await."""
+        from app.i18n import t
+        from app.routers import claims as router
+
+        client, adapter = api
+        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        original_locked_state = router._locked_state
+
+        async def locked_state(slug, *, window):
+            if meanwhile == "claimed":
+                await router.record(slug, "claimed", trigger="auto", amount=7.0, currency="MYST")
+            elif meanwhile == "held":
+                await database.set_claim_state(slug, hold_until=(datetime.now(UTC) + timedelta(hours=1)).isoformat())
+            else:
+                await database.set_claim_state(slug, paused="captcha")
+            return await original_locked_state(slug, window=window)
+
+        with _as("owner"), patch.object(router, "_locked_state", locked_state):
+            res = client.post("/api/claims/mysterium/claim")
+        assert res.status_code == 409 and res.json()["detail"] == t(key)
+        assert adapter.claims == 0
+
+    def test_the_claim_is_written_before_the_lock_is_released(self, api):
+        from app.routers import claims as router
+
+        client, adapter = api
+        adapter.claim_result = "captcha"
+        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        seen = []
+        real_record, real_pause_on = router.record, router.pause_on
+
+        async def record(*args, **kwargs):
+            seen.append(("record", router.claim_lock.locked()))
+            await real_record(*args, **kwargs)
+
+        async def pause_on(*args, **kwargs):
+            seen.append(("pause_on", router.claim_lock.locked()))
+            await real_pause_on(*args, **kwargs)
+
+        with _as("owner"), patch.object(router, "record", record), patch.object(router, "pause_on", pause_on):
+            client.post("/api/claims/mysterium/claim")
+            client.post("/api/claims/mysterium/check")
+        assert seen == [("record", True), ("pause_on", True)]
+        assert asyncio.run(database.get_claim_state())["mysterium"]["paused"] == "captcha"
+
+    def test_check_now_inside_the_lock_keeps_a_read_the_job_just_made(self, api):
+        from app.routers import claims as router
+
+        client, adapter = api
+        calls = []
+
+        async def status():
+            calls.append(1)
+            return claim_adapters.Outcome("due", amount=3.0, currency="MYST")
+
+        adapter.status = status
+        original_locked_state = router._locked_state
+
+        async def locked_state(slug, *, window):
+            # The job read the status while this request waited for the lock.
+            await database.set_claim_state(slug, status_due=0, status_at=datetime.now(UTC).isoformat())
+            return await original_locked_state(slug, window=window)
+
+        with _as("owner"), patch.object(router, "_locked_state", locked_state):
+            res = client.post("/api/claims/mysterium/check")
+        assert res.status_code == 200 and calls == [] and res.json()["due"] is False
+
+    def test_check_now_is_refused_when_auto_claim_paused_while_it_waited(self, api):
+        from app.routers import claims as router
+
+        client, adapter = api
+        calls = []
+
+        async def status():
+            calls.append(1)
+            return claim_adapters.Outcome("due", amount=3.0, currency="MYST")
+
+        adapter.status = status
+        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        original_locked_state = router._locked_state
+
+        async def locked_state(slug, *, window):
+            await database.set_claim_state(slug, paused="auth")
+            return await original_locked_state(slug, window=window)
+
+        with _as("owner"), patch.object(router, "_locked_state", locked_state):
+            assert client.post("/api/claims/mysterium/check").status_code == 409
+        assert calls == []
 
     def test_the_log_is_for_readers_and_unknown_slugs_404(self, api):
         client, _ = api

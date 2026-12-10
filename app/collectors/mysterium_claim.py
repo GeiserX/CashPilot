@@ -14,6 +14,12 @@ from app.claim_adapters import Outcome, classify, exception_outcome, is_challeng
 
 #: Outcome.detail of a status read where the provider says this window was claimed.
 STATUS_CLAIMED = "status claimed"
+#: Outcome.detail when nothing waits: no status, or ``awarded`` with no amount.
+NOT_AWARDED = "not awarded"
+#: Outcome.detail for a status word this adapter does not know.
+UNKNOWN_STATUS = "unknown status"
+#: The status words read as "nothing waits yet".
+NOT_AWARDED_STATUSES = frozenset({"", "awarded", "none", "pending", "not_awarded"})
 
 
 class MysteriumClaimAdapter:
@@ -57,6 +63,10 @@ class MysteriumClaimAdapter:
             return exception_outcome(exc)
         if (failed := classify(resp)) is not None:
             return failed
+        if not 200 <= resp.status_code < 300:
+            # A redirect (the client does not follow them) is a sign-in or
+            # maintenance page, never the reward's status.
+            return Outcome("error", detail=f"HTTP {resp.status_code}")
         try:
             data = resp.json()
         except ValueError:
@@ -72,9 +82,10 @@ class MysteriumClaimAdapter:
             amount = 0.0
         if status == "awarded" and amount > 0:
             return Outcome("due", amount=amount, currency="MYST")
-        # "claimed", nothing awarded yet, or a status this code does not know:
-        # never a reason to press Claim.
-        return Outcome("not_due", detail=f"status {status}" if status else "")
+        # Nothing awarded yet, or a status this code does not know: never a
+        # reason to press Claim. The detail is a code written here, never the
+        # provider's own word: the claim log is read by the whole household.
+        return Outcome("not_due", detail=NOT_AWARDED if status in NOT_AWARDED_STATUSES else UNKNOWN_STATUS)
 
     async def claim(self) -> Outcome:
         before = await self.status()
