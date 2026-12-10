@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 2410943d0022
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ source_hash: 53a30b122cec
 
 في CashPilot، افتح الكتالوج واختر التعدين ثم Kryptex Pool (Tari RandomX). أدخل اسم مستخدم التعدين واسم العامل ثم انشره.
 
-[تحقق من الأسهم المقبولة في صفحة المجمّع.](https://pool.kryptex.com/xtm-rx)
+تحقق من الأسهم المقبولة في صفحة المجمّع.
 
 - رسوم برنامج التعدين 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - رسوم مجمّع Kryptex 2% (PROP). الحد الأدنى للدفع بالعملة الأصلية 200 XTM.
