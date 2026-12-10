@@ -4363,6 +4363,10 @@
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">来源</a>，检查于 {date}",
     "source": "5b1efa632ea7"
   },
+  "app.rating.checked": {
+    "text": "检查于 {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.how": {
     "text": "我们的评级方法",
     "source": "e27e5d63b374"

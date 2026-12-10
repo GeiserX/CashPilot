@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Inschrijvingssleutel"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Log in op het IdlePay-dashboard (Apparaten) (bevestig eerst je e-mailadres), vul <b>Enrollment keys</b> in en klik op Create. De sleutel begint met <code>ipk_</code> en wordt maar één keer getoond. Eén sleutel kan meerdere machines koppelen; elke container verbruikt één gebruik ervan. De sleutel wordt alleen bij de eerste start gelezen, en daarna blijft de login op het volume bewaard. Nog geen account? Meld je aan via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  text: "Bevestig eerst je e-mailadres en log daarna in op het IdlePay-dashboard. Open Apparaten, vul <b>Enrollment keys</b> in en klik op Create. De sleutel begint met <code>ipk_</code> en wordt maar één keer getoond. Eén sleutel kan meerdere machines koppelen; elke container verbruikt één gebruik ervan. De sleutel wordt alleen bij de eerste start gelezen, en daarna blijft de login op het volume bewaard. Nog geen account? Meld je aan via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Maak een inschrijvingssleutel aan onder Devices in het dashboard van IdlePay. Elke machine heeft een eigen volume nodig: als je een volume naar een andere machine kopieert, verschijnt hetzelfde apparaattoken vanaf twee IP-adressen, en IdlePay markeert dat als een gekloond token."

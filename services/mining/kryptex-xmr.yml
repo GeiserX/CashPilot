@@ -180,10 +180,12 @@ rating:
       by method.
     criterion: payout_terms
     kind: terms
+    source: https://pool.kryptex.com/articles/about-pool-en
     checked_on: "2026-11-30"
   - text: The extra electricity used by CPU mining can cost more than the XMR earned.
     criterion: earnings_realism
     kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md
     checked_on: "2026-11-30"
   pros:
   - text: XMRig is open source and CashPilot runs a pinned, signed upstream release.

@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Chiave di registrazione"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Accedi alla dashboard di IdlePay (Dispositivi) (prima conferma la tua email), compila <b>Enrollment keys</b> e fai clic su Create. La chiave inizia con <code>ipk_</code> e viene mostrata una sola volta. Una chiave può collegare più macchine; ogni container consuma uno dei suoi utilizzi. La chiave viene letta solo al primo avvio, e dopo l'accesso resta nel volume. Ti serve un account? Registrati con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  text: "Conferma prima la tua email, poi accedi alla dashboard di IdlePay. Apri Dispositivi, compila <b>Enrollment keys</b> e fai clic su Create. La chiave inizia con <code>ipk_</code> e viene mostrata una sola volta. Una chiave può collegare più macchine; ogni container consuma uno dei suoi utilizzi. La chiave viene letta solo al primo avvio, e dopo l'accesso resta nel volume. Ti serve un account? Registrati con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Crea una chiave di registrazione in Devices nella dashboard di IdlePay. Ogni macchina ha bisogno del proprio volume: copiare un volume su un'altra macchina fa comparire lo stesso token del dispositivo da due IP, e IdlePay lo segnala come token clonato."

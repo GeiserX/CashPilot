@@ -5278,7 +5278,9 @@ const CP = (() => {
     const cited = (item) => {
       const source = item.source
         ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
-        : '';
+        : item.checked_on
+          ? `<span class="sd-rating-src">${t('app.rating.checked', { date: escapeHtml(item.checked_on) })}</span>`
+          : '';
       return `<li>${escapeHtml(item.text)} ${source}</li>`;
     };
     const caps = (r.caps || []).map(c => `<li>${escapeHtml(c.reason)}</li>`).join('');

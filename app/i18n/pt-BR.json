@@ -4363,6 +4363,10 @@
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">fonte</a>, verificada em {date}",
     "source": "5b1efa632ea7"
   },
+  "app.rating.checked": {
+    "text": "verificado em {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.how": {
     "text": "Como avaliamos",
     "source": "e27e5d63b374"
