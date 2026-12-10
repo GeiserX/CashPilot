@@ -1610,18 +1610,24 @@ def _docker_access_text() -> str:
     if not orchestrator.proxied():
         return "direct socket (root on this host)"
     mixed = orchestrator.raw_socket_usable()
+    # A socket the worker's user cannot open: worth a note, but the proxy is
+    # still what protects, so the note goes after the proxy's own sentence.
+    note = ""
     if mixed:
         text = f"socket proxy, but {orchestrator.RAW_SOCKET} is also mounted: remove that path from the worker"
-    elif orchestrator.raw_socket_mounted():
-        text = (
-            f"socket proxy ({orchestrator.RAW_SOCKET} is in this container, but the worker's user cannot open it."
-            " If your install lets you, remove that path from the worker's container.)"
-        )
     else:
         text = "socket proxy"
+        if orchestrator.raw_socket_mounted():
+            note = (
+                f"{orchestrator.RAW_SOCKET} is in this container, but the worker's user cannot open it."
+                " If your install lets you, remove that path from the worker's container."
+            )
     if fix := orchestrator.proxy_policy_fix():
-        return f"{text}{'. And' if mixed else ':'} {orchestrator.proxy_policy_fix_text(fix)}"
-    return text
+        fix_text = orchestrator.proxy_policy_fix_text(fix)
+        if note:
+            return f"{text}: {fix_text.rstrip('.')}. Also, {note}"
+        return f"{text}{'. And' if mixed else ':'} {fix_text}"
+    return f"{text} ({note})" if note else text
 
 
 @app.get("/", response_class=HTMLResponse)
