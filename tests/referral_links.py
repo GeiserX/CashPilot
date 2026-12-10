@@ -50,7 +50,11 @@ REFERENCE_PAGES = {
     "www.kryptex.com": ("/en/fees", "/terms-and-conditions", "/privacy_policy"),
     "www.nodle.com": ("/eula", "/privacy"),  # Nodle legal pages.
     "www.passiveapp.com": ("/privacy-policy", "/terms-of-use"),  # PassiveApp legal pages.
-    "www.proxyrack.com": ("/about", "/terms-of-use"),  # Operator history and legal terms.
+    "www.proxyrack.com": (
+        "/about",
+        "/blog/best-residential-proxies",
+        "/terms-of-use",
+    ),  # Operator history, documented use cases and legal terms.
     "www.spide.network": ("/privacy-policy.html", "/terms-of-use.html"),  # Spide legal pages.
     "www.titannet.io": ("/titan_privacy_notice.html", "/titan_terms_of_use.html"),
     "www.trees.app": ("/llms.txt", "/privacy-policy", "/terms-of-service"),  # Product and legal reference.
