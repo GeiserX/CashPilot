@@ -2,8 +2,9 @@
 # page (docs/ratings.md) and the app grade from it.
 #
 # A grade is never typed by a person. Each service YAML records one verdict per
-# criterion below, in its `rating:` block (see _schema.yml), and every verdict
-# rests on a cited con or pro. app/ratings.py turns the verdicts into the
+# criterion below, in its `rating:` block (see _schema.yml). Cons and pros
+# record supporting evidence. If the only available citation is an alternate
+# sign-up page, keep the evidence and omit the link. app/ratings.py turns the verdicts into the
 # letter. The rating block has no field for a typed grade or an override, and
 # the loader rejects an entry that has one.
 #

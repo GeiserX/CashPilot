@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Clé d'enrôlement"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Connectez-vous sur le tableau de bord de IdlePay (Appareils) (confirmez d'abord votre e-mail), remplissez <b>Enrollment keys</b> et cliquez sur Create. La clé commence par <code>ipk_</code> et ne s'affiche qu'une seule fois. Une même clé peut lier plusieurs machines ; chaque conteneur consomme une de ses utilisations. La clé n'est lue qu'au premier démarrage ; ensuite, la connexion reste sur le volume. Pas encore de compte ? Inscrivez-vous via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  text: "Confirmez votre adresse e-mail, puis connectez-vous au tableau de bord d’IdlePay. Ouvrez Appareils, remplissez <b>Enrollment keys</b> et cliquez sur Create. La clé commence par <code>ipk_</code> et ne s'affiche qu'une seule fois. Une même clé peut lier plusieurs machines ; chaque conteneur consomme une de ses utilisations. La clé n'est lue qu'au premier démarrage ; ensuite, la connexion reste sur le volume. Pas encore de compte ? Inscrivez-vous via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Créez une clé d'enrôlement sous Devices dans le tableau de bord IdlePay. Chaque machine a besoin de son propre volume : copier un volume sur une autre machine fait apparaître le même jeton d'appareil depuis deux IP, ce qu'IdlePay signale comme un jeton cloné."

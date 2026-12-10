@@ -72,7 +72,7 @@ def _method(rules: dict) -> list[str]:
     out += ["", "Ceilings, applied whatever the score:", ""]
     for cap in rules["caps"]:
         out.append(f"- **Capped at {cap['max_grade']}.** {_cell(cap['reason'])}")
-    out += ["", "What a cited con or pro may rest on:", ""]
+    out += ["", "What evidence a con or pro can use:", ""]
     for kind, meaning in rules["kinds"].items():
         out.append(f"- `{kind}`: {_cell(meaning)}")
     return out

@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Clave de alta"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Inicia sesión en el panel de IdlePay (Dispositivos) (confirma antes tu correo), rellena <b>Enrollment keys</b> y haz clic en Create. La clave empieza por <code>ipk_</code> y solo se muestra una vez. Una clave puede vincular varios equipos; cada contenedor gasta uno de sus usos. La clave solo se lee en el primer arranque, y después la sesión se queda en el volumen. ¿No tienes cuenta? Regístrate con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  text: "Confirma tu correo e inicia sesión en el panel de IdlePay. Abre Dispositivos, rellena <b>Enrollment keys</b> y haz clic en Create. La clave empieza por <code>ipk_</code> y solo se muestra una vez. Una clave puede vincular varios equipos; cada contenedor gasta uno de sus usos. La clave solo se lee en el primer arranque, y después la sesión se queda en el volumen. ¿No tienes cuenta? Regístrate con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Crea una clave de alta en Devices, en el panel de IdlePay. Cada equipo necesita su propio volumen: si copias un volumen a otro equipo, el mismo token de dispositivo aparece desde dos IP, e IdlePay lo marca como token clonado."
@@ -4562,7 +4562,7 @@ trees-app.payment.frequency:
   text: "Bajo petición"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Solicita el cobro en la app o en la página Balance de el panel de Trees App cuando el saldo llegue a $5. Trees App revisa el primero a mano, en 1-3 días hábiles; los siguientes suelen procesarse al momento o en 24 horas. El pago llega como un correo de Tremendous enviado por \"Trees App via Tremendous\". Haz clic en Redeem y elige PayPal, Cash App, Venmo, una tarjeta prepago, una tarjeta regalo o, en algunas regiones, una transferencia bancaria. Se aplica una comisión de procesamiento; no es fija, depende del método y la región, y Tremendous la muestra antes de que confirmes."
+  text: "Solicita el cobro en la app o en la página Balance del panel de Trees App cuando el saldo llegue a $5. Trees App revisa el primero a mano, en 1-3 días hábiles; los siguientes suelen procesarse al momento o en 24 horas. El pago llega como un correo de Tremendous enviado por \"Trees App via Tremendous\". Haz clic en Redeem y elige PayPal, Cash App, Venmo, una tarjeta prepago, una tarjeta regalo o, en algunas regiones, una transferencia bancaria. Se aplica una comisión de procesamiento; no es fija, depende del método y la región, y Tremendous la muestra antes de que confirmes."
   source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Saldo en poder de Trees Research Inc., pagado en USD a través de Tremendous bajo petición. No hay dirección de billetera, así que no hay saldo on-chain que mostrar."

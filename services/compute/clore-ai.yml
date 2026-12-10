@@ -4,11 +4,12 @@ category: compute
 status: active
 website: https://clore.ai
 description: >
-  Clore.ai is a peer-to-peer GPU marketplace. You list a Linux machine with NVIDIA GPUs, set your
-  own spot and on-demand prices, and renters run their own Docker containers on it. You are
-  paid only for the minutes it is rented, in CLORE, BTC, USDT or USDC. Hosting needs an x86_64
-  machine on Ubuntu 22.04 or newer (or HiveOS), a working NVIDIA driver and at least 100 Mbps
-  up and down. AMD GPUs are not supported.
+  Clore.ai is a peer-to-peer GPU marketplace. You list a Linux machine with
+  NVIDIA GPUs, set your own spot and on-demand prices, and renters run their
+  own Docker containers on it. You are paid only for the minutes it is rented,
+  in CLORE, BTC, USDT or USDC. Hosting needs an x86_64 machine on Ubuntu 22.04
+  or newer (or HiveOS), a working NVIDIA driver and at least 100 Mbps up and
+  down. AMD GPUs are not supported.
 short_description: GPU marketplace - rent out NVIDIA GPUs, paid in CLORE, BTC or USD stablecoins
 
 referral:

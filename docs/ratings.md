@@ -1,6 +1,6 @@
 # Provider ratings
 
-Every provider CashPilot can run or track gets a letter grade. The grade comes from the same ten questions, asked of every provider the same way, and each answer rests on a source you can open: the provider's own terms or help pages, its replies to users, a repeated pattern in user reports, or what happened when we ran it and cashed out.
+Every provider CashPilot can run or track gets a letter grade. We ask the same ten questions about each provider. We use its terms, help pages and replies to users, patterns in user reports, and our own experience running the service and cashing out. When the only available citation is an alternate sign-up page, we keep the evidence and omit the link.
 
 Nobody types a grade. Each provider's entry in the catalog records a verdict per question (good, fair, poor or unknown) with the cons and pros behind it, and the code turns those verdicts into the letter. The entry has no field for a grade or an override, and a catalog entry that tries is shown as not rated and fails our checks. The web app and CashPilot-Desktop both show the grade, computed from the same published method.
 
@@ -59,7 +59,7 @@ Ceilings, applied whatever the score:
 - **Capped at D.** A poor payout record or poor account safety caps the grade at D, because getting paid is the point.
 - **Capped at C.** Four or more criteria could not be checked, so the grade is capped at C for thin evidence.
 
-What a cited con or pro may rest on:
+What evidence a con or pro can use:
 
 - `terms`: The provider's own terms, help centre or documentation.
 - `provider_reply`: The provider's own reply to a user, for example on a review site.
@@ -166,13 +166,13 @@ What a cited con or pro may rest on:
 **Cons**
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-30.
-- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md), checked 2026-11-30.
-- The extra electricity used by CPU mining can cost more than the XMR earned. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md), checked 2026-11-30.
+- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method.
+- The extra electricity used by CPU mining can cost more than the XMR earned.
 
 **Pros**
 
 - XMRig is open source and CashPilot runs a pinned, signed upstream release. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md), checked 2026-11-30.
-- The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md), checked 2026-11-30.
+- The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic. [Source](https://pool.kryptex.com/en/articles/how-to-mine-monero-en), checked 2026-11-30.
 - XMRig is open source, so anyone can review the miner CashPilot runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
@@ -281,7 +281,7 @@ What a cited con or pro may rest on:
 - Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's high difficulty. [Source](https://pool.kryptex.com/en/articles/how-to-mine-etc-en), checked 2026-12-09.
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-09.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-12-09.
-- Kryptex keeps 1% of Ethereum Classic rewards as its pool fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-etc.md), checked 2026-12-09.
+- Kryptex keeps 1% of Ethereum Classic rewards as its pool fee. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-09.
 - SRBMiner-Multi keeps 0.65% of hashing time on Ethereum Classic as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-12-09.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -289,7 +289,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Ethereum Classic shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-etc.md), checked 2026-12-09.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ethereum Classic shares to Kryptex Pool.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-09.
@@ -325,7 +325,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - KRig's license permits downloading the release and running it from mining software. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-11-25.
-- KRig uses a published TLS endpoint to submit Pearl shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-pearl.md), checked 2026-11-25.
+- KRig uses a published TLS endpoint to submit Pearl shares to Kryptex Pool. [Source](https://github.com/kryptex/krig-miner/blob/master/README.md#usage), checked 2026-11-25.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -355,14 +355,14 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-28.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-28.
-- Kryptex keeps 3% of Quantus rewards as its pool fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quantus.md), checked 2026-11-28.
+- Kryptex keeps 3% of Quantus rewards as its pool fee.
 - KRig publishes release binaries without source code in its release repository. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-12-03.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 
 **Pros**
 
 - KRig's license permits downloading the release and running it from mining software. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-11-28.
-- KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quantus.md), checked 2026-11-28.
+- KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://github.com/kryptex/krig-miner/blob/master/README.md#usage), checked 2026-11-28.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -426,7 +426,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
-- Kryptex keeps 1% of Ergo rewards as its pool fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-ergo.md), checked 2026-11-29.
+- Kryptex keeps 1% of Ergo rewards as its pool fee. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-11-29.
 - SRBMiner-Multi keeps 1% of hashing time on Ergo as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -434,7 +434,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Ergo shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-ergo.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ergo shares to Kryptex Pool.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -464,7 +464,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
-- Kryptex keeps 1% of Ravencoin rewards as its pool fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-ravencoin.md), checked 2026-11-29.
+- Kryptex keeps 1% of Ravencoin rewards as its pool fee. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-11-29.
 - SRBMiner-Multi keeps 0.85% of hashing time on Ravencoin as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -472,7 +472,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Ravencoin shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-ravencoin.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ravencoin shares to Kryptex Pool.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -502,7 +502,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
-- Kryptex keeps 1% of Xelis rewards as its pool fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xelis.md), checked 2026-11-29.
+- Kryptex keeps 1% of Xelis rewards as its pool fee.
 - SRBMiner-Multi keeps 1.5% of hashing time on Xelis as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -510,7 +510,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xelis.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -690,7 +690,7 @@ What a cited con or pro may rest on:
 
 - Earn.fm publishes its own Docker image, earnfm/earnfm-client. [Source](https://hub.docker.com/r/earnfm/earnfm-client), checked 2026-11-04.
 - Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-12-03.
-- TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023.
+- TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023. [Source](https://itunes.apple.com/lookup?id=6459364793&country=us), checked 2026-12-03.
 
 <a id="ocean"></a>
 
@@ -850,8 +850,8 @@ What a cited con or pro may rest on:
 
 - Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
 - Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.
-- Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins.
-- Kryptex keeps 1% of Quai rewards as its pool fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quai.md), checked 2026-11-29.
+- Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins. [Source](https://pool.kryptex.com/articles/how-pool-works-en), checked 2026-11-29.
+- Kryptex keeps 1% of Quai rewards as its pool fee.
 - SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -859,8 +859,8 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quai.md), checked 2026-11-29.
-- You can mine Quai on Kryptex Pool with a public address and no account.
+- SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool.
+- You can mine Quai on Kryptex Pool with a public address and no account. [Source](https://pool.kryptex.com/en/articles/quai-kawpow-mining-en), checked 2026-11-29.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
 - xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
 - Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
@@ -888,7 +888,7 @@ What a cited con or pro may rest on:
 
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
 - Unpaid direct-wallet earnings expire after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-tari-cuckaroo29.md), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - lolMiner publishes release binaries without source code in its release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases), checked 2026-12-03.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
@@ -924,7 +924,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-tari-randomx.md), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
 
 **Pros**
@@ -1168,7 +1168,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-conflux.md), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - The developer publishes lolMiner binaries without miner source code in the release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a), checked 2026-12-04.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
@@ -1204,7 +1204,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-nexa.md), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - The developer publishes lolMiner binaries without miner source code in the release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a), checked 2026-12-04.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
@@ -2233,9 +2233,9 @@ What a cited con or pro may rest on:
 **Cons**
 
 - The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.
-- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token.
+- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token. [Source](https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards), checked 2026-11-04.
 - No $TENEO launch date, allocation or claim process had been confirmed by November 2026, after an earlier target of the second quarter of 2026 passed. [Source](https://blog.mexc.com/crypto-knowledge/teneo-airdrop-guide/), checked 2026-11-04.
-- Teneo says the traffic comes from vetted business customers and blocks private addresses and abuse-prone ports, but does not say how it vets those customers.
+- Teneo says the traffic comes from vetted business customers and blocks private addresses and abuse-prone ports, but does not say how it vets those customers. [Source](https://teneo-protocol.ai/blog/live-web-data-for-ai-agents), checked 2026-11-27.
 - Teneo describes collecting connection and device data, including metadata from jobs run by the background browser. [Source](https://legal.teneo.pro/privacy), checked 2026-12-03.
 - The ELOOP Foundation operates Teneo Beacon. [Source](https://legal.teneo.pro/terms), checked 2026-12-03.
 - Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community Node. [Source](https://teneo-protocol.ai/blog/from-community-node-1-to-community-node-2-beacon), checked 2026-12-03.
