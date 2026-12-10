@@ -22,7 +22,7 @@ unwelcome one:
   entirely, for anyone who does not want their install talking to GitHub.
 
 The check is a few unauthenticated GETs to the public releases endpoints, once a
-day: the newest release, the list of recent releases (to learn which of them fix
+day: the newest release, the list of releases back to the running one (to learn which fix
 a security problem), and the newest Android release. It sends no telemetry:
 GitHub learns an IP asked which releases exist, and nothing else. There is no
 request body, no identifier, and no version reported upstream.
@@ -59,11 +59,22 @@ logger = logging.getLogger(__name__)
 #: it cannot be made expensive by a repository with a long release history.
 LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
 
-#: The recent releases, newest first. Read only for which of them carry a
-#: Security section; the newest tag still comes from LATEST_URL, so a failure
-#: here cannot disturb it. Thirty is a month of daily releases, and an install
-#: further behind than that is behind on more than one security fix anyway.
-RELEASES_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=30"
+#: The releases, newest first. Read only for which of them carry a Security
+#: section; the newest tag still comes from LATEST_URL, so a failure here cannot
+#: disturb it. A page is a page size, not a history limit: refresh_security()
+#: follows GitHub's ``Link: rel="next"`` until a page reaches the running
+#: version, so an install many plain releases behind a security fix still
+#: learns of it. An install on the newest releases reads one page.
+RELEASES_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=100"
+
+#: The most pages one check reads, 1,000 releases. A bound on the requests a
+#: check can make against the shared unauthenticated limit, never reached by an
+#: install that is less than years behind.
+RELEASES_MAX_PAGES = 10
+
+#: The only place a next-page link may point. The Link header comes from the
+#: reply, so it is checked before it is followed.
+_RELEASES_NEXT_PREFIX = "https://api.github.com/"
 
 #: A Markdown heading of level 2 or 3 named Security, as a whole line. git-cliff
 #: writes "### Security" for the `security:` commit group (cliff.toml); the
@@ -261,13 +272,33 @@ def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
     return tuple(tags)
 
 
+def _next_releases_page(response: httpx.Response, payload: list[Any], running: str) -> str | None:
+    """The next page of the releases list to read, or None when this one is enough.
+
+    Enough when the page holds a release that is not newer than ``running``:
+    every release a security fix for this install can be in is then read. A
+    build that is not a release (``dev``) is never told of a security fix, so
+    it reads one page. A next link off the GitHub API is not followed.
+    """
+    if version.release_tuple(running) is None:
+        return None
+    for release in payload:
+        tag = release.get("tag_name") if isinstance(release, dict) else None
+        if version.release_tuple(tag) is not None and not version.is_newer(tag, running):
+            return None
+    url = response.links.get("next", {}).get("url")
+    if not isinstance(url, str) or not url.startswith(_RELEASES_NEXT_PREFIX):
+        return None
+    return url
+
+
 async def refresh_security(*, force: bool = False) -> tuple[str, ...] | None:
-    """Fetch which recent releases fix a security problem. None for unknown.
+    """Fetch which releases newer than this install fix a security problem. None for unknown.
 
     Same contract and cadence as refresh(): never raises, asks once a day after
     a fetch that worked and an hour after one that failed, and a failure keeps
-    what was already known. Its own job and its own state, so a failure here
-    leaves the newest-release tag untouched.
+    what was already known, a failure on a later page too. Its own job and its
+    own state, so a failure here leaves the newest-release tag untouched.
     """
     global _security_tags, _releases_checked_at, _releases_last_failed
 
@@ -279,12 +310,22 @@ async def refresh_security(*, force: bool = False) -> tuple[str, ...] | None:
     try:
         from app import http_client
 
+        running = version.current()
+        found: list[str] = []
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context()) as client:
-            response = await client.get(RELEASES_URL, headers={"Accept": "application/vnd.github+json"})
-            response.raise_for_status()
-            tags = _security_tags_from(response.json())
-        if tags is None:
-            raise ValueError(t("err.update_check.no_release_list_reply"))
+            url: str | None = RELEASES_URL
+            for _ in range(RELEASES_MAX_PAGES):
+                response = await client.get(url, headers={"Accept": "application/vnd.github+json"})
+                response.raise_for_status()
+                payload = response.json()
+                page = _security_tags_from(payload)
+                if page is None:
+                    raise ValueError(t("err.update_check.no_release_list_reply"))
+                found.extend(page)
+                url = _next_releases_page(response, payload, running)
+                if url is None:
+                    break
+        tags = tuple(found)
     except Exception as exc:  # noqa: BLE001 - every failure means the same thing
         logger.debug("Security release check could not reach %s: %s", RELEASES_URL, exc)
         _releases_checked_at = time.time()
