@@ -43,8 +43,22 @@ docker:
       secret: false
       description: "Name displayed in dashboard for device management"
       default: "cashpilot-{hostname}"
+    # The CLI keeps its device id in $HOME/.config/traffmonetizer/cli_device_ids.json.
+    # Traffmonetizer's own Docker Hub page sets HOME=/var/lib/tm on a volume there:
+    # "Keeps the device identity in a volume. Keep this: without it the device
+    # registers as a new one after every update."
+    # https://hub.docker.com/r/traffmonetizer/cli_v2 (checked 2026-12-10)
+    - key: HOME
+      label: "Data folder"
+      required: false
+      secret: false
+      pattern: '/var/lib/tm'
+      description: "Where the agent keeps its device id, inside the data volume. Leave it as it is."
+      default: "/var/lib/tm"
   ports: []
-  volumes: []
+  volumes: ["traffmonetizer-data:/var/lib/tm"]
+  # Copy N mounts traffmonetizer-data-N, so each copy keeps its own device id.
+  volume_per_copy: true
   command: "start accept --token ${TRAFFMONETIZER_TOKEN} --device-name ${TRAFFMONETIZER_DEVICE_NAME}"
   network_mode: ""
   privileged: false

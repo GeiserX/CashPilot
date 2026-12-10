@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nome exibido no painel para gerenciar o dispositivo"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Pasta de dados"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Onde o agente guarda o ID do dispositivo, dentro do volume de dados. Deixe como está."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Localizações nos EUA/UE ganham mais. Cada conexão doméstica acrescenta o seu próprio IP residencial. Os termos proíbem VPNs e proxies, então eles não são uma forma de adicionar IPs."
   source: "e770f8ea148c"

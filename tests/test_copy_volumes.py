@@ -1,0 +1,202 @@
+"""Each copy of a service with docker.volume_per_copy keeps its own named volume.
+
+Traffmonetizer keeps its device id in a file under $HOME. Without a volume, every
+recreate (an image update, a redeploy) registers a new device. Copies cannot
+share one volume either: the file maps the IP to one device id, so every copy
+on the box would report as the same device. So copy N mounts ``<volume>-N``.
+"""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi import HTTPException
+
+from app import catalog, main, orchestrator
+from app.constants import MAX_INSTANCES
+from tests.test_scale_instances import SCALABLE, _deploy, _worker
+
+PER_COPY = {
+    **SCALABLE,
+    "docker": {**SCALABLE["docker"], "volumes": ["demo-data:/var/lib/demo"], "volume_per_copy": True},
+}
+FEATURES = ("instances", "copy_volumes")
+
+
+def _sources(spec):
+    return sorted(spec["volumes"])
+
+
+class TestTheCatalog:
+    def test_traffmonetizer_keeps_its_home_in_a_volume(self):
+        docker = catalog.get_service("traffmonetizer")["docker"]
+        assert docker["volumes"] == ["traffmonetizer-data:/var/lib/tm"]
+        assert docker["volume_per_copy"] is True
+        home = next(v for v in docker["env"] if v["key"] == "HOME")
+        assert home["default"] == "/var/lib/tm"
+
+    def test_traffmonetizer_still_scales(self):
+        assert main.scaling_limit(catalog.get_service("traffmonetizer"))[0] == MAX_INSTANCES
+
+    def test_a_per_copy_service_with_a_host_folder_is_refused(self):
+        errors = catalog.validate_volume_per_copy(
+            {"docker": {"volumes": ["/srv/demo:/data"], "volume_per_copy": True}}, "demo.yml"
+        )
+        assert errors and "named volume" in errors[0]
+
+    def test_only_a_boolean_is_accepted(self):
+        errors = catalog.validate_volume_per_copy({"docker": {"volumes": ["a:/b"], "volume_per_copy": "yes"}}, "x.yml")
+        assert errors and "boolean" in errors[0]
+
+
+class TestTheUI:
+    def test_a_named_volume_per_copy_does_not_cap_the_copies(self):
+        assert main.scaling_limit(PER_COPY) == (MAX_INSTANCES, "")
+
+    def test_a_shared_volume_still_caps_the_copies(self):
+        shared = {**SCALABLE, "docker": {**SCALABLE["docker"], "volumes": ["demo-data:/var/lib/demo"]}}
+        assert main.scaling_limit(shared)[0] == 1
+
+    def test_two_copies_get_two_volumes(self):
+        deploys, _, _ = _deploy(2, svc=PER_COPY, worker=_worker(features=FEATURES))
+        assert [_sources(d) for d in deploys] == [["demo-data"], ["demo-data-2"]]
+        assert all(d["volumes"][s]["bind"] == "/var/lib/demo" for d in deploys for s in d["volumes"])
+
+    def test_a_redeploy_keeps_each_copy_on_its_own_volume(self):
+        recorded = {
+            "image": "demo/demo",
+            "env": {"TOKEN": "t"},
+            "volumes": {"demo-data": {"bind": "/var/lib/demo", "mode": "rw"}},
+            "instances": 3,
+        }
+        deploys, _, _ = _deploy(None, svc=PER_COPY, recorded=recorded, worker=_worker(FEATURES, copies=(1, 2, 3)))
+        assert [_sources(d) for d in deploys] == [["demo-data"], ["demo-data-2"], ["demo-data-3"]]
+
+    def test_an_older_worker_is_refused_rather_than_sent_a_shared_volume(self):
+        with pytest.raises(HTTPException) as err:
+            _deploy(2, svc=PER_COPY, worker=_worker(features=("instances",)))
+        assert err.value.status_code == 409
+
+    def test_an_older_worker_still_runs_the_first_copy(self):
+        deploys, _, _ = _deploy(1, svc=PER_COPY, worker=_worker(features=("instances",)))
+        assert [_sources(d) for d in deploys] == [["demo-data"]]
+
+
+class TestTheWorker:
+    def _spec(self, **kw):
+        from app.worker_api import DeploySpec
+
+        return DeploySpec(image="demo/demo", **kw)
+
+    def _validate(self, spec, svc=PER_COPY):
+        from app import worker_api
+
+        with patch.object(worker_api, "_catalog_service", return_value=svc):
+            worker_api._validate_deploy_spec(spec, "demo")
+
+    def test_a_copy_on_its_own_volume_is_accepted(self):
+        self._validate(self._spec(instance=2, volumes={"demo-data-2": {"bind": "/var/lib/demo", "mode": "rw"}}))
+
+    @pytest.mark.parametrize(
+        "volumes",
+        [
+            {"demo-data": {"bind": "/var/lib/demo", "mode": "rw"}},  # copy 1's volume
+            {"demo-data-3": {"bind": "/var/lib/demo", "mode": "rw"}},  # another copy's
+            {"demo-data-2": {"bind": "/elsewhere", "mode": "rw"}},  # wrong target
+            {"/srv/demo": {"bind": "/var/lib/demo", "mode": "rw"}},  # a host folder
+        ],
+    )
+    def test_a_copy_on_any_other_mount_is_refused(self, volumes):
+        with pytest.raises(HTTPException) as err:
+            self._validate(self._spec(instance=2, volumes=volumes))
+        assert err.value.status_code == 400
+
+    def test_a_service_without_the_flag_still_refuses_volumes_on_copies(self):
+        with pytest.raises(HTTPException):
+            self._validate(self._spec(instance=2, volumes={"demo-data-2": {"bind": "/var/lib/demo"}}), svc=SCALABLE)
+
+    def test_the_heartbeat_advertises_copy_volumes(self):
+        from pathlib import Path
+
+        src = (Path(__file__).resolve().parents[1] / "app" / "worker_api.py").read_text(encoding="utf-8")
+        assert '"copy_volumes"' in src
+
+
+class TestTheRemoval:
+    def test_removing_a_copy_removes_its_own_volume(self):
+        copy = MagicMock()
+        copy.name = "cashpilot-demo-2"
+        copy.attrs = {"Mounts": [{"Type": "volume", "Name": "demo-data-2", "Destination": "/var/lib/demo"}]}
+        client = MagicMock()
+        with (
+            patch.object(orchestrator, "_find_container", return_value=copy),
+            patch.object(orchestrator, "_identity_entry", return_value={}),
+            patch.object(orchestrator, "_remove_container"),
+            patch.object(orchestrator, "_get_client", return_value=client),
+            patch.object(orchestrator, "get_service", return_value=PER_COPY),
+        ):
+            orchestrator.remove_instance("demo", 2)
+        client.volumes.get.assert_called_once_with("demo-data-2")
+        client.volumes.get.return_value.remove.assert_called_once()
+
+    def test_removing_a_copy_never_removes_the_first_copys_volume(self):
+        copy = MagicMock()
+        copy.attrs = {"Mounts": [{"Type": "volume", "Name": "demo-data", "Destination": "/var/lib/demo"}]}
+        client = MagicMock()
+        with (
+            patch.object(orchestrator, "_find_container", return_value=copy),
+            patch.object(orchestrator, "_identity_entry", return_value={}),
+            patch.object(orchestrator, "_remove_container"),
+            patch.object(orchestrator, "_get_client", return_value=client),
+            patch.object(orchestrator, "get_service", return_value=PER_COPY),
+        ):
+            orchestrator.remove_instance("demo", 2)
+        client.volumes.get.assert_not_called()
+
+
+class TestTheRealTraffmonetizer:
+    def test_two_copies_reach_the_worker_on_their_own_volumes_with_home_set(self):
+        from app import worker_api
+        from app.worker_api import DeploySpec
+
+        svc = catalog.get_service("traffmonetizer")
+        deploys, _, _ = _deploy(2, svc=svc, worker=_worker(features=FEATURES), env={"TRAFFMONETIZER_TOKEN": "t"})
+        assert [_sources(d) for d in deploys] == [["traffmonetizer-data"], ["traffmonetizer-data-2"]]
+        assert [d["env"]["HOME"] for d in deploys] == ["/var/lib/tm", "/var/lib/tm"]
+        names = [d["command"].split("--device-name ")[1] for d in deploys]
+        assert names[1] == names[0] + "-2"
+        for d in deploys:
+            spec = DeploySpec(**{k: v for k, v in d.items() if k in DeploySpec.model_fields})
+            worker_api._validate_deploy_spec(spec, "traffmonetizer")
+
+
+class TestTheWholeServiceRemoval:
+    def _copy(self):
+        from app.constants import LABEL_INSTANCE
+
+        extra = MagicMock()
+        extra.name = "cashpilot-demo-2"
+        extra.labels = {LABEL_INSTANCE: "2"}
+        extra.attrs = {"Mounts": [{"Type": "volume", "Name": "demo-data-2", "Destination": "/var/lib/demo"}]}
+        return extra
+
+    def _remove(self, delete_volumes):
+        extra = self._copy()
+        with (
+            patch.object(orchestrator, "service_instances", return_value=[extra]),
+            patch.object(orchestrator, "_instance_of", return_value=2),
+            patch.object(orchestrator.secret_env, "volume_of", return_value=None),
+            patch.object(orchestrator.secret_env, "remove_volume"),
+            patch.object(orchestrator, "get_service", return_value=PER_COPY),
+        ):
+            assert orchestrator.remove_extra_instances("demo", delete_volumes) == ["cashpilot-demo-2"]
+        return extra.client.volumes
+
+    def test_deleting_the_data_deletes_each_copys_volume(self):
+        volumes = self._remove(True)
+        volumes.get.assert_called_once_with("demo-data-2")
+
+    def test_keeping_the_data_keeps_each_copys_volume(self):
+        volumes = self._remove(False)
+        volumes.get.assert_not_called()

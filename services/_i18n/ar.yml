@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "الاسم المعروض في لوحة التحكم لإدارة الأجهزة"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "مجلد البيانات"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "المكان الذي يحفظ فيه البرنامج معرّف جهازه، داخل وحدة تخزين البيانات. اتركه كما هو."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "المواقع في الولايات المتحدة وأوروبا تكسب أكثر. يضيف كل اتصال منزلي عنوان IP منزليًا خاصًا به. تحظر الشروط شبكات VPN والبروكسيات، لذا لا يمكن استخدامها لإضافة عناوين IP."
   source: "e770f8ea148c"

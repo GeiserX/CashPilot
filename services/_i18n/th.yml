@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "ชื่อที่แสดงในแดชบอร์ดสำหรับจัดการอุปกรณ์"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "โฟลเดอร์ข้อมูล"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "ตำแหน่งที่เอเจนต์เก็บ ID อุปกรณ์ของตน ภายในวอลุ่มข้อมูล ไม่ต้องเปลี่ยนค่านี้"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "ตำแหน่งในสหรัฐฯ/EU ได้มากกว่า การเชื่อมต่ออินเทอร์เน็ตบ้านแต่ละจุดจะเพิ่ม IP ที่อยู่อาศัยของตัวเอง ข้อกำหนดห้ามใช้ VPN และพร็อกซี จึงใช้วิธีนี้เพิ่ม IP ไม่ได้"
   source: "e770f8ea148c"

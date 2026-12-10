@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Pangalang ipinapakita sa dashboard para sa pamamahala ng device"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Data folder"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Kung saan itinatago ng agent ang device ID nito, sa loob ng data volume. Hayaan ito kung ano ito."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Mas malaki ang kita ng mga lokasyon sa US/EU. Nagdadagdag ang bawat koneksyon sa bahay ng sarili nitong residential IP. Ipinagbabawal ng mga termino ang mga VPN at proxy, kaya hindi paraan ang mga ito para magdagdag ng IP."
   source: "e770f8ea148c"

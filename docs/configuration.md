@@ -236,12 +236,17 @@ device name the catalog derives from the host name gets `-2`, `-3` added.
   allows several per IP (Traffmonetizer and Mysterium document that). Where a provider allows one
   device per IP, the box is locked at 1; add workers on other connections instead.
 - A service that keeps data in a host directory or publishes a host port runs once per worker,
-  because its copies would share the directory and fight over the port.
+  because its copies would share the directory and fight over the port. Traffmonetizer is the
+  exception for data: each copy gets its own named volume (`traffmonetizer-data`, then
+  `traffmonetizer-data-2`, ...), so each copy keeps its own device id. Removing a copy removes its
+  volume; removing the service keeps them unless you delete its data.
 - The count is saved per worker and kept by every redeploy. Lowering it removes the highest copies
   first; removing the service from a worker removes all of them.
 - Each copy has its own Restart, Stop and Logs under **Deployed on** in the service's details and on the dashboard.
 - A worker runs more than one copy only once it is on a release that supports it; older workers
-  keep the box locked until they are updated.
+  keep the box locked until they are updated. The same goes for copies with their own volume: a
+  worker too old to give each copy its own volume is refused more than one copy, never sent copies
+  that share one.
 
 ## A service's image
 

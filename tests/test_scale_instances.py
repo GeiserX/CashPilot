@@ -117,7 +117,9 @@ class TestTheCopySpec:
         from app import catalog
 
         svc = catalog.get_service("traffmonetizer")
-        deploys, _, _ = _deploy(2, svc={**svc, "slug": "demo"}, env={"TRAFFMONETIZER_TOKEN": "t"})
+        # Its copies keep their own volumes, which only a copy_volumes worker takes.
+        worker = _worker(features=("instances", "copy_volumes"))
+        deploys, _, _ = _deploy(2, svc={**svc, "slug": "demo"}, worker=worker, env={"TRAFFMONETIZER_TOKEN": "t"})
         names = [d["command"].split("--device-name ")[1] for d in deploys]
         assert names[1] == names[0] + "-2"
 
@@ -524,7 +526,7 @@ class TestTheWorkerRoutes:
         ):
             resp = client.delete("/api/containers/demo", headers=auth)
         assert resp.json()["extra_instances"] == ["cashpilot-demo-2"]
-        extra.assert_called_once_with("demo")
+        extra.assert_called_once_with("demo", False)
 
 
 class TestTheUiPassthrough:

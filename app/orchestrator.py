@@ -40,7 +40,15 @@ if "stop_timeout" not in docker.models.containers.RUN_CREATE_KWARGS:
     docker.models.containers.RUN_CREATE_KWARGS.append("stop_timeout")
 
 try:
-    from app.catalog import critical_volume_targets, get_service, get_services, identity_digest, identity_keys
+    from app.catalog import (
+        copy_volume_name,
+        critical_volume_targets,
+        get_service,
+        get_services,
+        identity_digest,
+        identity_keys,
+        volume_per_copy,
+    )
 except ImportError:
     # Defensive fallback if the catalog module isn't importable in some context.
     # (The worker image does ship catalog.py + services/, so this normally no-ops.)
@@ -49,6 +57,8 @@ except ImportError:
     critical_volume_targets = None  # type: ignore[assignment]
     identity_digest = None  # type: ignore[assignment]
     identity_keys = None  # type: ignore[assignment]
+    copy_volume_name = None  # type: ignore[assignment]
+    volume_per_copy = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -5069,7 +5079,9 @@ def remove_instance(slug: str, instance: int) -> dict[str, Any]:
     """Remove one extra copy of a service (scaling down). Never the first.
 
     Extra copies are refused for services with volumes (see the deploy route),
-    so there is no data to keep or delete here: the container goes, nothing else.
+    except for a docker.volume_per_copy service, whose copy N has its own
+    ``<volume>-N``: that volume holds only this copy's device id, so it goes
+    with the copy. Copy 1's volume and anything not named for this copy stay.
     """
     if instance <= 1:
         raise ValueError(t("err.orchestrator.first_instance_removed_service_not"))
@@ -5080,26 +5092,55 @@ def remove_instance(slug: str, instance: int) -> dict[str, Any]:
         container.stop(timeout=_get_stop_timeout(slug))
     except APIError as exc:
         logger.warning("Could not stop %s cleanly before removing it: %s", container.name, exc)
+    own = _own_copy_volumes(container, slug, instance)
     _remove_container(container, slug)
     logger.info("Removed container %s", container.name)
+    for name in own:
+        try:
+            _get_client().volumes.get(name).remove()
+            logger.info("Removed volume %s of %s", name, container.name)
+        except (APIError, NotFound) as exc:
+            logger.warning("Could not remove volume %s of %s: %s", name, container.name, exc)
     return {"container": container.name, **identity}
 
 
-def remove_extra_instances(slug: str) -> list[str]:
+def _own_copy_volumes(container: Any, slug: str, instance: int) -> list[str]:
+    """The named volumes of copy ``instance`` that belong to it alone (catalog.copy_volume_name)."""
+    if instance <= 1 or get_service is None or volume_per_copy is None:
+        return []
+    svc = get_service(slug)
+    if not volume_per_copy(svc):
+        return []
+    sources = [str(m).split(":", 1)[0] for m in (svc.get("docker") or {}).get("volumes") or []]
+    own = {copy_volume_name(src, instance) for src in sources}
+    mounts = (getattr(container, "attrs", None) or {}).get("Mounts") or []
+    return [m["Name"] for m in mounts if m.get("Type") == "volume" and m.get("Name") in own]
+
+
+def remove_extra_instances(slug: str, delete_volumes: bool = False) -> list[str]:
     """Remove every copy of ``slug`` after the first; returns their names.
 
     Called when a service is removed from a worker, or the extra copies would
-    keep running unmanaged once the UI forgets the deployment.
+    keep running unmanaged once the UI forgets the deployment. With
+    ``delete_volumes`` (the owner chose to delete the data), each copy's own
+    docker.volume_per_copy volumes go too; otherwise they stay, as copy 1's do.
     """
     removed: list[str] = []
     for extra in service_instances(slug):
-        if _instance_of(extra) > 1:
+        if (n := _instance_of(extra)) > 1:
             # Not _remove_container: this is whole-service removal, where the
             # operator decides about data, and the first copy keeps its volumes.
             # Its credentials volume is no data: it goes with it.
             volume = secret_env.volume_of(extra)
+            own = _own_copy_volumes(extra, slug, n) if delete_volumes else []
+            client = getattr(extra, "client", None) or _get_client()
             extra.remove(force=True)
-            secret_env.remove_volume(getattr(extra, "client", None) or _get_client(), volume)
+            secret_env.remove_volume(client, volume)
+            for name in own:
+                try:
+                    client.volumes.get(name).remove()
+                except (APIError, NotFound) as exc:
+                    logger.warning("Could not remove volume %s of %s: %s", name, extra.name, exc)
             logger.info("Removed container %s", extra.name)
             removed.append(extra.name)
     return removed

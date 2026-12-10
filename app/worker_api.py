@@ -78,9 +78,11 @@ from app.constants import (
 from app.i18n import LocaleMiddleware, t
 
 try:
+    from app import catalog as _catalog
     from app.catalog import get_services as _catalog_get_services
 except ImportError:
     # Worker image may not include the catalog module in some builds.
+    _catalog = None  # type: ignore[assignment]
     _catalog_get_services = None  # type: ignore[assignment]
 
 logging.basicConfig(
@@ -873,6 +875,9 @@ async def _send_heartbeat() -> None:
     # Every deploy this worker runs ends by DEPLOY_DEADLINE_SECONDS, so the UI
     # may let go of the ids of one it got no answer for (main._settle_pending_identities).
     features.extend(("deploy_deadline", "expected_container"))
+    # Takes copy N of a docker.volume_per_copy service on its own <volume>-N
+    # (catalog.copy_volume_name); an older worker refuses any copy with volumes.
+    features.append("copy_volumes")
     if docker_ok:
         # Takes POST /api/containers/{slug}/image-check and settle_seconds on a
         # deploy, so the UI can update an earner's image (app/image_updates.py).
@@ -2246,6 +2251,24 @@ def _validate_gpu(slug: str | None, spec: DeploySpec) -> None:
         raise HTTPException(status_code=409, detail=t("worker.nothing_deployed", problem=problem))
 
 
+def _own_copy_volumes(spec: DeploySpec, slug: str | None) -> bool:
+    """True when copy N of a docker.volume_per_copy service mounts exactly its own volumes.
+
+    Each catalog mapping "name:/target" must arrive as "name-N" at the same
+    target, and nothing else: never copy 1's volume, another copy's, or a host
+    folder, so two copies can never share state.
+    """
+    svc = _catalog_service(slug)
+    if _catalog is None or svc is None or not _catalog.volume_per_copy(svc):
+        return False
+    want: dict[str, str] = {}
+    for mapping in (svc.get("docker") or {}).get("volumes") or []:
+        source, target = str(mapping).split(":")[:2]
+        want[_catalog.copy_volume_name(source, spec.instance)] = target.rstrip("/")
+    got = {src: str((bind or {}).get("bind") or "").rstrip("/") for src, bind in spec.volumes.items()}
+    return got == want
+
+
 def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
     _validate_runtime(spec.runtime)
     _validate_runtime_choice(spec.runtime_choice)
@@ -2265,7 +2288,7 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
         raise HTTPException(
             status_code=400, detail=t("worker.most_ports_can_published", max_published_ports=MAX_PUBLISHED_PORTS)
         )
-    if spec.instance > 1 and (spec.volumes or spec.ports):
+    if spec.instance > 1 and (spec.ports or (spec.volumes and not _own_copy_volumes(spec, slug))):
         # Two copies would share the same host directories and fight over the
         # same host ports. The UI refuses this first; this is the backstop.
         raise HTTPException(status_code=400, detail=t("worker.only_services_without_volumes_published"))
@@ -3499,7 +3522,7 @@ async def api_remove_container(
             digests = {}
         if digests:
             result["identity_digests"] = digests
-        extras = await asyncio.to_thread(orchestrator.remove_extra_instances, slug)
+        extras = await asyncio.to_thread(orchestrator.remove_extra_instances, slug, delete_volumes)
         if extras:
             result["extra_instances"] = extras
         # Proxied copies go with the service, earners before their tunnels, so

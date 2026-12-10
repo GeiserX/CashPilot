@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Naam die in het dashboard wordt getoond voor het beheer van apparaten"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Datamap"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Waar de agent zijn apparaat-ID bewaart, in het datavolume. Laat dit zoals het is."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Locaties in de VS/EU verdienen meer. Elke thuisverbinding voegt een eigen residentieel IP-adres toe. De voorwaarden verbieden VPN's en proxy's, dus daarmee kun je geen IP-adressen toevoegen."
   source: "e770f8ea148c"

@@ -5129,7 +5129,9 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
     if docker_conf.get("serial_devices") is True:
         # One receiver: two copies would split its byte stream between them.
         return 1, t("api.reads_machine_s_receiver_which", name=name)
-    if docker_conf.get("volumes"):
+    # docker.volume_per_copy gives each copy its own named volume, so the
+    # copies share nothing (catalog.copy_volume_name).
+    if docker_conf.get("volumes") and not catalog.volume_per_copy(svc):
         return 1, t("api.keeps_data_volume_host_directory", name=name)
     if docker_conf.get("ports"):
         return 1, t("api.publishes_port_host_which_two", name=name)
@@ -5264,6 +5266,10 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     rename = proxies.device_id_renamer(env, docker_conf, str(instance))
     env = {key: rename(value) for key, value in env.items()}
     copy = {**spec, "env": env, "instance": instance, "moved_mounts": []}
+    if docker_conf.get("volume_per_copy") is True and spec.get("volumes"):
+        # Each copy keeps its own state: copy N mounts <volume>-N, the same
+        # name on every redeploy, so its device id survives recreates.
+        copy["volumes"] = catalog.copy_volumes(spec["volumes"], instance)
     copy["hostname"] = f"{spec['hostname']}-{instance}" if spec.get("hostname") else None
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
@@ -5481,7 +5487,10 @@ async def _deploy(
         limit, why = scaling_limit(svc)
         if instances > limit:
             raise HTTPException(status_code=400, detail=why)
-        if "instances" not in await _worker_features(worker_id):
+        features = await _worker_features(worker_id)
+        # A worker without copy_volumes refuses a copy with volumes; it would
+        # never run copies on one shared volume, but say so before deploying.
+        if "instances" not in features or (catalog.volume_per_copy(svc) and "copy_volumes" not in features):
             raise HTTPException(
                 status_code=409,
                 detail=t("api.worker_too_old_run_service"),

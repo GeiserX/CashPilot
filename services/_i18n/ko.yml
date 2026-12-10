@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "기기 관리를 위해 대시보드에 표시되는 이름"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "데이터 폴더"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "에이전트가 기기 ID를 보관하는 위치로, 데이터 볼륨 안에 있습니다. 그대로 두세요."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "미국/EU 지역이 더 많이 법니다. 가정용 연결마다 자체 가정용 IP가 추가됩니다. 약관이 VPN과 프록시를 금지하므로 이를 IP를 늘리는 방법으로 쓸 수 없습니다."
   source: "e770f8ea148c"

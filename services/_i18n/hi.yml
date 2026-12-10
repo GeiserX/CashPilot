@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "डिवाइस प्रबंधन के लिए डैशबोर्ड में दिखने वाला नाम"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "डेटा फ़ोल्डर"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "वह जगह जहाँ एजेंट अपनी डिवाइस आईडी रखता है, डेटा वॉल्यूम के अंदर। इसे जैसा है वैसा ही रहने दें।"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "US/EU लोकेशन ज़्यादा कमाती हैं। हर घरेलू कनेक्शन अपना आवासीय IP जोड़ता है। शर्तें VPN और प्रॉक्सी मना करती हैं, इसलिए उनसे IP नहीं जोड़े जा सकते।"
   source: "e770f8ea148c"
