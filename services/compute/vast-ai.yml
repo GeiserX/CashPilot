@@ -163,3 +163,8 @@ rating:
     kind: user_reports
     source: https://www.trustpilot.com/review/vast.ai
     checked_on: "2026-12-08"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

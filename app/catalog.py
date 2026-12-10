@@ -571,6 +571,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                 seen.setdefault(key, i)
         if "serial_devices" in docker and not isinstance(docker["serial_devices"], bool):
             errors.append(f"{path.name}: docker.serial_devices must be a boolean")
+        errors.extend(validate_volume_per_copy(data, path.name))
         errors.extend(_validate_network_shape(docker, path.name))
         # The GPU grant (app/gpu.py): only through docker.gpu, never a raw
         # /dev/dri or /dev/kfd device, never an NVIDIA_ variable of the entry's own.
@@ -654,6 +655,12 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             logger.warning("Validation: %s: %s (rule dropped)", path.name, problem)
         data["obligations"] = kept
 
+    if "daily_reward" in data and (problem := validate_daily_reward(data)) is not None:
+        # A display field too: a bad block is dropped, never half-read. Without
+        # it the service reads as unchecked, which offers no auto-claim.
+        logger.warning("Validation: %s: %s (daily_reward dropped)", path.name, problem)
+        data.pop("daily_reward")
+
     collector = data.get("collector")
     accrual = collector.get("accrual") if isinstance(collector, dict) else None
     if accrual is not None and (not isinstance(accrual, str) or accrual not in ACCRUAL_KINDS):
@@ -705,6 +712,85 @@ def validate_payout_verified(value: object, name: str) -> list[str]:
 #: ``payout.address_file`` closed sets: narrow minted-wallet address reader.
 ADDRESS_FILE_KEYS = frozenset({"path", "format", "field"})
 ADDRESS_FILE_FORMATS = frozenset({"json"})
+
+
+_VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def _named_source(mapping: Any) -> str | None:
+    """The volume name of a "name:/target" mapping, or None for a host folder."""
+    source = str(mapping).split(":", 1)[0]
+    return None if not source or source.startswith(("/", ".", "~", "$")) else source
+
+
+def validate_volume_per_copy(data: dict[str, Any], name: str) -> list[str]:
+    """docker.volume_per_copy: each copy of the service mounts its own named volumes.
+
+    Copy N mounts ``<volume>-N`` (copy_volume_name). Only named volumes qualify:
+    a host folder cannot be split per copy. Critical volumes are left out, so the
+    delete guards keep reading one volume per target.
+    """
+    docker = data.get("docker") or {}
+    if "volume_per_copy" not in docker:
+        return []
+    if not isinstance(docker["volume_per_copy"], bool):
+        return [f"{name}: docker.volume_per_copy must be a boolean"]
+    if not docker["volume_per_copy"]:
+        return []
+    volumes = docker.get("volumes") or []
+    if not isinstance(volumes, list) or not volumes:
+        return [f"{name}: docker.volume_per_copy needs docker.volumes"]
+    if any(_named_source(m) is None for m in volumes):
+        return [f"{name}: docker.volume_per_copy works only with a named volume, not a host folder"]
+    sources: list[str] = []
+    for mapping in volumes:
+        # A literal volume name, an absolute target and at most ro or rw: the
+        # worker compares copy N's mounts with these exactly, so nothing may be
+        # filled in later. As CashPilot-Desktop's volumePerCopyProblem, a
+        # Windows folder such as C:/data:/var/lib/tm never reads as volume "C".
+        parts = str(mapping).split(":")
+        if (
+            len(parts) not in (2, 3)
+            or not _VOLUME_NAME.fullmatch(parts[0])
+            or not parts[1].startswith("/")
+            or (len(parts) == 3 and parts[2] not in ("ro", "rw"))
+            or "\\" in str(mapping)
+        ):
+            return [f"{name}: docker.volume_per_copy needs each volume as name:/absolute/target, got {mapping!r}"]
+        sources.append(parts[0])
+    # Copy N mounts <volume>-N: a second volume named like that would be another
+    # copy's, and one name twice would be one volume at two targets.
+    for source in sources:
+        taken = [other for other in sources if other == source or re.fullmatch(re.escape(source) + r"-\d+", other)]
+        if len(taken) > 1:
+            return [f"{name}: docker.volume_per_copy volumes collide across copies: {', '.join(taken)}"]
+    if docker.get("critical_volumes"):
+        return [f"{name}: docker.volume_per_copy cannot be combined with docker.critical_volumes"]
+    return []
+
+
+def copy_volume_name(source: str, instance: int) -> str:
+    """The named volume copy ``instance`` mounts in place of ``source``. Copy 1 keeps ``source``."""
+    return source if instance <= 1 else f"{source}-{instance}"
+
+
+def per_copy_volumes(docker_conf: dict[str, Any], instance: int) -> dict[str, dict[str, str]]:
+    """The volumes copy ``instance`` of a docker.volume_per_copy service mounts.
+
+    Always from the catalogue's own names, never from a deploy record: a record
+    can be copy N's (a raw deploy names ``instance``), and a name derived from
+    it would put copy 1 on copy N's volume, or copy N on ``<volume>-N-N``.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for mapping in docker_conf.get("volumes") or []:
+        parts = str(mapping).split(":")
+        out[copy_volume_name(parts[0], instance)] = {"bind": parts[1], "mode": parts[2] if len(parts) > 2 else "rw"}
+    return out
+
+
+def volume_per_copy(service: dict[str, Any] | None) -> bool:
+    docker = (service or {}).get("docker") or {}
+    return docker.get("volume_per_copy") is True and not validate_volume_per_copy(service or {}, "")
 
 
 def path_inside_critical_volume(path: str, critical_volumes: list[Any]) -> bool:
@@ -839,18 +925,30 @@ def _validate_incidents(data: dict[str, Any], name: str) -> list[str]:
     return errors
 
 
+#: Second-level labels that country registries sell names under (co.uk,
+#: com.br, or.jp). Under a two-letter TLD they are a suffix, not a domain.
+_REGISTRY_SECOND_LEVELS = frozenset({"ac", "co", "com", "edu", "gob", "go", "gov", "ne", "net", "nom", "or", "org"})
+
+
 def _registrable_domain(url: object) -> str | None:
     """The last two labels of an https URL's host, or None.
 
     Two labels, not a public-suffix lookup: every catalog site is on a plain
-    `name.tld`, and a list would be a new dependency. A `co.uk` site would read
-    as `co.uk` and match nothing, so it fails closed.
+    `name.tld`, and a list would be a new dependency. A host under a
+    second-level registry suffix (`acme.co.uk`, `acme.com.br`) gives None, so a
+    link there is refused: its last two labels are the suffix, which every
+    other site under it shares.
     """
     if not isinstance(url, str) or not url.startswith("https://"):
         return None
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:  # "https://[acme.io": a broken URL is no domain, not a crash
+        return None
     labels = [label for label in host.split(".") if label]
     if len(labels) < 2:
+        return None
+    if len(labels[-1]) == 2 and labels[-2] in _REGISTRY_SECOND_LEVELS:
         return None
     return ".".join(labels[-2:])
 
@@ -976,6 +1074,111 @@ def validate_obligations(data: dict[str, Any]) -> tuple[list[dict[str, Any]], li
         seen.add(rid)
         kept.append(rule)
     return kept, problems
+
+
+#: The closed sets of services/_schema.yml `daily_reward:`.
+DAILY_REWARD_KEYS = frozenset(
+    {"exists", "what", "how", "window", "hours", "claim", "url", "source", "checked", "auto_claim"}
+)
+DAILY_REWARD_NONE_KEYS = frozenset({"exists", "source", "checked"})
+DAILY_REWARD_WINDOWS = frozenset({"rolling", "day", "month"})
+DAILY_REWARD_CLAIMS = frozenset({"dashboard", "app", "extension"})
+AUTO_CLAIM_KEYS = frozenset({"verdict", "source", "clause", "checked"})
+AUTO_CLAIM_VERDICTS = frozenset({"allowed", "forbidden", "unknown"})
+#: A month, the longest window a rolling reward can have.
+DAILY_REWARD_MAX_HOURS = 744
+
+
+def _https_link(value: object) -> bool:
+    try:
+        return isinstance(value, str) and value.startswith("https://") and bool(urlsplit(value).hostname)
+    except ValueError:
+        return False
+
+
+def _auto_claim_error(block: object) -> str | None:
+    if not isinstance(block, dict):
+        return "auto_claim must be a mapping with verdict, source, clause and checked"
+    if extra := sorted(str(k) for k in set(block) - AUTO_CLAIM_KEYS):
+        return f"auto_claim does not take {', '.join(extra)}"
+    verdict = block.get("verdict")
+    # A list or a mapping here would raise TypeError on the set lookup and stop
+    # the whole catalog load: check the type first.
+    if not isinstance(verdict, str) or verdict not in AUTO_CLAIM_VERDICTS:
+        return f"auto_claim.verdict must be one of {', '.join(sorted(AUTO_CLAIM_VERDICTS))}"
+    if not _https_link(block.get("source")):
+        return "auto_claim.source must be an https link to the provider's terms"
+    if not _iso_date(block.get("checked")):
+        return "auto_claim.checked must be a quoted YYYY-MM-DD date"
+    clause = block.get("clause")
+    # "forbidden" rests on words someone can read. "allowed" usually rests on
+    # the absence of any rule against it, and quoting an unrelated sentence as
+    # a grant would overstate it; "unknown" may be terms nobody could read.
+    if verdict == "forbidden" and clause is None:
+        return "auto_claim.clause is required when the verdict is forbidden"
+    if clause is not None and not _plain_text(clause, 400):
+        return "auto_claim.clause must be the quoted text, 400 characters or fewer, with no { or <"
+    return None
+
+
+def validate_daily_reward(data: dict[str, Any]) -> str | None:
+    """The problem with a service's `daily_reward:` block, or None when it is valid.
+
+    A recurring reward the user must act to collect: a daily pot, a check-in,
+    a boost every few hours, a monthly pool claim. `auto_claim` is the verdict
+    on the provider's terms, and app/claims.py offers auto-claim only on
+    `allowed`. The claim link follows the obligations rule: https on the
+    service's own domain, because fake claim sites exist.
+    """
+    block = data.get("daily_reward")
+    if not isinstance(block, dict):
+        return "daily_reward must be a mapping"
+    exists = block.get("exists")
+    if not isinstance(exists, bool):
+        return "daily_reward.exists must be true or false"
+    if not exists:
+        if extra := sorted(str(k) for k in set(block) - DAILY_REWARD_NONE_KEYS):
+            return f"daily_reward with exists: false takes only checked and source, not {', '.join(extra)}"
+    elif extra := sorted(str(k) for k in set(block) - DAILY_REWARD_KEYS):
+        return f"daily_reward does not take {', '.join(extra)}"
+    if not _iso_date(block.get("checked")):
+        return "daily_reward.checked must be a quoted YYYY-MM-DD date"
+    if "source" in block and not _https_link(block["source"]):
+        return "daily_reward.source must be an https link"
+    if not exists:
+        return None
+    if not _plain_text(block.get("what"), 160):
+        return "daily_reward.what must be plain text of 160 characters or fewer, with no { or <"
+    if "how" in block and not _plain_text(block["how"], 240):
+        return "daily_reward.how must be plain text of 240 characters or fewer, with no { or <"
+    window, hours = block.get("window"), block.get("hours")
+    if not isinstance(window, str) or window not in DAILY_REWARD_WINDOWS:
+        return f"daily_reward.window must be one of {', '.join(sorted(DAILY_REWARD_WINDOWS))}"
+    if window == "rolling":
+        if isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= DAILY_REWARD_MAX_HOURS:
+            return f"daily_reward.hours must be a whole number of hours from 1 to {DAILY_REWARD_MAX_HOURS}"
+    elif "hours" in block:
+        return "daily_reward.hours goes only with window: rolling"
+    claim = block.get("claim")
+    if not isinstance(claim, str) or claim not in DAILY_REWARD_CLAIMS:
+        return f"daily_reward.claim must be one of {', '.join(sorted(DAILY_REWARD_CLAIMS))}"
+    if claim == "dashboard" and "url" not in block:
+        return "daily_reward.url is required when the reward is claimed on the dashboard"
+    if "url" in block:
+        cashout = data.get("cashout") if isinstance(data.get("cashout"), dict) else {}
+        referral = data.get("referral") if isinstance(data.get("referral"), dict) else {}
+        own = {
+            _registrable_domain(data.get("website")),
+            _registrable_domain(cashout.get("dashboard_url")),
+            _registrable_domain(referral.get("signup_url")),
+        } - {None}
+        if _registrable_domain(block["url"]) not in own:
+            return "daily_reward.url must be https on the domain of the service's website, dashboard or signup link"
+    if "auto_claim" not in block:
+        return "daily_reward.auto_claim is required when a reward exists: the terms verdict, even if unknown"
+    if (error := _auto_claim_error(block["auto_claim"])) is not None:
+        return f"daily_reward.{error}"
+    return None
 
 
 def priority_key(service: dict[str, Any]) -> tuple[bool, int]:
@@ -1342,6 +1545,8 @@ I18N_FIELDS = (
     "obligations[id].title",
     "obligations[id].loss",
     "obligations[id].how",
+    "daily_reward.what",
+    "daily_reward.how",
     "disclosure.*",
     "rating.cons[].text",
     "rating.pros[].text",

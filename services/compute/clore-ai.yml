@@ -164,3 +164,20 @@ rating:
     kind: terms
     source: https://docs.clore.ai/for-hosts/installing-clore-hosting/installing-clore-hosting-ubuntu.md
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Proof of Holding: staked CLORE earns daily rewards that you claim 7 days later. Each one expires 30 days after that."
+  how: "Open the Proof of Holding page and press Claim, about once a week."
+  window: rolling
+  hours: 168
+  claim: dashboard
+  url: https://clore.ai/proof-of-holding
+  source: https://docs.clore.ai/proof-of-holding/poh-staking
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: unknown
+    source: https://clore.ai/terms-and-conditions
+    clause: "Abusing referral programs, promotional offers, or reward systems."
+    checked: "2026-12-09"

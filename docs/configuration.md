@@ -62,6 +62,22 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_ONCHAIN_URL_<CHAIN>` | Chain's public explorer or RPC | Base URL for a [Payouts lookup](onchain.md). Set an empty value in the UI container to turn off the chain. | - |
 | `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
 
+### The API schema
+
+The UI publishes no schema to anonymous callers: `/docs`, `/redoc` and `/openapi.json` answer 404. The owner gets it in two places instead:
+
+- **`/api/openapi.json`**, the OpenAPI schema of every endpoint, for scripts and agents. It answers an owner session or the `CASHPILOT_ADMIN_API_KEY` bearer. Any other caller gets 401 (no credentials) or 403 (another role or key, including `CASHPILOT_READONLY_API_KEY` and the fleet key).
+- **`/api/docs`**, the same schema as a page in the app's theme: each endpoint with its method, parameters and request body. Open it from **Settings → About and updates → API reference**.
+
+The key in the UI container's environment (Compose's `.env` or `environment:`) does not reach the shell you type `curl` in. Without it, `$CASHPILOT_ADMIN_API_KEY` expands to nothing and the request gets 401. Put it in the shell first without writing it to the screen or the shell history, for example with `read -rs`, then paste the key and press Enter:
+
+```sh
+read -rs CASHPILOT_ADMIN_API_KEY && export CASHPILOT_ADMIN_API_KEY
+curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/openapi.json
+```
+
+A script reads it from a file only its user can read, or from a secret store, never from its own source.
+
 ## Worker
 
 | Variable | Default | What it does | Precedence |
@@ -236,12 +252,17 @@ device name the catalog derives from the host name gets `-2`, `-3` added.
   allows several per IP (Traffmonetizer and Mysterium document that). Where a provider allows one
   device per IP, the box is locked at 1; add workers on other connections instead.
 - A service that keeps data in a host directory or publishes a host port runs once per worker,
-  because its copies would share the directory and fight over the port.
+  because its copies would share the directory and fight over the port. Traffmonetizer is the
+  exception for data: each copy gets its own named volume (`traffmonetizer-data`, then
+  `traffmonetizer-data-2`, ...), so each copy keeps its own device id. Removing a copy removes its
+  volume; removing the service keeps them unless you delete its data.
 - The count is saved per worker and kept by every redeploy. Lowering it removes the highest copies
   first; removing the service from a worker removes all of them.
 - Each copy has its own Restart, Stop and Logs under **Deployed on** in the service's details and on the dashboard.
 - A worker runs more than one copy only once it is on a release that supports it; older workers
-  keep the box locked until they are updated.
+  keep the box locked until they are updated. The same goes for copies with their own volume: a
+  worker too old to give each copy its own volume is refused more than one copy, never sent copies
+  that share one.
 
 ## A service's image
 
@@ -288,9 +309,11 @@ Three things it deliberately does not do:
 - **It never says "up to date".** Offline, firewalled, disabled, or simply not
   run yet all produce *unknown*, and unknown renders nothing at all: no error,
   no spinner, and no reassurance it has not earned.
-- **It sends nothing about you.** One unauthenticated `GET` to the public
-  releases endpoint. No request body, no identifier, and your version is not
-  reported upstream. GitHub learns that an IP asked what the latest release is.
+- **It sends nothing about you.** A few unauthenticated `GET`s a day to the
+  public releases endpoints: the newest release, and the list of releases back
+  to the one you run, to learn which fix a security problem. No request body, no identifier, and your
+  version is not reported upstream. GitHub learns that an IP asked which
+  releases exist.
 
 Turn it off entirely and no connection is made:
 
@@ -299,8 +322,26 @@ environment:
   - CASHPILOT_UPDATE_CHECK=off
 ```
 
-The banner is dismissible per version. Dismiss `v1.20.1` and it stays gone until
-there is a `v1.20.2`, so it cannot become wallpaper.
+Releases can come daily, so the banner cannot be allowed to become wallpaper.
+When you dismiss it, it stays hidden for a week, whatever new releases come out
+in that week. A version you dismissed stays dismissed.
+
+A release that fixes a security problem is the exception: its banner shows at
+once, with a red edge, even inside that week, and it names the security release
+even when a newer plain one exists. It also shows for a patch in the series you
+run, which a plain patch never does. Dismiss it and it stays hidden until a
+newer security release comes out. It shows even when the newest release could
+not be read, because the release list already proved the fix. A release counts as a security release when
+its notes have a "Security" section, which a `security:` commit gives it (see
+[Contributing](#for-contributors-security-releases) below).
+
+### For contributors: security releases
+
+Type a commit that fixes a security problem `security:` (or `security(scope):`).
+git-cliff puts it under a `### Security` heading in that release's notes, the
+dashboard reads the heading, and every install that runs an older version shows
+that release's banner at once. Any other release shows at most once a week after
+a dismissal. `fix(security):` does not count: the type, not the scope, decides.
 
 ## Notifications
 

@@ -8,6 +8,10 @@
 >
 > When the signup asks for a referral code, type `YSKMY7`: the link does not fill it in.
 
+> **What to run instead.** Gradient Network does not work right now. [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE) ([guide](grass.md)) and [Titan Network](https://edge.titannet.info/signup?inviteCode=2GKKJ495) ([guide](titan.md)) are live DePIN apps in the catalog, and bandwidth-sharing apps such as [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)) and [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) start in Docker. CashPilotClub (formerly CashPilot) is free and open source. It starts the Docker ones from one dashboard and reads the Grass, Honeygain and EarnFM balances into one history. Titan rewards show in Titan's own dashboard. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
+>
+> <small>Referral links: the CashPilot maintainer may earn a commission from them.</small>
+
 ## Description
 
 Gradient Network is a decentralized compute and bandwidth sharing platform backed by Pantera Capital. Users earn Gradient Points by running a browser-based node that contributes idle resources to the network. The project focuses on building open AI infrastructure through distributed edge computing. Sentry Node rewards ended on 28 August 2025, and the browser node earns nothing now.

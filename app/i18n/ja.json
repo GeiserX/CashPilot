@@ -1875,6 +1875,50 @@
     "text": "ワーカー URL がループバック、リンクローカル、または未指定のアドレスを指しています",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "リクエストボディ",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {# 件の操作。}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json をダウンロード",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "スクリプトやエージェントは、管理者 API キーで同じスキーマを取得します:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "ページとサインイン",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API リファレンス",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "エンドポイントのグループ",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "この CashPilotClub サーバーが応答するすべてのエンドポイントを、その OpenAPI スキーマから読み取って表示します。このページとスキーマを開けるのは、オーナーと管理者 API キーだけです。",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "パラメーター",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "必須",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API リファレンス - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "それでもデプロイしますか?",
     "source": "816a7b90cc85"
@@ -1886,6 +1930,18 @@
   "app.api.network_error": {
     "text": "ネットワーク エラーです。サーバーは動作していますか?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "削除",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "確認のため {name} と入力してください",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "マシン",
@@ -2110,6 +2166,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest} が利用できます。現在のバージョンは {current} です。",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} はセキュリティの問題を修正します。現在 {current} を実行中です。",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "アカウントに追加",
@@ -7651,6 +7711,10 @@
     "text": "app/themes.json: デフォルトはいずれかのテーマにする必要があり、ID は一意である必要があります",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "応答にリリースの一覧がありません",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "応答にリリースタグがありません",
     "source": "ad97e8480d94"
@@ -11950,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "紹介コードなしでプロバイダーのサイトを開く",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "API リファレンス",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "すべてのエンドポイントと、スクリプトが管理者 API キーで取得する OpenAPI スキーマ。",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "詳細: 更新ボタンの動作",

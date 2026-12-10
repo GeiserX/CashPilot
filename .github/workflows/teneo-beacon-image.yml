@@ -245,4 +245,4 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.REPO }}
           readme-filepath: images/teneo-beacon/README.md
-          short-description: "Unofficial Teneo Beacon CLI startup image for CashPilot, Linux amd64 and arm64"
+          short-description: "Unofficial Teneo Beacon CLI startup image for CashPilotClub, Linux amd64 and arm64"

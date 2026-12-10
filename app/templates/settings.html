@@ -344,6 +344,11 @@ services:
   <div class="s-body" id="update-card-container">
     <p class="loading-line">{{ t('settings.loading') }}</p>
   </div>
+  {#- Settings is owner-only, and so is the API reference it links to. -#}
+  <div class="s-foot" id="api-docs-link">
+    <a class="btn btn-secondary btn-sm" href="/api/docs">{{ t('settings.about.api_link') }}</a>
+    <span class="muted">{{ t('settings.about.api_note') }}</span>
+  </div>
   <details class="learn"><summary>{{ t('settings.about.learn') }}</summary>
     <div class="learn-body">{{ t('settings.about.learn_body_html') }}</div>
   </details>

@@ -69,6 +69,7 @@ nav = [
   { "Service guides" = [
       { Overview = "guides/index.md" },
       { "Bandwidth Sharing" = [
+          { AntGain = "guides/antgain.md" },
           { Bitping = "guides/bitping.md" },
           { Bytebenefit = "guides/bytebenefit.md" },
           { Bytelixir = "guides/bytelixir.md" },
@@ -115,6 +116,7 @@ nav = [
           { "Teneo Protocol" = "guides/teneo.md" },
           { "Theta Edge Node" = "guides/theta-edge.md" },
           { "Titan Network" = "guides/titan.md" },
+          { "Trees App" = "guides/trees-app.md" },
           { Uprock = "guides/uprock.md" },
           { Wipter = "guides/wipter.md" },
         ] },
@@ -137,6 +139,7 @@ nav = [
           { "HeroMiners Kaspa" = "guides/herominers-kas.md" },
           { "Kryptex Pool (Conflux)" = "guides/kryptex-conflux.md" },
           { "Kryptex Pool (Ergo)" = "guides/kryptex-ergo.md" },
+          { "Kryptex Pool (Ethereum Classic)" = "guides/kryptex-etc.md" },
           { "Kryptex Pool (Monero)" = "guides/kryptex-xmr.md" },
           { "Kryptex Pool (Nexa)" = "guides/kryptex-nexa.md" },
           { "Kryptex Pool (Pearl)" = "guides/kryptex-pearl.md" },
@@ -200,6 +203,7 @@ nav = [
           { "Per-IP device limits" = "research/per-ip-device-limits.md" },
           { "Our own payouts" = "research/our-payouts.md" },
           { "Self-hosting operability review" = "research/self-hosting-operability.md" },
+          { "Rival catalogues" = "research/competitor-overlap.md" },
         ] },
     ] },
   { Development = [

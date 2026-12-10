@@ -16,8 +16,8 @@ function extract(source, name) {
 function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}) {
   const posted = [];
   const prompts = [];
-  const confirm = message => {
-    prompts.push(message);
+  const askConfirm = async asked => {
+    prompts.push(typeof asked === 'string' ? asked : asked.text);
     return accepts;
   };
   const worker = { id: 1, name: 'box', status: 'online', containers: [{ slug: 'demo' }] };
@@ -29,9 +29,8 @@ function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}
   };
   const globals = {
     api,
-    CP: { api },
-    window: { confirm },
-    confirm,
+    CP: { api, askConfirm },
+    askConfirm,
     document: { getElementById: () => ({ value: 'image:2', style: {}, dataset: {} }), querySelectorAll: () => [] },
     _routeChoice: () => undefined,
     _routeAcks: () => [],
@@ -133,8 +132,8 @@ for (const accept of [true, false]) {
         detail: { error: 'confirm_deploy_targets', message: 'Replace instance 1 and proxied copy p4?', expected_containers: expected },
       }) };
     };
-    const window = { confirm: message => { questions.push(message); return accept; } };
-    const api = new Function('fetch', 'window', `${extract(app, 'api')}\nreturn api;`)(fetch, window);
+    const askConfirm = async asked => { questions.push(typeof asked === 'string' ? asked : asked.text); return accept; };
+    const api = new Function('fetch', 'askConfirm', `${extract(app, 'api')}\nreturn api;`)(fetch, askConfirm);
     const attempt = api('/api/deploy/demo?worker_id=1', { method: 'POST', body: { replace_existing: true } });
     await assert.rejects(attempt, accept ? /container changed/ : /Replace instance 1/);
     assert.equal(questions.length, 1);

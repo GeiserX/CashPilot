@@ -4295,6 +4295,84 @@ async def get_worker_id(client_id: str) -> int | None:
         await db.close()
 
 
+async def move_worker_client_id(row_id: int, old: str, new: str) -> bool:
+    """Give worker row ``row_id`` the client id ``new`` in place of ``old``. Returns whether it moved.
+
+    A phone that paired before the Android app had an install id is known by a
+    name that holds part of its Android ID. It now has a random install id, and this moves its row to
+    that id, so the server keeps one worker with its id, key, history and
+    settings, and the phone can stop sending the old name.
+
+    One transaction. It moves nothing when the row no longer has ``old`` or a
+    row with ``new`` exists, because two rows cannot share one id. A row that
+    has ``new`` already counts as moved: a report that overlapped the move. What is keyed
+    on the client id moves with the row: the per-worker settings
+    (``worker_<id>_<setting>``), a token's binding, earnings readings the
+    client pushed under its id and its worker and Docker alerts. Every other table keys a worker on its row id.
+    """
+    if not old or not new or old == new:
+        return False
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = await db.execute("SELECT client_id FROM workers WHERE id = ?", (row_id,))
+            found = await cursor.fetchone()
+            if found is not None and found["client_id"] == new:
+                # A report that overlapped the move: the row is where it asked.
+                await db.rollback()
+                return True
+            if found is None or found["client_id"] != old:
+                await db.rollback()
+                return False
+            cursor = await db.execute("SELECT 1 FROM workers WHERE client_id = ?", (new,))
+            if await cursor.fetchone() is not None:
+                await db.rollback()
+                return False
+            await db.execute("UPDATE workers SET client_id = ? WHERE id = ?", (new, row_id))
+            await db.execute("UPDATE enrollment_tokens SET client_id = ? WHERE client_id = ?", (new, old))
+            await db.execute("UPDATE earnings SET source = ? WHERE source = ?", (new, old))
+            # An offline alert stored under the old id would never clear, and
+            # would show the old name in the bell for good.
+            await db.execute(
+                "UPDATE alerts SET subject = ? WHERE kind IN ('worker', 'docker') AND subject = ?", (new, old)
+            )
+            # Settings keys are "worker_<client id>_<setting>". substr, not LIKE,
+            # because an old id may hold "_" or "%". A key that belongs to another
+            # worker whose id starts with "<old>_" stays where it is.
+            prefix = f"worker_{old}_"
+            cursor = await db.execute("SELECT key FROM config WHERE substr(key, 1, ?) = ?", (len(prefix), prefix))
+            keys = [r["key"] for r in await cursor.fetchall()]
+            cursor = await db.execute(
+                "SELECT client_id FROM workers WHERE substr(client_id, 1, ?) = ? AND id != ?",
+                (len(old) + 1, f"{old}_", row_id),
+            )
+            others = [f"worker_{r['client_id']}_" for r in await cursor.fetchall()]
+            for key in keys:
+                if any(key.startswith(o) for o in others):
+                    continue
+                moved = f"worker_{new}_{key[len(prefix) :]}"
+                await db.execute(
+                    "INSERT OR REPLACE INTO config (key, value, updated_at) "
+                    "SELECT ?, value, updated_at FROM config WHERE key = ?",
+                    (moved, key),
+                )
+                await db.execute("DELETE FROM config WHERE key = ?", (key,))
+            await db.commit()
+            return True
+        except BaseException:
+            await db.rollback()
+            raise
+
+
+async def move_worker_alerts(old: str, new: str) -> None:
+    """Move the worker and Docker alerts stored under client id ``old`` to ``new``."""
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("UPDATE alerts SET subject = ? WHERE kind IN ('worker', 'docker') AND subject = ?", (new, old))
+        await db.commit()
+
+
 async def get_worker_status_and_name(client_id: str) -> tuple[str, str] | None:
     """The (status, display name) a worker had BEFORE its next upsert.
 

@@ -1,4 +1,4 @@
-// Run the dashboard's real Remove paths against a stub api() and confirm().
+// Run the dashboard's real Remove paths against a stub api() and askConfirm().
 //
 // A delete of critical data (a node identity, a wallet, a partial restore)
 // must show the owner the exact volumes the box named, with the time Docker
@@ -24,14 +24,14 @@ const slice = (from, to) => {
   return src.slice(a, b);
 };
 const code = slice('  function isDesktopWorker(', '  function workerCheckboxList(')
-  + slice('  function confirmCriticalVolumes(', '  // -----------------------------------------------------------\n  // Log viewer')
+  + slice('  async function confirmCriticalVolumes(', '  // -----------------------------------------------------------\n  // Log viewer')
   + slice('  async function removeCustomFromBox(', '  async function deployServiceToWorkers(');
 
 const REVIEWED = 'mysterium-data@2026-11-01T10:00:00Z';
 const BLOCKED = [{volume: 'mysterium-data', target: '/var/lib/mysterium-node', holds: 'the node identity'}];
 const refusal = (error, extra = {}) => Object.assign(new Error(error), {code: error, refusal: {error, ...extra}});
 
-// One run: ``answer(path)`` is what the box says to each request; confirm() says yes.
+// One run: ``answer(path)`` is what the box says to each request; askConfirm() says yes.
 // ``workers`` is the service detail's box list (a server box unless told).
 async function run(fn, args, answer, {yes = () => true, workers = []} = {}) {
   const events = [];
@@ -39,12 +39,14 @@ async function run(fn, args, answer, {yes = () => true, workers = []} = {}) {
     events.push({kind: 'api', path, body: opts?.body});
     return answer(path);
   };
-  const confirm = (text) => { events.push({kind: 'confirm', text}); return yes(text); };
+  const askConfirm = async ({text, typed, danger}) => {
+    events.push({kind: 'confirm', text, typed, danger});
+    return yes(text);
+  };
   const toast = (text, type) => events.push({kind: 'toast', text, type});
-  const window = {confirm};
-  const make = new Function('api', 'confirm', 'toast', 'window', '_isOwner', 'loadServicesTable', 'openServiceDetail',
+  const make = new Function('api', 'askConfirm', 'toast', '_isOwner', 'loadServicesTable', 'openServiceDetail',
     '_detailWorkers', `${code}; return {removeService, removeCustomFromBox};`);
-  const fns = make(api, confirm, toast, window, true, () => {}, () => {}, workers);
+  const fns = make(api, askConfirm, toast, true, () => {}, () => {}, workers);
   await fns[fn](...args);
   return events;
 }
@@ -88,6 +90,26 @@ reviewedBeforeTheOverride('partial restore retry',
 
 // --- a custom service's Remove with its data ---------------------------------
 reviewedBeforeTheOverride('custom service', await run('removeCustomFromBox', ['my-app', 7, 'box-a'], box(null)));
+
+// --- how each question is asked ----------------------------------------------
+// A question that deletes data that cannot be made again makes the owner type
+// the slug: Enter alone never answers it. Removing the container is a danger
+// question: Cancel has the focus and the button is red.
+const asked = (events, start) => events.find((e) => e.kind === 'confirm' && e.text.startsWith(start));
+const expectAsked = (label, events, start, want) => {
+  const q = asked(events, start);
+  check(`${label}: asked`, !!q, JSON.stringify(events));
+  if (!q) return;
+  for (const [k, v] of Object.entries(want)) check(`${label}: ${k} is ${v}`, q[k] === v, JSON.stringify(q));
+};
+const svcRemove = await run('removeService', ['mysterium', 7, 'box-a'], box(null));
+expectAsked('removeService container question', svcRemove, 'Remove mysterium from box-a?', {danger: true});
+expectAsked('removeService data question', svcRemove, 'Also delete the data of mysterium', {typed: 'mysterium'});
+const partial = await run('removeService', ['mysterium', 7, 'box-a', 'leftover'], box(unfinished), {yes: keepDataFirst});
+expectAsked('partial restore question', partial, 'A restore of mysterium on box-a did not finish', {typed: 'mysterium'});
+const customRemove = await run('removeCustomFromBox', ['my-app', 7, 'box-a'], box(null));
+expectAsked('removeCustomFromBox container question', customRemove, 'Remove my-app from box-a?', {danger: true});
+expectAsked('removeCustomFromBox data question', customRemove, 'Also delete its data volume on box-a', {typed: 'my-app'});
 
 // --- a Desktop box: it deletes critical data only on that computer ----------
 // So the first refusal is the answer: no review, no override, one error toast.

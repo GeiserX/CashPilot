@@ -207,7 +207,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.REPO }}
           readme-filepath: images/earnapp/README.md
-          short-description: "Unofficial EarnApp lite container for CashPilot: fetches the pinned build from Bright Data, checks its sha256"
+          short-description: "Unofficial EarnApp lite for CashPilotClub: pinned Bright Data build, sha256 checked"
 
   bump:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

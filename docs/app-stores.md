@@ -3,9 +3,9 @@
 You can install CashPilot from the app store of several home-server systems.
 Packages with a local worker install the dashboard (`drumsergio/cashpilot`) and the worker
 (`drumsergio/cashpilot-worker`), which starts and stops the service
-containers. The Unraid templates and the CasaOS and Runtipi packages also
-install the Docker socket proxy from `docker-compose.yml`, so their worker
-never holds the raw Docker socket. The TrueNAS app and the package in the open
+containers. The Unraid templates, the Umbrel app and the CasaOS and Runtipi
+packages also install the Docker socket proxy from `docker-compose.yml`, so
+their worker never holds the raw Docker socket. The TrueNAS app and the package in the open
 CasaOS app store pull request still mount the Docker socket in the worker
 directly.
 
@@ -123,11 +123,20 @@ Add the GeiserX community app store in umbrelOS: open the App Store, click
 the **⋯** menu, select **Community App Stores**, and paste
 https://github.com/GeiserX/umbrel-app-store
 
-Then install CashPilot from that store. It installs the dashboard only,
-through Umbrel's app gateway. When you first open it, use the password that
-Umbrel shows as the CashPilot setup token. Then choose your own CashPilot
-owner password. To run earners, connect a worker on a separate Linux machine
-or virtual machine from the Fleet page.
+Then install CashPilot from that store. It installs the dashboard, the Docker
+socket proxy and a worker named `umbrel`, so you can deploy earners on the
+Umbrel itself. Only the proxy mounts umbrelOS's Docker socket, read-only, and
+the earners are fenced off your LAN and the Umbrel. Umbrel updates the
+worker together with the app. Workers on other machines can join from the
+Fleet page.
+
+When you first open it, use the password that Umbrel shows as the CashPilot
+setup token. Then choose your own CashPilot owner password.
+
+Before you uninstall the app, remove each earner from the dashboard.
+umbrelOS uninstalls an app without a step that could remove the earners, so
+they would keep running without the worker that keeps their fence in place.
+[Removing CashPilot completely](uninstall.md#umbrel) removes any that are left.
 
 ## Waiting for review
 

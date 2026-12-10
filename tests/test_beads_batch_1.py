@@ -160,6 +160,23 @@ class TestTheAdminSchemaIsNotPublished:
         assert paths, "no routes enumerated at all — this assertion would pass vacuously"
         assert not paths & {"/docs", "/redoc", "/openapi.json"}
 
+    def test_the_owner_only_copies_refuse_an_anonymous_caller(self):
+        # ux-plan N13 serves the schema again, at /api/openapi.json and
+        # /api/docs, for the owner only (app/routers/api_docs.py). Anonymous
+        # gets the same answer as any other API route or page.
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from tests.route_enumeration import all_paths
+
+        assert {"/api/openapi.json", "/api/docs"} <= all_paths()
+        client = TestClient(app, follow_redirects=False)
+        schema = client.get("/api/openapi.json")
+        assert schema.status_code == 401
+        assert "paths" not in schema.text
+        page = client.get("/api/docs")
+        assert (page.status_code, page.headers.get("location")) == (303, "/login")
+
 
 class TestAPartiallyConfiguredCollectorSaysSo:
     """CashPilot-0id: `.some` meant one of two credentials read as Configured.

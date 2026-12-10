@@ -1875,6 +1875,50 @@
     "text": "Worker URL'si bir loopback/link-local/belirtilmemiş adresi gösteriyor",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "İstek gövdesi",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# işlem.} other {# işlem.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json indir",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Betikler ve ajanlar aynı şemayı yönetici API anahtarıyla alır:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Sayfalar ve oturum açma",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API başvurusu",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Uç nokta grupları",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Bu CashPilotClub sunucusunun yanıtladığı her uç nokta, OpenAPI şemasından okunur. Bu sayfayı ve şemayı yalnızca sahip ve yönetici API anahtarı açabilir.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parametreler",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "zorunlu",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API başvurusu - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Yine de dağıtılsın mı?",
     "source": "816a7b90cc85"
@@ -1886,6 +1930,18 @@
   "app.api.network_error": {
     "text": "Ağ hatası — sunucu çalışıyor mu?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "Sil",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "Tamam",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Onaylamak için {name} yazın",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "Makineler",
@@ -2110,6 +2166,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest} kullanıma sunuldu — şu anda {current} sürümünü çalıştırıyorsunuz.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} bir güvenlik sorununu düzeltiyor. Kullandığınız sürüm {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "Hesaba ekle",
@@ -7651,6 +7711,10 @@
     "text": "app/themes.json: varsayılan, temalardan biri olmalı ve ID'ler benzersiz olmalıdır",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "yanıtta sürüm listesi yok",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "yanıtta sürüm etiketi yok",
     "source": "ad97e8480d94"
@@ -11950,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "Sağlayıcı web sitesini referans kodu olmadan aç",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "API başvurusu",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Her uç nokta ve betiklerin yönetici API anahtarıyla aldığı OpenAPI şeması.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Daha fazla bilgi: güncelleme düğmesi ne yapar",

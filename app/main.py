@@ -1636,6 +1636,13 @@ async def _push_account_disabled_alert(kind: str, subject: str, title: str, mess
         _account_disabled_pushes.discard(alert_id)
 
 
+def _release_push_floor(subject: str) -> None:
+    """Release a worker's offline push floor, under the install id too if the phone moved while the push was out."""
+    _worker_last_offline_push.pop(subject, None)
+    if moved := _moved_worker_ids.get(subject):
+        _worker_last_offline_push.pop(moved, None)
+
+
 async def _push_alert(
     kind: str,
     subject: str,
@@ -1681,7 +1688,7 @@ async def _push_alert(
         if kind == "worker":
             # Nothing was pushed, so the floor armed at spawn must not hold back
             # the next outage of this box, which the settings may let through.
-            _worker_last_offline_push.pop(subject, None)
+            _release_push_floor(subject)
         if kind in notify_prefs.WAITS and local is not None and notify_prefs.in_quiet_hours(local):
             # A waiting reminder reached during quiet hours must go out after
             # quiet hours end; keeping its row would suppress it for the full cooldown.
@@ -1709,7 +1716,7 @@ async def _push_alert(
         # retry below would be suppressed for the whole floor window and the
         # "will retry on the next cycle" promise becomes false.
         if kind == "worker":
-            _worker_last_offline_push.pop(subject, None)
+            _release_push_floor(subject)
         try:
             undeduped = await database.delete_alert(alert_id)
         except Exception as exc:  # noqa: BLE001
@@ -3478,6 +3485,24 @@ async def _auto_restart(
     logger.warning("Restarted %s %s on worker %s by itself: %s", slug, copy, wid, " ".join(means)[:300])
 
 
+async def _worker_id_now(w: dict[str, Any], cid: str) -> str:
+    """The id worker row ``w`` has now, its alerts moved to it if it changed.
+
+    The sweep works from a snapshot. A phone can move to its install id
+    (``_move_phone``) after the snapshot and before the alert is stored, and an
+    alert left under the old id would never clear. Read after the write: the
+    move either ran after it and moved the alert itself, or ran before this read.
+    """
+    if w.get("id") is None:
+        return cid
+    row = await database.get_worker(w["id"])
+    now = (row or {}).get("client_id")
+    if not now or now == cid:
+        return cid
+    await database.move_worker_alerts(cid, now)
+    return now
+
+
 @i18n.owner_text
 async def _raise_worker_offline_alert(w: dict[str, Any]) -> None:
     """Record + push + bell an offline worker, keyed by client_id.
@@ -3489,7 +3514,9 @@ async def _raise_worker_offline_alert(w: dict[str, Any]) -> None:
     """
     cid = w.get("client_id") or w["name"]
     msg = t("alert.worker.offline", name=w["name"], minutes=_stale_after_seconds(w) // 60)
-    if alert_id := await database.record_alert("worker", cid, msg):
+    alert_id = await database.record_alert("worker", cid, msg)
+    cid = await _worker_id_now(w, cid)
+    if alert_id:
         # The push floor, checked only on a FRESH row (a deduped record never
         # gets here): a new episode inside the floor keeps its row and bell
         # entry — the dashboard tells the truth — but does not buzz the phone
@@ -3787,6 +3814,18 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Which recent releases fix a security problem, so the banner can show one
+    # at once instead of after its weekly pause (issue #715). Its own job so a
+    # failure reading the list cannot touch the newest-release tag above.
+    scheduler.add_job(
+        update_check.refresh_security,
+        "interval",
+        seconds=update_check.SCHEDULER_TICK_SECONDS,
+        id="update_check_security",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # Proxy traffic caps that reset on a day of the month (app/proxies.py).
     scheduler.add_job(
         _run_proxy_cap_resets,
@@ -3841,7 +3880,7 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=300,
     )
     scheduler.start()
-    # Kick both release checks NOW rather than waiting out the first 24-hour
+    # Kick the release checks NOW rather than waiting out the first 24-hour
     # interval. APScheduler's interval trigger does not fire on start, and this
     # container is recreated on every deploy -- so on an install that ships more
     # often than daily the check would never run at all, and the update banner
@@ -3850,6 +3889,7 @@ async def lifespan(app: FastAPI):
     # already lands on UNKNOWN.
     _spawn(update_check.refresh())
     _spawn(update_check.refresh_android())
+    _spawn(update_check.refresh_security())
     # Retention too, for the same reason: its 24-hour interval counts from
     # process start, so an install that restarts more than once a day (every
     # release recreates this container) never purged anything at all.
@@ -3904,8 +3944,8 @@ app = FastAPI(
     lifespan=lifespan,
     # Off by default. FastAPI serves these unauthenticated, and this app's
     # schema is a map of its own admin surface — every route, parameter and
-    # body shape, including the worker and payout endpoints. Nothing here
-    # needs them in a self-hosted deployment.
+    # body shape, including the worker and payout endpoints. The owner gets
+    # the schema at /api/openapi.json and /api/docs (app/routers/api_docs.py).
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -4816,6 +4856,8 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
     svc["has_collector"] = slug in COLLECTOR_MAP
     # The deploy form's Instances box: its ceiling, and why it is 1 when it is.
     svc["max_instances"], svc["max_instances_reason"] = scaling_limit(svc)
+    # Its copies each mount their own volume, which only a copy_volumes worker takes.
+    svc["copies_need_volumes"] = catalog.volume_per_copy(svc)
     # Worker id -> the image chosen instead of the catalog's, for the deploy
     # form's Image box and the custom-image badge. Absent workers use the catalog.
     svc["custom_images"] = {str(wid): image for wid, image in (await database.get_custom_images(slug)).items()}
@@ -5102,7 +5144,9 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
     if docker_conf.get("serial_devices") is True:
         # One receiver: two copies would split its byte stream between them.
         return 1, t("api.reads_machine_s_receiver_which", name=name)
-    if docker_conf.get("volumes"):
+    # docker.volume_per_copy gives each copy its own named volume, so the
+    # copies share nothing (catalog.copy_volume_name).
+    if docker_conf.get("volumes") and not catalog.volume_per_copy(svc):
         return 1, t("api.keeps_data_volume_host_directory", name=name)
     if docker_conf.get("ports"):
         return 1, t("api.publishes_port_host_which_two", name=name)
@@ -5237,6 +5281,11 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     rename = proxies.device_id_renamer(env, docker_conf, str(instance))
     env = {key: rename(value) for key, value in env.items()}
     copy = {**spec, "env": env, "instance": instance, "moved_mounts": []}
+    if catalog.volume_per_copy({"docker": docker_conf}):
+        # Each copy keeps its own state: copy N mounts <volume>-N, the same
+        # name on every redeploy, so its device id survives recreates. Named
+        # from the catalogue, never from ``spec``, which may be copy N's record.
+        copy["volumes"] = catalog.per_copy_volumes(docker_conf, instance)
     copy["hostname"] = f"{spec['hostname']}-{instance}" if spec.get("hostname") else None
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
@@ -5454,7 +5503,10 @@ async def _deploy(
         limit, why = scaling_limit(svc)
         if instances > limit:
             raise HTTPException(status_code=400, detail=why)
-        if "instances" not in await _worker_features(worker_id):
+        features = await _worker_features(worker_id)
+        # A worker without copy_volumes refuses a copy with volumes; it would
+        # never run copies on one shared volume, but say so before deploying.
+        if "instances" not in features or (catalog.volume_per_copy(svc) and "copy_volumes" not in features):
             raise HTTPException(
                 status_code=409,
                 detail=t("api.worker_too_old_run_service"),
@@ -5536,7 +5588,13 @@ async def _deploy(
     # Not for a custom service: its definition is the only source, so an edit
     # to it always reaches the redeploy instead of losing to the record.
     if recorded and not is_custom:
-        spec, divergence = _merge_recorded_spec(spec, recorded, typed_env, keys_by_target)
+        merge_from = recorded
+        if catalog.volume_per_copy(svc):
+            # Copy 1 mounts the catalogue's volumes, whatever the record holds:
+            # a raw deploy of copy N saves copy N's <volume>-N as the record,
+            # and copy 1 must never start on another copy's device id.
+            merge_from = {**recorded, "volumes": catalog.per_copy_volumes(docker_conf, 1)}
+        spec, divergence = _merge_recorded_spec(spec, merge_from, typed_env, keys_by_target)
         # Old or imported records may have a blank port range. Use the default
         # for both the command and the published ports in that case.
         for var in docker_conf.get("env", []):
@@ -5873,6 +5931,9 @@ async def _deploy(
             await _record_deploy_identities(slug, worker_id, spec, [n], docker_conf, scope="given")
             await _release_pending_identities(slug, worker_id, held)
     deleted: set[int] = set()
+    # A copy's own volume Docker kept when the copy went (docker.volume_per_copy):
+    # the copy is gone, so this answer is the last thing that names it.
+    stayed: list[str] = []
     for n in sorted(c for c in running_copies if c > instances):
         try:
             removed = await _proxy_to_worker(worker_id, "DELETE", f"/api/containers/{slug}/instances/{n}")
@@ -5887,6 +5948,8 @@ async def _deploy(
                 raise
             removed = None
         deleted.add(n)
+        if isinstance(removed, dict) and isinstance(removed.get("failed_volumes"), list):
+            stayed.extend(str(v) for v in removed["failed_volumes"])
         # Confirmed gone: keep the id it ran with, even if its row was never
         # written, when the worker's digest proves which one that was.
         digest = removed.get("identity_digest") if isinstance(removed, dict) else None
@@ -5921,6 +5984,9 @@ async def _deploy(
         link["registered"] = registered is True
         link["retrying"] = registered is None
         response["device_link"] = _device_link_for(auth.get_current_user(request) if request else None, link)
+    if stayed:
+        response["failed_volumes"] = stayed
+        divergence.append(f"volumes: Docker kept {', '.join(stayed)} of the copies removed; delete it by hand")
     if divergence:
         response["kept_from_previous_deployment"] = divergence
     if settle_seconds and isinstance(result.get("image_update"), dict):
@@ -13203,6 +13269,8 @@ async def api_update_status(request: Request) -> dict[str, Any]:
 
     ``known`` is the honest field. False means we do not know, which is NOT the
     same as up to date, and the UI must not render it as reassurance.
+    ``security`` says a newer release fixes a security problem; the banner shows
+    that one at once rather than after its weekly pause (issue #715).
     """
     _require_auth_api(request)
     return update_check.state()
@@ -14413,6 +14481,10 @@ class WorkerHeartbeat(BaseModel):
     # One Activity window (app/activity.py), sent only by a worker the owner
     # switched on. Declared, or pydantic would drop it silently.
     activity: dict[str, Any] | None = None
+    #: A phone still known by its old name (``client_id`` empty) sends its
+    #: random install id here; see ``_phone_move_target``. An older server
+    #: ignores it, so the phone keeps the old name there.
+    new_client_id: str = ""
 
 
 def _android_app_status(running: object) -> str:
@@ -14682,6 +14754,93 @@ async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> tuple[str, 
     return key, worker_id
 
 
+def _phone_move_target(body: WorkerHeartbeat) -> str:
+    """The install id a phone asks to move its worker to, or "".
+
+    The Android app up to 1.1.0 named a phone "<maker> <model> (<first 8 of
+    the Android ID>)", and that name is its client id here. Later versions make
+    a random install id. A phone that paired before keeps sending the
+    old name, with no ``client_id``, and sends the install id as
+    ``new_client_id``. Only a phone, only with no ``client_id``, and only an id
+    of the shape the app makes.
+    """
+    new = body.new_client_id
+    if body.client_id or not new or new == body.name or not enrollment.client_id_ok(new):
+        return ""
+    return new if _is_phone(body.system_info) else ""
+
+
+async def _phone_move_start(body: WorkerHeartbeat, cid: str) -> tuple[str, str]:
+    """The id to look the report up under, and the install id to move it to ("" for none).
+
+    When no worker has the old name, there is nothing to move: the phone moved
+    already and lost the reply, or its worker was removed. It goes on under its
+    install id, and never makes a second worker under the old name.
+    """
+    move_to = _phone_move_target(body)
+    if move_to and await database.get_worker_id(cid) is None:
+        return move_to, ""
+    return cid, move_to
+
+
+async def _phone_moved_meanwhile(exc: HTTPException, cid: str, move_to: str) -> tuple[str, str]:
+    """After a refused report that asked to move: go on under the install id if another report moved it meanwhile.
+
+    Two reports can overlap: the phone gave up on one and sent the next. When
+    the first moves the worker after the second looked it up by its old name,
+    the second finds no key under that name. Refusing it would make the phone
+    drop its own key, and the shared key cannot win it back. Anything else is
+    refused as before.
+    """
+    if exc.status_code != 401 or not await _phone_moved_meanwhile_ok(cid, move_to):
+        raise exc
+    return move_to, ""
+
+
+async def _phone_moved_meanwhile_ok(cid: str, move_to: str) -> bool:
+    """Whether the worker this report looked up as ``cid`` has moved to ``move_to`` since."""
+    if not move_to:
+        return False
+    return await database.get_worker_id(cid) is None and await database.get_worker_id(move_to) is not None
+
+
+#: Old client id -> install id, for each phone moved in this process. A push
+#: spawned under the old id releases its floor under the new one on failure.
+_moved_worker_ids: dict[str, str] = {}
+
+
+def _rename_phone_in_memory(old: str, new: str) -> None:
+    """Carry what this process holds about a worker under its old id over to the new one."""
+    _moved_worker_ids[old] = new
+    for held in (_worker_online_streak, _worker_last_offline_push, _docker_first_seen, _docker_bell):
+        if old in held:
+            held[new] = held.pop(old)
+    for entry in _docker_bell.values():
+        if entry.get("client_id") == old:
+            entry["client_id"] = new
+    for entry in _collector_alerts:
+        if entry.get("kind") == "worker" and entry.get("client_id") == old:
+            entry["client_id"] = new
+
+
+async def _move_phone(row: int, old: str, new: str) -> str:
+    """Move worker ``row`` from ``old`` to ``new``; the id the report goes on under.
+
+    Called only once the worker's own key matched: the shared key, which every
+    worker holds, cannot move a worker. The row, its key and its history stay;
+    only the id changes. When the move cannot happen (a worker with the install
+    id exists already), the phone stays under its old name and the reply says so.
+    """
+    try:
+        if await database.move_worker_client_id(row, old, new):
+            logger.info("Phone worker %s now reports under its install id", row)
+            _rename_phone_in_memory(old, new)
+            return new
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not move phone worker %s to its install id: %s", row, type(exc).__name__)
+    return old
+
+
 @app.post("/api/workers/heartbeat")
 async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[str, Any]:
     """Receive a heartbeat from a worker. Registers or updates the worker."""
@@ -14689,6 +14848,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     cid = body.client_id or body.name
     if not cid:
         raise HTTPException(status_code=400, detail=t("api.worker_name_client_id_required"))
+    cid, move_to = await _phone_move_start(body, cid)
     token_key = None
     matched_row = None
     if await _uses_enroll_token(_bearer_token(request), cid):
@@ -14700,8 +14860,19 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         state = "token"
     else:
         request.state.auth_row = None
-        state = await _authenticate_worker_heartbeat(request, cid)
+        try:
+            state = await _authenticate_worker_heartbeat(request, cid)
+        except HTTPException as exc:
+            cid, move_to = await _phone_moved_meanwhile(exc, cid, move_to)
+            state = await _authenticate_worker_heartbeat(request, cid)
+        if state == "enroll" and await _phone_moved_meanwhile_ok(cid, move_to):
+            # Its old name is free only because the worker moved: never enrol a
+            # second worker under it. The install id decides, as for any report.
+            cid, move_to = move_to, ""
+            state = await _authenticate_worker_heartbeat(request, cid)
         matched_row = request.state.auth_row
+    if move_to and state == "ok" and matched_row is not None:
+        cid = await _move_phone(matched_row, cid, move_to)
     if "miners" in body.system_info:
         body.system_info["miners"] = miner_read.sanitize_snapshot(body.system_info["miners"])
     # Pre-upsert state: upsert_worker unconditionally writes 'online', so the
@@ -14806,6 +14977,11 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         # episode.
         logger.info("Worker '%s' is back online", previous[1])
     resp: dict[str, Any] = {"status": "ok", "worker_id": worker_id}
+    if body.new_client_id:
+        # Any report that asks gets an answer, even when the move is refused.
+        # The id this report was stored under: the phone learns here that it
+        # moved (its install id) or did not (its old name).
+        resp["client_id"] = cid
     if state == "enroll":
         # First contact: mint this worker's own key and hand it back once. Stored
         # unconfirmed until the worker proves receipt by using it (see "ok").
@@ -17266,6 +17442,7 @@ async def _restore_upload(
 # splitting the low-regression route groups into app.routers.
 # ---------------------------------------------------------------------------
 from app.routers import activity as activity_router  # noqa: E402
+from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
@@ -17286,6 +17463,7 @@ app.include_router(importers_router.router)
 app.include_router(obligations_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
+app.include_router(api_docs_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.

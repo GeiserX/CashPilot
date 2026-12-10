@@ -1875,6 +1875,50 @@
     "text": "URL worker mengarah ke alamat loopback/link-local/tidak ditentukan",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Body permintaan",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {# operasi.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Unduh openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Skrip dan agen mengambil skema yang sama dengan kunci API admin:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Halaman dan masuk",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Referensi API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Grup endpoint",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Setiap endpoint yang dijawab server CashPilotClub ini, dibaca dari skema OpenAPI-nya. Hanya pemilik dan kunci API admin yang dapat membuka halaman ini dan skemanya.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parameter",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "wajib",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Referensi API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Tetap terapkan?",
     "source": "816a7b90cc85"
@@ -1886,6 +1930,18 @@
   "app.api.network_error": {
     "text": "Kesalahan jaringan — apakah server sedang berjalan?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "Hapus",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Untuk mengonfirmasi, ketik {name}",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "Mesin",
@@ -2110,6 +2166,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest} sudah tersedia — Anda menjalankan {current}.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} memperbaiki masalah keamanan. Anda menjalankan {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "Tambahkan ke akun",
@@ -7651,6 +7711,10 @@
     "text": "app/themes.json: tema bawaan harus salah satu dari tema yang ada, dan id harus unik",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "tidak ada daftar rilis dalam balasan",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "tidak ada tag rilis dalam balasan",
     "source": "ad97e8480d94"
@@ -11950,6 +12014,14 @@
   "service_detail.plain_link_title": {
     "text": "Buka situs penyedia tanpa kode referral",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "Referensi API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Setiap endpoint, dan skema OpenAPI yang diambil skrip dengan kunci API admin.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Pelajari lebih lanjut: apa yang dilakukan tombol pembaruan",

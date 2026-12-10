@@ -9,7 +9,9 @@ on:
     # Twice a week: GitHub evicts a cache entry nobody read for 7 days, so a
     # weekly run that starts late could find the baseline gone. The report
     # says so when it is.
-    - cron: "23 7 * * 2,5" # Tuesdays and Fridays, 07:23 UTC
+    # A schedule runs as the account that last changed its cron line. The
+    # earlier one came from an account that no longer exists, so it never ran.
+    - cron: "29 7 * * 2,5" # Tuesdays and Fridays, 07:29 UTC
   workflow_dispatch:
 
 permissions:

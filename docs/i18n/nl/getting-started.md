@@ -331,16 +331,16 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilot ondersteunt **<!-- n:live -->63<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
+CashPilot ondersteunt **<!-- n:live -->66<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
 
-- **Bandbreedte delen** (<!-- n:bandwidth -->18<!-- /n -->): deel je internetbandbreedte voor passief inkomen
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
+- **Bandbreedte delen** (<!-- n:bandwidth -->19<!-- /n -->): deel je internetbandbreedte voor passief inkomen
+- **DePIN** (<!-- n:depin -->17<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
 - **GPU-rekenkracht** (<!-- n:compute -->7<!-- /n -->): verhuur je GPU voor AI- en rekenwerk
 - **Opslag** (<!-- n:storage -->3<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
-- **Mining** (<!-- n:mining -->18<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->19<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 - **Sensoren**: stream GNSS-correctiegegevens vanaf een [onocoy-station](guides/onocoy.md)
 
-Daarvan kunnen er **<!-- n:docker -->30<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
+Daarvan kunnen er **<!-- n:docker -->32<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->31<!-- /n --> (<!-- n:extension -->20<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 
