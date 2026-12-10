@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Ước tính sơ bộ từ khoảng trong danh mục cho các dịch vụ bạn đã triển khai, mỗi dịch vụ một thiết bị. Sẽ biến mất khi có lần đọc đầu tiên.",
-    "source": "1af3678d5d61"
+    "text": "Ước tính sơ bộ từ khoảng trong danh mục cho các dịch vụ bạn đã triển khai, mỗi dịch vụ một đơn vị của danh mục (một thiết bị, nút, GPU hoặc TB, theo cách danh mục tính giá). Sẽ biến mất khi có lần đọc đầu tiên.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} khuyến mãi",

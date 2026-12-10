@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Uma estimativa aproximada a partir das faixas do catálogo para os serviços que você implantou, um dispositivo cada. Ela some quando chega a primeira leitura.",
-    "source": "1af3678d5d61"
+    "text": "Uma estimativa aproximada a partir das faixas do catálogo para os serviços que você implantou, uma unidade do catálogo cada (um dispositivo, nó, GPU ou TB, conforme o preço no catálogo). Ela some quando chega a primeira leitura.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} promocional",

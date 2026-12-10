@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Isang magaspang na tantiya mula sa mga range ng katalogo para sa mga serbisyong na-deploy mo, isang device bawat isa. Mawawala ito pagdating ng unang reading.",
-    "source": "1af3678d5d61"
+    "text": "Isang magaspang na tantiya mula sa mga range ng katalogo para sa mga serbisyong na-deploy mo, isang unit ng katalogo bawat isa (isang device, node, GPU o TB, ayon sa presyo sa katalogo). Mawawala ito pagdating ng unang reading.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} promo",

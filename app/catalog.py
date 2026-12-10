@@ -1101,7 +1101,7 @@ def expected_monthly_range(slugs: set[str]) -> dict[str, Any]:
     The empty dashboard shows this until the first reading arrives, so a new
     user sees a rough figure, not only a dash. It counts one unit (device, node,
     GPU, TB) per service, in USD. A slug with no range, a range that is zero at
-    both ends, a range in another currency, a provider marked dead, broken or
+    both ends or not finite (YAML's ``.inf``, ``.nan``), a range in another currency, a provider marked dead, broken or
     dropped (it pays nothing), or no catalog entry at all (a custom service) is
     left out and counted in ``without_estimate``, so the dashboard can say how
     many it skipped.
@@ -1117,6 +1117,8 @@ def expected_monthly_range(slugs: set[str]) -> dict[str, Any]:
             and isinstance(hi, (int, float))
             and not isinstance(lo, bool)
             and not isinstance(hi, bool)
+            and math.isfinite(lo)
+            and math.isfinite(hi)
             and 0 <= lo <= hi
             and hi > 0
             and str(earnings.get("currency") or "USD").upper() == "USD"

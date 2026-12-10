@@ -36,6 +36,8 @@ _FAKE = {
     "upside": {"slug": "upside", "earnings": {"monthly_low": 9, "monthly_high": 3}},
     "text": {"slug": "text", "earnings": {"monthly_low": "1", "monthly_high": "4"}},
     "gone": {"slug": "gone", "status": "dead", "earnings": {"monthly_low": 1, "monthly_high": 8}},
+    "inf": {"slug": "inf", "earnings": {"monthly_low": 1, "monthly_high": float("inf"), "currency": "USD"}},
+    "nan": {"slug": "nan", "earnings": {"monthly_low": float("nan"), "monthly_high": 4, "currency": "USD"}},
 }
 
 
@@ -57,6 +59,13 @@ class TestExpectedMonthlyRange:
     def test_services_without_a_usable_range_are_left_out_and_counted(self, fake_catalog):
         got = catalog.expected_monthly_range({"a", "zero", "eur", "none", "upside", "text", "gone", "custom-thing"})
         assert got == {"low": 1.0, "high": 5.0, "services": 1, "without_estimate": 7}
+
+    def test_a_range_that_is_not_finite_is_left_out_and_counted(self, fake_catalog):
+        # YAML reads `.inf` and `.nan` as floats. Summing one would put inf or nan
+        # into the summary, which strict JSON cannot encode.
+        got = catalog.expected_monthly_range({"a", "inf", "nan"})
+        assert got == {"low": 1.0, "high": 5.0, "services": 1, "without_estimate": 2}
+        json.dumps(got, allow_nan=False)
 
     def test_nothing_usable_gives_zero_services(self, fake_catalog):
         assert catalog.expected_monthly_range({"none"}) == {
@@ -183,6 +192,21 @@ def _render(card: dict) -> dict:
     result = json.loads(out.stdout)
     assert "error" not in result, result
     return result
+
+
+def test_the_tooltip_says_one_catalog_unit_not_one_device():
+    # sia-hostd's range is per TB, a GPU service's per GPU: "one device each" was wrong.
+    import hashlib
+
+    en = json.loads((ROOT / "app/i18n/en.json").read_text(encoding="utf-8"))["app.stats.expected_tip"]
+    assert "device each" not in en
+    assert "TB" in en
+    src = hashlib.sha256(en.encode()).hexdigest()[:12]
+    for path in sorted((ROOT / "app/i18n").glob("*.json")):
+        if path.name == "en.json":
+            continue
+        entry = json.loads(path.read_text(encoding="utf-8"))["app.stats.expected_tip"]
+        assert entry["source"] == src, f"{path.name} still translates the old tooltip"
 
 
 def test_the_empty_month_card_shows_the_estimate_and_the_skipped_count():

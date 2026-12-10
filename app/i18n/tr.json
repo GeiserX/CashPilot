@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Dağıttığınız hizmetler için kataloğun aralıklarından kaba bir tahmin, her biri için bir cihaz. İlk okuma geldiğinde kaybolur.",
-    "source": "1af3678d5d61"
+    "text": "Dağıttığınız hizmetler için kataloğun aralıklarından kaba bir tahmin, her biri için bir katalog birimi (kataloğun fiyatlandırdığı gibi bir cihaz, düğüm, GPU veya TB). İlk okuma geldiğinde kaybolur.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} promosyon",

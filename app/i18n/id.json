@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Perkiraan kasar dari rentang di katalog untuk layanan yang Anda deploy, satu perangkat per layanan. Hilang saat pembacaan pertama tiba.",
-    "source": "1af3678d5d61"
+    "text": "Perkiraan kasar dari rentang di katalog untuk layanan yang Anda deploy, satu unit katalog per layanan (satu perangkat, node, GPU, atau TB, sesuai harga di katalog). Hilang saat pembacaan pertama tiba.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} promo",

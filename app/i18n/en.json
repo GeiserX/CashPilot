@@ -1294,7 +1294,7 @@
   "app.stats.as_of": "As of {date}",
   "app.stats.expected": "Estimate: {low}–{high} this month",
   "app.stats.expected_none": "{n, plural, one {# service has no estimate} other {# services have no estimate}}",
-  "app.stats.expected_tip": "A rough estimate from the catalog's ranges for the services you deployed, one device each. It goes away when the first reading arrives.",
+  "app.stats.expected_tip": "A rough estimate from the catalog's ranges for the services you deployed, one catalog unit each (a device, node, GPU or TB, as the catalog prices it). It goes away when the first reading arrives.",
   "app.stats.promo": "{amount} promo",
   "app.stats.reading_old": "Newest reading is {days, plural, one {# day} other {# days}} old",
   "app.stats.refresh_failed": "Could not refresh dashboard",

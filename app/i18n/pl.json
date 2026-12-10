@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Przybliżony szacunek z zakresów w katalogu dla usług, które wdrożono, po jednym urządzeniu na usługę. Znika, gdy pojawi się pierwszy odczyt.",
-    "source": "1af3678d5d61"
+    "text": "Przybliżony szacunek z zakresów w katalogu dla usług, które wdrożono, po jednej jednostce katalogu na usługę (urządzenie, węzeł, GPU lub TB, zależnie od tego, jak katalog podaje cenę). Znika, gdy pojawi się pierwszy odczyt.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} (promocja)",

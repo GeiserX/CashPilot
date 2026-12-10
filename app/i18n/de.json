@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Eine grobe Schätzung aus den Spannen im Katalog für die Dienste, die du bereitgestellt hast, je ein Gerät. Sie verschwindet, sobald der erste Messwert da ist.",
-    "source": "1af3678d5d61"
+    "text": "Eine grobe Schätzung aus den Spannen im Katalog für die Dienste, die du bereitgestellt hast, je eine Katalogeinheit (ein Gerät, Knoten, eine GPU oder ein TB, so wie der Katalog den Preis angibt). Sie verschwindet, sobald der erste Messwert da ist.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} Werbeguthaben",

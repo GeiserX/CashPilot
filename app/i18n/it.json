@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Una stima approssimativa dagli intervalli del catalogo per i servizi che hai distribuito, un dispositivo ciascuno. Scompare quando arriva la prima lettura.",
-    "source": "1af3678d5d61"
+    "text": "Una stima approssimativa dagli intervalli del catalogo per i servizi che hai distribuito, un'unità del catalogo ciascuno (un dispositivo, nodo, GPU o TB, come la prezza il catalogo). Scompare quando arriva la prima lettura.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} di promozione",

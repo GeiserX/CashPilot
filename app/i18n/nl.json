@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Een ruwe schatting op basis van de bereiken in de catalogus voor de diensten die je hebt uitgerold, één apparaat per dienst. Verdwijnt zodra de eerste meting binnenkomt.",
-    "source": "1af3678d5d61"
+    "text": "Een ruwe schatting op basis van de bereiken in de catalogus voor de diensten die je hebt uitgerold, één catalogus-eenheid per dienst (een apparaat, node, GPU of TB, zoals de catalogus de prijs geeft). Verdwijnt zodra de eerste meting binnenkomt.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} promotie",

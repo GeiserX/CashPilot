@@ -5180,8 +5180,8 @@
     "source": "9225ed8ba572"
   },
   "app.stats.expected_tip": {
-    "text": "Une estimation approximative tirée des fourchettes du catalogue pour les services que vous avez déployés, un appareil chacun. Elle disparaît dès la première lecture.",
-    "source": "1af3678d5d61"
+    "text": "Une estimation approximative tirée des fourchettes du catalogue pour les services que vous avez déployés, une unité du catalogue chacun (un appareil, un nœud, un GPU ou un To, selon le tarif du catalogue). Elle disparaît dès la première lecture.",
+    "source": "d3d29aeb24e4"
   },
   "app.stats.promo": {
     "text": "{amount} de promo",
