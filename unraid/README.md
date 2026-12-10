@@ -1,8 +1,8 @@
 # Update the Unraid listing
 
-After the CashPilot release is public, the release workflow updates all three
+After the CashPilotClub release is public, the release workflow updates all three
 templates in this folder. The dashboard, worker and policy command use the same
-exact CashPilot version. The socket proxy keeps its own digest.
+exact CashPilotClub version. The socket proxy keeps its own digest.
 
 Community Applications reads the copy in
 [GeiserX/docker-templates](https://github.com/GeiserX/docker-templates/tree/main/drumsergio).

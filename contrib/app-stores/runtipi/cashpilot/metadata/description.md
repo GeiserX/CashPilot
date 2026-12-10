@@ -1,6 +1,6 @@
-# CashPilot
+# CashPilotClub
 
-CashPilot runs passive income services on your own server and shows what they earn in one web dashboard. It covers bandwidth sharing, DePIN, storage and GPU compute services.
+CashPilotClub runs passive income services on your own server and shows what they earn in one web dashboard. It covers bandwidth sharing, DePIN, storage and GPU compute services.
 
 - Start a service from the catalog with one click, with no compose file to write.
 - Balances are kept as history. A balance drop is offered to you as a probable payout to confirm.
@@ -14,7 +14,7 @@ CashPilot runs passive income services on your own server and shows what they ea
 - The migration now keeps its state in a named volume. On the first update from 3.0.0 it copies the old state from `data/migrate` into that volume once, so a migration that 3.0.0 left unfinished still completes. After that update you can delete `data/migrate`.
 - The dashboard can command the worker, so keep it on your LAN or VPN and do not expose it to the internet.
 - For that reason the package turns off Runtipi's reverse proxy options (public and local domains). Open the dashboard at your server's address on the app port.
-- On the first visit CashPilot asks for a setup token. Find it in the logs of the `cashpilot` container, in the line that says "setup token". It then creates the owner account and opens the setup wizard.
+- On the first visit CashPilotClub asks for a setup token. Find it in the logs of the `cashpilot` container, in the line that says "setup token". It then creates the owner account and opens the setup wizard.
 - Back up `data/ui/.fernet_key` in the app's data folder. Without it the stored credentials cannot be decrypted.
 
 ## Links

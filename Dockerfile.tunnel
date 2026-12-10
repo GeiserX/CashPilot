@@ -37,7 +37,7 @@ ARG CASHPILOT_VERSION=dev
 # report the version it is tagged with.
 ENV CASHPILOT_VERSION=$CASHPILOT_VERSION
 LABEL maintainer="Sergio Fernandez <9169332+GeiserX@users.noreply.github.com>"
-LABEL org.opencontainers.image.description="CashPilot tunnel - routes one earner through a proxy, and nowhere else"
+LABEL org.opencontainers.image.description="CashPilotClub tunnel - routes one earner through a proxy, and nowhere else"
 LABEL org.opencontainers.image.source="https://github.com/GeiserX/CashPilot"
 LABEL org.opencontainers.image.licenses="GPL-3.0"
 LABEL org.opencontainers.image.version="$CASHPILOT_VERSION"
