@@ -1747,6 +1747,10 @@
     "text": "任何看到助记词的人都可以花掉这个钱包里的资金。请输入你的密码以查看。",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} 已在使用此 WireGuard 文件。一个文件就是一条隧道，使用同一文件的两个代理会互相挤掉连接。请从 VPN 提供商处为此代理下载另一个文件。",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} 无法通过 {proxy} 运行：一个 WireGuard 文件就是一条隧道，而这条隧道已在别处使用，或者 {name} 需要自己的隧道。请为它添加第二个 WireGuard 代理，使用 VPN 提供商给你的另一个文件。",
     "source": "49e2ef3246a2"

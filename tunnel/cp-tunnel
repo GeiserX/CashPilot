@@ -61,6 +61,11 @@ nft -f /run/cp-tunnel-closed.nft || {
 
 S=/run/cashpilot-secret
 DNS_TARGET=1.1.1.1
+# Set for WireGuard only; empty, never from the environment, for the others.
+DNS_ALL=
+DNS_SRC=
+DNS_OUT=
+DNS_GUARD=
 
 read_key() {
     [ -f "$S/$1" ] && cat "$S/$1" || true
@@ -203,6 +208,22 @@ wireguard)
     # the host's, often on the LAN, which the rules below drop. WireGuard's
     # own packets are left alone, so a server on port 53 still works.
     DNS_ALL="meta mark != $WG_MARK meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET"
+    # A lookup sent to an address on the bridge (the gateway, the host's
+    # resolver) took the bridge address as its source before the DNAT turned
+    # it into wg0. The VPN server drops any source but the tunnel's own, so it
+    # gets wg0's address on the way out.
+    DNS_SRC="oifname \"$TUN\" ip daddr $DNS_TARGET meta l4proto { tcp, udp } th dport 53 masquerade"
+    # The output hooks all see the device the packet was first routed to, also
+    # after the DNAT routed it again: a lookup sent to the bridge still reads
+    # as eth0 there, so it is let out by what it now is. The postrouting hook
+    # sees the real device, and drops any such lookup that does not leave by
+    # wg0 (a resolver in the file that sits on the bridge's own network).
+    DNS_OUT="ct status dnat ip daddr $DNS_TARGET meta l4proto { tcp, udp } th dport 53 accept"
+    DNS_GUARD="
+    chain dns_guard {
+        type filter hook postrouting priority 0; policy accept;
+        ct status dnat meta l4proto { tcp, udp } th dport 53 oifname != \"$TUN\" drop
+    }"
     EGRESS_RULE="oifname \"$DEV\" meta mark $WG_MARK ip daddr $PROXY_IP udp dport $PROXY_PORT accept"
     # The VPN carries every address. Private and tailnet ones would reach the
     # VPN server's own network, so they stay closed, IPv6 too. The one
@@ -239,10 +260,13 @@ table inet cashpilot {
     chain dns_src {
         type nat hook postrouting priority 100; policy accept;
         oifname "$TUN" ip saddr 127.0.0.0/8 masquerade
+        ${DNS_SRC:-}
     }
+${DNS_GUARD:-}
     chain out {
         type filter hook output priority 0; policy drop;
         ip daddr 127.0.0.11 drop
+        ${DNS_OUT:-}
         # Before loopback: on a tailnet the node's own 100.x address is local, so
         # a connection to it goes over lo and would reach tailscaled's PeerAPI
         # as the node itself. Nothing in the tunnel needs it. Only on lo: a

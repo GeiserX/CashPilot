@@ -1747,6 +1747,10 @@
     "text": "Wie de herstelzin ziet, kan het geld in deze wallet uitgeven. Voer je wachtwoord in om hem te zien.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} heeft dit WireGuard-bestand al. Eén bestand is één tunnel, en twee proxy's ermee zouden elkaar eraf gooien. Download een ander bestand bij je VPN-aanbieder voor deze proxy.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} kan niet via {proxy} lopen: één WireGuard-bestand is één tunnel, en die tunnel wordt al ergens anders gebruikt, of {name} heeft een eigen tunnel nodig. Voeg er een tweede WireGuard-proxy voor toe, met een ander bestand van je VPN-aanbieder.",
     "source": "49e2ef3246a2"

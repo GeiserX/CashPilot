@@ -24,7 +24,7 @@ import socket
 import time
 import urllib.parse
 import weakref
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -101,6 +101,7 @@ from app import (
     update_check,
     usage,
     version,
+    vpn_config,
     wallet_seed,
 )
 from app.collectors.base import REGISTER_PENDING
@@ -6363,13 +6364,15 @@ async def _deploy_routed(
     # All under the copy's lock, which a removal takes too (_remove_copy): one
     # that starts meanwhile waits, so it can never finish first and leave the
     # earner this deploy makes running without its record.
-    async with _proxy_copy_lock(proxy_id, worker_id, slug):
+    async with _proxy_copy_lock(proxy_id, worker_id, slug), _routing_now(proxy_id, worker_id, slug):
         async with _proxy_state_lock(proxy_id):
             fresh = await _proxy_or_404(proxy_id)
             if fresh["state"].get("capped_at"):
                 raise HTTPException(
                     status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
                 )
+            # Again under the lock the adds save under (_check_route ran before it).
+            await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=True)
             definition = fresh["definition"]
             had_record = any(
                 c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
@@ -9427,6 +9430,22 @@ async def _require_proxy_feature(worker_id: int, kind: str | None = None) -> Non
     _require_kind_feature(kind, features)
 
 
+#: Routed deploys on their way (proxy id, worker id, slug). Their copy record
+#: goes in before the worker is asked, and the route in the deployment record
+#: only once it answered: meanwhile the copy runs alone all the same.
+_ROUTING_NOW: set[tuple[int, int, str]] = set()
+
+
+@contextlib.asynccontextmanager
+async def _routing_now(proxy_id: int, worker_id: int, slug: str) -> AsyncIterator[None]:
+    key = (int(proxy_id), int(worker_id), slug)
+    _ROUTING_NOW.add(key)
+    try:
+        yield
+    finally:
+        _ROUTING_NOW.discard(key)
+
+
 async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
     """Each recorded copy through ``proxy_id`` as (worker id, slug, runs alone),
     for proxies.wireguard_tunnels."""
@@ -9434,13 +9453,48 @@ async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
     for c in await database.list_proxied_copies(proxy_id):
         svc = catalog.get_service(c["slug"]) or await _custom_service(c["slug"], reveal=False) or {}
         recorded = await database.get_deployment_spec(c["slug"], worker_id=c["worker_id"])
-        alone = proxies.runs_alone(svc) or proxies.route_of(recorded) == proxy_id
+        alone = (
+            proxies.runs_alone(recorded, svc)
+            or proxies.route_of(recorded) == proxy_id
+            or (int(proxy_id), int(c["worker_id"]), c["slug"]) in _ROUTING_NOW
+        )
         out.append((c["worker_id"], c["slug"], alone))
     return out
 
 
+#: Orders the WireGuard file checks of creates and edits (_require_own_wireguard_file).
+_WG_FILE_LOCK = asyncio.Lock()
+
+
+async def _require_own_wireguard_file(definition: dict[str, Any], proxy_id: int | None = None) -> None:
+    """One file is one tunnel, across proxies too: a second proxy with the same
+    private key would run a second tunnel with it. Run under _WG_FILE_LOCK."""
+    if definition.get("kind") != "wireguard":
+        return
+    mine = vpn_config.parse_wireguard(str(definition.get("wg_config") or "")).private_key
+    for other in await database.list_proxies():
+        theirs = other.get("definition") or {}
+        if other["id"] == proxy_id or theirs.get("kind") != "wireguard":
+            continue
+        try:
+            key = vpn_config.parse_wireguard(str(theirs.get("wg_config") or "")).private_key
+        except vpn_config.VpnConfigError:
+            continue
+        if hmac.compare_digest(key.encode(), mine.encode()):
+            raise HTTPException(
+                status_code=409,
+                detail=t("api.wireguard_file_in_use", proxy=theirs.get("name") or f"#{other['id']}"),
+            )
+
+
 async def _require_one_wireguard_tunnel(
-    proxy: dict[str, Any], worker_id: int, slug: str, svc: dict[str, Any], *, routed: bool
+    proxy: dict[str, Any],
+    worker_id: int,
+    slug: str,
+    svc: dict[str, Any],
+    *,
+    routed: bool,
+    recorded: dict[str, Any] | None = None,
 ) -> None:
     """One WireGuard file is one peer on the VPN server. Two tunnels with its
     key knock each other off: the server answers only the last one it heard.
@@ -9449,7 +9503,7 @@ async def _require_one_wireguard_tunnel(
     if (proxy.get("definition") or {}).get("kind") != "wireguard":
         return
     copies = [c for c in await _wireguard_copy_tunnels(proxy["id"]) if (c[0], c[1]) != (worker_id, slug)]
-    copies.append((worker_id, slug, routed or proxies.runs_alone(svc)))
+    copies.append((worker_id, slug, routed or proxies.runs_alone(recorded, svc)))
     if len(proxies.wireguard_tunnels(copies)) > 1:
         raise HTTPException(
             status_code=409,
@@ -9502,7 +9556,9 @@ async def api_create_proxy(request: Request, _auth: dict[str, Any] = Depends(_re
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError:
         raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
-    proxy_id = await database.create_proxy(definition)
+    async with _WG_FILE_LOCK:
+        await _require_own_wireguard_file(definition)
+        proxy_id = await database.create_proxy(definition)
     if definition.get("reset_day"):
         # The first period starts now; with no start the first hourly sweep
         # would take it for a missed reset and zero what was counted so far.
@@ -9597,10 +9653,13 @@ async def api_update_proxy(
         # tunnel (_require_one_wireguard_tunnel).
         if (
             definition.get("kind") == "wireguard"
+            and (current["definition"] or {}).get("kind") != "wireguard"
             and len(proxies.wireguard_tunnels(await _wireguard_copy_tunnels(proxy_id))) > 1
         ):
             raise HTTPException(status_code=409, detail=t("api.wireguard_one_tunnel_edit"))
-        await database.update_proxy_definition(proxy_id, definition)
+        async with _WG_FILE_LOCK:
+            await _require_own_wireguard_file(definition, proxy_id)
+            await database.update_proxy_definition(proxy_id, definition)
         # A cap turned on starts a fresh period; one turned off or raised above
         # this period's use lifts the stop and starts the copies it stopped.
         state, release = proxies.cap_change(
@@ -10010,13 +10069,13 @@ async def api_add_proxied_copy(
     worker_id = await _resolve_worker_id(body.worker_id)
     await _require_proxy_feature(worker_id, definition.get("kind"))
     await _require_isolation_feature(svc, await _worker_features(worker_id))
-    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False)
     recorded = await database.get_deployment_spec(slug, worker_id=worker_id)
     if not recorded:
         raise HTTPException(
             status_code=409,
             detail=t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug),
         )
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
     if proxies.route_of(recorded) == proxy_id:
         raise HTTPException(
             status_code=409, detail=t("api.already_runs_through_proxy_worker", name=svc.get("name") or slug)
@@ -10053,6 +10112,9 @@ async def api_add_proxied_copy(
                 status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
             )
         definition = fresh["definition"]
+        # Again under the lock the other adds and routed deploys save under, so
+        # two at once cannot both pass on the same list.
+        await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=False, recorded=recorded)
         had_record = any(
             c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
         )

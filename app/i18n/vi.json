@@ -1747,6 +1747,10 @@
     "text": "Ai thấy cụm từ khôi phục đều có thể tiêu tiền trong ví này. Hãy nhập mật khẩu để xem nó.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} đã có tệp WireGuard này. Một tệp là một đường hầm, và hai proxy dùng cùng tệp sẽ làm mất kết nối của nhau. Hãy tải một tệp khác từ nhà cung cấp VPN cho proxy này.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} không thể chạy qua {proxy}: một tệp WireGuard là một đường hầm, và đường hầm đó đã được dùng ở nơi khác, hoặc {name} cần một đường hầm riêng. Hãy thêm một proxy WireGuard thứ hai cho nó, với một tệp khác từ nhà cung cấp VPN của bạn.",
     "source": "49e2ef3246a2"

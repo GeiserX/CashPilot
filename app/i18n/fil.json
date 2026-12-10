@@ -1747,6 +1747,10 @@
     "text": "Ang sinumang makakita ng seed phrase ay makakagastos ng wallet na ito. Ilagay ang password mo para makita ito.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "Nasa {proxy} na ang WireGuard file na ito. Ang isang file ay isang tunnel, at magtatanggalan ng koneksyon ang dalawang proxy na gumagamit nito. Mag-download ng ibang file mula sa VPN provider mo para sa proxy na ito.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "Hindi maaaring tumakbo ang {name} sa {proxy}: ang isang WireGuard file ay isang tunnel, at ginagamit na ang tunnel na iyon sa ibang lugar, o kailangan ng {name} ng sariling tunnel. Magdagdag ng pangalawang WireGuard proxy para dito, gamit ang ibang file mula sa VPN provider mo.",
     "source": "49e2ef3246a2"

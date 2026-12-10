@@ -128,9 +128,31 @@ class TestTheFirewall:
         _code, _out, _err, _cmds, rules = _run(tmp_path / "without", {**FILES, "wg_dns": ""})
         assert "meta mark != 0x43500 meta l4proto { tcp, udp } th dport 53 dnat ip to 1.1.1.1" in _chain(rules, "dns")
 
+    def test_a_lookup_sent_to_the_bridge_leaves_wg0_with_the_tunnels_address(self, tmp_path):
+        # Its source was the bridge address before the DNAT; the server keeps
+        # only the tunnel's own.
+        _code, _out, _err, _cmds, rules = _run(tmp_path)
+        assert 'oifname "wg0" ip daddr 10.64.0.1 meta l4proto { tcp, udp } th dport 53 masquerade' in _chain(
+            rules, "dns_src"
+        )
+        # The output hooks still see eth0 for it, so it is let out by what it
+        # is now, and dropped after routing unless it really leaves by wg0.
+        out = _chain(rules, "out")
+        assert out.index("ct status dnat ip daddr 10.64.0.1 meta l4proto { tcp, udp } th dport 53 accept") < next(
+            i for i, line in enumerate(out) if line.startswith('oifname "lo"')
+        )
+        assert 'ct status dnat meta l4proto { tcp, udp } th dport 53 oifname != "wg0" drop' in _chain(
+            rules, "dns_guard"
+        )
+
+    def test_the_other_kinds_get_no_lookup_redirect(self, tmp_path):
+        assert "DNS_OUT=\nDNS_GUARD=\n" in CP_TUNNEL
+
     def test_without_a_resolver_lookups_go_to_1111_and_no_private_exception(self, tmp_path):
         _code, _out, _err, _cmds, rules = _run(tmp_path, {**FILES, "wg_dns": ""})
-        assert "dnat ip to 1.1.1.1" in rules and "th dport 53 accept" not in rules
+        assert "dnat ip to 1.1.1.1" in rules
+        # No private address is let through wg0 for a resolver.
+        assert not [line for line in _chain(rules, "out") if line.startswith('oifname "wg0"') and "dport 53" in line]
 
     def test_no_cgroup_warning_for_wireguard(self, tmp_path):
         _code, _out, err, _cmds, _rules = _run(tmp_path)

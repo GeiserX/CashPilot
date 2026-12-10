@@ -1747,6 +1747,10 @@
     "text": "Quem vir a frase de recuperação pode gastar o que há nesta carteira. Digite sua senha para vê-la.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} já tem este arquivo WireGuard. Um arquivo é um túnel, e dois proxies com ele derrubariam um ao outro. Baixe outro arquivo do seu provedor de VPN para este proxy.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} não pode passar por {proxy}: um arquivo WireGuard é um túnel, e esse túnel já está em uso em outro lugar, ou {name} precisa de um túnel próprio. Adicione um segundo proxy WireGuard para ele, com outro arquivo do seu provedor de VPN.",
     "source": "49e2ef3246a2"

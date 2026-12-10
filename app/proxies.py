@@ -518,11 +518,15 @@ def routed_spec(spec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def runs_alone(svc: dict[str, Any]) -> bool:
-    """Whether a copy of ``svc`` gets a tunnel of its own, behind a gate
-    (proxy_tunnel.needs_isolation): one that needs NET_ADMIN, NET_RAW or the
-    tun device. The other copies through a proxy on a box share one tunnel."""
-    return any(key in ("net_admin", "net_raw", "tun_device") for key in acknowledgements(svc))
+def runs_alone(recorded: dict[str, Any] | None, svc: dict[str, Any]) -> bool:
+    """Whether a copy gets a tunnel of its own, behind a gate. The worker
+    decides it from the copy's own spec (proxy_tunnel.needs_isolation): an
+    isolated capability or any device. So the deployment record decides here
+    too, and the catalog's definition only when there is no record yet. The
+    other copies through a proxy on a box share one tunnel."""
+    conf = recorded if recorded is not None else (svc.get("docker") or {})
+    caps = {str(c).upper().removeprefix("CAP_") for c in conf.get("cap_add") or []}
+    return bool(caps & PROXIED_ISOLATED_CAPS) or bool(conf.get("devices"))
 
 
 def wireguard_tunnels(copies: list[tuple[int, str, bool]]) -> set[tuple[int, str]]:
