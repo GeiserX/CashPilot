@@ -638,7 +638,11 @@ class TestDesktopWalletDeploys:
     @pytest.mark.parametrize("status", [404, 405])
     @pytest.mark.parametrize(
         ("reported", "words"),
-        [("1.7.0", "runs CashPilot Desktop 1.7.0 that"), (None, "runs a CashPilot Desktop that"), ("<b>", "runs a")],
+        [
+            ("1.7.0", "runs CashPilotClub Desktop 1.7.0 that"),
+            (None, "runs a CashPilotClub Desktop that"),
+            ("<b>", "runs a"),
+        ],
     )
     def test_desktop_without_the_checked_route_gets_nothing_and_is_asked_to_update(
         self, client, worker_target, status, reported, words

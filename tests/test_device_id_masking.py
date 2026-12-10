@@ -75,7 +75,7 @@ def test_the_mask_keeps_only_a_short_suffix():
 def test_redact_masks_an_earnapp_id_and_drops_its_claim_link_in_any_text():
     text = notify.redact(f"device {EARNAPP_ID} failed; add it at https://earnapp.com/r/{EARNAPP_ID} now")
     assert EARNAPP_ID not in text and "earnapp.com/r/" not in text
-    assert "...cdef" in text and "<link in CashPilot>" in text
+    assert "...cdef" in text and "<link in CashPilotClub>" in text
 
 
 def test_redact_leaves_other_hex_alone():
@@ -358,7 +358,7 @@ def test_a_writer_reads_earnapp_logs_without_the_id_or_claim_link(client):
     assert resp.status_code == 200
     logs = resp.json()["logs"]
     assert EARNAPP_ID not in logs and "earnapp.com/r/" not in logs
-    assert "...cdef" in logs and "<link in CashPilot>" in logs
+    assert "...cdef" in logs and "<link in CashPilotClub>" in logs
 
 
 def test_a_writer_reads_proxyrack_logs_without_the_ids_of_the_device_or_its_copies(client):
@@ -411,7 +411,7 @@ def test_the_shapes_come_from_the_catalog_not_the_code():
     node, bare = "nn-123456789012", "c" * 40
     with patch("app.catalog.get_services", return_value=[fake, other]):
         text = notify.redact(f"{node} at https://new.example/claim/{node} and {bare}")
-        assert node not in text and "new.example/claim" not in text and "<link in CashPilot>" in text
+        assert node not in text and "new.example/claim" not in text and "<link in CashPilotClub>" in text
         assert bare in text
         assert bare not in notify.mask_device_ids(bare, slug="bare")
         # The real EarnApp shape is no longer known to the code: off the catalog, not masked.
