@@ -35,9 +35,18 @@ files and the Runtipi package no longer start it unless you ask, so the socket
 proxy is the only container that mounts the socket. The CasaOS package drops
 it. The service stays in the compose files for the installs that still need it.
 
-**Affects you if** you move an install from before 2.0.0 straight to 4.0, for
-example from 1.x. On 2.0.0 or newer, the migration already ran at your last
-`docker compose up`, and you have nothing to do.
+**Affects you if** you upgrade to 4.0 from any version. On 2.0.0 or newer the
+migration ran at your last `docker compose up`, but your version does not
+prove that it finished. Some volumes it leaves as they were, for example one
+that a container the worker did not deploy also uses. It then logs a warning
+and still exits without an error.
+
+So check the log before you set `CASHPILOT_MIGRATE_ON_UP=0`, and before you
+move to 4.0. Run `docker logs cashpilot-migrate`. It must end in *Migration
+complete*. If it does not, fix what the log names. Then run the migration
+yourself with `CASHPILOT_MIGRATE_ON_UP=1 docker compose up -d` and check the
+log again. This command also works on 4.0, where the migration no longer
+starts by itself.
 
 ### What you can do on 3.x today
 
