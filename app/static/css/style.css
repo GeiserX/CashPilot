@@ -2691,6 +2691,11 @@ body.gate { display: flex; flex-direction: column; }
   .topnav { flex-wrap: wrap; height: auto; overflow-x: visible; }
   .topnav .sidebar-link { height: 32px; padding: 0 2px; }
 }
+/* Under 360 px the name and the top bar buttons no longer fit on one row, so
+   the brand shows the mark alone. The link keeps its aria-label. */
+@media (max-width: 359px) {
+  .topbar-brand span { display: none; }
+}
 
 /* ----- Classic night -----
    The default theme (app/themes.json), data-theme="classic": the pre-#492
