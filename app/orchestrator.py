@@ -6333,8 +6333,11 @@ def bind_list_problem(mounts: tuple[str, ...] | list[str] = (), docker_root: str
     * one entry inside another, the compose folder counted: a container that
       binds the outer one replaces the inner one with a link to ``/``, and a
       second container that binds the inner one gets the host's root;
-    * an entry inside a host folder the worker itself mounts (its ``/data``),
-      or holding one: the same two steps, the first one done by the worker;
+    * an entry that is a host folder the worker itself mounts (its ``/data``
+      or the proxy's socket folder): a container gets the worker's keys or
+      the socket in one bind;
+    * an entry inside such a folder, or holding one: the same two steps as
+      above, the first one done by the worker;
     * an empty entry (``/a,``), which the proxy reads as a prefix of every path.
 
     ``mounts`` are the host sources of the worker's own bind mounts and
@@ -6411,8 +6414,16 @@ def bind_list_problem(mounts: tuple[str, ...] | list[str] = (), docker_root: str
         mine = _bind_views(str(source))
         for raw, env in entries:
             views = _bind_views(raw)
-            if _bind_views(raw, resolve=False) & _bind_views(str(source), resolve=False):
-                continue
+            # No exception for the same folder: no shipped setup has the worker
+            # bind a path it lists (the update helper, not the worker, binds the
+            # compose folder), and the worker's own binds are its /data and the
+            # proxy's socket folder, which no container may get.
+            if views & mine:
+                return (
+                    f"{env} lists {raw}, a folder this worker mounts itself. A container that binds it gets "
+                    "what the worker keeps there: its keys and state, or the proxy's Docker socket. List only "
+                    "folders that belong to your services."
+                )
             if any(_holds(m, v) for m in mine for v in views):
                 return (
                     f"{env} lists {raw}, inside {source}, which this worker mounts itself. A compromised worker "

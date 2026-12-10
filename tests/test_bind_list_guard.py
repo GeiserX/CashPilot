@@ -204,6 +204,27 @@ class TestTheWorkersOwnFolders:
         problem = orchestrator.bind_list_problem(mounts=["/srv/cashpilot-data"])
         assert problem is not None and "holds /srv/cashpilot-data" in problem
 
+    @pytest.mark.parametrize(
+        ("compose", "binds", "listed"),
+        [
+            # The Unraid worker's filtered-socket folder and its /data, listed as they are.
+            ("", "/run/cashpilot-docker", "/run/cashpilot-docker"),
+            ("", "/var/run/cashpilot-docker", "/var/run/cashpilot-docker"),
+            ("", "/mnt/user/appdata/cashpilot-worker", "/mnt/user/appdata/cashpilot-worker"),
+            ("", "/storage/storj,/mnt/user/appdata/cashpilot-worker/", "/mnt/user/appdata/cashpilot-worker/"),
+            # The worker never binds its compose folder itself (the update helper does).
+            ("/mnt/user/appdata/cashpilot-worker", "", "/mnt/user/appdata/cashpilot-worker"),
+        ],
+        ids=["socket-folder", "socket-folder-var-run", "data-folder", "data-folder-slash", "as-compose-folder"],
+    )
+    def test_an_entry_that_is_a_folder_the_worker_mounts(self, proxied, compose, binds, listed):
+        """A container that binds the worker's own folder gets its Docker socket or its keys."""
+        proxied(compose=compose, binds=binds)
+        problem = orchestrator.bind_list_problem(
+            mounts=["/var/run/cashpilot-docker", "/mnt/user/appdata/cashpilot-worker"]
+        )
+        assert problem is not None and f"lists {listed}, a folder this worker mounts itself" in problem
+
     def test_read_from_docker(self, proxied):
         proxied(binds="/srv/cashpilot-data/storj")
         me = MagicMock(attrs={"Mounts": [{"Type": "bind", "Source": "/srv/cashpilot-data"}, {"Type": "volume"}]})
