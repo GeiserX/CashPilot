@@ -10,7 +10,7 @@ runs `python scripts/competitor_watch.py --dry-run --write` and commits the resu
 | Provider | CashPilotClub | [money4band](https://github.com/MRColorR/money4band/tree/de001e9d9186f9d324f8d9615d67e1923bb35e40) `de001e9` | [income-generator](https://github.com/XternA/income-generator/tree/79f019398b3c5aceecd9a4c00431a21986f7a7e5) `79f0193` | [InternetIncome](https://github.com/engageub/InternetIncome/tree/91c33890e8c93899e16f9e6bf82e75d9ff42a89b) `91c3389` | [CashFactory](https://github.com/OlivierGaland/CashFactory/tree/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94) `0ff4bd0` | [HA add-ons](https://github.com/bvlinsky/home-assistant-passive-income/tree/ad06efe5208f7c3a3dbdbcf244c98418d64817b1) `ad06efe` |
 |---|---|---|---|---|---|---|
 | Adnade | not listed: refused: an autosurf model next to ad fraud (docs/discontinued-services.md) |  |  | ✓ |  |  |
-| ANTGAIN | not listed: being added to the catalogue (GROWTH-PLAN 2026-12, B10) | ✓ | ✓ | ✓ |  |  |
+| AntGain | beta | ✓ | ✓ | ✓ |  |  |
 | bearshare | not listed: dead: bearshare.app serves a registrar page (docs/discontinued-services.md) |  | ✓ |  |  |  |
 | Bitping | active | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Earn.fm | active | ✓ | ✓ | ✓ | ✓ | ✓ |
