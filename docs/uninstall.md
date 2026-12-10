@@ -155,6 +155,16 @@ The app store installs keep their data in host folders, not in volumes. Change t
 
 We have not checked whether each platform's uninstall deletes these folders. Look for them, and delete them if they are still there.
 
+### Umbrel
+
+The GeiserX Umbrel store's app runs the dashboard, the socket proxy and a worker. Its socket proxy refuses every host-folder bind, so the services keep their data in Docker volumes only. Run the steps in a terminal on the Umbrel (over SSH), and change them like this:
+
+- In step 1, leave out the three lines that call `docker compose`. Read the worker image from the worker container instead: `worker_image=$(docker inspect -f '{{.Config.Image}}' geiserx-cashpilot_worker_1)`. If you already uninstalled the app, that container is gone. Set the image the app ran instead, for example `worker_image=drumsergio/cashpilot-worker:3.6.0`, and Docker pulls it again in step 4.
+- Replace step 2 with uninstalling the app in umbrelOS. That stops the dashboard, the proxy and the worker, and deletes the app's data folder. If `docker ps` still shows `geiserx-cashpilot_worker_1`, the uninstall did not finish. Uninstall the app again before you go on. `docker compose down -v` does not apply here.
+- Run steps 3 to 6 as written. In step 5, leave out the line with `com.docker.compose.project`.
+- Step 6 then leaves the CashPilot images. The check below lists them. Remove each with `docker image rm <name>`.
+- Skip step 7. The services have no host folders, and umbrelOS deleted the app's own folder in step 2.
+
 ### A Portainer stack
 
 Change the steps like this:
