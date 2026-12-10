@@ -14981,8 +14981,11 @@ class TestGateFollowups:
 
 
 def _wg_conf(key: str) -> str:
-    """A wg setconf file with ``key`` as its private key (a made-up value, never a real key)."""
-    return f"[Interface]\nPrivateKey = {key}\n\n[Peer]\nPublicKey = cpc-test-peer\nAllowedIPs = 0.0.0.0/0\n"
+    """A wg setconf file with ``key`` as its private key (a made-up value, never a real key).
+
+    No final newline: a tunnel's files are read back stripped (_read_secret_file_or_raise),
+    so the old file put back after a failed change has none either."""
+    return f"[Interface]\nPrivateKey = {key}\n\n[Peer]\nPublicKey = cpc-test-peer\nAllowedIPs = 0.0.0.0/0"
 
 
 class TestAWireGuardSettingsChangeIsNotProvedBesideItsTunnel:
