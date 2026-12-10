@@ -479,3 +479,47 @@ def test_entrypoint_sets_a_private_umask_before_any_exec():
     assert "umask 077" in text
     assert text.index("umask 077") < text.index("exec ")
     assert "chmod 700 /data" in text
+
+
+def _restore_line() -> str:
+    text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if line.startswith("find /data ")]
+    assert len(lines) == 1, lines
+    return lines[0]
+
+
+def test_entrypoint_gives_restored_files_back_before_dropping_root():
+    """Home Assistant restores an add-on's /data as root and never chowns it: the
+    entrypoint hands root-owned folders and files back before su-exec."""
+    text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
+    line = _restore_line()
+    assert "-xdev" in line and "-user 0" in line and "-links 1" in line
+    assert "-L" not in line.split() and "-follow" not in line
+    assert text.index(line) < text.index("exec su-exec")
+
+
+def test_the_restore_line_skips_links(tmp_path):
+    """Run the real line on a stand-in /data, owned by the test's user in place of
+    root, with chown recorded: folders and single-link files are handed back; a
+    symlink or a hard link to a file elsewhere is not."""
+    import os
+    import subprocess
+
+    data = tmp_path / "data"
+    (data / "sub").mkdir(parents=True)
+    (data / "cashpilot.db").write_text("db")
+    (data / "sub" / ".fernet_key").write_text("k")
+    outside = tmp_path / "outside"
+    outside.write_text("not the app's")
+    (data / "symlink").symlink_to(outside)
+    os.link(outside, data / "hardlink")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    record = tmp_path / "chowned"
+    (bin_dir / "chown").write_text(f'#!/bin/sh\nshift\nfor p in "$@"; do echo "$p" >> "{record}"; done\n')
+    (bin_dir / "chown").chmod(0o755)
+    line = _restore_line().replace("/data", str(data)).replace("-user 0", f"-user {os.getuid()}")
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+    subprocess.run(["sh", "-c", line], env=env, check=True)
+    owned = {os.path.relpath(p, data) for p in record.read_text().split()}
+    assert owned == {".", "sub", "cashpilot.db", os.path.join("sub", ".fernet_key")}
