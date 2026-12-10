@@ -9387,6 +9387,7 @@ async def api_create_proxy(request: Request, _auth: dict[str, Any] = Depends(_re
 
 #: Settings one paste shares across its proxies; the rest come from each line.
 _IMPORT_SHARED = ("rotating", "cap_gb", "cap_threshold_pct", "reset_day")
+_IMPORT_LOCK = asyncio.Lock()
 
 
 @app.post("/api/proxies/import")
@@ -9414,25 +9415,30 @@ async def api_import_proxies(request: Request, _auth: dict[str, Any] = Depends(_
         proxies.clean_definition({**shared, "name": "x", "kind": "socks5", "host": "example.net", "port": 1})
     except proxies.ProxyInputError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    stored = {p["id"]: p["definition"] for p in await database.list_proxies()}
-    proxy_import.mark_stored(lines, proxy_import.existing_keys(stored))
-    taken = {str(d.get("name") or "") for d in stored.values()}
-    names = proxy_import.names(lines, str(body.get("name_prefix") or ""), taken)
-    ready: list[tuple[proxy_import.Line, dict[str, Any]]] = []
-    for line in lines:
-        if not line.ok:
-            continue
-        try:
-            ready.append((line, proxies.clean_definition(proxy_import.definition(line, names[line.number], shared))))
-        except proxies.ProxyInputError as exc:
-            line.error = str(exc)
-    added: list[dict[str, int]] = []
-    if body.get("dry_run", True) is False and ready:
-        today = datetime.now(UTC).date()
-        # As for one proxy: a reset day starts its first period now.
-        items = [(d, proxies.reset_state({}, today) if d.get("reset_day") else {}) for _, d in ready]
-        ids = await database.create_proxies(items)
-        added = [{"line": line.number, "id": pid} for (line, _), pid in zip(ready, ids, strict=True)]
+    # One import at a time: two Adds that overlapped would each read the stored
+    # list before the other wrote it, and both would add every line.
+    async with _IMPORT_LOCK:
+        stored = {p["id"]: p["definition"] for p in await database.list_proxies()}
+        proxy_import.mark_stored(lines, proxy_import.existing_keys(stored))
+        taken = {str(d.get("name") or "") for d in stored.values()}
+        names = proxy_import.names(lines, str(body.get("name_prefix") or ""), taken)
+        ready: list[tuple[proxy_import.Line, dict[str, Any]]] = []
+        for line in lines:
+            if not line.ok:
+                continue
+            try:
+                ready.append(
+                    (line, proxies.clean_definition(proxy_import.definition(line, names[line.number], shared)))
+                )
+            except proxies.ProxyInputError as exc:
+                line.error = str(exc)
+        added: list[dict[str, int]] = []
+        if body.get("dry_run", True) is False and ready:
+            today = datetime.now(UTC).date()
+            # As for one proxy: a reset day starts its first period now.
+            items = [(d, proxies.reset_state({}, today) if d.get("reset_day") else {}) for _, d in ready]
+            ids = await database.create_proxies(items)
+            added = [{"line": line.number, "id": pid} for (line, _), pid in zip(ready, ids, strict=True)]
     return {
         "lines": [line.view() for line in lines],
         "added": added,

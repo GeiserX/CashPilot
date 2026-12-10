@@ -255,6 +255,10 @@ def parse(text: str, default_kind: str = "socks5") -> list[Line]:
             line.error = _host_error(line.host)
         if not line.error and (line.password and not line.username):
             line.error = t("err.proxy_import.password_without_user")
+        if line.error:
+            # A refused line shows only its number and why: what was read as
+            # its host can be a user name, a token or a password.
+            line.host, line.port, line.username, line.password = "", 0, "", ""
         if not line.error:
             if (first := seen.get(line.key())) is not None:
                 line.duplicate_of_line = first
@@ -298,21 +302,26 @@ def names(lines: list[Line], prefix: str, taken: set[str] | frozenset[str] = fro
     used = {n.casefold() for n in taken}
     out: dict[int, str] = {}
 
-    def first_free(make: Any, start: int) -> str:
-        n = start
-        while (name := make(n)[:80]).casefold() in used:
+    def first_free(base: str, first_suffix: bool) -> str:
+        # The base is cut before the suffix goes on, so a long host still
+        # gets a new name for each number: cut after, every name would be
+        # the same 80 characters and this loop would never end.
+        n = 1
+        while True:
+            suffix = f" {n}" if first_suffix else ("" if n == 1 else f" #{n}")
+            name = base[: 80 - len(suffix)] + suffix
+            if name.casefold() not in used:
+                used.add(name.casefold())
+                return name
             n += 1
-        used.add(name.casefold())
-        return name
 
     for line in lines:
         if not line.ok:
             continue
         if prefix:
-            out[line.number] = first_free(lambda n: f"{prefix} {n}", 1)
+            out[line.number] = first_free(prefix, True)
         else:
-            base = f"{line.host}:{line.port}"
-            out[line.number] = first_free(lambda n, b=base: b if n == 1 else f"{b} #{n}", 1)
+            out[line.number] = first_free(f"{line.host}:{line.port}", False)
     return out
 
 
