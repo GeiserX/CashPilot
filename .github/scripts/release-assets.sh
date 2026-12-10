@@ -138,7 +138,14 @@ ship() {
 		entry=$(jq -r --arg name "$f" '.[] | select(.name == $name) | [.id, .state] | @tsv' <<< "$listing")
 		IFS=$'\t' read -r asset_id state <<< "$entry"
 		case "$state" in
-			uploaded) continue ;;
+			uploaded)
+				# A retry keeps the bundle already on the release. Its own new bundle
+				# differs (the run attempt is signed into it), so missing provenance
+				# must come from the retained one.
+				if [[ "$f" == "$bundle_name" ]]; then
+					gh api "$api/assets/$asset_id" -H 'Accept: application/octet-stream' > "$assets/$f"
+				fi
+				continue ;;
 			starter|"") ;;
 			*) echo "::error::Unexpected asset state for $f: $state"; return 1 ;;
 		esac
@@ -154,7 +161,7 @@ ship() {
 			cp "$bundle" "$assets/$f"
 		fi
 		if [[ "$f" == "$provenance_name" ]]; then
-			provenance "$bundle" "$assets" "$assets/$f"
+			provenance "$assets/$bundle_name" "$assets" "$assets/$f"
 		fi
 		gh api -X POST "$upload_url?name=$f" -H 'Content-Type: application/octet-stream' \
 			--input "$assets/$f" --silent
