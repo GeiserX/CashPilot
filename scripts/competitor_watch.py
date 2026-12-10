@@ -3,8 +3,10 @@
 Five open projects start several earning apps in Docker. When one of them adds
 a provider, that is the earliest public sign that the provider is worth a look.
 This reads each rival's catalogue file at the commit it resolves, compares it
-with services/, and opens one GitHub issue per provider we lack. It never
-writes to the repository and never touches CashPilot-Desktop's catalogue sync.
+with services/, and opens one GitHub issue per provider we lack. The weekly
+workflow never writes to the repository (only --write, run by a person,
+rewrites the overlap page), and nothing here touches CashPilot-Desktop's
+catalogue sync.
 
 What it reads (one source per rival, the same files docs/comparison.md counts):
 
@@ -24,9 +26,10 @@ raises nothing.
 Usage:
     python scripts/competitor_watch.py                 report and open issues (needs GITHUB_TOKEN)
     python scripts/competitor_watch.py --dry-run       report what it would open, open nothing
-    python scripts/competitor_watch.py --fixtures DIR  read rival files from DIR/<rival>/<path> (implies --dry-run
-                                                       unless --issues-from is given)
-    python scripts/competitor_watch.py --write         also rewrite docs/research/competitor-overlap.md
+    python scripts/competitor_watch.py --fixtures DIR  read rival files from DIR/<rival>/<path>; always a dry run,
+                                                       it never opens an issue
+    python scripts/competitor_watch.py --write         also rewrite docs/research/competitor-overlap.md (only
+                                                       when every rival was read)
 
 Exit 0 when the run worked, whatever it found; 1 when a rival could not be read.
 """
@@ -55,7 +58,9 @@ API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "GeiserX/CashPilot")
 LABEL = "competitor-watch"
 MARKER = "<!-- competitor-watch:{key} -->"
-MARKER_RE = re.compile(r"<!-- competitor-watch:([a-z0-9]+) -->")
+# Only at the end of the body, where issue_body writes it: a comment that
+# quotes a marker is not a record that the watcher raised the provider.
+MARKER_RE = re.compile(r"<!-- competitor-watch:([a-z0-9]+) -->\s*\Z")
 TITLE = "Rival catalogue ships {label}, which CashPilotClub does not list"
 TITLE_RE = re.compile(r"Rival catalogue ships (.+), which CashPilotClub does not list$")
 USER_AGENT = "cashpilot-competitor-watch"
@@ -179,7 +184,12 @@ _ComposeLoader.add_multi_constructor("!", lambda loader, suffix, node: None)
 def _compose_services(text: str) -> list[str]:
     data = yaml.load(text, Loader=_ComposeLoader) or {}  # noqa: S506 - a SafeLoader subclass
     services = data.get("services") if isinstance(data, dict) else None
-    return list(services) if isinstance(services, dict) else []
+    if not isinstance(services, dict):
+        return []
+    odd = [key for key in services if not isinstance(key, str)]
+    if odd:
+        raise ValueError(f"a compose service name is not a string ({odd[0]!r}); its layout changed")
+    return list(services)
 
 
 def read_rival(rival: Rival, source: Source) -> tuple[str, list[str]]:
@@ -190,6 +200,8 @@ def read_rival(rival: Rival, source: Source) -> tuple[str, list[str]]:
         names = [n.rsplit(".", 1)[0] for n, kind in source.listdir(rival, sha, rival.source) if n.endswith(".json")]
     elif rival.key == "igm":
         apps = json.loads(source.text(rival, sha, "apps.json"))
+        if not isinstance(apps, list):
+            raise ValueError("apps.json is not a list of apps; its layout changed")
         names = [str(app["name"]) for app in apps if isinstance(app, dict) and app.get("name")]
         if not names:
             raise ValueError("apps.json gave no app name; its layout changed")
@@ -226,6 +238,9 @@ class Catalog:
 
 
 def load_catalog(services_dir: pathlib.Path) -> Catalog:
+    # A mistyped path would read as an empty catalogue and raise every provider.
+    if not services_dir.is_dir():
+        raise ValueError(f"{services_dir} is not a catalogue folder")
     slugs: dict[str, str] = {}
     status: dict[str, str] = {}
     names: dict[str, str] = {}
@@ -245,7 +260,11 @@ def load_catalog(services_dir: pathlib.Path) -> Catalog:
 def load_aliases(path: pathlib.Path = ALIASES) -> dict:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return {
-        "same": {fold(k): str(v) for k, v in (data.get("same_as") or {}).items()},
+        # A label may name several of ours (one container running two providers).
+        "same": {
+            fold(k): [str(x) for x in v] if isinstance(v, list) else [str(v)]
+            for k, v in (data.get("same_as") or {}).items()
+        },
         "known": {fold(k): str(v) for k, v in (data.get("known") or {}).items()},
         "ignore": {fold(k) for k in (data.get("not_providers") or [])},
     }
@@ -268,16 +287,17 @@ def classify(rival_names: dict[str, list[str]], catalog: Catalog, aliases: dict)
             key = fold(label)
             if not key or key in aliases["ignore"]:
                 continue
-            key = fold(aliases["same"].get(key, key))
-            ours = catalog.slugs.get(key)
-            if ours:
-                # Rivals spell one provider several ways (MYSTNODE, Mysterium):
-                # every spelling of one of ours is one row.
-                key = fold(ours)
-            item = findings.setdefault(key, Finding(key=key, label=label, ours=ours))
-            item.rivals.setdefault(rival_key, label)
-            if item.ours is None:
-                item.known = aliases["known"].get(key)
+            for target in aliases["same"].get(key, [key]):
+                target = fold(target)
+                ours = catalog.slugs.get(target)
+                if ours:
+                    # Rivals spell one provider several ways (MYSTNODE, Mysterium):
+                    # every spelling of one of ours is one row.
+                    target = fold(ours)
+                item = findings.setdefault(target, Finding(key=target, label=label, ours=ours))
+                item.rivals.setdefault(rival_key, label)
+                if item.ours is None:
+                    item.known = aliases["known"].get(target)
     return findings
 
 
@@ -291,6 +311,11 @@ def new_providers(findings: dict[str, Finding]) -> list[Finding]:
 
 
 # --------------------------------------------------------------------------- output
+
+
+def _cell(text: str) -> str:
+    """Text a rival wrote, safe inside one Markdown table cell."""
+    return " ".join(text.split()).replace("|", "\\|")
 
 
 def overlap_table(findings: dict[str, Finding], shas: dict[str, str], catalog: Catalog) -> str:
@@ -322,7 +347,7 @@ def overlap_table(findings: dict[str, Finding], shas: dict[str, str], catalog: C
         else:
             ours = "**new: not reviewed**"
         cells = ["✓" if r.key in item.rivals else "" for r in rivals]
-        lines.append(f"| {name(item)} | {ours} | " + " | ".join(cells) + " |")
+        lines.append(f"| {_cell(name(item))} | {_cell(ours)} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -387,7 +412,9 @@ class Issues:
             for issue in batch:
                 if "pull_request" in issue:
                     continue
-                keys.update(MARKER_RE.findall(issue.get("body") or ""))
+                marker = MARKER_RE.search(issue.get("body") or "")
+                if marker:
+                    keys.add(marker.group(1))
                 title = TITLE_RE.match(issue.get("title") or "")
                 if title:
                     keys.add(fold(title.group(1)))
@@ -422,12 +449,20 @@ def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="print what would be opened, open nothing")
     parser.add_argument("--fixtures", type=pathlib.Path, help="read rival files from this folder")
-    parser.add_argument("--issues-from", type=pathlib.Path, help="JSON list of keys already opened (tests)")
+    parser.add_argument(
+        "--issues-from", type=pathlib.Path, help="JSON list of keys already opened (tests; never with a live run)"
+    )
     parser.add_argument("--services", type=pathlib.Path, default=ROOT / "services")
     parser.add_argument("--aliases", type=pathlib.Path, default=ALIASES)
     parser.add_argument("--write", action="store_true", help=f"rewrite {OVERLAP_DOC.relative_to(ROOT)}")
     parser.add_argument("--summary", type=pathlib.Path, default=os.environ.get("GITHUB_STEP_SUMMARY") or None)
     args = parser.parse_args(argv)
+    if args.issues_from and not (args.fixtures or args.dry_run):
+        # A live run must read the real issue history, or it could open a
+        # provider a second time.
+        parser.error("--issues-from only goes with --fixtures or --dry-run")
+    if not args.services.is_dir():
+        parser.error(f"--services {args.services} is not a catalogue folder")
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     source: Source = FixtureSource(args.fixtures) if args.fixtures else GitHubSource(token)
@@ -477,7 +512,9 @@ def run(argv: list[str] | None = None) -> int:
     if args.summary and str(args.summary) not in ("", "."):
         with open(args.summary, "a", encoding="utf-8") as fh:
             fh.write(text)
-    if args.write:
+    if args.write and failed:
+        print(f"Not rewriting {OVERLAP_DOC.relative_to(ROOT)}: a rival could not be read.", file=sys.stderr)
+    elif args.write:
         OVERLAP_DOC.write_text(table, encoding="utf-8")
 
     if to_open and not dry_run:
