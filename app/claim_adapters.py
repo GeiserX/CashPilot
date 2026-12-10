@@ -20,15 +20,19 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
-#: Words that only a challenge or captcha page carries. Matched on the body
-#: of a 4xx/5xx answer, lower-cased. A plain 403 or 503 is not a captcha: a
-#: deploy or an ineligible account answers that too.
+#: Words that only a challenge or captcha page carries. Matched, lower-cased,
+#: on the body of a 4xx/5xx answer and of an HTML answer below 400 (the
+#: provider APIs answer JSON, so an HTML page there is someone else's). A
+#: plain 403 or 503 is not a captcha: a deploy or an ineligible account
+#: answers that too.
 CHALLENGE_MARKERS = (
     "captcha",
     "hcaptcha",
@@ -67,7 +71,7 @@ def is_challenge(resp: httpx.Response) -> bool:
     """A captcha or bot challenge, by header or by words only such a page has."""
     if resp.headers.get("cf-mitigated", "").lower() == "challenge":
         return True
-    if resp.status_code < 400:
+    if resp.status_code < 400 and not _is_html(resp):
         return False
     try:
         body = resp.text[:20000].lower()
@@ -76,11 +80,25 @@ def is_challenge(resp: httpx.Response) -> bool:
     return any(marker in body for marker in CHALLENGE_MARKERS)
 
 
+def _is_html(resp: httpx.Response) -> bool:
+    return "text/html" in resp.headers.get("content-type", "").lower()
+
+
 def _retry_after(resp: httpx.Response) -> float | None:
+    """Seconds to wait from a Retry-After header: delta-seconds or an HTTP-date (RFC 9110)."""
+    raw = resp.headers.get("retry-after", "").strip()
     try:
-        value = float(resp.headers.get("retry-after", ""))
+        value = float(raw)
     except ValueError:
-        return None
+        try:
+            at = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if at is None:
+            return None
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        value = (at - datetime.now(UTC)).total_seconds()
     return value if value > 0 else None
 
 
@@ -107,7 +125,7 @@ async def watch_for_challenge(resp: httpx.Response) -> None:
     The collector's login parses whatever comes back, so a challenge page served
     with 200 would otherwise read as a broken answer and be retried later.
     """
-    if resp.headers.get("cf-mitigated", "").lower() == "challenge" or resp.status_code >= 400:
+    if resp.headers.get("cf-mitigated", "").lower() == "challenge" or resp.status_code >= 400 or _is_html(resp):
         await resp.aread()
         if is_challenge(resp):
             raise ChallengeSeen(f"HTTP {resp.status_code} challenge")
