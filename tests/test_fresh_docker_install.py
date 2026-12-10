@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -160,3 +161,25 @@ def test_release_moves_the_installer_to_the_asset_it_published(tmp_path):
     assert subprocess.check_output(["git", "show", ":README.md"], cwd=tmp_path, text=True) == expected
     subprocess.run(args, cwd=tmp_path, env=environment, check=True)
     assert readme.read_text(encoding="utf-8") == expected
+
+
+def test_pin_refuses_missing_policy_when_compose_reads_it(tmp_path):
+    """A compose asset that reads cashpilot-socket-policy.yaml must not silently
+    pin an empty policy_checksum= if the policy asset is missing."""
+    readme = tmp_path / "README.md"
+    original = README.read_text(encoding="utf-8")
+    readme.write_text(original, encoding="utf-8")
+    asset = tmp_path / "assets" / "docker-compose.yml"
+    asset.parent.mkdir()
+    asset.write_text(
+        "services: {}\nconfigs:\n  cashpilot_socket_policy:\n    file: ./cashpilot-socket-policy.yaml\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / ".github/scripts/pin-install-readme.py"), "v9.8.7", str(asset), str(readme)],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    assert "cashpilot-socket-policy.yaml" in proc.stderr
+    assert readme.read_text(encoding="utf-8") == original

@@ -11,14 +11,21 @@ from pathlib import Path
 
 #: The socket proxy policy file the compose file reads (app/socket_policy.py).
 POLICY_FILE = "cashpilot-socket-policy.yaml"
+_POLICY_FILE_RE = re.compile(r"^ *file: *(['\"]?)(\./)?" + re.escape(POLICY_FILE) + r"\1 *$", re.M)
 
 
 def pin(tag: str, compose: Path, readme: Path) -> None:
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError(f"Expected a stable release tag, got {tag!r}")
-    digest = hashlib.sha256(compose.read_bytes()).hexdigest()
+    compose_bytes = compose.read_bytes()
+    digest = hashlib.sha256(compose_bytes).hexdigest()
     policy = compose.with_name(POLICY_FILE)
-    policy_digest = hashlib.sha256(policy.read_bytes()).hexdigest() if policy.exists() else ""
+    if policy.exists():
+        policy_digest = hashlib.sha256(policy.read_bytes()).hexdigest()
+    elif _POLICY_FILE_RE.search(compose_bytes.decode("utf-8")):
+        raise ValueError(f"{compose} reads {POLICY_FILE}, but {policy} is missing")
+    else:
+        policy_digest = ""
     original = readme.read_text(encoding="utf-8")
     updated, count = re.subn(
         r"(?m)^release=v[0-9]+\.[0-9]+\.[0-9]+\nchecksum=[0-9a-f]{64}\npolicy_checksum=(?:[0-9a-f]{64})?$",
