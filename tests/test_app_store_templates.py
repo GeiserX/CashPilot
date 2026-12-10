@@ -176,6 +176,10 @@ def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
             assert state in (_load(compose).get("volumes") or {}), f"{compose}: /state is not a named volume"
             # 3.0.0's state folder is read once, read-only, to carry an unfinished plan over.
             assert "${APP_DATA_DIR}/data/migrate:/legacy-state:ro" in svc["volumes"], compose
+            # Runtipi passes the app's user config as a second --env-file, so
+            # CASHPILOT_MIGRATE_ON_UP=0 there keeps the sleeper and its socket away.
+            assert svc.get("scale") == "${CASHPILOT_MIGRATE_ON_UP:-1}", compose
+            assert svc.get("deploy") == {"replicas": "${CASHPILOT_MIGRATE_ON_UP:-1}"}, compose
         elif _is_migration(svc):
             # It exits before the proxy starts.
             assert svc.get("restart") == "no" and svc.get("network_mode") == "none", (
@@ -188,6 +192,10 @@ def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
             assert sockets == [("/var/run/docker.sock", "/var/run/docker.sock")], (
                 f"{compose}: the migration {name} cannot reach Docker"
             )
+            # CasaOS turns an unset ${VAR:-1} into an empty string on import, and
+            # its users have no .env to set it in: a scale here could only ever
+            # stop the migration on the installs that still need it.
+            assert "scale" not in svc and "deploy" not in svc, f"{compose}: CasaOS would read the switch as empty"
         else:
             assert not sockets, f"{compose}: {name} mounts the Docker socket outside the proxy or migration"
     for name in workers:

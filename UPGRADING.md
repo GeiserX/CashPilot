@@ -21,6 +21,87 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
+## 4.0: `cashpilot-migrate` no longer starts with every `docker compose up`
+
+**4.0 is not released yet.** This section says what it will change, and what
+you can do on 3.x today.
+
+**What changes.** Each compose file runs a one-shot `cashpilot-migrate` before
+the socket proxy, at every `docker compose up`. While it runs it mounts the
+host's Docker socket as root. It moves an install from before 2.0.0 onto
+volumes with the proxy's owner label ([what it does](#what-the-one-shot-migrator-does)).
+On an install that already ran it, it finds nothing to do. In 4.0 the compose
+files and the Runtipi package no longer start it unless you ask, so the socket
+proxy is the only container that mounts the socket. The CasaOS package drops
+it. The service stays in the compose files for the installs that still need it.
+
+**Affects you if** you upgrade to 4.0 from any version. On 2.0.0 or newer the
+migration ran at your last `docker compose up`, but your version does not
+prove that it finished. Some volumes it leaves as they were, for example one
+that a container the worker did not deploy also uses. It then logs a warning
+and still exits without an error.
+
+So check the log before you set `CASHPILOT_MIGRATE_ON_UP=0`, and before you
+move to 4.0. Run `docker logs cashpilot-migrate`. It must end in *Migration
+complete*. If it does not, fix what the log names. Then run the migration
+yourself with `CASHPILOT_MIGRATE_ON_UP=1 docker compose up -d` and check the
+log again. This command also works on 4.0, where the migration no longer
+starts by itself.
+
+### What you can do on 3.x today
+
+You can stop the migration from starting now, once it has done its work:
+
+1. Run `docker logs cashpilot-migrate`. It must end in *Migration complete*.
+   If it ends in *Migration done, with N thing(s) left as they were*, do what
+   the lines above it say first.
+2. Check that `docker compose version` says 2.17 or newer. We have not
+   tested the setting below with an older Compose, so there leave it out.
+3. Add this line to the `.env` file next to your compose file, then run
+   `docker compose up -d`. Compose removes the exited `cashpilot-migrate`
+   container and does not start it again.
+
+   ```sh
+   CASHPILOT_MIGRATE_ON_UP=0
+   ```
+
+On Runtipi, add the same line to the app's user config (`app.env`), which
+Runtipi passes to Compose. Its `cashpilot-migrate` then stops sleeping with
+the socket mounted. CasaOS has no `.env` to read it from, so its package keeps
+running the migration until 4.0.
+
+If the dashboard ever asks you to run `docker compose up -d` once to move a
+volume, run `CASHPILOT_MIGRATE_ON_UP=1 docker compose up -d` instead. A
+variable set in the shell wins over `.env`.
+
+### Upgrade from before 2.0.0 to 4.0
+
+Follow [Upgrade from 1.x](#upgrade-from-1x) with the 4.0 compose file, and in
+step 3 start it like this, so the migration runs once before the proxy and
+the worker:
+
+```sh
+CASHPILOT_MIGRATE_ON_UP=1 docker compose up -d --force-recreate
+docker logs cashpilot-migrate
+```
+
+When the log ends in *Migration complete*, run `docker compose up -d` again.
+Compose removes the migration's container, and it does not start again.
+
+If the log ends any other way, it tells you to run `docker compose up -d`
+again. Under 4.0 that plain command skips the migration, so fix what the log
+names and run `CASHPILOT_MIGRATE_ON_UP=1 docker compose up -d` instead, until
+the log ends in *Migration complete*. If it ends in *Migration done, with N
+thing(s) left as they were*, the lines above it say what to do.
+
+Do not start the 4.0 file without that line first. The worker would start on
+new, empty volumes, and the migration you run later copies your old data over
+whatever the worker wrote in between.
+
+On CasaOS, run the migration by hand once before you update. The command is
+the one in [App stores](docs/app-stores.md#unraid-community-applications), with
+`/DATA/AppData/<app id>/migrate-state` as the state folder.
+
 ## After 3.5.0: move the socket proxy to sockguard 3.0.0
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy`. Your
