@@ -2233,7 +2233,7 @@ What evidence a con or pro can use:
 **Cons**
 
 - The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.
-- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token. [Source](https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards), checked 2026-11-04.
+- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token.
 - No $TENEO launch date, allocation or claim process had been confirmed by November 2026, after an earlier target of the second quarter of 2026 passed. [Source](https://blog.mexc.com/crypto-knowledge/teneo-airdrop-guide/), checked 2026-11-04.
 - Teneo says the traffic comes from vetted business customers and blocks private addresses and abuse-prone ports, but does not say how it vets those customers. [Source](https://teneo-protocol.ai/blog/live-web-data-for-ai-agents), checked 2026-11-27.
 - Teneo describes collecting connection and device data, including metadata from jobs run by the background browser. [Source](https://legal.teneo.pro/privacy), checked 2026-12-03.
