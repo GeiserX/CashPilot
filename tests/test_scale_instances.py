@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from docker.errors import NotFound
@@ -526,7 +526,23 @@ class TestTheWorkerRoutes:
         ):
             resp = client.delete("/api/containers/demo", headers=auth)
         assert resp.json()["extra_instances"] == ["cashpilot-demo-2"]
-        extra.assert_called_once_with("demo", False)
+        extra.assert_called_once_with("demo", False, ANY)
+
+    def test_deleting_the_service_data_deletes_the_copies_volumes_and_reports_a_failure(self):
+        client, auth = self._client()
+        removal = {"container": "cashpilot-demo", "deleted_volumes": ["demo-data"], "failed_volumes": []}
+
+        def extras(slug, delete_volumes, report):
+            assert delete_volumes is True
+            report["failed_volumes"].append("demo-data-2")
+            return ["cashpilot-demo-2"]
+
+        with (
+            patch("app.worker_api.orchestrator.remove_service", return_value=removal),
+            patch("app.worker_api.orchestrator.remove_extra_instances", side_effect=extras),
+        ):
+            resp = client.delete("/api/containers/demo?delete_volumes=true", headers=auth)
+        assert resp.json()["failed_volumes"] == ["demo-data-2"]
 
 
 class TestTheUiPassthrough:

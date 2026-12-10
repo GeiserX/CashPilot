@@ -3522,7 +3522,7 @@ async def api_remove_container(
             digests = {}
         if digests:
             result["identity_digests"] = digests
-        extras = await asyncio.to_thread(orchestrator.remove_extra_instances, slug, delete_volumes)
+        extras = await asyncio.to_thread(orchestrator.remove_extra_instances, slug, delete_volumes, result)
         if extras:
             result["extra_instances"] = extras
         # Proxied copies go with the service, earners before their tunnels, so
