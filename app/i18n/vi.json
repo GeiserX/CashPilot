@@ -1243,6 +1243,14 @@
     "text": "Lược đồ URL worker không hợp lệ: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "Kiểm tra IP phải là off, local hoặc online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "Địa chỉ đó không phải là địa chỉ lối ra của đội máy này",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} lưu dữ liệu trong một thư mục trên máy chủ, và bản sao sẽ dùng chung thư mục đó với bản gốc.",
     "source": "d64e73dcffe3"
@@ -10187,6 +10195,162 @@
     "text": "Nhận biết từ các file",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP chưa chấm điểm",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "Địa chỉ công khai riêng của máy này, theo cách worker của nó thấy",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "Bị báo cáo lạm dụng",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "Một kiểm tra trực tuyến cho biết đây là đường truyền doanh nghiệp",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Có trong Spamhaus DROP: một dải bị chiếm đoạt hoặc của tội phạm",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "Một kiểm tra trực tuyến cho nó điểm rủi ro cao",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "Tên mạng của nó nghe giống một công ty hosting",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "Có trong danh sách trung tâm dữ liệu",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "Một kiểm tra trực tuyến cho biết đây là trung tâm dữ liệu",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "Có trong 3 nguồn mối đe dọa trở lên (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "Một kiểm tra trực tuyến cho biết đây là đường truyền di động",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "Chưa có danh sách hay bảng mạng nào biết đến nó",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "Bị đánh dấu là proxy",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "Một kiểm tra trực tuyến cho biết đây là đường truyền gia đình",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "Mạng của nó thuộc một nhà cung cấp internet gia đình (chỉ theo bảng mạng)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Một lối ra Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "Bị đánh dấu là VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "Worker cho biết máy chạy trong một trung tâm dữ liệu",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "Worker cho biết máy dùng đường truyền gia đình",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "Mạng AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "dịch vụ riêng của bạn",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "Chỉ từ các danh sách cục bộ. CashPilotClub không gửi địa chỉ này đi đâu cả.",
+    "source": "45f9bcdf5e5e"
+  },
+  "ipq.tip.online": {
+    "text": "Đã kiểm tra trực tuyến tại {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "Một lượt kiểm tra trực tuyến đang chờ.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "Chất lượng IP {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "Chưa rõ chất lượng IP: chưa có dữ liệu",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "Doanh nghiệp",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "Trung tâm dữ liệu",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "Di động",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "Proxy",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "Gia đình",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "Không rõ",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "khá",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "tốt",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "kém",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "không rõ",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "Bảng tường lửa của CashPilot trên máy chủ này không chứa đủ mọi quy tắc cần có, nên một dải mà nó định chặn có thể truy cập được. Worker ghi lại bảng này trong vòng 5 phút và trước lần triển khai tiếp theo; hãy kiểm tra lại sau đó.",
     "source": "7c1282f1f621"
@@ -12190,6 +12354,162 @@
   "settings.index.import": {
     "text": "Nhập từ công cụ khác",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, other {cập nhật # ngày trước}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "cập nhật {n} giờ trước",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "cập nhật {n} phút trước",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "Ở chế độ trực tuyến, dịch vụ riêng của bạn tại {host} (CASHPILOT_IP_REPUTATION_URL) cũng nhận mọi địa chỉ.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "CASHPILOT_IP_CHECKS trên container UI đặt chế độ, nên bạn không thể đổi nó ở đây.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "Khóa API cho {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "Xóa khóa",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "Cần khóa",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "Đã lưu khóa",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "Những gì rời khỏi CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>Chế độ cục bộ không gửi địa chỉ lối ra nào đi đâu cả. Nó tải trọn các danh sách công khai, giống như kiểm tra bản cập nhật.</p><p>Chế độ trực tuyến gửi từng địa chỉ lối ra, và chỉ địa chỉ, tới từng dịch vụ bên dưới. Dịch vụ đó thấy một đường truyền hỏi về tất cả lối ra của bạn.</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">Hướng dẫn</a> nêu tên mọi danh sách và dịch vụ.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "Dải trung tâm dữ liệu (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "Mạng trung tâm dữ liệu (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "Nguồn mối đe dọa (IPsum mức 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "Bảng mạng (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Lối ra Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "Dải VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "Mạng VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "Chưa tải xuống",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, other {# mục}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "Danh sách",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "Không thể tải cài đặt kiểm tra IP",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "Cục bộ",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "Mặc định. Chấm điểm từ các danh sách công khai được tải trọn gói. Không địa chỉ lối ra nào rời khỏi CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "Tắt",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "Không chấm điểm. Không tải xuống hay gửi gì cả.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "Trực tuyến",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "Cục bộ, cộng thêm tra cứu từng địa chỉ lối ra tại các dịch vụ bên dưới. Mỗi dịch vụ đều nhận địa chỉ đó.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "Tạm dừng {minutes} phút sau khi bị giới hạn tốc độ",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "Lưu",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "Không thể lưu cài đặt kiểm tra IP",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "Đã lưu kiểm tra IP",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "{used} trên {cap} lượt tra cứu hôm nay",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "Dịch vụ trực tuyến",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "Chỉ dùng ở chế độ trực tuyến. Mỗi dịch vụ chỉ nhận địa chỉ lối ra, không gì khác. Khóa được lưu ở dạng mã hóa và không bao giờ hiển thị lại.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "Chấm điểm từng địa chỉ mà các ứng dụng kiếm tiền của bạn đi ra: gia đình hay trung tâm dữ liệu, VPN hay Tor, và danh sách lạm dụng.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "Kiểm tra IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "Sao chép",

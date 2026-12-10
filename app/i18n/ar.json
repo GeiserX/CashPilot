@@ -1243,6 +1243,14 @@
     "text": "مخطط عنوان URL للعامل غير صالح: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "يجب أن تكون فحوص IP إحدى القيم off أو local أو online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "هذا العنوان ليس عنوان مخرج لهذا الأسطول",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "تحتفظ {name} ببياناتها في مجلد على المضيف، وستتشارك أي نسخة هذا المجلد مع الأصل.",
     "source": "d64e73dcffe3"
@@ -10187,6 +10195,162 @@
     "text": "التعرّف من الملفات",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP بلا تقييم",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "العنوان العام لهذه الآلة نفسها، كما يراه العامل الخاص بها",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "أُبلغ عنه بسبب إساءة الاستخدام",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "يقول فحص عبر الإنترنت إنه خط أعمال",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "مُدرج في Spamhaus DROP: نطاق مخترق أو إجرامي",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "يعطيه فحص عبر الإنترنت درجة خطورة عالية",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "اسم شبكته يشبه اسم شركة استضافة",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "مُدرج في قائمة مراكز البيانات",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "يقول فحص عبر الإنترنت إنه مركز بيانات",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "مُدرج في 3 خلاصات تهديد أو أكثر (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "يقول فحص عبر الإنترنت إنه خط جوّال",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "لا تعرفه أي قائمة أو جدول شبكات بعد",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "مُعلَّم كبروكسي",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "يقول فحص عبر الإنترنت إنه خط منزلي",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "شبكته تابعة لمزوّد إنترنت منزلي (من جدول الشبكات فقط)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "مخرج Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "مُعلَّم كـ VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "يقول العامل إن الآلة تعمل في مركز بيانات",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "يقول العامل إن الآلة على خط منزلي",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "الشبكة AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "خدمتك الخاصة",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "من القوائم المحلية فقط. لم يرسل CashPilotClub هذا العنوان إلى أي مكان.",
+    "source": "45f9bcdf5e5e"
+  },
+  "ipq.tip.online": {
+    "text": "فُحص عبر الإنترنت لدى {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "فحص عبر الإنترنت في قائمة الانتظار.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "جودة IP: {score}/100، {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "جودة IP غير معروفة: لا توجد معطيات بعد",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "أعمال",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "مركز بيانات",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "جوّال",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "بروكسي",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "منزلي",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "غير معروف",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "مقبولة",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "جيدة",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "ضعيفة",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "غير معروفة",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "جدول جدار الحماية الخاص بـ CashPilot على هذا المضيف لا يحتوي على كل القواعد التي ينبغي أن يحتويها، لذا قد يكون نطاقٌ يُفترض أن يحجبه قابلًا للوصول. يعيد العامل كتابته خلال 5 دقائق وقبل النشر التالي؛ افحص مجددًا بعد ذلك.",
     "source": "7c1282f1f621"
@@ -12190,6 +12354,162 @@
   "settings.index.import": {
     "text": "الاستيراد من أداة أخرى",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, zero {حُدّثت اليوم} one {حُدّثت قبل يوم واحد} two {حُدّثت قبل يومين} few {حُدّثت قبل # أيام} many {حُدّثت قبل # يومًا} other {حُدّثت قبل # يوم}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "حُدّثت قبل {n} ساعة",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "حُدّثت قبل {n} دقيقة",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "في الوضع عبر الإنترنت، تتلقى خدمتك الخاصة على {host} (CASHPILOT_IP_REPUTATION_URL) كل عنوان أيضًا.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "يحدد CASHPILOT_IP_CHECKS على حاوية الواجهة الوضع، لذا لا يمكنك تغييره هنا.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "مفتاح API لـ {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "إزالة المفتاح",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "يحتاج إلى مفتاح",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "تم حفظ المفتاح",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "ما الذي يغادر CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>لا يرسل الوضع المحلي أي عنوان مخرج إلى أي مكان. إنه ينزّل القوائم العامة دفعة واحدة، مثل التحقق من التحديثات.</p><p>يرسل الوضع عبر الإنترنت كل عنوان مخرج، والعنوان فقط، إلى كل خدمة أدناه. ترى تلك الخدمة خطًا واحدًا يسأل عن كل مخارجك.</p><p>يذكر <a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">الدليل</a> كل قائمة وكل خدمة.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "نطاقات مراكز البيانات (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "شبكات مراكز البيانات (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "خلاصات التهديد (IPsum المستوى 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "جدول الشبكات (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "مخارج Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "نطاقات VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "شبكات VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "لم تُنزَّل بعد",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, zero {لا إدخالات} one {إدخال واحد} two {إدخالان} few {# إدخالات} many {# إدخالًا} other {# إدخال}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "القوائم",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "تعذّر تحميل إعدادات فحوص IP",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "محلي",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "الوضع الافتراضي. يقيّم من قوائم عامة تُنزَّل دفعة واحدة. لا يغادر أي عنوان مخرج CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "إيقاف",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "بلا تقييم. لا يُنزَّل ولا يُرسَل أي شيء.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "عبر الإنترنت",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "المحلي، إضافة إلى استعلام عن كل عنوان مخرج لدى الخدمات أدناه. تتلقى كل خدمة منها العنوان.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "متوقف مؤقتًا {minutes} دقيقة بعد بلوغ حد المعدل",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "حفظ",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "تعذّر حفظ إعدادات فحوص IP",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "تم حفظ فحوص IP",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "استعلامات اليوم: {used} من {cap}",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "الخدمات عبر الإنترنت",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "تُستخدم في الوضع عبر الإنترنت فقط. تتلقى كل خدمة عنوان المخرج ولا شيء غيره. تُخزَّن المفاتيح مشفّرة ولا تُعرض مرة أخرى أبدًا.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "قيّم كل عنوان تخرج منه تطبيقات الربح لديك: منزلي أم مركز بيانات، VPN أم Tor، وقوائم إساءة الاستخدام.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "فحوص IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "نسخ",

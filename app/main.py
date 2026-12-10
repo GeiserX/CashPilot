@@ -67,6 +67,7 @@ from app import (
     i18n,
     image_updates,
     income_export,
+    ip_quality,
     ipgeo,
     lan_isolation,
     layers_ui,
@@ -176,17 +177,26 @@ def _spawn(coro) -> asyncio.Task:
 def _queue_ip_quality(ip: str | None) -> None:
     """Start a background quality lookup for an egress address the UI has just learned.
 
-    Nothing happens when lookups are off (``CASHPILOT_IP_REPUTATION_URL`` empty),
+    Nothing is sent unless IP checks are known to be ``online``: in ``off`` and
+    ``local``, and before the UI has read its config once since start, no
+    address leaves the UI, not even to ``CASHPILOT_IP_REPUTATION_URL``. A page
+    load, a Settings save or the hourly IP checks job (first run 2 min 15 s
+    after start) reads it; until then a heartbeat queues nothing, and a later
+    one queues the address again. Nothing happens either
     for a private address, for one with a cached verdict, or for one already
     being looked up. Never blocks and never raises: the page reads the cache.
     """
     try:
+        if ip_quality.online() is not True:
+            return
         addr = ipgeo.claim_lookup(egress.public_ip(ip))
     except Exception as exc:  # noqa: BLE001
         logger.debug("Could not queue an IP quality lookup: %s", type(exc).__name__)
         return
     if addr:
         _spawn(ipgeo.classify_ip_in_thread(addr))
+    # The per-egress score's own sources (app/ip_quality.py).
+    ip_quality.queue(ip)
 
 
 # Login rate limiting moved to app.login_rate_limit (bead sux) — it was the last
@@ -3792,6 +3802,19 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # IP checks (docs/ip-quality.md): refresh the downloaded lists when due and
+    # purge old answers. First run two minutes after start, so a restart in
+    # "online" mode starts looking up again without waiting an hour.
+    scheduler.add_job(
+        _run_ip_checks_hourly,
+        "interval",
+        hours=1,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=15),
+        id="ip_checks_hourly",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     scheduler.add_job(
         _run_vacuum,
         "interval",
@@ -3934,6 +3957,11 @@ async def lifespan(app: FastAPI):
     # Shutdown
     await fleet_listener.stop()
     scheduler.shutdown(wait=False)
+    # Before the database closes: the IP checks consumer may be reading the config.
+    try:
+        await ip_quality.stop()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not stop the lookup queue (%s)", type(exc).__name__)
     await database.close_shared()
     from app.collectors import close_all_collectors
 
@@ -9399,8 +9427,16 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
         # The boxes whose own line is this proxy's exit: a copy of a service that
         # already runs there gains nothing. A rotating exit has no one IP.
         view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
-        view["ip_quality"] = egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
         views.append(view)
+    # The exit as seen inside the tunnel, never the box's own line. A rotating
+    # proxy's is the exit of its last test.
+    found = await _ip_scores({v["last_exit_ip"]: None for v in views if egress.public_ip(v.get("last_exit_ip"))})
+    for view in views:
+        score = found.get(view.get("last_exit_ip") or "")
+        view["ip_score"] = score
+        view["ip_quality"] = (
+            ip_quality.legacy(score) if score else egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
+        )
     return {
         "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
@@ -11493,21 +11529,26 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
     _require_auth_api(request)
     workers = [_decoded_worker(w) for w in await database.list_workers()]
     groups = egress.group_by_egress(workers)
-    if check_ip_quality:
+    config = await database.get_config() or {}
+    # The operator's own URL gets an address only when IP checks are online.
+    if check_ip_quality and ip_quality.mode(config) == "online":
         # Off the event loop: each lookup can take seconds. The verdicts land in
         # the cache, which classify_egress_ip reads below.
         claimed = [a for a in {ipgeo.claim_lookup(g["egress_ip"]) for g in groups} if a]
         await asyncio.gather(*(ipgeo.classify_ip_in_thread(a) for a in claimed))
+    found = await _ip_scores({g["egress_ip"]: g["network_type"] for g in groups if g["egress_ip"]}, config)
     return {
         "groups": [
             {
                 "egress_ip": g["egress_ip"],
                 "known": g["known"],
                 "network_type": g["network_type"],
-                "ip_quality": egress.classify_egress_ip(
-                    g["egress_ip"],
-                    fallback_network_type=g["network_type"],
+                "ip_quality": (
+                    ip_quality.legacy(found[g["egress_ip"]])
+                    if g["egress_ip"] in found
+                    else egress.classify_egress_ip(g["egress_ip"], fallback_network_type=g["network_type"])
                 ),
+                "ip_score": found.get(g["egress_ip"] or ""),
                 "shared": g["shared"],
                 "worker_count": g["worker_count"],
                 "workers": [
@@ -14139,6 +14180,11 @@ async def api_set_config(
     # not a mode.
     _check_upgrade_modes(dict(body.data))
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
+    if ip_quality.CONFIG_KEY in sanitized:
+        try:
+            sanitized[ip_quality.CONFIG_KEY] = ip_quality.clean_mode(sanitized[ip_quality.CONFIG_KEY])
+        except ValueError:
+            raise HTTPException(status_code=400, detail=t("api.ipq.bad_mode")) from None
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
     _check_upgrade_modes(sanitized)
@@ -14211,6 +14257,8 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
+    if any(k == ip_quality.CONFIG_KEY or k in ip_quality.KEY_CONFIG.values() for k in sanitized):
+        ip_quality.note_config(stored)
     return response
 
 
@@ -15208,6 +15256,29 @@ async def _run_activity_hourly() -> None:
     await _refresh_activity_bell()
 
 
+async def _run_ip_checks_hourly() -> None:
+    """Refresh the IP-check lists and the network table when due; purge old answers. Never raises."""
+    try:
+        config = await database.get_config() or {}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config: %s", type(exc).__name__)
+        return
+    ip_quality.note_config(config)
+    if ip_quality.mode(config) == "off":
+        return
+    try:
+        due = ip_quality.lists_due()
+        if due:
+            done = await asyncio.to_thread(ip_quality.refresh_lists, due)
+            logger.info("IP checks: lists refreshed %s", done)
+        if ipgeo.needs_refresh():
+            rows = await asyncio.to_thread(ipgeo.download)
+            logger.info("IP checks: network table refreshed (%d ranges)", rows)
+        await asyncio.to_thread(ip_quality.purge)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: refresh failed (%s)", type(exc).__name__)
+
+
 @app.get("/api/workers")
 async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     """List all registered workers."""
@@ -15264,7 +15335,29 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         # Why this box gets no commands at all: its address is plain http to a
         # public host (worker_proxy.plain_http_refusal). None when it is fine.
         w["url_refused"] = plain_http_refusal(w["url"]) if w.get("url") else None
+    # How good each box's own line is for earning (app/ip_quality.py). Never for
+    # a phone: its carrier address moves with it. Reads only, never waits.
+    lines: dict[str, set[str]] = {}
+    for w in workers:
+        si = w.get("system_info") or {}
+        if not _is_phone(si) and (ip := egress.egress_of(w)):
+            lines.setdefault(ip, set()).add(egress.network_type_of(w))
+    found = await _ip_scores({ip: ip_quality.shared_hint(hints) for ip, hints in lines.items()}, config)
+    for w in workers:
+        ip = None if _is_phone(w.get("system_info") or {}) else egress.egress_of(w)
+        w["egress_score"] = found.get(ip) if ip else None
     return workers
+
+
+async def _ip_scores(items: dict[str, str | None], config: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """ip_quality.scores, never raising: a broken list file must not break a page."""
+    if not items:
+        return {}
+    try:
+        return await ip_quality.scores(items, config)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not score egresses (%s)", type(exc).__name__)
+        return {}
 
 
 def _public_worker_miners(info: dict[str, Any], *, show_pool_user: bool) -> None:
@@ -17434,6 +17527,7 @@ from app.routers import activity as activity_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
+from app.routers import ip_checks as ip_checks_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
 from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
@@ -17448,6 +17542,7 @@ app.include_router(auth_router.router)
 app.include_router(pages_router.router)
 app.include_router(users_router.router)
 app.include_router(importers_router.router)
+app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)

@@ -4,7 +4,9 @@ The classifier existed, but only ``/api/fleet/egress-groups?check_ip_quality=tru
 ran it, and no client sent that flag. The proxy cards read a cache nothing
 filled, so every verdict stayed "unknown". These tests pin the three triggers:
 a worker heartbeat with a new address, a heartbeat that reports a proxy's exit,
-and a proxy test. Each lookup runs in the background, once per address.
+and a proxy test. Each lookup runs in the background, once per address, and
+only when IP checks are ``online``: in ``off`` and ``local`` the operator's URL
+gets nothing (TestOnlyOnline).
 
 Addresses come from the documentation ranges (RFC 5737). The app treats those
 as not public, so a fixture lets them through as if they were.
@@ -22,7 +24,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from app import database, egress, ipgeo, main, proxies
+from app import database, egress, ip_quality, ipgeo, main, proxies
 
 BOX_IP = "203.0.113.7"
 PROXY_IP = "198.51.100.20"
@@ -42,8 +44,22 @@ def _doc_or_real(value):
 
 @pytest.fixture(autouse=True)
 def lookups(monkeypatch, tmp_path):
-    """Lookups on, documentation addresses public, a clean cache and DB, and the request mocked."""
+    """Lookups on, documentation addresses public, a clean cache and DB, and the request mocked.
+
+    IP checks are online, the only mode that sends anything. The three online
+    services are not under test here: their queue is a stub, and any other real
+    request fails the test.
+    """
     monkeypatch.setenv("CASHPILOT_IP_REPUTATION_URL", "https://api.ipapi.is/?q={ip}&key=test-key")
+    monkeypatch.setenv("CASHPILOT_IP_CHECKS", "online")
+    monkeypatch.setattr(ip_quality, "queue", MagicMock(return_value=False))
+
+    def no_network(*_a, **_kw):
+        raise AssertionError("a test tried to reach the network")
+
+    monkeypatch.setattr(httpx.Client, "send", no_network)
+    monkeypatch.setattr(httpx, "stream", no_network)
+    ip_quality.clear_queue()
     monkeypatch.setattr(egress, "public_ip", _doc_or_real)
     monkeypatch.setattr(ipgeo, "_is_public_ip", lambda ip: _doc_or_real(ip) is not None or _real_is_public(ip))
     monkeypatch.setattr(database, "DB_DIR", tmp_path)
@@ -67,6 +83,7 @@ def lookups(monkeypatch, tmp_path):
     monkeypatch.setattr(ipgeo.httpx, "get", fake_get)
     yield calls
     ipgeo.clear_reputation_cache()
+    ip_quality.clear_queue()
 
 
 def _run(fn):
@@ -305,3 +322,106 @@ def test_the_keyless_ipapi_answer_is_unknown_not_residential(lookups, monkeypatc
     monkeypatch.setattr(ipgeo.httpx, "get", lambda url, **_kw: _answer(200, payload=keyless))
     out = ipgeo.classify_ip(BOX_IP)
     assert out["ip_type"] == "unknown" and out["is_residential"] is None
+
+
+# ---------------------------------------------------------------------------
+# The operator's URL is an online source (work/f1/reviews/1.md, the blocker)
+# ---------------------------------------------------------------------------
+
+
+async def _send_heartbeats():
+    a, b, c, d = _heartbeat_patches()
+    with a, b, c, d:
+        await _heartbeat({"egress_ip": BOX_IP})
+
+
+async def _report_proxy_exit():
+    pid = await database.create_proxy(
+        proxies.clean_definition({"name": "P", "kind": "socks5", "host": "p.example.net", "port": 1080})
+    )
+    await database.save_proxied_copy(pid, 7, "honeygain")
+    await main._account_proxy_traffic(7, _proxied(pid, PROXY_IP))
+
+
+async def _test_a_proxy():
+    answer = MagicMock(status_code=200)
+    answer.json.return_value = {"exit_ip": ROTATING_IP, "country": "NL", "ms": 120}
+    answer.text = json.dumps(answer.json.return_value)
+    client = AsyncMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    client.post.return_value = answer
+    worker = {"id": 7, "name": "box-a", "status": "online", "url": "http://192.168.1.10:8081"}
+    pid = await database.create_proxy(
+        proxies.clean_definition({"name": "R", "kind": "socks5", "host": "r.example.net", "port": 1080})
+    )
+    with (
+        patch.object(main, "_resolve_worker_id", new_callable=AsyncMock, return_value=7),
+        patch.object(main, "_worker_features", new_callable=AsyncMock, return_value={"proxy_tunnel"}),
+        patch.object(main.database, "get_worker", new_callable=AsyncMock, return_value=worker),
+        patch.object(main.httpx, "AsyncClient", return_value=client),
+        patch.object(main, "FLEET_API_KEY", "test-key"),
+    ):
+        assert (await main.api_test_proxy(pid, 7, {}))["exit_ip"] == ROTATING_IP
+
+
+async def _check_egress_groups():
+    raw = {
+        "id": 1,
+        "client_id": "cid-1",
+        "name": "box-a",
+        "status": "online",
+        "system_info": json.dumps({"egress_ip": BOX_IP}),
+        "containers": "[]",
+    }
+    with (
+        patch.object(main, "_require_auth_api", lambda r: None),
+        patch.object(main.database, "list_workers", AsyncMock(return_value=[raw])),
+    ):
+        await main.api_fleet_egress_groups(MagicMock(), check_ip_quality=True)
+
+
+TRIGGERS = [_send_heartbeats, _report_proxy_exit, _test_a_proxy, _check_egress_groups]
+
+
+class TestOnlyOnline:
+    @pytest.mark.parametrize("mode", ["off", "local"])
+    @pytest.mark.parametrize("trigger", TRIGGERS, ids=lambda f: f.__name__)
+    def test_off_and_local_send_nothing_to_the_operator_url(self, lookups, monkeypatch, mode, trigger):
+        monkeypatch.setenv("CASHPILOT_IP_CHECKS", mode)
+        _run(trigger)
+        assert lookups == []
+
+    @pytest.mark.parametrize("mode", ["off", "local"])
+    @pytest.mark.parametrize("trigger", TRIGGERS, ids=lambda f: f.__name__)
+    def test_the_owner_setting_off_or_local_sends_nothing(self, lookups, monkeypatch, mode, trigger):
+        monkeypatch.delenv("CASHPILOT_IP_CHECKS")
+
+        async def go():
+            await database.set_config("ip_checks", mode)
+            ip_quality.note_config({"ip_checks": mode})
+            await trigger()
+
+        _run(go)
+        assert lookups == []
+
+    def test_before_the_config_is_read_a_heartbeat_sends_nothing(self, lookups, monkeypatch):
+        monkeypatch.delenv("CASHPILOT_IP_CHECKS")
+        # The state at import, after a restart: no config read yet. Set it here
+        # so the gate is checked against None, not against a known "off".
+        monkeypatch.setattr(ip_quality, "_remote_possible", None)
+        assert ip_quality.online() is None
+        _run(_send_heartbeats)
+        assert lookups == [] and ip_quality.queue.call_count == 0
+
+    @pytest.mark.parametrize("trigger", TRIGGERS, ids=lambda f: f.__name__)
+    def test_the_owner_setting_online_sends(self, lookups, monkeypatch, trigger):
+        monkeypatch.delenv("CASHPILOT_IP_CHECKS")
+
+        async def go():
+            await database.set_config("ip_checks", "online")
+            ip_quality.note_config({"ip_checks": "online"})
+            await trigger()
+
+        _run(go)
+        assert len(lookups) == 1 and lookups[0].startswith("https://api.ipapi.is/")

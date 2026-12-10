@@ -79,6 +79,11 @@ jobs:
       - name: Image update choices survive a refresh
         run: node scripts/image_updates_check.mjs
 
+      # Also browser-free. The IP quality badge is HTML built from public list
+      # data, and the Settings section must never send an empty key box.
+      - name: IP quality badge and settings
+        run: node scripts/ip_quality_check.mjs
+
       # Also browser-free. The claim modal has to give THREE different answers
       # for what looks like one empty result; only running it proves which.
       - name: Claim modal honesty

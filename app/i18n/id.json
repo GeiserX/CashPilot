@@ -1243,6 +1243,14 @@
     "text": "Skema URL worker tidak valid: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "Pemeriksaan IP harus off, local, atau online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "Alamat itu bukan alamat keluar armada ini",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} menyimpan datanya di folder pada host, yang akan dipakai bersama oleh salinan dan aslinya.",
     "source": "d64e73dcffe3"
@@ -10187,6 +10195,162 @@
     "text": "Kenali dari file",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP belum dinilai",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "Alamat publik mesin ini sendiri, seperti yang dilihat worker-nya",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "Dilaporkan karena penyalahgunaan",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "Pemeriksaan online menyebutnya jalur bisnis",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Ada di Spamhaus DROP: rentang yang dibajak atau kriminal",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "Pemeriksaan online memberinya skor risiko tinggi",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "Nama jaringannya terdengar seperti perusahaan hosting",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "Ada di daftar pusat data",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "Pemeriksaan online menyebutnya pusat data",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "Ada di 3 feed ancaman atau lebih (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "Pemeriksaan online menyebutnya jalur seluler",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "Belum ada daftar atau tabel jaringan yang mengenalnya",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "Ditandai sebagai proxy",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "Pemeriksaan online menyebutnya jalur rumah",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "Jaringannya milik penyedia internet rumah (hanya tabel jaringan)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Titik keluar Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "Ditandai sebagai VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "Worker menyebut mesin ini berjalan di pusat data",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "Worker menyebut mesin ini ada di jalur rumah",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "Jaringan AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "layanan Anda sendiri",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "Hanya dari daftar lokal. CashPilotClub tidak mengirim alamat ini ke mana pun.",
+    "source": "45f9bcdf5e5e"
+  },
+  "ipq.tip.online": {
+    "text": "Diperiksa online di {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "Pemeriksaan online sedang mengantre.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "Kualitas IP {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "Kualitas IP tidak diketahui: belum ada data",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "Bisnis",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "Pusat data",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "Seluler",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "Proxy",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "Rumah",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "Tak diketahui",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "cukup",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "baik",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "buruk",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "tak diketahui",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "Tabel firewall CashPilot di host ini tidak memuat semua aturan yang seharusnya, sehingga rentang yang seharusnya diblokir mungkin dapat dijangkau. Worker menulis ulang tabel itu dalam 5 menit dan sebelum penerapan berikutnya; periksa lagi setelah itu.",
     "source": "7c1282f1f621"
@@ -12190,6 +12354,162 @@
   "settings.index.import": {
     "text": "Impor dari alat lain",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, other {diperbarui # hari lalu}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "diperbarui {n} jam lalu",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "diperbarui {n} mnt lalu",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "Dalam mode online, layanan Anda sendiri di {host} (CASHPILOT_IP_REPUTATION_URL) juga menerima setiap alamat.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "CASHPILOT_IP_CHECKS di kontainer UI menetapkan mode, jadi Anda tidak dapat mengubahnya di sini.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "Kunci API untuk {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "Hapus kunci",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "Perlu kunci",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "Kunci tersimpan",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "Apa yang keluar dari CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>Mode lokal tidak mengirim alamat keluar ke mana pun. Mode ini mengunduh daftar publik secara utuh, seperti pemeriksaan pembaruan.</p><p>Mode online mengirim setiap alamat keluar, hanya alamatnya, ke setiap layanan di bawah. Layanan itu melihat satu jalur yang menanyakan semua titik keluar Anda.</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">Panduan</a> menyebut setiap daftar dan setiap layanan.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "Rentang pusat data (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "Jaringan pusat data (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "Feed ancaman (IPsum level 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "Tabel jaringan (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Titik keluar Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "Rentang VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "Jaringan VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "Belum diunduh",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, other {# entri}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "Daftar",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "Tidak dapat memuat pengaturan pemeriksaan IP",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "Lokal",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "Bawaan. Memberi skor dari daftar publik yang diunduh secara utuh. Tidak ada alamat keluar yang meninggalkan CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "Mati",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "Tanpa skor. Tidak ada yang diunduh atau dikirim.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "Online",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "Lokal, ditambah pencarian setiap alamat keluar di layanan di bawah. Setiap layanan menerima alamat itu.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "Dijeda {minutes} mnt setelah batas laju",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "Simpan",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "Tidak dapat menyimpan pengaturan pemeriksaan IP",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "Pemeriksaan IP tersimpan",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "{used} dari {cap} pencarian hari ini",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "Layanan online",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "Hanya dipakai dalam mode online. Setiap layanan menerima alamat keluar dan tidak ada yang lain. Kunci disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "Beri skor setiap alamat tempat aplikasi penghasil Anda keluar: rumah atau pusat data, VPN atau Tor, dan daftar penyalahgunaan.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "Pemeriksaan IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "Salin",

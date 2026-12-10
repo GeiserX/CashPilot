@@ -5,7 +5,8 @@ table (public domain, PDDL v1.0, about 11 MB) into its own SQLite file beside
 the main database, and every ``lookup`` reads that file: no address is sent to
 a third party, from the server or from the browser. The quality classifier at
 the end of this module is the exception: it sends an egress address to
-``CASHPILOT_IP_REPUTATION_URL`` unless that is empty (docs/configuration.md).
+``CASHPILOT_IP_REPUTATION_URL`` when that is set, and its callers in app/main.py
+start it only when IP checks are ``online`` (docs/configuration.md).
 
 The country is where the network is REGISTERED, not where the address is: a
 global provider registered in the US reads US everywhere. The Activity page
@@ -26,6 +27,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -174,12 +176,29 @@ def download() -> int:
         _lock.release()
 
 
+def _https_only(request: httpx.Request) -> None:
+    """httpx request hook: refuse to send anything that is not https, each redirect hop included."""
+    if request.url.scheme != "https":
+        raise ValueError(t("err.ipgeo.download_redirected_off_https"))
+
+
+@contextlib.contextmanager
+def _open_stream(url: str) -> Iterator[httpx.Response]:
+    """GET ``url`` as a stream. From an https URL, a redirect to plain http is refused before it is sent."""
+    hooks = {"request": [_https_only]} if url.lower().startswith("https://") else {}
+    with (
+        httpx.Client(timeout=DOWNLOAD_TIMEOUT, follow_redirects=True, event_hooks=hooks) as client,
+        client.stream("GET", url) as resp,
+    ):
+        yield resp
+
+
 def _download(url: str) -> int:
     target = db_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     gz = target.with_suffix(".tsv.gz.tmp")
     try:
-        with httpx.stream("GET", url, timeout=DOWNLOAD_TIMEOUT, follow_redirects=True) as resp:
+        with _open_stream(url) as resp:
             resp.raise_for_status()
             # Redirects are followed, but never from https down to plain http.
             final = str(getattr(resp.url, "scheme", "")).lower()
@@ -248,6 +267,33 @@ def lookup(ips: list[str]) -> dict[str, tuple[str, str]]:
             ).fetchone()
             if row and k <= row[0]:
                 found[ip] = (f"AS{row[1]} {row[3]}".strip()[:80], row[2] or "")
+    except sqlite3.Error:
+        return {}
+    finally:
+        conn.close()
+    return found
+
+
+def networks(ips: list[str]) -> dict[str, tuple[int, str, str]]:
+    """{ip: (asn, AS name, country)} for the addresses the table knows; {} without a table."""
+    path = db_path()
+    found: dict[str, tuple[int, str, str]] = {}
+    if not ips or not path.is_file():
+        return found
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return found
+    try:
+        for ip in set(ips):
+            k = key(ip)
+            if k is None:
+                continue
+            row = conn.execute(
+                "SELECT end, asn, cc, name FROM ranges WHERE start <= ? ORDER BY start DESC LIMIT 1", (k,)
+            ).fetchone()
+            if row and k <= row[0]:
+                found[ip] = (int(row[1]), str(row[3] or "")[:64], row[2] or "")
     except sqlite3.Error:
         return {}
     finally:
@@ -439,7 +485,7 @@ def classify_ip(
 ) -> dict[str, Any]:
     """Classify a public egress IP as residential, hosting, proxy, mobile, or unknown.
 
-    Strictly enforces HTTPS for both the initial request and any redirect target.
+    Strictly enforces HTTPS and follows no redirect.
     Caches successful responses and falls back gracefully on timeout, rate-limit
     (HTTP 429), non-HTTPS URLs, or network errors.
     """
@@ -463,7 +509,9 @@ def classify_ip(
         return _unknown_quality("fallback")
 
     try:
-        resp = httpx.get(url, timeout=REPUTATION_TIMEOUT, follow_redirects=True)
+        # No redirect is followed: the address goes only to the URL's own host,
+        # and a 3xx is a failed lookup.
+        resp = httpx.get(url, timeout=REPUTATION_TIMEOUT, follow_redirects=False)
         if resp.status_code == 429:
             pause = _pause_after_429(resp)
             global _reputation_paused_until

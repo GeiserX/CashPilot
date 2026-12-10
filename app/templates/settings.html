@@ -33,6 +33,7 @@
   <p class="idx-group">{{ t('settings.index.group.security') }}</p>
   <a href="#set-key" data-idx="set-key"><span class="idx-l">{{ t('settings.key.title') }}</span><span class="idx-s" data-idx-status="set-key"></span></a>
   <a href="#set-earner-secrets" data-idx="set-earner-secrets"><span class="idx-l">{{ t('settings.index.earner_secrets') }}</span><span class="idx-s" data-idx-status="set-earner-secrets"></span></a>
+  <a href="#set-ip-checks" data-idx="set-ip-checks"><span class="idx-l">{{ t('settings.ip_checks.title') }}</span><span class="idx-s" id="ipq-idx-status"></span></a>
   <p class="idx-group">{{ t('settings.index.group.system') }}</p>
   <a href="#set-env" data-idx="set-env"><span class="idx-l">{{ t('settings.env.title') }}</span><span class="idx-s" data-idx-status="set-env"></span></a>
   <a href="#set-about" data-idx="set-about"><span class="idx-l">{{ t('settings.about.title') }}</span><span class="idx-s" data-idx-status="set-about"></span></a>
@@ -312,6 +313,23 @@ services:
   </details>
 </section>
 
+<!-- IP quality per egress (CASHPILOT_IP_CHECKS, docs/ip-quality.md). Drawn by ip_quality.js. -->
+<section class="s-card" id="set-ip-checks" aria-labelledby="h-ipq">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-ipq">{{ t('settings.ip_checks.title') }}</h2>
+      <p class="s-sum">{{ t('settings.ip_checks.sum') }}</p>
+    </div>
+    <div class="s-meta" id="ipq-chip"></div>
+  </header>
+  <div class="s-body" id="ip-checks-body">
+    <p class="loading-line">{{ t('settings.loading') }}</p>
+  </div>
+  <details class="learn"><summary>{{ t('settings.ip_checks.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.ip_checks.learn_body_html') }}</div>
+  </details>
+</section>
+
 <!-- Environment Variables -->
 <section class="s-card" id="set-env" aria-labelledby="h-env">
   <header class="s-head">
@@ -354,4 +372,5 @@ services:
 
 {% block scripts %}
 <script src="/static/js/import.js?v={{ app_version() }}"></script>
+<script src="/static/js/ip_quality.js?v={{ app_version() }}"></script>
 {% endblock %}

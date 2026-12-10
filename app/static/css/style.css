@@ -2161,6 +2161,17 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .flag { font-size: var(--fs-1); margin-left: 8px; padding: 0 4px; border: 1px solid var(--border-light); border-radius: 2px; color: var(--text-secondary); font-weight: 400; }
 .flag-warn { color: var(--warning); border-color: var(--warning); }
 .flag-fail { color: var(--error); border-color: var(--error); font-weight: 600; }
+.flag-ok { color: var(--success); border-color: var(--success); }
+/* IP quality per egress (ip_quality.js): the badge keeps its words on one line. */
+.flag.ipq { white-space: nowrap; cursor: help; }
+.fleet-table .w-egress { margin-top: 2px; }
+.fleet-table .w-egress .flag { margin-left: 4px; }
+.ipq-modes { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.ipq-mode { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.ipq-mode input { margin-top: 3px; }
+.ipq-lists, .ipq-sources { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
+.ipq-source { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border-light); }
+.ipq-source .form-input { width: 100%; max-width: 40ch; }
 .flag-link { font-size: var(--fs-1); margin-left: 6px; }
 .ctr-list { display: flex; flex-wrap: wrap; gap: 3px 14px; max-width: 520px; }
 /* A chip is inline text, not a flex row, so a long slug wraps like a word,
