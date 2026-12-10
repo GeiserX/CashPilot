@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: हर महीने आपके पॉइंट एक MYST पूल के हिस्से में बदल जाते हैं, जिसे आप Rewards पेज पर क्लेम करते हैं।"
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Rewards पेज खोलें और महीना खत्म होने से पहले Claim Rewards दबाएँ।"
-  source: "81c268395135"
+  text: "Rewards पेज खोलें और मासिक वितरण के 30 दिनों के भीतर Claim Rewards दबाएँ।"
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "बैंडविड्थ। आपका कनेक्शन Mysterium नेटवर्क के लिए एग्ज़िट नोड के रूप में इस्तेमाल होता है, जो VPN, प्रॉक्सी और डेटा-स्क्रैपिंग सेवाएँ बेचता है। आवासीय IP से निकलने वाला स्क्रैपिंग ट्रैफ़िक वह इस्तेमाल है जिस पर शिकायतें आने की सबसे ज़्यादा संभावना है, और आप नहीं चुन सकते कि आपका नोड इन तीनों में से कौन सा ले जाए।"
   source: "004fea96f9af"

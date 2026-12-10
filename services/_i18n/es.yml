@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: cada mes tus puntos se convierten en una parte de un fondo de MYST, que reclamas en la página Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Abre la página Rewards y pulsa Claim Rewards antes de que termine el mes."
-  source: "81c268395135"
+  text: "Abre la página Rewards y pulsa Claim Rewards en los 30 días siguientes al reparto mensual."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Ancho de banda. Tu conexión se usa como nodo de salida de la red Mysterium, que vende servicios de VPN, de proxy Y de extracción de datos (scraping). El tráfico de scraping que sale de una IP residencial es el uso con más probabilidades de provocar denuncias, y no puedes elegir cuál de los tres transporta tu nodo."
   source: "004fea96f9af"

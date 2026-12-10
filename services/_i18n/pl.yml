@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: co miesiąc twoje punkty zamieniają się w udział w puli MYST, który odbierasz na stronie Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Otwórz stronę Rewards i kliknij Claim Rewards przed końcem miesiąca."
-  source: "81c268395135"
+  text: "Otwórz stronę Rewards i kliknij Claim Rewards w ciągu 30 dni od comiesięcznego podziału."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Przepustowość. Twoje łącze służy jako węzeł wyjściowy sieci Mysterium, która sprzedaje usługi VPN, proxy ORAZ scrapingu danych. Ruch scrapingowy wychodzący z IP domowego najczęściej ściąga skargi, a nie możesz wybrać, który z tych trzech rodzajów obsługuje Twój węzeł."
   source: "004fea96f9af"

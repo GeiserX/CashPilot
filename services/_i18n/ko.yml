@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: 매달 포인트가 MYST 풀의 지분으로 바뀌며, Rewards 페이지에서 수령합니다."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Rewards 페이지를 열고 월말 전에 Claim Rewards를 누르십시오."
-  source: "81c268395135"
+  text: "Rewards 페이지를 열고 매월 분배 후 30일 이내에 Claim Rewards를 누르세요."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "대역폭입니다. 사용자의 연결이 Mysterium 네트워크의 출구 노드로 쓰이며, 이 네트워크는 VPN, 프록시, 그리고 데이터 스크래핑 서비스를 판매합니다. 가정용 IP에서 나가는 스크래핑 트래픽이 신고를 가장 많이 받는 용도이며, 노드가 셋 중 어떤 트래픽을 전달할지는 선택할 수 없습니다."
   source: "004fea96f9af"

@@ -845,12 +845,19 @@ def _validate_incidents(data: dict[str, Any], name: str) -> list[str]:
     return errors
 
 
+#: Second-level labels that country registries sell names under (co.uk,
+#: com.br, or.jp). Under a two-letter TLD they are a suffix, not a domain.
+_REGISTRY_SECOND_LEVELS = frozenset({"ac", "co", "com", "edu", "gob", "go", "gov", "ne", "net", "nom", "or", "org"})
+
+
 def _registrable_domain(url: object) -> str | None:
     """The last two labels of an https URL's host, or None.
 
     Two labels, not a public-suffix lookup: every catalog site is on a plain
-    `name.tld`, and a list would be a new dependency. A `co.uk` site would read
-    as `co.uk` and match nothing, so it fails closed.
+    `name.tld`, and a list would be a new dependency. A host under a
+    second-level registry suffix (`acme.co.uk`, `acme.com.br`) gives None, so a
+    link there is refused: its last two labels are the suffix, which every
+    other site under it shares.
     """
     if not isinstance(url, str) or not url.startswith("https://"):
         return None
@@ -860,6 +867,8 @@ def _registrable_domain(url: object) -> str | None:
         return None
     labels = [label for label in host.split(".") if label]
     if len(labels) < 2:
+        return None
+    if len(labels[-1]) == 2 and labels[-2] in _REGISTRY_SECOND_LEVELS:
         return None
     return ".".join(labels[-2:])
 
@@ -1013,7 +1022,9 @@ def _auto_claim_error(block: object) -> str | None:
     if extra := sorted(str(k) for k in set(block) - AUTO_CLAIM_KEYS):
         return f"auto_claim does not take {', '.join(extra)}"
     verdict = block.get("verdict")
-    if verdict not in AUTO_CLAIM_VERDICTS:
+    # A list or a mapping here would raise TypeError on the set lookup and stop
+    # the whole catalog load: check the type first.
+    if not isinstance(verdict, str) or verdict not in AUTO_CLAIM_VERDICTS:
         return f"auto_claim.verdict must be one of {', '.join(sorted(AUTO_CLAIM_VERDICTS))}"
     if not _https_link(block.get("source")):
         return "auto_claim.source must be an https link to the provider's terms"
@@ -1061,7 +1072,7 @@ def validate_daily_reward(data: dict[str, Any]) -> str | None:
     if "how" in block and not _plain_text(block["how"], 240):
         return "daily_reward.how must be plain text of 240 characters or fewer, with no { or <"
     window, hours = block.get("window"), block.get("hours")
-    if window not in DAILY_REWARD_WINDOWS:
+    if not isinstance(window, str) or window not in DAILY_REWARD_WINDOWS:
         return f"daily_reward.window must be one of {', '.join(sorted(DAILY_REWARD_WINDOWS))}"
     if window == "rolling":
         if isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= DAILY_REWARD_MAX_HOURS:
@@ -1069,7 +1080,7 @@ def validate_daily_reward(data: dict[str, Any]) -> str | None:
     elif "hours" in block:
         return "daily_reward.hours goes only with window: rolling"
     claim = block.get("claim")
-    if claim not in DAILY_REWARD_CLAIMS:
+    if not isinstance(claim, str) or claim not in DAILY_REWARD_CLAIMS:
         return f"daily_reward.claim must be one of {', '.join(sorted(DAILY_REWARD_CLAIMS))}"
     if claim == "dashboard" and "url" not in block:
         return "daily_reward.url is required when the reward is claimed on the dashboard"

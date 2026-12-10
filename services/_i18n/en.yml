@@ -745,7 +745,7 @@ mysterium.obligations.claim-monthly-rewards-pool.title: "Claim last month's Myst
 mysterium.obligations.claim-monthly-rewards-pool.loss: "Rewards not claimed within 30 days of the monthly distribution are forfeited and go back into the next month's pool."
 mysterium.obligations.claim-monthly-rewards-pool.how: "Open the Rewards page and swap your points for MYST."
 mysterium.daily_reward.what: "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page."
-mysterium.daily_reward.how: "Open the Rewards page and press Claim Rewards before the month ends."
+mysterium.daily_reward.how: "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution."
 mysterium.disclosure.sells: "Bandwidth. Your connection is used as an exit node for the Mysterium network, which sells VPN, proxy AND data-scraping services. Scraping traffic leaving a residential IP is the use most likely to draw complaints, and you cannot choose which of the three your node carries."
 mysterium.disclosure.third_party_traffic: "Yes. Strangers route their traffic through your IP address — that is the product."
 mysterium.disclosure.data_collected: "Node identity (a blockchain address), your IP, and coarse location (country/city/ISP), which the node publishes to the network so buyers can select it."

@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: mỗi tháng điểm của bạn được đổi thành một phần của quỹ MYST, và bạn nhận phần này trên trang Rewards."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Mở trang Rewards và nhấn Claim Rewards trước khi hết tháng."
-  source: "81c268395135"
+  text: "Mở trang Rewards và nhấn Claim Rewards trong vòng 30 ngày sau đợt phân phối hằng tháng."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Băng thông. Kết nối của bạn được dùng làm nút thoát cho mạng Mysterium, mạng này bán dịch vụ VPN, proxy VÀ thu thập dữ liệu. Lưu lượng thu thập dữ liệu đi ra từ IP dân cư là loại dễ bị khiếu nại nhất, và bạn không thể chọn nút của mình chuyển loại nào trong ba loại đó."
   source: "004fea96f9af"

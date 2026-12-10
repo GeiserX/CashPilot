@@ -2234,8 +2234,8 @@ mysterium.daily_reward.what:
   text: "Rewards System: Jeden Monat werden deine Punkte zu einem Anteil an einem MYST-Pool, den du auf der Seite Rewards abholst."
   source: "6ca3ed154a9e"
 mysterium.daily_reward.how:
-  text: "Öffne die Seite Rewards und klicke vor Monatsende auf Claim Rewards."
-  source: "81c268395135"
+  text: "Öffne die Seite Rewards und klicke innerhalb von 30 Tagen nach der monatlichen Verteilung auf Claim Rewards."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Bandbreite. Dein Anschluss wird als Exit-Node für das Mysterium-Netzwerk genutzt, das VPN-, Proxy- UND Data-Scraping-Dienste verkauft. Scraping-Verkehr, der eine Residential-IP verlässt, ist die Nutzung, die am ehesten Beschwerden auslöst, und du kannst nicht wählen, welche der drei dein Node überträgt."
   source: "004fea96f9af"
