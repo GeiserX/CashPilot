@@ -7791,6 +7791,10 @@
     "text": "Makine ekle",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "Bu sayfa bir proxy'nin yol önekiyle açık (örneğin Home Assistant'ın kenar çubuğunda) ve bir worker bu adresi kullanamaz. Bu sunucunun LAN veya Tailscale adresini ve panonun kendi portunu <code>CASHPILOT_UI_URL</code> içine yazın ve bu portu erişilebilir yapın. Home Assistant'ta portu eklentinin Yapılandırma sekmesinde açın. Docker Compose kurulumu varsayılan olarak yalnızca 127.0.0.1 üzerinde dinler, bu yüzden önce <code>CASHPILOT_BIND_ADDR</code> değişkenini ayarlayın (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">nasıl</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "CashPilot Desktop yüklü bilgisayar",
     "source": "e7d8fea6c6e0"

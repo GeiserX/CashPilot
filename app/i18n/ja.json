@@ -7791,6 +7791,10 @@
     "text": "マシンを追加",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "このページはプロキシのパスプレフィックスの下で開かれており (Home Assistant のサイドバーなど)、ワーカーはこのアドレスを使えません。<code>CASHPILOT_UI_URL</code> には、このサーバーの LAN または Tailscale のアドレスとダッシュボード自身のポートを入れ、そのポートに到達できるようにしてください。Home Assistant では、アドオンの「設定」タブでポートを開いてください。Docker Compose のインストールはデフォルトで 127.0.0.1 でしか待ち受けないため、先に <code>CASHPILOT_BIND_ADDR</code> を設定してください (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">方法</a>)。",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "CashPilot Desktop を使うコンピューター",
     "source": "e7d8fea6c6e0"

@@ -272,6 +272,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
         <p class="muted add-worker-text" id="env-ui-url-loopback" style="display:none;">
           {{ t('fleet.add.loopback_html') }}
         </p>
+        <p class="muted add-worker-text" id="env-ui-url-prefix" style="display:none;">
+          {{ t('fleet.add.via_prefix_html') }}
+        </p>
         <p class="muted add-worker-text">
           {{ t('fleet.add.key_note_html') }}
         </p>
@@ -346,7 +349,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
     : _loopback
     ? `${window.location.protocol}//<this-server-address>${window.location.port ? ':' + window.location.port : ''}`
     : window.location.origin;
-  if (_loopbackHost) document.getElementById('env-ui-url-loopback').style.display = '';
+  if (_loopbackHost && !_viaPrefix) document.getElementById('env-ui-url-loopback').style.display = '';
+  if (_viaPrefix) document.getElementById('env-ui-url-prefix').style.display = '';
 
   // The fleet port (step 2a): the same host on its own TLS port, and the UI's
   // key a box will pin there. _uiKey is empty when the key could not load, and

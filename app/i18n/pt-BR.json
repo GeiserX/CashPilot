@@ -7791,6 +7791,10 @@
     "text": "Adicionar uma máquina",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "Esta página está aberta sob o prefixo de caminho de um proxy, como a barra lateral do Home Assistant, e um worker não consegue usar esse endereço. Coloque o endereço de LAN ou Tailscale deste servidor e a porta própria do painel em <code>CASHPILOT_UI_URL</code>, e deixe essa porta acessível. No Home Assistant, abra-a na aba Configuração do add-on. Uma instalação com Docker Compose escuta apenas em 127.0.0.1 por padrão, então defina <code>CASHPILOT_BIND_ADDR</code> primeiro (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">como fazer</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "Computador com CashPilot Desktop",
     "source": "e7d8fea6c6e0"

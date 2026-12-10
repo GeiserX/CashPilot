@@ -7791,6 +7791,10 @@
     "text": "Machine toevoegen",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "Deze pagina is geopend onder het padvoorvoegsel van een proxy, zoals de zijbalk van Home Assistant, en een worker kan dat adres niet gebruiken. Zet het LAN- of Tailscale-adres van deze server en de eigen poort van het dashboard in <code>CASHPILOT_UI_URL</code>, en maak die poort bereikbaar. Open hem in Home Assistant op het tabblad Configuratie van de add-on. Een Docker Compose-installatie luistert standaard alleen op 127.0.0.1, dus stel eerst <code>CASHPILOT_BIND_ADDR</code> in (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">hoe</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "Computer met CashPilot Desktop",
     "source": "e7d8fea6c6e0"
