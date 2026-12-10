@@ -2683,7 +2683,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
     el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
+  // Raised each time the form is filled for a proxy, so a file still being
+  // read for the last one never lands in the next one's form.
+  let _editRev = 0;
   function editForm(p) {
+    _editRev += 1;
     const f = (id, v) => { document.getElementById(id).value = v == null ? '' : v; };
     f('proxy-id', p ? p.id : '');
     f('proxy-name', p ? p.name : '');
@@ -2721,8 +2725,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
     // Read here and sent as text with the form; never uploaded as a file.
-    document.getElementById('proxy-wgconf').value = await file.text();
+    const rev = _editRev;
+    const text = await file.text();
     ev.target.value = '';
+    if (rev === _editRev) document.getElementById('proxy-wgconf').value = text;
   });
   document.getElementById('copy-worker').addEventListener('change', fillSlugs);
   document.getElementById('copy-slug').addEventListener('change', fillNeeds);
@@ -2739,9 +2745,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
   // Paste a list: Check asks for a dry run, Add sends the body it checked for
   // real. The server reads that list again on Add, so what is added is what
-  // was shown. Any change to the form takes the preview away.
+  // was shown. Any change to the form takes the preview away, and raises the
+  // form's revision: an answer for an older revision is dropped.
   let _importChecked = null;
+  let _importRev = 0;
   function clearImport() {
+    _importRev += 1;
     _importChecked = null;
     document.getElementById('proxy-import-preview').innerHTML = '';
   }
@@ -2802,24 +2811,34 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
   document.getElementById('proxy-import-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    // A new Check makes any earlier one still on its way stale too.
+    clearImport();
+    const rev = _importRev;
     const body = importBody(true);
     try {
       const out = await CP.api('/api/proxies/import', {method: 'POST', body});
+      if (rev !== _importRev) return;
       renderImport(out);
       _importChecked = body;
-    } catch (err) { CP.toast(err.message, 'error'); }
+    } catch (err) {
+      if (rev === _importRev) CP.toast(err.message, 'error');
+    }
   });
   document.getElementById('proxy-import-preview').addEventListener('click', async (ev) => {
     const button = ev.target.closest('#proxy-import-add');
     if (!button || !_importChecked || button.disabled) return;
     // Disabled until the answer comes, so a double click adds the list once.
     button.disabled = true;
+    const rev = _importRev;
     try {
       const out = await CP.api('/api/proxies/import', {method: 'POST', body: {..._importChecked, dry_run: false}});
       CP.toast(t('fleet.proxy_import.added', { n: out.counts.added }), 'success');
-      document.getElementById('proxy-import-text').value = '';
-      clearImport();
-      document.getElementById('proxy-import-box').open = false;
+      // Text typed or pasted while Add ran is the owner's next list: kept.
+      if (rev === _importRev) {
+        document.getElementById('proxy-import-text').value = '';
+        clearImport();
+        document.getElementById('proxy-import-box').open = false;
+      }
       load();
     } catch (err) {
       button.disabled = false;

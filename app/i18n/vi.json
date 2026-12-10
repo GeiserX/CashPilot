@@ -1751,6 +1751,10 @@
     "text": "{proxy} đã có tệp WireGuard này. Một tệp là một đường hầm, và hai proxy dùng cùng tệp sẽ làm mất kết nối của nhau. Hãy tải một tệp khác từ nhà cung cấp VPN cho proxy này.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "Proxy này có bản sao, và đường hầm của chúng dùng tệp WireGuard hiện tại cho đến khi mỗi bản sao khởi động lại. Hãy gỡ các bản sao trước khi đặt tệp mới hoặc loại khác, hoặc thêm tệp mới thành một proxy mới. Tên mới hoặc cài đặt khác có thể lưu ngay.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} không thể chạy qua {proxy}: một tệp WireGuard là một đường hầm, và đường hầm đó đã được dùng ở nơi khác, hoặc {name} cần một đường hầm riêng. Hãy thêm một proxy WireGuard thứ hai cho nó, với một tệp khác từ nhà cung cấp VPN của bạn.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "VPN này có bản sao, nên một lần kiểm tra sẽ mở đường hầm thứ hai với cùng tệp WireGuard, và máy chủ VPN chỉ giữ một: các bản sao sẽ mất kết nối. Hàng của mỗi bản sao cho thấy lối ra mà nó nhận được.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Một lần kiểm tra VPN này đang chạy. Hãy thử lại khi nó xong: một đường hầm khác lúc này sẽ dùng cùng tệp WireGuard, và máy chủ VPN chỉ giữ một.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Worker đã trả lời mà không kèm bản sao lưu.",

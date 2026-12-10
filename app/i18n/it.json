@@ -1751,6 +1751,10 @@
     "text": "{proxy} ha già questo file WireGuard. Un file è un tunnel, e due proxy con lo stesso file si scollegherebbero a vicenda. Scarica un altro file dal tuo provider VPN per questo proxy.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "Questo proxy ha delle copie, e i loro tunnel usano il suo file WireGuard attuale finché ciascuna non si riavvia. Rimuovi le sue copie prima di dargli un nuovo file o un altro tipo, oppure aggiungi il nuovo file come nuovo proxy. Un nuovo nome o altre impostazioni si possono salvare subito.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} non può passare per {proxy}: un file WireGuard è un tunnel, e quel tunnel è già usato altrove, oppure {name} ha bisogno di un tunnel tutto suo. Aggiungi per questo un secondo proxy WireGuard, con un altro file del tuo provider VPN.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "Questa VPN ha delle copie, quindi un test avvierebbe un secondo tunnel con lo stesso file WireGuard, e il server VPN ne tiene uno solo: le copie perderebbero la connessione. La riga di ogni copia mostra l'uscita che ottiene.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "È in corso un test di questa VPN. Riprova quando finisce: un altro tunnel ora userebbe lo stesso file WireGuard, e il server VPN ne tiene uno solo.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Il worker ha risposto senza un backup.",

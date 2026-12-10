@@ -3201,7 +3201,12 @@ def _in_place(
             logger.warning("The gate of %s is down; restarting the tunnel with a new gate", current.name)
         previous = None
     elif running:
-        _prove(client, proxy, own_ip, files, deadline=deadline)
+        # A proof is a second tunnel. With the WireGuard key the running one
+        # holds, the two would knock each other off the VPN server: the start
+        # below proves the new settings instead, and a failed one puts the old
+        # ones back.
+        if not _same_wireguard_key(_read_secret_file(current, "wg_conf"), files.get("wg_conf", "")):
+            _prove(client, proxy, own_ip, files, deadline=deadline)
         try:
             previous = {key: _read_secret_file_or_raise(current, key) or "" for key in SECRET_KEYS}
             # A first read above may have failed where this one worked.
@@ -3421,6 +3426,15 @@ def _carry_own_ip(
         )
         return {key: value for key, value in files.items() if key != "own_ip"}
     return {**files, "own_ip": stored} if stored else files
+
+
+_WG_PRIVATE_KEY = re.compile(r"^\s*PrivateKey\s*=\s*(\S+)", re.I | re.M)
+
+
+def _same_wireguard_key(old: str | None, new: str | None) -> bool:
+    """Whether two wg setconf files hold the same private key (none is no key)."""
+    found = [_WG_PRIVATE_KEY.search(conf or "") for conf in (old, new)]
+    return all(found) and found[0].group(1) == found[1].group(1)  # type: ignore[union-attr]
 
 
 def _prove(

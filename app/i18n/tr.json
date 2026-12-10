@@ -1751,6 +1751,10 @@
     "text": "{proxy} bu WireGuard dosyasına zaten sahip. Bir dosya bir tüneldir ve bu dosyayla iki proxy birbirinin bağlantısını koparır. Bu proxy için VPN sağlayıcınızdan başka bir dosya indirin.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "Bu proxy'nin kopyaları var ve tünelleri her biri yeniden başlayana kadar mevcut WireGuard dosyasını kullanıyor. Ona yeni bir dosya veya başka bir tür vermeden önce kopyalarını kaldırın ya da yeni dosyayı yeni bir proxy olarak ekleyin. Yeni bir ad veya diğer ayarlar şimdi kaydedilebilir.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name}, {proxy} üzerinden çalışamaz: bir WireGuard dosyası bir tüneldir ve bu tünel zaten başka yerde kullanılıyor ya da {name} kendi tünelini istiyor. Bunun için VPN sağlayıcınızdan başka bir dosyayla ikinci bir WireGuard proxy ekleyin.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "Bu VPN'in kopyaları var; bir test aynı WireGuard dosyasıyla ikinci bir tünel başlatır ve VPN sunucusu yalnızca birini tutar: kopyalar bağlantılarını kaybeder. Her kopyanın satırı aldığı çıkışı gösterir.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Bu VPN'in testi sürüyor. Bittiğinde tekrar deneyin: şimdi başka bir tünel aynı WireGuard dosyasını kullanır ve VPN sunucusu yalnızca birini tutar.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Worker yedek olmadan yanıt verdi.",

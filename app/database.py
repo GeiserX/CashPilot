@@ -938,6 +938,7 @@ CREATE TABLE IF NOT EXISTS proxied_copies (
     removing_since TEXT,
     rename_pending INTEGER NOT NULL DEFAULT 0,
     acknowledged   TEXT    NOT NULL DEFAULT '[]',
+    runs_alone     INTEGER,
     created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (proxy_id, worker_id, slug)
 );
@@ -1689,6 +1690,10 @@ async def init_db() -> None:
         if copy_cols and "acknowledged" not in copy_cols:
             applied.append("proxied_copies.acknowledged")
             await db.execute("ALTER TABLE proxied_copies ADD COLUMN acknowledged TEXT NOT NULL DEFAULT '[]'")
+        # NULL is the truthful backfill: unknown, so the deployment record decides.
+        if copy_cols and "runs_alone" not in copy_cols:
+            applied.append("proxied_copies.runs_alone")
+            await db.execute("ALTER TABLE proxied_copies ADD COLUMN runs_alone INTEGER")
 
         # The appearance choice, per user. NULL means "never chosen".
         cursor = await db.execute("PRAGMA table_info(user_preferences)")
@@ -3390,8 +3395,12 @@ async def create_proxies(items: list[tuple[dict[str, Any], dict[str, Any]]]) -> 
         (encrypt_value(json.dumps(definition, sort_keys=True)), json.dumps(state, sort_keys=True))
         for definition, state in items
     ]
-    db = await _get_db()
-    try:
+    # Its own connection: on the shared one, another task's commit would also
+    # commit the rows written so far, and this rollback would drop that task's
+    # pending write. Closing it ends a transaction a cancel left open.
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("BEGIN IMMEDIATE")
         ids = []
         try:
             for blob, state in rows:
@@ -3404,8 +3413,6 @@ async def create_proxies(items: list[tuple[dict[str, Any], dict[str, Any]]]) -> 
             await db.rollback()
             raise
         return ids
-    finally:
-        await db.close()
 
 
 async def update_proxy_definition(proxy_id: int, definition: dict[str, Any]) -> bool:
@@ -3475,23 +3482,50 @@ async def delete_proxy(proxy_id: int) -> bool:
         await db.close()
 
 
-async def save_proxied_copy(proxy_id: int, worker_id: int, slug: str, acknowledged: list[str] | None = None) -> None:
+async def save_proxied_copy(
+    proxy_id: int,
+    worker_id: int,
+    slug: str,
+    acknowledged: list[str] | None = None,
+    runs_alone: bool | None = None,
+) -> None:
     """Record a proxied copy, or clear a re-added one's stop and removal marks.
 
     ``rename_pending`` is kept: this runs before the worker is asked, so the
     caller clears it only once the rebuild is confirmed. ``acknowledged``
-    replaces what was acknowledged for the copy before.
+    replaces what was acknowledged for the copy before. ``runs_alone`` (the
+    copy gets a tunnel of its own) only ever goes from unknown or 0 to 1 while
+    the record lives: a deploy that fails leaves the old container, which may
+    run alone, so the mark stays until the copy is removed.
     """
     acks = json.dumps(sorted(set(acknowledged or [])))
+    alone = None if runs_alone is None else int(bool(runs_alone))
     db = await _get_db()
     try:
         await db.execute(
             """
-            INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged) VALUES (?, ?, ?, ?)
+            INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged, runs_alone) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(proxy_id, worker_id, slug) DO UPDATE SET stopped_by_cap = 0, removing_since = NULL,
-                acknowledged = excluded.acknowledged
+                acknowledged = excluded.acknowledged,
+                runs_alone = CASE
+                    WHEN excluded.runs_alone IS NULL THEN runs_alone
+                    ELSE MAX(COALESCE(runs_alone, 0), excluded.runs_alone)
+                END
             """,
-            (proxy_id, worker_id, slug, acks),
+            (proxy_id, worker_id, slug, acks, alone),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def mark_proxied_copy_alone(proxy_id: int, worker_id: int, slug: str) -> None:
+    """Note that a rebuild gave a copy a tunnel of its own (save_proxied_copy)."""
+    db = await _get_db()
+    try:
+        await db.execute(
+            "UPDATE proxied_copies SET runs_alone = 1 WHERE proxy_id = ? AND worker_id = ? AND slug = ?",
+            (proxy_id, worker_id, slug),
         )
         await db.commit()
     finally:

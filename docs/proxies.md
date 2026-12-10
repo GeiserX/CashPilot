@@ -156,11 +156,24 @@ pick for the list. Lines that start with `#` are skipped. `https://` and
 SOCKS5 and HTTP CONNECT over IPv4.
 
 A password may hold `:`, `@`, `/`, `'`, `"`, `$`, a comma or a space. In a
-URL, write the user and password percent-encoded, as URLs need. In the other
-shapes, the password is the last field and keeps every character. In the
-four-field shapes the host must be an IPv4 address or a name with a dot. A
-line that still fits two shapes, such as `user.name:1234:gate.example.net:8080`,
-is refused rather than guessed: write it as a URL.
+URL, write the user and password percent-encoded, as URLs need. The other
+shapes have limits:
+
+- `host:port:user:password`: the password is the last field and keeps every
+  character, `:` too.
+- `user:password:host:port` and `user:password@host:port`: the password ends
+  at the next `:`, so it cannot hold one.
+- Separated by commas, tabs or spaces: the line splits at its first three
+  separators, so the password keeps any after them, but spaces at its start
+  and end are dropped.
+
+The preview shows only that a line has a password, never the password, so it
+cannot show where one was cut. For a password with `:` or with spaces at
+either end, use a URL with the password percent-encoded. In the four-field
+shapes the host must be an IPv4 address or a name with a dot. A line that
+still fits two shapes, such as `user.name:1234:gate.example.net:8080` or
+`alice.example:1234:pw@gate.example.net:8080`, is refused rather than
+guessed: write it as a URL.
 
 **Check the list** reads every line and adds nothing. The table shows the
 type, host and port of each line, whether it has a user and a password (never
@@ -534,7 +547,10 @@ the older rule and the tunnel's log says so.
 A WireGuard tunnel has no tun2proxy, and needs none of this. Lookups go
 through the VPN to the resolver from the file's `DNS` line, or to 1.1.1.1
 when the file names none, so the VPN server answers them and your own
-resolver never sees them. The firewall judges each answer's address as above.
+resolver never sees them. Two resolvers cannot be reached through the VPN:
+the VPN server's own address, and an address on the box's own network, such
+as Docker's bridge gateway. For those, lookups go to 1.1.1.1 through the VPN
+instead, and the tunnel's log says so. The firewall judges each answer's address as above.
 An earner cannot reach the WireGuard server outside the VPN either: only
 WireGuard's marked packets go to it ([WireGuard VPNs](#wireguard-vpns)).
 
@@ -1051,12 +1067,12 @@ section, so no text from the file is shown back:
 |---|---|
 | `PrivateKey`, `PublicKey`, `PresharedKey` | Used. Each must be a WireGuard key (44 characters of base64). |
 | `Address` | The first IPv4 address, as `/32`. IPv6 addresses are left out: the tunnel runs on IPv4. A file with no IPv4 address is refused. |
-| `DNS` | The first IPv4 resolver that can answer (not loopback, link-local or multicast). Names and IPv6 resolvers are left out. With none, lookups go to 1.1.1.1 through the VPN. |
+| `DNS` | The first IPv4 resolver that can answer (not loopback, link-local or multicast). Names and IPv6 resolvers are left out. With none, or with one the VPN cannot reach (the server's own address, or one on the box's own network), lookups go to 1.1.1.1 through the VPN. |
 | `MTU` | 1280 to 1500. 1420 when the file has none. |
 | `ListenPort` | Ignored. |
 | `Endpoint` | A host name or an IPv4 address, and a port. The worker looks the name up again before each start, so a server that moves needs no new file. An IPv6 endpoint is refused. |
 | `AllowedIPs` | Must send all IPv4 traffic through the VPN (`0.0.0.0/0`, or `0.0.0.0/1` and `128.0.0.0/1`). A file that sends only part of it is refused, because the rest would leave by your own line. |
-| `PersistentKeepalive` | 0 to 600 seconds. 25 when the file has none or says off. |
+| `PersistentKeepalive` | 0 to 600 seconds. 25 when the file has none, says off or says 0. |
 | `PreUp`, `PostUp`, `PreDown`, `PostDown` | Refused. These run commands on the worker. |
 | `Table`, `FwMark`, `SaveConfig` | Refused. The tunnel sets these itself. |
 | A second `[Peer]`, any other key or section | Refused. |
@@ -1153,11 +1169,21 @@ curl -s -H @"$AUTH" -X DELETE "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm"
 ```
 
 A WireGuard proxy takes the whole file as one JSON string. `jq --rawfile`
-reads it from disk, so the private key is never on a command line:
+reads it from disk, so the private key is never on a command line. This
+example stands alone, with its own key file:
 
 ```bash
+( # a subshell, so the trap below removes the key file however it ends
+UI=http://localhost:8080
+AUTH=$(mktemp) || exit 1
+trap 'rm -f "$AUTH"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+printf 'Authorization: Bearer %s\n' "$CASHPILOT_ADMIN_API_KEY" >"$AUTH"
 jq -n --rawfile conf ./vpn-amsterdam.conf '{"name": "VPN Amsterdam", "kind": "wireguard", "wg_config": $conf}' |
   curl -sf -H @"$AUTH" -H 'Content-Type: application/json' -X POST "$UI/api/proxies" --data @- | jq -er .id
+)
 ```
 
 On the box itself, `docker ps -a --filter label=cashpilot.proxy=<id>` lists the tunnel
