@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Walang available na Docker image. Windows desktop at Android app lang."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Kailangang gumawa ng wallet sa reward setup ng app. Walang identity check na nakalista sa dokumentadong proseso."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Ang Nosana ay isang decentralized GPU compute marketplace na binuo sa Solana. Ikinokonekta nito ang mga may-ari ng GPU sa demand para sa AI workload, at nagbabayad sa NOS token. Kumikita ang RTX 3060 ng humigit-kumulang $0.048/oras. Nakatuon ang platform sa mga AI inference workload at ginagamit ang Solana blockchain para sa job scheduling at payment settlement. Nagpapatakbo ang mga node ng mga containerized workload sa pamamagitan ng Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Ang Nosana ay isang decentralized GPU compute marketplace na binuo sa Solana. Ikinokonekta nito ang mga may-ari ng GPU sa demand para sa AI workload, at nagbabayad sa NOS token. Nakatuon ang platform sa mga AI inference workload at ginagamit ang Solana blockchain para sa job scheduling at payment settlement. Nagpapatakbo ang mga node ng mga containerized workload sa pamamagitan ng Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "GPU compute sa Solana - NOS token, RTX 3060 ~$0.048/oras"
-  source: "317724b762f3"
+  text: "GPU compute sa Solana - NOS token"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/oras, mas malaki ang kita ng mas mataas na klase ng GPU. Nakadepende ang kita sa dami ng job at sa modelo ng GPU. Kailangan ng NVIDIA GPU, Linux, Docker at Nosana CLI. Bayad sa NOS token sa Solana."
-  source: "77a9ba8e9b73"
+  text: "Nakadepende ang kita sa dami ng job at sa modelo ng GPU. Kailangan ng NVIDIA GPU, Linux, Docker at Nosana CLI. Bayad sa NOS token sa Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Kada natapos na job"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Storage directory"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "BIP-39 seed phrase na kumokontrol sa Siacoin wallet ng host. Gumawa nito gamit ang `docker run --rm ghcr.io/siafoundation/hostd seed` at i-backup ito -- ito LANG ang paraan para maabot ang kita"
-  source: "b6567587dec1"
+  text: "BIP-39 seed phrase na kumokontrol sa Siacoin wallet ng host. Gumagawa nito ang CashPilotClub kapag nag-deploy ka at ipinapakita ito nang isang beses; hinihingi ito rito ng mas lumang client, at makakagawa ka nito gamit ang `docker run --rm ghcr.io/siafoundation/hostd seed`. I-backup ito -- ito LANG ang paraan para maabot ang kita"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Password para sa hostd web UI at local API (BasicAuth). Kahit anong mahabang passphrase"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Host path sa isang spinning disk (HDD) para sa data storage ng Storj. Kailangan ng hindi bababa sa 550GB na bakante"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Bago ang unang takbo, i-initialize ang config ng storage node: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Bago ang unang takbo, i-initialize ang config ng storage node: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Ang identity ng node. Nakatali sa proof-of-work ang ID nito at ilang oras bago ito magawa ulit, at hindi ito magagawang muli mula sa backup ng anumang ibang bagay. Kapag nawala ito, mawawala ang nakatabing payout balance."
   source: "23b24ee72d12"
@@ -4217,8 +4220,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Vast.ai host API key mula sa dashboard"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/oras, RTX 4090 ~$0.40-0.80/oras kapag naka-rent. Nag-iiba ang utilization. Kailangan ng NVIDIA GPU, Linux host, Docker at nvidia-container-toolkit. Ikaw ang nagtatakda ng presyo."
-  source: "feb21f77d17e"
+  text: "Nag-iiba ang utilization. Kailangan ng NVIDIA GPU, Linux host, Docker at nvidia-container-toolkit. Ikaw ang nagtatakda ng presyo."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Lingguhan (tuwing Biyernes)"
   source: "08d2916f2ff6"
@@ -4271,14 +4274,14 @@ vast-ai.rating.pros.4.text:
   text: "Tatlong reviewer sa Trustpilot na nagho-host sa Vast.ai ang nag-ulat, noong Hulyo at Agosto 2026, na sinagot sila ng support tungkol sa problema sa isang naka-host na makina. Sabi ng isa, kinailangan ng ilang balikan bago dumating ang unang sagot."
   source: "e7d528f59830"
 wipter.description:
-  text: "Ang Wipter ay isang bandwidth sharing platform na available sa Windows, Mac, Linux at Android. Sinasabi nitong nagbabayad ito ng hanggang $1/GB ng shine-share na bandwidth na may $20 na minimum payout threshold. Gumagana ang platform na katulad ng mga tradisyonal na bandwidth sharing app, na nagdadaan ng lehitimong traffic sa mga residential na koneksyon.\n"
-  source: "4c6a5b747327"
+  text: "Ang Wipter ay isang bandwidth sharing platform na available sa Windows, Mac, Linux at Android. Gumagana ang platform na katulad ng mga tradisyonal na bandwidth sharing app, na nagdadaan ng lehitimong traffic sa mga residential na koneksyon.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Bandwidth sharing - sinasabing hanggang $1/GB, minimum na payout $20"
-  source: "01d7d7fa2c7d"
+  text: "Bandwidth sharing - minimum na payout $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Sinasabing hanggang $1/GB pero mas mababa ang totoong kita. Minimum na payout $20. Malaki ang pagkakaiba ng kita ayon sa lokasyon at demand."
-  source: "2be529de3995"
+  text: "Minimum na payout $20. Malaki ang pagkakaiba ng kita ayon sa lokasyon at demand."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"

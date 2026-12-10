@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Docker イメージはありません。Windows のデスクトップアプリと Android アプリのみです。"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "アプリで報酬を設定するにはウォレットの作成が必要です。文書化された手順には本人確認の記載がありません。"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana は Solana 上に構築された分散型の GPU コンピュートマーケットプレイスです。GPU の所有者と AI ワークロードの需要を結び付け、NOS トークンで支払います。RTX 3060 の収益は約 $0.048/時間です。このプラットフォームは AI 推論のワークロードに注力しており、ジョブのスケジューリングと支払いの精算に Solana ブロックチェーンを使います。ノードは Nosana CLI でコンテナ化されたワークロードを実行します。\n"
-  source: "6767fa2885ea"
+  text: "Nosana は Solana 上に構築された分散型の GPU コンピュートマーケットプレイスです。GPU の所有者と AI ワークロードの需要を結び付け、NOS トークンで支払います。このプラットフォームは AI 推論のワークロードに注力しており、ジョブのスケジューリングと支払いの精算に Solana ブロックチェーンを使います。ノードは Nosana CLI でコンテナ化されたワークロードを実行します。\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana 上の GPU コンピュート - NOS トークン、RTX 3060 ~$0.048/時間"
-  source: "317724b762f3"
+  text: "Solana 上の GPU コンピュート - NOS トークン"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/時間で、上位の GPU ほど多く稼ぎます。収益はジョブの有無と GPU のモデルによって決まります。NVIDIA GPU、Linux、Docker、Nosana CLI が必要です。支払いは Solana 上の NOS トークンです。"
-  source: "77a9ba8e9b73"
+  text: "収益はジョブの有無と GPU のモデルによって決まります。NVIDIA GPU、Linux、Docker、Nosana CLI が必要です。支払いは Solana 上の NOS トークンです。"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "ジョブ完了ごと"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "ストレージディレクトリ"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "ホストの Siacoin ウォレットを管理する BIP-39 のシードフレーズです。`docker run --rm ghcr.io/siafoundation/hostd seed` で生成し、バックアップしてください -- 収益にアクセスする唯一の手段です"
-  source: "b6567587dec1"
+  text: "ホストの Siacoin ウォレットを管理する BIP-39 のシードフレーズです。CashPilotClub がデプロイ時に作成し、一度だけ表示します。古いクライアントではここで入力を求められ、`docker run --rm ghcr.io/siafoundation/hostd seed` で生成できます。バックアップしてください -- 収益にアクセスする唯一の手段です"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd のウェブ UI とローカル API(BasicAuth)のパスワードです。長いパスフレーズなら何でもかまいません"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj のデータを保存する、回転ディスク(HDD)上のホストパスです。550GB 以上の空きが必要です"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "初回起動の前に、ストレージノードの設定を初期化してください: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "初回起動の前に、ストレージノードの設定を初期化してください: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "ノードの識別情報です。その ID はプルーフ・オブ・ワークに結び付いており、再生成には何時間もかかります。また、他の何かのバックアップから作り直すことはできません。失うと、保留中の支払い残高が没収されます。"
   source: "23b24ee72d12"
@@ -4217,8 +4220,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "ダッシュボードで取得する Vast.ai のホスト API キー"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "貸し出されたとき、RTX 3090 は ~$0.20-0.40/時間、RTX 4090 は ~$0.40-0.80/時間です。稼働率は変動します。NVIDIA GPU、Linux ホスト、Docker、nvidia-container-toolkit が必要です。価格は自分で設定します。"
-  source: "feb21f77d17e"
+  text: "稼働率は変動します。NVIDIA GPU、Linux ホスト、Docker、nvidia-container-toolkit が必要です。価格は自分で設定します。"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "毎週(金曜日)"
   source: "08d2916f2ff6"
@@ -4271,14 +4274,14 @@ vast-ai.rating.pros.4.text:
   text: "Vast.ai でホストをしている Trustpilot のレビュアー 3 人が、2026 年 7 月と 8 月に、ホストしているマシンの問題についてサポートから返答があったと報告しています。1 人は、最初の返答までに何度かやり取りが必要だったと書いています。"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter は、Windows、Mac、Linux、Android で利用できる帯域共有プラットフォームです。共有した帯域に対して最大 $1/GB を支払うとしており、最低支払額は $20 です。従来の帯域共有アプリと同様に、正当なトラフィックを家庭用回線経由で送ります。\n"
-  source: "4c6a5b747327"
+  text: "Wipter は、Windows、Mac、Linux、Android で利用できる帯域共有プラットフォームです。従来の帯域共有アプリと同様に、正当なトラフィックを家庭用回線経由で送ります。\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "帯域共有 - 最大 $1/GB とうたう、最低支払額 $20"
-  source: "01d7d7fa2c7d"
+  text: "帯域共有 - 最低支払額 $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "最大 $1/GB とうたっていますが、実際の収益はそれより少ないです。最低支払額は $20 です。収益は所在地と需要によって大きく変わります。"
-  source: "2be529de3995"
+  text: "最低支払額は $20 です。収益は所在地と需要によって大きく変わります。"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "申請時"
   source: "be820103712e"

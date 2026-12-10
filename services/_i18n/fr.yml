@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Aucune image Docker disponible. Uniquement les apps de bureau Windows et Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Sur demande"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "La configuration des récompenses de l'app exige la création d'un portefeuille. Le parcours documenté ne mentionne aucune vérification d'identité."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana est une place de marché de calcul GPU décentralisée construite sur Solana. Elle met en relation les propriétaires de GPU avec la demande de charges de travail d'IA, et paie en jetons NOS. Une RTX 3060 gagne environ $0.048/h. La plateforme se concentre sur les charges d'inférence d'IA et utilise la blockchain Solana pour la planification des tâches et le règlement des paiements. Les nœuds exécutent des charges de travail en conteneur via la CLI Nosana.\n"
-  source: "6767fa2885ea"
+  text: "Nosana est une place de marché de calcul GPU décentralisée construite sur Solana. Elle met en relation les propriétaires de GPU avec la demande de charges de travail d'IA, et paie en jetons NOS. La plateforme se concentre sur les charges d'inférence d'IA et utilise la blockchain Solana pour la planification des tâches et le règlement des paiements. Les nœuds exécutent des charges de travail en conteneur via la CLI Nosana.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Calcul GPU sur Solana - jetons NOS, RTX 3060 ~$0.048/h"
-  source: "317724b762f3"
+  text: "Calcul GPU sur Solana - jetons NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/h, les GPU haut de gamme gagnent plus. Les gains dépendent des tâches disponibles et du modèle de GPU. Nécessite un GPU NVIDIA, Linux, Docker et la CLI Nosana. Paiements en jeton NOS sur Solana."
-  source: "77a9ba8e9b73"
+  text: "Les gains dépendent des tâches disponibles et du modèle de GPU. Nécessite un GPU NVIDIA, Linux, Docker et la CLI Nosana. Paiements en jeton NOS sur Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "À chaque tâche terminée"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Dossier de stockage"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Phrase de récupération BIP-39 qui contrôle le portefeuille Siacoin de l'hôte. Générez-en une avec `docker run --rm ghcr.io/siafoundation/hostd seed` et sauvegardez-la -- c'est le SEUL moyen d'accéder aux gains"
-  source: "b6567587dec1"
+  text: "Phrase de récupération BIP-39 qui contrôle le portefeuille Siacoin de l'hôte. CashPilotClub la crée au déploiement et l'affiche une fois ; un client plus ancien la demande ici, et vous pouvez en générer une avec `docker run --rm ghcr.io/siafoundation/hostd seed`. Sauvegardez-la -- c'est le SEUL moyen d'accéder aux gains"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Mot de passe de l'interface web et de l'API locale de hostd (BasicAuth). N'importe quelle longue phrase de passe"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Chemin sur l'hôte, sur un disque dur mécanique (HDD), pour le stockage des données Storj. Nécessite au moins 550GB libres"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Avant le premier lancement, initialisez la configuration du nœud de stockage : docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Avant le premier lancement, initialisez la configuration du nœud de stockage : docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Identité du nœud. Son ID est lié à une preuve de travail et prend des heures à régénérer, et il ne peut être recréé à partir d'aucune autre sauvegarde. La perdre fait perdre le solde de paiement retenu."
   source: "23b24ee72d12"
@@ -4217,8 +4220,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Clé d'API d'hôte Vast.ai, issue du tableau de bord"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/h, RTX 4090 ~$0.40-0.80/h en location. Le taux d'utilisation varie. Nécessite un GPU NVIDIA, un hôte Linux, Docker et nvidia-container-toolkit. Fixez vos propres prix."
-  source: "feb21f77d17e"
+  text: "Le taux d'utilisation varie. Nécessite un GPU NVIDIA, un hôte Linux, Docker et nvidia-container-toolkit. Fixez vos propres prix."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Hebdomadaire (le vendredi)"
   source: "08d2916f2ff6"
@@ -4271,14 +4274,14 @@ vast-ai.rating.pros.4.text:
   text: "Trois auteurs d'avis sur Trustpilot qui hébergent des machines sur Vast.ai rapportent, en juillet et août 2026, que le support leur a répondu au sujet d'un problème sur une machine hébergée. L'un d'eux précise que la première réponse a demandé quelques allers-retours."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter est une plateforme de partage de bande passante disponible sur Windows, Mac, Linux et Android. Elle affirme payer jusqu'à $1/GB de bande passante partagée, avec un seuil de paiement minimum de $20. La plateforme fonctionne comme les apps classiques de partage de bande passante, en faisant passer du trafic légitime par des connexions résidentielles.\n"
-  source: "4c6a5b747327"
+  text: "Wipter est une plateforme de partage de bande passante disponible sur Windows, Mac, Linux et Android. La plateforme fonctionne comme les apps classiques de partage de bande passante, en faisant passer du trafic légitime par des connexions résidentielles.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Partage de bande passante - annonce jusqu'à $1/GB, paiement min. $20"
-  source: "01d7d7fa2c7d"
+  text: "Partage de bande passante - paiement min. $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Annonce jusqu'à $1/GB, mais les gains réels sont plus faibles. Paiement minimum $20. Les gains varient fortement selon l'emplacement et la demande."
-  source: "2be529de3995"
+  text: "Paiement minimum $20. Les gains varient fortement selon l'emplacement et la demande."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Sur demande"
   source: "be820103712e"

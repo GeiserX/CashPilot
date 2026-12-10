@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Không có image Docker. Chỉ có ứng dụng desktop Windows và Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Quy trình thiết lập phần thưởng của ứng dụng yêu cầu tạo ví. Quy trình được mô tả không có bước xác minh danh tính nào."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana là một chợ điện toán GPU phi tập trung xây dựng trên Solana. Nó kết nối chủ GPU với nhu cầu tác vụ AI, trả bằng token NOS. Một RTX 3060 kiếm khoảng $0.048/giờ. Nền tảng tập trung vào tác vụ suy luận AI và dùng blockchain Solana để lên lịch công việc và quyết toán thanh toán. Các nút chạy tác vụ dạng container qua Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana là một chợ điện toán GPU phi tập trung xây dựng trên Solana. Nó kết nối chủ GPU với nhu cầu tác vụ AI, trả bằng token NOS. Nền tảng tập trung vào tác vụ suy luận AI và dùng blockchain Solana để lên lịch công việc và quyết toán thanh toán. Các nút chạy tác vụ dạng container qua Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Điện toán GPU trên Solana - token NOS, RTX 3060 ~$0.048/giờ"
-  source: "317724b762f3"
+  text: "Điện toán GPU trên Solana - token NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/giờ, GPU cao cấp hơn kiếm nhiều hơn. Thu nhập phụ thuộc vào lượng công việc có sẵn và mẫu GPU. Cần GPU NVIDIA, Linux, Docker và Nosana CLI. Thanh toán bằng token NOS trên Solana."
-  source: "77a9ba8e9b73"
+  text: "Thu nhập phụ thuộc vào lượng công việc có sẵn và mẫu GPU. Cần GPU NVIDIA, Linux, Docker và Nosana CLI. Thanh toán bằng token NOS trên Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Mỗi khi hoàn thành công việc"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Thư mục lưu trữ"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Cụm từ khôi phục BIP-39 kiểm soát ví Siacoin của chủ máy. Tạo một cụm bằng `docker run --rm ghcr.io/siafoundation/hostd seed` và sao lưu nó -- đó là cách DUY NHẤT để lấy được thu nhập"
-  source: "b6567587dec1"
+  text: "Cụm từ khôi phục BIP-39 kiểm soát ví Siacoin của chủ máy. CashPilotClub tạo cụm này khi bạn triển khai và hiển thị một lần; client cũ hơn sẽ hỏi cụm này ở đây, và bạn có thể tạo một cụm bằng `docker run --rm ghcr.io/siafoundation/hostd seed`. Sao lưu nó -- đó là cách DUY NHẤT để lấy được thu nhập"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Mật khẩu cho giao diện web và API cục bộ của hostd (BasicAuth). Một cụm mật khẩu dài bất kỳ"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Đường dẫn trên máy chủ, trên ổ cứng cơ (HDD), để lưu dữ liệu Storj. Cần trống ít nhất 550GB"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Trước lần chạy đầu tiên, hãy khởi tạo cấu hình nút lưu trữ: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Trước lần chạy đầu tiên, hãy khởi tạo cấu hình nút lưu trữ: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Danh tính của nút. ID của nó gắn với proof-of-work và mất hàng giờ để tạo lại, và không thể tạo lại từ bản sao lưu của bất kỳ thứ gì khác. Mất nó là mất số dư thanh toán đang bị giữ."
   source: "23b24ee72d12"
@@ -4217,8 +4220,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Khóa API chủ máy Vast.ai lấy từ bảng điều khiển"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/giờ, RTX 4090 ~$0.40-0.80/giờ khi được thuê. Mức sử dụng thay đổi. Cần GPU NVIDIA, máy chủ Linux, Docker và nvidia-container-toolkit. Tự đặt giá."
-  source: "feb21f77d17e"
+  text: "Mức sử dụng thay đổi. Cần GPU NVIDIA, máy chủ Linux, Docker và nvidia-container-toolkit. Tự đặt giá."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Hằng tuần (thứ Sáu)"
   source: "08d2916f2ff6"
@@ -4271,14 +4274,14 @@ vast-ai.rating.pros.4.text:
   text: "Ba người đánh giá trên Trustpilot là chủ máy trên Vast.ai cho biết, vào tháng 7 và tháng 8 năm 2026, bộ phận hỗ trợ đã trả lời họ về sự cố với một máy đang cho thuê. Một người nói để có câu trả lời đầu tiên phải trao đổi qua lại vài lần."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter là một nền tảng chia sẻ băng thông có trên Windows, Mac, Linux và Android. Họ tuyên bố trả tới $1/GB băng thông chia sẻ với ngưỡng thanh toán tối thiểu $20. Nền tảng hoạt động tương tự các ứng dụng chia sẻ băng thông truyền thống, định tuyến lưu lượng hợp pháp qua các kết nối dân cư.\n"
-  source: "4c6a5b747327"
+  text: "Wipter là một nền tảng chia sẻ băng thông có trên Windows, Mac, Linux và Android. Nền tảng hoạt động tương tự các ứng dụng chia sẻ băng thông truyền thống, định tuyến lưu lượng hợp pháp qua các kết nối dân cư.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Chia sẻ băng thông - tuyên bố tới $1/GB, thanh toán tối thiểu $20"
-  source: "01d7d7fa2c7d"
+  text: "Chia sẻ băng thông - thanh toán tối thiểu $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Tuyên bố tới $1/GB nhưng thu nhập thực tế thấp hơn. Thanh toán tối thiểu $20. Thu nhập thay đổi nhiều theo vị trí và nhu cầu."
-  source: "2be529de3995"
+  text: "Thanh toán tối thiểu $20. Thu nhập thay đổi nhiều theo vị trí và nhu cầu."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"

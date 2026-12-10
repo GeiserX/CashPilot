@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "No hay imagen de Docker disponible. Solo apps de escritorio para Windows y de Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Bajo petición"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "La configuración de recompensas de la app exige crear una billetera. El proceso documentado no incluye ninguna verificación de identidad."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana es un mercado descentralizado de cómputo con GPU construido sobre Solana. Conecta a los dueños de GPU con la demanda de cargas de trabajo de IA y paga en tokens NOS. Una RTX 3060 gana aproximadamente $0.048/h. La plataforma se centra en cargas de trabajo de inferencia de IA y usa la blockchain de Solana para planificar los trabajos y liquidar los pagos. Los nodos ejecutan cargas de trabajo en contenedores con la CLI de Nosana.\n"
-  source: "6767fa2885ea"
+  text: "Nosana es un mercado descentralizado de cómputo con GPU construido sobre Solana. Conecta a los dueños de GPU con la demanda de cargas de trabajo de IA y paga en tokens NOS. La plataforma se centra en cargas de trabajo de inferencia de IA y usa la blockchain de Solana para planificar los trabajos y liquidar los pagos. Los nodos ejecutan cargas de trabajo en contenedores con la CLI de Nosana.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Cómputo con GPU en Solana: tokens NOS, RTX 3060 ~$0.048/h"
-  source: "317724b762f3"
+  text: "Cómputo con GPU en Solana: tokens NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/h; las GPU de gama más alta ganan más. Las ganancias dependen de los trabajos disponibles y del modelo de GPU. Requiere GPU NVIDIA, Linux, Docker y la CLI de Nosana. Pagos en el token NOS en Solana."
-  source: "77a9ba8e9b73"
+  text: "Las ganancias dependen de los trabajos disponibles y del modelo de GPU. Requiere GPU NVIDIA, Linux, Docker y la CLI de Nosana. Pagos en el token NOS en Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Al completar cada trabajo"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Directorio de almacenamiento"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Frase semilla BIP-39 que controla la billetera de Siacoin del anfitrión. Genera una con `docker run --rm ghcr.io/siafoundation/hostd seed` y haz una copia de seguridad: es la ÚNICA forma de acceder a las ganancias"
-  source: "b6567587dec1"
+  text: "Frase semilla BIP-39 que controla la billetera de Siacoin del anfitrión. CashPilotClub la crea al desplegar y la muestra una vez; un cliente más antiguo la pide aquí, y puedes generar una con `docker run --rm ghcr.io/siafoundation/hostd seed`. Haz una copia de seguridad: es la ÚNICA forma de acceder a las ganancias"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Contraseña de la interfaz web y de la API local de hostd (BasicAuth). Cualquier frase de contraseña larga"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Ruta del equipo en un disco mecánico (HDD) para guardar los datos de Storj. Necesita al menos 550GB libres"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Antes del primer arranque, inicializa la configuración del nodo de almacenamiento: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Antes del primer arranque, inicializa la configuración del nodo de almacenamiento: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Identidad del nodo. Su ID está ligado a una prueba de trabajo y tarda horas en regenerarse, y no se puede recrear a partir de una copia de seguridad de ninguna otra cosa. Si la pierdes, pierdes el saldo de pagos retenido."
   source: "23b24ee72d12"
@@ -4217,8 +4220,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Clave de API de anfitrión de Vast.ai, desde el panel"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/h, RTX 4090 ~$0.40-0.80/h cuando están alquiladas. La ocupación varía. Requiere GPU NVIDIA, un equipo con Linux, Docker y nvidia-container-toolkit. Fijas tus propios precios."
-  source: "feb21f77d17e"
+  text: "La ocupación varía. Requiere GPU NVIDIA, un equipo con Linux, Docker y nvidia-container-toolkit. Fijas tus propios precios."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Semanal (los viernes)"
   source: "08d2916f2ff6"
@@ -4271,14 +4274,14 @@ vast-ai.rating.pros.4.text:
   text: "Tres usuarios de Trustpilot que alojan máquinas en Vast.ai cuentan, en julio y agosto de 2026, que el soporte les respondió sobre un problema con una máquina alojada. Uno dice que la primera respuesta llevó algo de ida y vuelta."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter es una plataforma de ancho de banda compartido disponible en Windows, Mac, Linux y Android. Asegura pagar hasta $1/GB de ancho de banda compartido, con un umbral de pago mínimo de $20. La plataforma funciona de forma parecida a las apps clásicas de ancho de banda compartido y envía tráfico legítimo a través de conexiones residenciales.\n"
-  source: "4c6a5b747327"
+  text: "Wipter es una plataforma de ancho de banda compartido disponible en Windows, Mac, Linux y Android. La plataforma funciona de forma parecida a las apps clásicas de ancho de banda compartido y envía tráfico legítimo a través de conexiones residenciales.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Ancho de banda compartido: asegura hasta $1/GB, pago mínimo $20"
-  source: "01d7d7fa2c7d"
+  text: "Ancho de banda compartido: pago mínimo $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Asegura pagar hasta $1/GB, pero las ganancias reales son menores. Pago mínimo $20. Las ganancias varían mucho según la ubicación y la demanda."
-  source: "2be529de3995"
+  text: "Pago mínimo $20. Las ganancias varían mucho según la ubicación y la demanda."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Bajo petición"
   source: "be820103712e"

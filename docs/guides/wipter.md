@@ -8,7 +8,7 @@
 
 ## Description
 
-Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and Android. It claims to pay up to $1/GB of shared bandwidth with a minimum payout threshold of $20. The platform operates similarly to traditional bandwidth sharing apps, routing legitimate traffic through residential connections.
+Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and Android. The platform operates similarly to traditional bandwidth sharing apps, routing legitimate traffic through residential connections.
 
 ## Earning Estimates
 
@@ -20,7 +20,7 @@ Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and And
 | Payout frequency | On request |
 | Payment methods | Crypto (USDT on BEP20) |
 
-> Claims up to $1/GB but real-world earnings are lower. Minimum payout $20. Earnings vary heavily by location and demand.
+> Minimum payout $20. Earnings vary heavily by location and demand.
 
 ## Requirements
 

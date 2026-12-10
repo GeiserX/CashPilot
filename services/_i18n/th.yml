@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "ไม่มีอิมเมจ Docker มีเฉพาะแอปเดสก์ท็อป Windows และแอป Android"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "การตั้งค่ารางวัลของแอปต้องสร้างกระเป๋าเงิน ขั้นตอนที่ระบุในเอกสารไม่มีการยืนยันตัวตน"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana เป็นตลาดการประมวลผลด้วย GPU แบบกระจายศูนย์ที่สร้างบน Solana เชื่อมเจ้าของ GPU กับความต้องการงาน AI และจ่ายเป็นโทเค็น NOS RTX 3060 ได้ประมาณ $0.048/ชม. แพลตฟอร์มเน้นงาน AI inference และใช้บล็อกเชน Solana จัดตารางงานและชำระเงิน โหนดรันงานในคอนเทนเนอร์ผ่าน Nosana CLI\n"
-  source: "6767fa2885ea"
+  text: "Nosana เป็นตลาดการประมวลผลด้วย GPU แบบกระจายศูนย์ที่สร้างบน Solana เชื่อมเจ้าของ GPU กับความต้องการงาน AI และจ่ายเป็นโทเค็น NOS แพลตฟอร์มเน้นงาน AI inference และใช้บล็อกเชน Solana จัดตารางงานและชำระเงิน โหนดรันงานในคอนเทนเนอร์ผ่าน Nosana CLI\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "การประมวลผล GPU บน Solana - โทเค็น NOS, RTX 3060 ~$0.048/ชม."
-  source: "317724b762f3"
+  text: "การประมวลผล GPU บน Solana - โทเค็น NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/ชม. GPU ระดับสูงกว่าได้มากกว่า รายได้ขึ้นอยู่กับงานที่มีและรุ่น GPU ต้องใช้ GPU NVIDIA, Linux, Docker และ Nosana CLI จ่ายเป็นโทเค็น NOS บน Solana"
-  source: "77a9ba8e9b73"
+  text: "รายได้ขึ้นอยู่กับงานที่มีและรุ่น GPU ต้องใช้ GPU NVIDIA, Linux, Docker และ Nosana CLI จ่ายเป็นโทเค็น NOS บน Solana"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "ต่องานที่เสร็จ"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "ไดเรกทอรีพื้นที่จัดเก็บ"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "วลีกู้คืน BIP-39 ที่ควบคุมกระเป๋าเงิน Siacoin ของโฮสต์ สร้างด้วย `docker run --rm ghcr.io/siafoundation/hostd seed` และสำรองไว้ -- นี่คือทางเดียวที่จะเข้าถึงรายได้"
-  source: "b6567587dec1"
+  text: "วลีกู้คืน BIP-39 ที่ควบคุมกระเป๋าเงิน Siacoin ของโฮสต์ CashPilotClub สร้างให้ตอนติดตั้งและแสดงเพียงครั้งเดียว ไคลเอนต์รุ่นเก่าจะขอวลีนี้ที่นี่ และสร้างเองได้ด้วย `docker run --rm ghcr.io/siafoundation/hostd seed` สำรองไว้ -- นี่คือทางเดียวที่จะเข้าถึงรายได้"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "รหัสผ่านสำหรับเว็บ UI และ API ในเครื่องของ hostd (BasicAuth) ใช้วลีรหัสผ่านยาวๆ ใดก็ได้"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "พาธบนโฮสต์ในฮาร์ดดิสก์แบบจานหมุน (HDD) สำหรับเก็บข้อมูล Storj ต้องมีพื้นที่ว่างอย่างน้อย 550GB"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "ก่อนรันครั้งแรก ให้เริ่มต้นการตั้งค่าโหนดพื้นที่จัดเก็บ: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "ก่อนรันครั้งแรก ให้เริ่มต้นการตั้งค่าโหนดพื้นที่จัดเก็บ: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "ข้อมูลระบุตัวตนของโหนด ID ผูกกับ proof-of-work และใช้เวลาหลายชั่วโมงในการสร้างใหม่ และสร้างขึ้นใหม่จากข้อมูลสำรองของสิ่งอื่นไม่ได้ หากสูญหาย ยอดเงินที่ถูกหักเก็บไว้จะถูกริบ"
   source: "23b24ee72d12"
@@ -4217,8 +4220,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "คีย์ API ของโฮสต์ Vast.ai จากแดชบอร์ด"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/ชม., RTX 4090 ~$0.40-0.80/ชม. เมื่อมีผู้เช่า อัตราการใช้งานแตกต่างกัน ต้องใช้ GPU NVIDIA โฮสต์ Linux, Docker และ nvidia-container-toolkit ตั้งราคาเองได้"
-  source: "feb21f77d17e"
+  text: "อัตราการใช้งานแตกต่างกัน ต้องใช้ GPU NVIDIA โฮสต์ Linux, Docker และ nvidia-container-toolkit ตั้งราคาเองได้"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "รายสัปดาห์ (วันศุกร์)"
   source: "08d2916f2ff6"
@@ -4271,14 +4274,14 @@ vast-ai.rating.pros.4.text:
   text: "ผู้รีวิวบน Trustpilot สามรายที่เป็นโฮสต์บน Vast.ai รายงานในเดือนกรกฎาคมและสิงหาคม 2026 ว่าฝ่ายสนับสนุนตอบกลับเรื่องปัญหาของเครื่องที่โฮสต์ไว้ หนึ่งรายบอกว่ากว่าจะได้คำตอบแรกต้องติดต่อกลับไปกลับมาอยู่บ้าง"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter เป็นแพลตฟอร์มแชร์แบนด์วิดท์ที่มีให้ใช้บน Windows, Mac, Linux และ Android อ้างว่าจ่ายสูงสุด $1/GB ของแบนด์วิดท์ที่แชร์ โดยมีเกณฑ์จ่ายเงินขั้นต่ำ $20 แพลตฟอร์มทำงานคล้ายแอปแชร์แบนด์วิดท์ทั่วไป โดยส่งทราฟฟิกที่ถูกกฎหมายผ่านการเชื่อมต่อแบบที่อยู่อาศัย\n"
-  source: "4c6a5b747327"
+  text: "Wipter เป็นแพลตฟอร์มแชร์แบนด์วิดท์ที่มีให้ใช้บน Windows, Mac, Linux และ Android แพลตฟอร์มทำงานคล้ายแอปแชร์แบนด์วิดท์ทั่วไป โดยส่งทราฟฟิกที่ถูกกฎหมายผ่านการเชื่อมต่อแบบที่อยู่อาศัย\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "แชร์แบนด์วิดท์ - อ้างว่าได้สูงสุด $1/GB จ่ายขั้นต่ำ $20"
-  source: "01d7d7fa2c7d"
+  text: "แชร์แบนด์วิดท์ - จ่ายขั้นต่ำ $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "อ้างว่าได้สูงสุด $1/GB แต่รายได้จริงต่ำกว่านั้น จ่ายขั้นต่ำ $20 รายได้แตกต่างกันมากตามตำแหน่งที่ตั้งและความต้องการ"
-  source: "2be529de3995"
+  text: "จ่ายขั้นต่ำ $20 รายได้แตกต่างกันมากตามตำแหน่งที่ตั้งและความต้องการ"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
