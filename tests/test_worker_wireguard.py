@@ -429,11 +429,5 @@ class TestASettingsChangeIsNotProvedBesideTheRunningTunnel:
         assert same(conf, conf.replace(PRIV, _key(31))) is False
         # No WireGuard file on one side: another kind, so the proof runs.
         assert same(None, conf) is False and same(conf, "") is False and same("", "") is False
-
-    def test_the_proof_is_skipped_only_for_the_same_key(self):
-        import inspect
-
-        source = inspect.getsource(proxy_tunnel._in_place)
-        guard = 'if not _same_wireguard_key(_read_secret_file(current, "wg_conf"), files.get("wg_conf", "")):'
-        assert guard in source
-        assert source.index(guard) < source.index("_prove(client, proxy, own_ip, files, deadline=deadline)")
+        # What _in_place does with it: TestAWireGuardSettingsChangeIsNotProvedBesideItsTunnel
+        # in tests/test_proxy_shared_tunnel.py.

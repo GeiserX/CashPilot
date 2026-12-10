@@ -2694,8 +2694,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
     el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
-  // Raised each time the form is filled for a proxy, so a file still being
-  // read for the last one never lands in the next one's form.
+  // Raised each time the form is filled for a proxy, the WireGuard text is
+  // edited or another file is picked, so a file still being read never lands
+  // over what came after it: the next proxy's form, a paste or a newer file.
   let _editRev = 0;
   function editForm(p) {
     _editRev += 1;
@@ -2736,11 +2737,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
     // Read here and sent as text with the form; never uploaded as a file.
-    const rev = _editRev;
+    const rev = ++_editRev;
     const text = await file.text();
+    if (rev !== _editRev) return;
     ev.target.value = '';
-    if (rev === _editRev) document.getElementById('proxy-wgconf').value = text;
+    document.getElementById('proxy-wgconf').value = text;
   });
+  document.getElementById('proxy-wgconf').addEventListener('input', () => { _editRev += 1; });
   document.getElementById('copy-worker').addEventListener('change', fillSlugs);
   document.getElementById('copy-slug').addEventListener('change', fillNeeds);
   // Another proxy changes which services already have a copy through it.
