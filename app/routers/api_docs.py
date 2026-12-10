@@ -57,6 +57,20 @@ def _ref_name(schema: dict[str, Any] | None) -> str:
     return str(schema.get("type", ""))
 
 
+def _nullable_target(schema: dict[str, Any], components: dict[str, Any]) -> dict[str, Any] | None:
+    """The component behind an optional model body, or None.
+
+    FastAPI writes ``Model | None`` as ``anyOf: [{$ref: Model}, {type: null}]``.
+    Its display name stays ``Model | null``; its fields are Model's.
+    """
+    options = schema.get("anyOf") or schema.get("oneOf") or ()
+    refs = [o["$ref"] for o in options if isinstance(o, dict) and str(o.get("$ref", "")).startswith(_REF_PREFIX)]
+    others = [o for o in options if isinstance(o, dict) and "$ref" not in o]
+    if len(refs) != 1 or any(o.get("type") != "null" for o in others):
+        return None
+    return components.get(refs[0][len(_REF_PREFIX) :])
+
+
 def _body(operation: dict[str, Any], components: dict[str, Any]) -> dict[str, Any] | None:
     content = (operation.get("requestBody") or {}).get("content") or {}
     if not content:
@@ -64,7 +78,7 @@ def _body(operation: dict[str, Any], components: dict[str, Any]) -> dict[str, An
     media, spec = next(iter(content.items()))
     schema = spec.get("schema") or {}
     name = _ref_name(schema)
-    target = components.get(name, schema)
+    target = components.get(name) or _nullable_target(schema, components) or schema
     required = set(target.get("required", ()))
     fields = [
         {"name": field, "type": _ref_name(sub), "required": field in required}
