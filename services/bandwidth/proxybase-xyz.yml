@@ -160,7 +160,6 @@ rating:
   - text: Its own earn page is titled as needing no KYC, with a $1 payout.
     criterion: identity_checks
     kind: terms
-    source: https://proxybase.xyz/earn/sell-internet
     checked_on: "2026-11-04"
   - text: ProxyBase publishes its own client image and accepts datacentre connections.
     criterion: terms_fit

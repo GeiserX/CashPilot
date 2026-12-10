@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "बैलेंस Bytelixir के पास रहता है; वॉलेट पता हर भुगतान अनुरोध में टाइप किया जाता है, कंटेनर पर कभी सहेजा नहीं जाता।"
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> पर <b>Remember Me पर टिक करके</b> लॉग इन करें, F12 दबाएँ → Application → बाईं साइडबार में <b>Cookies</b> खोलें → <code>https://dash.bytelixir.com</code> पर क्लिक करें, फिर तीन मान कॉपी करें: <b>bytelixir_session</b>, <b>remember_web_…</b> (इसी उपसर्ग से शुरू होने वाला लंबा वाला) और <b>XSRF-TOKEN</b>। अकेली सेशन कुकी कॉपी करने के लगभग दो घंटे बाद समाप्त हो जाती है, इसलिए उसी दोपहर डेटा संग्रह रुक जाता है; remember_web कुकी एक साल चलती है और वही इसे चालू रखती है।"
-  source: "5a3362c1c9fa"
+  text: "Bytelixir डैशबोर्ड पर <b>Remember Me पर टिक करके</b> लॉग इन करें, F12 दबाएँ → Application → बाईं साइडबार में <b>Cookies</b> खोलें → Bytelixir साइट की एंट्री पर क्लिक करें, फिर तीन मान कॉपी करें: <b>bytelixir_session</b>, <b>remember_web_…</b> (इसी उपसर्ग से शुरू होने वाला लंबा वाला) और <b>XSRF-TOKEN</b>। अकेली सेशन कुकी कॉपी करने के लगभग दो घंटे बाद समाप्त हो जाती है, इसलिए उसी दोपहर डेटा संग्रह रुक जाता है; remember_web कुकी एक साल चलती है और वही इसे चालू रखती है।"
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "उनके मुनाफ़े का 50% जीवन भर"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir ने अप्रैल 2023 में अपने चालू Android और Windows कमाई ऐप का दस्तावेज़ प्रकाशित किया।"
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore एक पीयर-टू-पीयर GPU मार्केटप्लेस है। आप NVIDIA GPU वाली एक Linux मशीन लिस्ट करते हैं, अपनी खुद की स्पॉट और ऑन-डिमांड कीमतें तय करते हैं, और किराएदार उस पर अपने खुद के Docker कंटेनर चलाते हैं। आपको सिर्फ़ उन मिनटों का भुगतान मिलता है जितने समय वह किराए पर रहती है, CLORE, BTC, USDT या USDC में। होस्टिंग के लिए Ubuntu 22.04 या नए (या HiveOS) पर एक x86_64 मशीन, चालू NVIDIA ड्राइवर और कम से कम 100 Mbps अपलोड और डाउनलोड चाहिए। AMD GPU समर्थित नहीं हैं।\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai एक पीयर-टू-पीयर GPU मार्केटप्लेस है। आप NVIDIA GPU वाली एक Linux मशीन लिस्ट करते हैं, अपनी खुद की स्पॉट और ऑन-डिमांड कीमतें तय करते हैं, और किराएदार उस पर अपने खुद के Docker कंटेनर चलाते हैं। आपको सिर्फ़ उन मिनटों का भुगतान मिलता है जितने समय वह किराए पर रहती है, CLORE, BTC, USDT या USDC में। होस्टिंग के लिए Ubuntu 22.04 या नए (या HiveOS) पर एक x86_64 मशीन, चालू NVIDIA ड्राइवर और कम से कम 100 Mbps अपलोड और डाउनलोड चाहिए। AMD GPU समर्थित नहीं हैं।\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "GPU मार्केटप्लेस - NVIDIA GPU किराए पर दें, भुगतान CLORE, BTC या USD स्टेबलकॉइन में"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "बैलेंस EarnApp के पास रहता है; Amazon/Wise/PayPal में रिडीम होता है।"
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a> पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>oauth-refresh-token</b> का मान कॉपी करें।"
-  source: "9058ca90793f"
+  text: "EarnApp डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>oauth-refresh-token</b> का मान कॉपी करें।"
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "उनकी कमाई का 10% जीवन भर, उनकी कमाई के ऊपर से दिया जाता है"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "शर्तें बताती हैं कि डिवाइस AI इन्फ़रेंस सहित प्रबंधित कंप्यूट काम में भी मदद कर सकते हैं।"
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM आपकी इंटरनेट बैंडविड्थ शेयर करने के लिए आपको भुगतान करता है। कमाई कलेक्टर Supabase के ज़रिए ईमेल/पासवर्ड प्रमाणीकरण इस्तेमाल करता है। हल्की Docker इमेज, सीधा-सादा डिप्लॉयमेंट (Docker क्लाइंट एक अलग UUID टोकन इस्तेमाल करता है)।\n"
-  source: "455c15b3b607"
+  text: "Earn.fm आपकी इंटरनेट बैंडविड्थ शेयर करने के लिए आपको भुगतान करता है। कमाई कलेक्टर Supabase के ज़रिए ईमेल/पासवर्ड प्रमाणीकरण इस्तेमाल करता है। हल्की Docker इमेज, सीधा-सादा डिप्लॉयमेंट (Docker क्लाइंट एक अलग UUID टोकन इस्तेमाल करता है)।\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "बैंडविड्थ शेयरिंग - ईमेल/पासवर्ड प्रमाणीकरण, हल्का क्लाइंट"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API कुंजी"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "EarnFM डैशबोर्ड पर लॉग इन करें → अपने प्रोफ़ाइल आइकन पर क्लिक करें (ऊपर दाईं ओर) → Account Settings → API Key कॉपी करें (UUID फ़ॉर्मेट)"
-  source: "fbb0730eacee"
+  text: "Earn.fm डैशबोर्ड पर लॉग इन करें → अपने प्रोफ़ाइल आइकन पर क्लिक करें (ऊपर दाईं ओर) → Account Settings → API Key कॉपी करें (UUID फ़ॉर्मेट)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "अपेक्षाकृत नया प्लेटफ़ॉर्म। कमाई लोकेशन और बैंडविड्थ उपलब्धता के अनुसार बदलती है।"
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "न्यूनतम $15। तरीके: BEP20 या Polygon पर USDT ($1 शुल्क) या TRC20 ($3 शुल्क), PayPal, $15 से Amazon या Starbucks गिफ़्ट कार्ड, या $1,000 से बैंक वायर, ट्रांसफ़र शुल्क काटकर। पहले भुगतान से पहले आप एक बिलिंग प्रोफ़ाइल (कानूनी नाम और पता) भरते हैं, जो भुगतान रसीदों के लिए इस्तेमाल होती है।"
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "बैलेंस EarnFM के पास रहता है; अनुरोध पर निकाला जाता है।"
-  source: "04bc012d4729"
+  text: "बैलेंस Earn.fm के पास रहता है; अनुरोध पर निकाला जाता है।"
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "अपने Earn.fm खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> लॉगिन वाले ही)।"
-  source: "cd2a625dffa6"
+  text: "अपने Earn.fm खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "उनकी कमाई का 10% जीवन भर"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "$5 शुरुआती बैलेंस"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "बैंडविड्थ। EarnFM आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ अपने प्रॉक्सी नेटवर्क के ज़रिए बेचता है (इसकी शर्तें InfiniteProxies की व्यावसायिक शर्तों से लिंक करती हैं)।"
-  source: "bd65d947d19b"
+  text: "बैंडविड्थ। Earn.fm आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ अपने प्रॉक्सी नेटवर्क के ज़रिए बेचता है (इसकी शर्तें InfiniteProxies की व्यावसायिक शर्तों से लिंक करती हैं)।"
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "हाँ। खरीदार आपके IP पते के ज़रिए प्रॉक्सी ट्रैफ़िक भेजते हैं, और EarnFM यह प्रकाशित नहीं करता कि खरीदारों की जाँच कैसे होती है।"
-  source: "9a1de061562a"
+  text: "हाँ। खरीदार आपके IP पते के ज़रिए प्रॉक्सी ट्रैफ़िक भेजते हैं, और Earn.fm यह प्रकाशित नहीं करता कि खरीदारों की जाँच कैसे होती है।"
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "आपके खाते का ईमेल, API टोकन, IP पता और बैंडविड्थ का उपयोग। पहले भुगतान से पहले आपको अपने कानूनी नाम और पते के साथ एक बिलिंग प्रोफ़ाइल भरनी होगी; क्लाइंट क्लोज़्ड सोर्स है।"
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "पहले भुगतान से पहले आप अपने कानूनी नाम और पते के साथ एक बिलिंग प्रोफ़ाइल भरते हैं।"
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "2025 में समीक्षकों ने बताया कि ईमेल और Discord पर सहायता जवाब नहीं देती; Trustpilot बताता है कि EarnFM ने नकारात्मक समीक्षाओं का जवाब नहीं दिया है।"
-  source: "de8cee3f2221"
+  text: "2025 में समीक्षकों ने बताया कि ईमेल और Discord पर सहायता जवाब नहीं देती; Trustpilot बताता है कि Earn.fm ने नकारात्मक समीक्षाओं का जवाब नहीं दिया है।"
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM निकासी से पहले कम से कम $15 माँगता है। PayPal भुगतान Tremendous के ज़रिए रिडीम किए जाते हैं।"
-  source: "f4cf77a82b53"
+  text: "Earn.fm निकासी से पहले कम से कम $15 माँगता है। PayPal भुगतान Tremendous के ज़रिए रिडीम किए जाते हैं।"
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM कहता है कि डेटा वैज्ञानिक बैंडविड्थ का इस्तेमाल करते हैं। यह नहीं बताता कि एक्सेस के लिए कौन योग्य है।"
-  source: "f5464cbd6d52"
+  text: "Earn.fm कहता है कि डेटा वैज्ञानिक बैंडविड्थ का इस्तेमाल करते हैं। यह नहीं बताता कि एक्सेस के लिए कौन योग्य है।"
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "EarnFM के iOS गोपनीयता खुलासे में कहा गया है कि ऐप संपर्क विवरण और डायग्नोस्टिक्स जमा कर सकता है। डेवलपर संपर्क डेटा का इस्तेमाल मार्केटिंग के लिए कर सकता है।"
-  source: "824af409c748"
+  text: "Earn.fm के iOS गोपनीयता खुलासे में कहा गया है कि ऐप संपर्क विवरण और डायग्नोस्टिक्स जमा कर सकता है। डेवलपर संपर्क डेटा का इस्तेमाल मार्केटिंग के लिए कर सकता है।"
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM अपनी खुद की Docker इमेज earnfm/earnfm-client प्रकाशित करता है।"
-  source: "dd24a860c836"
+  text: "Earn.fm अपनी खुद की Docker इमेज earnfm/earnfm-client प्रकाशित करता है।"
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "कई EarnFM उपयोगकर्ता अपने भुगतान मिलने की बात बताते हैं, जिनमें दो ऐसे हैं जिन्होंने 2026 में अपनी पहली निकासी की जानकारी दी।"
-  source: "90f1c9f026fb"
+  text: "कई Earn.fm उपयोगकर्ता अपने भुगतान मिलने की बात बताते हैं, जिनमें दो ऐसे हैं जिन्होंने 2026 में अपनी पहली निकासी की जानकारी दी।"
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "TeraShift GmbH सूचीबद्ध विक्रेता है। EarnFM का App Store रिलीज़ इतिहास 2023 तक जाता है।"
-  source: "2bfbe43b7e86"
+  text: "TeraShift GmbH सूचीबद्ध विक्रेता है। Earn.fm का App Store रिलीज़ इतिहास 2023 तक जाता है।"
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher एक ट्रैफ़िक एक्सचेंज प्लेटफ़ॉर्म है जहाँ आप एक स्वचालित सर्फ़बार के ज़रिए वेबसाइटें देखकर क्रेडिट कमाते हैं। ब्राउज़र एक्सटेंशन/ऐडऑन के रूप में चलता है। यह पारंपरिक बैंडविड्थ शेयरिंग सेवा नहीं है — यह अपने-आप वेबसाइटें ब्राउज़ करके ट्रैफ़िक पैदा करता है।\n"
   source: "d634f4bfa5b6"
@@ -887,8 +887,8 @@ grass.payout.notes:
   text: "पॉइंट जमा होते हैं। Grass डैशबोर्ड पर चरण 2 के USDC का दावा करें। पिछले वितरणों में GRASS दिया गया था।"
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage, <b>accessToken</b> का मान कॉपी करें।"
-  source: "67fc88ee45fb"
+  text: "Grass डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Local Storage, <b>accessToken</b> का मान कॉपी करें।"
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "सीधे रेफ़रल के अपटाइम पॉइंट का 20%, दूसरे स्तर पर 10%, तीसरे पर 5%"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "ज़्यादा से ज़्यादा 22 जनवरी 2027 तक क्लेम न किया गया हर Stage 2 आवंटन Grass रख लेता है, और सारे आवंटन क्लेम हो जाने पर यह अवधि पहले भी बंद हो सकती है।"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ Grass डैशबोर्ड पर ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
-  source: "20bf0f87d1a9"
+  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ app.grass.io पर ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "वेब स्क्रैपिंग के लिए बैंडविड्थ। Grass AI ट्रेनिंग के लिए डेटासेट बनाने हेतु सार्वजनिक वेब-स्क्रैपिंग अनुरोध आपके आवासीय कनेक्शन के ज़रिए भेजता है।"
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "बैलेंस Honeygain के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "अपने Honeygain खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a> वाले ही)।"
-  source: "fd0be22aeb14"
+  text: "अपने Honeygain खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain मोड में 30%"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "बैलेंस IdlePay के पास रहता है; अनुरोध पर USDT में निकाला जाता है। चेन हर निकासी के लिए चुनी जाती है।"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "अपने IdlePay खाते का ईमेल और पासवर्ड इस्तेमाल करें (वही जो <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> पर है)। कलेक्टर दो-चरणीय साइन-इन का समर्थन नहीं करता।"
-  source: "0ef07b797c83"
+  text: "अपने IdlePay खाते का ईमेल और पासवर्ड इस्तेमाल करें। कलेक्टर दो-चरणीय साइन-इन का समर्थन नहीं करता।"
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति की कमाई का 10%, IdlePay द्वारा अलग से दिया जाता है, बिना किसी समाप्ति तिथि के, जब 3 रेफ़र किए गए लोगों में से हर एक $1 कमा ले"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "beneficiary वॉलेट डिप्लॉय के बाद TequilAPI या नोड WebUI से सेट किया जाता है -- किसी env var से नहीं, इसलिए इसे कंटेनर स्पेसिफ़िकेशन से नहीं पढ़ा जा सकता।"
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "अपने MystNodes खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> वाले ही)।"
-  source: "33e956b7b9ad"
+  text: "अपने MystNodes खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "आपके योग्य दोस्तों की मासिक कमाई का 1% से 5%, लेवल के अनुसार (महीने में 14 दिन चालू रहने पर दोस्त योग्य होता है; केवल आवासीय IP)"
   source: "0988f6e5e5c1"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "बैलेंस PacketStream के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>auth</b> कुकी का मान कॉपी करें (यह एक JWT है)।"
-  source: "15bae9d455f5"
+  text: "PacketStream डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>auth</b> कुकी का मान कॉपी करें (यह एक JWT है)।"
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "उनकी बैंडविड्थ कमाई का 20% (सीमित समय का Packeter बोनस)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "शर्तें Passive App को गलत, पुरानी या अधूरी खाता जानकारी के आधार पर जमा हुई कमाई रद्द करने की छूट देती हैं।"
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "शर्तें PassiveApp को अनुबंध करने वाले पक्ष के रूप में नामित करती हैं और कंपनी का कोई कानूनी नाम नहीं देतीं।"
-  source: "eb71b7582b3d"
+  text: "शर्तों में संचालक की पहचान सिर्फ़ उसके डोमेन नाम से होती है। कंपनी का नाम नहीं दिया गया है।"
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "अगर Passive App किसी खाते को ऐसी जानकारी के कारण निलंबित या बंद करता है जिसे वह गलत, पुरानी या अधूरी मानता है, तो वह जमा हुई कमाई रद्द कर सकता है।"
   source: "0ca0385cbab5"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "बैलेंस ProxyRack के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें।"
-  source: "9cde1b608918"
+  text: "ProxyRack डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें।"
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack प्रति खाता 500 डिवाइस की सीमा बताता है और कोई प्रति-IP सीमा नहीं। डेटासेंटर IP स्वीकार किए जाते हैं पर उन्हें कम दर वाली श्रेणी में रखा जाता है।"
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "बैलेंस Repocket के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)।"
-  source: "3f68808f6d02"
+  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति के $7 कमाने पर $2, फिर उनकी कमाई का 5% जीवन भर"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "अगर Spide को लगे कि खाते का विवरण गलत या अधूरा है, तो वह जमा हुई कमाई रद्द कर सकता है।"
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide की शर्तें ऑपरेटर की पहचान सिर्फ़ Spide के रूप में बताती हैं।"
-  source: "05e954e5994c"
+  text: "शर्तों में संचालक की पहचान सिर्फ़ उसके डोमेन नाम से होती है। कंपनी का नाम नहीं दिया गया है।"
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide की शर्तें इसके ऐप को सर्वर पर या VPN या प्रॉक्सी के साथ इस्तेमाल करने पर रोक लगाती हैं।"
   source: "dd88a607f49c"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "प्रोफ़ाइल की भुगतान सेटिंग्स में सहेजी गई चेन (Solana, TON, Arbitrum या Tron) पर USDT, या बैंक ट्रांसफ़र। पता Traffmonetizer की सेटिंग्स में रहता है, कंटेनर पर नहीं।"
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <b>authToken</b> का मान (लगभग 54 वर्ण: अंक, एक <code>|</code>, फिर अक्षर और अंक)।"
-  source: "8e328668bca3"
+  text: "Traffmonetizer डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <b>authToken</b> का मान (लगभग 54 वर्ण: अंक, एक <code>|</code>, फिर अक्षर और अंक)।"
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "उनके हर भुगतान अनुरोध का 10%"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "जब URnetwork आपकी ओर से settlement v2 रिवॉर्ड क्लेम करता है, तो नेटवर्क शुल्क वह खुद चुकाता है।"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI एक GPU क्लाउड मार्केटप्लेस है जहाँ आप अपना NVIDIA GPU AI/ML शोधकर्ताओं और डेवलपर्स को किराए पर देते हैं। Docker पर आधारित प्लेटफ़ॉर्म जहाँ आप अपनी प्रति घंटा कीमत खुद तय करते हैं। किराए पर होने पर एक RTX 3090 आमतौर पर $0.20-0.40/घंटा कमाता है। हाल के ड्राइवर वाला NVIDIA GPU और स्थिर इंटरनेट कनेक्शन ज़रूरी है। आय काफ़ी हद तक GPU मॉडल, कीमत की रणनीति और बाज़ार की माँग पर निर्भर करती है।\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai एक GPU क्लाउड मार्केटप्लेस है जहाँ आप अपना NVIDIA GPU AI/ML शोधकर्ताओं और डेवलपर्स को किराए पर देते हैं। Docker पर आधारित प्लेटफ़ॉर्म जहाँ आप अपनी प्रति घंटा कीमत खुद तय करते हैं। किराए पर होने पर एक RTX 3090 आमतौर पर $0.20-0.40/घंटा कमाता है। हाल के ड्राइवर वाला NVIDIA GPU और स्थिर इंटरनेट कनेक्शन ज़रूरी है। आय काफ़ी हद तक GPU मॉडल, कीमत की रणनीति और बाज़ार की माँग पर निर्भर करती है।\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "GPU मार्केटप्लेस - अपनी कीमत खुद तय करें, RTX 3090 ~$0.20-0.40/घंटा"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "API कुंजी"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "डैशबोर्ड से Vast AI होस्ट API कुंजी"
-  source: "ba45721517e7"
+  text: "डैशबोर्ड से Vast.ai होस्ट API कुंजी"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "किराए पर होने पर RTX 3090 ~$0.20-0.40/घंटा, RTX 4090 ~$0.40-0.80/घंटा। इस्तेमाल कितना होगा, यह बदलता रहता है। NVIDIA GPU, Linux होस्ट, Docker और nvidia-container-toolkit ज़रूरी। अपनी कीमत खुद तय करें।"
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "साप्ताहिक (शुक्रवार)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "कमाई Vast AI बैलेंस में जमा होती है। Wise, PayPal या Stripe से निकालें।"
-  source: "10ea0f363d07"
+  text: "कमाई Vast.ai बैलेंस में जमा होती है। Wise, PayPal या Stripe से निकालें।"
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "होस्ट सिर्फ़ किराए पर रहने के दौरान कमाता है, और किसी उपभोक्ता GPU के लिए Vast के अपने आँकड़े किराए के प्रकार और विश्वसनीयता स्कोर पर निर्भर करते हैं।"
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI बताता है कि ग्राहक GPU किराए पर कैसे लेते हैं। इसकी मार्केटप्लेस गाइड यह नहीं बताती कि यह किराएदारों की जाँच कैसे करता है।"
-  source: "2147a84608e3"
+  text: "Vast.ai बताता है कि ग्राहक GPU किराए पर कैसे लेते हैं। इसकी मार्केटप्लेस गाइड यह नहीं बताती कि यह किराएदारों की जाँच कैसे करता है।"
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Vast AI की मार्केटप्लेस गोपनीयता नीति में संपर्क, जनसांख्यिकीय और भुगतान डेटा के व्यापक संग्रह का उल्लेख है।"
-  source: "6a3f217b3e18"
+  text: "Vast.ai की मार्केटप्लेस गोपनीयता नीति में संपर्क, जनसांख्यिकीय और भुगतान डेटा के व्यापक संग्रह का उल्लेख है।"
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "Vast AI का सार्वजनिक रूप से दायर होस्टिंग समझौता होस्ट को होस्ट सॉफ़्टवेयर के सोर्स कोड तक पहुँच नहीं देता।"
-  source: "d32f7da8992d"
+  text: "Vast.ai का सार्वजनिक रूप से दायर होस्टिंग समझौता होस्ट को होस्ट सॉफ़्टवेयर के सोर्स कोड तक पहुँच नहीं देता।"
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI के लिए किसी ऐसे भुगतान प्रदाता के पास सत्यापित खाता ज़रूरी है जो व्यावसायिक भुगतान प्राप्त कर सके।"
-  source: "a508b01fe531"
+  text: "Vast.ai के लिए किसी ऐसे भुगतान प्रदाता के पास सत्यापित खाता ज़रूरी है जो व्यावसायिक भुगतान प्राप्त कर सके।"
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI मशीन सेटअप और समस्या निवारण के लिए होस्ट को Discord पर दूसरे ऑपरेटरों के पास भेजता है।"
-  source: "3e72d187f1a6"
+  text: "Vast.ai मशीन सेटअप और समस्या निवारण के लिए होस्ट को Discord पर दूसरे ऑपरेटरों के पास भेजता है।"
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Vast कहता है कि होस्ट जो दर तय करता है, वही उसे मिलती है, बिना किसी शुल्क की कटौती के।"
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "भुगतान Wise, PayPal या Stripe से $20 न्यूनतम से होते हैं, हर हफ़्ते इनवॉइस किए जाते हैं; छोटा बैलेंस अगले हफ़्ते में चला जाता है।"
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI, Linux सर्वर से होस्टिंग का तरीका अपने दस्तावेज़ों में बताता है।"
-  source: "7d51e4cb7211"
+  text: "Vast.ai, Linux सर्वर से होस्टिंग का तरीका अपने दस्तावेज़ों में बताता है।"
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI 2016 में निगमित हुआ और इसने 2018 में मार्केटप्लेस लॉन्च किया।"
-  source: "d83a66acffb1"
+  text: "Vast.ai 2016 में निगमित हुआ और इसने 2018 में मार्केटप्लेस लॉन्च किया।"
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vast AI पर होस्ट करने वाले तीन Trustpilot समीक्षक जुलाई और अगस्त 2026 में बताते हैं कि सपोर्ट ने होस्ट की गई मशीन की किसी समस्या पर उन्हें जवाब दिया। एक का कहना है कि पहला जवाब आने में कुछ बार बातचीत आगे-पीछे करनी पड़ी।"
-  source: "11ba1cd13acf"
+  text: "Vast.ai पर होस्ट करने वाले तीन Trustpilot समीक्षक जुलाई और अगस्त 2026 में बताते हैं कि सपोर्ट ने होस्ट की गई मशीन की किसी समस्या पर उन्हें जवाब दिया। एक का कहना है कि पहला जवाब आने में कुछ बार बातचीत आगे-पीछे करनी पड़ी।"
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो Windows, Mac, Linux और Android पर उपलब्ध है। यह शेयर की गई बैंडविड्थ के लिए $1/GB तक देने का दावा करता है, न्यूनतम भुगतान सीमा $20 के साथ। प्लेटफ़ॉर्म पारंपरिक बैंडविड्थ शेयरिंग ऐप की तरह काम करता है, जो वैध ट्रैफ़िक को आवासीय कनेक्शन से भेजता है।\n"
   source: "4c6a5b747327"

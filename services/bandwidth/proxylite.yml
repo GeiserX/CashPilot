@@ -127,7 +127,6 @@ rating:
   - text: ProxyLite says companies use the network for surveys. It does not say how it checks those companies.
     criterion: traffic_transparency
     kind: terms
-    source: https://proxylite.ru/?lang=en
     checked_on: "2026-12-03"
   - text: ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account
       details such as date of birth.
@@ -155,7 +154,6 @@ rating:
   - text: ProxyLite’s website dates the service to 2021.
     criterion: longevity
     kind: terms
-    source: https://proxylite.ru/?lang=en
     checked_on: "2026-12-03"
 
 # A reward the user must act to collect (services/_schema.yml daily_reward).

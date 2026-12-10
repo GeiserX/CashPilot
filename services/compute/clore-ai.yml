@@ -4,7 +4,7 @@ category: compute
 status: active
 website: https://clore.ai
 description: >
-  Clore is a peer-to-peer GPU marketplace. You list a Linux machine with NVIDIA GPUs, set your
+  Clore.ai is a peer-to-peer GPU marketplace. You list a Linux machine with NVIDIA GPUs, set your
   own spot and on-demand prices, and renters run their own Docker containers on it. You are
   paid only for the minutes it is rented, in CLORE, BTC, USDT or USDC. Hosting needs an x86_64
   machine on Ubuntu 22.04 or newer (or HiveOS), a working NVIDIA driver and at least 100 Mbps
@@ -137,7 +137,6 @@ rating:
       to ~$490/month") for a single card.
     criterion: earnings_realism
     kind: terms
-    source: https://clore.ai/host-4090.html
     checked_on: "2026-11-27"
   - text: Basic use needs no KYC, but Clore may ask for identity verification for large withdrawals or
       compliance cases.

@@ -168,7 +168,6 @@ rating:
   - text: ProxyBase pays less for datacenter traffic. Local demand determines how much you can share.
     criterion: earnings_realism
     kind: terms
-    source: https://peer.proxybase.org/
     checked_on: "2026-12-03"
   pros:
   - text: A withdrawal needs only an address typed into the request.

@@ -263,7 +263,7 @@ blockcast.rating.pros.0.text:
   text: "Blockcast は、BEACON ノード用の Docker イメージと Compose ファイルを公開しています。"
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit は、PayPal と 暗号資産 で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。\n"
+  text: "Bytebenefit は、PayPal と 暗号資産で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。\n"
   source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "帯域共有 - PayPal/暗号資産 で支払い、デスクトップ/Android アプリ"
@@ -317,7 +317,7 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF トークン"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Bytelixir のダッシュボード にログインし、F12 → Application → 左のサイドバーで <b>Cookies</b> を展開 → Bytelixir サイトの項目 をクリック → 右側の Cookie 一覧で <code>bytelixir_session</code> を探す → その Value(eyJ で始まる長い JWT)をコピーします"
+  text: "Bytelixir のダッシュボードにログインし、F12 → Application → 左のサイドバーで <b>Cookies</b> を展開 → Bytelixir サイトの項目をクリック → 右側の Cookie 一覧で <code>bytelixir_session</code> を探す → その Value(eyJ で始まる長い JWT)をコピーします"
   source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
   text: "同じ場所(Cookies → Bytelixir サイトの項目)→ <code>remember_web_...</code> という名前の Cookie を探す → その Value をコピーします(任意。セッションの有効期間が延びます)"
@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "残高は Bytelixir が保有します。ウォレットアドレスは支払い申請のたびに入力し、コンテナには一切保存されません。"
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> に <b>Remember Me にチェックを入れて</b>ログインし、F12 → Application → 左のサイドバーで <b>Cookies</b> を展開 → <code>https://dash.bytelixir.com</code> をクリックし、次の 3 つの値をコピーします: <b>bytelixir_session</b>、<b>remember_web_…</b>(その接頭辞で始まる長いもの)、<b>XSRF-TOKEN</b>。セッション Cookie だけだとコピーしてから約 2 時間で期限が切れ、その日の午後には収集が止まります。remember_web Cookie は 1 年間有効で、これがあれば動作し続けます。"
-  source: "5a3362c1c9fa"
+  text: "Bytelixir のダッシュボードに <b>Remember Me にチェックを入れて</b>ログインし、F12 → Application → 左のサイドバーで <b>Cookies</b> を展開 → Bytelixir サイトの項目をクリックし、次の 3 つの値をコピーします: <b>bytelixir_session</b>、<b>remember_web_…</b>(その接頭辞で始まる長いもの)、<b>XSRF-TOKEN</b>。セッション Cookie だけだとコピーしてから約 2 時間で期限が切れ、その日の午後には収集が止まります。remember_web Cookie は 1 年間有効で、これがあれば動作し続けます。"
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "紹介した人の利益の 50% を生涯にわたって"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir は、2023 年 4 月に、稼働中の Android 版と Windows 版の収益アプリについて文書で説明しています。"
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore は P2P の GPU マーケットプレイスです。NVIDIA GPU を搭載した Linux マシンを出品し、スポット価格とオンデマンド価格を自分で設定すると、借り手がその上で自分の Docker コンテナを実行します。支払いは貸し出された分数に対してのみで、CLORE、BTC、USDT、USDC のいずれかで受け取ります。ホスティングには、Ubuntu 22.04 以降(または HiveOS)の x86_64 マシン、正常に動作する NVIDIA ドライバー、上り下りとも 100 Mbps 以上の回線が必要です。AMD GPU には対応していません。\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai は P2P の GPU マーケットプレイスです。NVIDIA GPU を搭載した Linux マシンを出品し、スポット価格とオンデマンド価格を自分で設定すると、借り手がその上で自分の Docker コンテナを実行します。支払いは貸し出された分数に対してのみで、CLORE、BTC、USDT、USDC のいずれかで受け取ります。ホスティングには、Ubuntu 22.04 以降(または HiveOS)の x86_64 マシン、正常に動作する NVIDIA ドライバー、上り下りとも 100 Mbps 以上の回線が必要です。AMD GPU には対応していません。\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "GPU マーケットプレイス - NVIDIA GPU を貸し出し、CLORE、BTC、USD ステーブルコインで支払い"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "残高は EarnApp が保有し、Amazon/Wise/PayPal に交換されます。"
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a> にログインし、F12 → Application → Cookies を開いて、<b>oauth-refresh-token</b> の値をコピーしてください。"
-  source: "9058ca90793f"
+  text: "EarnApp のダッシュボードにログインし、F12 → Application → Cookies を開いて、<b>oauth-refresh-token</b> の値をコピーしてください。"
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "紹介した人の収益の 10% を生涯にわたって、その人の収益とは別に支払い"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "利用規約では、デバイスが AI 推論を含む管理されたコンピュート処理にも使われうると説明しています。"
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM は、インターネット帯域の共有に対して支払います。収益コレクターは Supabase 経由でメールアドレス/パスワードで認証します。軽量な Docker イメージで、デプロイも簡単です(Docker クライアントは別の UUID トークンを使います)。\n"
-  source: "455c15b3b607"
+  text: "Earn.fm は、インターネット帯域の共有に対して支払います。収益コレクターは Supabase 経由でメールアドレス/パスワードで認証します。軽量な Docker イメージで、デプロイも簡単です(Docker クライアントは別の UUID トークンを使います)。\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "帯域共有 - メールアドレス/パスワード認証、軽量クライアント"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API キー"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "EarnFM のダッシュボード にログイン → プロフィールアイコン(右上)をクリック → Account Settings → API Key(UUID 形式)をコピーします"
-  source: "fbb0730eacee"
+  text: "Earn.fm のダッシュボードにログイン → プロフィールアイコン(右上)をクリック → Account Settings → API Key(UUID 形式)をコピーします"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "比較的新しいプラットフォームです。収益は所在地と利用可能な帯域によって異なります。"
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "最低 $15 です。方法: BEP20 または Polygon 上の USDT(手数料 $1)、TRC20(手数料 $3)、PayPal、$15 からの Amazon または Starbucks ギフトカード、または振込手数料を差し引いた $1,000 からの銀行送金。初回の支払い前に請求先プロフィール(法的氏名と住所)を入力します。これは支払いの領収書に使われます。"
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "残高は EarnFM が保有し、申請時に出金されます。"
-  source: "04bc012d4729"
+  text: "残高は Earn.fm が保有し、申請時に出金されます。"
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Earn.fm アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> のログインと同じです)。"
-  source: "cd2a625dffa6"
+  text: "Earn.fm アカウントのメールアドレスとパスワードを使用してください。"
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "紹介した人の収益の 10% を生涯にわたって"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "$5 の初期残高"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "帯域。EarnFM は、使われていないインターネット帯域を自社のプロキシネットワークを通じて販売します(利用規約は InfiniteProxies のビジネス向け規約にリンクしています)。"
-  source: "bd65d947d19b"
+  text: "帯域。Earn.fm は、使われていないインターネット帯域を自社のプロキシネットワークを通じて販売します(利用規約は InfiniteProxies のビジネス向け規約にリンクしています)。"
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "はい。購入者はあなたの IP アドレスを経由してプロキシトラフィックを流します。EarnFM は購入者の審査方法を公表していません。"
-  source: "9a1de061562a"
+  text: "はい。購入者はあなたの IP アドレスを経由してプロキシトラフィックを流します。Earn.fm は購入者の審査方法を公表していません。"
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "アカウントのメールアドレス、API トークン、IP アドレス、帯域使用量。初回の支払い前に、法的氏名と住所を含む請求先プロフィールを入力する必要があります。クライアントはクローズドソースです。"
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "初回の支払い前に、法的氏名と住所を含む請求先プロフィールを入力します。"
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "2025 年のレビューでは、メールと Discord のサポートが応答しないと報告されています。Trustpilot は、EarnFM が否定的なレビューに返信していないと記載しています。"
-  source: "de8cee3f2221"
+  text: "2025 年のレビューでは、メールと Discord のサポートが応答しないと報告されています。Trustpilot は、Earn.fm が否定的なレビューに返信していないと記載しています。"
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM では、出金の前に最低 $15 が必要です。PayPal の支払いは Tremendous を通じて受け取ります。"
-  source: "f4cf77a82b53"
+  text: "Earn.fm では、出金の前に最低 $15 が必要です。PayPal の支払いは Tremendous を通じて受け取ります。"
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM は、データサイエンティストが帯域を使うとしています。誰がアクセスの対象になるかは説明していません。"
-  source: "f5464cbd6d52"
+  text: "Earn.fm は、データサイエンティストが帯域を使うとしています。誰がアクセスの対象になるかは説明していません。"
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "EarnFM の iOS のプライバシー開示によると、アプリは連絡先情報と診断データを収集することがあります。開発者は連絡先データをマーケティングに使うことがあります。"
-  source: "824af409c748"
+  text: "Earn.fm の iOS のプライバシー開示によると、アプリは連絡先情報と診断データを収集することがあります。開発者は連絡先データをマーケティングに使うことがあります。"
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM は独自の Docker イメージ earnfm/earnfm-client を公開しています。"
-  source: "dd24a860c836"
+  text: "Earn.fm は独自の Docker イメージ earnfm/earnfm-client を公開しています。"
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "複数の EarnFM ユーザーが支払いを受け取ったと報告しており、そのうち 2 人は 2026 年に初回の出金を報告しています。"
-  source: "90f1c9f026fb"
+  text: "複数の Earn.fm ユーザーが支払いを受け取ったと報告しており、そのうち 2 人は 2026 年に初回の出金を報告しています。"
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "販売元として TeraShift GmbH が記載されています。EarnFM の App Store のリリース履歴は 2023 年までさかのぼります。"
-  source: "2bfbe43b7e86"
+  text: "販売元として TeraShift GmbH が記載されています。Earn.fm の App Store のリリース履歴は 2023 年までさかのぼります。"
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher は、自動のサーフバーでウェブサイトを訪問してクレジットを獲得するトラフィック交換プラットフォームです。ブラウザ拡張機能/アドオンとして動作します。一般的な帯域共有サービスではなく、ウェブサイトを自動で閲覧してトラフィックを生み出します。\n"
   source: "d634f4bfa5b6"
@@ -872,7 +872,7 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "アクセストークン"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Grass のダッシュボード にログインし、F12 → Application → Local Storage → Grass サイトの項目 をクリック → <code>token</code> の値をコピーします"
+  text: "Grass のダッシュボードにログインし、F12 → Application → Local Storage → Grass サイトの項目をクリック → <code>token</code> の値をコピーします"
   source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "定期的に配布される報酬の配分はGrassポイントで決まります。ブラウザー拡張機能またはアプリでポイントを獲得できます。"
@@ -881,14 +881,14 @@ grass.payment.frequency:
   text: "エポックごとのエアドロップ"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "報酬は定期的な配布として届き、Grass のダッシュボードで受け取ります。Stage 2 の配布(2024 年 10 月から 2026 年 6 月までの活動分)は USDC で支払われます。Grass のダッシュボード で 2027 年 1 月 22 日までに受け取ってください。すべての割り当てが先に受け取られた場合は、それより早く締め切られます。受け取られなかった報酬は Grass のものになります。"
+  text: "報酬は定期的な配布として届き、Grass のダッシュボードで受け取ります。Stage 2 の配布(2024 年 10 月から 2026 年 6 月までの活動分)は USDC で支払われます。Grass のダッシュボードで 2027 年 1 月 22 日までに受け取ってください。すべての割り当てが先に受け取られた場合は、それより早く締め切られます。受け取られなかった報酬は Grass のものになります。"
   source: "5118720a8f8d"
 grass.payout.notes:
   text: "ポイントがたまります。ステージ2のUSDCはGrassダッシュボードから請求してください。以前の報酬はGRASSで配布されました。"
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> にログインし、F12 → Application → Local Storage を開いて、<b>accessToken</b> の値をコピーしてください。"
-  source: "67fc88ee45fb"
+  text: "Grass のダッシュボードにログインし、F12 → Application → Local Storage を開いて、<b>accessToken</b> の値をコピーしてください。"
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "直接紹介した人の稼働ポイントの 20%、2 段目は 10%、3 段目は 5%"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "2027 年 1 月 22 日までに受け取られなかった Stage 2 の割り当てはすべて Grass のものになります。すべての割り当てが受け取られると、期間はそれより早く終わることがあります。"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2 で使ったアカウントで Grass のダッシュボード にサインインし、Grass Wallet を有効にして、Allocation タブを開いて確定します。受け取りは Grass のダッシュボード でのみ行ってください。Stage 2 のポイントがない場合は、このリマインダーをミュートしてください。"
-  source: "20bf0f87d1a9"
+  text: "Stage 2 で使ったアカウントで Grass のダッシュボードにサインインし、Grass Wallet を有効にして、Allocation タブを開いて確定します。受け取りは app.grass.io でのみ行ってください。Stage 2 のポイントがない場合は、このリマインダーをミュートしてください。"
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Web スクレイピング用の帯域。Grass は、AI 学習用のデータセットを構築するため、公開 Web スクレイピングのリクエストをあなたの住宅回線経由で送信します。"
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "残高は Honeygain が保有し、申請時に出金されます。"
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Honeygain アカウントのメールアドレスとパスワードを使用してください(<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a> と同じです)。"
-  source: "fd0be22aeb14"
+  text: "Honeygain アカウントのメールアドレスとパスワードを使用してください。"
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain モードで 30%"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "残高は IdlePay が保管し、申請時に USDT で出金されます。チェーンは出金ごとに選びます。"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay アカウントのメールアドレスとパスワードを使ってください(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> と同じものです)。コレクターは 2 段階認証のサインインに対応していません。"
-  source: "0ef07b797c83"
+  text: "IdlePay アカウントのメールアドレスとパスワードを使ってください。コレクターは 2 段階認証のサインインに対応していません。"
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "紹介した 3 人がそれぞれ $1 を稼いだ後、紹介した人の収益の 10% が IdlePay から上乗せで、期限なしで支払われます"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "受取人ウォレットはデプロイの後に、TequilAPI またはノードの WebUI で設定します -- 環境変数ではないため、コンテナの仕様からは読み取れません。"
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "MystNodes アカウントのメールアドレスとパスワードを使用してください(<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> と同じです)。"
-  source: "33e956b7b9ad"
+  text: "MystNodes アカウントのメールアドレスとパスワードを使用してください。"
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "条件を満たした友達の月間収益の1%〜5%（レベルによる。その月に14日間稼働すると条件を満たします。住宅用IPのみ）"
   source: "0988f6e5e5c1"
@@ -2612,7 +2612,7 @@ packetstream.docker.env.CID.label:
   text: "クライアント ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "PacketStream のダッシュボード にログイン → サイドバーの Setup をクリック → Docker コマンドの中に CID が表示されます"
+  text: "PacketStream のダッシュボードにログイン → サイドバーの Setup をクリック → Docker コマンドの中に CID が表示されます"
   source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream はこのコピーの IP アドレスを住宅用ではないとして拒否しているため、何も稼いでいません。家庭用回線につながったマシンで実行するか、このコピーを削除してください。"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "残高は PacketStream が保有し、申請時に出金されます。"
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a> にログインし、F12 → Application → Cookies を開いて、<b>auth</b> Cookie の値(JWT です)をコピーしてください。"
-  source: "15bae9d455f5"
+  text: "PacketStream のダッシュボードにログインし、F12 → Application → Cookies を開いて、<b>auth</b> Cookie の値(JWT です)をコピーしてください。"
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "紹介した人の帯域収益の 20%(期間限定の Packeter ボーナス)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "利用規約では、アカウント情報が不正確、古い、または不完全であることを理由に、Passive App が累積した収益を取り消せるとされています。"
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "利用規約では契約当事者として PassiveApp の名前が挙げられており、正式な会社名は記載されていません。"
-  source: "eb71b7582b3d"
+  text: "利用規約は運営者をドメイン名でのみ示しており、会社名は記載していません。"
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App は、不正確、古い、または不完全と判断した情報を理由にアカウントを停止または閉鎖した場合、累積した収益を取り消せます。"
   source: "0ca0385cbab5"
@@ -2753,7 +2753,7 @@ proxybase.docker.env.NAME.label:
   text: "デバイス名"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "ProxyBase のダッシュボード にログイン → Access Token をコピーします(セットアップページの Docker コマンドに表示されています)"
+  text: "ProxyBase のダッシュボードにログイン → Access Token をコピーします(セットアップページの Docker コマンドに表示されています)"
   source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "ProxyBase のダッシュボードでこのデバイスを識別するための任意の名前(スペースなし)"
@@ -2876,7 +2876,7 @@ proxylite.docker.env.USER_ID.label:
   text: "ユーザー ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "ProxyLite のダッシュボード にログイン → ダッシュボードのメインページで、メールアドレスの横にユーザー ID が表示されます。アカウントをお持ちでない場合は、<a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> から登録してください"
+  text: "ProxyLite のダッシュボードにログイン → ダッシュボードのメインページで、メールアドレスの横にユーザー ID が表示されます。アカウントをお持ちでない場合は、<a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> から登録してください"
   source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "住宅用 IP のほうが多く稼ぎます。VPS/データセンターの回線は低い料率で受け付けられます。"
@@ -2939,7 +2939,7 @@ proxyrack.docker.env.UUID.description:
   text: "デバイスごとに一意の 64 文字の 16 進数 ID です。生成コマンド: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "ProxyRack のダッシュボード にログイン → ダッシュボードのメインページに API Key が表示されます(入力するとデバイスが自動登録されます)。アカウントをお持ちでない場合は、<a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> から登録してください"
+  text: "ProxyRack のダッシュボードにログイン → ダッシュボードのメインページに API Key が表示されます(入力するとデバイスが自動登録されます)。アカウントをお持ちでない場合は、<a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> から登録してください"
   source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "ダッシュボードに表示するデバイスのわかりやすい名前"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "残高は ProxyRack が保有し、申請時に出金されます。"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> にログインし、F12 → Network を開いて、任意の API リクエストの <b>Api-Key</b> ヘッダーの値をコピーしてください。"
-  source: "9cde1b608918"
+  text: "ProxyRack のダッシュボードにログインし、F12 → Network を開いて、任意の API リクエストの <b>Api-Key</b> ヘッダーの値をコピーしてください。"
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack は、アカウントごとに 500 デバイスの上限があり、IP ごとの上限はないと文書化しています。データセンターの IP も受け付けられますが、低い料率に再分類されます。"
   source: "7825f1f0ee9e"
@@ -3017,7 +3017,7 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket アカウントのメールアドレス"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket の API キーです — Repocket のダッシュボード にログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
+  text: "Repocket の API キーです — Repocket のダッシュボードにログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
   source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "住宅用 IP のほうが多く稼ぎます。VPS/データセンターの IP も受け付けられますが、料率は低くなります。"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "残高は Repocket が保有し、申請時に出金されます。"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。"
-  source: "3f68808f6d02"
+  text: "Repocket アカウントのメールアドレスとパスワードを使用してください。"
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "紹介された人が $7 稼いだ時点で $2、その後はその人の収益の 5% を生涯にわたって"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide は、アカウント情報が不正確または不完全だと判断した場合、蓄積された収益をキャンセルできます。"
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide の利用規約では、運営者は Spide としか示されていません。"
-  source: "05e954e5994c"
+  text: "利用規約は運営者をドメイン名でのみ示しており、会社名は記載していません。"
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide の利用規約では、アプリをサーバー上で使うことや、VPN やプロキシと併用することが禁止されています。"
   source: "dd88a607f49c"
@@ -3884,7 +3884,7 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "デバイス名"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Traffmonetizer のダッシュボード にログインし、F12 → Application → Local Storage → Traffmonetizer サイトの項目 をクリック → <code>authToken</code> の値をコピーします(約 54 文字で、数字、<code>|</code>、その後に英字と数字が続きます)"
+  text: "Traffmonetizer のダッシュボードにログインし、F12 → Application → Local Storage → Traffmonetizer サイトの項目をクリック → <code>authToken</code> の値をコピーします(約 54 文字で、数字、<code>|</code>、その後に英字と数字が続きます)"
   source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "デバイス管理のためにダッシュボードに表示される名前"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "プロフィールの支払い設定に保存したチェーン(Solana、TON、Arbitrum、Tron)上の USDT、または銀行送金です。アドレスはコンテナではなく、Traffmonetizer の設定に保存されます。"
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a> にログインし、F12 → Application → Local Storage → <b>authToken</b> の値です(約 54 文字で、数字、<code>|</code>、その後に英字と数字が続きます)。"
-  source: "8e328668bca3"
+  text: "Traffmonetizer のダッシュボードにログインし、F12 → Application → Local Storage → <b>authToken</b> の値です(約 54 文字で、数字、<code>|</code>、その後に英字と数字が続きます)。"
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "紹介した人が申請するすべての支払いの 10%"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork は、あなたに代わって settlement v2 の報酬を受け取る際に、ネットワーク手数料を負担します。"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI は、NVIDIA GPU を AI/ML の研究者や開発者に貸し出す GPU クラウドのマーケットプレイスです。Docker ネイティブのプラットフォームで、時間単価は自分で設定します。RTX 3090 は貸し出されたとき、通常 $0.20-0.40/時間を稼ぎます。最新ドライバーを入れた NVIDIA GPU と、安定したインターネット接続が必要です。収益は GPU のモデル、価格戦略、市場の需要に大きく左右されます。\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai は、NVIDIA GPU を AI/ML の研究者や開発者に貸し出す GPU クラウドのマーケットプレイスです。Docker ネイティブのプラットフォームで、時間単価は自分で設定します。RTX 3090 は貸し出されたとき、通常 $0.20-0.40/時間を稼ぎます。最新ドライバーを入れた NVIDIA GPU と、安定したインターネット接続が必要です。収益は GPU のモデル、価格戦略、市場の需要に大きく左右されます。\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "GPU マーケットプレイス - 価格は自分で設定、RTX 3090 ~$0.20-0.40/時間"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "API キー"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "ダッシュボードで取得する Vast AI のホスト API キー"
-  source: "ba45721517e7"
+  text: "ダッシュボードで取得する Vast.ai のホスト API キー"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "貸し出されたとき、RTX 3090 は ~$0.20-0.40/時間、RTX 4090 は ~$0.40-0.80/時間です。稼働率は変動します。NVIDIA GPU、Linux ホスト、Docker、nvidia-container-toolkit が必要です。価格は自分で設定します。"
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "毎週(金曜日)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "収益は Vast AI の残高に貯まります。Wise、PayPal、Stripe で出金します。"
-  source: "10ea0f363d07"
+  text: "収益は Vast.ai の残高に貯まります。Wise、PayPal、Stripe で出金します。"
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "ホストが稼ぐのは貸し出されている間だけで、一般向け GPU についての Vast 自身の数値は、レンタルの種類と信頼性スコアによって変わります。"
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI は、顧客が GPU を借りる方法を説明しています。マーケットプレイスのガイドには、借り手をどのように審査しているかの説明がありません。"
-  source: "2147a84608e3"
+  text: "Vast.ai は、顧客が GPU を借りる方法を説明しています。マーケットプレイスのガイドには、借り手をどのように審査しているかの説明がありません。"
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Vast AI のマーケットプレイスのプライバシーポリシーには、連絡先、属性情報、支払い情報の幅広いデータ収集が記載されています。"
-  source: "6a3f217b3e18"
+  text: "Vast.ai のマーケットプレイスのプライバシーポリシーには、連絡先、属性情報、支払い情報の幅広いデータ収集が記載されています。"
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "Vast AI が公開で提出しているホスティング契約では、ホストにホストソフトウェアのソースコードへのアクセスは認められていません。"
-  source: "d32f7da8992d"
+  text: "Vast.ai が公開で提出しているホスティング契約では、ホストにホストソフトウェアのソースコードへのアクセスは認められていません。"
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI では、事業者向けの支払いを受け取れる支払いプロバイダーの認証済みアカウントが必要です。"
-  source: "a508b01fe531"
+  text: "Vast.ai では、事業者向けの支払いを受け取れる支払いプロバイダーの認証済みアカウントが必要です。"
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI は、マシンのセットアップやトラブルシューティングについて、ホストを Discord 上の他の運営者に案内しています。"
-  source: "3e72d187f1a6"
+  text: "Vast.ai は、マシンのセットアップやトラブルシューティングについて、ホストを Discord 上の他の運営者に案内しています。"
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Vast によると、ホストが設定した料率がそのまま受け取る料率で、手数料は差し引かれません。"
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "支払いは Wise、PayPal、Stripe で最低 $20 から、毎週請求されます。それ未満の残高は翌週に繰り越されます。"
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI は、Linux サーバーからのホスティングについてドキュメントを公開しています。"
-  source: "7d51e4cb7211"
+  text: "Vast.ai は、Linux サーバーからのホスティングについてドキュメントを公開しています。"
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI は 2016 年に法人化し、2018 年にマーケットプレイスを開始しました。"
-  source: "d83a66acffb1"
+  text: "Vast.ai は 2016 年に法人化し、2018 年にマーケットプレイスを開始しました。"
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vast AI でホストをしている Trustpilot のレビュアー 3 人が、2026 年 7 月と 8 月に、ホストしているマシンの問題についてサポートから返答があったと報告しています。1 人は、最初の返答までに何度かやり取りが必要だったと書いています。"
-  source: "11ba1cd13acf"
+  text: "Vast.ai でホストをしている Trustpilot のレビュアー 3 人が、2026 年 7 月と 8 月に、ホストしているマシンの問題についてサポートから返答があったと報告しています。1 人は、最初の返答までに何度かやり取りが必要だったと書いています。"
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter は、Windows、Mac、Linux、Android で利用できる帯域共有プラットフォームです。共有した帯域に対して最大 $1/GB を支払うとしており、最低支払額は $20 です。従来の帯域共有アプリと同様に、正当なトラフィックを家庭用回線経由で送ります。\n"
   source: "4c6a5b747327"
@@ -4370,7 +4370,7 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "起動時にクライアントを更新"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "AntGain のダッシュボード にサインインし、Account Settings で <b>API Key</b> を探します。まだない場合は <b>Generate API Key</b> をクリックしてから、コピーしてください。パスワードと同じように、他人には教えないでください。再生成した場合は、すべての AntGain コンテナを新しいキーで再デプロイし、ボリュームはそのまま残してください。アカウントをお持ちでない場合は、<a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> から登録してください"
+  text: "AntGain のダッシュボードにサインインし、Account Settings で <b>API Key</b> を探します。まだない場合は <b>Generate API Key</b> をクリックしてから、コピーしてください。パスワードと同じように、他人には教えないでください。再生成した場合は、すべての AntGain コンテナを新しいキーで再デプロイし、ボリュームはそのまま残してください。アカウントをお持ちでない場合は、<a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> から登録してください"
   source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "0 のままにしてください。CashPilotClub では、起動時の更新はクライアントに書き込めません(コンテナには root としての書き込みの上書き設定がありません)。そのため 1 にしても、更新の失敗がログに記録されるだけです。AntGain は実行中のクライアントを引き続き更新できます。"
@@ -4562,7 +4562,7 @@ trees-app.payment.frequency:
   text: "申請時"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "残高が $5 に達したら、アプリ内または Trees App のダッシュボード の Balance ページで換金を申請します。初回は Trees App が手作業で審査し、1-3 営業日かかります。それ以降は通常、すぐに、または 24 時間以内に処理されます。支払いは \"Trees App via Tremendous\" からの Tremendous のメールで届きます。Redeem をクリックし、PayPal、Cash App、Venmo、プリペイドカード、ギフトカード、一部の地域では銀行振込を選びます。処理手数料がかかります。手数料は固定ではなく、方法と地域によって異なり、確定する前に Tremendous が表示します。"
+  text: "残高が $5 に達したら、アプリ内または Trees App のダッシュボードの Balance ページで換金を申請します。初回は Trees App が手作業で審査し、1-3 営業日かかります。それ以降は通常、すぐに、または 24 時間以内に処理されます。支払いは \"Trees App via Tremendous\" からの Tremendous のメールで届きます。Redeem をクリックし、PayPal、Cash App、Venmo、プリペイドカード、ギフトカード、一部の地域では銀行振込を選びます。処理手数料がかかります。手数料は固定ではなく、方法と地域によって異なり、確定する前に Tremendous が表示します。"
   source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "残高は Trees Research Inc. が保管し、申請時に Tremendous 経由で USD で支払われます。ウォレットアドレスがないため、表示できるオンチェーン残高はありません。"

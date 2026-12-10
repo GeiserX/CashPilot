@@ -120,7 +120,6 @@ rating:
   - text: Dawn's extension handles identifying information, authentication data and location.
     criterion: privacy
     kind: terms
-    source: https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp
     checked_on: "2026-12-03"
   - text: Dawn's privacy policy lists device, logging and network usage data.
     criterion: privacy
@@ -141,7 +140,6 @@ rating:
   - text: The extension's developer is Andrena, Inc.
     criterion: longevity
     kind: terms
-    source: https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp
     checked_on: "2026-12-03"
 
 # No recurring reward to claim (services/_schema.yml daily_reward).

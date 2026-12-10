@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "Số dư do Bytelixir giữ; địa chỉ ví được nhập vào mỗi yêu cầu thanh toán, không bao giờ được lưu trong container."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Đăng nhập tại <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>và đánh dấu Remember Me</b>, nhấn F12 → Application → mở rộng <b>Cookies</b> ở thanh bên trái → nhấp <code>https://dash.bytelixir.com</code>, rồi sao chép ba giá trị: <b>bytelixir_session</b>, <b>remember_web_…</b> (cookie dài bắt đầu bằng tiền tố đó) và <b>XSRF-TOKEN</b>. Riêng cookie phiên sẽ hết hạn khoảng hai giờ sau khi bạn sao chép, nên việc thu thập dừng ngay trong buổi chiều đó; cookie remember_web có hiệu lực một năm và chính nó giữ cho việc thu thập hoạt động."
-  source: "5a3362c1c9fa"
+  text: "Đăng nhập tại bảng điều khiển Bytelixir <b>và đánh dấu Remember Me</b>, nhấn F12 → Application → mở rộng <b>Cookies</b> ở thanh bên trái → nhấp mục trang web Bytelixir, rồi sao chép ba giá trị: <b>bytelixir_session</b>, <b>remember_web_…</b> (cookie dài bắt đầu bằng tiền tố đó) và <b>XSRF-TOKEN</b>. Riêng cookie phiên sẽ hết hạn khoảng hai giờ sau khi bạn sao chép, nên việc thu thập dừng ngay trong buổi chiều đó; cookie remember_web có hiệu lực một năm và chính nó giữ cho việc thu thập hoạt động."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% lợi nhuận của họ trọn đời"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir đã ghi nhận ứng dụng kiếm tiền Android và Windows đang hoạt động của mình vào tháng 4 năm 2023."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore là một chợ GPU ngang hàng. Bạn đăng một máy Linux có GPU NVIDIA, tự đặt giá spot và giá theo yêu cầu, và người thuê chạy container Docker của họ trên đó. Bạn chỉ được trả tiền cho số phút máy được thuê, bằng CLORE, BTC, USDT hoặc USDC. Việc cho thuê cần một máy x86_64 chạy Ubuntu 22.04 trở lên (hoặc HiveOS), driver NVIDIA hoạt động tốt và tốc độ ít nhất 100 Mbps cả tải lên lẫn tải xuống. GPU AMD không được hỗ trợ.\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai là một chợ GPU ngang hàng. Bạn đăng một máy Linux có GPU NVIDIA, tự đặt giá spot và giá theo yêu cầu, và người thuê chạy container Docker của họ trên đó. Bạn chỉ được trả tiền cho số phút máy được thuê, bằng CLORE, BTC, USDT hoặc USDC. Việc cho thuê cần một máy x86_64 chạy Ubuntu 22.04 trở lên (hoặc HiveOS), driver NVIDIA hoạt động tốt và tốc độ ít nhất 100 Mbps cả tải lên lẫn tải xuống. GPU AMD không được hỗ trợ.\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "Chợ GPU - cho thuê GPU NVIDIA, nhận CLORE, BTC hoặc stablecoin USD"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "Số dư do EarnApp giữ; đổi thưởng sang Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Đăng nhập tại <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, nhấn F12 → Application → Cookies, sao chép giá trị <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Đăng nhập tại bảng điều khiển EarnApp, nhấn F12 → Application → Cookies, sao chép giá trị <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10% thu nhập của họ trọn đời, trả thêm ngoài phần của họ"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "Điều khoản giải thích rằng thiết bị cũng có thể hỗ trợ công việc điện toán được quản lý, bao gồm cả suy luận AI."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM trả tiền cho bạn khi chia sẻ băng thông internet. Bộ thu thập thu nhập xác thực bằng email/mật khẩu qua Supabase. Image Docker nhẹ, triển khai đơn giản (client Docker dùng một token UUID riêng).\n"
-  source: "455c15b3b607"
+  text: "Earn.fm trả tiền cho bạn khi chia sẻ băng thông internet. Bộ thu thập thu nhập xác thực bằng email/mật khẩu qua Supabase. Image Docker nhẹ, triển khai đơn giản (client Docker dùng một token UUID riêng).\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "Chia sẻ băng thông - xác thực bằng email/mật khẩu, client nhẹ"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "Khóa API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Đăng nhập tại bảng điều khiển EarnFM → nhấp biểu tượng hồ sơ (góc trên bên phải) → Account Settings → sao chép API Key (định dạng UUID)"
-  source: "fbb0730eacee"
+  text: "Đăng nhập tại bảng điều khiển Earn.fm → nhấp biểu tượng hồ sơ (góc trên bên phải) → Account Settings → sao chép API Key (định dạng UUID)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Nền tảng tương đối mới. Thu nhập thay đổi theo vị trí và lượng băng thông khả dụng."
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "Tối thiểu $15. Phương thức: USDT trên BEP20 hoặc Polygon (phí $1) hoặc TRC20 (phí $3), PayPal, thẻ quà tặng Amazon hoặc Starbucks từ $15, hoặc chuyển khoản ngân hàng từ $1.000 đã trừ phí chuyển. Trước lần thanh toán đầu tiên, bạn điền hồ sơ thanh toán (họ tên pháp lý và địa chỉ), dùng cho biên lai thanh toán."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "Số dư do EarnFM giữ; rút theo yêu cầu."
-  source: "04bc012d4729"
+  text: "Số dư do Earn.fm giữ; rút theo yêu cầu."
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản Earn.fm của bạn (giống thông tin đăng nhập <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Dùng email và mật khẩu tài khoản Earn.fm của bạn."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% thu nhập của họ trọn đời"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "Số dư khởi đầu $5"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "Băng thông. EarnFM bán băng thông internet chưa dùng đến của bạn qua mạng proxy của mình (điều khoản của nó liên kết đến điều khoản doanh nghiệp của InfiniteProxies)."
-  source: "bd65d947d19b"
+  text: "Băng thông. Earn.fm bán băng thông internet chưa dùng đến của bạn qua mạng proxy của mình (điều khoản của nó liên kết đến điều khoản doanh nghiệp của InfiniteProxies)."
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "Có. Người mua định tuyến lưu lượng proxy qua địa chỉ IP của bạn, và EarnFM không công bố cách thẩm định người mua."
-  source: "9a1de061562a"
+  text: "Có. Người mua định tuyến lưu lượng proxy qua địa chỉ IP của bạn, và Earn.fm không công bố cách thẩm định người mua."
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "Email tài khoản, token API, địa chỉ IP và mức sử dụng băng thông của bạn. Trước lần thanh toán đầu tiên, bạn phải điền hồ sơ thanh toán với họ tên pháp lý và địa chỉ; ứng dụng là mã nguồn đóng."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "Trước lần thanh toán đầu tiên, bạn phải điền hồ sơ thanh toán với họ tên pháp lý và địa chỉ."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "Các đánh giá năm 2025 cho biết bộ phận hỗ trợ qua email và Discord không trả lời; Trustpilot ghi nhận EarnFM chưa phản hồi các đánh giá tiêu cực."
-  source: "de8cee3f2221"
+  text: "Các đánh giá năm 2025 cho biết bộ phận hỗ trợ qua email và Discord không trả lời; Trustpilot ghi nhận Earn.fm chưa phản hồi các đánh giá tiêu cực."
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM yêu cầu tối thiểu $15 trước khi rút tiền. Khoản thanh toán PayPal được đổi qua Tremendous."
-  source: "f4cf77a82b53"
+  text: "Earn.fm yêu cầu tối thiểu $15 trước khi rút tiền. Khoản thanh toán PayPal được đổi qua Tremendous."
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM cho biết các nhà khoa học dữ liệu sử dụng băng thông này. Họ không giải thích ai đủ điều kiện được truy cập."
-  source: "f5464cbd6d52"
+  text: "Earn.fm cho biết các nhà khoa học dữ liệu sử dụng băng thông này. Họ không giải thích ai đủ điều kiện được truy cập."
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "Công bố quyền riêng tư trên iOS của EarnFM cho biết ứng dụng có thể thu thập thông tin liên hệ và dữ liệu chẩn đoán. Nhà phát triển có thể dùng dữ liệu liên hệ cho mục đích tiếp thị."
-  source: "824af409c748"
+  text: "Công bố quyền riêng tư trên iOS của Earn.fm cho biết ứng dụng có thể thu thập thông tin liên hệ và dữ liệu chẩn đoán. Nhà phát triển có thể dùng dữ liệu liên hệ cho mục đích tiếp thị."
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM phát hành image Docker riêng, earnfm/earnfm-client."
-  source: "dd24a860c836"
+  text: "Earn.fm phát hành image Docker riêng, earnfm/earnfm-client."
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "Một số người dùng EarnFM cho biết đã nhận được khoản thanh toán, trong đó có hai người báo cáo lần rút tiền đầu tiên vào năm 2026."
-  source: "90f1c9f026fb"
+  text: "Một số người dùng Earn.fm cho biết đã nhận được khoản thanh toán, trong đó có hai người báo cáo lần rút tiền đầu tiên vào năm 2026."
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "TeraShift GmbH là bên bán được niêm yết. Lịch sử phát hành của EarnFM trên App Store có từ năm 2023."
-  source: "2bfbe43b7e86"
+  text: "TeraShift GmbH là bên bán được niêm yết. Lịch sử phát hành của Earn.fm trên App Store có từ năm 2023."
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher là một nền tảng trao đổi lưu lượng, nơi bạn kiếm điểm bằng cách truy cập website qua một surfbar tự động. Chạy dưới dạng tiện ích/add-on trình duyệt. Đây không phải dịch vụ chia sẻ băng thông thông thường — nó tạo lưu lượng bằng cách tự động duyệt web.\n"
   source: "d634f4bfa5b6"
@@ -887,8 +887,8 @@ grass.payout.notes:
   text: "Điểm được tích lũy. Nhận USDC cho giai đoạn 2 trên bảng điều khiển Grass. Các đợt phân phối trước trả bằng GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Đăng nhập tại <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, nhấn F12 → Application → Local Storage, sao chép giá trị <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Đăng nhập tại bảng điều khiển Grass, nhấn F12 → Application → Local Storage, sao chép giá trị <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% điểm thời gian hoạt động của người được giới thiệu trực tiếp, 10% ở cấp thứ hai, 5% ở cấp thứ ba"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass giữ lại mọi phần phân bổ Stage 2 chưa được nhận khi hết ngày 22/01/2027, và thời hạn có thể kết thúc sớm hơn khi toàn bộ phần phân bổ đã được nhận."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Đăng nhập bảng điều khiển Grass bằng tài khoản bạn đã dùng trong Stage 2, kích hoạt Grass Wallet, mở tab Allocation và xác nhận. Chỉ nhận trên bảng điều khiển Grass. Không có điểm Stage 2? Hãy tắt nhắc nhở này."
-  source: "20bf0f87d1a9"
+  text: "Đăng nhập bảng điều khiển Grass bằng tài khoản bạn đã dùng trong Stage 2, kích hoạt Grass Wallet, mở tab Allocation và xác nhận. Chỉ nhận trên app.grass.io. Không có điểm Stage 2? Hãy tắt nhắc nhở này."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Băng thông cho thu thập dữ liệu web. Grass định tuyến các yêu cầu thu thập dữ liệu web công khai qua kết nối dân cư của bạn để xây dựng bộ dữ liệu huấn luyện AI."
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "Số dư do Honeygain giữ; rút theo yêu cầu."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản Honeygain của bạn (giống với <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Dùng email và mật khẩu tài khoản Honeygain của bạn."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% ở chế độ Honeygain"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Số dư do IdlePay giữ; rút theo yêu cầu bằng USDT. Chuỗi được chọn cho từng lần rút."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản IdlePay của bạn (giống như tại <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Bộ thu thập không hỗ trợ đăng nhập hai yếu tố."
-  source: "0ef07b797c83"
+  text: "Dùng email và mật khẩu tài khoản IdlePay của bạn. Bộ thu thập không hỗ trợ đăng nhập hai yếu tố."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% thu nhập của người được giới thiệu, do IdlePay trả thêm, không có ngày kết thúc, khi đã có 3 người được giới thiệu mỗi người kiếm được $1"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "Ví thụ hưởng được đặt SAU khi triển khai, qua TequilAPI hoặc WebUI của nút -- không phải qua biến môi trường, nên không thể đọc nó từ cấu hình container."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản MystNodes của bạn (giống với <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Dùng email và mật khẩu tài khoản MystNodes của bạn."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "1% đến 5% thu nhập hằng tháng của bạn bè đủ điều kiện, tùy theo cấp (bạn bè đủ điều kiện khi hoạt động 14 ngày trong tháng; chỉ IP dân cư)"
   source: "0988f6e5e5c1"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "Số dư do PacketStream giữ; rút theo yêu cầu."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Đăng nhập tại <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, nhấn F12 → Application → Cookies, sao chép giá trị cookie <b>auth</b> (đó là một JWT)."
-  source: "15bae9d455f5"
+  text: "Đăng nhập tại bảng điều khiển PacketStream, nhấn F12 → Application → Cookies, sao chép giá trị cookie <b>auth</b> (đó là một JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% thu nhập băng thông của họ (thưởng Packeter có thời hạn)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "Điều khoản cho phép Passive App hủy thu nhập đã tích lũy vì thông tin tài khoản không chính xác, lỗi thời hoặc không đầy đủ."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Điều khoản nêu PassiveApp là bên ký kết và không ghi tên pháp lý của công ty."
-  source: "eb71b7582b3d"
+  text: "Điều khoản chỉ xác định đơn vị vận hành bằng tên miền và không nêu tên công ty."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App có thể hủy thu nhập đã tích lũy nếu họ tạm ngưng hoặc đóng một tài khoản vì thông tin mà họ cho là không chính xác, lỗi thời hoặc không đầy đủ."
   source: "0ca0385cbab5"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Số dư do ProxyRack giữ; rút theo yêu cầu."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Đăng nhập tại <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, nhấn F12 → Network, tìm một yêu cầu API bất kỳ và sao chép giá trị header <b>Api-Key</b>."
-  source: "9cde1b608918"
+  text: "Đăng nhập tại bảng điều khiển ProxyRack, nhấn F12 → Network, tìm một yêu cầu API bất kỳ và sao chép giá trị header <b>Api-Key</b>."
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack ghi nhận giới hạn 500 thiết bị mỗi TÀI KHOẢN và không giới hạn theo IP. IP trung tâm dữ liệu được chấp nhận nhưng bị xếp lại vào mức trả thấp hơn."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Số dư do Repocket giữ; rút theo yêu cầu."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản Repocket của bạn (giống với <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>)."
-  source: "3f68808f6d02"
+  text: "Dùng email và mật khẩu tài khoản Repocket của bạn."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 khi người được giới thiệu kiếm được $7, sau đó 5% thu nhập của họ trọn đời"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide có thể hủy thu nhập đã tích lũy nếu họ cho rằng thông tin tài khoản không chính xác hoặc không đầy đủ."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Điều khoản của Spide chỉ nêu bên vận hành là Spide."
-  source: "05e954e5994c"
+  text: "Điều khoản chỉ xác định đơn vị vận hành bằng tên miền và không nêu tên công ty."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Điều khoản của Spide cấm dùng ứng dụng của họ trên máy chủ hoặc cùng VPN hay proxy."
   source: "dd88a607f49c"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "USDT trên chuỗi đã lưu trong cài đặt thanh toán của hồ sơ (Solana, TON, Arbitrum hoặc Tron), hoặc chuyển khoản ngân hàng. Địa chỉ nằm trong cài đặt của Traffmonetizer, không nằm trong container."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Đăng nhập tại <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, nhấn F12 → Application → Local Storage → giá trị <b>authToken</b> (khoảng 54 ký tự: chữ số, một dấu <code>|</code>, rồi chữ cái và chữ số)."
-  source: "8e328668bca3"
+  text: "Đăng nhập tại bảng điều khiển Traffmonetizer, nhấn F12 → Application → Local Storage → giá trị <b>authToken</b> (khoảng 54 ký tự: chữ số, một dấu <code>|</code>, rồi chữ cái và chữ số)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% mỗi khoản thanh toán họ yêu cầu"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork trả phí mạng khi thay bạn nhận thưởng settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI là một chợ cloud GPU, nơi bạn cho các nhà nghiên cứu và nhà phát triển AI/ML thuê GPU NVIDIA của mình. Nền tảng gốc Docker, nơi bạn tự đặt giá theo giờ. Một RTX 3090 thường kiếm $0.20-0.40/giờ khi được thuê. Cần GPU NVIDIA với driver mới và kết nối internet ổn định. Doanh thu phụ thuộc nhiều vào mẫu GPU, chiến lược giá và nhu cầu thị trường.\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai là một chợ cloud GPU, nơi bạn cho các nhà nghiên cứu và nhà phát triển AI/ML thuê GPU NVIDIA của mình. Nền tảng gốc Docker, nơi bạn tự đặt giá theo giờ. Một RTX 3090 thường kiếm $0.20-0.40/giờ khi được thuê. Cần GPU NVIDIA với driver mới và kết nối internet ổn định. Doanh thu phụ thuộc nhiều vào mẫu GPU, chiến lược giá và nhu cầu thị trường.\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "Chợ GPU - tự đặt giá, RTX 3090 ~$0.20-0.40/giờ"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "Khóa API"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "Khóa API chủ máy Vast AI lấy từ bảng điều khiển"
-  source: "ba45721517e7"
+  text: "Khóa API chủ máy Vast.ai lấy từ bảng điều khiển"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "RTX 3090 ~$0.20-0.40/giờ, RTX 4090 ~$0.40-0.80/giờ khi được thuê. Mức sử dụng thay đổi. Cần GPU NVIDIA, máy chủ Linux, Docker và nvidia-container-toolkit. Tự đặt giá."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "Hằng tuần (thứ Sáu)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Thu nhập tích lũy trong số dư Vast AI. Rút qua Wise, PayPal hoặc Stripe."
-  source: "10ea0f363d07"
+  text: "Thu nhập tích lũy trong số dư Vast.ai. Rút qua Wise, PayPal hoặc Stripe."
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "Chủ máy chỉ kiếm tiền khi được thuê, và số liệu của chính Vast cho GPU phổ thông phụ thuộc vào loại thuê và điểm độ tin cậy."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI mô tả cách khách hàng thuê GPU. Hướng dẫn về chợ của họ không giải thích cách họ sàng lọc người thuê."
-  source: "2147a84608e3"
+  text: "Vast.ai mô tả cách khách hàng thuê GPU. Hướng dẫn về chợ của họ không giải thích cách họ sàng lọc người thuê."
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Chính sách quyền riêng tư của chợ Vast AI liệt kê việc thu thập rộng rãi dữ liệu liên hệ, nhân khẩu học và thanh toán."
-  source: "6a3f217b3e18"
+  text: "Chính sách quyền riêng tư của chợ Vast.ai liệt kê việc thu thập rộng rãi dữ liệu liên hệ, nhân khẩu học và thanh toán."
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "Thỏa thuận cho thuê máy mà Vast AI nộp công khai không cho chủ máy quyền truy cập mã nguồn phần mềm chủ máy."
-  source: "d32f7da8992d"
+  text: "Thỏa thuận cho thuê máy mà Vast.ai nộp công khai không cho chủ máy quyền truy cập mã nguồn phần mềm chủ máy."
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI yêu cầu một tài khoản đã xác minh tại một đơn vị chi trả có thể nhận khoản thanh toán doanh nghiệp."
-  source: "a508b01fe531"
+  text: "Vast.ai yêu cầu một tài khoản đã xác minh tại một đơn vị chi trả có thể nhận khoản thanh toán doanh nghiệp."
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI chuyển chủ máy sang những người vận hành khác trên Discord để được hỗ trợ cài đặt máy và khắc phục sự cố."
-  source: "3e72d187f1a6"
+  text: "Vast.ai chuyển chủ máy sang những người vận hành khác trên Discord để được hỗ trợ cài đặt máy và khắc phục sự cố."
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Vast cho biết mức giá chủ máy đặt chính là mức họ nhận được, không bị trừ phí."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "Thanh toán qua Wise, PayPal hoặc Stripe từ mức tối thiểu $20, lập hóa đơn hằng tuần; số dư nhỏ hơn được chuyển sang tuần sau."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI có tài liệu hướng dẫn cho thuê máy từ một máy chủ Linux."
-  source: "7d51e4cb7211"
+  text: "Vast.ai có tài liệu hướng dẫn cho thuê máy từ một máy chủ Linux."
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI thành lập công ty năm 2016 và ra mắt chợ năm 2018."
-  source: "d83a66acffb1"
+  text: "Vast.ai thành lập công ty năm 2016 và ra mắt chợ năm 2018."
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Ba người đánh giá trên Trustpilot là chủ máy trên Vast AI cho biết, vào tháng 7 và tháng 8 năm 2026, bộ phận hỗ trợ đã trả lời họ về sự cố với một máy đang cho thuê. Một người nói để có câu trả lời đầu tiên phải trao đổi qua lại vài lần."
-  source: "11ba1cd13acf"
+  text: "Ba người đánh giá trên Trustpilot là chủ máy trên Vast.ai cho biết, vào tháng 7 và tháng 8 năm 2026, bộ phận hỗ trợ đã trả lời họ về sự cố với một máy đang cho thuê. Một người nói để có câu trả lời đầu tiên phải trao đổi qua lại vài lần."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter là một nền tảng chia sẻ băng thông có trên Windows, Mac, Linux và Android. Họ tuyên bố trả tới $1/GB băng thông chia sẻ với ngưỡng thanh toán tối thiểu $20. Nền tảng hoạt động tương tự các ứng dụng chia sẻ băng thông truyền thống, định tuyến lưu lượng hợp pháp qua các kết nối dân cư.\n"
   source: "4c6a5b747327"

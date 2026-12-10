@@ -127,7 +127,7 @@ platforms: [docker, windows, macos, linux, android, ios]
 collector:
   type: api
   notes: "JWT auth via POST /api/v1/users/tokens (email+password), then GET /api/v1/users/me/balance-dashboard"
-  credential_hint: "Use your IPRoyal Pawns account email and password (same as <a href='https://pawns.app' target='_blank'>pawns.app</a>)."
+  credential_hint: "Use your IPRoyal Pawns account email and password."
 
 payout:
   model: internal
@@ -183,7 +183,7 @@ rating:
       feature.
     longevity: Pawns.app says it discontinued its bandwidth-sharing program in 2026.
   cons:
-  - text: The privacy policy names the operator, Pawns Ltd (company 16043795 in England and
+  - text: The privacy policy names the operator, PAWNS.APP LTD (company 16043795 in England and
       Wales), which Companies House shows was incorporated on 28 October 2024, under
       three years ago.
     criterion: longevity

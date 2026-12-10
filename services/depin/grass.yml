@@ -74,7 +74,7 @@ collector:
   # stand still for days between settlements.
   quiet_days: 10
   notes: "Dashboard API at app.grass.io. Auth via session token. Points visible in dashboard."
-  credential_hint: "Log in at <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, press F12 → Application → Local Storage, copy the <b>accessToken</b> value."
+  credential_hint: "Sign in to your Grass dashboard, press F12 → Application → Local Storage, copy the <b>accessToken</b> value."
 
 payout:
   model: internal
@@ -109,8 +109,8 @@ obligations:
     loss: Grass keeps every Stage 2 allocation not claimed by 22 Jan 2027, and the window can close
       earlier once all allocations are claimed.
     how: Sign in on your Grass dashboard with the account you used in Stage 2, activate the
-      Grass Wallet, open the Allocation tab and confirm. Claim only on your Grass
-      dashboard. No Stage 2 points? Mute this reminder.
+      Grass Wallet, open the Allocation tab and confirm. Claim only on app.grass.io.
+      No Stage 2 points? Mute this reminder.
     url: https://app.grass.io/dashboard
     when: {date: "2027-01-22"}
     warn_days: [60, 30, 7, 1]

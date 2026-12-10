@@ -245,7 +245,6 @@ rating:
       $5 minimum.
     criterion: earnings_realism
     kind: user_reports
-    source: https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US
     checked_on: "2026-12-09"
   - text: The Trees App domain was registered in March 2025.
     criterion: longevity
@@ -258,12 +257,11 @@ rating:
       (18 July).
     criterion: payout_record
     kind: user_reports
-    source: https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US
     checked_on: "2026-12-09"
   - text: Cash-outs start at $5 and can go to PayPal, a bank account or gift cards.
     criterion: payout_terms
     kind: terms
-    source: https://www.trees.app/
+    source: https://www.trees.app/llms.txt
     checked_on: "2026-12-09"
   - text: The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price
       comparison and search-results monitoring.

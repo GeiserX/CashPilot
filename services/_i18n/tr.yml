@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "Bakiye Bytelixir'de tutulur; cüzdan adresi her ödeme talebine yazılır, konteynerde asla saklanmaz."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> adresinde <b>Remember Me seçeneğini işaretleyerek</b> oturum açın, F12'ye basın → Application → sol kenar çubuğunda <b>Cookies</b> öğesini genişletin → <code>https://dash.bytelixir.com</code> öğesine tıklayın, ardından üç değeri kopyalayın: <b>bytelixir_session</b>, <b>remember_web_…</b> (bu önekle başlayan uzun olan) ve <b>XSRF-TOKEN</b>. Oturum çerezi tek başına, kopyaladıktan yaklaşık iki saat sonra sona erer; bu yüzden veri toplama aynı öğleden sonra durur. remember_web çerezi bir yıl geçerlidir ve çalışmaya devam etmesini sağlayan odur."
-  source: "5a3362c1c9fa"
+  text: "Bytelixir panelinde <b>Remember Me seçeneğini işaretleyerek</b> oturum açın, F12'ye basın → Application → sol kenar çubuğunda <b>Cookies</b> öğesini genişletin → Bytelixir sitesinin kaydı öğesine tıklayın, ardından üç değeri kopyalayın: <b>bytelixir_session</b>, <b>remember_web_…</b> (bu önekle başlayan uzun olan) ve <b>XSRF-TOKEN</b>. Oturum çerezi tek başına, kopyaladıktan yaklaşık iki saat sonra sona erer; bu yüzden veri toplama aynı öğleden sonra durur. remember_web çerezi bir yıl geçerlidir ve çalışmaya devam etmesini sağlayan odur."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "Kârlarının %50'si, ömür boyu"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir, Nisan 2023'te çalışır durumdaki Android ve Windows kazanç uygulamasını belgeledi."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore, eşler arası bir GPU pazarıdır. NVIDIA GPU'lu bir Linux makineyi listelersiniz, kendi spot ve isteğe bağlı fiyatlarınızı belirlersiniz ve kiracılar üzerinde kendi Docker konteynerlerini çalıştırır. Yalnızca kiralandığı dakikalar için CLORE, BTC, USDT veya USDC olarak ödeme alırsınız. Barındırma için Ubuntu 22.04 veya daha yenisi (ya da HiveOS) çalıştıran bir x86_64 makine, çalışan bir NVIDIA sürücüsü ve indirme ile yüklemede en az 100 Mbps gerekir. AMD GPU'lar desteklenmez.\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai, eşler arası bir GPU pazarıdır. NVIDIA GPU'lu bir Linux makineyi listelersiniz, kendi spot ve isteğe bağlı fiyatlarınızı belirlersiniz ve kiracılar üzerinde kendi Docker konteynerlerini çalıştırır. Yalnızca kiralandığı dakikalar için CLORE, BTC, USDT veya USDC olarak ödeme alırsınız. Barındırma için Ubuntu 22.04 veya daha yenisi (ya da HiveOS) çalıştıran bir x86_64 makine, çalışan bir NVIDIA sürücüsü ve indirme ile yüklemede en az 100 Mbps gerekir. AMD GPU'lar desteklenmez.\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "GPU pazarı - NVIDIA GPU'larınızı kiraya verin, ödeme CLORE, BTC veya USD stablecoin ile"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "Bakiye EarnApp'te tutulur; Amazon/Wise/PayPal'a çekilir."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a> adresinde oturum açın, F12'ye basın → Application → Cookies, <b>oauth-refresh-token</b> değerini kopyalayın."
-  source: "9058ca90793f"
+  text: "EarnApp panelinde oturum açın, F12'ye basın → Application → Cookies, <b>oauth-refresh-token</b> değerini kopyalayın."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "Kazançlarının %10'u, ömür boyu, onların kazancına ek olarak ödenir"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "Koşullar, cihazların yapay zeka çıkarımı dahil yönetilen işlem gücü işlerini de destekleyebileceğini açıklar."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM, internet bant genişliğinizi paylaşmanız için size ödeme yapar. Kazanç toplayıcı, Supabase üzerinden e-posta/şifre kimlik doğrulaması kullanır. Kolay dağıtılan hafif bir Docker imajı vardır (Docker istemcisi ayrı bir UUID token kullanır).\n"
-  source: "455c15b3b607"
+  text: "Earn.fm, internet bant genişliğinizi paylaşmanız için size ödeme yapar. Kazanç toplayıcı, Supabase üzerinden e-posta/şifre kimlik doğrulaması kullanır. Kolay dağıtılan hafif bir Docker imajı vardır (Docker istemcisi ayrı bir UUID token kullanır).\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "Bant genişliği paylaşımı - e-posta/şifre ile giriş, hafif istemci"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API Anahtarı"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "EarnFM panelinde oturum açın → profil simgenize tıklayın (sağ üst) → Account Settings → API Key değerini kopyalayın (UUID biçiminde)"
-  source: "fbb0730eacee"
+  text: "Earn.fm panelinde oturum açın → profil simgenize tıklayın (sağ üst) → Account Settings → API Key değerini kopyalayın (UUID biçiminde)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Görece yeni bir platform. Kazanç konuma ve bant genişliği kullanılabilirliğine göre değişir."
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "Minimum $15. Yöntemler: BEP20 veya Polygon üzerinde USDT ($1 ücret) ya da TRC20 ($3 ücret), PayPal, en az $15 değerinde Amazon veya Starbucks hediye kartları ya da transfer ücretleri düşülerek en az $1.000 tutarında banka havalesi. İlk ödemeden önce, ödeme makbuzlarında kullanılan bir fatura profili (yasal ad ve adres) doldurursunuz."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "Bakiye EarnFM'de tutulur; talep üzerine çekilir."
-  source: "04bc012d4729"
+  text: "Bakiye Earn.fm'de tutulur; talep üzerine çekilir."
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Earn.fm hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> girişiyle aynı)."
-  source: "cd2a625dffa6"
+  text: "Earn.fm hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "Kazançlarının %10'u, ömür boyu"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "$5 başlangıç bakiyesi"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "Bant genişliği. EarnFM, kullanmadığınız internet bant genişliğinizi proxy ağı üzerinden satar (kullanım koşulları InfiniteProxies'in işletme koşullarına bağlantı verir)."
-  source: "bd65d947d19b"
+  text: "Bant genişliği. Earn.fm, kullanmadığınız internet bant genişliğinizi proxy ağı üzerinden satar (kullanım koşulları InfiniteProxies'in işletme koşullarına bağlantı verir)."
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "Evet. Alıcılar proxy trafiğini IP adresiniz üzerinden yönlendirir ve EarnFM alıcıların nasıl denetlendiğini yayımlamaz."
-  source: "9a1de061562a"
+  text: "Evet. Alıcılar proxy trafiğini IP adresiniz üzerinden yönlendirir ve Earn.fm alıcıların nasıl denetlendiğini yayımlamaz."
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "Hesabınızın e-posta adresi, API token'ınız, IP adresiniz ve bant genişliği kullanımınız. İlk ödemeden önce yasal adınızı ve adresinizi içeren bir fatura profili doldurmanız gerekir; istemci kapalı kaynaklıdır."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "İlk ödemeden önce yasal adınızı ve adresinizi içeren bir fatura profili doldurursunuz."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "2025'teki değerlendirmelere göre e-posta ve Discord üzerindeki destek yanıt vermiyor; Trustpilot, EarnFM'in olumsuz yorumlara yanıt vermediğini belirtiyor."
-  source: "de8cee3f2221"
+  text: "2025'teki değerlendirmelere göre e-posta ve Discord üzerindeki destek yanıt vermiyor; Trustpilot, Earn.fm'in olumsuz yorumlara yanıt vermediğini belirtiyor."
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM, para çekmeden önce en az $15 gerektirir. PayPal ödemeleri Tremendous üzerinden tahsil edilir."
-  source: "f4cf77a82b53"
+  text: "Earn.fm, para çekmeden önce en az $15 gerektirir. PayPal ödemeleri Tremendous üzerinden tahsil edilir."
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM, bant genişliğini veri bilimcilerin kullandığını söylüyor. Kimlerin erişime hak kazandığını açıklamaz."
-  source: "f5464cbd6d52"
+  text: "Earn.fm, bant genişliğini veri bilimcilerin kullandığını söylüyor. Kimlerin erişime hak kazandığını açıklamaz."
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "EarnFM'in iOS gizlilik beyanına göre uygulama iletişim bilgilerini ve tanılama verilerini toplayabilir. Geliştirici, iletişim verilerini pazarlama için kullanabilir."
-  source: "824af409c748"
+  text: "Earn.fm'in iOS gizlilik beyanına göre uygulama iletişim bilgilerini ve tanılama verilerini toplayabilir. Geliştirici, iletişim verilerini pazarlama için kullanabilir."
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM kendi Docker imajını yayımlar: earnfm/earnfm-client."
-  source: "dd24a860c836"
+  text: "Earn.fm kendi Docker imajını yayımlar: earnfm/earnfm-client."
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "Birçok EarnFM kullanıcısı ödemelerini aldığını bildiriyor; bunlar arasında ilk para çekme işlemini 2026'da bildiren iki kullanıcı da var."
-  source: "90f1c9f026fb"
+  text: "Birçok Earn.fm kullanıcısı ödemelerini aldığını bildiriyor; bunlar arasında ilk para çekme işlemini 2026'da bildiren iki kullanıcı da var."
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "Listelenen satıcı TeraShift GmbH'dir. EarnFM'in App Store sürüm geçmişi 2023'e kadar uzanır."
-  source: "2bfbe43b7e86"
+  text: "Listelenen satıcı TeraShift GmbH'dir. Earn.fm'in App Store sürüm geçmişi 2023'e kadar uzanır."
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher, otomatik bir surfbar aracılığıyla web sitelerini ziyaret ederek kredi kazandığınız bir trafik değişim platformudur. Tarayıcı eklentisi olarak çalışır. Geleneksel bir bant genişliği paylaşım hizmeti değildir; web sitelerinde otomatik olarak gezinerek trafik oluşturur.\n"
   source: "d634f4bfa5b6"
@@ -887,8 +887,8 @@ grass.payout.notes:
   text: "Puanlar birikir. 2. aşama USDC ödülünü Grass panelinden talep et. Önceki dağıtımlar GRASS ile yapıldı."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage, <b>accessToken</b> değerini kopyalayın."
-  source: "67fc88ee45fb"
+  text: "Grass panelinde oturum açın, F12'ye basın → Application → Local Storage, <b>accessToken</b> değerini kopyalayın."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "Doğrudan davet ettiklerinizin çalışma süresi puanlarının %20'si, ikinci seviyede %10, üçüncü seviyede %5"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "En geç 22 Ocak 2027 tarihine kadar talep edilmeyen her Stage 2 payı Grass'ta kalır ve tüm paylar talep edildiğinde süre daha erken kapanabilir."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2'de kullandığınız hesapla Grass paneli'da oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca Grass paneli üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
-  source: "20bf0f87d1a9"
+  text: "Stage 2'de kullandığınız hesapla Grass panelinde oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca app.grass.io üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Web kazıma için bant genişliği. Grass, yapay zekâ eğitimi için veri kümeleri oluşturmak amacıyla herkese açık web kazıma isteklerini ev bağlantınız üzerinden yönlendirir."
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "Bakiye Honeygain'de tutulur; talep üzerine çekilir."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Honeygain hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a> ile aynı)."
-  source: "fd0be22aeb14"
+  text: "Honeygain hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain modunda %30"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Bakiye IdlePay'de tutulur; talep üzerine USDT olarak çekilir. Zincir her para çekme işleminde ayrıca seçilir."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın (<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> ile aynı). İki faktörlü oturum açma toplayıcı tarafından desteklenmez."
-  source: "0ef07b797c83"
+  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın. İki faktörlü oturum açma toplayıcı tarafından desteklenmez."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "Davet edilenin kazandığının %10'u; IdlePay tarafından ayrıca ve süre sınırı olmadan ödenir, davet edilen 3 kişinin her biri $1 kazandıktan sonra başlar"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "Lehtar cüzdanı dağıtımdan SONRA, TequilAPI veya düğüm WebUI'si üzerinden ayarlanır -- bir ortam değişkeniyle değil; bu yüzden konteyner tanımından okunamaz."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "MystNodes hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> ile aynı)."
-  source: "33e956b7b9ad"
+  text: "MystNodes hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "Nitelikli arkadaşlarınızın aylık kazancının seviyeye göre %1 ile %5'i (bir arkadaş ayda 14 gün çalışınca nitelik kazanır; yalnızca konut IP'leri)"
   source: "0988f6e5e5c1"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "Bakiye PacketStream'de tutulur; talep üzerine çekilir."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a> adresinde oturum açın, F12'ye basın → Application → Cookies, <b>auth</b> çerezinin değerini kopyalayın (bir JWT'dir)."
-  source: "15bae9d455f5"
+  text: "PacketStream panelinde oturum açın, F12'ye basın → Application → Cookies, <b>auth</b> çerezinin değerini kopyalayın (bir JWT'dir)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "Bant genişliği kazançlarının %20'si (sınırlı süreli Packeter bonusu)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "Koşullar, Passive App'in hatalı, güncel olmayan veya eksik hesap bilgileri nedeniyle birikmiş kazançları iptal etmesine izin verir."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Koşullar, sözleşme tarafı olarak PassiveApp'u gösterir ve yasal bir şirket adı vermez."
-  source: "eb71b7582b3d"
+  text: "Şartlar işletmeciyi yalnızca alan adıyla tanımlıyor ve şirket adını belirtmiyor."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App, hatalı, güncel olmayan veya eksik olduğunu düşündüğü bilgiler nedeniyle bir hesabı askıya alır veya kapatırsa birikmiş kazançları iptal edebilir."
   source: "0ca0385cbab5"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Bakiye ProxyRack'te tutulur; talep üzerine çekilir."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> adresinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın."
-  source: "9cde1b608918"
+  text: "ProxyRack panelinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın."
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack, HESAP başına 500 cihaz sınırı belgeler ve IP başına bir sınır belirtmez. Veri merkezi IP'leri kabul edilir ancak daha düşük bir ücret sınıfına alınır."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Bakiye Repocket'te tutulur; talep üzerine çekilir."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı)."
-  source: "3f68808f6d02"
+  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "Davet edilen kişi $7 kazandığında $2, ardından ömür boyu kazancının %5'i"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide, hesap bilgilerinin hatalı veya eksik olduğuna inanırsa birikmiş kazançları iptal edebilir."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide'ın koşulları operatörü yalnızca Spide olarak tanımlar."
-  source: "05e954e5994c"
+  text: "Şartlar işletmeciyi yalnızca alan adıyla tanımlıyor ve şirket adını belirtmiyor."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide'ın koşulları, uygulamasının sunucularda veya VPN ya da proxy'lerle kullanılmasını yasaklar."
   source: "dd88a607f49c"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "Profilin ödeme ayarlarında kaydedilen zincirde (Solana, TON, Arbitrum veya Tron) USDT ya da banka havalesi. Adres konteynerde değil, Traffmonetizer'ın ayarlarında durur."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage → <b>authToken</b> değeri (yaklaşık 54 karakter: rakamlar, bir <code>|</code>, ardından harfler ve rakamlar)."
-  source: "8e328668bca3"
+  text: "Traffmonetizer panelinde oturum açın, F12'ye basın → Application → Local Storage → <b>authToken</b> değeri (yaklaşık 54 karakter: rakamlar, bir <code>|</code>, ardından harfler ve rakamlar)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "Talep ettikleri her ödemenin %10'u"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork, settlement v2 ödüllerini sizin adınıza talep ederken ağ ücretini kendisi öder."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI, NVIDIA GPU'nuzu AI/ML araştırmacılarına ve geliştiricilerine kiraya verdiğiniz bir GPU bulut pazarıdır. Saatlik fiyatlarınızı kendiniz belirlediğiniz, Docker tabanlı bir platformdur. Bir RTX 3090 kiralandığında tipik olarak saatte $0.20-0.40 kazanır. Güncel sürücülere sahip bir NVIDIA GPU ve sabit bir internet bağlantısı gerektirir. Gelir büyük ölçüde GPU modeline, fiyatlandırma stratejisine ve piyasa talebine bağlıdır.\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai, NVIDIA GPU'nuzu AI/ML araştırmacılarına ve geliştiricilerine kiraya verdiğiniz bir GPU bulut pazarıdır. Saatlik fiyatlarınızı kendiniz belirlediğiniz, Docker tabanlı bir platformdur. Bir RTX 3090 kiralandığında tipik olarak saatte $0.20-0.40 kazanır. Güncel sürücülere sahip bir NVIDIA GPU ve sabit bir internet bağlantısı gerektirir. Gelir büyük ölçüde GPU modeline, fiyatlandırma stratejisine ve piyasa talebine bağlıdır.\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "GPU pazarı - fiyatlarınızı kendiniz belirleyin, RTX 3090 saatte ~$0.20-0.40"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "API Anahtarı"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "Panodan alınan Vast AI ev sahibi API anahtarı"
-  source: "ba45721517e7"
+  text: "Panodan alınan Vast.ai ev sahibi API anahtarı"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "Kiralandığında RTX 3090 saatte ~$0.20-0.40, RTX 4090 saatte ~$0.40-0.80. Kullanım oranı değişkendir. NVIDIA GPU, Linux ana makine, Docker ve nvidia-container-toolkit gerektirir. Fiyatlarınızı kendiniz belirleyin."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "Haftalık (cuma günleri)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Kazançlar Vast AI bakiyesinde birikir. Wise, PayPal veya Stripe ile çekin."
-  source: "10ea0f363d07"
+  text: "Kazançlar Vast.ai bakiyesinde birikir. Wise, PayPal veya Stripe ile çekin."
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "Bir ev sahibi yalnızca kiralandığı sürece kazanır ve Vast'ın bir tüketici GPU'su için verdiği rakamlar kiralama türüne ve güvenilirlik puanına bağlıdır."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI, müşterilerin GPU'ları nasıl kiraladığını açıklar. Pazar rehberi ise kiracıları nasıl denetlediğini açıklamaz."
-  source: "2147a84608e3"
+  text: "Vast.ai, müşterilerin GPU'ları nasıl kiraladığını açıklar. Pazar rehberi ise kiracıları nasıl denetlediğini açıklamaz."
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Vast AI'nin pazar gizlilik politikası, kapsamlı iletişim, demografik ve ödeme verisi toplandığını belirtir."
-  source: "6a3f217b3e18"
+  text: "Vast.ai'nin pazar gizlilik politikası, kapsamlı iletişim, demografik ve ödeme verisi toplandığını belirtir."
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "Vast AI'nin kamuya açık olarak dosyalanmış barındırma sözleşmesi, ev sahiplerine barındırma yazılımının kaynak koduna erişim vermez."
-  source: "d32f7da8992d"
+  text: "Vast.ai'nin kamuya açık olarak dosyalanmış barındırma sözleşmesi, ev sahiplerine barındırma yazılımının kaynak koduna erişim vermez."
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI, ticari ödeme alabilen bir ödeme sağlayıcısında doğrulanmış bir hesap gerektirir."
-  source: "a508b01fe531"
+  text: "Vast.ai, ticari ödeme alabilen bir ödeme sağlayıcısında doğrulanmış bir hesap gerektirir."
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI, makine kurulumu ve sorun giderme için ev sahiplerini Discord'daki diğer operatörlere yönlendirir."
-  source: "3e72d187f1a6"
+  text: "Vast.ai, makine kurulumu ve sorun giderme için ev sahiplerini Discord'daki diğer operatörlere yönlendirir."
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Vast'a göre ev sahibinin belirlediği ücret, hiçbir ücret kesilmeden aldığı ücrettir."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "Ödemeler, $20 minimumdan itibaren Wise, PayPal veya Stripe ile yapılır ve haftalık faturalandırılır; daha küçük bir bakiye bir sonraki haftaya devreder."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI, bir Linux sunucusundan barındırmayı belgeler."
-  source: "7d51e4cb7211"
+  text: "Vast.ai, bir Linux sunucusundan barındırmayı belgeler."
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI 2016'da şirket olarak kuruldu ve pazarı 2018'de başlattı."
-  source: "d83a66acffb1"
+  text: "Vast.ai 2016'da şirket olarak kuruldu ve pazarı 2018'de başlattı."
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vast AI'de ev sahipliği yapan üç Trustpilot yorumcusu, Temmuz ve Ağustos 2026'da desteğin barındırdıkları bir makinedeki sorunla ilgili kendilerine yanıt verdiğini bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
-  source: "11ba1cd13acf"
+  text: "Vast.ai'de ev sahipliği yapan üç Trustpilot yorumcusu, Temmuz ve Ağustos 2026'da desteğin barındırdıkları bir makinedeki sorunla ilgili kendilerine yanıt verdiğini bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Paylaşılan bant genişliği için GB başına $1'a kadar ödeme yaptığını ve minimum ödeme eşiğinin $20 olduğunu iddia eder. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
   source: "4c6a5b747327"
