@@ -271,20 +271,23 @@ def _holds_the_raw_socket(svc: dict, compose: dict) -> bool:
     for mount in svc.get("volumes") or []:
         if "docker.sock" in str(mount):
             return True
-        # Interpolate first: a ${VAR:-default} has a colon of its own.
-        if isinstance(mount, dict):
-            source = _interpolate(mount.get("source", ""), {}, unset=UNSET_VAR)
-        else:
-            source = _interpolate(mount, {}, unset=UNSET_VAR).split(":", 1)[0]
-        if source in named:
-            # A named volume, unless its driver binds or points at a host folder.
-            vol = named[source] or {}
-            opts = vol.get("driver_opts") or {}
-            if "device" not in opts and "bind" not in str(opts.get("o", "")):
-                continue
-            source = _interpolate(opts.get("device", ""), {}, unset=UNSET_VAR)
-        if _is_raw_socket(source):
-            return True
+        # Interpolate first: a ${VAR:-default} has a colon of its own. Read an
+        # unset variable both ways: as Compose does (empty, so "${X}/run" is
+        # /run) and as a sentinel (so "${X}" or "${X}run" alone still counts).
+        for unset in ("", UNSET_VAR):
+            if isinstance(mount, dict):
+                source = _interpolate(mount.get("source", ""), {}, unset=unset)
+            else:
+                source = _interpolate(mount, {}, unset=unset).split(":", 1)[0]
+            if source in named:
+                # A named volume, unless its driver binds or points at a host folder.
+                vol = named[source] or {}
+                opts = vol.get("driver_opts") or {}
+                if "device" not in opts and "bind" not in str(opts.get("o", "")):
+                    continue
+                source = _interpolate(opts.get("device", ""), {}, unset=unset)
+            if _is_raw_socket(source):
+                return True
     return False
 
 
@@ -363,6 +366,8 @@ def test_the_raw_socket_check_sees_every_way_in():
         {"volumes": ["$SOCK:/var/run/docker.sock"]},
         {"volumes": ["${HOST_RUN}:/host-run"]},
         {"volumes": ["${HOST_RUN}run:/host-run"]},
+        {"volumes": ["${HOST_RUN}/run:/host-run"]},
+        {"volumes": ["${X}/var/run:/host-run"]},
         {"volumes": [{"type": "bind", "source": "${HOST_RUN}", "target": "/host-run"}]},
         {"volumes": ["/var/./run/../run:/host-run"]},
         # A named volume whose driver binds or points at a host folder.
