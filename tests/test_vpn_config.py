@@ -218,11 +218,26 @@ class TestRefused:
             "a b:1",
             "127.0.0.1:51820",
             "999.1.1.1:1",
+            "vpn.example.net:²",
+            "vpn.example.net:５１８２０",
         ],
     )
     def test_bad_endpoint(self, endpoint):
         with pytest.raises(VpnConfigError):
             parse_wireguard(_with(PROVIDER, "Endpoint = vpn.example.net:51820", f"Endpoint = {endpoint}"))
+
+    @pytest.mark.parametrize("field", ["PrivateKey", "PresharedKey", "PublicKey"])
+    def test_a_key_wg_would_refuse_is_refused_here_too(self, field):
+        # The same 32 bytes, but the last character sets bits base64 drops:
+        # Python decodes it, wg refuses it and prints it to its log.
+        good = {"PrivateKey": PRIV, "PresharedKey": PSK, "PublicKey": PUB}[field]
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        last = alphabet.index(good[42])
+        odd = good[:42] + alphabet[last ^ 1] + "="  # flips a bit base64 drops
+        assert base64.b64decode(odd, validate=True) == base64.b64decode(good)
+        with pytest.raises(VpnConfigError) as exc:
+            parse_wireguard(_with(PROVIDER, f"{field} = {good}", f"{field} = {odd}"))
+        assert odd not in _code(exc) and odd[:20] not in _code(exc)
 
     def test_ipv6_endpoint(self):
         with pytest.raises(VpnConfigError) as exc:

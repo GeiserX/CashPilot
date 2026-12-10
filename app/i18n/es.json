@@ -1747,6 +1747,18 @@
     "text": "Quien vea la frase semilla puede gastar los fondos de esta billetera. Introduce tu contraseña para verla.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} no puede funcionar a través de {proxy}: un archivo WireGuard es un túnel, y ese túnel ya se usa en otro lugar, o {name} necesita un túnel propio. Añade para ello un segundo proxy WireGuard con otro archivo de tu proveedor de VPN.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Este proxy no puede convertirse en una VPN WireGuard: sus copias funcionan en más de un túnel, y un archivo WireGuard es un túnel. Quita copias hasta que compartan un equipo y ninguna funcione sola, o añade un nuevo proxy WireGuard.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Esta VPN tiene copias, así que una prueba iniciaría un segundo túnel con el mismo archivo WireGuard, y el servidor VPN solo mantiene uno: las copias perderían su conexión. La fila de cada copia muestra la salida que obtiene.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "El worker respondió sin una copia de seguridad.",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "Pega el archivo WireGuard que te dio tu proveedor de VPN, o elígelo con Seleccionar archivo.",
-    "source": "754acdc1bf5c"
+    "text": "Pega el archivo WireGuard que te dio tu proveedor de VPN, o elígelo en «O elige el archivo .conf».",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub no puede distinguir el host del nombre de usuario en esta línea. Escríbela como URL: socks5://user:password@host:port.",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "Pega el archivo WireGuard o elígelo con Seleccionar archivo.",
-    "source": "6b4146f87a4a"
+    "text": "Pega el archivo WireGuard, o elígelo en «O elige el archivo .conf».",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "El Endpoint es una dirección IPv6. El túnel funciona sobre IPv4: pide a tu proveedor de VPN un archivo con un endpoint IPv4 o con nombre de host.",

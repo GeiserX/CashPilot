@@ -1747,6 +1747,18 @@
     "text": "Siapa pun yang melihat frasa pemulihan dapat membelanjakan isi dompet ini. Masukkan kata sandi Anda untuk melihatnya.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} tidak bisa berjalan lewat {proxy}: satu file WireGuard adalah satu tunnel, dan tunnel itu sudah dipakai di tempat lain, atau {name} butuh tunnel sendiri. Tambahkan proxy WireGuard kedua untuknya, dengan file lain dari penyedia VPN Anda.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Proxy ini tidak bisa menjadi VPN WireGuard: salinannya berjalan di lebih dari satu tunnel, dan satu file WireGuard adalah satu tunnel. Hapus salinan sampai semuanya berbagi satu box dan tidak ada yang berjalan sendiri, atau tambahkan proxy WireGuard baru.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "VPN ini punya salinan, jadi tes akan memulai tunnel kedua dengan file WireGuard yang sama, dan server VPN hanya menyimpan satu: salinannya akan kehilangan koneksi. Baris tiap salinan menunjukkan jalur keluar yang didapatnya.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Worker menjawab tanpa cadangan.",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "Tempel file WireGuard yang diberikan penyedia VPN Anda, atau pilih dengan \"Pilih File\".",
-    "source": "754acdc1bf5c"
+    "text": "Tempel file WireGuard dari penyedia VPN Anda, atau pilih di \"Atau pilih file .conf\".",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub tidak dapat membedakan host dari nama pengguna di baris ini. Tulis sebagai URL: socks5://user:password@host:port.",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "Tempel file WireGuard atau pilih dengan \"Pilih File\".",
-    "source": "6b4146f87a4a"
+    "text": "Tempel file WireGuard, atau pilih di \"Atau pilih file .conf\".",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint berupa alamat IPv6. Terowongan berjalan di IPv4: minta file dengan endpoint berupa IPv4 atau nama host kepada penyedia VPN Anda.",

@@ -565,7 +565,7 @@ What this means for each Docker earner the catalog had refused before:
 | --- | --- |
 | URnetwork, ProxyBase | Runs. Each copy gets its own data volume. |
 | Bitping | Runs after you tick `NET_RAW`. |
-| Mysterium | Runs through a Tailscale exit node only, after you tick `NET_ADMIN`, `/dev/net/tun` and no inbound connections. |
+| Mysterium | Runs through a Tailscale exit node or a WireGuard VPN, after you tick `NET_ADMIN`, `/dev/net/tun` and no inbound connections. |
 | Storj, Sia, Anyone Protocol | Refused: each needs a published port for inbound connections. |
 | SRBMiner-Multi and every Kryptex Pool entry (Ergo, Pearl, Quai, Quantus, Ravencoin, Xelis) | Refused: they need the GPU. |
 | EarnApp | Refused: its terms forbid running it in Docker, a VM or hosting. |
@@ -1018,8 +1018,20 @@ A WireGuard proxy sends its copies through a VPN server. Most VPN providers
 let you download a WireGuard file for one server: a `.conf` with an
 `[Interface]` and a `[Peer]` section. Pick one server in your provider's app
 or site, download its file, then paste it into **WireGuard file** or pick it
-with **Choose file**. Each proxy is one server. For a second exit, add the
-file of a second server as a second proxy.
+under **Or pick the .conf file**. Each proxy is one server. For a second exit,
+add the file of a second server as a second proxy.
+
+One file is one tunnel. The VPN server keeps one connection per file and
+answers only the last one it heard, so two tunnels with the same file knock
+each other off. A WireGuard proxy therefore carries the copies of one tunnel:
+copies that share it on one box, or one copy that runs alone (a copy that
+needs `NET_ADMIN`, `NET_RAW` or the tun device, or a routed service). For
+another box or another copy that runs alone, download a second file from
+your provider and add it as a second proxy. **Test** is refused while the proxy
+has copies, because it would start a second tunnel; each copy's
+row shows the exit it gets. When a copy is replaced (a restart with a new
+file, a move), the new tunnel can overlap the old one for a few seconds,
+and the copy may lose its connection briefly.
 
 ![The WireGuard proxy form after a save: the file is stored, and only the server, tunnel address, resolver, MTU and the start of the server's key show](images/screenshots/proxy-wireguard.png)
 
@@ -1030,8 +1042,9 @@ first 8 characters of the server's public key. A new file replaces the stored
 one. With no new file, an edit keeps it.
 
 CashPilotClub reads the file itself and never runs `wg-quick`. It takes only
-the keys it knows, and refuses the file with the key's name when it holds
-anything else:
+the keys it knows. It refuses a file that holds anything else, and names the
+key for the keys in this table, or the line number for any other key or
+section, so no text from the file is shown back:
 
 | Key | What happens |
 |---|---|
@@ -1071,15 +1084,16 @@ The tunnel is the same tunnel as for the other kinds
   tick that nobody can reach it there.
 
 `scripts/vpn_leak_test.sh` proves this against a real Docker daemon and a
-WireGuard server of its own, with a made-up internet that never touches the
-real one. With the server stopped, wg0 deleted, the hold loop stopped or
-killed, or the firewall changed, the earner reaches nothing, and a capture on
-the tunnel's real interface sees only WireGuard's own packets to the server.
-The earner's own UDP to the server's port is caught there too. It reaches no
-LAN address, no gateway, nothing on the VPN's own network and no name that
-points at a private address, and a lookup of a random name never shows up as
-a plain DNS packet on the box. The same checks against a tunnel opened on
-purpose see the leak.
+WireGuard server of its own, with a made-up internet. While the tunnel runs,
+and with the server stopped, the earner reaches no LAN address, no gateway,
+nothing on the VPN's own network and no name that points at a private
+address, and a capture on the tunnel's real interface sees only WireGuard's
+own packets to the server. The earner's own UDP to the server's port is
+caught there too. A lookup of a random name never shows up as a plain DNS
+packet on the box. With wg0 deleted, the hold loop stopped or killed, or the
+firewall changed, the tunnel ends, wg0 goes and the earner reaches nothing.
+The escape check, the capture and the DNS check, run against a tunnel opened
+on purpose, see the leak.
 
 The worker's host needs the `wireguard` kernel module. Linux has it built in
 since 5.6, and most NAS systems ship it. Where it is missing, the start fails

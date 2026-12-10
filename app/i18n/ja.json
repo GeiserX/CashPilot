@@ -1747,6 +1747,18 @@
     "text": "シードフレーズを見た人はだれでも、このウォレットの資金を使えます。表示するにはパスワードを入力してください。",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} は {proxy} 経由で実行できません。WireGuard ファイル 1 つはトンネル 1 つで、そのトンネルは既に別の場所で使われているか、{name} が専用のトンネルを必要とします。VPN プロバイダーの別のファイルで、2 つ目の WireGuard プロキシを追加してください。",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "このプロキシは WireGuard VPN にできません。コピーが複数のトンネルで動いており、WireGuard ファイル 1 つはトンネル 1 つです。コピーが 1 台のボックスを共有し、単独で動くものがなくなるまでコピーを削除するか、新しい WireGuard プロキシを追加してください。",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "この VPN にはコピーがあるため、テストすると同じ WireGuard ファイルで 2 つ目のトンネルが起動しますが、VPN サーバーは 1 つしか保持しません。コピーの接続が切れてしまいます。各コピーの行に、そのコピーが得る出口が表示されます。",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "ワーカーはバックアップなしで応答しました。",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "VPN プロバイダーから渡された WireGuard ファイルを貼り付けるか、「ファイルを選択」で選んでください。",
-    "source": "754acdc1bf5c"
+    "text": "VPN プロバイダーから受け取った WireGuard ファイルを貼り付けるか、「または .conf ファイルを選択」で選んでください。",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub はこの行でホストとユーザー名を区別できません。URL 形式で書いてください: socks5://user:password@host:port",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "WireGuard ファイルを貼り付けるか、「ファイルを選択」で選んでください。",
-    "source": "6b4146f87a4a"
+    "text": "WireGuard ファイルを貼り付けるか、「または .conf ファイルを選択」で選んでください。",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint が IPv6 アドレスです。トンネルは IPv4 で動作するため、Endpoint が IPv4 アドレスかホスト名のファイルを VPN プロバイダーに依頼してください。",

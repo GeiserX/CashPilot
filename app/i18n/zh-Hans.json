@@ -1747,6 +1747,18 @@
     "text": "任何看到助记词的人都可以花掉这个钱包里的资金。请输入你的密码以查看。",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} 无法通过 {proxy} 运行：一个 WireGuard 文件就是一条隧道，而这条隧道已在别处使用，或者 {name} 需要自己的隧道。请为它添加第二个 WireGuard 代理，使用 VPN 提供商给你的另一个文件。",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "此代理无法改为 WireGuard VPN：它的副本运行在不止一条隧道中，而一个 WireGuard 文件就是一条隧道。请删除副本，直到它们共用一台设备且没有单独运行的副本，或添加一个新的 WireGuard 代理。",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "此 VPN 已有副本，测试会用同一个 WireGuard 文件启动第二条隧道，而 VPN 服务器只保留一条：副本会断开连接。每个副本的行会显示它获得的出口。",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "工作节点的回应中没有备份。",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "粘贴 VPN 提供商给你的 WireGuard 文件，或通过“选择文件”选取。",
-    "source": "754acdc1bf5c"
+    "text": "粘贴 VPN 提供商给你的 WireGuard 文件，或在“或选择 .conf 文件”中选取。",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub 无法区分这一行中的主机和用户名。请写成 URL：socks5://user:password@host:port。",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "粘贴 WireGuard 文件，或通过“选择文件”选取。",
-    "source": "6b4146f87a4a"
+    "text": "粘贴 WireGuard 文件，或在“或选择 .conf 文件”中选取。",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint 是 IPv6 地址。隧道运行在 IPv4 上：请向 VPN 提供商索取 Endpoint 为 IPv4 地址或主机名的文件。",

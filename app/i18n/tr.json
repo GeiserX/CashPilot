@@ -1747,6 +1747,18 @@
     "text": "Kurtarma ifadesini gören herkes bu cüzdandaki parayı harcayabilir. Görmek için parolanızı girin.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name}, {proxy} üzerinden çalışamaz: bir WireGuard dosyası bir tüneldir ve bu tünel zaten başka yerde kullanılıyor ya da {name} kendi tünelini istiyor. Bunun için VPN sağlayıcınızdan başka bir dosyayla ikinci bir WireGuard proxy ekleyin.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Bu proxy WireGuard VPN olamaz: kopyaları birden fazla tünelde çalışıyor ve bir WireGuard dosyası bir tüneldir. Kopyalar tek bir kutuyu paylaşana ve hiçbiri tek başına çalışmayana kadar kopya kaldırın ya da yeni bir WireGuard proxy ekleyin.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Bu VPN'in kopyaları var; bir test aynı WireGuard dosyasıyla ikinci bir tünel başlatır ve VPN sunucusu yalnızca birini tutar: kopyalar bağlantılarını kaybeder. Her kopyanın satırı aldığı çıkışı gösterir.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Worker yedek olmadan yanıt verdi.",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "VPN sağlayıcınızın verdiği WireGuard dosyasını yapıştırın veya Dosya Seç ile seçin.",
-    "source": "754acdc1bf5c"
+    "text": "VPN sağlayıcınızın verdiği WireGuard dosyasını yapıştırın ya da \"Ya da .conf dosyasını seçin\" altından seçin.",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub bu satırda ana makineyi kullanıcı adından ayırt edemiyor. Satırı URL olarak yazın: socks5://user:password@host:port.",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "WireGuard dosyasını yapıştırın veya Dosya Seç ile seçin.",
-    "source": "6b4146f87a4a"
+    "text": "WireGuard dosyasını yapıştırın ya da \"Ya da .conf dosyasını seçin\" altından seçin.",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint bir IPv6 adresi. Tünel IPv4 üzerinde çalışır: VPN sağlayıcınızdan endpoint'i IPv4 adresi veya ana makine adı olan bir dosya isteyin.",

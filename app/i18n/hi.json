@@ -1747,6 +1747,18 @@
     "text": "जो भी सीड फ़्रेज़ देख ले, वह इस वॉलेट से ख़र्च कर सकता है। इसे देखने के लिए अपना पासवर्ड डालें।",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} {proxy} से नहीं चल सकता: एक WireGuard फ़ाइल एक टनल है, और वह टनल पहले से कहीं और इस्तेमाल हो रही है, या {name} को अपनी अलग टनल चाहिए। इसके लिए अपने VPN प्रदाता की दूसरी फ़ाइल से दूसरा WireGuard प्रॉक्सी जोड़ें।",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "यह प्रॉक्सी WireGuard VPN नहीं बन सकता: इसकी कॉपियाँ एक से ज़्यादा टनल में चल रही हैं, और एक WireGuard फ़ाइल एक टनल है। कॉपियाँ तब तक हटाएँ जब तक वे एक ही बॉक्स साझा न करें और कोई अकेले न चले, या नया WireGuard प्रॉक्सी जोड़ें।",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "इस VPN की कॉपियाँ हैं, इसलिए टेस्ट उसी WireGuard फ़ाइल से दूसरी टनल शुरू करेगा, और VPN सर्वर सिर्फ़ एक रखता है: कॉपियों का कनेक्शन टूट जाएगा। हर कॉपी की पंक्ति में वह एग्ज़िट दिखता है जो उसे मिलता है।",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "वर्कर ने बिना बैकअप के जवाब दिया।",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "आपके VPN प्रदाता ने जो WireGuard फ़ाइल दी है उसे पेस्ट करें, या \"फ़ाइल चुनें\" से उसे चुनें।",
-    "source": "754acdc1bf5c"
+    "text": "अपने VPN प्रदाता से मिली WireGuard फ़ाइल पेस्ट करें, या उसे \"या .conf फ़ाइल चुनें\" में चुनें।",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub इस लाइन में होस्ट और उपयोगकर्ता नाम में फ़र्क नहीं कर पा रहा। इसे URL के रूप में लिखें: socks5://user:password@host:port।",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "WireGuard फ़ाइल पेस्ट करें या \"फ़ाइल चुनें\" से उसे चुनें।",
-    "source": "6b4146f87a4a"
+    "text": "WireGuard फ़ाइल पेस्ट करें, या उसे \"या .conf फ़ाइल चुनें\" में चुनें।",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint एक IPv6 पता है। टनल IPv4 पर चलता है: अपने VPN प्रदाता से ऐसी फ़ाइल माँगें जिसका endpoint IPv4 पता या होस्ट नाम हो।",

@@ -1747,6 +1747,18 @@
     "text": "من يرى العبارة السرية يمكنه إنفاق ما في هذه المحفظة. أدخل كلمة المرور لرؤيتها.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "لا يمكن تشغيل {name} عبر {proxy}: ملف WireGuard الواحد نفق واحد، وهذا النفق مستخدم بالفعل في مكان آخر، أو يحتاج {name} إلى نفق خاص به. أضف له وكيل WireGuard ثانيًا بملف آخر من مزوّد VPN.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "لا يمكن تحويل هذا الوكيل إلى VPN من نوع WireGuard: نسخه تعمل في أكثر من نفق، وملف WireGuard الواحد نفق واحد. احذف نسخًا حتى تتشارك جهازًا واحدًا ولا تعمل أي منها وحدها، أو أضف وكيل WireGuard جديدًا.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "لهذا الـ VPN نسخ، لذا سيبدأ الاختبار نفقًا ثانيًا بملف WireGuard نفسه، وخادم VPN يحتفظ بنفق واحد فقط: ستفقد النسخ اتصالها. يعرض صف كل نسخة المخرج الذي تحصل عليه.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "ردّ العامل دون نسخة احتياطية.",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "الصق ملف WireGuard الذي أعطاك إياه مزوّد VPN، أو اختره بزر «اختيار ملف».",
-    "source": "754acdc1bf5c"
+    "text": "الصق ملف WireGuard الذي أعطاك إياه مزوّد VPN، أو اختره من «أو اختر ملف .conf».",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "لا يستطيع CashPilotClub تمييز المضيف من اسم المستخدم في هذا السطر. اكتبه بصيغة URL: socks5://user:password@host:port.",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "الصق ملف WireGuard أو اختره بزر «اختيار ملف».",
-    "source": "6b4146f87a4a"
+    "text": "الصق ملف WireGuard، أو اختره من «أو اختر ملف .conf».",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "قيمة Endpoint عنوان IPv6. النفق يعمل على IPv4: اطلب من مزوّد VPN ملفًا تكون نقطة النهاية فيه عنوان IPv4 أو اسم مضيف.",

@@ -1747,6 +1747,18 @@
     "text": "Chiunque veda la frase seed può spendere i fondi di questo wallet. Inserisci la tua password per vederla.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} non può passare per {proxy}: un file WireGuard è un tunnel, e quel tunnel è già usato altrove, oppure {name} ha bisogno di un tunnel tutto suo. Aggiungi per questo un secondo proxy WireGuard, con un altro file del tuo provider VPN.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Questo proxy non può diventare una VPN WireGuard: le sue copie girano in più di un tunnel, e un file WireGuard è un tunnel. Rimuovi copie finché condividono un solo box e nessuna gira da sola, oppure aggiungi un nuovo proxy WireGuard.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Questa VPN ha delle copie, quindi un test avvierebbe un secondo tunnel con lo stesso file WireGuard, e il server VPN ne tiene uno solo: le copie perderebbero la connessione. La riga di ogni copia mostra l'uscita che ottiene.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Il worker ha risposto senza un backup.",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "Incolla il file WireGuard che ti ha dato il tuo fornitore VPN, oppure selezionalo con Scegli file.",
-    "source": "754acdc1bf5c"
+    "text": "Incolla il file WireGuard che ti ha dato il tuo provider VPN, oppure sceglilo in «Oppure scegli il file .conf».",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub non riesce a distinguere l'host dal nome utente in questa riga. Scrivila come URL: socks5://user:password@host:port.",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "Incolla il file WireGuard o selezionalo con Scegli file.",
-    "source": "6b4146f87a4a"
+    "text": "Incolla il file WireGuard, oppure sceglilo in «Oppure scegli il file .conf».",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "L'Endpoint è un indirizzo IPv6. Il tunnel funziona su IPv4: chiedi al tuo fornitore VPN un file con un endpoint IPv4 o con un nome host.",

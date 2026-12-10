@@ -2450,15 +2450,21 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   function fillCopyForm() {
-    const ws = document.getElementById('copy-worker');
     const ps = document.getElementById('copy-proxy');
-    const keep = ws.value;
-    ws.innerHTML = copyBoxes().map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('') || `<option value="">${t('fleet.copy.no_box')}</option>`;
-    if (keep && [...ws.options].some((o) => o.value === keep)) ws.value = keep;
     // The 60 s refresh keeps what the owner chose (and fillNeeds their ticks).
     const keepProxy = ps.value;
     ps.innerHTML = _proxies.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     if (keepProxy && _proxies.some((p) => String(p.id) === keepProxy)) ps.value = keepProxy;
+    fillCopyWorkers();
+  }
+
+  // The boxes that can run the chosen proxy: a WireGuard one needs a newer worker.
+  function fillCopyWorkers() {
+    const ws = document.getElementById('copy-worker');
+    const proxy = _proxies.find((p) => String(p.id) === document.getElementById('copy-proxy').value);
+    const keep = ws.value;
+    ws.innerHTML = copyBoxes(proxy && proxy.kind).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('') || `<option value="">${t('fleet.copy.no_box')}</option>`;
+    if (keep && [...ws.options].some((o) => o.value === keep)) ws.value = keep;
     fillSlugs();
   }
 
@@ -2732,7 +2738,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
   document.getElementById('copy-worker').addEventListener('change', fillSlugs);
   document.getElementById('copy-slug').addEventListener('change', fillNeeds);
   // Another proxy changes which services already have a copy through it.
-  document.getElementById('copy-proxy').addEventListener('change', fillSlugs);
+  document.getElementById('copy-proxy').addEventListener('change', fillCopyWorkers);
   document.getElementById('copy-needs').addEventListener('change', (ev) => { if (ev.target.matches('input[data-ack]')) syncTicks(); });
   document.getElementById('copy-explain-hide').addEventListener('click', () => setExplainHidden(true));
   ['copy-explain-show', 'copy-explain-show-lead'].forEach((id) => document.getElementById(id).addEventListener('click', () => setExplainHidden(false)));
@@ -2879,7 +2885,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (btn.dataset.act === 'add-proxy') { editForm(null); reveal('proxy-form-box'); return; }
     if (btn.dataset.act === 'add-copy') {
       document.getElementById('copy-proxy').value = btn.dataset.proxy;
-      fillSlugs();
+      fillCopyWorkers();
       reveal('proxy-copy-box');
       return;
     }

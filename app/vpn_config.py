@@ -6,7 +6,8 @@ wg-quick, and it hands the tunnel a clean file for ``wg setconf`` that holds
 only keys, never a command.
 
 An allowlist, not a blocklist. Every section and key is one this module knows;
-anything else is refused by name, so a file that wg-quick would run a command
+a known key that would do harm is refused by name and anything else by its
+line number, so a file that wg-quick would run a command
 from (PreUp, PostUp, PreDown, PostDown) or that would change how the tunnel
 routes (Table, FwMark, SaveConfig) never gets as far as the tunnel. An error
 names the key or the line number, never a value, since the file holds a
@@ -98,7 +99,9 @@ def _wg_key(value: str, what: str) -> str:
         raw = base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError):
         raw = b""
-    if len(value) != 44 or len(raw) != 32:
+    # Canonical only: base64 decoding ignores the low bits of the last
+    # character, wg does not, and wg prints a key it refuses to the log.
+    if len(value) != 44 or len(raw) != 32 or base64.b64encode(raw).decode() != value:
         raise VpnConfigError(t("err.vpn_config.bad_key", key=what))
     return value
 
@@ -200,7 +203,8 @@ def parse_wireguard(text: str) -> WireGuard:
     if endpoint.startswith("["):
         raise VpnConfigError(t("err.vpn_config.endpoint_ipv6"))
     host, sep, port = endpoint.rpartition(":")
-    if not sep or not _HOST_RE.match(host) or not port.isdigit() or not 1 <= int(port) <= 65535:
+    # ASCII digits only: str.isdigit() takes "²", which int() refuses.
+    if not sep or not _HOST_RE.match(host) or not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
         raise VpnConfigError(t("err.vpn_config.bad_endpoint"))
     if re.fullmatch(r"[0-9.]+", host) and _unicast_v4(host) is None:
         raise VpnConfigError(t("err.vpn_config.bad_endpoint"))

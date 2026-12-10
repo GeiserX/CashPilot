@@ -198,6 +198,11 @@ wireguard)
     # earner cannot set a mark, because it has no CAP_NET_ADMIN here (one that
     # holds it, or CAP_NET_RAW, runs behind a gate).
     WG_MARK=0x43500
+    # Every lookup goes to the VPN's resolver, not only those sent to
+    # Docker's 127.0.0.11: on the default bridge the container's resolver is
+    # the host's, often on the LAN, which the rules below drop. WireGuard's
+    # own packets are left alone, so a server on port 53 still works.
+    DNS_ALL="meta mark != $WG_MARK meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET"
     EGRESS_RULE="oifname \"$DEV\" meta mark $WG_MARK ip daddr $PROXY_IP udp dport $PROXY_PORT accept"
     # The VPN carries every address. Private and tailnet ones would reach the
     # VPN server's own network, so they stay closed, IPv6 too. The one
@@ -226,6 +231,7 @@ table inet cashpilot {
         type nat hook output priority -150; policy accept;
         ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET
         ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET
+        ${DNS_ALL:-}
     }
     # A lookup sent to 127.0.0.11 keeps its loopback source after the DNAT
     # above. The container is created with route_localnet=1 so the kernel
@@ -406,7 +412,8 @@ elif [ "$KIND" = wireguard ]; then
     trap 'ip link del wg0 2>/dev/null || true' EXIT
     ip link add wg0 type wireguard 2>/dev/null ||
         die "this host cannot make a WireGuard interface. Load the wireguard module on the host (modprobe wireguard), or run this copy through a SOCKS5 or HTTP proxy"
-    wg setconf wg0 "$S/wg_conf" || die "wg setconf refused the WireGuard keys"
+    # wg prints a key it refuses; its message would land in this container's log.
+    wg setconf wg0 "$S/wg_conf" 2>/dev/null || die "wg setconf refused the WireGuard keys"
     wg set wg0 fwmark "$WG_MARK" peer "$WG_PEER" endpoint "$PROXY_IP:$PROXY_PORT" || die "could not point WireGuard at its server"
     ip addr add "$WG_ADDRESS" dev wg0
     # No IPv6 on wg0: the container is created with

@@ -1747,6 +1747,18 @@
     "text": "Ang sinumang makakita ng seed phrase ay makakagastos ng wallet na ito. Ilagay ang password mo para makita ito.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "Hindi maaaring tumakbo ang {name} sa {proxy}: ang isang WireGuard file ay isang tunnel, at ginagamit na ang tunnel na iyon sa ibang lugar, o kailangan ng {name} ng sariling tunnel. Magdagdag ng pangalawang WireGuard proxy para dito, gamit ang ibang file mula sa VPN provider mo.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Hindi maaaring maging WireGuard VPN ang proxy na ito: tumatakbo ang mga kopya nito sa higit sa isang tunnel, at ang isang WireGuard file ay isang tunnel. Mag-alis ng mga kopya hanggang magkakasama sila sa iisang box at walang tumatakbong mag-isa, o magdagdag ng bagong WireGuard proxy.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "May mga kopya ang VPN na ito, kaya magsisimula ang test ng pangalawang tunnel gamit ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server: mawawalan ng koneksyon ang mga kopya. Ipinapakita ng row ng bawat kopya ang exit na nakukuha nito.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Sumagot ang worker nang walang backup.",
     "source": "c8db7983c5f3"
@@ -7364,8 +7376,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "I-paste ang WireGuard file na ibinigay ng VPN provider mo, o piliin ito gamit ang Choose file.",
-    "source": "754acdc1bf5c"
+    "text": "I-paste ang WireGuard file na ibinigay ng VPN provider mo, o piliin ito sa \"O piliin ang .conf file\".",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "Hindi matukoy ng CashPilotClub kung alin ang host at alin ang user name sa linyang ito. Isulat ito bilang URL: socks5://user:password@host:port.",
@@ -7808,8 +7820,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "I-paste ang WireGuard file o piliin ito gamit ang Choose file.",
-    "source": "6b4146f87a4a"
+    "text": "I-paste ang WireGuard file, o piliin ito sa \"O piliin ang .conf file\".",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "IPv6 address ang Endpoint. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na IPv4 o host name ang endpoint.",
