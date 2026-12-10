@@ -2975,15 +2975,14 @@ body.gate { display: flex; flex-direction: column; }
 /* Code with a copy button that never sits on the text */
 .codebox { display: flex; align-items: flex-start; gap: 8px; background: var(--bg-input); border: 1px solid var(--border-color);
   margin: 6px 0 8px; max-width: 800px; padding: 6px 6px 6px 12px; }
+/* break-spaces, not pre-wrap: pre-wrap lets a space at the end of a wrapped
+   line hang past the box, and a long snippet (the README badge) wraps at one. */
 .codebox pre { flex: 1 1 auto; min-width: 0; margin: 0; padding: 3px 0; font-size: var(--fs-2); line-height: 1.5; color: var(--text-primary);
-  white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: none; }
+  white-space: break-spaces; overflow-wrap: anywhere; background: none; border: none; }
 .codebox .btn { flex: none; }
 .s-share { border-top: 1px solid var(--border-color); padding-top: 12px; }
 .s-share .sub-h + .s-sum { margin-bottom: 4px; }
 .s-share .codebox + .sub-h { margin-top: 14px; }
-/* A snippet broken at any character can end a fraction of a pixel past its
-   box at 320 px; the padding keeps that fraction inside. */
-.s-share .codebox pre { padding-right: 2px; }
 
 /* Tables inside cards */
 .s-table { width: 100%; border-collapse: collapse; }
