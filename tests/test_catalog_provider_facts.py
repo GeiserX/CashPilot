@@ -59,3 +59,14 @@ def test_an_existing_bitping_deployment_moves_to_the_new_mount_on_redeploy():
     }
     merged, _ = main._merge_recorded_spec(catalog_spec, recorded, {}, {})
     assert merged["volumes"] == {"bitping-data": {"bind": "/root/.bitpingd", "mode": "rw"}}
+
+
+def test_storj_asks_for_a_550gb_disk_for_its_500gb_minimum():
+    """Storj's minimum shared space is 500 GB, on a disk of at least 550 GB (10% overhead).
+
+    https://storj.dev/node/concepts: "The minimum storage shared requirement is
+    500 GB, meaning you need a disk of at least 550 GB to allow for the 10%
+    overhead." (checked 2026-12-09). The catalog states the disk size.
+    """
+    storj = _service("storage/storj.yml")
+    assert storj["requirements"]["min_storage"] == "550GB"

@@ -157,6 +157,9 @@ requirements:
   note_column: devices_per_ip
   min_bandwidth: "5 Mbps upload"
   gpu: false
+  # Storj: "The minimum storage shared requirement is 500 GB, meaning you need a
+  # disk of at least 550 GB to allow for the 10% overhead."
+  # https://storj.dev/node/concepts (checked 2026-12-09). This is the disk size.
   min_storage: "550GB"
 
 payment:
