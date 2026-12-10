@@ -190,7 +190,7 @@ rating:
     kind: terms
     source: https://pawns.app/privacy-policy/
     checked_on: "2026-11-06"
-  - text: Pawns says it discontinued bandwidth sharing in 2026.
+  - text: Pawns.app says it discontinued bandwidth sharing in 2026.
     criterion: longevity
     kind: terms
     source: https://pawns.app/llm-info/
@@ -224,13 +224,13 @@ rating:
     kind: terms
     source: https://pawns.app/terms-of-use/
     checked_on: "2026-11-04"
-  - text: We waited about four weeks to be paid after Pawns disabled our account by mistake.
+  - text: We waited about four weeks to be paid after Pawns.app disabled our account by mistake.
     criterion: payout_record
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
     checked_on: "2026-12-03"
-  - text: Pawns disabled our account seven hours after we requested a payout. It later said the
-      closure was a mistake.
+  - text: Pawns.app disabled our account seven hours after we requested a payout. It later said the closure
+      was a mistake.
     criterion: account_safety
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
@@ -241,7 +241,7 @@ rating:
     kind: terms
     source: https://pawns.app/privacy-policy/
     checked_on: "2026-12-03"
-  - text: Pawns answered our appeal after four weeks and three messages.
+  - text: Pawns.app answered our appeal after four weeks and three messages.
     criterion: support
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
