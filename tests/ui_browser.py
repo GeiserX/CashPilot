@@ -13,8 +13,10 @@ and CASHPILOT_UI_TEST_PORT to pin the first of the three ports the demo takes.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -71,6 +73,23 @@ def _wait_up(url: str, proc: subprocess.Popen, deadline: float) -> None:
     raise RuntimeError(f"{url} did not answer in time")
 
 
+def stop_server(proc: subprocess.Popen, timeout: float = 30) -> None:
+    """Stop the demo server started with start_new_session=True.
+
+    SIGTERM first, so the wrapper stops its two companion servers itself. If it
+    has not exited in time, kill the wrapper with everything it started.
+    """
+    proc.terminate()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Killing only the wrapper would skip its cleanup and leave both
+        # companions serving while the teardown removes their data.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=10)
+
+
 @pytest.fixture(scope="module")
 def demo_url(tmp_path_factory):
     """The seeded owner UI, served for this module's tests and stopped after them."""
@@ -100,12 +119,7 @@ def demo_url(tmp_path_factory):
         tail = (data.parent / "serve.log").read_text(errors="replace")[-3000:]
         pytest.fail(f"{err}\n{tail}")
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=10)
+        stop_server(proc)
         log.close()
         for suffix in ("-fresh", "-empty"):
             shutil.rmtree(f"{data}{suffix}", ignore_errors=True)
