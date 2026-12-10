@@ -22,7 +22,7 @@ Open the CashPilot web UI, go to **Catalog**, and add each service you want to k
 | EarnApp | Device UUID (`sdk-node-...`) | Reusing your existing UUID keeps the device linked to your EarnApp dashboard. |
 | Honeygain | Account email and password | CashPilot also uses these for earnings tracking if you add them under **Settings → Earnings collection**. |
 | IPRoyal Pawns | Account email and password | Same login works for deployment and earnings collection. |
-| Earn.fm | UUID API key | Found in `app.earn.fm` → Account Settings. |
+| Earn.fm | UUID API key | Open **Account Settings** in your Earn.fm dashboard. |
 | Traffmonetizer | Application token | Found in the Traffmonetizer dashboard. |
 | PacketStream | CID | Found in the PacketStream dashboard. |
 | Repocket | Account email and API key | Found in the Repocket dashboard. |

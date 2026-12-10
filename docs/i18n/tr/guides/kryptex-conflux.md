@@ -1,5 +1,5 @@
 ---
-source_hash: be62d8972528
+source_hash: fa55f7b41828
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Havuz sayfasında kabul edilen payları kontrol edin.
+[Havuz sayfasında kabul edilen payları kontrol edin.](https://pool.kryptex.com/cfx)
 
 - Madenci ücreti 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex havuz ücreti 1% (PPS+). Kazılan para biriminde minimum ödeme 1 CFX.

@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 163a6b8b48f2
 ---
 # money4band からの移行 { #moving-from-money4band }
 
@@ -86,7 +86,7 @@ money4band でオフにしたアプリは、チェックなしで表示されま
 
 | money4band のアプリ | 理由 |
 |---|---|
-| `proxybase` | money4band は ProxyBase の古いクライアントをユーザー ID で動かします。CashPilot が動かすのは現在のクライアントで、proxybase.org の Access Token が必要です。 |
+| `proxybase` | money4band は ProxyBase の古いクライアントをユーザー ID で動かします。CashPilot が動かすのは現在のクライアントで、ProxyBase のダッシュボード の Access Token が必要です。 |
 | `urnetwork` | money4band はセッショントークンを保持します。CashPilot は URnetwork にメールアドレスとパスワードでサインインします。 |
 | `grass` | Grass はブラウザー拡張として動きます。CashPilot は Grass のダッシュボードのアクセストークンを使って、追跡するだけです。 |
 | `gradient`、`dawn`、`teneo`、`titan`、`spide`、`wipter` | CashPilot はこれらを追跡しますが、デプロイするコンテナはありません。 |

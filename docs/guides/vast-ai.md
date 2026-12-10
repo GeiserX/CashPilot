@@ -1,14 +1,14 @@
-# Vast AI
+# Vast.ai
 
 > **Category:** GPU Compute | **Status:** Active
 >
-> **Website:** [Vast AI](https://cloud.vast.ai/?ref_id=452772)
+> **Website:** [Vast.ai](https://cloud.vast.ai/?ref_id=452772)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ## Description
 
-Vast AI is a GPU cloud marketplace where you rent out your NVIDIA GPU to AI/ML researchers and developers. Docker-native platform where you set your own hourly prices. An RTX 3090 typically earns $0.20-0.40/hr when rented. Requires an NVIDIA GPU with recent drivers and a stable internet connection. Revenue depends heavily on GPU model, pricing strategy, and market demand.
+Vast.ai is a GPU cloud marketplace where you rent out your NVIDIA GPU to AI/ML researchers and developers. Docker-native platform where you set your own hourly prices. An RTX 3090 typically earns $0.20-0.40/hr when rented. Requires an NVIDIA GPU with recent drivers and a stable internet connection. Revenue depends heavily on GPU model, pricing strategy, and market demand.
 
 ## Earning Estimates
 
@@ -36,16 +36,16 @@ Vast AI is a GPU cloud marketplace where you rent out your NVIDIA GPU to AI/ML r
 
 ### 1. Create an account
 
-Sign up at [Vast AI](https://cloud.vast.ai/?ref_id=452772).
+Sign up at [Vast.ai](https://cloud.vast.ai/?ref_id=452772).
 
 <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ### 2. Run it outside CashPilot
 
-CashPilot cannot deploy Vast AI. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run Vast AI's host software on a Linux machine with a GPU. CashPilot does not read Vast AI earnings either, so check them in the provider's dashboard.
+CashPilot cannot deploy Vast.ai. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run Vast.ai's host software on a Linux machine with a GPU. CashPilot does not read Vast.ai earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 
-None. The catalog has no Docker image for Vast AI.
+None. The catalog has no Docker image for Vast.ai.
 
-The catalog defines a `VAST_API_KEY` field (your Vast AI host API key), but nothing in CashPilot reads it yet.
+The catalog defines a `VAST_API_KEY` field (your Vast.ai host API key), but nothing in CashPilot reads it yet.
