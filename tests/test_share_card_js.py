@@ -33,10 +33,11 @@ vm.runInNewContext(src, { window, Number, Math, Object });
 const C = window.CPShareCard;
 const job = JSON.parse(process.argv[process.argv.length - 1]);
 const texts = [];
+const aligns = [];
 const noop = () => {};
-const ctx = new Proxy({}, {
+const ctx = new Proxy({ direction: job.dir || 'inherit', textAlign: 'start' }, {
   get(target, prop) {
-    if (prop === 'fillText') return (s) => texts.push(String(s));
+    if (prop === 'fillText') return (s) => { texts.push(String(s)); aligns.push(target.textAlign); };
     if (prop === 'measureText') return (s) => ({ width: String(s).length * 10 });
     if (prop === 'createLinearGradient') return () => ({ addColorStop: noop });
     if (prop in target) return target[prop];
@@ -57,6 +58,7 @@ if (job.mode !== undefined) {
   out.model = m;
   C.draw(ctx, m, text, null);
   out.texts = texts;
+  out.aligns = aligns;
 }
 out.size = [C.W, C.H];
 console.log(JSON.stringify(out));
@@ -108,11 +110,12 @@ def test_amounts_fall_into_fixed_ranges():
 
 def test_the_split_rounds_to_five_and_folds_small_shares_into_other():
     got = _run({"split": REAL["byCategory"]})["split"]
-    # 20.13/36.83 = 54.7%, 9.9 = 26.9%, 6.1 = 16.6%, 0.7 = 1.9% -> other.
+    # 20.13/36.83 = 54.7%, 9.9 = 26.9%, 6.1 = 16.6%, 0.7 = 1.9% -> other, kept at 5.
     assert got == [
         {"category": "bandwidth", "pct": 55},
         {"category": "mining", "pct": 25},
         {"category": "storage", "pct": 15},
+        {"category": "other", "pct": 5},
     ]
     assert _run({"split": {}})["split"] == []
     assert _run({"split": {"weird": 3, "bandwidth": 1}})["split"] == [
@@ -189,3 +192,184 @@ def test_a_deployed_row_without_a_category_label_takes_the_catalogs():
     assert resp.status_code == 200, resp.text
     row = next(r for r in resp.json() if r["slug"] == "honeygain")
     assert row["category"] == "bandwidth"
+
+
+def test_a_small_positive_share_stays_as_other_after_rounding():
+    # 976 + 24: mining is 2.4%, folds into Other, and rounds to 0. Other must stay,
+    # or the card says bandwidth is all of it.
+    assert _run({"split": {"bandwidth": 976, "mining": 24}})["split"] == [
+        {"category": "bandwidth", "pct": 95},
+        {"category": "other", "pct": 5},
+    ]
+    # REAL's depin share (1.9%) is folded, not dropped.
+    assert _run({"split": REAL["byCategory"]})["split"][-1] == {"category": "other", "pct": 5}
+
+
+def test_the_card_draws_left_aligned_text_on_a_right_to_left_page():
+    # An Arabic page has dir="rtl"; canvas starts text at "start", so text drawn at
+    # PAD would run off the left edge. Every fillText must be left-aligned.
+    got = _run({"mode": "range", "real": REAL, "dir": "rtl"})
+    assert got["aligns"] and set(got["aligns"]) == {"left"}, got["aligns"]
+
+
+_APP_HARNESS = r"""
+const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
+const scenario = process.argv[process.argv.length - 1];
+const from = src.indexOf('  // ---- Share card (app/static/js/share_card.js)');
+const to = src.indexOf('  async function loadDashboardStats(');
+if (from < 0 || to < 0) { console.log(JSON.stringify({ error: 'share section moved' })); process.exit(0); }
+const section = src.slice(from, to);
+const names = [...section.matchAll(/^  (?:async )?function (\w+)\(/gm)].map((m) => m[1]);
+
+const deferred = () => { let resolve; const p = new Promise((r) => { resolve = r; }); return { p, resolve }; };
+const draws = [];
+const blobs = [];
+const listeners = {};
+let mode = 'sample';
+const els = {};
+const el = (id) => (els[id] ||= {
+  id, hidden: true, disabled: false, inert: true, classList: { add() {}, remove() {}, contains() { return false; } },
+  getContext: () => ({}), toBlob: (cb) => { blobs.push(id); },
+  focus() {}, querySelectorAll: () => [],
+});
+let apiGate = null;
+let fontsGate = null;
+const doc = {
+  documentElement: { lang: 'en' },
+  getElementById: (id) => el(id),
+  querySelector: (sel) => {
+    if (sel.includes(':checked')) return { value: mode };
+    if (sel.includes('[value="sample"]')) return { set checked(v) { if (v) mode = 'sample'; } };
+    return null;
+  },
+  addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
+  createElement: () => ({ click() {}, remove() {} }),
+  body: { appendChild() {} },
+  get fonts() { return { ready: fontsGate ? fontsGate.p : Promise.resolve() }; },
+  activeElement: null,
+  contains: () => true,
+};
+class FakeImage { decode() { return Promise.resolve(); } }
+const env = {
+  api: (url) => (apiGate ? apiGate.p : Promise.resolve({})).then(() => (url.includes('deployed') ? [] : { month: 37, total_workers: 2 })),
+  _exchangeRates: {},
+  t: (k) => k,
+  categoryLabel: (c) => c,
+  openModal: () => {},
+  document: doc,
+  window: { CPShareCard: { model: (m) => ({ mode: m }), draw: (ctx, m) => draws.push(m.mode) } },
+  Image: FakeImage,
+  URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} },
+  setTimeout,
+};
+const api = new Function(...Object.keys(env), `${section}\n return { ${names.join(', ')} };`)(...Object.values(env));
+const pick = (m) => { mode = m; (listeners.change || []).forEach((fn) => fn({ target: { name: 'share-mode' } })); };
+const tick = () => new Promise((r) => setImmediate(r));
+const closeShare = () => (listeners['cp-modal-closed'] || []).forEach((fn) => fn({ target: { id: 'share-modal' } }));
+
+(async () => {
+  const out = {};
+  if (scenario === 'stale') {
+    api.openShareCard();
+    await tick();
+    draws.length = 0;
+    apiGate = deferred();
+    pick('range');            // waits on the API
+    await tick();
+    pick('sample');           // finishes first
+    await tick(); await tick();
+    apiGate.resolve();        // the older range render finishes last
+    await tick(); await tick(); await tick();
+    out.draws = draws.slice();
+    out.final = mode;
+  } else if (scenario === 'download') {
+    fontsGate = deferred();
+    api.openShareCard();
+    await tick();
+    out.disabledWhileDrawing = el('share-download').disabled === true;
+    const done = api.downloadShareCard();
+    await tick();
+    out.blobsBeforeDraw = blobs.length;
+    fontsGate.resolve();
+    await done; await tick();
+    out.draws = draws.slice();
+    out.blobsAfterDraw = blobs.length;
+    out.disabledAfter = el('share-download').disabled === true;
+  } else if (scenario === 'hang') {
+    fontsGate = deferred();   // the web fonts never finish loading
+    api.openShareCard();
+    await new Promise((r) => setTimeout(r, 3400));
+    out.draws = draws.slice();
+    out.disabledAfter = el('share-download').disabled === true;
+  } else if (scenario === 'close') {
+    apiGate = deferred();
+    api.openShareCard();
+    await tick();
+    draws.length = 0;
+    pick('range');
+    await tick();
+    closeShare();
+    apiGate.resolve();
+    await tick(); await tick(); await tick();
+    out.draws = draws.slice();
+  }
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.log(JSON.stringify({ error: String(e && e.stack || e) })); });
+"""
+
+
+def _app(scenario: str) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [node, "-e", _APP_HARNESS, str(APP_JS), scenario],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    got = json.loads(out.stdout)
+    assert "error" not in got, got
+    return got
+
+
+def test_an_older_render_that_finishes_late_does_not_overwrite_the_card():
+    # Range waits on the API; Sample is picked meanwhile and draws first. The
+    # range render must then draw nothing, or the card and the radio disagree.
+    got = _app("stale")
+    assert got["final"] == "sample"
+    assert got["draws"] == ["sample"], got
+
+
+def test_download_waits_for_the_first_render():
+    # The first open waits for the logo and the fonts. A click on Download then
+    # must not save the blank canvas: the button is off, and a call waits.
+    got = _app("download")
+    assert got["disabledWhileDrawing"] is True
+    assert got["blobsBeforeDraw"] == 0
+    assert got["draws"] == ["sample"] and got["blobsAfterDraw"] == 1
+    assert got["disabledAfter"] is False
+
+
+def test_fonts_that_never_load_do_not_hold_the_card_back():
+    # The fonts come from Google Fonts. On a box that blocks it, document.fonts.ready
+    # can wait for the network timeout; the card draws in the fallback font after 3 s.
+    got = _app("hang")
+    assert got["draws"] == ["sample"], got
+    assert got["disabledAfter"] is False
+
+
+def test_closing_the_modal_drops_a_render_in_flight():
+    got = _app("close")
+    assert got["draws"] == [], got
+
+
+def test_the_share_modal_is_a_dialog_kept_out_of_tab_order_while_closed():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    overlay = html[html.index('id="share-modal"') - 40 :]
+    overlay = overlay[: overlay.index('class="modal-header"')]
+    assert 'id="share-modal" inert' in overlay
+    assert 'role="dialog"' in overlay and 'aria-modal="true"' in overlay
+    assert 'aria-labelledby="share-title"' in overlay
+    assert 'id="share-download"' in html
