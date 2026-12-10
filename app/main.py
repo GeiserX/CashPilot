@@ -1636,6 +1636,13 @@ async def _push_account_disabled_alert(kind: str, subject: str, title: str, mess
         _account_disabled_pushes.discard(alert_id)
 
 
+def _release_push_floor(subject: str) -> None:
+    """Release a worker's offline push floor, under the install id too if the phone moved while the push was out."""
+    _worker_last_offline_push.pop(subject, None)
+    if moved := _moved_worker_ids.get(subject):
+        _worker_last_offline_push.pop(moved, None)
+
+
 async def _push_alert(
     kind: str,
     subject: str,
@@ -1681,7 +1688,7 @@ async def _push_alert(
         if kind == "worker":
             # Nothing was pushed, so the floor armed at spawn must not hold back
             # the next outage of this box, which the settings may let through.
-            _worker_last_offline_push.pop(subject, None)
+            _release_push_floor(subject)
         if kind in notify_prefs.WAITS and local is not None and notify_prefs.in_quiet_hours(local):
             # A waiting reminder reached during quiet hours must go out after
             # quiet hours end; keeping its row would suppress it for the full cooldown.
@@ -1709,7 +1716,7 @@ async def _push_alert(
         # retry below would be suppressed for the whole floor window and the
         # "will retry on the next cycle" promise becomes false.
         if kind == "worker":
-            _worker_last_offline_push.pop(subject, None)
+            _release_push_floor(subject)
         try:
             undeduped = await database.delete_alert(alert_id)
         except Exception as exc:  # noqa: BLE001
@@ -3478,6 +3485,24 @@ async def _auto_restart(
     logger.warning("Restarted %s %s on worker %s by itself: %s", slug, copy, wid, " ".join(means)[:300])
 
 
+async def _worker_id_now(w: dict[str, Any], cid: str) -> str:
+    """The id worker row ``w`` has now, its alerts moved to it if it changed.
+
+    The sweep works from a snapshot. A phone can move to its install id
+    (``_move_phone``) after the snapshot and before the alert is stored, and an
+    alert left under the old id would never clear. Read after the write: the
+    move either ran after it and moved the alert itself, or ran before this read.
+    """
+    if w.get("id") is None:
+        return cid
+    row = await database.get_worker(w["id"])
+    now = (row or {}).get("client_id")
+    if not now or now == cid:
+        return cid
+    await database.move_worker_alerts(cid, now)
+    return now
+
+
 @i18n.owner_text
 async def _raise_worker_offline_alert(w: dict[str, Any]) -> None:
     """Record + push + bell an offline worker, keyed by client_id.
@@ -3489,7 +3514,9 @@ async def _raise_worker_offline_alert(w: dict[str, Any]) -> None:
     """
     cid = w.get("client_id") or w["name"]
     msg = t("alert.worker.offline", name=w["name"], minutes=_stale_after_seconds(w) // 60)
-    if alert_id := await database.record_alert("worker", cid, msg):
+    alert_id = await database.record_alert("worker", cid, msg)
+    cid = await _worker_id_now(w, cid)
+    if alert_id:
         # The push floor, checked only on a FRESH row (a deduped record never
         # gets here): a new episode inside the floor keeps its row and bell
         # entry — the dashboard tells the truth — but does not buzz the phone
@@ -14724,15 +14751,26 @@ async def _phone_moved_meanwhile(exc: HTTPException, cid: str, move_to: str) -> 
     drop its own key, and the shared key cannot win it back. Anything else is
     refused as before.
     """
-    if not move_to or exc.status_code != 401:
-        raise exc
-    if await database.get_worker_id(cid) is not None or await database.get_worker_id(move_to) is None:
+    if exc.status_code != 401 or not await _phone_moved_meanwhile_ok(cid, move_to):
         raise exc
     return move_to, ""
 
 
+async def _phone_moved_meanwhile_ok(cid: str, move_to: str) -> bool:
+    """Whether the worker this report looked up as ``cid`` has moved to ``move_to`` since."""
+    if not move_to:
+        return False
+    return await database.get_worker_id(cid) is None and await database.get_worker_id(move_to) is not None
+
+
+#: Old client id -> install id, for each phone moved in this process. A push
+#: spawned under the old id releases its floor under the new one on failure.
+_moved_worker_ids: dict[str, str] = {}
+
+
 def _rename_phone_in_memory(old: str, new: str) -> None:
     """Carry what this process holds about a worker under its old id over to the new one."""
+    _moved_worker_ids[old] = new
     for held in (_worker_online_streak, _worker_last_offline_push, _docker_first_seen, _docker_bell):
         if old in held:
             held[new] = held.pop(old)
@@ -14785,6 +14823,11 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
             state = await _authenticate_worker_heartbeat(request, cid)
         except HTTPException as exc:
             cid, move_to = await _phone_moved_meanwhile(exc, cid, move_to)
+            state = await _authenticate_worker_heartbeat(request, cid)
+        if state == "enroll" and await _phone_moved_meanwhile_ok(cid, move_to):
+            # Its old name is free only because the worker moved: never enrol a
+            # second worker under it. The install id decides, as for any report.
+            cid, move_to = move_to, ""
             state = await _authenticate_worker_heartbeat(request, cid)
         matched_row = request.state.auth_row
     if move_to and state == "ok" and matched_row is not None:
