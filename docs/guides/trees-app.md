@@ -22,7 +22,7 @@ Not proven yet: the only payout reports we found are app-store reviews. Trees Ap
 
 | Requirement | Value |
 |-------------|-------|
-| Residential IP required | Yes |
+| Residential IP required | Yes, inferred: the terms ban VPNs and masked locations but state no residential or datacenter rule |
 | VPS allowed | Not documented |
 | Devices per account | Not documented |
 | Devices per IP | 1 |
