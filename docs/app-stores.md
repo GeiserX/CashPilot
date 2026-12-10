@@ -118,7 +118,7 @@ an exact image digest. TrueNAS's own bots move it to new releases, so it can be
 a few releases behind the newest CashPilot.
 
 Today its worker mounts the Docker socket directly, with no socket proxy. A
-pull request that puts the worker behind the proxy and pins the image tags is
+pull request that puts the worker behind the proxy is
 waiting for review: https://github.com/truenas/apps/pull/6861. Until it is
 merged, install with Docker Compose if you want the proxy
 ([Getting started](getting-started.md)).
