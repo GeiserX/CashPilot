@@ -23,6 +23,7 @@ import base64
 import json
 import os
 import sys
+import unicodedata
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -67,7 +68,10 @@ def main(argv: list[str] | None = None) -> int:
         pem = os.environ[ENV].encode("utf-8")
     else:
         parser.error(f"give --key-file or set {ENV}")
-    name = " ".join((args.name or "").split()) or None
+    raw_name = args.name or ""
+    if any(unicodedata.category(ch) in ("Cc", "Cf") and not ch.isspace() for ch in raw_name):
+        parser.error("--name has control or formatting characters")
+    name = " ".join(raw_name.split()) or None
     if name and len(name) > MAX_NAME_CHARS:
         parser.error(f"--name is longer than {MAX_NAME_CHARS} characters")
     issued = args.date or datetime.now(UTC).date()

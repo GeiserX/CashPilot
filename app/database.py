@@ -81,6 +81,9 @@ SECRET_CONFIG_KEYS = {
     "private_key",
     "keyfile",
     "refresh_token",
+    # The optional supporter key (app/supporter_key.py): masked in GET /api/config
+    # like every other secret, so it never crosses the wire after it is saved.
+    "supporter_key",
 }
 
 
