@@ -942,7 +942,7 @@ def test_a_day_of_another_probe_definition_names_the_update_not_the_node():
     with patch("app.main.time.time", return_value=later):
         hints, _ = _sweep([_row([], definition="another")])
     assert len(hints) == 1 and "another version of CashPilot" in hints[0]
-    assert "Update CashPilot on attic-nas" in hints[0]
+    assert "Update CashPilotClub on attic-nas" in hints[0]
     assert "look at its logs" not in hints[0], "the node is not the problem"
 
 

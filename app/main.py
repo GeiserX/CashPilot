@@ -3332,11 +3332,11 @@ async def _sweep_windowed_signals() -> None:
                     if "socket proxy" in unreadable:
                         advice = ""
                     elif unreadable.startswith(PROBE_OTHER_VERSION):
-                        advice = f" Update CashPilot on {worker_name} and here to the same version."
+                        advice = f" Update CashPilotClub on {worker_name} and here to the same version."
                     else:
                         advice = " Check that the node runs normally and look at its logs."
                     probed.append(
-                        f"CashPilot has not been able to read this node's own API on {worker_name} "
+                        f"CashPilotClub has not been able to read this node's own API on {worker_name} "
                         f"({unreadable}), so part of what it checks on the node is unchecked.{advice}"
                     )
                 if state:
