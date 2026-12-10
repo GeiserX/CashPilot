@@ -161,15 +161,19 @@ shapes have limits:
 
 - `host:port:user:password`: the password is the last field and keeps every
   character, `:` too.
-- `user:password:host:port` and `user:password@host:port`: the password ends
-  at the next `:`, so it cannot hold one.
+- `user:password@host:port`: the user name ends at the first `:` and the
+  password runs to the last `@`, so the password may hold `:` and `@`. The
+  user name cannot hold `:`.
+- `user:password:host:port`: exactly four fields, so the password cannot
+  hold `:`.
 - Separated by commas, tabs or spaces: the line splits at its first three
   separators, so the password keeps any after them, but spaces at its start
   and end are dropped.
 
 The preview shows only that a line has a password, never the password, so it
-cannot show where one was cut. For a password with `:` or with spaces at
-either end, use a URL with the password percent-encoded. In the four-field
+cannot show where one was cut. For a password with spaces at either end, or
+with `:` in the `user:password:host:port` shape, use a URL with the password
+percent-encoded. In the four-field
 shapes the host must be an IPv4 address or a name with a dot. A line that
 still fits two shapes, such as `user.name:1234:gate.example.net:8080` or
 `alice.example:1234:pw@gate.example.net:8080`, is refused rather than
@@ -550,7 +554,8 @@ when the file names none, so the VPN server answers them and your own
 resolver never sees them. Two resolvers cannot be reached through the VPN:
 the VPN server's own address, and an address on the box's own network, such
 as Docker's bridge gateway. For those, lookups go to 1.1.1.1 through the VPN
-instead, and the tunnel's log says so. The firewall judges each answer's address as above.
+instead, and the tunnel's log says so. An isolated copy's lookups go to
+the same resolver as its gate's. The firewall judges each answer's address as above.
 An earner cannot reach the WireGuard server outside the VPN either: only
 WireGuard's marked packets go to it ([WireGuard VPNs](#wireguard-vpns)).
 
@@ -862,6 +867,15 @@ one and restarts it with its copies (see
 **Stop**, then **Start** on one copy on each box. A restart the heartbeat does,
 after a reboot or a Docker restart, uses the settings of the last start.
 
+A WireGuard proxy with copies takes only edits that keep its private key: a
+new name, cap or other settings, or a file for the same key with a new server
+address, resolver or MTU. A file with another private key, or another type,
+is refused while the proxy has copies, stopped ones included, because their
+tunnels still run the old key. Remove the copies first, or add the new file
+as a new proxy. A file with the same key is applied as above, but without the
+throwaway tunnel: a second tunnel with the same key would knock the running
+one off the VPN server, so a failed start puts the old file back instead.
+
 This needs a worker at least as new as the UI; an older worker only looks the
 host name up again, and a copy on it keeps the rest until you remove it and run
 it again.
@@ -1067,7 +1081,7 @@ section, so no text from the file is shown back:
 |---|---|
 | `PrivateKey`, `PublicKey`, `PresharedKey` | Used. Each must be a WireGuard key (44 characters of base64). |
 | `Address` | The first IPv4 address, as `/32`. IPv6 addresses are left out: the tunnel runs on IPv4. A file with no IPv4 address is refused. |
-| `DNS` | The first IPv4 resolver that can answer (not loopback, link-local or multicast). Names and IPv6 resolvers are left out. With none, or with one the VPN cannot reach (the server's own address, or one on the box's own network), lookups go to 1.1.1.1 through the VPN. |
+| `DNS` | The first IPv4 address in the list that is not loopback, link-local or multicast. Names and IPv6 resolvers are left out, and the others in the list are never tried. Lookups go to 1.1.1.1 through the VPN in three cases only: the file has no such address, the address is the VPN server's own, or it is on the box's own network. A resolver that is simply down is not replaced: lookups fail until it answers. |
 | `MTU` | 1280 to 1500. 1420 when the file has none. |
 | `ListenPort` | Ignored. |
 | `Endpoint` | A host name or an IPv4 address, and a port. The worker looks the name up again before each start, so a server that moves needs no new file. An IPv6 endpoint is refused. |

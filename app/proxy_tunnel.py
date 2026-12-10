@@ -3204,9 +3204,8 @@ def _in_place(
         # A proof is a second tunnel. With the WireGuard key the running one
         # holds, the two would knock each other off the VPN server: the start
         # below proves the new settings instead, and a failed one puts the old
-        # ones back.
-        if not _same_wireguard_key(_read_secret_file(current, "wg_conf"), files.get("wg_conf", "")):
-            _prove(client, proxy, own_ip, files, deadline=deadline)
+        # ones back. Read before the proof: a key that could not be read is
+        # not a different key, so an unreadable file refuses the change.
         try:
             previous = {key: _read_secret_file_or_raise(current, key) or "" for key in SECRET_KEYS}
             # A first read above may have failed where this one worked.
@@ -3215,6 +3214,8 @@ def _in_place(
             raise ProxyTunnelError(
                 t("err.proxy_tunnel.could_not_read_tunnel_s", exc=redact(str(exc), secrets))
             ) from None
+        if not _same_wireguard_key(previous["wg_conf"], files.get("wg_conf", "")):
+            _prove(client, proxy, own_ip, files, deadline=deadline)
     else:
         previous = None
     if running:

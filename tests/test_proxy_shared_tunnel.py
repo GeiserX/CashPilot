@@ -14978,3 +14978,70 @@ class TestGateFollowups:
             patch.object(gate, "stop", trips_as_it_stops),
         ):
             assert proxy_tunnel._stop_and_read_trip(docker, tunnel, [False, False]) is True
+
+
+def _wg_conf(key: str) -> str:
+    """A wg setconf file with ``key`` as its private key (a made-up value, never a real key)."""
+    return f"[Interface]\nPrivateKey = {key}\n\n[Peer]\nPublicKey = cpc-test-peer\nAllowedIPs = 0.0.0.0/0\n"
+
+
+class TestAWireGuardSettingsChangeIsNotProvedBesideItsTunnel:
+    """A proof is a second tunnel. With the WireGuard key the running tunnel
+    holds, the VPN server would keep only one of the two (_in_place)."""
+
+    OLD, NEW = "cpc-test-key-old", "cpc-test-key-new"  # ggignore: made-up test values
+
+    def _edit(self, docker, new_key, *, fails=False):
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        tunnel.files["wg_conf"] = _wg_conf(self.OLD)
+        before = dict(tunnel.files)
+        files = proxy_tunnel.secret_files(_socks(password=NEW_PASSWORD), None, "p3")
+        files["wg_conf"] = _wg_conf(new_key)
+        if fails:
+            docker.broken_auth.add(files["proxy_auth"])
+        with patch.object(proxy_tunnel, "_prove") as prove:
+            try:
+                proxy_tunnel._in_place(docker, tunnel, _socks(password=NEW_PASSWORD), None, files, [])
+                error = None
+            except proxy_tunnel.ProxyTunnelError as exc:
+                error = exc
+        return tunnel, before, prove, error
+
+    def test_a_new_key_is_proved_first(self, docker):
+        tunnel, _, prove, error = self._edit(docker, self.NEW)
+        assert error is None and prove.call_count == 1
+        assert tunnel.files["wg_conf"] == _wg_conf(self.NEW) and tunnel.status == "running"
+
+    def test_the_same_key_is_not_proved_beside_the_running_tunnel(self, docker):
+        tunnel, _, prove, error = self._edit(docker, self.OLD)
+        assert error is None and not prove.called
+        assert tunnel.files["proxy_auth"] == proxy_tunnel.proxy_auth("u1", NEW_PASSWORD)
+
+    def test_failed_settings_with_the_same_key_put_the_old_ones_back(self, docker):
+        tunnel, before, prove, error = self._edit(docker, self.OLD, fails=True)
+        assert error is not None and not prove.called
+        assert tunnel.files["wg_conf"] == before["wg_conf"] and tunnel.files["proxy_auth"] == before["proxy_auth"]
+        assert tunnel.status == "running"
+
+    def test_a_key_that_cannot_be_read_is_not_taken_for_a_new_one(self, docker):
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        tunnel.files["wg_conf"] = _wg_conf(self.OLD)
+        before, starts, real = dict(tunnel.files), tunnel.starts, tunnel.get_archive
+
+        def flaky(path):
+            if path.endswith("/wg_conf"):
+                raise APIError("500 Server Error: daemon busy")
+            return real(path)
+
+        tunnel.get_archive = flaky
+        files = proxy_tunnel.secret_files(_socks(password=NEW_PASSWORD), None, "p3")
+        files["wg_conf"] = _wg_conf(self.OLD)
+        with (
+            patch.object(proxy_tunnel, "_prove") as prove,
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="Could not read the tunnel's current settings"),
+        ):
+            proxy_tunnel._in_place(docker, tunnel, _socks(password=NEW_PASSWORD), None, files, [])
+        assert not prove.called
+        assert tunnel.files == before and tunnel.starts == starts and tunnel.status == "running"
