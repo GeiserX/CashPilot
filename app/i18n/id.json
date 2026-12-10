@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale atau VPN WireGuard.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Arsitektur ''{value}'' tidak dikenal: gunakan salah satu dari {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "Worker ini terlalu lama untuk menjalankan satu layanan lebih dari sekali. Perbarui worker terlebih dahulu.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Worker ini terlalu lama untuk VPN WireGuard. Perbarui ke versi terbaru terlebih dahulu.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "URL worker tidak memiliki host",
@@ -4576,8 +4580,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Layanan ini memerlukan UDP, jadi hanya exit node Tailscale yang dapat membawanya. Proxy SOCKS5 atau HTTP tidak bisa.",
-    "source": "104b6eac7d93"
+    "text": "Layanan ini memerlukan UDP, jadi hanya exit node Tailscale atau VPN WireGuard yang dapat membawanya. Proxy SOCKS5 atau HTTP tidak bisa.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -7296,8 +7300,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Jenisnya harus socks5, http, atau tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Jenisnya harus socks5, http, tailscale, atau wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Tempel file WireGuard yang diberikan penyedia VPN Anda, atau pilih dengan \"Pilih File\".",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub tidak dapat membedakan host dari nama pengguna di baris ini. Tulis sebagai URL: socks5://user:password@host:port.",
@@ -7710,6 +7718,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "tidak ada tag rilis dalam balasan",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Baris Address berisi alamat yang tidak dapat digunakan (loopback, link-local, multicast, atau broadcast). Gunakan file yang diberikan penyedia VPN Anda.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Baris Endpoint harus berupa nama host atau alamat IPv4, lalu titik dua dan port dari 1 sampai 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive harus off atau jumlah detik dari 0 sampai 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} bukan kunci WireGuard. Kunci terdiri dari 44 karakter base64, diakhiri =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Baris {line} bukan nama bagian atau baris Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU harus berupa angka dari 1280 sampai 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Tempel file WireGuard atau pilih dengan \"Pilih File\".",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint berupa alamat IPv6. Terowongan berjalan di IPv4: minta file dengan endpoint berupa IPv4 atau nama host kepada penyedia VPN Anda.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Baris Address tidak memiliki alamat IPv4. Terowongan berjalan di IPv4: minta file yang memilikinya kepada penyedia VPN Anda.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs harus mengirim semua lalu lintas melalui terowongan (0.0.0.0/0). File ini hanya mengirim sebagian, sehingga aplikasi penghasil bisa keluar lewat koneksi Anda sendiri.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "File harus memiliki tepat satu bagian [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "File harus memiliki tepat satu bagian [Peer]. Pilih satu server di aplikasi penyedia VPN Anda dan unduh file-nya.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} menjalankan perintah di worker. CashPilotClub tidak menjalankan perintah dari file VPN: hapus baris {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub mengatur {key} sendiri: hapus baris {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "File lebih panjang dari {n} byte. File WireGuard jauh di bawah 1 KB: periksa apakah Anda memilih file yang benar.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "Baris {line} memiliki kunci yang tidak dikenal CashPilotClub, jadi CashPilotClub tidak menebak fungsinya. Hapus baris itu atau minta file WireGuard biasa kepada penyedia VPN Anda.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Baris {line} menyebut bagian yang tidak ada di WireGuard. Hanya [Interface] dan [Peer] yang diizinkan.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Penerapan ini tidak me-mount apa pun di {folder}, tempat node menyimpan dompetnya. Tidak ada yang diterapkan.",
@@ -9435,6 +9511,14 @@
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Satu proxy adalah satu server VPN. CashPilotClub membaca file itu sendiri dan tidak pernah menjalankan perintahnya: file dengan PostUp atau hook lain ditolak, begitu pula file yang hanya mengirim sebagian lalu lintas melalui VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9446,6 +9530,10 @@
   "fleet.proxy.kept_login": {
     "text": "dipertahankan jika kosong, kecuali server login berubah",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "dipertahankan jika kosong; file baru akan menggantikannya",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Jenis",
@@ -9459,9 +9547,17 @@
     "text": "Meneruskan TCP dan UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Meneruskan TCP dan UDP, terenkripsi sampai server VPN.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Server login",
@@ -9594,6 +9690,34 @@
   "fleet.proxy.user_stored": {
     "text": "Pengguna tersimpan.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 melalui VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Tersimpan: server {endpoint}, alamat terowongan {address}, resolver {dns}, MTU {mtu}, kunci server {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "File WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Tempel file .conf yang diberikan penyedia VPN Anda untuk satu server, atau pilih di bawah. File ini disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "File WireGuard tersimpan.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Atau pilih file .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, other {Tambahkan # proxy}}",
@@ -11819,6 +11943,10 @@
     "text": "pengguna",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "File WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "pagar LAN di host ini belum lengkap, jadi node tetap berhenti sampai worker memulihkannya",
     "source": "c1feb875836a"
@@ -13108,8 +13236,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Layanan ini mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Layanan ini mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale atau VPN WireGuard.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Volume salinan via proxy harus miliknya sendiri (bernama …-p{proxy_id}), tidak pernah milik layanan langsung",

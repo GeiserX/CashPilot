@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
-    "source": "a29d1e7f242c"
+    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node o WireGuard VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Hindi kilalang architecture na ''{value}'': gumamit ng isa sa {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "Masyadong luma ang worker na ito para patakbuhin ang isang serbisyo nang higit sa isang beses. I-update muna ang worker.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Masyadong luma ang worker na ito para sa WireGuard VPN. I-update muna ito sa pinakabagong bersyon.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "Walang host ang URL ng worker",
@@ -4576,8 +4580,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Kailangan nito ng UDP, kaya Tailscale exit node lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
-    "source": "104b6eac7d93"
+    "text": "Kailangan nito ng UDP, kaya Tailscale exit node o WireGuard VPN lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "sa pamamagitan ng proxy",
@@ -7296,8 +7300,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Dapat socks5, http o tailscale ang uri",
-    "source": "8b3fd9a59e1b"
+    "text": "Dapat socks5, http, tailscale o wireguard ang uri",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "I-paste ang WireGuard file na ibinigay ng VPN provider mo, o piliin ito gamit ang Choose file.",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "Hindi matukoy ng CashPilotClub kung alin ang host at alin ang user name sa linyang ito. Isulat ito bilang URL: socks5://user:password@host:port.",
@@ -7710,6 +7718,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "walang release tag sa sagot",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "May address ang linyang Address na walang makagagamit (loopback, link-local, multicast o broadcast). Gamitin ang file na ibinigay ng VPN provider mo.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Dapat host name o IPv4 address ang linyang Endpoint, kasunod ang colon at port mula 1 hanggang 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "Dapat off o bilang ng segundo mula 0 hanggang 600 ang PersistentKeepalive.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "Hindi WireGuard key ang {key}. Ang key ay 44 na character ng base64, na nagtatapos sa =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Hindi pangalan ng section o linyang Key = value ang linya {line}.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "Dapat numero mula 1280 hanggang 1500 ang MTU.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "I-paste ang WireGuard file o piliin ito gamit ang Choose file.",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "IPv6 address ang Endpoint. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na IPv4 o host name ang endpoint.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Walang IPv4 address ang linyang Address. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na mayroon nito.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "Dapat ipadaan ng AllowedIPs ang lahat ng trapiko sa tunnel (0.0.0.0/0). Bahagi lang ang ipinapadaan ng file na ito, kaya maaaring lumabas ang isang earner app sa sarili mong linya.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Dapat eksaktong isa ang [Interface] section ng file.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Dapat eksaktong isa ang [Peer] section ng file. Pumili ng isang server sa app ng VPN provider mo at i-download ang file nito.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "Nagpapatakbo ng command sa worker ang {key}. Hindi nagpapatakbo ang CashPilotClub ng mga command mula sa VPN file: burahin ang linyang {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "Ang CashPilotClub mismo ang nagse-set ng {key}: burahin ang linyang {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Mas mahaba sa {n} byte ang file. Mas maliit nang malayo sa 1 KB ang isang WireGuard file: tingnan kung tama ang file na pinili mo.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "May key ang linya {line} na hindi kilala ng CashPilotClub, kaya hindi nito hinuhulaan kung ano ang ginagawa nito. Burahin ang linya o humingi sa VPN provider mo ng simpleng WireGuard file.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "May section ang linya {line} na wala sa WireGuard. [Interface] at [Peer] lang ang pinapayagan.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Walang mina-mount ang deploy na ito sa {folder}, kung saan iniingatan ng node ang wallet nito. Walang na-deploy.",
@@ -9435,6 +9511,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Ang isang proxy ay isang VPN server. Ang CashPilotClub mismo ang nagbabasa ng file at hindi kailanman pinapatakbo ang mga command nito: tinatanggihan ang file na may PostUp o ibang hook, pati ang file na bahagi lang ng trapiko ang ipinapadaan sa VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9446,6 +9530,10 @@
   "fleet.proxy.kept_login": {
     "text": "pinapanatili kung blangko, maliban kung magbago ang login server",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "pinapanatili kung blangko; papalitan ito ng bagong file",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Uri",
@@ -9459,9 +9547,17 @@
     "text": "Dinadala ang TCP at UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Dinadala ang TCP at UDP, naka-encrypt hanggang sa VPN server.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Login server",
@@ -9594,6 +9690,34 @@
   "fleet.proxy.user_stored": {
     "text": "May naka-save na user.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 sa pamamagitan ng VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Naka-store: server {endpoint}, tunnel address {address}, resolver {dns}, MTU {mtu}, server key {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard file",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "I-paste ang .conf file na ibinibigay ng VPN provider mo para sa isang server, o piliin ito sa ibaba. Naka-encrypt itong sine-save at hindi na muling ipapakita.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "May naka-store na WireGuard file.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "O piliin ang .conf file",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, one {Magdagdag ng # proxy} other {Magdagdag ng # proxy}}",
@@ -11819,6 +11943,10 @@
     "text": "user",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard file",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "hindi kumpleto ang bakod sa LAN sa host na ito, kaya mananatiling nakahinto ang node hanggang maibalik ito ng worker",
     "source": "c1feb875836a"
@@ -13108,8 +13236,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
-    "source": "b6571eb4920c"
+    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node o WireGuard VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Dapat sarili ng isang proxied copy ang volume nito (may pangalang …-p{proxy_id}), hindi kailanman ang sa direktang serbisyo",

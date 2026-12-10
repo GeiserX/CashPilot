@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} fait passer son trafic par UDP, qu'un proxy SOCKS5 ou HTTP ne laisse pas passer. Utilisez plutôt un nœud de sortie Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} fait passer son trafic par UDP, qu'un proxy SOCKS5 ou HTTP ne laisse pas passer. Utilisez plutôt un nœud de sortie Tailscale ou un VPN WireGuard.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Architecture inconnue « {value} » : utilisez l'une de ces valeurs : {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "Ce worker est trop ancien pour faire tourner un service plus d'une fois. Mettez d'abord le worker à jour.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Ce worker est trop ancien pour un VPN WireGuard. Mettez-le d'abord à jour vers la dernière version.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "L'URL du worker n'a pas d'hôte",
@@ -4576,8 +4580,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Il a besoin d'UDP, donc seul un nœud de sortie Tailscale peut le transporter. Un proxy SOCKS5 ou HTTP ne le peut pas.",
-    "source": "104b6eac7d93"
+    "text": "Il a besoin d'UDP, donc seul un nœud de sortie Tailscale ou un VPN WireGuard peut le transporter. Un proxy SOCKS5 ou HTTP ne le peut pas.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -7296,8 +7300,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Le type doit être socks5, http ou tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Le type doit être socks5, http, tailscale ou wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Collez le fichier WireGuard fourni par votre fournisseur VPN, ou sélectionnez-le avec Choisir un fichier.",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub ne parvient pas à distinguer l'hôte du nom d'utilisateur sur cette ligne. Écrivez-la sous forme d'URL : socks5://user:password@host:port.",
@@ -7710,6 +7718,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "aucun tag de version dans la réponse",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "La ligne Address contient une adresse inutilisable (loopback, lien local, multicast ou broadcast). Utilisez le fichier fourni par votre fournisseur VPN.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "La ligne Endpoint doit être un nom d'hôte ou une adresse IPv4, suivi de deux-points et d'un port de 1 à 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive doit valoir off ou un nombre de secondes de 0 à 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} n'est pas une clé WireGuard. Une clé fait 44 caractères en base64 et se termine par =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "La ligne {line} n'est ni un nom de section ni une ligne Clé = valeur.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "La MTU doit être un nombre de 1280 à 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Collez le fichier WireGuard ou sélectionnez-le avec Choisir un fichier.",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "L'Endpoint est une adresse IPv6. Le tunnel fonctionne en IPv4 : demandez à votre fournisseur VPN un fichier avec un endpoint IPv4 ou un nom d'hôte.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "La ligne Address ne contient aucune adresse IPv4. Le tunnel fonctionne en IPv4 : demandez à votre fournisseur VPN un fichier qui en contient une.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs doit faire passer tout le trafic par le tunnel (0.0.0.0/0). Ce fichier n'en fait passer qu'une partie, donc une app de gains pourrait sortir par votre propre connexion.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Le fichier doit contenir exactement une section [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Le fichier doit contenir exactement une section [Peer]. Choisissez un serveur dans l'app de votre fournisseur VPN et téléchargez son fichier.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} exécute une commande sur le worker. CashPilotClub n'exécute pas les commandes d'un fichier VPN : supprimez la ligne {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub définit {key} lui-même : supprimez la ligne {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Le fichier dépasse {n} octets. Un fichier WireGuard fait bien moins de 1 Ko : vérifiez que vous avez choisi le bon fichier.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "La ligne {line} contient une clé que CashPilotClub ne connaît pas, il ne devine donc pas ce qu'elle fait. Supprimez la ligne ou demandez à votre fournisseur VPN un fichier WireGuard simple.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "La ligne {line} indique une section que WireGuard ne connaît pas. Seules [Interface] et [Peer] sont autorisées.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Ce déploiement ne monte rien sur {folder}, où le nœud conserve son portefeuille. Rien n'a été déployé.",
@@ -9435,6 +9511,14 @@
     "text": "Nœud de sortie Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Un proxy correspond à un serveur VPN. CashPilotClub lit le fichier lui-même et n'exécute jamais ses commandes : un fichier avec PostUp ou un autre hook est refusé, tout comme un fichier qui ne fait passer qu'une partie du trafic par le VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Hôte",
     "source": "4a823118b9ba"
@@ -9446,6 +9530,10 @@
   "fleet.proxy.kept_login": {
     "text": "conservée si vide, sauf si le serveur de connexion change",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "conservé si vide ; un nouveau fichier le remplace",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Type",
@@ -9459,9 +9547,17 @@
     "text": "Transporte le TCP et l'UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Transporte le TCP et l'UDP, chiffrés jusqu'au serveur VPN.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Nœud de sortie Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Serveur de connexion",
@@ -9594,6 +9690,34 @@
   "fleet.proxy.user_stored": {
     "text": "Un utilisateur est enregistré.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 via le VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Enregistré : serveur {endpoint}, adresse du tunnel {address}, résolveur {dns}, MTU {mtu}, clé du serveur {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "Fichier WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Collez le fichier .conf que votre fournisseur VPN vous donne pour un serveur, ou sélectionnez-le ci-dessous. Il est stocké chiffré et n'est plus jamais affiché.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Un fichier WireGuard est enregistré.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Ou sélectionnez le fichier .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, one {Ajouter # proxy} many {Ajouter # proxys} other {Ajouter # proxys}}",
@@ -11819,6 +11943,10 @@
     "text": "l'utilisateur",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "Fichier WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "la barrière LAN n'est pas complète sur cet hôte : le nœud reste donc arrêté jusqu'à ce que le worker la rétablisse",
     "source": "c1feb875836a"
@@ -13108,8 +13236,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Ce service fait passer son trafic par UDP, qu'un proxy SOCKS5 ou HTTP ne laisse pas passer. Utilisez plutôt un nœud de sortie Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Ce service fait passer son trafic par UDP, qu'un proxy SOCKS5 ou HTTP ne laisse pas passer. Utilisez plutôt un nœud de sortie Tailscale ou un VPN WireGuard.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Le volume d'une copie via proxy doit être le sien (nommé …-p{proxy_id}), jamais celui du service direct",

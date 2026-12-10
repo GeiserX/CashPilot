@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} hizmeti trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü kullanın.",
-    "source": "a29d1e7f242c"
+    "text": "{name} hizmeti trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü veya bir WireGuard VPN kullanın.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Bilinmeyen mimari “{value}”: şunlardan birini kullanın: {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "Bu worker bir hizmeti birden fazla kez çalıştırmak için çok eski. Önce worker'ı güncelleyin.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Bu worker bir WireGuard VPN için çok eski. Önce onu en son sürüme güncelleyin.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "Worker URL'sinde ana bilgisayar yok",
@@ -4576,8 +4580,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "UDP gerektirir, bu yüzden onu yalnızca bir Tailscale çıkış düğümü taşıyabilir. Bir SOCKS5 veya HTTP proxy'si taşıyamaz.",
-    "source": "104b6eac7d93"
+    "text": "UDP gerektirir, bu yüzden onu yalnızca bir Tailscale çıkış düğümü veya bir WireGuard VPN taşıyabilir. Bir SOCKS5 veya HTTP proxy'si taşıyamaz.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "proxy üzerinden",
@@ -7296,8 +7300,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Tür socks5, http veya tailscale olmalıdır",
-    "source": "8b3fd9a59e1b"
+    "text": "Tür socks5, http, tailscale veya wireguard olmalıdır",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "VPN sağlayıcınızın verdiği WireGuard dosyasını yapıştırın veya Dosya Seç ile seçin.",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub bu satırda ana makineyi kullanıcı adından ayırt edemiyor. Satırı URL olarak yazın: socks5://user:password@host:port.",
@@ -7710,6 +7718,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "yanıtta sürüm etiketi yok",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address satırı hiçbir şeyin kullanamayacağı bir adres içeriyor (loopback, link-local, multicast veya broadcast). VPN sağlayıcınızın verdiği dosyayı kullanın.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint satırı bir ana makine adı veya IPv4 adresi, ardından iki nokta üst üste ve 1 ile 65535 arasında bir bağlantı noktası olmalıdır.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive off ya da 0 ile 600 arasında bir saniye sayısı olmalıdır.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} bir WireGuard anahtarı değil. Bir anahtar, = ile biten 44 karakterlik base64'tür.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "{line}. satır ne bir bölüm adı ne de Key = value biçiminde bir satır.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU, 1280 ile 1500 arasında bir sayı olmalıdır.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard dosyasını yapıştırın veya Dosya Seç ile seçin.",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint bir IPv6 adresi. Tünel IPv4 üzerinde çalışır: VPN sağlayıcınızdan endpoint'i IPv4 adresi veya ana makine adı olan bir dosya isteyin.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address satırında IPv4 adresi yok. Tünel IPv4 üzerinde çalışır: VPN sağlayıcınızdan IPv4 adresi olan bir dosya isteyin.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs tüm trafiği tünelden geçirmelidir (0.0.0.0/0). Bu dosya trafiğin yalnızca bir kısmını geçiriyor, bu yüzden bir kazanç uygulaması sizin kendi hattınız üzerinden çıkabilir.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Dosyada tam olarak bir [Interface] bölümü olmalıdır.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Dosyada tam olarak bir [Peer] bölümü olmalıdır. VPN sağlayıcınızın uygulamasında bir sunucu seçin ve onun dosyasını indirin.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} worker üzerinde bir komut çalıştırır. CashPilotClub bir VPN dosyasındaki komutları çalıştırmaz: {key} satırını silin.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub {key} değerini kendisi ayarlar: {key} satırını silin.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Dosya {n} bayttan uzun. Bir WireGuard dosyası 1 KB'tan çok küçüktür: doğru dosyayı seçtiğinizi kontrol edin.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "{line}. satırda CashPilotClub'ın bilmediği bir anahtar var, bu yüzden ne yaptığını tahmin etmez. Satırı silin veya VPN sağlayıcınızdan sade bir WireGuard dosyası isteyin.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "{line}. satır, WireGuard'da olmayan bir bölümü adlandırıyor. Yalnızca [Interface] ve [Peer] kullanılabilir.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Bu dağıtım, düğümün cüzdanını tuttuğu {folder} konumuna hiçbir şey bağlamıyor. Hiçbir şey dağıtılmadı.",
@@ -9435,6 +9511,14 @@
     "text": "Tailscale çıkış düğümü",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Bir proxy, bir VPN sunucusudur. CashPilotClub dosyayı kendisi okur ve komutlarını asla çalıştırmaz: PostUp veya başka bir hook içeren bir dosya reddedilir; trafiğin yalnızca bir kısmını VPN'den geçiren bir dosya da reddedilir.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Ana makine",
     "source": "4a823118b9ba"
@@ -9446,6 +9530,10 @@
   "fleet.proxy.kept_login": {
     "text": "boşsa korunur, oturum açma sunucusu değişmedikçe",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "boşsa korunur; yeni bir dosya onun yerini alır",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Tür",
@@ -9459,9 +9547,17 @@
     "text": "TCP ve UDP taşır.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP ve UDP taşır, VPN sunucusuna kadar şifrelidir.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale çıkış düğümü",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Oturum açma sunucusu",
@@ -9594,6 +9690,34 @@
   "fleet.proxy.user_stored": {
     "text": "Bir kullanıcı kayıtlı.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN üzerinden 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Kayıtlı: sunucu {endpoint}, tünel adresi {address}, çözümleyici {dns}, MTU {mtu}, sunucu anahtarı {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard dosyası",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "VPN sağlayıcınızın tek bir sunucu için verdiği .conf dosyasını yapıştırın veya aşağıdan seçin. Şifrelenmiş olarak saklanır ve bir daha asla gösterilmez.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Bir WireGuard dosyası kayıtlı.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Ya da .conf dosyasını seçin",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, one {# proxy ekle} other {# proxy ekle}}",
@@ -11819,6 +11943,10 @@
     "text": "kullanıcı",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard dosyası",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "LAN bariyeri bu ana makinede tamamlanmamış, bu yüzden düğüm, worker bariyeri onarana kadar durdurulmuş kalır",
     "source": "c1feb875836a"
@@ -13108,8 +13236,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Bu hizmet trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü kullanın.",
-    "source": "b6571eb4920c"
+    "text": "Bu hizmet trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü veya bir WireGuard VPN kullanın.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Bir proxy kopyasının birimi kendine ait olmalıdır (adı …-p{proxy_id}), asla doğrudan çalışan hizmetin birimi olmamalıdır",
