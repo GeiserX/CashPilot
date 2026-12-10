@@ -16,6 +16,13 @@ chown cashpilot:root /data 2>/dev/null || true
 # Closes the files an older release created world-readable: nobody else can
 # reach them through a folder only its owner may enter.
 chmod 700 /data 2>/dev/null || true
+# A restored backup can hand every file back to root: Home Assistant's
+# Supervisor copies an add-on's data back as root and never chowns it, so the
+# app could not open its own database or keys. The app never makes a file here
+# as root, so a root-owned one goes back to it. This filesystem only, and only
+# folders and files with one link: a link the app's user made to a file of
+# root's elsewhere is neither followed nor re-owned.
+find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec chown cashpilot:root {} + 2>/dev/null || true
 if [ -d "/fleet" ]; then
   chown cashpilot:root /fleet 2>/dev/null || true
 fi
