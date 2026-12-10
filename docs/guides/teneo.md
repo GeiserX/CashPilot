@@ -54,7 +54,7 @@ Open the [Expedition Hub sign-up page](https://hub.teneo.pro/signup?ref=PSA3BHPJ
 
 ### 2. Install the Beacon and sign in
 
-After creating your account, download Teneo Beacon for your device. Android gets it from Google Play and iOS from TestFlight. macOS gets a DMG, Windows an installer, and Linux DEB or RPM packages. Sign in with the account from step 1, accept the consent screen and go online.
+After creating your account, open **Teneo Beacon** under **Earn** on Teneo's website. Pick your desktop platform under **See all downloads**. Android gets it from Google Play and iOS from TestFlight. macOS gets a DMG, Windows an installer, and Linux DEB or RPM packages. Sign in with the account from step 1, accept the consent screen and go online.
 
 For a Raspberry Pi or a home server, install the [Beacon CLI from its GitHub releases](https://github.com/TeneoProtocolAI/teneo-beacon-cli/releases) instead. Run `teneo-beacon`, scan the QR code with your phone while you are signed in at the Hub, and confirm.
 

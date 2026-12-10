@@ -42,7 +42,7 @@ Sign up at [Wipter](https://wipter.com/register?via=FB1373FBDA).
 
 ### 2. Install the app
 
-Create the account with the link in step 1 before you open the app. Download the Wipter app for Windows, macOS, Linux or Android, and sign in with your account. The app shares your bandwidth while it runs.
+Create the account with the link in step 1 before you open the app. Use **Download** on the Wipter website to get the app for Windows, macOS, Linux or Android. Then sign in with your account. The app shares your bandwidth while it runs.
 
 ### 3. CashPilot
 

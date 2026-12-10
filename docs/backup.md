@@ -306,8 +306,8 @@ owner sees this section. An API key cannot read it.
   settings when it creates it, so CashPilot makes that one container again with
   the new id and keeps every other setting. Nothing else on the box changes.
   The old id stays in the list as removed. The provider sees a new device, so
-  link it to your account if the service asks for that (EarnApp:
-  `earnapp.com/r/<new UUID>`). Extra copies and proxied copies on that box use
+  link it to your account if needed. For EarnApp, sign in and open the device-link
+  address from the container log. Extra copies and proxied copies on that box use
   ids made from the box's id. The running ones change with it. A stopped
   proxied copy keeps its old id until you add it to its proxy again. A proxied
   copy whose new id already runs on another box keeps its old id too, and

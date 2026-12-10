@@ -20,7 +20,7 @@ Grass is a decentralized network that lets you sell your unused bandwidth for AI
 | Payout frequency | Epoch-based distribution |
 | Payment methods | Crypto (USDC for Stage 2) |
 
-> Earns Grass Points. Stage 2 allocations are paid in **USDC** and must be claimed in your Grass dashboard before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Browser extension or desktop app required.
+> Earns Grass Points. Stage 2 allocations are paid in **USDC** and must be claimed in your Grass dashboard before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Claim only on app.grass.io. Browser extension or desktop app required.
 
 ## Requirements
 

@@ -20,7 +20,7 @@ Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocu
 | Payout frequency | On request |
 | Payment methods | PayPal, cryptocurrency |
 
-Check your Bytebenefit dashboard for current payout options and thresholds.
+See [Bytebenefit's payout guide](https://bytebenefit.io/payouts) for how payouts work. Check your dashboard for current options and thresholds.
 
 > No Docker image available. Windows desktop and Android apps only.
 
