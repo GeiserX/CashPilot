@@ -1382,6 +1382,31 @@ class TestApiDeploy:
         assert resp.status_code == 200, resp.text
         assert captured["spec"]["env"] == {"RP_API_KEY": valid}
 
+    def test_repocket_redeploy_of_a_record_holding_the_old_email_still_works(self, client, deploy_capture):
+        """A deployment from before RP_EMAIL was dropped keeps redeploying.
+
+        Its recorded env still holds RP_EMAIL. The record wins for keys the
+        catalog no longer lists, and the image ignores the variable, so the
+        redeploy goes through with the key kept.
+        """
+        from app import catalog
+
+        catalog.load_services()
+        valid = "12345678-1234-4ABC-BDEF-123456789ABC"
+        previous = {"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": valid}}
+        captured, capture = deploy_capture
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main.database.get_deployment_spec", new_callable=AsyncMock, return_value=previous),
+            patch("app.main._proxy_worker_deploy", side_effect=capture),
+            patch("app.main.database.save_deployment", new_callable=AsyncMock),
+            patch("app.main.database.record_health_event", new_callable=AsyncMock),
+        ):
+            resp = client.post("/api/deploy/repocket", json={"env": {}})
+        assert resp.status_code == 200, resp.text
+        assert captured["spec"]["env"]["RP_API_KEY"] == valid
+
     def test_deploy_forwards_resources_from_yaml(self, client, deploy_capture):
         """A resources block in the service YAML must reach the worker spec."""
         captured, capture = deploy_capture
