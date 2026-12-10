@@ -61,7 +61,10 @@ The bonus sentence quotes `bonus.referee` from `services/bandwidth/honeygain.yml
 
 ## Read the API
 
-To act on a running CashPilotClub server, read its API schema first instead of guessing endpoints. The schema is owner-only: ask the person for the `CASHPILOT_ADMIN_API_KEY` value, or ask them to set one (see [Configuration](configuration.md#the-api-schema)). That key has the owner role and can deploy and remove containers, so ask before you call anything that changes the server.
+To act on a running CashPilotClub server, read its API schema first instead of guessing endpoints. The schema is owner-only. Never ask the person to paste the `CASHPILOT_ADMIN_API_KEY` value into the chat: a hosted agent sends what it reads to its provider, and that key has the owner role: it can do what the owner can, such as deploy and remove containers.
+
+- **To read the schema,** ask the person to sign in as the owner, open `/api/docs`, press **Download openapi.json**, and give you the file.
+- **To call the API,** ask the person to put the key in the environment you run in, through a private env file or a secret store they control (see [Configuration](configuration.md#the-api-schema)). Then use it from that environment, and ask before you call anything that changes the server:
 
 ```sh
 curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/openapi.json
