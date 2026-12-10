@@ -282,13 +282,24 @@ const CP = (() => {
     if (overlay) overlay.classList.add('open');
   }
 
+  // A modal that keeps state while open (the share card) hears this when it closes.
+  function _modalClosed(overlay) {
+    overlay.dispatchEvent(new Event('cp-modal-closed', { bubbles: true }));
+  }
+
   function closeModal(id) {
     const overlay = document.getElementById(id);
-    if (overlay) overlay.classList.remove('open');
+    if (overlay && overlay.classList.contains('open')) {
+      overlay.classList.remove('open');
+      _modalClosed(overlay);
+    }
   }
 
   function closeAllModals() {
-    document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+    document.querySelectorAll('.modal-overlay.open').forEach((m) => {
+      m.classList.remove('open');
+      _modalClosed(m);
+    });
   }
 
   // Close modals on overlay click or Escape
@@ -1346,6 +1357,12 @@ const CP = (() => {
   // The PNG is drawn here and saved by the user: nothing is sent anywhere.
   let _shareLogo = null;
   let _shareReal = null;
+  // Each render takes the next number, and closing the modal takes one too. A
+  // render whose number is no longer current writes nothing after an await, so
+  // a slow older render never draws over the mode the user picked since.
+  let _shareGen = 0;
+  let _shareDone = null;
+  let _shareOpener = null;
 
   function _shareUsd(amount, currency) {
     const v = Number(amount);
@@ -1397,18 +1414,29 @@ const CP = (() => {
     };
   }
 
-  async function renderShareCard() {
+  // The logo and the web fonts get 3 s at most. The fonts come from Google
+  // Fonts, and on a box that blocks it the wait would last the network timeout,
+  // with Download off all that time; the card draws in the fallback font instead.
+  function _shareWait(promise) {
+    return Promise.race([promise, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  }
+
+  // Draw the picked mode. Resolves true when this render drew the card.
+  async function _shareDraw(gen) {
     const canvas = document.getElementById('share-canvas');
     const card = window.CPShareCard;
-    if (!canvas || !card) return;
+    if (!canvas || !card) return false;
     const picked = document.querySelector('input[name="share-mode"]:checked');
     let mode = picked ? picked.value : 'sample';
     const error = document.getElementById('share-error');
     if (error) error.hidden = true;
     if (mode !== 'sample') {
       try {
-        _shareReal = _shareReal || await _shareRealData();
+        const real = _shareReal || await _shareRealData();
+        if (gen !== _shareGen) return false;
+        _shareReal = real;
       } catch (err) {
+        if (gen !== _shareGen) return false;
         // Never a half-real card: the sample, and the reason.
         mode = 'sample';
         if (error) error.hidden = false;
@@ -1417,10 +1445,31 @@ const CP = (() => {
     if (!_shareLogo) {
       const logo = new Image();
       logo.src = '/static/favicon.svg';
-      try { await logo.decode(); _shareLogo = logo; } catch (err) { _shareLogo = null; }
+      try {
+        const decoded = await _shareWait(logo.decode().then(() => true));
+        _shareLogo = decoded ? logo : null;
+      } catch (err) { _shareLogo = null; }
     }
-    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    if (document.fonts && document.fonts.ready) await _shareWait(document.fonts.ready);
+    if (gen !== _shareGen) return false;
     card.draw(canvas.getContext('2d'), card.model(mode, _shareReal), _shareText(), _shareLogo);
+    return true;
+  }
+
+  // Download stays off until the current render has drawn, so it never saves
+  // a blank or an outdated canvas.
+  function renderShareCard() {
+    _shareGen += 1;
+    const gen = _shareGen;
+    const download = document.getElementById('share-download');
+    if (download) download.disabled = true;
+    _shareDone = _shareDraw(gen)
+      .catch(() => false)
+      .then((drawn) => {
+        if (gen === _shareGen && download) download.disabled = false;
+        return drawn && gen === _shareGen;
+      });
+    return _shareDone;
   }
 
   function openShareCard() {
@@ -1428,13 +1477,53 @@ const CP = (() => {
     const sample = document.querySelector('input[name="share-mode"][value="sample"]');
     if (sample) sample.checked = true;
     _shareReal = null;
+    _shareOpener = document.activeElement;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = false;
     openModal('share-modal');
+    // Focus moves into the dialog: the picked mode, where the choice is made.
+    const first = document.querySelector('input[name="share-mode"]:checked');
+    if (first && first.focus) first.focus();
     renderShareCard();
   }
 
-  function downloadShareCard() {
+  // Closed by any route (the X, Escape, a click outside): drop a render in
+  // flight, take the controls out of the tab order, give focus back.
+  function _shareClosed() {
+    _shareGen += 1;
+    _shareDone = null;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = true;
+    const opener = _shareOpener;
+    _shareOpener = null;
+    if (opener && opener.focus && document.contains(opener)) opener.focus();
+  }
+
+  // Tab and Shift+Tab stay inside the open dialog.
+  function _shareTrapTab(event) {
+    if (event.key !== 'Tab') return;
+    const overlay = document.getElementById('share-modal');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    const items = Array.from(overlay.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])'))
+      .filter((n) => !n.disabled && n.offsetParent !== null);
+    if (!items.length) return;
+    const firstItem = items[0];
+    const lastItem = items[items.length - 1];
+    const inside = overlay.contains(document.activeElement);
+    if (event.shiftKey && (!inside || document.activeElement === firstItem)) {
+      event.preventDefault();
+      lastItem.focus();
+    } else if (!event.shiftKey && (!inside || document.activeElement === lastItem)) {
+      event.preventDefault();
+      firstItem.focus();
+    }
+  }
+
+  async function downloadShareCard() {
     const canvas = document.getElementById('share-canvas');
     if (!canvas) return;
+    const gen = _shareGen;
+    if (!_shareDone || !(await _shareDone) || gen !== _shareGen) return;
     canvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
@@ -1452,6 +1541,10 @@ const CP = (() => {
     const el = event.target;
     if (el && el.name === 'share-mode') renderShareCard();
   });
+  document.addEventListener('cp-modal-closed', (event) => {
+    if (event.target && event.target.id === 'share-modal') _shareClosed();
+  });
+  document.addEventListener('keydown', _shareTrapTab);
 
   async function loadDashboardStats() {
     try {

@@ -184,10 +184,10 @@
 <!-- Share card (app/static/js/share_card.js): a 1200x630 PNG drawn here, in
      the browser. Sample numbers unless the user picks their own, and then only
      rounded. Nothing is sent anywhere; the user saves the file. -->
-<div class="modal-overlay" id="share-modal">
-  <div class="modal">
+<div class="modal-overlay" id="share-modal" inert>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="share-title">
     <div class="modal-header">
-      <h3 class="modal-title">{{ t('dashboard.share.title') }}</h3>
+      <h3 class="modal-title" id="share-title">{{ t('dashboard.share.title') }}</h3>
       <button class="modal-close" data-action="closeModal" data-a1="share-modal" aria-label="{{ t('base.close') }}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
@@ -204,7 +204,7 @@
       <p class="share-note">{{ t('dashboard.share.mode_note') }}</p>
       <p class="share-note share-error" id="share-error" hidden>{{ t('dashboard.share.failed') }}</p>
       <div class="share-actions">
-        <button class="btn btn-primary btn-sm" data-action="downloadShareCard">{{ t('dashboard.share.download') }}</button>
+        <button class="btn btn-primary btn-sm" id="share-download" data-action="downloadShareCard">{{ t('dashboard.share.download') }}</button>
       </div>
     </div>
   </div>

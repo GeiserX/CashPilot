@@ -75,10 +75,20 @@
       if (pct < MIN_SHARE || !CATEGORY_COLORS[category] || category === 'other') other += pct;
       else parts.push({ category, pct });
     }
-    if (other > 0) parts.push({ category: 'other', pct: other });
     const rounded = parts
       .map(p => ({ category: p.category, pct: Math.round(p.pct / 5) * 5 }))
       .filter(p => p.pct > 0);
+    // A folded share stays visible as Other, at 5 or more, even when it rounds
+    // to 0; the largest share gives back what that adds past 100.
+    if (other > 0) {
+      const pct = Math.max(5, Math.round(other / 5) * 5);
+      const over = rounded.reduce((sum, p) => sum + p.pct, pct) - 100;
+      if (over > 0 && pct > Math.round(other / 5) * 5) {
+        const largest = rounded.reduce((a, b) => (b.pct > a.pct ? b : a), rounded[0]);
+        if (largest) largest.pct -= Math.min(over, largest.pct - 5);
+      }
+      rounded.push({ category: 'other', pct });
+    }
     // Largest first, "other" always last.
     rounded.sort((a, b) => (a.category === 'other') - (b.category === 'other') || b.pct - a.pct);
     return rounded;
@@ -114,6 +124,9 @@
   function draw(ctx, m, text, logo) {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
+    // The layout places text by its left edge. On a right-to-left page the
+    // canvas default ("start") would run it off the left side instead.
+    ctx.textAlign = 'left';
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, COLORS.skyTop);
     sky.addColorStop(1, COLORS.skyBottom);
