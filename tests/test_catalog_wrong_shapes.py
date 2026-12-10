@@ -56,6 +56,13 @@ CASES = [
         [{"id": "a", "action": "claim", "title": "t", "loss": "l", "when": {"since": ["x"], "days": 1}}],
         None,
     ),
+    # The fuzzer's second crash: urlsplit raises on a bracket it cannot close.
+    (("website",), "https://[", None),
+    (
+        ("obligations",),
+        [{"id": "a", "action": "claim", "title": "t", "loss": "l", "url": "https://[x", "when": {"every": "month"}}],
+        None,
+    ),
 ]
 
 
