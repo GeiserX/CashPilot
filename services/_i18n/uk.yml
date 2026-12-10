@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Docker-образу немає. Лише застосунки для Windows і Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "За запитом"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Щоб налаштувати винагороди в застосунку, потрібно створити гаманець. Задокументований процес не передбачає перевірки особи."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana — децентралізований маркетплейс обчислень на GPU, побудований на Solana. Він з'єднує власників GPU з попитом на ШІ-навантаження й платить токенами NOS. RTX 3060 заробляє приблизно $0.048/hr. Платформа зосереджена на навантаженнях ШІ-інференсу й використовує блокчейн Solana для планування завдань і розрахунків за оплату. Вузли виконують контейнеризовані навантаження через Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana — децентралізований маркетплейс обчислень на GPU, побудований на Solana. Він з'єднує власників GPU з попитом на ШІ-навантаження й платить токенами NOS. Платформа зосереджена на навантаженнях ШІ-інференсу й використовує блокчейн Solana для планування завдань і розрахунків за оплату. Вузли виконують контейнеризовані навантаження через Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Обчислення на GPU в Solana — токени NOS, RTX 3060 ~$0.048/hr"
-  source: "317724b762f3"
+  text: "Обчислення на GPU в Solana — токени NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/hr, потужніші GPU заробляють більше. Заробіток залежить від наявності завдань і моделі GPU. Потрібні GPU NVIDIA, Linux, Docker і Nosana CLI. Оплата в токені NOS у Solana."
-  source: "77a9ba8e9b73"
+  text: "Заробіток залежить від наявності завдань і моделі GPU. Потрібні GPU NVIDIA, Linux, Docker і Nosana CLI. Оплата в токені NOS у Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "За кожне виконане завдання"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Каталог сховища"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Сід-фраза BIP-39, яка керує гаманцем Siacoin хоста. Створіть її командою `docker run --rm ghcr.io/siafoundation/hostd seed` і збережіть резервну копію — це ЄДИНИЙ спосіб дістатися до заробітку"
-  source: "b6567587dec1"
+  text: "Сід-фраза BIP-39, яка керує гаманцем Siacoin хоста. CashPilotClub створює її під час розгортання й показує один раз; старіший клієнт запитує її тут, а створити її можна командою `docker run --rm ghcr.io/siafoundation/hostd seed`. Збережіть резервну копію — це ЄДИНИЙ спосіб дістатися до заробітку"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Пароль для вебінтерфейсу hostd і локального API (BasicAuth). Будь-яка довга парольна фраза"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Шлях на хості на жорсткому диску (HDD) для зберігання даних Storj. Потрібно щонайменше 550GB вільного місця"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Перед першим запуском ініціалізуйте конфігурацію вузла сховища: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Перед першим запуском ініціалізуйте конфігурацію вузла сховища: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Ідентифікатор вузла. Його ID прив'язаний до proof-of-work, на його повторне створення йдуть години, і його неможливо відтворити з резервної копії чогось іншого. Якщо його втратити, утримуваний баланс виплат буде анульовано."
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "API-ключ хоста Vast.ai з панелі"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/hr, RTX 4090 ~$0.40-0.80/hr в оренді. Завантаженість буває різною. Потрібні GPU NVIDIA, хост на Linux, Docker і nvidia-container-toolkit. Ціни встановлюєте самі."
-  source: "feb21f77d17e"
+  text: "Завантаженість буває різною. Потрібні GPU NVIDIA, хост на Linux, Docker і nvidia-container-toolkit. Ціни встановлюєте самі."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Щотижня (по п'ятницях)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Троє авторів відгуків на Trustpilot, які здають машини на Vast.ai, у липні й серпні 2026 року пишуть, що підтримка відповіла їм щодо проблеми з розміщеною машиною. Один зазначає, що до першої відповіді довелося кілька разів листуватися."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter — платформа обміну трафіком для Windows, Mac, Linux і Android. Вона заявляє, що платить до $1/GB наданого трафіку з мінімальним порогом виплати $20. Платформа працює подібно до класичних застосунків для обміну трафіком і пропускає легітимний трафік через домашні підключення.\n"
-  source: "4c6a5b747327"
+  text: "Wipter — платформа обміну трафіком для Windows, Mac, Linux і Android. Платформа працює подібно до класичних застосунків для обміну трафіком і пропускає легітимний трафік через домашні підключення.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Обмін трафіком — заявляє до $1/GB, мінімальна виплата $20"
-  source: "01d7d7fa2c7d"
+  text: "Обмін трафіком — мінімальна виплата $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Заявляє до $1/GB, але реальний заробіток нижчий. Мінімальна виплата $20. Заробіток дуже залежить від місця розташування та попиту."
-  source: "2be529de3995"
+  text: "Мінімальна виплата $20. Заробіток дуже залежить від місця розташування та попиту."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "За запитом"
   source: "be820103712e"

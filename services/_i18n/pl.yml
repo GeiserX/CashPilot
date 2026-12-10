@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Brak obrazu Docker. Tylko aplikacje na Windows i Androida."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Konfiguracja nagród w aplikacji wymaga utworzenia portfela. Opisany proces nie wymienia żadnej weryfikacji tożsamości."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana to zdecentralizowany rynek mocy obliczeniowej GPU zbudowany na Solanie. Łączy właścicieli GPU z popytem na zadania AI i płaci w tokenach NOS. RTX 3060 zarabia około $0.048/godz. Platforma skupia się na zadaniach wnioskowania AI i używa blockchaina Solana do planowania zadań i rozliczania płatności. Węzły uruchamiają skonteneryzowane zadania przez Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana to zdecentralizowany rynek mocy obliczeniowej GPU zbudowany na Solanie. Łączy właścicieli GPU z popytem na zadania AI i płaci w tokenach NOS. Platforma skupia się na zadaniach wnioskowania AI i używa blockchaina Solana do planowania zadań i rozliczania płatności. Węzły uruchamiają skonteneryzowane zadania przez Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Moc obliczeniowa GPU na Solanie - tokeny NOS, RTX 3060 ~$0.048/godz."
-  source: "317724b762f3"
+  text: "Moc obliczeniowa GPU na Solanie - tokeny NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/godz., mocniejsze karty zarabiają więcej. Zarobki zależą od dostępności zadań i modelu GPU. Wymaga karty NVIDIA, Linuksa, Dockera i Nosana CLI. Płatności w tokenie NOS na Solanie."
-  source: "77a9ba8e9b73"
+  text: "Zarobki zależą od dostępności zadań i modelu GPU. Wymaga karty NVIDIA, Linuksa, Dockera i Nosana CLI. Płatności w tokenie NOS na Solanie."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Po ukończeniu każdego zadania"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Katalog danych"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Fraza seed BIP-39, która kontroluje portfel Siacoin hosta. Wygeneruj ją poleceniem `docker run --rm ghcr.io/siafoundation/hostd seed` i zrób jej kopię zapasową -- to JEDYNY sposób dostępu do zarobków"
-  source: "b6567587dec1"
+  text: "Fraza seed BIP-39, która kontroluje portfel Siacoin hosta. CashPilotClub tworzy ją przy wdrożeniu i pokazuje raz; starszy klient prosi o nią tutaj, a możesz ją wygenerować poleceniem `docker run --rm ghcr.io/siafoundation/hostd seed`. Zrób jej kopię zapasową -- to JEDYNY sposób dostępu do zarobków"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Hasło do interfejsu WWW hostd i lokalnego API (BasicAuth). Dowolne długie hasło"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Ścieżka na hoście, na dysku talerzowym (HDD), na dane Storj. Wymaga co najmniej 550GB wolnego miejsca"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Przed pierwszym uruchomieniem zainicjuj konfigurację węzła: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Przed pierwszym uruchomieniem zainicjuj konfigurację węzła: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Tożsamość węzła. Jej ID jest powiązane z proof-of-work, a ponowne wygenerowanie zajmuje godziny; nie da się jej odtworzyć z kopii zapasowej czegokolwiek innego. Jej utrata oznacza przepadek wstrzymanego salda wypłat."
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Klucz API hosta Vast.ai z panelu"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/godz., RTX 4090 ~$0.40-0.80/godz., gdy są wynajęte. Wykorzystanie bywa różne. Wymaga karty NVIDIA, hosta z Linuksem, Dockera i nvidia-container-toolkit. Ceny ustalasz samodzielnie."
-  source: "feb21f77d17e"
+  text: "Wykorzystanie bywa różne. Wymaga karty NVIDIA, hosta z Linuksem, Dockera i nvidia-container-toolkit. Ceny ustalasz samodzielnie."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Co tydzień (w piątki)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Trzech recenzentów na Trustpilot, którzy udostępniają maszyny na Vast.ai, pisze w lipcu i sierpniu 2026, że wsparcie odpowiedziało im w sprawie problemu z udostępnianą maszyną. Jeden pisze, że do pierwszej odpowiedzi trzeba było kilka razy wymienić wiadomości."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter to platforma udostępniania przepustowości dostępna na Windows, Mac, Linuksa i Androida. Deklaruje wypłatę do $1/GB udostępnionej przepustowości przy minimalnym progu wypłaty $20. Platforma działa podobnie jak klasyczne aplikacje udostępniania przepustowości, kierując legalny ruch przez łącza domowe.\n"
-  source: "4c6a5b747327"
+  text: "Wipter to platforma udostępniania przepustowości dostępna na Windows, Mac, Linuksa i Androida. Platforma działa podobnie jak klasyczne aplikacje udostępniania przepustowości, kierując legalny ruch przez łącza domowe.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Udostępnianie przepustowości - deklaruje do $1/GB, min. wypłata $20"
-  source: "01d7d7fa2c7d"
+  text: "Udostępnianie przepustowości - min. wypłata $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Deklaruje do $1/GB, ale rzeczywiste zarobki są niższe. Minimalna wypłata $20. Zarobki mocno zależą od lokalizacji i popytu."
-  source: "2be529de3995"
+  text: "Minimalna wypłata $20. Zarobki mocno zależą od lokalizacji i popytu."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"

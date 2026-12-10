@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Nessuna immagine Docker disponibile. Solo app desktop per Windows e app Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "La configurazione delle ricompense dell'app richiede di creare un wallet. La procedura documentata non prevede alcuna verifica dell'identità."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana è un marketplace decentralizzato di calcolo GPU basato su Solana. Mette in contatto i proprietari di GPU con la domanda di carichi di lavoro AI, e paga in token NOS. Una RTX 3060 guadagna circa $0.048/ora. La piattaforma si concentra sui carichi di lavoro di inferenza AI e usa la blockchain Solana per la pianificazione dei lavori e il settlement dei pagamenti. I nodi eseguono carichi di lavoro in container tramite la Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana è un marketplace decentralizzato di calcolo GPU basato su Solana. Mette in contatto i proprietari di GPU con la domanda di carichi di lavoro AI, e paga in token NOS. La piattaforma si concentra sui carichi di lavoro di inferenza AI e usa la blockchain Solana per la pianificazione dei lavori e il settlement dei pagamenti. I nodi eseguono carichi di lavoro in container tramite la Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Calcolo GPU su Solana - token NOS, RTX 3060 ~$0.048/ora"
-  source: "317724b762f3"
+  text: "Calcolo GPU su Solana - token NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/ora, le GPU di fascia più alta guadagnano di più. I guadagni dipendono dalla disponibilità di lavori e dal modello di GPU. Richiede GPU NVIDIA, Linux, Docker e Nosana CLI. Pagamenti nel token NOS su Solana."
-  source: "77a9ba8e9b73"
+  text: "I guadagni dipendono dalla disponibilità di lavori e dal modello di GPU. Richiede GPU NVIDIA, Linux, Docker e Nosana CLI. Pagamenti nel token NOS su Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "A ogni lavoro completato"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Cartella di archiviazione"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Frase seed BIP-39 che controlla il wallet Siacoin dell'host. Generane una con `docker run --rm ghcr.io/siafoundation/hostd seed` e fanne un backup: è l'UNICO modo per accedere ai guadagni"
-  source: "b6567587dec1"
+  text: "Frase seed BIP-39 che controlla il wallet Siacoin dell'host. CashPilotClub la crea al deploy e la mostra una volta; un client più vecchio la chiede qui, e puoi generarne una con `docker run --rm ghcr.io/siafoundation/hostd seed`. Fanne un backup: è l'UNICO modo per accedere ai guadagni"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Password per l'interfaccia web di hostd e l'API locale (BasicAuth). Una qualsiasi passphrase lunga"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Percorso sulla macchina, su un disco meccanico (HDD), per i dati di Storj. Servono almeno 550GB liberi"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Prima del primo avvio, inizializza la configurazione del nodo di archiviazione: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Prima del primo avvio, inizializza la configurazione del nodo di archiviazione: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Identità del nodo. Il suo ID è legato a una proof-of-work e richiede ore per essere rigenerato, e non si può ricreare dal backup di nient'altro. Se la perdi, perdi il saldo dei pagamenti trattenuti."
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Chiave API host di Vast.ai presa dalla dashboard"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/ora, RTX 4090 ~$0.40-0.80/ora quando è noleggiata. L'utilizzo varia. Richiede GPU NVIDIA, una macchina Linux, Docker e nvidia-container-toolkit. Fissi tu i prezzi."
-  source: "feb21f77d17e"
+  text: "L'utilizzo varia. Richiede GPU NVIDIA, una macchina Linux, Docker e nvidia-container-toolkit. Fissi tu i prezzi."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Settimanale (il venerdì)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Tre recensori su Trustpilot che ospitano macchine su Vast.ai riferiscono, a luglio e agosto 2026, che il supporto ha risposto loro su un problema con una macchina ospitata. Uno dice che per la prima risposta ci sono voluti alcuni scambi."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter è una piattaforma di condivisione di banda disponibile su Windows, Mac, Linux e Android. Dichiara di pagare fino a $1/GB di banda condivisa, con una soglia minima di pagamento di $20. La piattaforma funziona in modo simile alle classiche app di condivisione di banda, facendo passare traffico legittimo dalle connessioni residenziali.\n"
-  source: "4c6a5b747327"
+  text: "Wipter è una piattaforma di condivisione di banda disponibile su Windows, Mac, Linux e Android. La piattaforma funziona in modo simile alle classiche app di condivisione di banda, facendo passare traffico legittimo dalle connessioni residenziali.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Condivisione di banda - dichiara fino a $1/GB, pagamento minimo $20"
-  source: "01d7d7fa2c7d"
+  text: "Condivisione di banda - pagamento minimo $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Dichiara fino a $1/GB ma i guadagni reali sono più bassi. Pagamento minimo $20. I guadagni variano molto in base alla zona e alla domanda."
-  source: "2be529de3995"
+  text: "Pagamento minimo $20. I guadagni variano molto in base alla zona e alla domanda."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
