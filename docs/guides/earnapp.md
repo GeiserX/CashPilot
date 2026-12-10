@@ -83,9 +83,10 @@ This step is easy to miss, and it costs you money if you do. A node that is neve
 still runs and still carries traffic, but EarnApp credits what it earns to the device, not to
 you. Your balance does not move, so it looks as if the node earns nothing.
 
-While signed in to EarnApp, open the device-link address printed in the container log
-(`docker logs cashpilot-earnapp`). Do this once for each device. The page should say
-"Device successfully linked".
+After you deploy, CashPilot shows the device link in the deployment result.
+You can also find it in the container log (`docker logs cashpilot-earnapp`).
+Open the link once for each device while signed in to EarnApp. The page should
+say "Device successfully linked".
 
 To check, open **Passive income** in the EarnApp dashboard. Every device you run should be in
 the list. If one is missing, it is not linked yet. Linking it late is fine: what it earned
