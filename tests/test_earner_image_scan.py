@@ -239,8 +239,26 @@ def test_the_workflow_runs_weekly_and_checks_the_summary_before_upload():
 
 
 def test_the_docs_site_publishes_only_a_scan_from_main_that_was_no_pull_request():
-    steps = yaml.safe_load(DOCS_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["build"]["steps"]
-    step = next(s for s in steps if s.get("name") == "Add the latest earner image scan")
-    assert "-b main" in step["run"]
-    assert 'select(.event == "schedule" or .event == "workflow_dispatch")' in step["run"]
-    assert step["if"] == "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
+    jobs = yaml.safe_load(DOCS_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    fetch = next(s for s in jobs["earner-scan"]["steps"] if s.get("name") == "Fetch the latest earner image scan")
+    assert "-b main" in fetch["run"]
+    assert 'select(.event == "schedule" or .event == "workflow_dispatch")' in fetch["run"]
+    assert fetch["if"] == "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
+    add = next(s for s in jobs["build"]["steps"] if s.get("name") == "Add the latest earner image scan")
+    assert add["uses"].startswith("actions/download-artifact@")
+    assert add["if"] == "needs.earner-scan.outputs.found == 'true'"
+    assert jobs["earner-scan"]["outputs"]["found"] == "${{ steps.fetch.outputs.found }}"
+
+
+def test_only_the_job_that_fetches_the_scan_can_read_other_runs():
+    """The build runs on pull requests and keeps the workflow's read-only token.
+
+    Reading another run's artifact needs `actions: read`. The job that holds it
+    checks out nothing, so no code from a pull request runs next to that token.
+    """
+    jobs = yaml.safe_load(DOCS_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    fetcher = jobs["earner-scan"]
+    assert fetcher["permissions"] == {"actions": "read"}
+    assert not any("checkout" in s.get("uses", "") for s in fetcher["steps"])
+    assert "earner-scan" in jobs["build"]["needs"]
+    assert "permissions" not in jobs["build"]
