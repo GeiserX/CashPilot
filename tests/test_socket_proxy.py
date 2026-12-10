@@ -226,13 +226,24 @@ RAW_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
 MIGRATE_SWITCH = "CASHPILOT_MIGRATE_ON_UP"
 
 
-def _interpolate(value: object, env: dict[str, str]) -> str:
+#: Sentinel for an unset variable with no default when inspecting mount sources.
+UNSET_VAR = "/__UNSET__"
+
+
+def _interpolate(value: object, env: dict[str, str], unset: str = "") -> str:
     """Compose's ${VAR:-default}, ${VAR-default} and ${VAR}, innermost first so a
     nested default resolves too. Whatever is left with a `$` is a form this does
     not read, and the socket check below treats it as the socket."""
     text, inner = str(value), re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^${}]*))?\}")
     while True:
-        done = inner.sub(lambda m: env.get(m.group(1)) or m.group(2) or "", text)
+
+        def _sub(m: re.Match[str]) -> str:
+            val = env.get(m.group(1))
+            if val:
+                return val
+            return m.group(2) if m.group(2) is not None else unset
+
+        done = inner.sub(_sub, text)
         if done == text:
             return text
         text = done
@@ -244,30 +255,34 @@ def _is_raw_socket(source: str) -> bool:
     if not source.startswith("/"):
         return False  # a relative folder next to the compose file
     source = posixpath.normpath("/" + source.lstrip("/"))
+    if source == UNSET_VAR or (source.startswith(UNSET_VAR) and not source.startswith(UNSET_VAR + "/")):
+        return True  # unset variable could expand to / or /var/run
     return source.endswith(".sock") or any(s == source or s.startswith(source.rstrip("/") + "/") for s in RAW_SOCKETS)
 
 
 def _holds_the_raw_socket(svc: dict, compose: dict) -> bool:
+    if svc.get("privileged"):
+        return True  # privileged gives full host access, equivalent to the raw socket
+    if svc.get("pid"):
+        return True  # host or shared PID namespace can reach /proc/<pid>/root
     if svc.get("volumes_from"):
         return True  # whatever another container mounts, this one gets too
     named = compose.get("volumes") or {}
     for mount in svc.get("volumes") or []:
         if "docker.sock" in str(mount):
             return True
-        raw = str(mount.get("source", "")) if isinstance(mount, dict) else str(mount)
-        if re.match(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?(:|$)", raw):
-            return True  # the whole source is one variable: .env decides, so anything
         # Interpolate first: a ${VAR:-default} has a colon of its own.
         if isinstance(mount, dict):
-            source = _interpolate(mount.get("source", ""), {})
+            source = _interpolate(mount.get("source", ""), {}, unset=UNSET_VAR)
         else:
-            source = _interpolate(mount, {}).split(":", 1)[0]
+            source = _interpolate(mount, {}, unset=UNSET_VAR).split(":", 1)[0]
         if source in named:
-            # A named volume, unless its driver binds a host folder.
-            opts = (named[source] or {}).get("driver_opts") or {}
-            if "bind" not in str(opts.get("o", "")):
+            # A named volume, unless its driver binds or points at a host folder.
+            vol = named[source] or {}
+            opts = vol.get("driver_opts") or {}
+            if "device" not in opts and "bind" not in str(opts.get("o", "")):
                 continue
-            source = _interpolate(opts.get("device", ""), {})
+            source = _interpolate(opts.get("device", ""), {}, unset=UNSET_VAR)
         if _is_raw_socket(source):
             return True
     return False
@@ -325,6 +340,8 @@ def test_the_raw_socket_check_sees_every_way_in():
         "volumes": {
             "cashpilot_docker_api": {},
             "hostrun": {"driver": "local", "driver_opts": {"type": "none", "o": "bind", "device": "/var/run"}},
+            "hostrun_var": {"driver": "local", "driver_opts": {"type": "none", "o": "bind", "device": "${HOST_RUN}"}},
+            "hostrun_custom": {"driver": "custom", "driver_opts": {"device": "/var/run"}},
         }
     }
     held = [
@@ -337,20 +354,28 @@ def test_the_raw_socket_check_sees_every_way_in():
         {"volumes": [{"type": "bind", "source": "/var/run/", "target": "/r"}]},
         {"volumes": ["/run/user/1000/podman/podman.sock:/var/run/docker.sock"]},
         {"volumes_from": ["cashpilot-socket-proxy"]},
+        {"privileged": True},
+        {"pid": "host"},
+        {"pid": "service:cashpilot-socket-proxy"},
         # Variables Compose reads and a narrow pattern would not.
         {"volumes": ["${docker_sock:-/var/run/docker.sock}:/var/run/docker.sock"]},
         {"volumes": ["${A:-${B:-/var/run}}:/host-run"]},
         {"volumes": ["$SOCK:/var/run/docker.sock"]},
         {"volumes": ["${HOST_RUN}:/host-run"]},
+        {"volumes": ["${HOST_RUN}run:/host-run"]},
+        {"volumes": [{"type": "bind", "source": "${HOST_RUN}", "target": "/host-run"}]},
         {"volumes": ["/var/./run/../run:/host-run"]},
-        # A named volume whose driver binds the host folder.
+        # A named volume whose driver binds or points at a host folder.
         {"volumes": ["hostrun:/host-run"]},
+        {"volumes": ["hostrun_var:/host-run"]},
+        {"volumes": ["hostrun_custom:/host-run"]},
     ]
     for svc in held:
         assert _holds_the_raw_socket(svc, named), svc
     free = [
         {"volumes": ["cashpilot_docker_api:/run/cashpilot-docker"]},
         {"volumes": ["./cashpilot-migrate-state:/state", "/var/lib/data:/data"]},
+        {"volumes": ["${APP_DATA_DIR}/data/ui:/data"]},
         {},
     ]
     for svc in free:
