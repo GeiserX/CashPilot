@@ -500,6 +500,25 @@ def test_failed_upload_leaves_draft_and_retry_reuses_assets(tagged_release):
     assert {f.name for f in (remote / "assets").iterdir()} == {*SUBJECTS, BUNDLE, PROVENANCE}
 
 
+def test_retry_writes_missing_provenance_from_the_bundle_already_on_the_release(tagged_release):
+    """A run can stop after the bundle is uploaded but before the provenance is.
+    The retry signs a new bundle (the run attempt is in it), keeps the uploaded
+    one, and must write the provenance from that one, or the two never match."""
+    _, remote = tagged_release
+    first = _ship(tagged_release, fail_upload=PROVENANCE)
+    assert first.returncode != 0
+    assert (remote / "draft").exists()
+    assert (remote / "assets" / BUNDLE).exists()
+    assert not (remote / "assets" / PROVENANCE).exists()
+
+    retry = _ship(tagged_release, bundle_extra="retry")
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert not (remote / "draft").exists()
+    retained = json.loads((remote / "assets" / BUNDLE).read_text())
+    assert retained["test-instance"] == "first"
+    assert json.loads((remote / "assets" / PROVENANCE).read_text()) == retained["dsseEnvelope"]
+
+
 def test_bad_existing_asset_blocks_publish_and_is_preserved(tagged_release):
     _, remote = tagged_release
     corrupt = remote / "assets" / "docker-compose.yml"
