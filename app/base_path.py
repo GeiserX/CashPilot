@@ -113,8 +113,51 @@ class BasePathMiddleware:
         for name in HEADERS:
             value = headers.get(name)
             if value is not None:
-                return clean_prefix(value.decode("latin-1"))
+                prefix = clean_prefix(value.decode("latin-1"))
+                if prefix and clashes(prefix, scope.get("app")):
+                    _warn_clash(prefix)
+                    return None
+                return prefix
         return None
+
+
+def clashes(prefix: str, app: Any) -> bool:
+    """Whether ``prefix`` is also the start of one of the app's own paths.
+
+    The pages and this middleware take a path that starts with the prefix as
+    one that already carries it. Under a prefix like /api or /fleet that is
+    also true of the app's own paths, so their links and calls would break.
+    Home Assistant's /api/hassio_ingress/<token> starts no path of the app.
+    """
+    return any(path == prefix or path.startswith(prefix + "/") for path in _paths(getattr(app, "routes", None)))
+
+
+def _paths(routes, base: str = ""):
+    """Every path pattern under ``routes``, through included routers.
+
+    Recent FastAPI keeps each include_router call as one pathless entry that
+    holds the router and its prefix (``original_router``, ``include_context``)
+    instead of copying its routes into ``app.routes``; older versions copy
+    them. Both shapes are walked. tests/test_base_path.py checks that /fleet,
+    which an included router serves, is found.
+    """
+    for route in routes or ():
+        path = getattr(route, "path", "") or ""
+        if path:
+            yield base + path
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            context = getattr(route, "include_context", None)
+            yield from _paths(getattr(inner, "routes", None), base + (getattr(context, "prefix", "") or ""))
+
+
+_warned: set[str] = set()
+
+
+def _warn_clash(prefix: str) -> None:
+    if prefix not in _warned:
+        _warned.add(prefix)
+        logger.warning("%s: the prefix %r is also the start of the dashboard's own paths; ignored", ENV, prefix)
 
 
 def of(request: Any) -> str:

@@ -193,6 +193,9 @@
       for (const p of new Set([path, '/'])) document.cookie = `${COOKIE}=${attrs(p)}; max-age=0`;
       return;
     }
+    // Under a prefix, clear a root cookie first: the browser sends both, and
+    // the server keeps the last one, which is the root one.
+    if (path !== '/') document.cookie = `${COOKIE}=${attrs('/')}; max-age=0`;
     document.cookie = `${COOKIE}=${encodeURIComponent(code)}${attrs(path)}; max-age=${365 * 24 * 3600}`;
   }
 

@@ -114,6 +114,17 @@ class TestTheMiddleware:
     def test_static_files_are_served_under_the_prefix(self, trusted):
         assert _get("/static/js/base-path.js").status_code == 200
 
+    @pytest.mark.parametrize("prefix", ["/api", "/api/workers", "/fleet", "/static", "/settings"])
+    def test_a_prefix_that_starts_the_apps_own_paths_is_ignored(self, trusted, prefix):
+        """The pages take a path that starts with the prefix as already carrying it:
+        under /api, fetch('/api/workers') would go out without it."""
+        html = _get("/login", header="X-Forwarded-Prefix", prefix=prefix).text
+        assert '<meta name="cp-base" content="">' in html
+
+    def test_home_assistants_prefix_starts_no_path_of_the_app(self):
+        assert not base_path.clashes(PREFIX, app)
+        assert base_path.clashes("/api", app)
+
 
 class TestFormsAndLinksUnderThePrefix:
     """The sign-in and register forms post, and the links in translated text
@@ -421,7 +432,12 @@ class TestLanguageCookie:
 
     def test_under_the_prefix(self):
         got = self._run(PREFIX)
-        assert got["chosen"] == [f"cp-lang=de; path={PREFIX}; samesite=lax; max-age={365 * 24 * 3600}"]
+        # A root cookie from the dashboard's own address would be sent too, and
+        # the server keeps the last value: the choice clears it first.
+        assert got["chosen"] == [
+            "cp-lang=; path=/; samesite=lax; max-age=0",
+            f"cp-lang=de; path={PREFIX}; samesite=lax; max-age={365 * 24 * 3600}",
+        ]
         assert sorted(got["cleared"]) == sorted(
             [f"cp-lang=; path={PREFIX}; samesite=lax; max-age=0", "cp-lang=; path=/; samesite=lax; max-age=0"]
         )
