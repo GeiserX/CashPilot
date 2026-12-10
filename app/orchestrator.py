@@ -5117,13 +5117,17 @@ def _own_copy_volumes(container: Any, slug: str, instance: int) -> list[str]:
     return [m["Name"] for m in mounts if m.get("Type") == "volume" and m.get("Name") in own]
 
 
-def remove_extra_instances(slug: str, delete_volumes: bool = False) -> list[str]:
+def remove_extra_instances(
+    slug: str, delete_volumes: bool = False, report: dict[str, list[str]] | None = None
+) -> list[str]:
     """Remove every copy of ``slug`` after the first; returns their names.
 
     Called when a service is removed from a worker, or the extra copies would
     keep running unmanaged once the UI forgets the deployment. With
     ``delete_volumes`` (the owner chose to delete the data), each copy's own
     docker.volume_per_copy volumes go too; otherwise they stay, as copy 1's do.
+    Each one is added to ``report["deleted_volumes"]`` or, when Docker refuses,
+    ``report["failed_volumes"]``, so the owner is told what stayed on disk.
     """
     removed: list[str] = []
     for extra in service_instances(slug):
@@ -5139,8 +5143,15 @@ def remove_extra_instances(slug: str, delete_volumes: bool = False) -> list[str]
             for name in own:
                 try:
                     client.volumes.get(name).remove()
-                except (APIError, NotFound) as exc:
+                except NotFound:
+                    pass  # already gone: nothing stayed on disk
+                except APIError as exc:
                     logger.warning("Could not remove volume %s of %s: %s", name, extra.name, exc)
+                    if report is not None:
+                        report.setdefault("failed_volumes", []).append(name)
+                    continue
+                if report is not None:
+                    report.setdefault("deleted_volumes", []).append(name)
             logger.info("Removed container %s", extra.name)
             removed.append(extra.name)
     return removed

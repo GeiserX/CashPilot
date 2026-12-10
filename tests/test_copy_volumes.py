@@ -45,6 +45,21 @@ class TestTheCatalog:
         )
         assert errors and "named volume" in errors[0]
 
+    @pytest.mark.parametrize(
+        ("docker", "says"),
+        [
+            ({"volumes": [], "volume_per_copy": True}, "needs docker.volumes"),
+            ({"volumes": ["a:/b"], "volume_per_copy": True, "critical_volumes": [{"target": "/b"}]}, "critical"),
+            ({"volumes": ["demo-data"], "volume_per_copy": True}, "name:/absolute/target"),
+            ({"volumes": ["demo-${ID}:/data"], "volume_per_copy": True}, "name:/absolute/target"),
+            ({"volumes": ["sub/dir:/data"], "volume_per_copy": True}, "name:/absolute/target"),
+            ({"volumes": ["demo-data:data"], "volume_per_copy": True}, "name:/absolute/target"),
+        ],
+    )
+    def test_a_malformed_per_copy_entry_is_refused(self, docker, says):
+        errors = catalog.validate_volume_per_copy({"docker": docker}, "x.yml")
+        assert errors and says in errors[0]
+
     def test_only_a_boolean_is_accepted(self):
         errors = catalog.validate_volume_per_copy({"docker": {"volumes": ["a:/b"], "volume_per_copy": "yes"}}, "x.yml")
         assert errors and "boolean" in errors[0]
@@ -105,6 +120,7 @@ class TestTheWorker:
             {"demo-data-3": {"bind": "/var/lib/demo", "mode": "rw"}},  # another copy's
             {"demo-data-2": {"bind": "/elsewhere", "mode": "rw"}},  # wrong target
             {"/srv/demo": {"bind": "/var/lib/demo", "mode": "rw"}},  # a host folder
+            {"demo-data-2": {"bind": "/var/lib/demo"}, "extra": {"bind": "/x"}},  # one more
         ],
     )
     def test_a_copy_on_any_other_mount_is_refused(self, volumes):
@@ -120,7 +136,8 @@ class TestTheWorker:
         from pathlib import Path
 
         src = (Path(__file__).resolve().parents[1] / "app" / "worker_api.py").read_text(encoding="utf-8")
-        assert '"copy_volumes"' in src
+        # Outside every docker_ok branch: a worker always takes copy volumes.
+        assert '\n    features.append("copy_volumes")\n' in src
 
 
 class TestTheRemoval:
@@ -181,8 +198,11 @@ class TestTheWholeServiceRemoval:
         extra.attrs = {"Mounts": [{"Type": "volume", "Name": "demo-data-2", "Destination": "/var/lib/demo"}]}
         return extra
 
-    def _remove(self, delete_volumes):
+    def _remove(self, delete_volumes, fail=None):
         extra = self._copy()
+        if fail is not None:
+            extra.client.volumes.get.return_value.remove.side_effect = fail
+        report = {}
         with (
             patch.object(orchestrator, "service_instances", return_value=[extra]),
             patch.object(orchestrator, "_instance_of", return_value=2),
@@ -190,13 +210,48 @@ class TestTheWholeServiceRemoval:
             patch.object(orchestrator.secret_env, "remove_volume"),
             patch.object(orchestrator, "get_service", return_value=PER_COPY),
         ):
-            assert orchestrator.remove_extra_instances("demo", delete_volumes) == ["cashpilot-demo-2"]
-        return extra.client.volumes
+            assert orchestrator.remove_extra_instances("demo", delete_volumes, report) == ["cashpilot-demo-2"]
+        return extra.client.volumes, report
 
     def test_deleting_the_data_deletes_each_copys_volume(self):
-        volumes = self._remove(True)
+        volumes, report = self._remove(True)
         volumes.get.assert_called_once_with("demo-data-2")
+        volumes.get.return_value.remove.assert_called_once()
+        assert report == {"deleted_volumes": ["demo-data-2"]}
+
+    def test_a_copys_volume_docker_refuses_is_reported(self):
+        from docker.errors import APIError
+
+        volumes, report = self._remove(True, fail=APIError("in use"))
+        assert report == {"failed_volumes": ["demo-data-2"]}
 
     def test_keeping_the_data_keeps_each_copys_volume(self):
-        volumes = self._remove(False)
+        volumes, report = self._remove(False)
         volumes.get.assert_not_called()
+        assert report == {}
+
+
+class TestAnUpgradedTraffmonetizer:
+    """A deployment from before the volume existed: no HOME, no volumes, two copies."""
+
+    RECORDED = {"image": "traffmonetizer/cli_v2", "env": {"TRAFFMONETIZER_TOKEN": "t"}, "volumes": {}, "instances": 2}
+
+    def test_its_first_redeploy_gives_each_copy_home_and_its_own_volume(self):
+        svc = catalog.get_service("traffmonetizer")
+        deploys, _, record = _deploy(
+            None, svc=svc, recorded=self.RECORDED, worker=_worker(FEATURES, copies=(1, 2)), env={}
+        )
+        assert [_sources(d) for d in deploys] == [["traffmonetizer-data"], ["traffmonetizer-data-2"]]
+        assert [d["env"]["HOME"] for d in deploys] == ["/var/lib/tm", "/var/lib/tm"]
+        assert record["volumes"] == {"traffmonetizer-data": {"bind": "/var/lib/tm", "mode": "rw"}}
+
+    def test_a_blank_home_falls_back_to_the_default(self):
+        svc = catalog.get_service("traffmonetizer")
+        deploys, _, _ = _deploy(1, svc=svc, worker=_worker(FEATURES), env={"TRAFFMONETIZER_TOKEN": "t", "HOME": ""})
+        assert deploys[0]["env"]["HOME"] == "/var/lib/tm"
+
+    def test_another_home_is_refused(self):
+        svc = catalog.get_service("traffmonetizer")
+        with pytest.raises(HTTPException) as err:
+            _deploy(1, svc=svc, worker=_worker(FEATURES), env={"TRAFFMONETIZER_TOKEN": "t", "HOME": "/root"})
+        assert err.value.status_code == 400

@@ -714,6 +714,9 @@ ADDRESS_FILE_KEYS = frozenset({"path", "format", "field"})
 ADDRESS_FILE_FORMATS = frozenset({"json"})
 
 
+_VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
 def _named_source(mapping: Any) -> str | None:
     """The volume name of a "name:/target" mapping, or None for a host folder."""
     source = str(mapping).split(":", 1)[0]
@@ -735,10 +738,16 @@ def validate_volume_per_copy(data: dict[str, Any], name: str) -> list[str]:
     if not docker["volume_per_copy"]:
         return []
     volumes = docker.get("volumes") or []
-    if not volumes:
+    if not isinstance(volumes, list) or not volumes:
         return [f"{name}: docker.volume_per_copy needs docker.volumes"]
     if any(_named_source(m) is None for m in volumes):
         return [f"{name}: docker.volume_per_copy works only with a named volume, not a host folder"]
+    for mapping in volumes:
+        source, _, target = str(mapping).partition(":")
+        # A literal volume name and an absolute target: the worker compares
+        # copy N's mounts with these exactly, so nothing may be filled in later.
+        if not _VOLUME_NAME.fullmatch(source) or not target.split(":")[0].startswith("/"):
+            return [f"{name}: docker.volume_per_copy needs each volume as name:/absolute/target, got {mapping!r}"]
     if docker.get("critical_volumes"):
         return [f"{name}: docker.volume_per_copy cannot be combined with docker.critical_volumes"]
     return []

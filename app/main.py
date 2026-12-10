@@ -4843,6 +4843,8 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
     svc["has_collector"] = slug in COLLECTOR_MAP
     # The deploy form's Instances box: its ceiling, and why it is 1 when it is.
     svc["max_instances"], svc["max_instances_reason"] = scaling_limit(svc)
+    # Its copies each mount their own volume, which only a copy_volumes worker takes.
+    svc["copies_need_volumes"] = catalog.volume_per_copy(svc)
     # Worker id -> the image chosen instead of the catalog's, for the deploy
     # form's Image box and the custom-image badge. Absent workers use the catalog.
     svc["custom_images"] = {str(wid): image for wid, image in (await database.get_custom_images(slug)).items()}

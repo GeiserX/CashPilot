@@ -2579,7 +2579,10 @@ const CP = (() => {
       if (!deployed || routed) allDeployed = false;
       let instancesBox = '';
       if (maxInstances) {
-        const capable = ((w.system_info || {}).features || []).includes('instances');
+        const features = (w.system_info || {}).features || [];
+        // Copies with a volume each run only on a worker that gives each its own.
+        const capable = features.includes('instances')
+          && (!svc.copies_need_volumes || features.includes('copy_volumes'));
         const locked = maxInstances <= 1 || !capable;
         const why = maxInstances <= 1 ? ''
           : (isDesktopWorker(w) ? ` title="${t('app.dep.desktop_one_copy')}"`
