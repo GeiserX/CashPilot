@@ -324,6 +324,18 @@ if [ -n "$INNER" ]; then
         iifname \"$INNER\" oifname \"$TUN\" masquerade
     }" ;;
     esac
+    # The copy sends each lookup to the resolver it read from the file
+    # (cp-inner). When this gate gave that one up for 1.1.1.1 (the server's own
+    # address, or one on this box's own network), the copy's lookups would be
+    # routed to the real interface, which gate_forward drops. So the gate sends
+    # them on to its own choice: one resolver for the gate and its copy.
+    # dns_guard still drops any such lookup that does not leave by wg0.
+    GATE_DNS=
+    [ "$KIND" != wireguard ] || GATE_DNS="
+    chain gate_dns {
+        type nat hook prerouting priority -100; policy accept;
+        iifname \"$INNER\" meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET
+    }"
     INNER_DENY=$(printf '%s\n' "${TUN_DENY:-}" | sed "s/^ *oifname/        iifname \"$INNER\" oifname/")
     GATE_CHAINS="    chain gate_forward {
         type filter hook forward priority 0; policy drop;
@@ -332,7 +344,8 @@ if [ -n "$INNER" ]; then
 $INNER_DENY
         iifname \"$INNER\" oifname \"$TUN\" accept
     }
-${GATE_NAT:-}"
+${GATE_NAT:-}
+${GATE_DNS:-}"
     GATE_OUT="oifname \"$INNER\" ip protocol icmp accept"
 fi
 

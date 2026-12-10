@@ -1462,6 +1462,9 @@ class TestTheGateOfAnIsolatedCopy:
         assert not [line for line in lines if 'oifname "eth0"' in line]
         # tun2proxy answers any source: no masquerade into tun0.
         assert "gate_nat" not in rules and "masquerade" not in chain
+        # Its copy's lookups go where cp-inner sends them: only a WireGuard
+        # gate sends them on to a resolver of its own choice.
+        assert "gate_dns" not in rules
         assert 'oifname "eth1" ip protocol icmp accept' in rules
 
     def test_a_plain_tunnel_has_no_forward_chain(self, tmp_path):
