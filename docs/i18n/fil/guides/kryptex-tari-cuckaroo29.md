@@ -1,5 +1,5 @@
 ---
-source_hash: 30ef1bb808ef
+source_hash: a9cc5795c4bd
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[Tingnan ang mga tinanggap na share sa pool page.](https://pool.kryptex.com/xtm-c29)
+Tingnan ang mga tinanggap na share sa pool page.
 
 - Bayad sa miner 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Bayad sa Kryptex Pool 2% (PROP). Minimum na payout sa katutubong coin 200 XTM.

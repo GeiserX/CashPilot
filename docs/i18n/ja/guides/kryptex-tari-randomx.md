@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 2410943d0022
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ CPU で XMRig を実行して Tari RandomX をマイニングします。
 
 CashPilot のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
 
-[プールのページで受理されたシェアを確認します。](https://pool.kryptex.com/xtm-rx)
+プールのページで受理されたシェアを確認します。
 
 - マイナー手数料 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex Pool の手数料 2% (PROP). 元の通貨での最低支払額 200 XTM.
