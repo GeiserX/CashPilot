@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import sqlite3
 from unittest.mock import MagicMock, patch
 from urllib.parse import quote
 
+import aiosqlite
 import pytest
 from fastapi import HTTPException
 
@@ -369,6 +371,22 @@ class TestRoute:
         async def go():
             with patch.object(database, "encrypt_value", side_effect=flaky), pytest.raises(RuntimeError):
                 await main.api_import_proxies(_Req({"text": LIST, "dry_run": False}), {})
+            return await database.list_proxies()
+
+        assert _run(go) == []
+
+    def test_a_failed_second_insert_rolls_back_the_first(self, db):
+        # The case above fails before the batch writes anything. Here the
+        # first row is written, and only the rollback takes it away again.
+        async def go():
+            async with aiosqlite.connect(str(database.DB_PATH)) as conn:
+                await conn.execute(
+                    "CREATE TRIGGER fail_marked BEFORE INSERT ON proxies"
+                    " WHEN NEW.state LIKE '%\"fail\"%' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+                )
+                await conn.commit()
+            with pytest.raises(sqlite3.Error):
+                await database.create_proxies([({"name": "a"}, {}), ({"name": "b"}, {"fail": True})])
             return await database.list_proxies()
 
         assert _run(go) == []
