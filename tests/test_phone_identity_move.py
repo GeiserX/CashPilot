@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
@@ -177,7 +177,66 @@ class TestOverlappingReports:
         assert _beat(client, "not-the-key", new_client_id=_iid()).status_code == 401
 
 
+class TestASharedKeyReportDuringAMove:
+    def test_it_never_enrols_a_second_worker_under_the_old_name(self, client):
+        """Its lookup found the old name; the phone's own-key report moved the worker before its key check."""
+        from app import main
+
+        row, _ = _paired_phone(client)
+        iid = _iid()
+        start = main._phone_move_start
+
+        async def other_report_moves_it(body, cid):
+            found = await start(body, cid)
+            assert await database.move_worker_client_id(row, OLD, iid)
+            return found
+
+        with patch("app.main._phone_move_start", other_report_moves_it):
+            r = _beat(client, FLEET, new_client_id=iid)
+        # The moved worker has a confirmed key, so the shared key is refused there.
+        assert r.status_code == 401, r.text
+        assert [(w["id"], w["client_id"]) for w in _workers()] == [(row, iid)]
+
+
 class TestWhatTheServerHoldsMoves:
+    def test_an_alert_the_sweep_stores_after_the_move_lands_under_the_install_id(self, client):
+        """The sweep read the worker before the move and stores its alert after it."""
+        from app import main
+
+        row, _ = _paired_phone(client)
+        snapshot = next(w for w in _workers() if w["id"] == row)
+        iid = _iid()
+        assert asyncio.run(database.move_worker_client_id(row, OLD, iid))
+        try:
+            with patch("app.main._push_alert", new=AsyncMock(return_value=True)):
+                asyncio.run(main._raise_worker_offline_alert(snapshot))
+            assert [a["subject"] for a in asyncio.run(database.list_alerts())] == [iid]
+            assert any(a.get("client_id") == iid for a in main._collector_alerts)
+            assert not any(a.get("client_id") == OLD for a in main._collector_alerts)
+        finally:
+            main._collector_alerts[:] = [a for a in main._collector_alerts if a.get("client_id") not in (OLD, iid)]
+            main._worker_last_offline_push.pop(iid, None)
+            main._worker_last_offline_push.pop(OLD, None)
+
+    def test_a_failed_push_sent_before_the_move_releases_the_floor_after_it(self, client):
+        from app import main
+
+        iid = _iid()
+        main._moved_worker_ids[OLD] = iid
+        main._worker_last_offline_push[iid] = 1.0
+        try:
+            with (
+                patch("app.main.notify_prefs.should_push", return_value=True),
+                patch("app.main.notify.send", new=AsyncMock(return_value=0)),
+                patch("app.main.notify.is_enabled", return_value=True),
+                patch("app.main.database.delete_alert", new=AsyncMock(return_value=True)),
+            ):
+                asyncio.run(main._push_alert("worker", OLD, "offline", "offline", 1))
+            assert iid not in main._worker_last_offline_push
+        finally:
+            main._moved_worker_ids.pop(OLD, None)
+            main._worker_last_offline_push.pop(iid, None)
+
     def test_an_offline_alert_moves_and_can_clear(self, client):
         from app import main
 

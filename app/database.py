@@ -4366,6 +4366,13 @@ async def move_worker_client_id(row_id: int, old: str, new: str) -> bool:
             raise
 
 
+async def move_worker_alerts(old: str, new: str) -> None:
+    """Move the worker and Docker alerts stored under client id ``old`` to ``new``."""
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("UPDATE alerts SET subject = ? WHERE kind IN ('worker', 'docker') AND subject = ?", (new, old))
+        await db.commit()
+
+
 async def get_worker_status_and_name(client_id: str) -> tuple[str, str] | None:
     """The (status, display name) a worker had BEFORE its next upsert.
 
