@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # CashFactory'den geçiş { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ onu yeniden yazmanızı ister.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | e-posta, parola |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | belirteç |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | e-posta, API anahtarı |
+| `repocket` | `RP_API_KEY` | Repocket | API anahtarı |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | kullanıcı ID'si |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | cihaz UUID'si |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API anahtarı |

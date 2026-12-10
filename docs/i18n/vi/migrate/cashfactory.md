@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # Chuyển từ CashFactory { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ bạn nhập lại thay vì đoán.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | email, mật khẩu |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | email, khóa API |
+| `repocket` | `RP_API_KEY` | Repocket | khóa API |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | id người dùng |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID thiết bị |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | khóa API |

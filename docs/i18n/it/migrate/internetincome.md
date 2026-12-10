@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 3e4225a1ae5d
 ---
 # Passare da InternetIncome { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot ti chiede di digitarlo di nuovo invece di eseguire una shell per scopr
 2. Aggiungi `properties.conf`, più `earnapp.txt` e `proxyrack.txt` se li
    hai. Lascia lo strumento su "Riconosci dai file", oppure scegli InternetIncome.
 3. Controlla la tabella. Spunta i servizi che vuoi e compila ogni valore segnato
-   come mancante. Repocket richiede l'email del tuo account, che InternetIncome non ha mai
-   chiesto.
+   come mancante.
 4. Premi **Save the ticked services** (Salva i servizi spuntati), poi distribuiscili sui tuoi worker dalla
    stessa pagina.
 
@@ -62,7 +61,7 @@ CashPilot ti chiede di digitarlo di nuovo invece di eseguire una shell per scopr
 
 | App di InternetIncome | Chiavi lette | Servizio di CashPilot | Cosa viene importato |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | chiave API (aggiungi la tua email) |
+| `repocket` | `REPOCKET_API` | Repocket | chiave API |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | chiave API, UUID del dispositivo |

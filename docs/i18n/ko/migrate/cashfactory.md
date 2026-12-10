@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # CashFactory에서 옮겨 오기 { #moving-from-cashfactory }
 
@@ -46,7 +46,7 @@ Docker Compose는 그 파일을 읽으며, 작은따옴표로 감싸지 않은 �
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | 이메일, 비밀번호 |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | 토큰 |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | 이메일, API 키 |
+| `repocket` | `RP_API_KEY` | Repocket | API 키 |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | 사용자 id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | 기기 UUID |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API 키 |

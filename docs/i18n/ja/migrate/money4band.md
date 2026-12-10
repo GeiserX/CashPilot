@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 # money4band からの移行 { #moving-from-money4band }
 
@@ -71,7 +71,7 @@ JSON ファイルを優先してください。`.env` では、Docker Compose �
 | `iproyalpawns` | IPRoyal Pawns | メールアドレス、パスワード |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | トークン |
-| `repocket` | Repocket | メールアドレス、API キー |
+| `repocket` | Repocket | API キー |
 | `earnfm` | Earn.fm | API キー |
 | `proxyrack` | ProxyRack | API キー、デバイスの UUID |
 | `proxylite` | ProxyLite | ユーザー ID |

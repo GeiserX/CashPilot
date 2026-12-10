@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 3e4225a1ae5d
 ---
 # InternetIncome से आना { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot पता लगाने के लिए shell चलाने क�
 2. `properties.conf` जोड़ें, और अगर आपके पास हों तो `earnapp.txt` और `proxyrack.txt` भी।
    टूल को "Tell from the files" (फ़ाइलों से पहचानें) पर रहने दें, या InternetIncome चुनें।
 3. तालिका जाँचें। जो सेवाएँ आप चाहते हैं उन पर टिक करें और missing चिह्नित हर मान
-   भरें। Repocket को आपके खाते का ईमेल चाहिए, जो InternetIncome ने कभी नहीं
-   माँगा।
+   भरें।
 4. **Save the ticked services** (टिक की गई सेवाएँ सहेजें) दबाएँ, फिर उसी पेज से उन्हें अपने वर्करों पर
    डिप्लॉय करें।
 
@@ -62,7 +61,7 @@ CashPilot पता लगाने के लिए shell चलाने क�
 
 | InternetIncome ऐप | पढ़ी गई keys | CashPilot सेवा | क्या आता है |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API कुंजी (अपना ईमेल जोड़ें) |
+| `repocket` | `REPOCKET_API` | Repocket | API कुंजी |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | टोकन |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | API कुंजी, डिवाइस UUID |

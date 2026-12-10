@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 3e4225a1ae5d
 ---
 # الانتقال من InternetIncome { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ sudo bash internetIncome.sh --delete
 2. أضف `properties.conf`، إضافةً إلى `earnapp.txt` و`proxyrack.txt` إذا كانا
    لديك. اترك الأداة على "Tell from the files" (الاستنتاج من الملفات)، أو اختر InternetIncome.
 3. راجع الجدول. حدّد الخدمات التي تريدها واملأ أي قيمة معلَّمة بأنها
-   ناقصة. يحتاج Repocket إلى البريد الإلكتروني لحسابك، الذي لم يطلبه InternetIncome
-   قط.
+   ناقصة.
 4. اضغط **Save the ticked services** (حفظ الخدمات المحدّدة)، ثم انشرها على عمّالك من
    الصفحة نفسها.
 
@@ -62,7 +61,7 @@ sudo bash internetIncome.sh --delete
 
 | تطبيق InternetIncome | المفاتيح المقروءة | خدمة CashPilot | ما الذي يُنقل |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | مفتاح API (أضف بريدك الإلكتروني) |
+| `repocket` | `REPOCKET_API` | Repocket | مفتاح API |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | الرمز (token) |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`، `proxyrack.txt` | ProxyRack | مفتاح API، UUID الجهاز |

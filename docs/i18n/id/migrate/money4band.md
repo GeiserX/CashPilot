@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 # Pindah dari money4band { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ nama kolom yang sama di
 | `iproyalpawns` | IPRoyal Pawns | email, kata sandi |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | email, kunci API |
+| `repocket` | Repocket | kunci API |
 | `earnfm` | Earn.fm | kunci API |
 | `proxyrack` | ProxyRack | kunci API, UUID perangkat |
 | `proxylite` | ProxyLite | id pengguna |

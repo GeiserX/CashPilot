@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 # money4band से आना { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ expand करता है, इसलिए जिस पासवर्ड म�
 | `iproyalpawns` | IPRoyal Pawns | ईमेल, पासवर्ड |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | टोकन |
-| `repocket` | Repocket | ईमेल, API कुंजी |
+| `repocket` | Repocket | API कुंजी |
 | `earnfm` | Earn.fm | API कुंजी |
 | `proxyrack` | ProxyRack | API कुंजी, डिवाइस UUID |
 | `proxylite` | ProxyLite | user id |

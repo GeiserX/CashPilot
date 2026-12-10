@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 # Chuyển từ money4band { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ nguyên các tên trường đó trong
 | `iproyalpawns` | IPRoyal Pawns | email, mật khẩu |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | email, khóa API |
+| `repocket` | Repocket | khóa API |
 | `earnfm` | Earn.fm | khóa API |
 | `proxyrack` | ProxyRack | khóa API, UUID thiết bị |
 | `proxylite` | ProxyLite | id người dùng |

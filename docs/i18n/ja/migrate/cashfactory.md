@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # CashFactory からの移行 { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ Docker Compose はこのファイルを読み、一重引用符で囲まれて�
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`、`IPROYALPAWNS_PASSWD` | IPRoyal Pawns | メールアドレス、パスワード |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | トークン |
-| `repocket` | `RP_EMAIL`、`RP_API_KEY` | Repocket | メールアドレス、API キー |
+| `repocket` | `RP_API_KEY` | Repocket | API キー |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | ユーザー ID |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | デバイスの UUID |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API キー |

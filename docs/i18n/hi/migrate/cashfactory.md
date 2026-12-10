@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # CashFactory से आना { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ expand करता है। ऐसा मान वैसा नहीं ह�
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | ईमेल, पासवर्ड |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | टोकन |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | ईमेल, API कुंजी |
+| `repocket` | `RP_API_KEY` | Repocket | API कुंजी |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | user id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | डिवाइस UUID |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API कुंजी |

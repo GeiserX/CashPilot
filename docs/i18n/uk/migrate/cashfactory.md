@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # Перехід з CashFactory { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ Docker Compose читає цей файл і розгортає `$` у знач�
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | email, пароль |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | токен |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | email, API-ключ |
+| `repocket` | `RP_API_KEY` | Repocket | API-ключ |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | id користувача |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID пристрою |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API-ключ |

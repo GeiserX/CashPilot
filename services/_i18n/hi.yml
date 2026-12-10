@@ -3002,20 +3002,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack का कहना है कि वह 2014 से प्रॉक्सी नेटवर्क चला रहा है।"
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करके निष्क्रिय आय कमाने देता है। आवासीय IP सबसे ज़्यादा कमाते हैं; VPS/डेटासेंटर IP कम दरों पर स्वीकार किए जाते हैं। Docker कंटेनर आपके खाते के ईमेल और Repocket डैशबोर्ड की एक API कुंजी से प्रमाणीकरण करता है।\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करके निष्क्रिय आय कमाने देता है। आवासीय IP सबसे ज़्यादा कमाते हैं; VPS/डेटासेंटर IP कम दरों पर स्वीकार किए जाते हैं। Docker कंटेनर को केवल Repocket डैशबोर्ड की API कुंजी चाहिए।\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "बैंडविड्थ शेयरिंग, API कुंजी प्रमाणीकरण के साथ"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "ईमेल"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API कुंजी (UUIDv4, पासवर्ड नहीं)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "आपके Repocket खाते का ईमेल"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "आपकी Repocket API कुंजी — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> पर लॉग इन करें और Bandwidth sharing पेज पर \"Use this API key with Docker\" के नीचे दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
   source: "7e1eafc8a20f"

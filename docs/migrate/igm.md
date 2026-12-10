@@ -25,7 +25,7 @@ Open the CashPilot web UI, go to **Catalog**, and add each service you want to k
 | Earn.fm | UUID API key | Found in `app.earn.fm` → Account Settings. |
 | Traffmonetizer | Application token | Found in the Traffmonetizer dashboard. |
 | PacketStream | CID | Found in the PacketStream dashboard. |
-| Repocket | Account email and API key | Found in the Repocket dashboard. |
+| Repocket | API key | Found in the Repocket dashboard. |
 | ProxyRack | API key and device UUID | Reusing the device UUID avoids re-registering the device. |
 | ProxyLite | User ID | Found in the ProxyLite dashboard. |
 | URnetwork | Account email and password | CashPilot signs in directly rather than using a pre-extracted session token. |

@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 3e4225a1ae5d
 ---
 # 从 InternetIncome 迁移 { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot 会让你重新输入，而不是运行一个 shell 去弄清楚。
 2. 添加 `properties.conf`，如果有的话，再加上 `earnapp.txt` 和 `proxyrack.txt`。
    把工具保留为 **Tell from the files** (根据文件判断)，或者选择 InternetIncome。
 3. 检查表格。勾选你想要的服务，并填写所有标记为
-   缺失的值。Repocket 需要你的账户邮箱，而 InternetIncome 从未
-   询问过它。
+   缺失的值。
 4. 按下 **Save the ticked services** (保存勾选的服务)，然后在同一页面上
    把它们部署到你的工作节点。
 
@@ -62,7 +61,7 @@ CashPilot 会让你重新输入，而不是运行一个 shell 去弄清楚。
 
 | InternetIncome 应用 | 读取的键 | CashPilot 服务 | 会带过来的内容 |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API 密钥（需补上你的邮箱） |
+| `repocket` | `REPOCKET_API` | Repocket | API 密钥 |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | 令牌 |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`、`proxyrack.txt` | ProxyRack | API 密钥、设备 UUID |

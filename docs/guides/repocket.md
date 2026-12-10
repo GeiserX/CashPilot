@@ -8,7 +8,7 @@
 
 ## Description
 
-Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container authenticates with your account email and an API key from the Repocket dashboard (not your password).
+Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container needs only the API key from the Repocket dashboard (not your password).
 
 ## Earning Estimates
 
@@ -51,7 +51,7 @@ Sign in and open [Bandwidth sharing](https://app.repocket.com/dashboard/share-in
 
 ### 3. Deploy with CashPilot
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **Repocket** row, or click **+ Add service** in the top bar and pick it there. Enter your account email and the API key, then click **Deploy Repocket**. The key is a version 4 UUID: eight hex characters, then three groups of four, then twelve, separated by hyphens. CashPilot refuses anything else before it contacts the worker, so a password pasted in by mistake never reaches the container. The earnings collector under **Settings → Earnings collection** is a separate login with your account email and password; it does not configure the container.
+In the CashPilot web UI, open **Catalog** and click **Add** on the **Repocket** row, or click **+ Add service** in the top bar and pick it there. Enter the API key, then click **Deploy Repocket**. The key is a version 4 UUID: eight hex characters, then three groups of four, then twelve, separated by hyphens. CashPilot refuses anything else before it contacts the worker, so a password pasted in by mistake never reaches the container. The earnings collector under **Settings → Earnings collection** is a separate login with your account email and password; it does not configure the container.
 
 ### Recover a container that keeps restarting
 
@@ -70,5 +70,4 @@ A Repocket container started with a password, or any other wrong value, in `RP_A
 
 | Variable | Label | Required | Secret | Description |
 |----------|-------|:--------:|:------:|-------------|
-| `RP_EMAIL` | Email | Yes | No | Your Repocket account email |
 | `RP_API_KEY` | API Key (UUIDv4, not your password) | Yes | Yes | Your Repocket API key from the dashboard's Bandwidth sharing page (not your account password) |

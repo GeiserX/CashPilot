@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 
 # ย้ายมาจาก money4band { #moving-from-money4band }
@@ -74,7 +74,7 @@ CashPilot อ่านไฟล์ที่เข้ารหัสไม่ไ�
 | `iproyalpawns` | IPRoyal Pawns | อีเมล, รหัสผ่าน |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | โทเค็น |
-| `repocket` | Repocket | อีเมล, คีย์ API |
+| `repocket` | Repocket | คีย์ API |
 | `earnfm` | Earn.fm | คีย์ API |
 | `proxyrack` | ProxyRack | คีย์ API, UUID ของอุปกรณ์ |
 | `proxylite` | ProxyLite | user id |

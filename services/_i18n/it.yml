@@ -3002,20 +3002,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack dice di gestire reti proxy dal 2014."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket ti permette di guadagnare un reddito passivo condividendo la banda internet che non usi. Gli IP residenziali guadagnano di più; gli IP di VPS/data center sono accettati a tariffe più basse. Il container Docker si autentica con l'email del tuo account e una chiave API presa dalla dashboard di Repocket.\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket ti permette di guadagnare un reddito passivo condividendo la banda internet che non usi. Gli IP residenziali guadagnano di più; gli IP di VPS/data center sono accettati a tariffe più basse. Il container Docker richiede solo la chiave API presa dalla dashboard di Repocket.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Condivisione di banda con accesso tramite chiave API"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "Email"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "Chiave API (UUIDv4, non la password)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "L'email del tuo account Repocket"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "La tua chiave API di Repocket: accedi a <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Bandwidth sharing, sotto «Use this API key with Docker» (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"

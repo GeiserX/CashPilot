@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 3e4225a1ae5d
 ---
 # InternetIncome からの移行 { #moving-from-internetincome }
 
@@ -53,7 +53,6 @@ CashPilot は、シェルを実行して確かめるのではなく、入力し�
 2. `properties.conf` を追加し、あれば `earnapp.txt` と `proxyrack.txt` も追加します。
    ツールは **Tell from the files** (ファイルから判断)のままにするか、InternetIncome を選びます。
 3. 表を確認します。必要なサービスにチェックを入れ、不足と表示された値を入力します。
-   Repocket にはアカウントのメールアドレスが必要です。InternetIncome はこれを尋ねませんでした。
 4. **Save the ticked services** (チェックしたサービスを保存)を押し、同じページからそれらをワーカーに
    デプロイします。
 
@@ -61,7 +60,7 @@ CashPilot は、シェルを実行して確かめるのではなく、入力し�
 
 | InternetIncome のアプリ | 読み込むキー | CashPilot のサービス | 引き継がれるもの |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API キー(メールアドレスを追加してください) |
+| `repocket` | `REPOCKET_API` | Repocket | API キー |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | トークン |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`、`proxyrack.txt` | ProxyRack | API キー、デバイスの UUID |

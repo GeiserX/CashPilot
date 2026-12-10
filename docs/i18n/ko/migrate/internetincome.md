@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 3e4225a1ae5d
 ---
 # InternetIncome에서 옮겨 오기 { #moving-from-internetincome }
 
@@ -53,8 +53,6 @@ InternetIncome은 모든 값을 셸로 처리합니다
 2. `properties.conf`를 추가하고, 있다면 `earnapp.txt`와 `proxyrack.txt`도
    추가하십시오. 도구는 **Tell from the files** (파일로 판단)로 두거나 InternetIncome을 고르십시오.
 3. 표를 확인하십시오. 원하는 서비스에 체크하고, 누락으로 표시된 값을 채우십시오.
-   Repocket에는 계정 이메일이 필요한데, InternetIncome은 이를 요청한 적이
-   없습니다.
 4. **Save the ticked services** (체크한 서비스 저장)를 누른 다음, 같은 페이지에서 워커에
    배포하십시오.
 
@@ -62,7 +60,7 @@ InternetIncome은 모든 값을 셸로 처리합니다
 
 | InternetIncome 앱 | 읽는 키 | CashPilot 서비스 | 가져오는 항목 |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API 키(이메일 추가 필요) |
+| `repocket` | `REPOCKET_API` | Repocket | API 키 |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | 토큰 |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | API 키, 기기 UUID |

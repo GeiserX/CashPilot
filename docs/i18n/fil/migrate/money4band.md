@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 # Paglipat mula sa money4band { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ sa money4band 5.0, sa
 | `iproyalpawns` | IPRoyal Pawns | email, password |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | email, API key |
+| `repocket` | Repocket | API key |
 | `earnfm` | Earn.fm | API key |
 | `proxyrack` | ProxyRack | API key, device UUID |
 | `proxylite` | ProxyLite | user id |

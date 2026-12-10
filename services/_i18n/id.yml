@@ -3002,20 +3002,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack mengatakan telah menjalankan jaringan proxy sejak 2014."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. IP residensial menghasilkan paling banyak; IP VPS/pusat data diterima dengan tarif lebih rendah. Kontainer Docker mengautentikasi dengan email akun Anda dan kunci API dari dasbor Repocket.\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. IP residensial menghasilkan paling banyak; IP VPS/pusat data diterima dengan tarif lebih rendah. Kontainer Docker hanya memerlukan kunci API dari dasbor Repocket.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Berbagi bandwidth dengan autentikasi kunci API"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "Email"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "Kunci API (UUIDv4, bukan kata sandi)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Email akun Repocket Anda"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Kunci API Repocket Anda — masuk di <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di bawah \"Use this API key with Docker\" di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"

@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 
 # ย้ายมาจาก CashFactory { #moving-from-cashfactory }
@@ -48,7 +48,7 @@ Docker Compose อ่านไฟล์นั้น และขยาย `$` �
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | อีเมล, รหัสผ่าน |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | โทเค็น |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | อีเมล, คีย์ API |
+| `repocket` | `RP_API_KEY` | Repocket | คีย์ API |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | user id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID ของอุปกรณ์ |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | คีย์ API |

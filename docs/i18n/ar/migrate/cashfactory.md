@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # الانتقال من CashFactory { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ CashPilot. فنسختان خلف اتصال واحد تكسبان كنسخة و�
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`، `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | البريد الإلكتروني، كلمة المرور |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | الرمز (token) |
-| `repocket` | `RP_EMAIL`، `RP_API_KEY` | Repocket | البريد الإلكتروني، مفتاح API |
+| `repocket` | `RP_API_KEY` | Repocket | مفتاح API |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | معرّف المستخدم |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID الجهاز |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | مفتاح API |

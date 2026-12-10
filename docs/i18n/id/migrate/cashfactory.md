@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # Pindah dari CashFactory { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ Anda mengetik ulang alih-alih menebak.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | email, kata sandi |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | email, kunci API |
+| `repocket` | `RP_API_KEY` | Repocket | kunci API |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | id pengguna |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID perangkat |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | kunci API |

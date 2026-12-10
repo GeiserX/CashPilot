@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 51f17f1d563f
 ---
 # money4band'den geçiş { #moving-from-money4band }
 
@@ -74,7 +74,7 @@ aynı alan adlarını korur.
 | `iproyalpawns` | IPRoyal Pawns | e-posta, parola |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | belirteç |
-| `repocket` | Repocket | e-posta, API anahtarı |
+| `repocket` | Repocket | API anahtarı |
 | `earnfm` | Earn.fm | API anahtarı |
 | `proxyrack` | ProxyRack | API anahtarı, cihaz UUID'si |
 | `proxylite` | ProxyLite | kullanıcı ID'si |

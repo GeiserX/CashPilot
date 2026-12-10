@@ -3002,20 +3002,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack ระบุว่าให้บริการเครือข่ายพร็อกซีมาตั้งแต่ปี 2014"
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ IP ที่อยู่อาศัยได้มากที่สุด ส่วน IP ของ VPS/ศูนย์ข้อมูลรับในอัตราที่ต่ำกว่า คอนเทนเนอร์ Docker ยืนยันตัวตนด้วยอีเมลบัญชีและคีย์ API จากแดชบอร์ด Repocket\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ IP ที่อยู่อาศัยได้มากที่สุด ส่วน IP ของ VPS/ศูนย์ข้อมูลรับในอัตราที่ต่ำกว่า คอนเทนเนอร์ Docker ต้องใช้เพียงคีย์ API จากแดชบอร์ด Repocket\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "แชร์แบนด์วิดท์ ยืนยันตัวตนด้วยคีย์ API"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "อีเมล"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "คีย์ API (UUIDv4 ไม่ใช่รหัสผ่าน)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "อีเมลบัญชี Repocket"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"

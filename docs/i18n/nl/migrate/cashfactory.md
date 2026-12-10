@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 7f16120c4595
 ---
 # Overstappen van CashFactory { #moving-from-cashfactory }
 
@@ -46,7 +46,7 @@ je hem opnieuw in te typen in plaats van te gokken.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | e-mail, wachtwoord |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | e-mail, API-sleutel |
+| `repocket` | `RP_API_KEY` | Repocket | API-sleutel |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | gebruikers-id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID van het apparaat |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API-sleutel |
