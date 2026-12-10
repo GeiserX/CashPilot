@@ -492,7 +492,7 @@ def remove_data_folder_key() -> None:
     """
     if not encryption_key_status()["removable"]:
         raise ValueError(
-            "The key file in the data folder is the only copy of a key CashPilot needs, so it was not deleted."
+            "The key file in the data folder is the only copy of a key CashPilotClub needs, so it was not deleted."
         )
     _FERNET_KEY_FILE.unlink()
 
