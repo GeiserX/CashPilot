@@ -16,7 +16,8 @@ account. Keep your wallet keys and recovery phrase in your wallet.
 
 Every worker CashPilot deploys logs in as `COIN:ADDRESS.WORKER#cashpilot-club`. The
 part after the `#` is CashPilot's unMineable referral code. You cannot remove
-it from the catalog entry.
+it from the catalog entry. A worker deployed with an earlier CashPilot release
+keeps its old referral code until you redeploy it.
 
 - With the code, unMineable lowers your platform fee from 1% to 0.75%. You keep
   99.25% of your mining rewards.
