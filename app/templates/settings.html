@@ -346,7 +346,7 @@ services:
   </div>
   {#- Settings is owner-only, and so is the API reference it links to. -#}
   <div class="s-foot" id="api-docs-link">
-    <a class="btn btn-secondary btn-sm" href="/api/docs">{{ t('settings.about.api_link') }}</a>
+    <a class="btn btn-secondary btn-sm" href="{{ base }}/api/docs">{{ t('settings.about.api_link') }}</a>
     <span class="muted">{{ t('settings.about.api_note') }}</span>
   </div>
   <details class="learn"><summary>{{ t('settings.about.learn') }}</summary>
