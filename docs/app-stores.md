@@ -117,6 +117,12 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot and pins
 an exact image digest. TrueNAS's own bots move it to new releases, so it can be
 a few releases behind the newest CashPilot.
 
+Today its worker mounts the Docker socket directly, with no socket proxy. A
+pull request that puts the worker behind the proxy and pins the image tags is
+waiting for review: https://github.com/truenas/apps/pull/6861. Until it is
+merged, install with Docker Compose if you want the proxy
+([Getting started](getting-started.md)).
+
 ### Cosmos
 
 CashPilotClub is in the Cosmos ServApps market under the name **CashPilot**.
@@ -130,7 +136,8 @@ and it is behind our other installs today:
   proxy. There the worker holds root on the host.
 
 A pull request that adds the socket proxy and pins the image tags is waiting
-for review (PR pending). Until it is merged, install with Docker Compose
+for review: https://github.com/azukaar/cosmos-servapps-official/pull/357.
+Until it is merged, install with Docker Compose
 instead ([Getting started](getting-started.md)).
 
 ### Umbrel
