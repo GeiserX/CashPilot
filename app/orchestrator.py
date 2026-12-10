@@ -714,6 +714,10 @@ def _shape(container: Any) -> dict[str, Any]:
         "entrypoint": [str(part) for part in entrypoint] if isinstance(entrypoint, list) else None,
         # Its credentials are in a file, not in Docker's config (app/secret_env.py).
         "secrets_file": secrets_file,
+        # It keeps a credential in Docker's config that file mode would move:
+        # the rule earner_secrets_report counts by, so Settings counts alike
+        # (an optional secret left blank is no credential). A yes or no, never a value.
+        "secrets_in_config": secret_env.in_config(attrs, get_service),
         "restart_policy": str((host.get("RestartPolicy") or {}).get("Name") or "no"),
         # The drivers of its GPU device requests (the GPU grant, app/gpu.py).
         "gpu": sorted(

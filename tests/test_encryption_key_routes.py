@@ -121,7 +121,11 @@ def _workers():
             "containers": json.dumps(
                 [
                     {"slug": "honeygain", "shape": {**shape, "secrets_file": True}},
-                    {"slug": "iproyal", "shape": shape},
+                    # An older worker's shape: names only, the password among them.
+                    {
+                        "slug": "iproyal",
+                        "shape": {**shape, "env_keys": ["IPROYALPAWNS_EMAIL", "IPROYALPAWNS_PASSWORD"]},
+                    },
                     # No secret variable: never counted.
                     {"slug": "mysterium", "shape": shape},
                 ]

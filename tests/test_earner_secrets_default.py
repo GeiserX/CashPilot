@@ -445,3 +445,86 @@ class TestTheSettingsCard:
     def test_nothing_happens_without_the_confirmation(self):
         result = _ui([_row()], click=True, confirm=False)
         assert [c for c in result["calls"] if c[0] == "POST"] == []
+
+
+class TestTheUiCountsWhatTheWorkerMoves:
+    """Settings counts an earner as "in Docker's config" only when the worker would move it.
+
+    ProxyRack's only secret, API_KEY, is optional. Deployed without one, the
+    worker has nothing to move (secret_env.in_config), so a UI count of 1 kept
+    "Redeploy them now" up for good: the click redeployed nothing and the next
+    heartbeat brought it back.
+    """
+
+    PROXYRACK = {
+        "slug": "proxyrack",
+        "docker": {"env": [{"key": "UUID"}, {"key": "API_KEY", "secret": True, "required": False}]},
+    }
+
+    def _container(self, *env):
+        labels = {LABEL_SERVICE: "proxyrack", orchestrator.LABEL_MANAGED: "true"}
+        return SimpleNamespace(name="cashpilot-proxyrack", attrs={"Config": {"Labels": labels, "Env": list(env)}})
+
+    @pytest.mark.parametrize(
+        ("env", "expected"),
+        [(("UUID=ab",), False), (("UUID=ab", "API_KEY="), False), (("UUID=ab", "API_KEY=k"), True)],
+        ids=["no-key", "blank-key", "key-set"],
+    )
+    def test_the_worker_says_per_container(self, env, expected):
+        with patch.object(orchestrator, "get_service", {"proxyrack": self.PROXYRACK}.get):
+            shape = orchestrator._shape(self._container(*env))
+        assert shape["secrets_in_config"] is expected
+
+    def _rows(self, containers):
+        from contextlib import asynccontextmanager
+
+        from app import database, deps
+        from app.main import app as ui_app
+        from app.routers import credential_storage  # noqa: F401 - the route under test
+
+        info = {"earner_secrets": "file", "earner_secrets_source": "setting", "features": ["earner_secrets_switch"]}
+        workers = [
+            {
+                "id": 7,
+                "name": "box",
+                "status": "online",
+                "system_info": json.dumps(info),
+                "containers": json.dumps(containers),
+            }
+        ]
+
+        async def list_workers():
+            return workers
+
+        async def _noop(_app):
+            yield
+
+        ui_app.router.lifespan_context = asynccontextmanager(_noop)
+        with (
+            patch.object(deps, "_require_owner", lambda r: {"id": 1, "role": "owner"}),
+            patch.object(database, "list_workers", list_workers),
+        ):
+            return TestClient(ui_app).get("/api/settings/earner-secrets").json()
+
+    @staticmethod
+    def _entry(slug, env_keys, **flags):
+        shape = {"env_keys": list(env_keys), "secrets_file": False, **flags}
+        return {"slug": slug, "name": f"cashpilot-{slug}", "shape": shape}
+
+    def test_an_earner_without_its_optional_secret_is_not_counted(self):
+        rows = self._rows([self._entry("proxyrack", ["UUID", "API_KEY"], secrets_in_config=False)])
+        assert (rows[0]["in_file"], rows[0]["in_config"]) == (0, 0)
+
+    def test_an_earner_the_worker_would_move_is_counted(self):
+        rows = self._rows([self._entry("proxyrack", ["UUID", "API_KEY"], secrets_in_config=True)])
+        assert rows[0]["in_config"] == 1
+
+    def test_an_older_worker_counts_only_a_secret_it_was_given(self):
+        """No flag in its shape: a container without the secret's variable at all is not counted."""
+        rows = self._rows(
+            [
+                self._entry("proxyrack", ["UUID", "DEVICE_NAME"]),
+                self._entry("honeygain", ["HONEYGAIN_EMAIL", "HONEYGAIN_PASSWORD"]),
+            ]
+        )
+        assert rows[0]["in_config"] == 1

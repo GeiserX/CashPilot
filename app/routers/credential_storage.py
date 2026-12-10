@@ -102,6 +102,20 @@ async def api_encryption_key_remove_copy(request: Request) -> dict[str, Any]:
     return database.encryption_key_status()
 
 
+def _secret_in_config(shape: dict[str, Any], service: dict[str, Any] | None) -> bool:
+    """Whether the worker would move this container's credential into a file.
+
+    The worker says so itself (``secrets_in_config``, from the same
+    secret_env.in_config its own report uses), so an earner whose optional
+    secret was never set is not counted. An older worker sends only the
+    variable names: count the container when it has one of the secrets.
+    """
+    said = shape.get("secrets_in_config")
+    if isinstance(said, bool):
+        return said
+    return bool(set(shape.get("env_keys") or ()) & set(secret_env.secret_keys(service)))
+
+
 @router.get("/api/settings/earner-secrets")
 async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
     """Per worker: its CASHPILOT_EARNER_SECRETS setting and how many earners keep credentials in a file.
@@ -136,11 +150,12 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
             if not isinstance(shape, dict):
                 continue
             shaped = True
-            if not secret_env.covers(catalog.get_service(slug), slug):
+            service = catalog.get_service(slug)
+            if not secret_env.covers(service, slug):
                 continue
             if shape.get("secrets_file"):
                 in_file += 1
-            else:
+            elif _secret_in_config(shape, service):
                 in_config += 1
         if not isinstance(info, dict):
             info = {}
