@@ -328,6 +328,40 @@ def test_a_dead_provider_is_never_added(guides, status):
     assert any("never added" in f for f in findings), findings
 
 
+def _catalog_with(tmp_path: pathlib.Path, entry: dict) -> pathlib.Path:
+    services = tmp_path / "services"
+    (services / "bandwidth").mkdir(parents=True)
+    (services / "bandwidth" / "example.yml").write_text(yaml.safe_dump(entry), encoding="utf-8")
+    return services
+
+
+@pytest.mark.parametrize("status", ["dead", "dropped", "broken"])
+def test_an_admitted_provider_may_be_retired(tmp_path, guides, status):
+    """It was in the catalog at the base commit, so it is not being added."""
+    services = _catalog_with(tmp_path, _with(status=status))
+    assert intake.check(services, guides, set(), before={"example"}) == []
+    # Run without a base commit (by hand), a retired entry counts as retired.
+    assert intake.check(services, guides, set()) == []
+
+
+def test_a_provider_added_as_dead_is_refused_against_the_base(tmp_path, guides):
+    services = _catalog_with(tmp_path, _with(status="dead"))
+    findings = intake.check(services, guides, set(), before={"honeygain"})
+    assert any("never added" in f for f in findings), findings
+
+
+def test_a_retired_entry_keeps_the_rest_of_its_record(tmp_path, guides):
+    services = _catalog_with(tmp_path, _with(status="dead", terms=None))
+    findings = intake.check(services, guides, set(), before={"example"})
+    assert any("terms is missing" in f for f in findings), findings
+
+
+def test_the_base_commit_lists_the_catalog_it_had():
+    slugs = intake.slugs_at("HEAD", ROOT / "services")
+    assert "honeygain" in slugs
+    assert not any(s.startswith("_") for s in slugs)
+
+
 @pytest.mark.parametrize(
     ("referral", "wanted"),
     [
@@ -409,6 +443,18 @@ class TestScaffold:
         for slug in ("Bad_Slug", "new-earner"):
             with pytest.raises(SystemExit):
                 scaffold.main(["depin", slug, "--name", "X", "--root", str(root)])
+
+    @pytest.mark.parametrize("slug", ["123", "on", "no", "1-0"])
+    def test_a_slug_yaml_would_retype_stays_a_string(self, slug):
+        data = yaml.safe_load(scaffold.render_yaml("bandwidth", slug, "X", "", "2026-12-09"))
+        assert data["slug"] == slug
+
+    def test_an_image_platform_list_waits_for_the_manifest(self, tmp_path):
+        """The scaffold cannot know what the image publishes, so it never claims both."""
+        image = f"example/node:1.0.0@{DIGEST}"
+        data = yaml.safe_load(scaffold.render_yaml("bandwidth", "x", "X", image, "2026-12-09"))
+        assert len(data["docker"]["platforms"]) == 1
+        assert data["docker"]["platforms"][0].startswith("TODO(scaffold)")
 
     def test_a_name_with_yaml_syntax_stays_one_value(self, tmp_path):
         data = yaml.safe_load(scaffold.render_yaml("bandwidth", "x", 'Foo: Bar # "Pro"', "", "2026-12-09"))

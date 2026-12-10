@@ -27,11 +27,17 @@ Two rules hold for every entry, baseline or not: a live (active or beta)
 image is never floating or :latest, and a terms block, wherever it appears,
 has the shape above.
 
+A new entry is active or beta: a dead or dropped provider is never added. A
+provider admitted earlier may later be retired (broken, dead or dropped) and
+keeps the rest of its record. Telling the two apart needs the tree before the
+change, so CI passes --base: an entry whose slug has no file there is new.
+Without --base, a retired entry counts as one retired after admission.
+
 The baseline (scripts/catalog_intake_baseline.txt) lists the entries that
 predate these rules. It may only shrink: an entry on it that now passes every
 rule fails the check until it is taken off, so an entry once fixed stays fixed.
 
-Usage: python scripts/check_catalog_intake.py [--services DIR] [--baseline FILE]
+Usage: python scripts/check_catalog_intake.py [--services DIR] [--baseline FILE] [--base REF]
 Exit 1 on any finding.
 """
 
@@ -40,6 +46,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 import re
+import subprocess
 import sys
 from datetime import date
 from urllib.parse import urlsplit
@@ -53,6 +60,7 @@ from referral_check import code_attributes_url  # noqa: E402  (one anchoring rul
 BASELINE = ROOT / "scripts" / "catalog_intake_baseline.txt"
 
 LIVE_STATUSES = {"active", "beta"}
+RETIRED_STATUSES = {"broken", "dead", "dropped"}  # app/catalog.py _VALID_STATUSES
 VM_VERDICTS = {"allowed", "refused", "ambiguous"}
 TERMS_KEYS = {"url", "checked", "vm", "vm_quote"}
 CASHOUT_METHODS = {"redirect", "api", "manual", "auto"}  # services/_schema.yml
@@ -149,8 +157,9 @@ def terms_findings(terms: object) -> list[str]:
     return out
 
 
-def intake_findings(data: dict, guides_dir: pathlib.Path) -> list[str]:
-    """Every rule a new entry must pass."""
+def intake_findings(data: dict, guides_dir: pathlib.Path, *, new: bool = True) -> list[str]:
+    """Every rule a new entry must pass. With new=False the entry was admitted
+    before, so it may since have been retired."""
     out = list(image_findings(data))
     docker = data.get("docker") if isinstance(data.get("docker"), dict) else {}
     if (docker.get("image") or docker.get("image_by_arch")) and not docker.get("platforms"):
@@ -178,7 +187,9 @@ def intake_findings(data: dict, guides_dir: pathlib.Path) -> list[str]:
     elif program is False and _text(ref.get("code")):
         out.append("referral.program is false but referral.code is set: say which one is true")
 
-    if data.get("status") not in LIVE_STATUSES:
+    if data.get("status") in RETIRED_STATUSES and not new:
+        pass  # retired after admission: the rest of its record still holds
+    elif data.get("status") not in LIVE_STATUSES:
         out.append(
             f"status is {data.get('status')!r}: a new entry is active or beta; a dead or dropped provider is never added"
         )
@@ -228,6 +239,23 @@ def load_baseline(path: pathlib.Path) -> set[str]:
     return slugs
 
 
+def slugs_at(ref: str, services_dir: pathlib.Path) -> set[str]:
+    """The entry slugs (file stems) the catalog had at a git commit."""
+    rel = services_dir.resolve().relative_to(ROOT).as_posix()
+    listing = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", ref, "--", rel],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    stems = set()
+    for line in listing.splitlines():
+        path = pathlib.PurePosixPath(line).relative_to(rel)
+        if path.suffix in (".yml", ".yaml") and not any(part.startswith("_") for part in path.parts):
+            stems.add(path.stem)
+    return stems
+
+
 def entry_files(services_dir: pathlib.Path) -> list[pathlib.Path]:
     """Every file the app loads as an entry: .yml and .yaml at any depth,
     except names starting with "_" (app.catalog.is_service_file)."""
@@ -235,7 +263,10 @@ def entry_files(services_dir: pathlib.Path) -> list[pathlib.Path]:
     return sorted(p for p in files if not any(part.startswith("_") for part in p.relative_to(services_dir).parts))
 
 
-def check(services_dir: pathlib.Path, guides_dir: pathlib.Path, baseline: set[str]) -> list[str]:
+def check(
+    services_dir: pathlib.Path, guides_dir: pathlib.Path, baseline: set[str], before: set[str] | None = None
+) -> list[str]:
+    """before: the slugs the catalog had at the base commit, or None when unknown."""
     findings: list[str] = []
     seen: set[str] = set()
     for path in entry_files(services_dir):
@@ -257,7 +288,8 @@ def check(services_dir: pathlib.Path, guides_dir: pathlib.Path, baseline: set[st
         always = [f"terms: {e}" if not e.startswith("terms") else e for e in terms_findings(data.get("terms"))]
         if data.get("status") in LIVE_STATUSES:
             always += image_findings(data, refuse_latest=False)
-        intake = intake_findings(data, guides_dir)
+        new = before is not None and slug not in before and path.stem not in before
+        intake = intake_findings(data, guides_dir, new=new)
         if slug in baseline:
             findings += [f"{rel}: {e}" for e in dict.fromkeys(always)]
             if not intake:
@@ -276,9 +308,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--services", type=pathlib.Path, default=ROOT / "services")
     parser.add_argument("--guides", type=pathlib.Path, default=ROOT / "docs" / "guides")
     parser.add_argument("--baseline", type=pathlib.Path, default=BASELINE)
+    parser.add_argument(
+        "--base", help="git commit before the change: a retired entry with no file there is new, and refused"
+    )
     args = parser.parse_args(argv)
     baseline = load_baseline(args.baseline)
-    findings = check(args.services, args.guides, baseline)
+    before = slugs_at(args.base, args.services) if args.base else None
+    findings = check(args.services, args.guides, baseline, before)
     for finding in findings:
         print(finding)
     total = len(entry_files(args.services))
