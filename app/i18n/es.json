@@ -1747,6 +1747,10 @@
     "text": "Quien vea la frase semilla puede gastar los fondos de esta billetera. Introduce tu contraseña para verla.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} ya tiene este archivo WireGuard. Un archivo es un túnel, y dos proxies con él se desconectarían entre sí. Descarga otro archivo de tu proveedor de VPN para este proxy.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} no puede funcionar a través de {proxy}: un archivo WireGuard es un túnel, y ese túnel ya se usa en otro lugar, o {name} necesita un túnel propio. Añade para ello un segundo proxy WireGuard con otro archivo de tu proveedor de VPN.",
     "source": "49e2ef3246a2"

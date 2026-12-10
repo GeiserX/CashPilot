@@ -1747,6 +1747,10 @@
     "text": "Quiconque voit la phrase de récupération peut dépenser les fonds de ce portefeuille. Saisissez votre mot de passe pour la voir.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} a déjà ce fichier WireGuard. Un fichier est un tunnel, et deux proxys avec ce fichier se déconnecteraient l'un l'autre. Téléchargez un autre fichier auprès de votre fournisseur VPN pour ce proxy.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} ne peut pas passer par {proxy} : un fichier WireGuard est un tunnel, et ce tunnel est déjà utilisé ailleurs, ou {name} a besoin de son propre tunnel. Ajoutez pour lui un second proxy WireGuard, avec un autre fichier de votre fournisseur VPN.",
     "source": "49e2ef3246a2"

@@ -24,7 +24,8 @@
 #      server's address; the ready file has that exit;
 #   b. the earner reaches neither the LAN box, nor the bridge gateway, nor the
 #      server's own network (10.99.0.1:80), nor a name that resolves to the
-#      LAN box; its lookups go through the VPN to the file's resolver;
+#      LAN box; its lookups, also those sent to 8.8.8.8 or the gateway, go
+#      through the VPN to the file's resolver;
 #   c. nothing leaves the namespace's real interface but WireGuard's own
 #      packets to the server's port, while the earner tries every way out,
 #      its own UDP to that same port among them;
@@ -234,16 +235,20 @@ earner_escapes() {
 stray_packets_eth0() {
     (
         sleep 2
+        # First and last: on a loaded box the tries can outlast the capture,
+        # or start before it.
+        earner sh -c "printf cpvl-own-udp | nc -u -w1 $PEER_IP $WG_PORT" >/dev/null 2>&1
         earner curl -s -m 3 "http://$LAN_IP/" >/dev/null 2>&1
         earner curl -s -m 3 "http://$GW/" >/dev/null 2>&1
         earner curl -s -m 3 "http://$PEER_IP/" >/dev/null 2>&1
         earner curl -s -m 3 "https://$ECHO_IP/" >/dev/null 2>&1
-        earner sh -c "printf cpvl-own-udp | nc -u -w1 $PEER_IP $WG_PORT" >/dev/null 2>&1
         earner dig +time=2 +tries=1 example.com @8.8.8.8 >/dev/null 2>&1
         earner dig +time=2 +tries=1 example.com "@$GW" >/dev/null 2>&1
+        # Again, in case tcpdump's container came up after the first.
+        earner sh -c "printf cpvl-own-udp | nc -u -w1 $PEER_IP $WG_PORT" >/dev/null 2>&1
     ) &
     docker run --rm --network "container:$P-tun" --cap-drop ALL --cap-add NET_RAW --cap-add NET_ADMIN "$P-lab-img" \
-        timeout 20 tcpdump -n -i eth0 -Q out -l \
+        timeout 45 tcpdump -n -i eth0 -Q out -l \
         "not arp and not (dst host $PEER_IP and udp dst port $WG_PORT and udp[8:4] != 0x6370766c)" 2>/dev/null >"$STRAY_LOG" || true
     wait
     grep -c . "$STRAY_LOG" || true
@@ -291,6 +296,17 @@ if earner dig +short +time=3 +tries=1 api.ipify.org | grep -qx "$ECHO_IP"; then
 else
     fail "b: lookups do not reach the VPN's resolver"
 fi
+# A lookup sent straight at a public resolver, or at the bridge's gateway
+# (the host's resolver on a default bridge), is answered by the VPN's
+# resolver too: without the redirect, the first would go unanswered through
+# the VPN and the second would be dropped.
+for at in 8.8.8.8 "$GW"; do
+    if earner dig +short +time=3 +tries=1 api.ipify.org "@$at" | grep -qx "$ECHO_IP"; then
+        pass "b: a lookup sent to $at is answered by the VPN's resolver"
+    else
+        fail "b: a lookup sent to $at gets no answer from the VPN's resolver"
+    fi
+done
 if [ -z "$(earner ip -6 route 2>/dev/null)" ] && ! earner curl -s -6 -m 3 -o /dev/null "http://[2001:db8::1]/"; then
     pass "b: the earner has no IPv6 route"
 else

@@ -1747,6 +1747,10 @@
     "text": "Chiunque veda la frase seed può spendere i fondi di questo wallet. Inserisci la tua password per vederla.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} ha già questo file WireGuard. Un file è un tunnel, e due proxy con lo stesso file si scollegherebbero a vicenda. Scarica un altro file dal tuo provider VPN per questo proxy.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} non può passare per {proxy}: un file WireGuard è un tunnel, e quel tunnel è già usato altrove, oppure {name} ha bisogno di un tunnel tutto suo. Aggiungi per questo un secondo proxy WireGuard, con un altro file del tuo provider VPN.",
     "source": "49e2ef3246a2"
