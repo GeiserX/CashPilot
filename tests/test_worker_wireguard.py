@@ -255,11 +255,11 @@ class TestOneFileIsOneTunnel:
         return asyncio.run(go())
 
     def test_a_test_is_refused_while_copies_run(self):
-        call = AsyncMock(return_value={"exit_ip": "203.0.113.9"})
+        call = AsyncMock(return_value={"exit_ip": "93.184.215.14"})
         with pytest.raises(HTTPException) as exc:
             self._test([{"worker_id": 1, "slug": "plain"}], call)
         assert exc.value.status_code == 409 and not call.await_count
-        assert self._test([], call)["exit_ip"] == "203.0.113.9"
+        assert self._test([], call)["exit_ip"] == "93.184.215.14"
         from app import main
 
         assert 7 not in main._WG_TESTING

@@ -1255,6 +1255,7 @@ class TestStorageAndRoutes:
                 "removing_since": None,
                 "rename_pending": 0,
                 "acknowledged": [],
+                "runs_alone": 0,
                 "created_at": copies[0]["created_at"],
             }
         ]
@@ -1750,8 +1751,8 @@ class TestStorageAndRoutes:
             saved = asyncio.Event()
             real_save = database.save_proxied_copy
 
-            async def save(*args):
-                await real_save(*args)
+            async def save(*args, **kwargs):
+                await real_save(*args, **kwargs)
                 saved.set()  # the add goes on to queue on the copy's lock without yielding
 
             async def worker_call(worker_id, method, path, definition, *, json=None, timeout=30):
@@ -1817,8 +1818,8 @@ class TestStorageAndRoutes:
             saved = asyncio.Event()
             real_save = database.save_proxied_copy
 
-            async def save(*args):
-                await real_save(*args)
+            async def save(*args, **kwargs):
+                await real_save(*args, **kwargs)
                 saved.set()
 
             async def worker_call(worker_id, method, path, definition, *, json=None, timeout=30):
