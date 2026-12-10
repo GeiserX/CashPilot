@@ -69,9 +69,14 @@ The UI publishes no schema to anonymous callers: `/docs`, `/redoc` and `/openapi
 - **`/api/openapi.json`**, the OpenAPI schema of every endpoint, for scripts and agents. It answers an owner session or the `CASHPILOT_ADMIN_API_KEY` bearer. Any other caller gets 401 (no credentials) or 403 (another role or key, including `CASHPILOT_READONLY_API_KEY` and the fleet key).
 - **`/api/docs`**, the same schema as a page in the app's theme: each endpoint with its method, parameters and request body. Open it from **Settings → About and updates → API reference**.
 
+The key in the UI container's environment (Compose's `.env` or `environment:`) does not reach the shell you type `curl` in. Without it, `$CASHPILOT_ADMIN_API_KEY` expands to nothing and the request gets 401. Put it in the shell first without writing it to the screen or the shell history, for example with `read -rs`, then paste the key and press Enter:
+
 ```sh
+read -rs CASHPILOT_ADMIN_API_KEY && export CASHPILOT_ADMIN_API_KEY
 curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/openapi.json
 ```
+
+A script reads it from a file only its user can read, or from a secret store, never from its own source.
 
 ## Worker
 
