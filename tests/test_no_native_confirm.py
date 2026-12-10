@@ -23,42 +23,50 @@ ROOT = Path(__file__).resolve().parents[1]
 _RECEIVER = r"\b(?:window|globalThis|self|top|parent)\s*(?:\?\.|\.)\s*"
 _BRACKET = r"\b(?:window|globalThis|self|top|parent)\s*(?:\?\.)?\s*\[\s*['\"`]confirm['\"`]\s*\]\s*(?:\?\.)?\s*\("
 _NATIVE = re.compile(rf"(?:(?:(?<![\w$.])|{_RECEIVER})confirm\s*(?:\?\.)?\s*\(|{_BRACKET})")
-# A comment opener counts only outside a string: the quotes before it on its
-# line must be balanced. A "//" or "/*" inside a string (a URL, a glob, a
-# "a // b" label) is code, and so is everything after it on the line. When
-# the quotes cannot be read (an apostrophe in HTML text), the text is kept:
-# the guard then errs toward flagging, never toward hiding a call.
-_OPENER = re.compile(r"(?:^|(?<=\s))//|/\*")
-
-
-def _outside_string(prefix: str) -> bool:
-    prefix = re.sub(r"\\.", "", prefix)
-    return all(prefix.count(q) % 2 == 0 for q in "'\"`")
+# Comments are dropped only outside a string. The scan tracks the string it is
+# in (its delimiter and escapes), so a "//" or "/*" inside a string (a URL, a
+# glob, a "a // b" label) is code, and a quote of the other kind inside a
+# string does not end it. A '...' or "..." string ends at its line; a template
+# string can span lines. When the quotes cannot be read (an apostrophe in HTML
+# text, a quote in a regex), the text is taken as a string and kept: the guard
+# then errs toward flagging, never toward hiding a call. A "//" opens a
+# comment only at the start or after whitespace, so an unquoted URL stays code.
 
 
 def _code(text: str) -> str:
-    out, i = [], 0
-    while True:
-        m = None
-        for cand in _OPENER.finditer(text, i):
-            line_start = text.rfind("\n", 0, cand.start()) + 1
-            if _outside_string(text[line_start : cand.start()]):
-                m = cand
-                break
-        if m is None:
-            out.append(text[i:])
-            return "".join(out)
-        out.append(text[i : m.start()])
-        if m.group() == "//":
-            end = text.find("\n", m.end())
-        else:
-            end = text.find("*/", m.end())
+    out: list[str] = []
+    i, n, quote = 0, len(text), ""
+    while i < n:
+        c = text[i]
+        if quote:
+            if c == "\\":
+                out.append(text[i : i + 2])
+                i += 2
+                continue
+            if c == quote or (c == "\n" and quote != "`"):
+                quote = ""
+            out.append(c)
+            i += 1
+        elif c in "'\"`":
+            quote = c
+            out.append(c)
+            i += 1
+        elif text.startswith("/*", i):
+            close = text.find("*/", i + 2)
             # keep the line breaks a block comment spanned
-            out.append("\n" * text.count("\n", m.start(), len(text) if end < 0 else end))
-            end = -1 if end < 0 else end + 2
-        if end < 0:
-            return "".join(out)
-        i = end
+            out.append("\n" * text.count("\n", i, n if close < 0 else close))
+            if close < 0:
+                break
+            i = close + 2
+        elif text.startswith("//", i) and (i == 0 or text[i - 1].isspace()):
+            close = text.find("\n", i)
+            if close < 0:
+                break
+            i = close
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def _sources() -> list[Path]:
@@ -68,7 +76,15 @@ def _sources() -> list[Path]:
 
 
 def _native_calls(text: str) -> list[str]:
-    return [line.strip() for line in _code(text).splitlines() if _NATIVE.search(line)]
+    """The line each call starts on. Matched on the whole source, so a call
+    split across lines (``window.confirm\\n('x')``) is found too."""
+    code = _code(text)
+    found = []
+    for m in _NATIVE.finditer(code):
+        start = code.rfind("\n", 0, m.start()) + 1
+        end = code.find("\n", m.end())
+        found.append(code[start : len(code) if end < 0 else end].strip())
+    return found
 
 
 def test_no_script_or_template_calls_the_browser_confirm():
@@ -98,6 +114,11 @@ def test_the_guard_sees_every_form_of_the_call():
         "confirm?.(x)",
         "const u = 'https://a // b'; confirm(x)",
         "const g = 'app/*.js'; confirm(x); // done",
+        # PR #1238 review: a quote of the other kind inside a string, and a
+        # call split across lines.
+        'const quote = \'"\'; const glob = "app/*.js"; confirm(x);',
+        "window.confirm\n('x');",
+        "const s = `a\n// b`; confirm(x)",
     ):
         assert _native_calls(call), call
     for fine in (
@@ -113,5 +134,6 @@ def test_the_guard_sees_every_form_of_the_call():
         "dialog.top.confirmed = true;",
         "fetch('https://x/a') // confirm(x)",
         "x = 1; /* confirm(x)\n still a comment */ y = 2;",
+        "const q = 'it\\'s'; // confirm(x)",
     ):
         assert not _native_calls(fine), fine
