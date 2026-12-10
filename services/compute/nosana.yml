@@ -9,7 +9,7 @@ description: >
   approximately $0.048/hr. The platform focuses on AI inference workloads and
   uses the Solana blockchain for job scheduling and payment settlement. Nodes
   run containerized workloads via the Nosana CLI.
-short_description: GPU compute on Solana - NOS tokens, RTX 3060 ~$0.048/hr
+short_description: GPU compute on Solana - NOS tokens
 
 referral:
   signup_url: "https://nosana.com"

@@ -9,7 +9,7 @@ description: >
   own hourly prices. An RTX 3090 typically earns $0.20-0.40/hr when rented.
   Requires an NVIDIA GPU with recent drivers and a stable internet connection.
   Revenue depends heavily on GPU model, pricing strategy, and market demand.
-short_description: GPU marketplace - set your own prices, RTX 3090 ~$0.20-0.40/hr
+short_description: GPU marketplace - set your own prices
 
 referral:
   signup_url: "https://cloud.vast.ai/?ref_id=452772"

@@ -2417,8 +2417,8 @@ nosana.description:
   text: "Nosana سوق حوسبة GPU لامركزي مبني على Solana. يربط مالكي وحدات GPU بالطلب على أحمال عمل الذكاء الاصطناعي، ويدفع برموز NOS. تكسب بطاقة RTX 3060 نحو $0.048/hr. تركّز المنصة على أحمال عمل الاستدلال بالذكاء الاصطناعي، وتستخدم سلسلة Solana لجدولة المهام وتسوية الدفعات. تشغّل العقد أحمال عمل في حاويات عبر Nosana CLI.\n"
   source: "6767fa2885ea"
 nosana.short_description:
-  text: "حوسبة GPU على Solana - رموز NOS، بطاقة RTX 3060 نحو $0.048/hr"
-  source: "317724b762f3"
+  text: "حوسبة GPU على Solana - رموز NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
   text: "بطاقة RTX 3060 نحو $0.048/hr، والبطاقات الأعلى تكسب أكثر. تعتمد الأرباح على توفر المهام وطراز GPU. يتطلب NVIDIA GPU وLinux وDocker وNosana CLI. الدفعات برمز NOS على Solana."
   source: "77a9ba8e9b73"
@@ -4172,8 +4172,8 @@ vast-ai.description:
   text: "Vast.ai سوق سحابي لوحدات GPU تؤجّر فيه NVIDIA GPU الخاصة بك لباحثي ومطوّري الذكاء الاصطناعي وتعلّم الآلة. منصة مبنية على Docker تحدد فيها أسعارك بالساعة بنفسك. تكسب بطاقة RTX 3090 عادةً $0.20-0.40/hr عند تأجيرها. يتطلب NVIDIA GPU بتعريفات حديثة واتصالًا مستقرًا بالإنترنت. تعتمد الإيرادات كثيرًا على طراز GPU واستراتيجية التسعير والطلب في السوق.\n"
   source: "27599d9c6362"
 vast-ai.short_description:
-  text: "سوق GPU - حدد أسعارك بنفسك، بطاقة RTX 3090 نحو $0.20-0.40/hr"
-  source: "74bf0bdf465f"
+  text: "سوق GPU - حدد أسعارك بنفسك"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "مفتاح API"
   source: "23189d55f697"

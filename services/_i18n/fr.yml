@@ -2417,8 +2417,8 @@ nosana.description:
   text: "Nosana est une place de marché de calcul GPU décentralisée construite sur Solana. Elle met en relation les propriétaires de GPU avec la demande de charges de travail d'IA, et paie en jetons NOS. Une RTX 3060 gagne environ $0.048/h. La plateforme se concentre sur les charges d'inférence d'IA et utilise la blockchain Solana pour la planification des tâches et le règlement des paiements. Les nœuds exécutent des charges de travail en conteneur via la CLI Nosana.\n"
   source: "6767fa2885ea"
 nosana.short_description:
-  text: "Calcul GPU sur Solana - jetons NOS, RTX 3060 ~$0.048/h"
-  source: "317724b762f3"
+  text: "Calcul GPU sur Solana - jetons NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
   text: "RTX 3060 ~$0.048/h, les GPU haut de gamme gagnent plus. Les gains dépendent des tâches disponibles et du modèle de GPU. Nécessite un GPU NVIDIA, Linux, Docker et la CLI Nosana. Paiements en jeton NOS sur Solana."
   source: "77a9ba8e9b73"
@@ -4172,8 +4172,8 @@ vast-ai.description:
   text: "Vast.ai est une place de marché de cloud GPU où vous louez votre GPU NVIDIA à des chercheurs et développeurs en IA/ML. Plateforme native Docker où vous fixez vos propres prix horaires. Une RTX 3090 gagne en général $0.20-0.40/h quand elle est louée. Nécessite un GPU NVIDIA avec des pilotes récents et une connexion Internet stable. Les revenus dépendent fortement du modèle de GPU, de la stratégie de prix et de la demande du marché.\n"
   source: "27599d9c6362"
 vast-ai.short_description:
-  text: "Place de marché de GPU - fixez vos propres prix, RTX 3090 ~$0.20-0.40/h"
-  source: "74bf0bdf465f"
+  text: "Place de marché de GPU - fixez vos propres prix"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "Clé d'API"
   source: "23189d55f697"

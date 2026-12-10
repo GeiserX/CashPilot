@@ -2417,8 +2417,8 @@ nosana.description:
   text: "Nosana는 Solana 기반의 탈중앙화 GPU 컴퓨팅 마켓플레이스입니다. GPU 소유자를 AI 작업 수요와 연결하고 NOS 토큰으로 지급합니다. RTX 3060은 약 $0.048/시간을 법니다. 플랫폼은 AI 추론 작업에 중점을 두며, 작업 스케줄링과 지급 정산에 Solana 블록체인을 사용합니다. 노드는 Nosana CLI로 컨테이너 작업을 실행합니다.\n"
   source: "6767fa2885ea"
 nosana.short_description:
-  text: "Solana 기반 GPU 컴퓨팅 - NOS 토큰, RTX 3060 ~$0.048/시간"
-  source: "317724b762f3"
+  text: "Solana 기반 GPU 컴퓨팅 - NOS 토큰"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
   text: "RTX 3060 ~$0.048/시간이며, 상위 GPU는 더 많이 법니다. 수익은 작업 가용성과 GPU 모델에 따라 다릅니다. NVIDIA GPU, Linux, Docker, Nosana CLI가 필요합니다. 지급은 Solana의 NOS 토큰으로 이루어집니다."
   source: "77a9ba8e9b73"
@@ -4172,8 +4172,8 @@ vast-ai.description:
   text: "Vast.ai는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. RTX 3090은 임대 시 보통 $0.20-0.40/시간을 법니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
   source: "27599d9c6362"
 vast-ai.short_description:
-  text: "GPU 마켓플레이스 - 가격 직접 설정, RTX 3090 ~$0.20-0.40/시간"
-  source: "74bf0bdf465f"
+  text: "GPU 마켓플레이스 - 가격 직접 설정"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API 키"
   source: "23189d55f697"
