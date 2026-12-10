@@ -6289,6 +6289,7 @@ async def _check_route(
             status_code=409,
             detail=t("api.worker_too_old_deploy_service"),
         )
+    _require_kind_feature((proxy.get("definition") or {}).get("kind"), features)
     await _require_isolation_feature(svc, features)
 
 
@@ -9415,12 +9416,20 @@ async def _proxy_worker_call(
         raise HTTPException(status_code=exc.status_code, detail=_mask(exc.detail, proxies.secret_values(definition)))
 
 
-async def _require_proxy_feature(worker_id: int) -> None:
-    if "proxy_tunnel" not in await _worker_features(worker_id):
+async def _require_proxy_feature(worker_id: int, kind: str | None = None) -> None:
+    features = await _worker_features(worker_id)
+    if "proxy_tunnel" not in features:
         raise HTTPException(
             status_code=409,
             detail=t("api.worker_too_old_run_copies"),
         )
+    _require_kind_feature(kind, features)
+
+
+def _require_kind_feature(kind: str | None, features: list[str] | set[str]) -> None:
+    """A worker older than a proxy kind refuses it only as an unknown type: say why instead."""
+    if kind == "wireguard" and "proxy_wireguard" not in features:
+        raise HTTPException(status_code=409, detail=t("api.worker_too_old_wireguard"))
 
 
 @app.get("/api/proxies")
@@ -9588,8 +9597,8 @@ async def api_test_proxy(
     """Bring up a throwaway tunnel on a worker and report the exit IP and country it gets."""
     proxy = await _proxy_or_404(proxy_id)
     worker_id = await _resolve_worker_id(worker_id)
-    await _require_proxy_feature(worker_id)
     definition = proxy["definition"]
+    await _require_proxy_feature(worker_id, definition.get("kind"))
     worker = await database.get_worker(worker_id) or {}
     box = str(worker.get("name") or f"worker {worker_id}")
     try:
@@ -9948,7 +9957,7 @@ async def api_add_proxied_copy(
     # Only what this service needs is kept: a stale tick from another service never travels.
     acknowledged = [key for key in proxies.acknowledgements(svc) if key in set(body.acknowledged)]
     worker_id = await _resolve_worker_id(body.worker_id)
-    await _require_proxy_feature(worker_id)
+    await _require_proxy_feature(worker_id, definition.get("kind"))
     await _require_isolation_feature(svc, await _worker_features(worker_id))
     recorded = await database.get_deployment_spec(slug, worker_id=worker_id)
     if not recorded:

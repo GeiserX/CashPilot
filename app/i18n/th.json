@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale แทน",
-    "source": "a29d1e7f242c"
+    "text": "{name} ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale หรือ WireGuard VPN แทน",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "ไม่รู้จักสถาปัตยกรรม “{value}”: โปรดใช้ค่าใดค่าหนึ่งใน {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "เวิร์กเกอร์นี้เก่าเกินไปที่จะรันบริการมากกว่าหนึ่งครั้ง โปรดอัปเดตเวิร์กเกอร์ก่อน",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "เวิร์กเกอร์นี้เก่าเกินไปสำหรับ WireGuard VPN โปรดอัปเดตเป็นเวอร์ชันล่าสุดก่อน",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "URL ของเวิร์กเกอร์ไม่มีโฮสต์",
@@ -4636,8 +4640,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "บริการนี้ต้องใช้ UDP จึงมีเพียง exit node ของ Tailscale ที่ส่งผ่านได้ พร็อกซี SOCKS5 หรือ HTTP ทำไม่ได้",
-    "source": "104b6eac7d93"
+    "text": "บริการนี้ต้องใช้ UDP จึงมีเพียง exit node ของ Tailscale หรือ WireGuard VPN ที่ส่งผ่านได้ พร็อกซี SOCKS5 หรือ HTTP ทำไม่ได้",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "ผ่านพร็อกซี",
@@ -7356,8 +7360,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "ประเภทต้องเป็น socks5, http หรือ tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "ประเภทต้องเป็น socks5, http, tailscale หรือ wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "วางไฟล์ WireGuard ที่ได้จากผู้ให้บริการ VPN หรือเลือกด้วย \"เลือกไฟล์\"",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub แยกโฮสต์ออกจากชื่อผู้ใช้ในบรรทัดนี้ไม่ได้ ให้เขียนเป็น URL: socks5://user:password@host:port",
@@ -7774,6 +7782,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "ไม่มีแท็กรุ่นเผยแพร่ในการตอบกลับ",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "บรรทัด Address มีที่อยู่ที่ใช้งานไม่ได้ (loopback, link-local, multicast หรือ broadcast) ให้ใช้ไฟล์ที่ได้จากผู้ให้บริการ VPN",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "บรรทัด Endpoint ต้องเป็นชื่อโฮสต์หรือที่อยู่ IPv4 ตามด้วยโคลอนและพอร์ตตั้งแต่ 1 ถึง 65535",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive ต้องเป็น off หรือจำนวนวินาทีตั้งแต่ 0 ถึง 600",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} ไม่ใช่คีย์ WireGuard คีย์คือ base64 ยาว 44 อักขระ ลงท้ายด้วย =",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "บรรทัด {line} ไม่ใช่ชื่อส่วนหรือบรรทัดแบบ Key = value",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU ต้องเป็นตัวเลขตั้งแต่ 1280 ถึง 1500",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "วางไฟล์ WireGuard หรือเลือกด้วย \"เลือกไฟล์\"",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint เป็นที่อยู่ IPv6 ทันเนลทำงานบน IPv4: ให้ขอไฟล์ที่มี endpoint เป็น IPv4 หรือชื่อโฮสต์จากผู้ให้บริการ VPN",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "บรรทัด Address ไม่มีที่อยู่ IPv4 ทันเนลทำงานบน IPv4: ให้ขอไฟล์ที่มีที่อยู่ดังกล่าวจากผู้ให้บริการ VPN",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs ต้องส่งทราฟฟิกทั้งหมดผ่านทันเนล (0.0.0.0/0) ไฟล์นี้ส่งเพียงบางส่วน แอปหารายได้จึงอาจออกผ่านการเชื่อมต่อของเครื่องเองได้",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "ไฟล์ต้องมีส่วน [Interface] เพียงหนึ่งส่วนเท่านั้น",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "ไฟล์ต้องมีส่วน [Peer] เพียงหนึ่งส่วนเท่านั้น ให้เลือกเซิร์ฟเวอร์หนึ่งเครื่องในแอปของผู้ให้บริการ VPN แล้วดาวน์โหลดไฟล์ของเซิร์ฟเวอร์นั้น",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} จะรันคำสั่งบนเวิร์กเกอร์ CashPilotClub ไม่รันคำสั่งจากไฟล์ VPN: ให้ลบบรรทัด {key}",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub ตั้งค่า {key} เอง: ให้ลบบรรทัด {key}",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "ไฟล์ยาวเกิน {n} ไบต์ ไฟล์ WireGuard มีขนาดต่ำกว่า 1 KB มาก: ตรวจสอบว่าเลือกไฟล์ถูกต้อง",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "บรรทัด {line} มีคีย์ที่ CashPilotClub ไม่รู้จัก จึงไม่เดาว่าคีย์นั้นทำอะไร ให้ลบบรรทัดนั้น หรือขอไฟล์ WireGuard แบบธรรมดาจากผู้ให้บริการ VPN",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "บรรทัด {line} ระบุส่วนที่ WireGuard ไม่มี อนุญาตเฉพาะ [Interface] และ [Peer]",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "การติดตั้งใช้งานนี้ไม่ได้เมานต์สิ่งใดที่ {folder} ซึ่งเป็นที่ที่โหนดเก็บกระเป๋าเงิน ไม่ได้ติดตั้งใช้งานสิ่งใด",
@@ -9503,6 +9579,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "พร็อกซีหนึ่งรายการคือเซิร์ฟเวอร์ VPN หนึ่งเครื่อง CashPilotClub อ่านไฟล์เองและไม่รันคำสั่งในไฟล์เลย: ไฟล์ที่มี PostUp หรือ hook อื่นจะถูกปฏิเสธ รวมถึงไฟล์ที่ส่งทราฟฟิกผ่าน VPN เพียงบางส่วนด้วย",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "โฮสต์",
     "source": "4a823118b9ba"
@@ -9514,6 +9598,10 @@
   "fleet.proxy.kept_login": {
     "text": "หากเว้นว่างจะใช้ค่าเดิม เว้นแต่เซิร์ฟเวอร์ล็อกอินเปลี่ยนไป",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "หากเว้นว่างจะใช้ค่าเดิม ไฟล์ใหม่จะแทนที่ไฟล์เดิม",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "ประเภท",
@@ -9527,9 +9615,17 @@
     "text": "รับส่งทั้ง TCP และ UDP",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "รับส่งทั้ง TCP และ UDP โดยเข้ารหัสไปจนถึงเซิร์ฟเวอร์ VPN",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "เซิร์ฟเวอร์ล็อกอิน",
@@ -9662,6 +9758,34 @@
   "fleet.proxy.user_stored": {
     "text": "มีผู้ใช้บันทึกไว้แล้ว",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 ผ่าน VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "จัดเก็บไว้: เซิร์ฟเวอร์ {endpoint}, ที่อยู่ทันเนล {address}, รีโซลเวอร์ {dns}, MTU {mtu}, คีย์เซิร์ฟเวอร์ {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "ไฟล์ WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "วางไฟล์ .conf ที่ผู้ให้บริการ VPN ให้มาสำหรับเซิร์ฟเวอร์หนึ่งเครื่อง หรือเลือกไฟล์ด้านล่าง ไฟล์จะจัดเก็บแบบเข้ารหัส และจะไม่แสดงอีก",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "มีไฟล์ WireGuard จัดเก็บไว้แล้ว",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "หรือเลือกไฟล์ .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, other {เพิ่มพร็อกซี # รายการ}}",
@@ -11887,6 +12011,10 @@
     "text": "ชื่อผู้ใช้",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "ไฟล์ WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "รั้วกั้น LAN บนโฮสต์นี้ไม่สมบูรณ์ โหนดจึงหยุดอยู่จนกว่าเวิร์กเกอร์จะสร้างรั้วกั้นกลับคืนมา",
     "source": "c1feb875836a"
@@ -13188,8 +13316,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "บริการนี้ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale แทน",
-    "source": "b6571eb4920c"
+    "text": "บริการนี้ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale หรือ WireGuard VPN แทน",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "วอลุ่มของสำเนาผ่านพร็อกซีต้องเป็นของตัวเอง (ชื่อ …-p{proxy_id}) ไม่ใช่ของบริการที่ทำงานโดยตรง",

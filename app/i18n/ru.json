@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale или WireGuard VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Неизвестная архитектура «{value}»: используйте одну из {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "Этот воркер слишком старый, чтобы запускать сервис более одного раза. Сначала обновите воркер.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Этот воркер слишком старый для WireGuard VPN. Сначала обновите его до последней версии.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "В URL воркера нет хоста",
@@ -4636,8 +4640,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Ему нужен UDP, поэтому передавать его трафик может только выходной узел Tailscale. Прокси SOCKS5 или HTTP этого не может.",
-    "source": "104b6eac7d93"
+    "text": "Ему нужен UDP, поэтому передавать его трафик может только выходной узел Tailscale или WireGuard VPN. Прокси SOCKS5 или HTTP этого не может.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "через прокси",
@@ -7356,8 +7360,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Тип должен быть socks5, http или tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Тип должен быть socks5, http, tailscale или wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Вставьте файл WireGuard, который дал вам VPN-провайдер, или выберите его кнопкой «Выберите файл».",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub не может отличить хост от имени пользователя в этой строке. Запишите её как URL: socks5://user:password@host:port.",
@@ -7774,6 +7782,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "в ответе нет тега выпуска",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "В строке Address указан адрес, который ничто не может использовать (loopback, link-local, multicast или broadcast). Используйте файл, который дал вам VPN-провайдер.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Строка Endpoint должна содержать имя хоста или адрес IPv4, затем двоеточие и порт от 1 до 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive должен быть off или числом секунд от 0 до 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} не является ключом WireGuard. Ключ — это 44 символа base64, заканчивающиеся на =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Строка {line} не является ни названием секции, ни строкой вида Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU должен быть числом от 1280 до 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Вставьте файл WireGuard или выберите его кнопкой «Выберите файл».",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint — это адрес IPv6. Туннель работает по IPv4: попросите VPN-провайдера дать файл, где endpoint — адрес IPv4 или имя хоста.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "В строке Address нет адреса IPv4. Туннель работает по IPv4: попросите VPN-провайдера дать файл с таким адресом.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs должен направлять весь трафик через туннель (0.0.0.0/0). Этот файл направляет только часть трафика, поэтому приложение для заработка может выйти в сеть через ваше собственное подключение.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "В файле должна быть ровно одна секция [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "В файле должна быть ровно одна секция [Peer]. Выберите один сервер в приложении VPN-провайдера и скачайте его файл.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} запускает команду на воркере. CashPilotClub не запускает команды из VPN-файла: удалите строку {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub сам задаёт {key}: удалите строку {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Файл больше {n} байт. Файл WireGuard намного меньше 1 KB: проверьте, тот ли файл вы выбрали.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "В строке {line} есть ключ, который CashPilotClub не знает, поэтому он не гадает, что этот ключ делает. Удалите строку или попросите VPN-провайдера дать обычный файл WireGuard.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Строка {line} называет секцию, которой нет в WireGuard. Разрешены только [Interface] и [Peer].",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Это развёртывание ничего не монтирует в {folder}, где узел хранит свой кошелёк. Ничего не развёрнуто.",
@@ -9503,6 +9579,14 @@
     "text": "Выходной узел Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Один прокси — это один VPN-сервер. CashPilotClub сам читает файл и никогда не выполняет его команды: файл с PostUp или другим хуком отклоняется, как и файл, который направляет через VPN только часть трафика.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Хост",
     "source": "4a823118b9ba"
@@ -9514,6 +9598,10 @@
   "fleet.proxy.kept_login": {
     "text": "если оставить пустым, сохраняется, пока не изменится сервер входа",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "если оставить пустым, сохраняется; новый файл заменяет его",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Тип",
@@ -9527,9 +9615,17 @@
     "text": "Передаёт TCP и UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Передаёт TCP и UDP с шифрованием до VPN-сервера.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Выходной узел Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Сервер входа",
@@ -9662,6 +9758,34 @@
   "fleet.proxy.user_stored": {
     "text": "Пользователь сохранён.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 через VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Сохранено: сервер {endpoint}, адрес в туннеле {address}, резолвер {dns}, MTU {mtu}, ключ сервера {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "Файл WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Вставьте файл .conf, который VPN-провайдер даёт вам для одного сервера, или выберите его ниже. Он хранится в зашифрованном виде и больше никогда не показывается.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Файл WireGuard сохранён.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Или выберите файл .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, one {Добавить # прокси} few {Добавить # прокси} many {Добавить # прокси} other {Добавить # прокси}}",
@@ -11887,6 +12011,10 @@
     "text": "имя пользователя",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "Файл WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "барьер для локальной сети на этом хосте не завершён, поэтому узел остаётся остановленным, пока воркер его не восстановит",
     "source": "c1feb875836a"
@@ -13188,8 +13316,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Этот сервис передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Этот сервис передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale или WireGuard VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Том копии через прокси должен быть её собственным (с именем …-p{proxy_id}), а не томом прямого сервиса",

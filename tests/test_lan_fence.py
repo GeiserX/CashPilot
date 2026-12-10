@@ -484,8 +484,26 @@ class TestTheHelperScript:
         assert _forward_verdict(table, "172.18.0.6", "81.61.1.9", "tcp", 1080) == "drop", "only its own proxy"
         assert _forward_verdict(table, "172.18.0.9", "88.1.2.3", "tcp", 1080) == "drop", "an earner, same port"
 
+    def test_a_wireguard_tunnel_keeps_its_server_port_on_an_own_line_and_nothing_else(self, tmp_path):
+        """Its server's UDP port only: never Tailscale's any port, never every exit."""
+        got = self._run(
+            tmp_path, "apply", egress="81.61.1.9", exits="88.1.2.3,95.1.1.1", tunnels="172.18.0.6:udp:88.1.2.3:51820"
+        )
+        assert got["ok"] and got["matches"]
+        assert "tunnel-172.18.0.6-88.1.2.3-udp51820" in got["counters"]
+        table = (tmp_path / "table").read_text()
+        assert _forward_verdict(table, "172.18.0.6", "88.1.2.3", "udp", 51820) == "accept"
+        assert _forward_verdict(table, "172.18.0.6", "88.1.2.3", "udp", 53) == "drop", "another UDP port"
+        assert _forward_verdict(table, "172.18.0.6", "88.1.2.3", "tcp", 51820) == "drop", "TCP to the same port"
+        assert _forward_verdict(table, "172.18.0.6", "95.1.1.1", "udp", 51820) == "drop", "another exit"
+        assert _forward_verdict(table, "172.18.0.6", "81.61.1.9", "udp", 51820) == "drop", "the box's own IP"
+        assert _forward_verdict(table, "172.18.0.9", "88.1.2.3", "udp", 51820) == "drop", "an earner, same port"
+
     def test_a_tunnel_entry_that_is_not_on_the_bridge_or_not_valid_opens_nothing(self, tmp_path):
-        bad = "10.9.9.9:udp,172.18.0.7:icmp,172.18.0.8:tcp:88.1.2.3:99999,nonsense,172.18.0.4:tcp:88.1.2.3"
+        bad = (
+            "10.9.9.9:udp,172.18.0.7:icmp,172.18.0.8:tcp:88.1.2.3:99999,nonsense,172.18.0.4:tcp:88.1.2.3,"
+            "172.18.0.3:udp:88.1.2.3:0,172.18.0.2:udp:88.1.2.3,10.9.9.9:udp:88.1.2.3:51820,172.18.0.10:udp:host:51820"
+        )
         got = self._run(tmp_path, "apply", egress="81.61.1.9", exits="88.1.2.3", tunnels=bad)
         assert got["ok"] and got["matches"]
         assert not [n for n in got["counters"] if n.startswith("tunnel-")]
@@ -1278,12 +1296,16 @@ def test_tunnel_env_names_each_running_tunnel_and_how_it_reaches_its_proxy():
     client.containers.list.return_value = [
         _tunnel("172.18.0.5", {"kind": "tailscale"}),
         _tunnel("172.18.0.6", {"kind": "socks5", "proxy_ip": "88.1.2.3", "proxy_port": "1080"}),
+        _tunnel("172.18.0.8", {"kind": "wireguard", "proxy_ip": "95.1.1.1", "proxy_port": "51820"}),
+        _tunnel("172.18.0.9", {"kind": "wireguard", "proxy_ip": "95.1.1.1"}),
         _tunnel("10.0.0.5", {"kind": "tailscale"}, net="bridge"),
         _tunnel("172.18.0.7", {}),
     ]
     with patch("app.proxy_tunnel._read_secret_file", side_effect=lambda c, key: c.files.get(key)):
         env = lan_fence.tunnel_env(client)
-    assert env == {"FENCE_TUNNELS": "172.18.0.5:udp,172.18.0.6:tcp:88.1.2.3:1080"}, "unreadable or elsewhere: none"
+    assert env == {"FENCE_TUNNELS": "172.18.0.5:udp,172.18.0.6:tcp:88.1.2.3:1080,172.18.0.8:udp:95.1.1.1:51820"}, (
+        "unreadable or elsewhere: none"
+    )
     filters = client.containers.list.call_args.kwargs["filters"]
     assert filters["status"] == "running" and "cashpilot.role=tunnel" in filters["label"]
     client.containers.list.side_effect = RuntimeError("docker down")
@@ -2017,6 +2039,27 @@ class TestTheFleetPage:
 # ---------------------------------------------------------------------------
 # The isolation check's counter proof
 # ---------------------------------------------------------------------------
+
+
+def test_iptables_gives_a_wireguard_tunnel_its_server_port_only():
+    allow = [("172.18.0.8", "95.1.1.1", "udp", 51820)]
+    ipt = lan_fence.render_iptables("cp-isolated", "172.18.0.0/16", egress=["95.1.1.1"], allow=allow).splitlines()
+    wg = [ln for ln in ipt if "-s 172.18.0.8/32" in ln]
+    assert len(wg) == 1 and "-d 95.1.1.1/32 -p udp --dport 51820" in wg[0] and wg[0].endswith("-j RETURN")
+    nft = lan_fence.render_nft("cp-isolated", "172.18.0.0/16", egress=["95.1.1.1"], allow=allow)
+    assert "ip saddr 172.18.0.8 ip daddr 95.1.1.1 udp dport 51820 counter accept" in nft
+    assert "meta l4proto udp" not in nft
+
+
+def test_tunnel_allows_keeps_every_exit_for_tailscale_only():
+    tunnels = [("172.18.0.5", "udp", None, None), ("172.18.0.8", "udp", "95.1.1.1", 51820)]
+    got = lan_fence.tunnel_allows(tunnels, ["88.1.2.3", "95.1.1.1"])
+    assert got == [
+        ("172.18.0.5", "88.1.2.3", "udp", None),
+        ("172.18.0.5", "95.1.1.1", "udp", None),
+        ("172.18.0.8", "95.1.1.1", "udp", 51820),
+    ]
+    assert lan_fence.tunnel_allows([("172.18.0.8", "udp", "203.0.113.9", 51820)], ["95.1.1.1"]) == [], "not an exit"
 
 
 def test_iptables_puts_the_tunnel_exception_before_the_exit_drop():

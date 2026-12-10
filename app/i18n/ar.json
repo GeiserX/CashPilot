@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "تنقل {name} حركة مرورها عبر UDP، وهو ما لا يمرّره بروكسي SOCKS5 أو HTTP. استخدم عقدة خروج Tailscale بدلًا من ذلك.",
-    "source": "a29d1e7f242c"
+    "text": "تنقل {name} حركة مرورها عبر UDP، وهو ما لا يمرّره بروكسي SOCKS5 أو HTTP. استخدم عقدة خروج Tailscale أو VPN عبر WireGuard بدلًا من ذلك.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "بنية غير معروفة «{value}»: استخدم واحدة من {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "هذا العامل أقدم من أن يشغّل خدمة أكثر من مرة. حدّث العامل أولًا.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "هذا العامل أقدم من أن يستخدم VPN عبر WireGuard. حدّثه إلى أحدث إصدار أولًا.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "عنوان URL للعامل لا يحتوي على مضيف",
@@ -4636,8 +4640,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "تحتاج إلى UDP، لذا لا يمكن أن تنقلها إلا عقدة خروج Tailscale. لا يستطيع بروكسي SOCKS5 أو HTTP ذلك.",
-    "source": "104b6eac7d93"
+    "text": "تحتاج إلى UDP، لذا لا يمكن أن تنقلها إلا عقدة خروج Tailscale أو VPN عبر WireGuard. لا يستطيع بروكسي SOCKS5 أو HTTP ذلك.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "عبر بروكسي",
@@ -7356,8 +7360,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "يجب أن يكون النوع socks5 أو http أو tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "يجب أن يكون النوع socks5 أو http أو tailscale أو wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "الصق ملف WireGuard الذي أعطاك إياه مزوّد VPN، أو اختره بزر «اختيار ملف».",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "لا يستطيع CashPilotClub تمييز المضيف من اسم المستخدم في هذا السطر. اكتبه بصيغة URL: socks5://user:password@host:port.",
@@ -7774,6 +7782,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "لا يوجد وسم إصدار في الرد",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "يحتوي سطر Address على عنوان لا يمكن لأي شيء استخدامه (استرجاع محلي، أو ربط محلي، أو بث متعدد، أو بث عام). استخدم الملف الذي أعطاك إياه مزوّد VPN.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "يجب أن يكون سطر Endpoint اسم مضيف أو عنوان IPv4، تليه نقطتان ثم منفذ من 1 إلى 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "يجب أن تكون قيمة PersistentKeepalive هي off أو عددًا من الثواني من 0 إلى 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} ليس مفتاح WireGuard. المفتاح 44 حرفًا بترميز base64، وينتهي بـ =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "السطر {line} ليس اسم قسم ولا سطرًا بصيغة Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "يجب أن تكون قيمة MTU رقمًا من 1280 إلى 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "الصق ملف WireGuard أو اختره بزر «اختيار ملف».",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "قيمة Endpoint عنوان IPv6. النفق يعمل على IPv4: اطلب من مزوّد VPN ملفًا تكون نقطة النهاية فيه عنوان IPv4 أو اسم مضيف.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "لا يحتوي سطر Address على عنوان IPv4. النفق يعمل على IPv4: اطلب من مزوّد VPN ملفًا يحتوي على عنوان كهذا.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "يجب أن يرسل AllowedIPs كل حركة المرور عبر النفق (0.0.0.0/0). هذا الملف لا يرسل إلا جزءًا منها، فقد يخرج تطبيق الربح عبر اتصالك الخاص.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "يجب أن يحتوي الملف على قسم [Interface] واحد بالضبط.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "يجب أن يحتوي الملف على قسم [Peer] واحد بالضبط. اختر خادمًا واحدًا في تطبيق مزوّد VPN ونزّل ملفه.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "يشغّل {key} أمرًا على العامل. لا يشغّل CashPilotClub أوامر من ملف VPN: احذف سطر {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "يضبط CashPilotClub قيمة {key} بنفسه: احذف سطر {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "الملف أطول من {n} بايت. حجم ملف WireGuard أقل بكثير من 1 KB: تحقّق من أنك اخترت الملف الصحيح.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "يحتوي السطر {line} على مفتاح لا يعرفه CashPilotClub، لذا لا يخمّن ما يفعله. احذف السطر أو اطلب من مزوّد VPN ملف WireGuard عاديًا.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "يذكر السطر {line} قسمًا غير موجود في WireGuard. لا يُسمح إلا بـ [Interface] و[Peer].",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "لا يربط هذا النشر أي شيء في {folder}، حيث تحتفظ العقدة بمحفظتها. لم يُنشر شيء.",
@@ -9503,6 +9579,14 @@
     "text": "عقدة خروج Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "كل بروكسي هو خادم VPN واحد. يقرأ CashPilotClub الملف بنفسه ولا يشغّل أوامره أبدًا: يُرفض الملف الذي يحتوي على PostUp أو أي خطّاف آخر، وكذلك الملف الذي لا يرسل عبر VPN إلا جزءًا من حركة المرور.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "VPN عبر WireGuard",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "المضيف",
     "source": "4a823118b9ba"
@@ -9514,6 +9598,10 @@
   "fleet.proxy.kept_login": {
     "text": "يُحتفظ به إن كان فارغًا، ما لم يتغير خادم تسجيل الدخول",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "يُحتفظ به إن كان فارغًا؛ والملف الجديد يحلّ محلّه",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "النوع",
@@ -9527,9 +9615,17 @@
     "text": "ينقل TCP وUDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "ينقل TCP وUDP، مشفّرًا حتى خادم VPN.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "عقدة خروج Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "VPN عبر WireGuard",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "خادم تسجيل الدخول",
@@ -9662,6 +9758,34 @@
   "fleet.proxy.user_stored": {
     "text": "يوجد مستخدم محفوظ.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 عبر VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "المخزّن: الخادم {endpoint}، عنوان النفق {address}، المحلّل {dns}، MTU {mtu}، مفتاح الخادم {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "ملف WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "الصق ملف .conf الذي يعطيك إياه مزوّد VPN لخادم واحد، أو اختره أدناه. يُخزَّن مشفّرًا ولا يُعرض مرة أخرى أبدًا.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "يوجد ملف WireGuard مخزّن.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "أو اختر ملف .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, zero {إضافة # بروكسي} one {إضافة بروكسي واحد} two {إضافة بروكسيَين} few {إضافة # بروكسيات} many {إضافة # بروكسي} other {إضافة # بروكسي}}",
@@ -11887,6 +12011,10 @@
     "text": "اسم المستخدم",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "ملف WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "حاجز الشبكة المحلية غير مكتمل على هذا المضيف، لذا تبقى العقدة متوقفة حتى يعيد العامل بناءه",
     "source": "c1feb875836a"
@@ -13188,8 +13316,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "تنقل هذه الخدمة حركة مرورها عبر UDP، وهو ما لا يمرّره بروكسي SOCKS5 أو HTTP. استخدم عقدة خروج Tailscale بدلًا من ذلك.",
-    "source": "b6571eb4920c"
+    "text": "تنقل هذه الخدمة حركة مرورها عبر UDP، وهو ما لا يمرّره بروكسي SOCKS5 أو HTTP. استخدم عقدة خروج Tailscale أو VPN عبر WireGuard بدلًا من ذلك.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "يجب أن تكون وحدة تخزين النسخة عبر بروكسي خاصة بها (باسم …-p{proxy_id})، ولا تكون أبدًا وحدة تخزين الخدمة المباشرة",

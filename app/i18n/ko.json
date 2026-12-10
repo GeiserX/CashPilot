@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name}은(는) UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드를 사용하십시오.",
-    "source": "a29d1e7f242c"
+    "text": "{name}은(는) UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드나 WireGuard VPN을 사용하십시오.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "알 수 없는 아키텍처 \"{value}\": 다음 중 하나를 사용하십시오: {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "이 워커는 너무 오래되어 서비스를 두 번 이상 실행할 수 없습니다. 먼저 워커를 업데이트하십시오.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "이 워커는 WireGuard VPN을 사용하기에는 너무 오래되었습니다. 먼저 최신 버전으로 업데이트하십시오.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "워커 URL에 호스트가 없습니다",
@@ -4636,8 +4640,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "UDP가 필요하므로 Tailscale 출구 노드만 이 트래픽을 전달할 수 있습니다. SOCKS5 또는 HTTP 프록시는 전달할 수 없습니다.",
-    "source": "104b6eac7d93"
+    "text": "UDP가 필요하므로 Tailscale 출구 노드나 WireGuard VPN만 이 트래픽을 전달할 수 있습니다. SOCKS5 또는 HTTP 프록시는 전달할 수 없습니다.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "프록시 경유",
@@ -7356,8 +7360,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "유형은 socks5, http 또는 tailscale이어야 합니다",
-    "source": "8b3fd9a59e1b"
+    "text": "유형은 socks5, http, tailscale 또는 wireguard여야 합니다",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "VPN 제공업체가 준 WireGuard 파일을 붙여 넣거나 '파일 선택'으로 선택하십시오.",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub이 이 줄에서 호스트와 사용자 이름을 구분할 수 없습니다. URL 형식으로 작성하십시오: socks5://user:password@host:port.",
@@ -7774,6 +7782,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "응답에 릴리스 태그가 없습니다",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address 줄의 주소는 어디에도 쓸 수 없는 주소(루프백, 링크 로컬, 멀티캐스트 또는 브로드캐스트)입니다. VPN 제공업체가 준 파일을 사용하십시오.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint 줄은 호스트 이름 또는 IPv4 주소 뒤에 콜론과 1에서 65535 사이의 포트가 와야 합니다.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive는 off이거나 0에서 600 사이의 초 단위 숫자여야 합니다.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key}은(는) WireGuard 키가 아닙니다. 키는 base64 44자이며 =로 끝납니다.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "{line}번째 줄은 섹션 이름도 아니고 Key = value 형식의 줄도 아닙니다.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU는 1280에서 1500 사이의 숫자여야 합니다.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard 파일을 붙여 넣거나 '파일 선택'으로 선택하십시오.",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint가 IPv6 주소입니다. 터널은 IPv4에서 동작하므로, VPN 제공업체에 Endpoint가 IPv4 주소나 호스트 이름인 파일을 요청하십시오.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address 줄에 IPv4 주소가 없습니다. 터널은 IPv4에서 동작하므로, VPN 제공업체에 IPv4 주소가 있는 파일을 요청하십시오.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs는 모든 트래픽을 터널로 보내야 합니다(0.0.0.0/0). 이 파일은 일부만 보내므로 수익 앱이 사용자 자신의 회선으로 나갈 수 있습니다.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "파일에는 [Interface] 섹션이 정확히 하나 있어야 합니다.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "파일에는 [Peer] 섹션이 정확히 하나 있어야 합니다. VPN 제공업체 앱에서 서버 하나를 선택하고 그 파일을 다운로드하십시오.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key}은(는) 워커에서 명령을 실행합니다. CashPilotClub은 VPN 파일의 명령을 실행하지 않습니다. {key} 줄을 삭제하십시오.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "{key}은(는) CashPilotClub이 직접 설정합니다. {key} 줄을 삭제하십시오.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "파일이 {n}바이트보다 깁니다. WireGuard 파일은 1 KB보다 훨씬 작으므로 올바른 파일을 선택했는지 확인하십시오.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "{line}번째 줄에 CashPilotClub이 모르는 키가 있어 그 동작을 추측하지 않습니다. 줄을 삭제하거나 VPN 제공업체에 일반 WireGuard 파일을 요청하십시오.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "{line}번째 줄은 WireGuard에 없는 섹션을 지정합니다. [Interface]와 [Peer]만 허용됩니다.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "이 배포는 노드가 지갑을 보관하는 {folder}에 아무것도 마운트하지 않습니다. 아무것도 배포하지 않았습니다.",
@@ -9503,6 +9579,14 @@
     "text": "Tailscale 출구 노드",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "프록시 하나는 VPN 서버 하나입니다. CashPilotClub은 파일을 직접 읽으며 그 안의 명령은 절대 실행하지 않습니다. PostUp 같은 훅이 있는 파일은 거부되며, 트래픽의 일부만 VPN으로 보내는 파일도 거부됩니다.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "호스트",
     "source": "4a823118b9ba"
@@ -9514,6 +9598,10 @@
   "fleet.proxy.kept_login": {
     "text": "비워 두면 유지됩니다. 단, 로그인 서버가 바뀌면 유지되지 않습니다",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "비워 두면 유지됩니다. 새 파일을 넣으면 대체됩니다",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "유형",
@@ -9527,9 +9615,17 @@
     "text": "TCP와 UDP를 전달합니다.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP와 UDP를 전달하며, VPN 서버까지 암호화됩니다.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale 출구 노드",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "로그인 서버",
@@ -9662,6 +9758,34 @@
   "fleet.proxy.user_stored": {
     "text": "사용자가 저장되어 있습니다.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN을 통한 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "저장됨: 서버 {endpoint}, 터널 주소 {address}, 리졸버 {dns}, MTU {mtu}, 서버 키 {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard 파일",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "VPN 제공업체가 서버 하나에 대해 제공하는 .conf 파일을 붙여 넣거나 아래에서 선택하십시오. 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "WireGuard 파일이 저장되어 있습니다.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "또는 .conf 파일 선택",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, other {프록시 #개 추가}}",
@@ -11887,6 +12011,10 @@
     "text": "사용자 이름",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard 파일",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "이 호스트에서 LAN 차단벽이 완전하지 않으므로, 워커가 차단벽을 복구할 때까지 노드는 중지된 채로 있습니다",
     "source": "c1feb875836a"
@@ -13188,8 +13316,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "이 서비스는 UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드를 사용하십시오.",
-    "source": "b6571eb4920c"
+    "text": "이 서비스는 UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드나 WireGuard VPN을 사용하십시오.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "프록시 사본의 볼륨은 자체 볼륨(이름 …-p{proxy_id})이어야 하며, 직접 실행되는 서비스의 볼륨이어서는 안 됩니다",

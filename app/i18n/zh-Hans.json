@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} 通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点。",
-    "source": "a29d1e7f242c"
+    "text": "{name} 通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点或 WireGuard VPN。",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "未知架构“{value}”：请使用以下之一：{families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "此工作节点版本太旧，无法将一个服务运行多次。请先更新工作节点。",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "此工作节点版本太旧，无法使用 WireGuard VPN。请先将其更新到最新版本。",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "工作节点 URL 没有主机",
@@ -4636,8 +4640,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "它需要 UDP，因此只有 Tailscale 出口节点能承载它。SOCKS5 或 HTTP 代理不能。",
-    "source": "104b6eac7d93"
+    "text": "它需要 UDP，因此只有 Tailscale 出口节点或 WireGuard VPN 能承载它。SOCKS5 或 HTTP 代理不能。",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "经由代理",
@@ -7356,8 +7360,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "类型必须是 socks5、http 或 tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "类型必须是 socks5、http、tailscale 或 wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "粘贴 VPN 提供商给你的 WireGuard 文件，或通过“选择文件”选取。",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub 无法区分这一行中的主机和用户名。请写成 URL：socks5://user:password@host:port。",
@@ -7774,6 +7782,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "回复中没有发行标签",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address 行中的地址无法使用（环回、链路本地、组播或广播地址）。请使用 VPN 提供商给你的文件。",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint 行必须是主机名或 IPv4 地址，后接冒号和 1 到 65535 之间的端口。",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive 必须为 off，或 0 到 600 之间的秒数。",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} 不是 WireGuard 密钥。密钥是 44 个 base64 字符，以 = 结尾。",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "第 {line} 行既不是节名称，也不是 Key = value 行。",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU 必须是 1280 到 1500 之间的数字。",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "粘贴 WireGuard 文件，或通过“选择文件”选取。",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint 是 IPv6 地址。隧道运行在 IPv4 上：请向 VPN 提供商索取 Endpoint 为 IPv4 地址或主机名的文件。",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address 行中没有 IPv4 地址。隧道运行在 IPv4 上：请向 VPN 提供商索取包含 IPv4 地址的文件。",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs 必须让所有流量都经过隧道（0.0.0.0/0）。此文件只让部分流量经过隧道，因此收益应用可能会从你自己的线路出去。",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "文件必须恰好有一个 [Interface] 节。",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "文件必须恰好有一个 [Peer] 节。请在 VPN 提供商的应用中选择一台服务器，然后下载其文件。",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} 会在工作节点上运行命令。CashPilotClub 不会运行 VPN 文件中的命令：请删除 {key} 行。",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub 会自行设置 {key}：请删除 {key} 行。",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "文件超过 {n} 字节。WireGuard 文件远小于 1 KB：请检查你是否选对了文件。",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "第 {line} 行包含 CashPilotClub 不认识的键，因此它不会猜测其作用。请删除该行，或向 VPN 提供商索取普通的 WireGuard 文件。",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "第 {line} 行指定了 WireGuard 没有的节。只允许 [Interface] 和 [Peer]。",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "此部署未在 {folder} 挂载任何内容，而节点将钱包保存在那里。未部署任何内容。",
@@ -9503,6 +9579,14 @@
     "text": "Tailscale 出口节点",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "一个代理就是一台 VPN 服务器。CashPilotClub 自行读取文件，从不运行其中的命令：带有 PostUp 或其他钩子的文件会被拒绝，只让部分流量经过 VPN 的文件也会被拒绝。",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "主机",
     "source": "4a823118b9ba"
@@ -9514,6 +9598,10 @@
   "fleet.proxy.kept_login": {
     "text": "留空则保留，除非登录服务器发生变化",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "留空则保留；新文件会替换它",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "类型",
@@ -9527,9 +9615,17 @@
     "text": "传输 TCP 和 UDP。",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "传输 TCP 和 UDP，加密直达 VPN 服务器。",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale 出口节点",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "登录服务器",
@@ -9662,6 +9758,34 @@
   "fleet.proxy.user_stored": {
     "text": "已存储用户。",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "经 VPN 使用 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "已存储：服务器 {endpoint}，隧道地址 {address}，解析器 {dns}，MTU {mtu}，服务器密钥 {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard 文件",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "粘贴 VPN 提供商为某台服务器提供的 .conf 文件，或在下方选择。它会加密存储，且不会再次显示。",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "已存储 WireGuard 文件。",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "或选择 .conf 文件",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, other {添加 # 个代理}}",
@@ -11887,6 +12011,10 @@
     "text": "用户名",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard 文件",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "此主机上的局域网隔离墙不完整，因此在工作节点将其重新建立之前，该节点保持停止",
     "source": "c1feb875836a"
@@ -13188,8 +13316,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "此服务通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点。",
-    "source": "b6571eb4920c"
+    "text": "此服务通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点或 WireGuard VPN。",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "代理副本的卷必须是它自己的（名为 …-p{proxy_id}），绝不能是直连服务的卷",

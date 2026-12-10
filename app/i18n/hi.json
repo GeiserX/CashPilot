@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} अपना ट्रैफ़िक UDP पर भेजता है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड का उपयोग करें।",
-    "source": "a29d1e7f242c"
+    "text": "{name} अपना ट्रैफ़िक UDP पर भेजता है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड या WireGuard VPN का उपयोग करें।",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "अज्ञात आर्किटेक्चर \"{value}\": इनमें से एक इस्तेमाल करें: {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "यह वर्कर किसी सेवा को एक से ज़्यादा बार चलाने के लिए बहुत पुराना है। पहले वर्कर को अपडेट करें।",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "यह वर्कर WireGuard VPN के लिए बहुत पुराना है। पहले इसे नवीनतम संस्करण पर अपडेट करें।",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "वर्कर URL में कोई होस्ट नहीं है",
@@ -4636,8 +4640,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "इसे UDP चाहिए, इसलिए केवल Tailscale एग्ज़िट नोड ही इसका ट्रैफ़िक ले जा सकता है। SOCKS5 या HTTP प्रॉक्सी नहीं ले जा सकता।",
-    "source": "104b6eac7d93"
+    "text": "इसे UDP चाहिए, इसलिए केवल Tailscale एग्ज़िट नोड या WireGuard VPN ही इसका ट्रैफ़िक ले जा सकता है। SOCKS5 या HTTP प्रॉक्सी नहीं ले जा सकता।",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "प्रॉक्सी के ज़रिए",
@@ -7356,8 +7360,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "प्रकार socks5, http या tailscale होना चाहिए",
-    "source": "8b3fd9a59e1b"
+    "text": "प्रकार socks5, http, tailscale या wireguard होना चाहिए",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "आपके VPN प्रदाता ने जो WireGuard फ़ाइल दी है उसे पेस्ट करें, या \"फ़ाइल चुनें\" से उसे चुनें।",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub इस लाइन में होस्ट और उपयोगकर्ता नाम में फ़र्क नहीं कर पा रहा। इसे URL के रूप में लिखें: socks5://user:password@host:port।",
@@ -7774,6 +7782,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "जवाब में कोई रिलीज़ टैग नहीं है",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address लाइन में ऐसा पता है जिसका कोई उपयोग नहीं हो सकता (loopback, link-local, multicast या broadcast)। अपने VPN प्रदाता की दी हुई फ़ाइल इस्तेमाल करें।",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint लाइन में होस्ट नाम या IPv4 पता होना चाहिए, फिर कोलन और 1 से 65535 तक का पोर्ट।",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive या तो off होना चाहिए या 0 से 600 तक सेकंड की संख्या।",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} WireGuard कुंजी नहीं है। कुंजी base64 के 44 अक्षरों की होती है और = पर ख़त्म होती है।",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "लाइन {line} न तो किसी सेक्शन का नाम है, न ही Key = value लाइन।",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU 1280 से 1500 तक की संख्या होनी चाहिए।",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard फ़ाइल पेस्ट करें या \"फ़ाइल चुनें\" से उसे चुनें।",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint एक IPv6 पता है। टनल IPv4 पर चलता है: अपने VPN प्रदाता से ऐसी फ़ाइल माँगें जिसका endpoint IPv4 पता या होस्ट नाम हो।",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address लाइन में कोई IPv4 पता नहीं है। टनल IPv4 पर चलता है: अपने VPN प्रदाता से ऐसी फ़ाइल माँगें जिसमें यह पता हो।",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs को सारा ट्रैफ़िक टनल से भेजना चाहिए (0.0.0.0/0)। यह फ़ाइल उसका सिर्फ़ एक हिस्सा भेजती है, इसलिए कोई कमाई ऐप आपकी अपनी लाइन से बाहर जा सकता है।",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "फ़ाइल में ठीक एक [Interface] सेक्शन होना चाहिए।",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "फ़ाइल में ठीक एक [Peer] सेक्शन होना चाहिए। अपने VPN प्रदाता के ऐप में एक सर्वर चुनें और उसकी फ़ाइल डाउनलोड करें।",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} वर्कर पर एक कमांड चलाता है। CashPilotClub VPN फ़ाइल से कमांड नहीं चलाता: {key} लाइन हटा दें।",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub {key} ख़ुद सेट करता है: {key} लाइन हटा दें।",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "फ़ाइल {n} बाइट से लंबी है। WireGuard फ़ाइल 1 KB से काफ़ी छोटी होती है: जाँच लें कि आपने सही फ़ाइल चुनी है।",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "लाइन {line} में ऐसी कुंजी है जिसे CashPilotClub नहीं जानता, इसलिए वह अनुमान नहीं लगाता कि यह क्या करती है। लाइन हटा दें या अपने VPN प्रदाता से एक सामान्य WireGuard फ़ाइल माँगें।",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "लाइन {line} में ऐसे सेक्शन का नाम है जो WireGuard में नहीं होता। केवल [Interface] और [Peer] की अनुमति है।",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "यह डिप्लॉय {folder} पर कुछ भी माउंट नहीं करता, जहाँ नोड अपना वॉलेट रखता है। कुछ भी डिप्लॉय नहीं हुआ।",
@@ -9503,6 +9579,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "एक प्रॉक्सी एक VPN सर्वर है। CashPilotClub फ़ाइल को ख़ुद पढ़ता है और उसकी कमांड कभी नहीं चलाता: PostUp या किसी दूसरे हुक वाली फ़ाइल अस्वीकार की जाती है, और वह फ़ाइल भी जो ट्रैफ़िक का सिर्फ़ एक हिस्सा VPN से भेजती है।",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "होस्ट",
     "source": "4a823118b9ba"
@@ -9514,6 +9598,10 @@
   "fleet.proxy.kept_login": {
     "text": "ख़ाली होने पर बना रहता है, जब तक लॉगिन सर्वर न बदले",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "ख़ाली होने पर बनी रहती है; नई फ़ाइल इसकी जगह ले लेती है",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "प्रकार",
@@ -9527,9 +9615,17 @@
     "text": "TCP और UDP ले जाता है।",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP और UDP ले जाता है, VPN सर्वर तक एन्क्रिप्टेड।",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "लॉगिन सर्वर",
@@ -9662,6 +9758,34 @@
   "fleet.proxy.user_stored": {
     "text": "एक उपयोगकर्ता सहेजा हुआ है।",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN के ज़रिए 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "सहेजा गया: सर्वर {endpoint}, टनल पता {address}, रिज़ॉल्वर {dns}, MTU {mtu}, सर्वर कुंजी {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard फ़ाइल",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "आपका VPN प्रदाता किसी एक सर्वर के लिए जो .conf फ़ाइल देता है उसे पेस्ट करें, या नीचे से चुनें। यह एन्क्रिप्ट करके सहेजी जाती है और फिर कभी नहीं दिखाई जाती।",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "एक WireGuard फ़ाइल सहेजी हुई है।",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "या .conf फ़ाइल चुनें",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, one {# प्रॉक्सी जोड़ें} other {# प्रॉक्सी जोड़ें}}",
@@ -11887,6 +12011,10 @@
     "text": "उपयोगकर्ता",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard फ़ाइल",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "इस होस्ट पर LAN सुरक्षा घेरा पूरा नहीं है, इसलिए जब तक वर्कर इसे बहाल नहीं करता, नोड रुका रहता है",
     "source": "c1feb875836a"
@@ -13188,8 +13316,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "यह सेवा अपना ट्रैफ़िक UDP पर भेजती है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड का उपयोग करें।",
-    "source": "b6571eb4920c"
+    "text": "यह सेवा अपना ट्रैफ़िक UDP पर भेजती है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड या WireGuard VPN का उपयोग करें।",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "प्रॉक्सी कॉपी का वॉल्यूम उसका अपना होना चाहिए (नाम …-p{proxy_id}), सीधी सेवा का कभी नहीं",
