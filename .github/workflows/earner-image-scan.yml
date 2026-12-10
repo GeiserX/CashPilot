@@ -21,7 +21,6 @@ on:
     paths:
       - ".github/workflows/earner-image-scan.yml"
       - ".github/scripts/earner-image-scan.py"
-      - ".github/earner-image-scan/**"
       - ".github/trivy/install.sh"
 
 permissions:
@@ -45,20 +44,25 @@ jobs:
         with:
           python-version: "3.13"
 
+      # uv from the image Dockerfile pins by digest; the script's one
+      # dependency from uv.lock's `scan` group, every hash checked.
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
       - name: Install the scan script's dependency
-        run: python -m pip install --require-hashes -r .github/earner-image-scan/requirements.txt
+        run: uv sync --frozen --only-group scan --python "$(command -v python)"
 
       # The same pinned, checksum-verified Trivy the image gate uses (trivy.yml).
       - name: Install Trivy
         run: .github/trivy/install.sh
 
       - name: Scan every pinned earner image
-        run: python -I .github/scripts/earner-image-scan.py scan --out earner-image-scan.json
+        run: .venv/bin/python -I .github/scripts/earner-image-scan.py scan --out earner-image-scan.json
 
       # A second, separate read of the file that will be published: the count
       # of images must equal the catalog's pinned images, each with a result.
       - name: Check the summary covers the catalog
-        run: python -I .github/scripts/earner-image-scan.py verify earner-image-scan.json
+        run: .venv/bin/python -I .github/scripts/earner-image-scan.py verify earner-image-scan.json
 
       - name: Upload the summary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

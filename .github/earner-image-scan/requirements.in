@@ -1,3 +1,0 @@
-# The scan script's one dependency. Recompile the .txt with the command at
-# its top after changing the pin here.
-pyyaml==6.0.3

@@ -3,10 +3,10 @@
 #
 # The app needs Python 3.12 or newer and the OSS-Fuzz image ships 3.11, so the
 # targets run on a uv-managed 3.13 (uv checks the interpreter download against
-# its own pinned hashes). Every package comes in with --require-hashes: the
-# app's runtime dependencies from uv.lock, and Atheris and PyInstaller from
-# .clusterfuzzlite/requirements.txt. compile_python_fuzzer then packs each
-# target with that interpreter into a single binary in $OUT.
+# its own pinned hashes). Every package comes from uv.lock with
+# --require-hashes: the app's runtime dependencies, and Atheris and PyInstaller
+# from the lock's `fuzz` group. compile_python_fuzzer then packs each target
+# with that interpreter into a single binary in $OUT.
 
 venv=/opt/cashpilot-fuzz
 uv venv --python 3.13 "$venv"
@@ -14,8 +14,9 @@ export VIRTUAL_ENV=$venv
 export PATH="$venv/bin:$PATH"
 
 uv export --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/app-requirements.txt
+uv export --frozen --only-group fuzz --no-emit-project --format requirements-txt > /tmp/fuzz-requirements.txt
 uv pip install --require-hashes -r /tmp/app-requirements.txt
-uv pip install --require-hashes -r .clusterfuzzlite/requirements.txt
+uv pip install --require-hashes -r /tmp/fuzz-requirements.txt
 
 # The real catalog entries seed the catalog target. The `_` directories hold
 # the translations and rules, which are not entries.
