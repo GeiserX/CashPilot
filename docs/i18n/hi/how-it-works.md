@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # यह कैसे काम करता है { #how-it-works }
 
-CashPilot एक बँटे हुए **UI + वर्कर** आर्किटेक्चर का इस्तेमाल करता है। UI कभी Docker को नहीं छूता -- कंटेनर के सारे काम वर्करों के ज़रिए होते हैं। यह बँटवारा डिज़ाइन का एक मूल सिद्धांत है और इसी से कई सर्वरों वाले फ़्लीट का प्रबंधन संभव होता है।
+CashPilotClub एक बँटे हुए **UI + वर्कर** आर्किटेक्चर का इस्तेमाल करता है। UI कभी Docker को नहीं छूता -- कंटेनर के सारे काम वर्करों के ज़रिए होते हैं। यह बँटवारा डिज़ाइन का एक मूल सिद्धांत है और इसी से कई सर्वरों वाले फ़्लीट का प्रबंधन संभव होता है।
 
 ## घटक { #components }
 
 | घटक | इमेज | पोर्ट | Docker तक पहुँच | उद्देश्य |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | नहीं | वेब डैशबोर्ड, कमाई का संग्रह, सेवा कैटलॉग, क्रेडेंशियल का भंडारण, समय-क्रम |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy` के ज़रिए | Docker कंटेनर का जीवनचक्र, सेहत की रिपोर्टिंग, UI को हार्टबीट |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | नहीं | वेब डैशबोर्ड, कमाई का संग्रह, सेवा कैटलॉग, क्रेडेंशियल का भंडारण, समय-क्रम |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy` के ज़रिए | Docker कंटेनर का जीवनचक्र, सेहत की रिपोर्टिंग, UI को हार्टबीट |
 
 कोई **अलग से चलने वाला मोड नहीं** है। Docker कंटेनर चलाने वाले हर सर्वर को एक वर्कर चाहिए। UI केवल एक डैशबोर्ड/शेड्यूलर है -- यह किसी भी मशीन पर चल सकता है, Docker के बिना वाली मशीन पर भी।
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

@@ -1,17 +1,17 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # InternetIncome से आना { #moving-from-internetincome }
 
-CashPilot InternetIncome की `properties.conf` पढ़ सकता है, और वे फ़ाइलें भी जिनमें यह
-आपके EarnApp और ProxyRack डिवाइस id रखता है, और उन्हें ले आ सकता है। CashPilot के सहेजने से पहले
+CashPilotClub InternetIncome की `properties.conf` पढ़ सकता है, और वे फ़ाइलें भी जिनमें यह
+आपके EarnApp और ProxyRack डिवाइस id रखता है, और उन्हें ले आ सकता है। CashPilotClub के सहेजने से पहले
 आप सब कुछ जाँचते हैं।
 
 ## शुरू करने से पहले { #before-you-start }
 
-आपको CashPilot का स्वामी खाता और कम से कम एक CashPilot वर्कर चाहिए।
+आपको CashPilotClub का स्वामी खाता और कम से कम एक CashPilotClub वर्कर चाहिए।
 
-किसी मशीन पर CashPilot से वही सेवाएँ डिप्लॉय करने से पहले वहाँ InternetIncome बंद करें।
+किसी मशीन पर CashPilotClub से वही सेवाएँ डिप्लॉय करने से पहले वहाँ InternetIncome बंद करें।
 एक ही कनेक्शन के पीछे की दो कॉपियाँ एक जितना ही कमाती हैं, और एक ही डिवाइस id
 दो बार नहीं चलनी चाहिए। InternetIncome फ़ोल्डर में यह चलाएँ:
 
@@ -35,7 +35,7 @@ InternetIncome फ़ोल्डर से:
 - `proxyrack.txt`, अगर आपने ProxyRack चलाया था। हर लाइन में एक डिवाइस UUID
   ([लाइन 817 से 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827))।
 
-CashPilot हर फ़ाइल का पहला डिवाइस लेता है: वही जिसे आपके मुख्य कंटेनर ने
+CashPilotClub हर फ़ाइल का पहला डिवाइस लेता है: वही जिसे आपके मुख्य कंटेनर ने
 इस्तेमाल किया और जिसे आपने अपने खाते से जोड़ा। बाकी लाइनें प्रॉक्सी
 कॉपियों की थीं, और पेज बताता है कि उसने कितनी छोड़ दीं।
 
@@ -45,7 +45,7 @@ single quotes में लिखा मान जैसा लिखा है 
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 की टिप्पणियाँ सलाह देती हैं। single quotes के बाहर का जो मान `$`, backtick, space या
 कोई ऐसा दूसरा अक्षर रखता है जिसे shell बदल देगा, वह वैसा नहीं होता जैसा फ़ाइल दिखाती है, इसलिए
-CashPilot पता लगाने के लिए shell चलाने के बजाय आपसे उसे फिर से टाइप करने को कहता है।
+CashPilotClub पता लगाने के लिए shell चलाने के बजाय आपसे उसे फिर से टाइप करने को कहता है।
 
 ## import कैसे करें { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot पता लगाने के लिए shell चलाने क�
 
 ## क्या आता है { #what-comes-over }
 
-| InternetIncome ऐप | पढ़ी गई keys | CashPilot सेवा | क्या आता है |
+| InternetIncome ऐप | पढ़ी गई keys | CashPilotClub सेवा | क्या आता है |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | API कुंजी (अपना ईमेल जोड़ें) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | टोकन |
@@ -81,17 +81,17 @@ CashPilot पता लगाने के लिए shell चलाने क�
 
 | InternetIncome ऐप | क्यों |
 |---|---|
-| `urnetwork` | InternetIncome एक session टोकन इस्तेमाल करता है। CashPilot URnetwork में आपके ईमेल और पासवर्ड से साइन इन करता है। |
-| `grass` | Grass एक browser extension के रूप में चलता है। CashPilot केवल उस पर नज़र रखता है, Grass डैशबोर्ड के access token से। |
-| `titan`, `ebesucher`, `wipter` | CashPilot इन पर नज़र रखता है, पर डिप्लॉय करने के लिए कोई कंटेनर नहीं है। |
+| `urnetwork` | InternetIncome एक session टोकन इस्तेमाल करता है। CashPilotClub URnetwork में आपके ईमेल और पासवर्ड से साइन इन करता है। |
+| `grass` | Grass एक browser extension के रूप में चलता है। CashPilotClub केवल उस पर नज़र रखता है, Grass डैशबोर्ड के access token से। |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub इन पर नज़र रखता है, पर डिप्लॉय करने के लिए कोई कंटेनर नहीं है। |
 | `peer2profit` | अब उपलब्ध नहीं। |
 
-जिन ऐप की सेवा CashPilot में नहीं है (antGain, Adnade और दूसरे), उनकी सेटिंग्स
+जिन ऐप की सेवा CashPilotClub में नहीं है (antGain, Adnade और दूसरे), उनकी सेटिंग्स
 नाम से "पढ़ी नहीं गईं" के रूप में सूचीबद्ध होती हैं।
 
 ## क्या कभी नहीं आता { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot हर डिवाइस का नाम उस वर्कर के नाम पर रखता है जिस पर वह चलता है, ताकि
+- **`DEVICE_NAME`.** CashPilotClub हर डिवाइस का नाम उस वर्कर के नाम पर रखता है जिस पर वह चलता है, ताकि
   दो वर्कर कभी एक ही नाम न बताएँ। आपके पुराने डिवाइस हर प्रदाता के डैशबोर्ड में तब तक
   offline के रूप में सूचीबद्ध रहते हैं जब तक आप उन्हें वहाँ से नहीं हटाते।
 - **प्रॉक्सी** (`USE_PROXIES`, `proxies.txt`)। हर प्रॉक्सी को फ़्लीट पेज के प्रॉक्सी
@@ -108,13 +108,13 @@ CashPilot पता लगाने के लिए shell चलाने क�
 ## कमाई पर नज़र { #earnings-tracking }
 
 Honeygain, IPRoyal Pawns और Bitping के लिए कंटेनर का लॉगिन ही
-खाते का लॉगिन है, इसलिए CashPilot उनके कमाई वाले क्रेडेंशियल भी भर देता है, जब तक आपने
+खाते का लॉगिन है, इसलिए CashPilotClub उनके कमाई वाले क्रेडेंशियल भी भर देता है, जब तक आपने
 उन्हें सेटिंग्स में पहले से सेट न किया हो। हर दूसरी सेवा के लिए कमाई का लॉगिन
 **Settings > Earnings collection** (सेटिंग्स > कमाई का संग्रह) में जोड़ें।
 
 ## Mysterium { #mysterium }
 
-import करने से Mysterium चालू हो जाता है, पर CashPilot एक नई
+import करने से Mysterium चालू हो जाता है, पर CashPilotClub एक नई
 पहचान के साथ एक नया नोड शुरू करता है। पुराने नोड का keystore और कोई भी बिना settle हुई कमाई
 InternetIncome के `mysterium-data` फ़ोल्डर में रहती है। पहले उन्हें settle करें, या पहचान साथ लाने के लिए
 [Mysterium गाइड](../guides/mysterium.md) का पालन करें।
@@ -123,7 +123,7 @@ InternetIncome के `mysterium-data` फ़ोल्डर में रहत
 
 - फ़ाइलों में कुछ भी चलाया या expand नहीं किया जाता, और उनमें दिया कोई पता खोला नहीं जाता।
 - फ़ाइलें एक बार पढ़ी जाती हैं और रखी नहीं जातीं। आप जो सहेजते हैं, वह एन्क्रिप्ट करके रखा जाता है,
-  CashPilot के हर दूसरे क्रेडेंशियल की तरह।
+  CashPilotClub के हर दूसरे क्रेडेंशियल की तरह।
 - पेज पर सीक्रेट केवल "set" के रूप में दिखते हैं।
 - सहेजे गए import तब तक import पेज पर रहते हैं जब तक आप **Forget** (भूल जाएँ) नहीं दबाते, ताकि आप
   बाद में उन्हें और वर्करों पर डिप्लॉय कर सकें।

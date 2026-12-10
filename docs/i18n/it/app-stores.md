@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # App store { #app-stores }
 
-Puoi installare CashPilot dall'app store di diversi sistemi per server domestici.
+Puoi installare CashPilotClub dall'app store di diversi sistemi per server domestici.
 I pacchetti con un worker locale installano la dashboard (`drumsergio/cashpilot`) e il worker
 (`drumsergio/cashpilot-worker`), che avvia e ferma i container dei
 servizi. I template di Unraid e i pacchetti CasaOS e Runtipi installano
@@ -111,13 +111,13 @@ I modelli in https://github.com/GeiserX/CashPilot/tree/main/unraid fissano una v
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot è nel train **community** di TrueNAS. Apri Apps, poi Discover Apps,
+CashPilotClub è nel train **community** di TrueNAS. Apri Apps, poi Discover Apps,
 e cerca **CashPilot**.
 
 La definizione dell'app è mantenuta in
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot e fissa
 un digest d'immagine esatto. Sono i bot di TrueNAS a spostarla sulle nuove release, quindi può essere
-qualche release indietro rispetto al CashPilot più recente.
+qualche release indietro rispetto al CashPilotClub più recente.
 
 ## In attesa di revisione { #waiting-for-review }
 
@@ -144,7 +144,7 @@ superata, importa di nuovo il file.
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Il pacchetto CashPilot per Umbrel installa la dashboard tramite il gateway delle app di Umbrel. Al primo avvio, usa la password mostrata da Umbrel come token di configurazione di CashPilot. Scegli una tua password per il proprietario di CashPilot. Per eseguire servizi, collega dalla pagina Flotta un worker su un altro computer Linux o su una macchina virtuale.
+Il pacchetto CashPilotClub per Umbrel installa la dashboard tramite il gateway delle app di Umbrel. Al primo avvio, usa la password mostrata da Umbrel come token di configurazione di CashPilotClub. Scegli una tua password per il proprietario di CashPilotClub. Per eseguire servizi, collega dalla pagina Flotta un worker su un altro computer Linux o su una macchina virtuale.
 
 ## Pronto, non ancora inviato { #prepared-not-yet-submitted }
 
@@ -156,7 +156,7 @@ ma non è ancora nell'app store di Runtipi. Per usarlo subito, aggiungi l'app
 store di GeiserX in Runtipi, in **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-La sua app CashPilot installa lo stesso socket proxy. Mantiene i nomi dei servizi
+La sua app CashPilotClub installa lo stesso socket proxy. Mantiene i nomi dei servizi
 e le cartelle dati delle sue versioni precedenti, quindi un aggiornamento li sostituisce sul posto.
 
 ## Altri sistemi { #other-systems }

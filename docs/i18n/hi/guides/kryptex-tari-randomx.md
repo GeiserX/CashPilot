@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Tari RandomX माइन करने के लिए अपने CPU पर XMRig चलाएँ।
 
-CashPilot में कैटलॉग खोलें, माइनिंग चुनें और Kryptex Pool (Tari RandomX) चुनें। माइनिंग यूज़रनेम और वर्कर का नाम दर्ज करके डिप्लॉय करें।
+CashPilotClub में कैटलॉग खोलें, माइनिंग चुनें और Kryptex Pool (Tari RandomX) चुनें। माइनिंग यूज़रनेम और वर्कर का नाम दर्ज करके डिप्लॉय करें।
 
 [पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/xtm-rx)
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 CPU で XMRig を実行して Tari RandomX をマイニングします。
 
-CashPilot のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
+CashPilotClub のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
 
 [プールのページで受理されたシェアを確認します。](https://pool.kryptex.com/xtm-rx)
 

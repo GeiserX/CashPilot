@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # Domande frequenti { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-Tieni il valore in `.env`, oppure spostalo in un file della chiave ([guida](encryption-key.md)). CashPilot non scrive in `/data` una chiave presa dalla variabile, quindi un avvio successivo senza di essa non ha alcuna chiave in grado di leggere le credenziali ripristinate, e si rifiuta di avviarsi. Il file in `/data` ha sempre la precedenza sulla variabile d'ambiente, quindi impostare `CASHPILOT_ENCRYPTION_KEY` su un'istanza che ha già una chiave non cambia nulla ed è sicuro. Una chiave che non decifra nessuna delle credenziali salvate blocca l'avvio, quindi un valore sbagliato non può passare inosservato.
+Tieni il valore in `.env`, oppure spostalo in un file della chiave ([guida](encryption-key.md)). CashPilotClub non scrive in `/data` una chiave presa dalla variabile, quindi un avvio successivo senza di essa non ha alcuna chiave in grado di leggere le credenziali ripristinate, e si rifiuta di avviarsi. Il file in `/data` ha sempre la precedenza sulla variabile d'ambiente, quindi impostare `CASHPILOT_ENCRYPTION_KEY` su un'istanza che ha già una chiave non cambia nulla ed è sicuro. Una chiave che non decifra nessuna delle credenziali salvate blocca l'avvio, quindi un valore sbagliato non può passare inosservato.
 
 Per tenere la chiave fuori dalla cartella dei dati in modo definitivo, vedi [Chiave di cifratura fuori dalla cartella dei dati](encryption-key.md).
 
-Se CashPilot non riesce proprio a scrivere la chiave su disco, perché `/data` non è scrivibile o non è montata, si rifiuta di avviarsi piuttosto che cifrare le tue credenziali con una chiave che sparisce al riavvio successivo. Imposta `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` se è davvero ciò che vuoi.
+Se CashPilotClub non riesce proprio a scrivere la chiave su disco, perché `/data` non è scrivibile o non è montata, si rifiuta di avviarsi piuttosto che cifrare le tue credenziali con una chiave che sparisce al riavvio successivo. Imposta `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` se è davvero ciò che vuoi.
 
 <a id="forgot-password"></a>
 
 ### Password o nome utente dimenticati { #forgot-password-or-username }
 
-CashPilot non ha un ripristino via e-mail. Chi gestisce il server reimposta la password dalla console del container della UI di CashPilot. I tuoi servizi, i guadagni e le credenziali salvate non ne risentono: sono cifrati con `/data/.fernet_key`, non con la tua password.
+CashPilotClub non ha un ripristino via e-mail. Chi gestisce il server reimposta la password dalla console del container della UI di CashPilotClub. I tuoi servizi, i guadagni e le credenziali salvate non ne risentono: sono cifrati con `/data/.fernet_key`, non con la tua password.
 
-Il comando `python -m app.users` richiede CashPilot 2.3 o successivo. Sulla 2.2 o precedenti fallisce con `No module named app.users`. Aggiorna prima: con Docker Compose, cambia i tag `drumsergio/cashpilot` e `drumsergio/cashpilot-worker` in `2.3` o successivo (un tag fissato come `2.2` o `2.2.9` resta su quella release), poi esegui `docker compose up -d` ([Aggiornare CashPilot](getting-started.md#updating-cashpilot)). Su Unraid, aggiorna il container.
+Il comando `python -m app.users` richiede CashPilotClub 2.3 o successivo. Sulla 2.2 o precedenti fallisce con `No module named app.users`. Aggiorna prima: con Docker Compose, cambia i tag `drumsergio/cashpilot` e `drumsergio/cashpilot-worker` in `2.3` o successivo (un tag fissato come `2.2` o `2.2.9` resta su quella release), poi esegui `docker compose up -d` ([Aggiornare CashPilotClub](getting-started.md#updating-cashpilot)). Su Unraid, aggiorna il container.
 
 1. Elenca gli account. Questo mostra anche un nome utente che hai dimenticato. I nomi utente distinguono maiuscole e minuscole.
 
@@ -68,7 +68,7 @@ Il comando `python -m app.users` richiede CashPilot 2.3 o successivo. Sulla 2.2 
 3. Se qualcun altro potrebbe aver avuto accesso all'account, riavvia subito il container della UI (`docker restart cashpilot-ui`). I browser ancora connessi come quell'utente vengono disconnessi solo dopo un riavvio. Se hai solo dimenticato la password, il riavvio è facoltativo.
 4. Accedi con la nuova password, poi cambiala dal menu dell'avatar (in alto a destra), **Change password** (Cambia password).
 
-Il nome del container dipende da come hai installato CashPilot:
+Il nome del container dipende da come hai installato CashPilotClub:
 
 | Installazione | Container della UI |
 |---|---|
@@ -119,19 +119,19 @@ Un percorso senza database dà un errore "no database", e lì il comando non cre
 
 **Non** eliminare il volume dei dati: cancelleresti `/data/.fernet_key` e con essa ogni credenziale salvata. **Non** eliminare nemmeno righe dalla tabella `users`.
 
-**Come rimuovo completamente CashPilot?**
+**Come rimuovo completamente CashPilotClub?**
 
-`docker compose down -v` rimuove solo i container di CashPilot. I servizi che ha distribuito continuano a girare, e i loro dati, la rete con la barriera e una tabella del firewall restano. [Rimuovere completamente CashPilot](uninstall.md) rimuove tutto, dice cosa si perde per sempre e mostra come controllare che non sia rimasto nulla.
+`docker compose down -v` rimuove solo i container di CashPilotClub. I servizi che ha distribuito continuano a girare, e i loro dati, la rete con la barriera e una tabella del firewall restano. [Rimuovere completamente CashPilotClub](uninstall.md) rimuove tutto, dice cosa si perde per sempre e mostra come controllare che non sia rimasto nulla.
 
 **E la sicurezza?**
 
-Ogni servizio che CashPilot distribuisce gira nel proprio container con tutte le capability di Linux rimosse (alcuni servizi ne riaggiungono solo quelle che dichiarano) e con `--security-opt no-new-privileges` impostato, così un processo all'interno non può ottenere privilegi. I container non vedono il filesystem del tuo host oltre i volumi che un servizio dichiara. Su una nuova installazione il worker li separa anche con una barriera dalla tua LAN, dall'host, dalla tua tailnet e dai metadati del cloud, così raggiungono internet e nulla di locale ([Isolamento di rete](isolation.md)). Su Podman la barriera non è disponibile: le app di guadagno girano sulla rete predefinita di Podman, che può raggiungere la tua LAN, e la pagina della flotta lo segnala ([Isolamento di rete](isolation.md) elenca le opzioni). Un'installazione aggiornata da una release precedente alla 1.70 tiene le sue app di guadagno sul bridge predefinito di Docker, che può raggiungere la tua LAN, finché non fai clic su **Turn on isolation** (Attiva l'isolamento) nella pagina della flotta. Dalla 2.0.7 anche Mysterium gira dietro la barriera; un nodo distribuito fino alla 2.0.6 resta sulla rete dell'host finché non lo ridistribuisci ([Spostare il tuo nodo Mysterium dietro la barriera](mysterium-fence.md)). [Proteggere la rete di casa](home-network-security.md) spiega invece come mettere un firewall sul tuo bridge. Le credenziali dei servizi sono cifrate a riposo con la cifratura simmetrica Fernet. La UI non ha accesso a Docker. Con i file compose forniti il worker non riceve mai il socket Docker grezzo: raggiunge Docker tramite `cashpilot-socket-proxy`, che rifiuta i container privilegiati e i bind di `/` o del socket (a meno che tu non metta uno di questi, o una cartella sopra il socket, in `CASHPILOT_PROXY_BIND_MOUNTS` o `CASHPILOT_COMPOSE_DIR`: il proxy li accetta così come sono), e limita il worker ai container, ai volumi e alle reti con la sua etichetta di proprietario ([impostazioni di sicurezza predefinite](security-defaults.md)). L'app di TrueNAS, e un worker Unraid installato prima del template del proxy, montano ancora il socket grezzo nel worker, il che equivale a root sull'host ([app store](app-stores.md)).
+Ogni servizio che CashPilotClub distribuisce gira nel proprio container con tutte le capability di Linux rimosse (alcuni servizi ne riaggiungono solo quelle che dichiarano) e con `--security-opt no-new-privileges` impostato, così un processo all'interno non può ottenere privilegi. I container non vedono il filesystem del tuo host oltre i volumi che un servizio dichiara. Su una nuova installazione il worker li separa anche con una barriera dalla tua LAN, dall'host, dalla tua tailnet e dai metadati del cloud, così raggiungono internet e nulla di locale ([Isolamento di rete](isolation.md)). Su Podman la barriera non è disponibile: le app di guadagno girano sulla rete predefinita di Podman, che può raggiungere la tua LAN, e la pagina della flotta lo segnala ([Isolamento di rete](isolation.md) elenca le opzioni). Un'installazione aggiornata da una release precedente alla 1.70 tiene le sue app di guadagno sul bridge predefinito di Docker, che può raggiungere la tua LAN, finché non fai clic su **Turn on isolation** (Attiva l'isolamento) nella pagina della flotta. Dalla 2.0.7 anche Mysterium gira dietro la barriera; un nodo distribuito fino alla 2.0.6 resta sulla rete dell'host finché non lo ridistribuisci ([Spostare il tuo nodo Mysterium dietro la barriera](mysterium-fence.md)). [Proteggere la rete di casa](home-network-security.md) spiega invece come mettere un firewall sul tuo bridge. Le credenziali dei servizi sono cifrate a riposo con la cifratura simmetrica Fernet. La UI non ha accesso a Docker. Con i file compose forniti il worker non riceve mai il socket Docker grezzo: raggiunge Docker tramite `cashpilot-socket-proxy`, che rifiuta i container privilegiati e i bind di `/` o del socket (a meno che tu non metta uno di questi, o una cartella sopra il socket, in `CASHPILOT_PROXY_BIND_MOUNTS` o `CASHPILOT_COMPOSE_DIR`: il proxy li accetta così come sono), e limita il worker ai container, ai volumi e alle reti con la sua etichetta di proprietario ([impostazioni di sicurezza predefinite](security-defaults.md)). L'app di TrueNAS, e un worker Unraid installato prima del template del proxy, montano ancora il socket grezzo nel worker, il che equivale a root sull'host ([app store](app-stores.md)).
 
-Detto questo, nessuna configurazione è a prova di proiettile. Stai comunque eseguendo software di terzi che fa passare traffico esterno dalla tua rete. L'isolamento di Docker riduce molto la superficie di attacco rispetto a eseguire questi servizi direttamente sul tuo host, ma non elimina ogni rischio. Ti consigliamo di eseguire CashPilot su una macchina o una VLAN dedicata, di tenere aggiornati Docker e il sistema operativo dell'host, e di esaminare il codice open source di ogni servizio prima di distribuirlo.
+Detto questo, nessuna configurazione è a prova di proiettile. Stai comunque eseguendo software di terzi che fa passare traffico esterno dalla tua rete. L'isolamento di Docker riduce molto la superficie di attacco rispetto a eseguire questi servizi direttamente sul tuo host, ma non elimina ogni rischio. Ti consigliamo di eseguire CashPilotClub su una macchina o una VLAN dedicata, di tenere aggiornati Docker e il sistema operativo dell'host, e di esaminare il codice open source di ogni servizio prima di distribuirlo.
 
 **Cosa succede se il container di un servizio va in crash?**
 
-CashPilot monitora di continuo l'integrità dei container. Se il container di un servizio esce in modo imprevisto, viene riavviato automaticamente. La dashboard mostra il tempo di attività e lo stato di integrità di ogni servizio in esecuzione.
+CashPilotClub monitora di continuo l'integrità dei container. Se il container di un servizio esce in modo imprevisto, viene riavviato automaticamente. La dashboard mostra il tempo di attività e lo stato di integrità di ogni servizio in esecuzione.
 
 **Il mio nodo Mysterium non si avvia dopo una ridistribuzione. Perché?**
 
@@ -139,7 +139,7 @@ La causa più comune è una porta del suo intervallo UDP già occupata da un alt
 
 **La mia copia via proxy è in esecuzione ma non guadagna nulla. Perché?**
 
-Il proxy potrebbe rifiutarsi di connettersi ai server di quella app di guadagno, o permettere solo le porte 80 e 443. Il **Test** (Prova) di CashPilot controlla solo che il proxy raggiunga internet. [Sondare i server di un'app di guadagno attraverso il proxy](proxies.md#probe-an-earners-servers-through-the-proxy) mostra come controllare l'host e la porta dell'app di guadagno.
+Il proxy potrebbe rifiutarsi di connettersi ai server di quella app di guadagno, o permettere solo le porte 80 e 443. Il **Test** (Prova) di CashPilotClub controlla solo che il proxy raggiunga internet. [Sondare i server di un'app di guadagno attraverso il proxy](proxies.md#probe-an-earners-servers-through-the-proxy) mostra come controllare l'host e la porta dell'app di guadagno.
 
 **Quali servizi sono pesanti, e dove dovrebbero girare?**
 
@@ -149,7 +149,7 @@ I nodi di archiviazione, i relay e le uscite VPN, e il lavoro su GPU consumano d
 
 ### Il worker ha perso Docker dopo un aggiornamento di Docker { #the-worker-lost-docker-after-a-docker-update }
 
-**Cosa vedi.** Il worker resta online nella pagina della flotta, ma CashPilot non riesce ad avviare, fermare o aggiornare i suoi container. La pagina della flotta mostra **Docker unreachable** (Docker non raggiungibile) accanto al worker. Dopo 10 minuti il controllo di integrità del worker fallisce (`docker ps` mostra il worker come `unhealthy`). Dopo 30 minuti la campanella e le tue notifiche dicono che il worker non riesce a raggiungere Docker. `docker logs cashpilot-socket-proxy` mostra `upstream Docker socket unreachable`, e con un file compose attuale `docker ps` mostra il proxy come `unhealthy` entro circa 3 minuti. Le tue app di guadagno continuano a girare.
+**Cosa vedi.** Il worker resta online nella pagina della flotta, ma CashPilotClub non riesce ad avviare, fermare o aggiornare i suoi container. La pagina della flotta mostra **Docker unreachable** (Docker non raggiungibile) accanto al worker. Dopo 10 minuti il controllo di integrità del worker fallisce (`docker ps` mostra il worker come `unhealthy`). Dopo 30 minuti la campanella e le tue notifiche dicono che il worker non riesce a raggiungere Docker. `docker logs cashpilot-socket-proxy` mostra `upstream Docker socket unreachable`, e con un file compose attuale `docker ps` mostra il proxy come `unhealthy` entro circa 3 minuti. Le tue app di guadagno continuano a girare.
 
 **Causa.** I file compose forniti montano il file del socket `/var/run/docker.sock` in `cashpilot-socket-proxy`. Un bind di un file tiene quel singolo file. Un aggiornamento di Docker (per esempio `unattended-upgrades` che installa un nuovo `docker-ce`) riavvia Docker, e Docker crea un nuovo file del socket nello stesso percorso. Con il live-restore di Docker attivo, il proxy continua a girare durante quel riavvio e tiene il vecchio file. Sul vecchio file non risponde più nessuno.
 
@@ -188,4 +188,4 @@ Poi esegui `docker compose up -d`. La stessa modifica funziona in `docker-compos
 - Con Docker rootless il socket sta in `/run/user/<your uid>`, che è un mount separato. Usa quella cartella come `source`.
 - Su Podman, mantieni il bind del file. Non abbiamo testato lì il bind della cartella.
 
-I file distribuiti mantengono il bind del file, perché il bind della cartella richiede Compose 2.30 e Linux, e CashPilot supporta anche release di Compose più vecchie e Docker Desktop. Un file compose più recente che scarichi non contiene la tua modifica, quindi rifalla dopo aver sostituito il file.
+I file distribuiti mantengono il bind del file, perché il bind della cartella richiede Compose 2.30 e Linux, e CashPilotClub supporta anche release di Compose più vecchie e Docker Desktop. Un file compose più recente che scarichi non contiene la tua modifica, quindi rifalla dopo aver sostituito il file.

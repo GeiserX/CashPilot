@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # 앱 스토어 { #app-stores }
 
-여러 홈 서버 시스템의 앱 스토어에서 CashPilot을 설치할 수 있습니다.
+여러 홈 서버 시스템의 앱 스토어에서 CashPilotClub을 설치할 수 있습니다.
 로컬 워커가 포함된 패키지는 대시보드(`drumsergio/cashpilot`)와 워커
 (`drumsergio/cashpilot-worker`)를 설치하며, 워커는 서비스 컨테이너를
 시작하고 중지합니다. Unraid 템플릿과 CasaOS 패키지, Runtipi 패키지는
@@ -110,13 +110,13 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid의 템플릿은 대시보�
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot은 TrueNAS **community** 트레인에 있습니다. Apps를 열고 Discover Apps로
+CashPilotClub은 TrueNAS **community** 트레인에 있습니다. Apps를 열고 Discover Apps로
 이동한 다음 **CashPilot**을 검색하십시오.
 
 앱 정의는
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot 에서 관리되며
 정확한 이미지 다이제스트를 고정합니다. TrueNAS 자체 봇이 이를 새 릴리스로 옮기므로,
-최신 CashPilot보다 몇 릴리스 뒤처질 수 있습니다.
+최신 CashPilotClub보다 몇 릴리스 뒤처질 수 있습니다.
 
 ## 검토 대기 중 { #waiting-for-review }
 
@@ -143,7 +143,7 @@ https://github.com/GeiserX/CashPilot/releases 의 최신 릴리스로 설정하�
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Umbrel용 CashPilot 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilot 설정 토큰으로 사용하세요. CashPilot 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
+Umbrel용 CashPilotClub 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilotClub 설정 토큰으로 사용하세요. CashPilotClub 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
 
 ## 준비됨, 아직 제출 전 { #prepared-not-yet-submitted }
 
@@ -155,7 +155,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 **Settings**, **App stores**에서 GeiserX 앱 스토어를 추가하십시오:
 https://github.com/GeiserX/runtipi-appstore
 
-그 스토어의 CashPilot 앱은 같은 소켓 프록시를 설치합니다. 이전 버전의 서비스 이름과
+그 스토어의 CashPilotClub 앱은 같은 소켓 프록시를 설치합니다. 이전 버전의 서비스 이름과
 데이터 폴더를 유지하므로, 업데이트하면 이들을 그 자리에서 교체합니다.
 
 ## 그 밖의 시스템 { #other-systems }

@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Saldo pembayaran on-chain { #on-chain-payout-balances }
 
 Buka **Payouts** (Pembayaran) untuk melihat saldo pada alamat pembayaran publik. Bitcoin memakai
 [mempool.space](https://mempool.space/docs/api/rest) dan Kaspa memakai
 [api.kaspa.org](https://api.kaspa.org/docs). Ethereum, Polygon, dan Solana memakai
-node RPC publik. CashPilot dapat membaca alamat-alamat ini tanpa kunci.
+node RPC publik. CashPilotClub dapat membaca alamat-alamat ini tanpa kunci.
 
 | Yang Anda lihat | Artinya |
 |---|---|
 | Sebuah jumlah | Explorer melaporkan saldo. Nol yang dilaporkan tampil sebagai nol. Arahkan kursor ke jumlah itu untuk melihat sumbernya. |
 | **Pending** (Tertunda) | Di Bitcoin, explorer melihat perubahan yang belum dikonfirmasi. Tanda plus berarti dana sedang masuk. Tanda minus berarti dana sedang dibelanjakan. Jumlah yang sudah dikonfirmasi ditampilkan terpisah. |
-| **Could not check** (Tidak dapat diperiksa) | Explorer gagal merespons atau mengirim data yang tidak dapat dibaca CashPilot. |
-| **Address not valid** (Alamat tidak valid) | Alamat gagal dalam pemeriksaan format. CashPilot melewati permintaan itu. |
-| **Private chain** (Chain privat) | Membaca saldo Monero memerlukan private view key Anda. Periksa saldonya di dompet Anda. CashPilot tidak pernah meminta kunci ini dari Anda. |
+| **Could not check** (Tidak dapat diperiksa) | Explorer gagal merespons atau mengirim data yang tidak dapat dibaca CashPilotClub. |
+| **Address not valid** (Alamat tidak valid) | Alamat gagal dalam pemeriksaan format. CashPilotClub melewati permintaan itu. |
+| **Private chain** (Chain privat) | Membaca saldo Monero memerlukan private view key Anda. Periksa saldonya di dompet Anda. CashPilotClub tidak pernah meminta kunci ini dari Anda. |
 | Tanda pisah | Tidak ada alamat atau pembaca untuk baris ini, atau pencarian dimatikan. Jika sebuah pengaturan mematikan pencarian, arahkan kursor ke tanda pisah itu untuk melihat pengaturan yang mana. |
 
 Endpoint publik Kaspa melaporkan satu saldo. Endpoint itu tidak menyediakan jumlah
@@ -30,7 +30,7 @@ pool Anda.
 
 Di bawah saldo, setiap baris juga menyatakan apakah pernah ada sesuatu yang masuk ke
 alamat itu. Saldo yang rendah tidak membuktikan apa pun: begitulah tampilannya saat Anda memindahkan uang Anda.
-Karena itu CashPilot membaca transfer masuk sebagai gantinya. Ini menggambarkan alamatnya.
+Karena itu CashPilotClub membaca transfer masuk sebagai gantinya. Ini menggambarkan alamatnya.
 Hanya dalam satu kasus halaman ini melangkah lebih jauh dan menyatakan bahwa sebuah pembayaran tampaknya terlambat (lihat
 di bawah).
 
@@ -42,10 +42,10 @@ di bawah).
 
 Bitcoin menjawab tanpa kunci. Ethereum dan Polygon memerlukan
 [kunci API Etherscan](https://etherscan.io/apis) milik Anda sendiri di `CASHPILOT_ETHERSCAN_API_KEY`,
-karena node RPC publik tidak dapat mencantumkan transfer. CashPilot tidak menyertakan kunci bersama.
+karena node RPC publik tidak dapat mencantumkan transfer. CashPilotClub tidak menyertakan kunci bersama.
 Etherscan kemudian melihat alamat mana yang Anda periksa, terkait dengan akun Anda.
 
-Di Ethereum dan Polygon, CashPilot membaca setiap daftar yang disimpan Etherscan untuk
+Di Ethereum dan Polygon, CashPilotClub membaca setiap daftar yang disimpan Etherscan untuk
 alamat itu: transfer token (ERC-20, ERC-721, dan ERC-1155), transaksi biasa dan internal,
 imbalan blok, serta, di Ethereum, imbalan uncle dan penarikan validator.
 Transfer dari alamat itu ke dirinya sendiri tidak dihitung. Ada satu kredit yang
@@ -62,7 +62,7 @@ tersebut.
 
 ### Saat pembayaran tampaknya terlambat { #when-a-payout-looks-overdue }
 
-Sebuah baris juga dapat menyatakan **payout looks overdue** (pembayaran tampaknya terlambat). CashPilot hanya menampilkan ini jika
+Sebuah baris juga dapat menyatakan **payout looks overdue** (pembayaran tampaknya terlambat). CashPilotClub hanya menampilkan ini jika
 keempat hal berikut benar:
 
 - Layanan membayar dengan sendirinya begitu saldo Anda melewati suatu minimum, dan Anda tidak dapat
@@ -72,26 +72,26 @@ keempat hal berikut benar:
 - Belum pernah ada yang masuk ke alamat pembayaran, dan explorer mencantumkan
   seluruh riwayatnya.
 - Selama setidaknya 7 hari kalender (UTC), hingga pembacaan terbaru, saldo terendah yang
-  dibaca CashPilot setiap hari berada di atas minimum itu. Itu berarti 8 pembacaan harian
+  dibaca CashPilotClub setiap hari berada di atas minimum itu. Itu berarti 8 pembacaan harian
   berturut-turut: pembacaan pertama memulai hitungan. Hari yang tepat berada di minimum tidak
   dihitung. Pembacaan terbaru harus berasal dari hari ini atau kemarin.
 - Saldo bertambah selama hari-hari itu. Saldo yang hanya tetap di tempatnya
-  tidak menunjukkan penghasilan baru, sehingga CashPilot tidak dapat mengetahui apakah sebuah pembayaran sudah jatuh tempo.
+  tidak menunjukkan penghasilan baru, sehingga CashPilotClub tidak dapat mengetahui apakah sebuah pembayaran sudah jatuh tempo.
 
-CashPilot menghitung mundur dari pembacaan terbaru. Hari tanpa pembacaan, pembacaan
+CashPilotClub menghitung mundur dari pembacaan terbaru. Hari tanpa pembacaan, pembacaan
 untuk alamat lain, pembacaan dalam mata uang lain, atau penurunan saldo
 mengakhiri hitungan, dan apa pun sebelum titik itu tidak berpengaruh. Saldo hanya bertambah
 sampai uang keluar, jadi setelah penurunan, minggu itu dimulai lagi. Hanya pembacaan milik server ini sendiri yang dihitung:
-saldo yang diimpor dari worker tidak. Pembacaan dari sebelum CashPilot mencatat
+saldo yang diimpor dari worker tidak. Pembacaan dari sebelum CashPilotClub mencatat
 alamat dan saldo terendah hari itu juga tidak dihitung, sehingga peringatan
 baru dapat muncul setelah seminggu pembacaan baru. Hal yang sama berlaku setelah Anda menjalankan
-CashPilot versi lama pada data yang sama lalu memperbarui lagi: versi lama itu
-tidak menyimpan catatan ini, sehingga CashPilot melupakannya dan memulai minggu itu lagi.
+CashPilotClub versi lama pada data yang sama lalu memperbarui lagi: versi lama itu
+tidak menyimpan catatan ini, sehingga CashPilotClub melupakannya dan memulai minggu itu lagi.
 
-Tepat sebelum menampilkan peringatan, CashPilot bertanya lagi ke explorer dan melewati
+Tepat sebelum menampilkan peringatan, CashPilotClub bertanya lagi ke explorer dan melewati
 cache-nya. Pembayaran yang masuk beberapa menit lalu langsung menghapus peringatan,
 dan baris itu menampilkan jawaban yang lebih baru tersebut. Jika pembacaan baru masuk saat explorer
-sedang menjawab, CashPilot membatalkan peringatan sampai pemeriksaan berikutnya. Jika halaman tidak dapat
+sedang menjawab, CashPilotClub membatalkan peringatan sampai pemeriksaan berikutnya. Jika halaman tidak dapat
 memperbarui penerimaan, halaman itu menurunkan peringatan apa pun sampai sebuah pemeriksaan berhasil.
 
 Peringatan ini tidak berlaku jika Anda memiliki perjanjian pembayaran khusus dengan

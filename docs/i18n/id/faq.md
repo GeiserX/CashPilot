@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # Tanya jawab { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-Simpan nilai itu di `.env`, atau pindahkan ke file kunci ([panduan](encryption-key.md)). CashPilot tidak menulis kunci dari variabel itu ke `/data`, jadi start berikutnya tanpa variabel itu tidak punya kunci yang dapat membaca kredensial yang dipulihkan, dan CashPilot menolak untuk berjalan. File di `/data` selalu lebih diutamakan daripada variabel lingkungan, jadi menyetel `CASHPILOT_ENCRYPTION_KEY` pada instans yang sudah punya kunci tidak mengubah apa pun dan aman. Kunci yang tidak dapat mendekripsi satu pun kredensial tersimpan akan menghentikan start, sehingga nilai yang salah tidak bisa lolos.
+Simpan nilai itu di `.env`, atau pindahkan ke file kunci ([panduan](encryption-key.md)). CashPilotClub tidak menulis kunci dari variabel itu ke `/data`, jadi start berikutnya tanpa variabel itu tidak punya kunci yang dapat membaca kredensial yang dipulihkan, dan CashPilotClub menolak untuk berjalan. File di `/data` selalu lebih diutamakan daripada variabel lingkungan, jadi menyetel `CASHPILOT_ENCRYPTION_KEY` pada instans yang sudah punya kunci tidak mengubah apa pun dan aman. Kunci yang tidak dapat mendekripsi satu pun kredensial tersimpan akan menghentikan start, sehingga nilai yang salah tidak bisa lolos.
 
 Untuk menyimpan kunci di luar folder data secara permanen, lihat [Kunci enkripsi di luar folder data](encryption-key.md).
 
-Jika CashPilot sama sekali tidak dapat menulis kunci ke disk, karena `/data` tidak dapat ditulis atau tidak dipasang, CashPilot menolak untuk berjalan alih-alih mengenkripsi kredensial Anda dengan kunci yang akan hilang pada restart berikutnya. Setel `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` jika itu memang yang Anda inginkan.
+Jika CashPilotClub sama sekali tidak dapat menulis kunci ke disk, karena `/data` tidak dapat ditulis atau tidak dipasang, CashPilotClub menolak untuk berjalan alih-alih mengenkripsi kredensial Anda dengan kunci yang akan hilang pada restart berikutnya. Setel `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` jika itu memang yang Anda inginkan.
 
 <a id="forgot-password"></a>
 
 ### Lupa kata sandi atau nama pengguna { #forgot-password-or-username }
 
-CashPilot tidak punya fitur reset melalui email. Siapa pun yang menjalankan server mereset kata sandi dari konsol kontainer UI CashPilot. Layanan, penghasilan, dan kredensial tersimpan Anda tidak terpengaruh: semuanya dienkripsi dengan `/data/.fernet_key`, bukan dengan kata sandi Anda.
+CashPilotClub tidak punya fitur reset melalui email. Siapa pun yang menjalankan server mereset kata sandi dari konsol kontainer UI CashPilotClub. Layanan, penghasilan, dan kredensial tersimpan Anda tidak terpengaruh: semuanya dienkripsi dengan `/data/.fernet_key`, bukan dengan kata sandi Anda.
 
-Perintah `python -m app.users` memerlukan CashPilot 2.3 atau yang lebih baru. Pada 2.2 atau yang lebih lama, perintah itu gagal dengan `No module named app.users`. Perbarui dulu: dengan Docker Compose, ubah tag `drumsergio/cashpilot` dan `drumsergio/cashpilot-worker` ke `2.3` atau yang lebih baru (penguncian seperti `2.2` atau `2.2.9` tetap berada di rilis itu), lalu jalankan `docker compose up -d` ([Memperbarui CashPilot](getting-started.md#updating-cashpilot)). Di Unraid, perbarui kontainernya.
+Perintah `python -m app.users` memerlukan CashPilotClub 2.3 atau yang lebih baru. Pada 2.2 atau yang lebih lama, perintah itu gagal dengan `No module named app.users`. Perbarui dulu: dengan Docker Compose, ubah tag `drumsergio/cashpilot` dan `drumsergio/cashpilot-worker` ke `2.3` atau yang lebih baru (penguncian seperti `2.2` atau `2.2.9` tetap berada di rilis itu), lalu jalankan `docker compose up -d` ([Memperbarui CashPilotClub](getting-started.md#updating-cashpilot)). Di Unraid, perbarui kontainernya.
 
 1. Tampilkan daftar akun. Ini juga menampilkan nama pengguna yang Anda lupa. Nama pengguna peka huruf besar-kecil.
 
@@ -68,7 +68,7 @@ Perintah `python -m app.users` memerlukan CashPilot 2.3 atau yang lebih baru. Pa
 3. Jika orang lain mungkin pernah punya akses ke akun itu, restart kontainer UI sekarang (`docker restart cashpilot-ui`). Browser yang masih login sebagai pengguna itu baru dikeluarkan setelah restart. Jika Anda hanya lupa kata sandi, restart bersifat opsional.
 4. Login dengan kata sandi baru, lalu ubah dari menu avatar (kanan atas), **Change password** (Ubah kata sandi).
 
-Nama kontainer tergantung cara Anda memasang CashPilot:
+Nama kontainer tergantung cara Anda memasang CashPilotClub:
 
 | Instalasi | Kontainer UI |
 |---|---|
@@ -119,19 +119,19 @@ Path tanpa database memberikan galat "no database", dan perintah itu tidak membu
 
 **Jangan** hapus volume data: itu menghapus `/data/.fernet_key` dan bersamanya setiap kredensial tersimpan. **Jangan** juga menghapus baris dari tabel `users`.
 
-**Bagaimana cara menghapus CashPilot sepenuhnya?**
+**Bagaimana cara menghapus CashPilotClub sepenuhnya?**
 
-`docker compose down -v` hanya menghapus kontainer milik CashPilot sendiri. Layanan yang diterapkannya tetap berjalan, dan datanya, jaringan berpagar, serta satu tabel firewall tetap ada. [Menghapus CashPilot sepenuhnya](uninstall.md) menghapus semuanya, menjelaskan apa yang hilang selamanya, dan menunjukkan cara memeriksa bahwa tidak ada yang tersisa.
+`docker compose down -v` hanya menghapus kontainer milik CashPilotClub sendiri. Layanan yang diterapkannya tetap berjalan, dan datanya, jaringan berpagar, serta satu tabel firewall tetap ada. [Menghapus CashPilotClub sepenuhnya](uninstall.md) menghapus semuanya, menjelaskan apa yang hilang selamanya, dan menunjukkan cara memeriksa bahwa tidak ada yang tersisa.
 
 **Bagaimana dengan keamanan?**
 
-Setiap layanan yang diterapkan CashPilot berjalan di kontainernya sendiri dengan semua kapabilitas Linux dicabut (beberapa layanan hanya menambahkan kembali kapabilitas yang mereka deklarasikan) dan `--security-opt no-new-privileges` disetel, sehingga proses di dalamnya tidak dapat memperoleh hak istimewa. Kontainer tidak dapat melihat sistem file host Anda di luar volume yang dideklarasikan layanan. Pada instalasi baru, worker juga memagari kontainer dari LAN Anda, host, tailnet Anda, dan metadata cloud, sehingga kontainer menjangkau internet dan tidak ada yang lokal ([Isolasi jaringan](isolation.md)). Di Podman, pagar tidak tersedia: aplikasi penghasil berjalan di jaringan bawaan Podman, yang dapat menjangkau LAN Anda, dan halaman **Fleet** (Armada) menyatakannya ([Isolasi jaringan](isolation.md) mencantumkan pilihannya). Instalasi yang diperbarui dari rilis sebelum 1.70 tetap menempatkan aplikasi penghasilnya di bridge bawaan Docker, yang dapat menjangkau LAN Anda, sampai Anda mengeklik **Turn on isolation** (Aktifkan isolasi) di halaman **Fleet** (Armada). Sejak 2.0.7, Mysterium juga berjalan di balik pagar; node yang diterapkan dengan versi sampai 2.0.6 tetap berada di jaringan host sampai Anda menerapkannya ulang ([Memindahkan node Mysterium Anda ke balik pagar](mysterium-fence.md)). [Melindungi jaringan rumah Anda](home-network-security.md) membahas cara memasang firewall pada bridge Anda sendiri sebagai gantinya. Kredensial layanan dienkripsi saat diam dengan enkripsi simetris Fernet. UI tidak punya akses Docker. Dengan file compose yang dirilis, worker tidak pernah diberi socket Docker mentah: worker menjangkau Docker melalui `cashpilot-socket-proxy`, yang menolak kontainer privileged dan bind ke `/` atau ke socket (kecuali Anda memasukkan salah satunya, atau folder di atas socket, ke `CASHPILOT_PROXY_BIND_MOUNTS` atau `CASHPILOT_COMPOSE_DIR`: proxy menerimanya apa adanya), dan membatasi worker pada kontainer, volume, dan jaringan yang membawa label pemiliknya ([pengaturan keamanan bawaan](security-defaults.md)). Aplikasi TrueNAS, serta worker Unraid yang dipasang sebelum adanya template proxy, masih memasang socket mentah di worker, yang setara dengan root di host ([toko aplikasi](app-stores.md)).
+Setiap layanan yang diterapkan CashPilotClub berjalan di kontainernya sendiri dengan semua kapabilitas Linux dicabut (beberapa layanan hanya menambahkan kembali kapabilitas yang mereka deklarasikan) dan `--security-opt no-new-privileges` disetel, sehingga proses di dalamnya tidak dapat memperoleh hak istimewa. Kontainer tidak dapat melihat sistem file host Anda di luar volume yang dideklarasikan layanan. Pada instalasi baru, worker juga memagari kontainer dari LAN Anda, host, tailnet Anda, dan metadata cloud, sehingga kontainer menjangkau internet dan tidak ada yang lokal ([Isolasi jaringan](isolation.md)). Di Podman, pagar tidak tersedia: aplikasi penghasil berjalan di jaringan bawaan Podman, yang dapat menjangkau LAN Anda, dan halaman **Fleet** (Armada) menyatakannya ([Isolasi jaringan](isolation.md) mencantumkan pilihannya). Instalasi yang diperbarui dari rilis sebelum 1.70 tetap menempatkan aplikasi penghasilnya di bridge bawaan Docker, yang dapat menjangkau LAN Anda, sampai Anda mengeklik **Turn on isolation** (Aktifkan isolasi) di halaman **Fleet** (Armada). Sejak 2.0.7, Mysterium juga berjalan di balik pagar; node yang diterapkan dengan versi sampai 2.0.6 tetap berada di jaringan host sampai Anda menerapkannya ulang ([Memindahkan node Mysterium Anda ke balik pagar](mysterium-fence.md)). [Melindungi jaringan rumah Anda](home-network-security.md) membahas cara memasang firewall pada bridge Anda sendiri sebagai gantinya. Kredensial layanan dienkripsi saat diam dengan enkripsi simetris Fernet. UI tidak punya akses Docker. Dengan file compose yang dirilis, worker tidak pernah diberi socket Docker mentah: worker menjangkau Docker melalui `cashpilot-socket-proxy`, yang menolak kontainer privileged dan bind ke `/` atau ke socket (kecuali Anda memasukkan salah satunya, atau folder di atas socket, ke `CASHPILOT_PROXY_BIND_MOUNTS` atau `CASHPILOT_COMPOSE_DIR`: proxy menerimanya apa adanya), dan membatasi worker pada kontainer, volume, dan jaringan yang membawa label pemiliknya ([pengaturan keamanan bawaan](security-defaults.md)). Aplikasi TrueNAS, serta worker Unraid yang dipasang sebelum adanya template proxy, masih memasang socket mentah di worker, yang setara dengan root di host ([toko aplikasi](app-stores.md)).
 
-Meski begitu, tidak ada penyiapan yang kebal. Anda tetap menjalankan perangkat lunak pihak ketiga yang merutekan lalu lintas eksternal melalui jaringan Anda. Isolasi Docker sangat mengurangi permukaan serangan dibandingkan menjalankan layanan ini langsung di host Anda, tetapi tidak menghilangkan semua risiko. Kami menyarankan menjalankan CashPilot di mesin atau VLAN khusus, selalu memperbarui Docker dan OS host Anda, dan meninjau kode sumber terbuka setiap layanan sebelum menerapkannya.
+Meski begitu, tidak ada penyiapan yang kebal. Anda tetap menjalankan perangkat lunak pihak ketiga yang merutekan lalu lintas eksternal melalui jaringan Anda. Isolasi Docker sangat mengurangi permukaan serangan dibandingkan menjalankan layanan ini langsung di host Anda, tetapi tidak menghilangkan semua risiko. Kami menyarankan menjalankan CashPilotClub di mesin atau VLAN khusus, selalu memperbarui Docker dan OS host Anda, dan meninjau kode sumber terbuka setiap layanan sebelum menerapkannya.
 
 **Apa yang terjadi jika kontainer layanan crash?**
 
-CashPilot terus memantau kesehatan kontainer. Jika kontainer layanan keluar secara tak terduga, kontainer itu otomatis di-restart. Dasbor menampilkan waktu aktif dan status kesehatan untuk setiap layanan yang berjalan.
+CashPilotClub terus memantau kesehatan kontainer. Jika kontainer layanan keluar secara tak terduga, kontainer itu otomatis di-restart. Dasbor menampilkan waktu aktif dan status kesehatan untuk setiap layanan yang berjalan.
 
 **Node Mysterium saya tidak mau berjalan setelah diterapkan ulang. Mengapa?**
 
@@ -139,7 +139,7 @@ Penyebab paling umum adalah port dalam rentang UDP-nya yang sudah dipakai progra
 
 **Salinan via proxy saya berjalan tetapi tidak menghasilkan apa pun. Mengapa?**
 
-Proxy mungkin menolak terhubung ke server aplikasi penghasil itu, atau hanya mengizinkan port 80 dan 443. **Test** (Uji) di CashPilot hanya memeriksa bahwa proxy menjangkau internet. [Uji server aplikasi penghasil melalui proxy](proxies.md#probe-an-earners-servers-through-the-proxy) menunjukkan cara memeriksa host dan port milik aplikasi penghasil itu sendiri.
+Proxy mungkin menolak terhubung ke server aplikasi penghasil itu, atau hanya mengizinkan port 80 dan 443. **Test** (Uji) di CashPilotClub hanya memeriksa bahwa proxy menjangkau internet. [Uji server aplikasi penghasil melalui proxy](proxies.md#probe-an-earners-servers-through-the-proxy) menunjukkan cara memeriksa host dan port milik aplikasi penghasil itu sendiri.
 
 **Layanan mana yang berat, dan di mana sebaiknya dijalankan?**
 
@@ -149,7 +149,7 @@ Node penyimpanan, relay dan exit VPN, serta pekerjaan GPU paling banyak memakai 
 
 ### Worker kehilangan Docker setelah pembaruan Docker { #the-worker-lost-docker-after-a-docker-update }
 
-**Yang Anda lihat.** Worker tetap online di halaman **Fleet** (Armada), tetapi CashPilot tidak dapat menjalankan, menghentikan, atau memperbarui kontainernya. Halaman **Fleet** (Armada) menampilkan **Docker unreachable** (Docker tidak terjangkau) di samping worker. Setelah 10 menit, healthcheck worker gagal (`docker ps` menampilkan worker sebagai `unhealthy`). Setelah 30 menit, ikon lonceng dan notifikasi Anda menyatakan bahwa worker tidak dapat menjangkau Docker. `docker logs cashpilot-socket-proxy` menampilkan `upstream Docker socket unreachable`, dan dengan file compose terbaru, `docker ps` menampilkan proxy sebagai `unhealthy` dalam sekitar 3 menit. Aplikasi penghasil Anda tetap berjalan.
+**Yang Anda lihat.** Worker tetap online di halaman **Fleet** (Armada), tetapi CashPilotClub tidak dapat menjalankan, menghentikan, atau memperbarui kontainernya. Halaman **Fleet** (Armada) menampilkan **Docker unreachable** (Docker tidak terjangkau) di samping worker. Setelah 10 menit, healthcheck worker gagal (`docker ps` menampilkan worker sebagai `unhealthy`). Setelah 30 menit, ikon lonceng dan notifikasi Anda menyatakan bahwa worker tidak dapat menjangkau Docker. `docker logs cashpilot-socket-proxy` menampilkan `upstream Docker socket unreachable`, dan dengan file compose terbaru, `docker ps` menampilkan proxy sebagai `unhealthy` dalam sekitar 3 menit. Aplikasi penghasil Anda tetap berjalan.
 
 **Penyebab.** File compose yang dirilis melakukan bind file socket `/var/run/docker.sock` ke `cashpilot-socket-proxy`. Bind file memegang satu file itu. Pembaruan Docker (misalnya `unattended-upgrades` memasang `docker-ce` baru) me-restart Docker, dan Docker membuat file socket baru di path yang sama. Dengan live-restore Docker aktif, proxy tetap berjalan melewati restart itu dan tetap memegang file lama. Tidak ada yang menjawab di file lama itu.
 
@@ -188,4 +188,4 @@ Lalu jalankan `docker compose up -d`. Perubahan yang sama berfungsi di `docker-c
 - Dengan Docker rootless, socket berada di `/run/user/<your uid>`, yang merupakan mount terpisah. Gunakan folder itu sebagai `source`.
 - Di Podman, pertahankan bind file. Kami belum menguji bind folder di sana.
 
-File yang dirilis tetap memakai bind file, karena bind folder memerlukan Compose 2.30 dan Linux, sedangkan CashPilot juga mendukung rilis Compose yang lebih lama dan Docker Desktop. File compose lebih baru yang Anda unduh tidak memuat perubahan Anda, jadi lakukan perubahan itu lagi setelah Anda mengganti file.
+File yang dirilis tetap memakai bind file, karena bind folder memerlukan Compose 2.30 dan Linux, sedangkan CashPilotClub juga mendukung rilis Compose yang lebih lama dan Docker Desktop. File compose lebih baru yang Anda unduh tidak memuat perubahan Anda, jadi lakukan perubahan itu lagi setelah Anda mengganti file.

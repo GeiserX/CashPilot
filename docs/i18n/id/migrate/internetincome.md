@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Pindah dari InternetIncome { #moving-from-internetincome }
 
-CashPilot dapat membaca `properties.conf` milik InternetIncome, serta file tempat
+CashPilotClub dapat membaca `properties.conf` milik InternetIncome, serta file tempat
 InternetIncome menyimpan id perangkat EarnApp dan ProxyRack Anda, lalu membawanya. Anda memeriksa
-semuanya sebelum CashPilot menyimpannya.
+semuanya sebelum CashPilotClub menyimpannya.
 
 ## Sebelum Anda mulai { #before-you-start }
 
-Anda memerlukan akun pemilik CashPilot dan setidaknya satu worker CashPilot.
+Anda memerlukan akun pemilik CashPilotClub dan setidaknya satu worker CashPilotClub.
 
 Hentikan InternetIncome di sebuah mesin sebelum Anda menerapkan layanan yang sama di sana dari
-CashPilot. Dua salinan di balik satu koneksi menghasilkan sebagai satu, dan id perangkat yang sama
+CashPilotClub. Dua salinan di balik satu koneksi menghasilkan sebagai satu, dan id perangkat yang sama
 tidak boleh berjalan dua kali. Di folder InternetIncome, jalankan:
 
 ```bash
@@ -35,7 +35,7 @@ Dari folder InternetIncome:
 - `proxyrack.txt`, jika Anda menjalankan ProxyRack. Satu UUID perangkat per baris
   ([baris 817 sampai 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot mengambil perangkat pertama di setiap file: perangkat yang dipakai kontainer utama Anda
+CashPilotClub mengambil perangkat pertama di setiap file: perangkat yang dipakai kontainer utama Anda
 dan yang Anda tautkan ke akun Anda. Baris-baris lain milik salinan
 via proxy, dan halaman itu memberi tahu Anda berapa banyak yang tidak disertakan.
 
@@ -45,7 +45,7 @@ Nilai dalam tanda kutip tunggal diambil apa adanya, seperti yang disarankan kome
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf).
 Nilai di luar tanda kutip tunggal yang memuat `$`, backtick, spasi, atau
 karakter lain yang akan diubah oleh shell tidak sama dengan yang tampak di file, sehingga
-CashPilot meminta Anda mengetik ulang alih-alih menjalankan shell untuk mengetahuinya.
+CashPilotClub meminta Anda mengetik ulang alih-alih menjalankan shell untuk mengetahuinya.
 
 ## Cara mengimpor { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot meminta Anda mengetik ulang alih-alih menjalankan shell untuk mengetah
 
 ## Apa yang terbawa { #what-comes-over }
 
-| Aplikasi InternetIncome | Kunci yang dibaca | Layanan CashPilot | Apa yang terbawa |
+| Aplikasi InternetIncome | Kunci yang dibaca | Layanan CashPilotClub | Apa yang terbawa |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | kunci API (tambahkan email Anda) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
@@ -81,17 +81,17 @@ Aplikasi berikut tercantum tetapi tidak dibawa:
 
 | Aplikasi InternetIncome | Alasan |
 |---|---|
-| `urnetwork` | InternetIncome memakai token sesi. CashPilot memasukkan URnetwork dengan email dan kata sandi Anda. |
-| `grass` | Grass berjalan sebagai ekstensi browser. CashPilot hanya melacaknya, dengan access token dari dasbor Grass. |
-| `titan`, `ebesucher`, `wipter` | CashPilot melacak aplikasi ini, tetapi tidak ada kontainer untuk diterapkan. |
+| `urnetwork` | InternetIncome memakai token sesi. CashPilotClub memasukkan URnetwork dengan email dan kata sandi Anda. |
+| `grass` | Grass berjalan sebagai ekstensi browser. CashPilotClub hanya melacaknya, dengan access token dari dasbor Grass. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub melacak aplikasi ini, tetapi tidak ada kontainer untuk diterapkan. |
 | `peer2profit` | Tidak tersedia lagi. |
 
-Pengaturan untuk aplikasi yang tidak dimiliki CashPilot (antGain, Adnade, dan lainnya)
+Pengaturan untuk aplikasi yang tidak dimiliki CashPilotClub (antGain, Adnade, dan lainnya)
 dicantumkan berdasarkan nama sebagai tidak dibaca.
 
 ## Apa yang tidak pernah terbawa { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot menamai setiap perangkat sesuai worker tempatnya berjalan, sehingga
+- **`DEVICE_NAME`.** CashPilotClub menamai setiap perangkat sesuai worker tempatnya berjalan, sehingga
   dua worker tidak pernah melaporkan nama yang sama. Perangkat lama Anda tetap tercantum sebagai
   offline di dasbor setiap penyedia sampai Anda menghapusnya di sana.
 - **Proxy** (`USE_PROXIES`, `proxies.txt`). Tambahkan masing-masing di bagian **Proxies** (Proxy)
@@ -107,13 +107,13 @@ dicantumkan berdasarkan nama sebagai tidak dibaca.
 ## Pelacakan penghasilan { #earnings-tracking }
 
 Untuk Honeygain, IPRoyal Pawns, dan Bitping, login kontainer juga merupakan login
-akun, sehingga CashPilot juga mengisi kredensial penghasilannya, kecuali Anda
+akun, sehingga CashPilotClub juga mengisi kredensial penghasilannya, kecuali Anda
 sudah menyetelnya di **Settings** (Pengaturan). Untuk setiap layanan lain, tambahkan login penghasilan
 di **Settings > Earnings collection** (Pengaturan > Pengumpulan penghasilan).
 
 ## Mysterium { #mysterium }
 
-Impor mengaktifkan Mysterium, tetapi CashPilot memulai node baru dengan
+Impor mengaktifkan Mysterium, tetapi CashPilotClub memulai node baru dengan
 identitas baru. Keystore node lama dan penghasilan yang belum diselesaikan tetap berada di
 folder `mysterium-data` milik InternetIncome. Selesaikan dulu penghasilan itu, atau ikuti
 [panduan Mysterium](../guides/mysterium.md) untuk membawa identitasnya.
@@ -122,7 +122,7 @@ folder `mysterium-data` milik InternetIncome. Selesaikan dulu penghasilan itu, a
 
 - Tidak ada isi file yang dijalankan atau diekspansi, dan tidak ada alamat di dalamnya yang diambil.
 - File dibaca sekali dan tidak disimpan. Apa yang Anda simpan disimpan dalam keadaan terenkripsi, seperti
-  setiap kredensial lain di CashPilot.
+  setiap kredensial lain di CashPilotClub.
 - Rahasia hanya ditampilkan sebagai "set" (disetel) di halaman.
 - Impor yang tersimpan tetap ada di halaman impor sampai Anda menekan **Forget** (Lupakan), sehingga Anda dapat
   menerapkannya ke lebih banyak worker nanti.

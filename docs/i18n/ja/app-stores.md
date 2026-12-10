@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # アプリストア { #app-stores }
 
-CashPilot は、いくつかのホームサーバー向けシステムのアプリストアからインストールできます。
+CashPilotClub は、いくつかのホームサーバー向けシステムのアプリストアからインストールできます。
 ローカルワーカーを備えたパッケージは、ダッシュボード(`drumsergio/cashpilot`)と、サービスのコンテナを起動・停止する
 ワーカー(`drumsergio/cashpilot-worker`)をインストールします。Unraid のテンプレートと、CasaOS と
 Runtipi のパッケージも、`docker-compose.yml` の Docker ソケットプロキシをインストールするので、
@@ -109,13 +109,13 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid のテンプレートは�
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot は TrueNAS の **community** トレインにあります。Apps を開き、次に Discover Apps を開いて、
+CashPilotClub は TrueNAS の **community** トレインにあります。Apps を開き、次に Discover Apps を開いて、
 **CashPilot** を検索してください。
 
 アプリの定義は
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot
 で管理されており、正確なイメージダイジェストを固定しています。新しいリリースへの更新は TrueNAS 自身のボットが行うので、
-最新の CashPilot から数リリース遅れていることがあります。
+最新の CashPilotClub から数リリース遅れていることがあります。
 
 ## レビュー待ち { #waiting-for-review }
 
@@ -143,7 +143,7 @@ https://github.com/GeiserX/CashPilot/releases
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Umbrel 向けの CashPilot パッケージは、Umbrel のアプリゲートウェイ経由でダッシュボードをインストールします。初回起動時は Umbrel が表示するパスワードを CashPilot のセットアップトークンとして使います。その後、CashPilot の所有者パスワードを設定します。サービスを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
+Umbrel 向けの CashPilotClub パッケージは、Umbrel のアプリゲートウェイ経由でダッシュボードをインストールします。初回起動時は Umbrel が表示するパスワードを CashPilotClub のセットアップトークンとして使います。その後、CashPilotClub の所有者パスワードを設定します。サービスを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
 
 ## 準備済み、未提出 { #prepared-not-yet-submitted }
 
@@ -155,7 +155,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 **Settings**、**App stores** で GeiserX のアプリストアを追加してください。
 https://github.com/GeiserX/runtipi-appstore
 
-その CashPilot アプリは、同じソケットプロキシをインストールします。以前のバージョンと同じ
+その CashPilotClub アプリは、同じソケットプロキシをインストールします。以前のバージョンと同じ
 サービス名とデータフォルダーを使うので、更新すると以前のバージョンがその場で置き換えられます。
 
 ## その他のシステム { #other-systems }

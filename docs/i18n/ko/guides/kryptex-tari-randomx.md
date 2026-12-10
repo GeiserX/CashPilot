@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 CPU에서 XMRig를 실행해 Tari RandomX을 채굴하세요.
 
-CashPilot 카탈로그에서 채굴을 선택한 후 Kryptex Pool (Tari RandomX)을 선택하세요. 채굴 사용자 이름과 워커 이름을 입력하고 배포하세요.
+CashPilotClub 카탈로그에서 채굴을 선택한 후 Kryptex Pool (Tari RandomX)을 선택하세요. 채굴 사용자 이름과 워커 이름을 입력하고 배포하세요.
 
 [풀 페이지에서 승인된 작업을 확인하세요.](https://pool.kryptex.com/xtm-rx)
 

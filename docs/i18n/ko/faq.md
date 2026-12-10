@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # 자주 묻는 질문 { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-값은 `.env`에 그대로 두거나 키 파일로 옮기십시오([가이드](encryption-key.md)). CashPilot은 변수로 받은 키를 `/data`에 쓰지 않으므로, 나중에 이 변수 없이 시작하면 복원된 자격 증명을 읽을 키가 없어 시작을 거부합니다. `/data`의 파일이 항상 환경 변수보다 우선하므로, 이미 키가 있는 인스턴스에 `CASHPILOT_ENCRYPTION_KEY`를 설정해도 아무것도 바뀌지 않으며 안전합니다. 저장된 자격 증명을 하나도 복호화하지 못하는 키는 시작을 멈추므로, 잘못된 값이 그냥 넘어갈 수 없습니다.
+값은 `.env`에 그대로 두거나 키 파일로 옮기십시오([가이드](encryption-key.md)). CashPilotClub은 변수로 받은 키를 `/data`에 쓰지 않으므로, 나중에 이 변수 없이 시작하면 복원된 자격 증명을 읽을 키가 없어 시작을 거부합니다. `/data`의 파일이 항상 환경 변수보다 우선하므로, 이미 키가 있는 인스턴스에 `CASHPILOT_ENCRYPTION_KEY`를 설정해도 아무것도 바뀌지 않으며 안전합니다. 저장된 자격 증명을 하나도 복호화하지 못하는 키는 시작을 멈추므로, 잘못된 값이 그냥 넘어갈 수 없습니다.
 
 키를 데이터 폴더 밖에 계속 두려면 [데이터 폴더 밖의 암호화 키](encryption-key.md)를 참고하십시오.
 
-`/data`에 쓸 수 없거나 마운트되지 않아서 CashPilot이 키를 디스크에 전혀 쓸 수 없으면, 다음 재시작 때 사라질 키로 자격 증명을 암호화하는 대신 시작을 거부합니다. 정말로 그렇게 하려는 것이라면 `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`를 설정하십시오.
+`/data`에 쓸 수 없거나 마운트되지 않아서 CashPilotClub이 키를 디스크에 전혀 쓸 수 없으면, 다음 재시작 때 사라질 키로 자격 증명을 암호화하는 대신 시작을 거부합니다. 정말로 그렇게 하려는 것이라면 `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`를 설정하십시오.
 
 <a id="forgot-password"></a>
 
 ### 비밀번호나 사용자 이름을 잊었을 때 { #forgot-password-or-username }
 
-CashPilot에는 이메일 재설정이 없습니다. 서버를 운영하는 사람이 CashPilot UI 컨테이너의 콘솔에서 비밀번호를 재설정합니다. 서비스, 수익, 저장된 자격 증명에는 영향이 없습니다. 이들은 비밀번호가 아니라 `/data/.fernet_key`로 암호화되어 있습니다.
+CashPilotClub에는 이메일 재설정이 없습니다. 서버를 운영하는 사람이 CashPilotClub UI 컨테이너의 콘솔에서 비밀번호를 재설정합니다. 서비스, 수익, 저장된 자격 증명에는 영향이 없습니다. 이들은 비밀번호가 아니라 `/data/.fernet_key`로 암호화되어 있습니다.
 
-`python -m app.users` 명령에는 CashPilot 2.3 이상이 필요합니다. 2.2 이하에서는 `No module named app.users` 오류로 실패합니다. 먼저 업데이트하십시오. Docker Compose에서는 `drumsergio/cashpilot`과 `drumsergio/cashpilot-worker` 태그를 `2.3` 이상으로 바꾼 다음(`2.2`나 `2.2.9` 같은 고정 태그는 그 릴리스에 머뭅니다) `docker compose up -d`를 실행하십시오([CashPilot 업데이트](getting-started.md#updating-cashpilot)). Unraid에서는 컨테이너를 업데이트하십시오.
+`python -m app.users` 명령에는 CashPilotClub 2.3 이상이 필요합니다. 2.2 이하에서는 `No module named app.users` 오류로 실패합니다. 먼저 업데이트하십시오. Docker Compose에서는 `drumsergio/cashpilot`과 `drumsergio/cashpilot-worker` 태그를 `2.3` 이상으로 바꾼 다음(`2.2`나 `2.2.9` 같은 고정 태그는 그 릴리스에 머뭅니다) `docker compose up -d`를 실행하십시오([CashPilotClub 업데이트](getting-started.md#updating-cashpilot)). Unraid에서는 컨테이너를 업데이트하십시오.
 
 1. 계정 목록을 표시합니다. 잊어버린 사용자 이름도 여기에 나옵니다. 사용자 이름은 대소문자를 구분합니다.
 
@@ -68,7 +68,7 @@ CashPilot에는 이메일 재설정이 없습니다. 서버를 운영하는 사�
 3. 다른 사람이 그 계정에 접근했을 수 있다면 지금 UI 컨테이너를 재시작하십시오(`docker restart cashpilot-ui`). 그 사용자로 아직 로그인되어 있던 브라우저는 재시작한 뒤에야 로그아웃됩니다. 비밀번호를 잊었을 뿐이라면 재시작은 선택 사항입니다.
 4. 새 비밀번호로 로그인한 다음, 아바타 메뉴(오른쪽 위)의 **Change password** (비밀번호 변경)에서 비밀번호를 바꾸십시오.
 
-컨테이너 이름은 CashPilot을 설치한 방법에 따라 다릅니다:
+컨테이너 이름은 CashPilotClub을 설치한 방법에 따라 다릅니다:
 
 | 설치 방법 | UI 컨테이너 |
 |---|---|
@@ -119,19 +119,19 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 데이터 볼륨은 **절대** 삭제하지 마십시오. 그러면 `/data/.fernet_key`가 지워지고, 그와 함께 저장된 모든 자격 증명도 사라집니다. `users` 테이블의 행도 **절대** 삭제하지 마십시오.
 
-**CashPilot을 완전히 제거하려면 어떻게 합니까?**
+**CashPilotClub을 완전히 제거하려면 어떻게 합니까?**
 
-`docker compose down -v`는 CashPilot 자체 컨테이너만 제거합니다. CashPilot이 배포한 서비스는 계속 실행되며, 그 데이터, 차단벽이 쳐진 네트워크, 방화벽 테이블도 남습니다. [CashPilot 완전히 제거하기](uninstall.md)는 이 모든 것을 제거하고, 영구히 잃는 것이 무엇인지 알려 주며, 아무것도 남지 않았는지 확인하는 방법을 보여 줍니다.
+`docker compose down -v`는 CashPilotClub 자체 컨테이너만 제거합니다. CashPilotClub이 배포한 서비스는 계속 실행되며, 그 데이터, 차단벽이 쳐진 네트워크, 방화벽 테이블도 남습니다. [CashPilotClub 완전히 제거하기](uninstall.md)는 이 모든 것을 제거하고, 영구히 잃는 것이 무엇인지 알려 주며, 아무것도 남지 않았는지 확인하는 방법을 보여 줍니다.
 
 **보안은 어떻습니까?**
 
-CashPilot이 배포하는 모든 서비스는 자체 컨테이너에서 실행되며, 모든 Linux 기능(capability)이 제거되고(일부 서비스는 선언한 기능만 다시 추가합니다) `--security-opt no-new-privileges`가 설정되므로, 컨테이너 안의 프로세스는 권한을 얻을 수 없습니다. 컨테이너는 서비스가 선언한 볼륨 외에는 호스트 파일 시스템을 볼 수 없습니다. 새 설치에서는 워커가 컨테이너를 LAN, 호스트, tailnet, 클라우드 메타데이터로부터 차단벽으로 막아, 컨테이너가 인터넷에만 닿고 로컬에는 닿지 않게 합니다([네트워크 격리](isolation.md)). Podman에서는 차단벽을 사용할 수 없습니다. 수익 앱은 LAN에 닿을 수 있는 Podman 기본 네트워크에서 실행되며, **Fleet** (플릿) 페이지가 그렇다고 알려 줍니다([네트워크 격리](isolation.md)에 선택지가 나와 있습니다). 1.70 이전 릴리스에서 업그레이드한 설치는 **Fleet** (플릿) 페이지에서 **Turn on isolation** (격리 켜기)을 클릭할 때까지 수익 앱을 LAN에 닿을 수 있는 Docker 기본 브리지에 둡니다. 2.0.7부터 Mysterium도 차단벽 뒤에서 실행됩니다. 2.0.6까지 배포된 노드는 재배포할 때까지 호스트 네트워크에 남습니다([Mysterium 노드를 차단벽 뒤로 옮기기](mysterium-fence.md)). 대신 직접 만든 브리지에 방화벽을 거는 방법은 [홈 네트워크 보호](home-network-security.md)에서 다룹니다. 서비스 자격 증명은 Fernet 대칭 암호화로 저장 상태에서 암호화됩니다. UI에는 Docker 접근 권한이 없습니다. 배포되는 compose 파일에서 워커는 원시 Docker 소켓을 절대 받지 않습니다. 워커는 `cashpilot-socket-proxy`를 통해 Docker에 접근하며, 이 프록시는 특권 컨테이너와 `/` 또는 소켓의 바인드를 거부하고(단, 그중 하나나 소켓보다 위의 폴더를 `CASHPILOT_PROXY_BIND_MOUNTS` 또는 `CASHPILOT_COMPOSE_DIR`에 넣은 경우는 예외입니다. 프록시는 그 값을 그대로 받아들입니다), 워커를 자신의 소유자 레이블이 붙은 컨테이너, 볼륨, 네트워크로 제한합니다([보안 기본값](security-defaults.md)). TrueNAS 앱과, 프록시 템플릿 이전에 설치된 Unraid 워커는 여전히 워커에 원시 소켓을 마운트하며, 이는 호스트의 root 권한과 같습니다([앱 스토어](app-stores.md)).
+CashPilotClub이 배포하는 모든 서비스는 자체 컨테이너에서 실행되며, 모든 Linux 기능(capability)이 제거되고(일부 서비스는 선언한 기능만 다시 추가합니다) `--security-opt no-new-privileges`가 설정되므로, 컨테이너 안의 프로세스는 권한을 얻을 수 없습니다. 컨테이너는 서비스가 선언한 볼륨 외에는 호스트 파일 시스템을 볼 수 없습니다. 새 설치에서는 워커가 컨테이너를 LAN, 호스트, tailnet, 클라우드 메타데이터로부터 차단벽으로 막아, 컨테이너가 인터넷에만 닿고 로컬에는 닿지 않게 합니다([네트워크 격리](isolation.md)). Podman에서는 차단벽을 사용할 수 없습니다. 수익 앱은 LAN에 닿을 수 있는 Podman 기본 네트워크에서 실행되며, **Fleet** (플릿) 페이지가 그렇다고 알려 줍니다([네트워크 격리](isolation.md)에 선택지가 나와 있습니다). 1.70 이전 릴리스에서 업그레이드한 설치는 **Fleet** (플릿) 페이지에서 **Turn on isolation** (격리 켜기)을 클릭할 때까지 수익 앱을 LAN에 닿을 수 있는 Docker 기본 브리지에 둡니다. 2.0.7부터 Mysterium도 차단벽 뒤에서 실행됩니다. 2.0.6까지 배포된 노드는 재배포할 때까지 호스트 네트워크에 남습니다([Mysterium 노드를 차단벽 뒤로 옮기기](mysterium-fence.md)). 대신 직접 만든 브리지에 방화벽을 거는 방법은 [홈 네트워크 보호](home-network-security.md)에서 다룹니다. 서비스 자격 증명은 Fernet 대칭 암호화로 저장 상태에서 암호화됩니다. UI에는 Docker 접근 권한이 없습니다. 배포되는 compose 파일에서 워커는 원시 Docker 소켓을 절대 받지 않습니다. 워커는 `cashpilot-socket-proxy`를 통해 Docker에 접근하며, 이 프록시는 특권 컨테이너와 `/` 또는 소켓의 바인드를 거부하고(단, 그중 하나나 소켓보다 위의 폴더를 `CASHPILOT_PROXY_BIND_MOUNTS` 또는 `CASHPILOT_COMPOSE_DIR`에 넣은 경우는 예외입니다. 프록시는 그 값을 그대로 받아들입니다), 워커를 자신의 소유자 레이블이 붙은 컨테이너, 볼륨, 네트워크로 제한합니다([보안 기본값](security-defaults.md)). TrueNAS 앱과, 프록시 템플릿 이전에 설치된 Unraid 워커는 여전히 워커에 원시 소켓을 마운트하며, 이는 호스트의 root 권한과 같습니다([앱 스토어](app-stores.md)).
 
-그렇더라도 완벽한 설정은 없습니다. 여전히 외부 트래픽을 사용자의 네트워크로 라우팅하는 서드파티 소프트웨어를 실행하는 것입니다. Docker 격리는 이 서비스들을 호스트에서 직접 실행하는 것보다 공격 표면을 크게 줄이지만, 모든 위험을 없애지는 못합니다. CashPilot은 전용 머신이나 VLAN에서 실행하고, Docker와 호스트 OS를 최신 상태로 유지하며, 배포하기 전에 각 서비스의 오픈 소스 코드를 검토할 것을 권장합니다.
+그렇더라도 완벽한 설정은 없습니다. 여전히 외부 트래픽을 사용자의 네트워크로 라우팅하는 서드파티 소프트웨어를 실행하는 것입니다. Docker 격리는 이 서비스들을 호스트에서 직접 실행하는 것보다 공격 표면을 크게 줄이지만, 모든 위험을 없애지는 못합니다. CashPilotClub은 전용 머신이나 VLAN에서 실행하고, Docker와 호스트 OS를 최신 상태로 유지하며, 배포하기 전에 각 서비스의 오픈 소스 코드를 검토할 것을 권장합니다.
 
 **서비스 컨테이너가 충돌하면 어떻게 됩니까?**
 
-CashPilot은 컨테이너 헬스를 계속 모니터링합니다. 서비스 컨테이너가 예기치 않게 종료되면 자동으로 재시작됩니다. 대시보드는 실행 중인 모든 서비스의 가동 시간과 헬스 상태를 보여 줍니다.
+CashPilotClub은 컨테이너 헬스를 계속 모니터링합니다. 서비스 컨테이너가 예기치 않게 종료되면 자동으로 재시작됩니다. 대시보드는 실행 중인 모든 서비스의 가동 시간과 헬스 상태를 보여 줍니다.
 
 **재배포한 뒤 Mysterium 노드가 시작되지 않습니다. 왜 그렇습니까?**
 
@@ -139,7 +139,7 @@ CashPilot은 컨테이너 헬스를 계속 모니터링합니다. 서비스 컨�
 
 **프록시 사본이 실행 중인데 아무것도 벌지 못합니다. 왜 그렇습니까?**
 
-프록시가 그 수익 앱의 서버에 연결하기를 거부하거나, 포트 80과 443만 허용할 수 있습니다. CashPilot의 **Test** (테스트)는 프록시가 인터넷에 닿는지만 확인합니다. 수익 앱 자체의 호스트와 포트를 확인하는 방법은 [프록시를 통해 수익 앱의 서버 점검하기](proxies.md#probe-an-earners-servers-through-the-proxy)에 나와 있습니다.
+프록시가 그 수익 앱의 서버에 연결하기를 거부하거나, 포트 80과 443만 허용할 수 있습니다. CashPilotClub의 **Test** (테스트)는 프록시가 인터넷에 닿는지만 확인합니다. 수익 앱 자체의 호스트와 포트를 확인하는 방법은 [프록시를 통해 수익 앱의 서버 점검하기](proxies.md#probe-an-earners-servers-through-the-proxy)에 나와 있습니다.
 
 **어떤 서비스가 무겁고, 어디에서 실행해야 합니까?**
 
@@ -149,7 +149,7 @@ CashPilot은 컨테이너 헬스를 계속 모니터링합니다. 서비스 컨�
 
 ### Docker 업데이트 후 워커가 Docker를 잃었을 때 { #the-worker-lost-docker-after-a-docker-update }
 
-**보이는 증상.** 워커는 **Fleet** (플릿) 페이지에서 온라인 상태로 남아 있지만, CashPilot이 그 컨테이너를 시작, 중지, 업데이트할 수 없습니다. **Fleet** (플릿) 페이지에서 워커 옆에 **Docker unreachable** (Docker에 연결할 수 없음)이 표시됩니다. 10분 후 워커의 헬스체크가 실패합니다(`docker ps`에서 워커가 `unhealthy`로 표시됩니다). 30분 후에는 알림 벨과 알림이 워커가 Docker에 연결할 수 없다고 알려 줍니다. `docker logs cashpilot-socket-proxy`에는 `upstream Docker socket unreachable`이 표시되며, 현재 compose 파일을 쓰면 약 3분 안에 `docker ps`에서 프록시가 `unhealthy`로 표시됩니다. 수익 앱은 계속 실행됩니다.
+**보이는 증상.** 워커는 **Fleet** (플릿) 페이지에서 온라인 상태로 남아 있지만, CashPilotClub이 그 컨테이너를 시작, 중지, 업데이트할 수 없습니다. **Fleet** (플릿) 페이지에서 워커 옆에 **Docker unreachable** (Docker에 연결할 수 없음)이 표시됩니다. 10분 후 워커의 헬스체크가 실패합니다(`docker ps`에서 워커가 `unhealthy`로 표시됩니다). 30분 후에는 알림 벨과 알림이 워커가 Docker에 연결할 수 없다고 알려 줍니다. `docker logs cashpilot-socket-proxy`에는 `upstream Docker socket unreachable`이 표시되며, 현재 compose 파일을 쓰면 약 3분 안에 `docker ps`에서 프록시가 `unhealthy`로 표시됩니다. 수익 앱은 계속 실행됩니다.
 
 **원인.** 배포되는 compose 파일은 소켓 파일 `/var/run/docker.sock`을 `cashpilot-socket-proxy`에 바인드합니다. 파일 바인드는 그 파일 하나를 붙잡습니다. Docker 업데이트(예: `unattended-upgrades`가 새 `docker-ce`를 설치하는 경우)는 Docker를 재시작하고, Docker는 같은 경로에 새 소켓 파일을 만듭니다. Docker의 live-restore가 켜져 있으면 프록시는 그 재시작 동안에도 계속 실행되며 이전 파일을 그대로 붙잡고 있습니다. 이전 파일에서는 아무것도 응답하지 않습니다.
 
@@ -188,4 +188,4 @@ docker restart cashpilot-socket-proxy
 - rootless Docker에서는 소켓이 별도 마운트인 `/run/user/<your uid>`에 있습니다. 그 폴더를 `source`로 사용하십시오.
 - Podman에서는 파일 바인드를 유지하십시오. 그곳에서는 폴더 바인드를 테스트하지 않았습니다.
 
-폴더 바인드에는 Compose 2.30과 Linux가 필요하고 CashPilot은 이전 Compose 릴리스와 Docker Desktop도 지원하므로, 배포되는 파일은 파일 바인드를 유지합니다. 새로 내려받은 compose 파일에는 직접 한 변경이 들어 있지 않으므로, 파일을 교체한 뒤 다시 변경하십시오.
+폴더 바인드에는 Compose 2.30과 Linux가 필요하고 CashPilotClub은 이전 Compose 릴리스와 Docker Desktop도 지원하므로, 배포되는 파일은 파일 바인드를 유지합니다. 새로 내려받은 compose 파일에는 직접 한 변경이 들어 있지 않으므로, 파일을 교체한 뒤 다시 변경하십시오.

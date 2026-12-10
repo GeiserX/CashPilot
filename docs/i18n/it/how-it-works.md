@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Come funziona { #how-it-works }
 
-CashPilot usa un'architettura divisa in **UI + worker**. La UI non tocca mai Docker: tutte le operazioni sui container passano dai worker. Questa separazione è un principio di progettazione centrale ed è ciò che rende possibile gestire una flotta di più server.
+CashPilotClub usa un'architettura divisa in **UI + worker**. La UI non tocca mai Docker: tutte le operazioni sui container passano dai worker. Questa separazione è un principio di progettazione centrale ed è ciò che rende possibile gestire una flotta di più server.
 
 ## Componenti { #components }
 
 | Componente | Immagine | Porta | Accesso a Docker | Scopo |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | No | Dashboard web, raccolta dei guadagni, catalogo dei servizi, archiviazione delle credenziali, pianificazione |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Tramite `cashpilot-socket-proxy` | Ciclo di vita dei container Docker, segnalazione dell'integrità, segnali di vita verso la UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | No | Dashboard web, raccolta dei guadagni, catalogo dei servizi, archiviazione delle credenziali, pianificazione |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Tramite `cashpilot-socket-proxy` | Ciclo di vita dei container Docker, segnalazione dell'integrità, segnali di vita verso la UI |
 
 Non esiste **nessuna modalità autonoma**. Ogni server che esegue container Docker ha bisogno di un worker. La UI è solo una dashboard e un pianificatore: può girare su qualsiasi macchina, anche una senza Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 
