@@ -44,9 +44,22 @@ CASES = [
     # A string is iterable, so it used to pass as a list of single letters and
     # skip the network-capability rules.
     (("docker", "cap_add"), "NET_ADMIN", "docker.cap_add"),
+    (("docker", "cap_add"), [["NET_ADMIN"]], "docker.cap_add"),
+    (("docker", "cap_add"), [{"cap": "NET_ADMIN"}], "docker.cap_add"),
+    (("docker", "cap_add"), [None], "docker.cap_add"),
+    (("docker", "network_mode"), ["host"], "docker.network_mode"),
+    (("docker", "network_mode"), True, "docker.network_mode"),
+    (("docker", "privileged"), True, "docker.privileged"),
+    (("docker", "privileged"), "yes", "docker.privileged"),
     (("docker", "image_by_arch"), ["x"], "docker.image_by_arch"),
     (("docker", "volumes"), 5, "docker.volumes"),
+    (("docker", "volumes"), [["/:/host"]], "docker.volumes"),
+    (("docker", "volumes"), [None], "docker.volumes"),
     (("docker", "devices"), True, "docker.devices"),
+    (("docker", "devices"), [["/dev/dri"]], "docker.devices"),
+    (("docker", "devices"), [None], "docker.devices"),
+    (("docker",), "not-a-mapping", "docker"),
+    (("docker",), None, "docker"),
     (("category",), ["bandwidth"], "category"),
     (("status",), {"a": 1}, "status"),
     (("device_link",), {"id_env": ["X"], "steps": "s"}, "device_link.id_env"),
@@ -86,3 +99,32 @@ def test_a_wrong_shape_is_an_error_not_an_exception(path, value, word):
 def test_the_base_entry_is_valid():
     """Otherwise every case above could pass on an error the base already had."""
     assert catalog._validate(copy.deepcopy(BASE), Path("services/bandwidth/mysterium.yml")) == []
+
+
+def test_whitespace_padded_cap_add_still_enforces_netns_rules():
+    entry = copy.deepcopy(BASE)
+    entry["docker"]["cap_add"] = [" NET_ADMIN "]
+    entry["docker"]["network_mode"] = "host"
+    entry["docker"]["fence_gated"] = False
+    errors = catalog._validate(entry, Path("services/bandwidth/mysterium.yml"))
+    assert any("NET_ADMIN" in e and "network_mode: host" in e for e in errors), errors
+    assert any("NET_ADMIN" in e and "fence_gated: true" in e for e in errors), errors
+
+
+def test_whitespace_padded_gpu_device_is_still_rejected():
+    entry = copy.deepcopy(BASE)
+    entry["docker"]["devices"] = [" /dev/dri"]
+    errors = catalog._validate(entry, Path("services/bandwidth/mysterium.yml"))
+    assert any("/dev/dri" in e and "docker.gpu" in e for e in errors), errors
+
+
+def test_address_file_with_wrong_docker_shape_is_an_error_not_an_exception():
+    entry = copy.deepcopy(BASE)
+    entry["docker"] = 5
+    entry["payout"] = {
+        "chain": "ethereum",
+        "address_file": {"path": "/data/wallet.json", "format": "json", "field": "address"},
+    }
+    errors = catalog._validate(entry, Path("services/bandwidth/mysterium.yml"))
+    assert any("docker must be a mapping" in e for e in errors), errors
+    assert any("payout.address_file.path" in e for e in errors), errors
