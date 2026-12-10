@@ -1,8 +1,12 @@
 # App image updates
 
-Most apps in the catalog follow a tag, such as `latest`, `lite` or no tag at
-all. The provider ships each new build under the same tag. CashPilot checks
-these tags once a day and installs the new builds. You control this on the
+Every catalog app that the worker deploys is pinned by digest, and a
+CashPilotClub release moves those pins. Some apps still follow a tag, such as
+`latest`, `lite` or no tag at all: your own custom services and an image you
+set by hand. The publisher ships each new build under the same tag. CashPilot
+checks these tags once a day and installs the new builds. A copy deployed
+before its catalog entry was pinned is checked too, but it is not updated by
+itself: redeploy it once to move it to the pinned image. You control this on the
 **Fleet** page, in the **App image updates** section.
 
 This page is about the images of the apps that CashPilot deploys. To update
@@ -153,7 +157,7 @@ These are known limits of this release:
 
 ## What CashPilot does not update
 
-- **An image pinned by digest.** Some catalog entries pin one exact build, such
+- **An image pinned by digest.** Every catalog app that the worker deploys pins one exact build, such
   as `image@sha256:...`. A CashPilot release moves those pins, and a redeploy
   then installs the new build.
 - **A box with an older worker.** Update the worker first. The Fleet page says
@@ -165,7 +169,7 @@ These are known limits of this release:
 
 After an update, the worker deletes the image that the old container ran, if
 no other container uses it. The worker can do this only when it has the raw
-Docker socket, as the TrueNAS listing and an Unraid worker installed before the proxy template give it.
+Docker socket, as the TrueNAS and Cosmos listings and an Unraid worker installed before the proxy template give it.
 
 With the shipped compose files, the worker reaches Docker through the socket
 proxy. The proxy refuses every image delete, because it cannot tell which

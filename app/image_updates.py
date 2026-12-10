@@ -1,8 +1,13 @@
 """Automatic app image updates (UI side).
 
-Most earner images in the catalog follow a tag (``:latest``, ``:lite``, no
-tag), and the provider ships a new build under the same tag. Before this, an
-earner got a new build only when its owner redeployed it.
+Every catalog earner image the worker can deploy is pinned by digest
+(``tests/test_catalog_image_pins.py`` fails when one is not), and a CashPilot
+release moves those pins. This check is for the copies that still run a tag
+(``:latest``, ``:lite``, no tag): a custom service or an image the owner set by
+hand. The provider ships a new build under the same tag. A copy deployed
+before its catalog entry was pinned is checked and reported, but never updated
+by itself: its redeploy would run the pinned digest, so the blocker skips it. Before this, such an earner got a new
+build only when its owner redeployed it.
 
 How it works, once a day at the owner's hour, one box at a time per worker:
 

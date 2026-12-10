@@ -6,6 +6,8 @@
   <a href="https://github.com/GeiserX/CashPilot/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/GeiserX/CashPilot?style=flat-square"></a>
   <a href="https://github.com/GeiserX/CashPilot/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/GeiserX/CashPilot/test.yml?style=flat-square&label=tests"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/GeiserX/CashPilot"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/GeiserX/CashPilot/badge"></a>
+  <a href="https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image"><img alt="Signed with Sigstore" src="https://img.shields.io/badge/signed%20with-Sigstore-blue?style=flat-square"></a>
+  <a href="https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image"><img alt="SLSA Build L2" src="https://img.shields.io/badge/SLSA-Build%20L2-blue?style=flat-square"></a>
   <a href="https://github.com/GeiserX/CashPilot/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/GeiserX/CashPilot?style=flat-square"></a>
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
   <a href="https://github.com/GeiserX/CashPilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/GeiserX/CashPilot?style=flat-square&logo=github"></a>
@@ -22,11 +24,12 @@ CashPilot is a self-hosted dashboard for the software that earns from your spare
 
 CashPilot runs closed-source apps from third parties on your machines, so it starts from the safe side:
 
-- Fences earners off your LAN, the host, your tailnet and cloud metadata with its own nftables table, by default on new installs ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
-- Keeps the Docker socket away from the worker. In the shipped compose files a socket proxy holds it and filters every call: it refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app does not ship the proxy yet ([app stores](https://geiserx.github.io/CashPilot/app-stores/)).
+- Fences earners off your LAN, the host, your tailnet and cloud metadata with its own nftables table, by default on new Docker installs ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). Podman has no fence. You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
+- Keeps the Docker socket away from the worker. In the shipped compose files a socket proxy holds it and filters every call: it refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app and the Cosmos listing do not ship the proxy yet, and an Unraid worker installed before the proxy template still holds the raw socket ([app stores](https://geiserx.github.io/CashPilot/app-stores/)).
 - Drops every capability a service does not declare, and sets `no-new-privileges` and a process limit on every earner.
-- Encrypts every provider login at rest. The dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs.
+- Encrypts every provider login at rest. In Docker Compose the dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs.
 - Sends no telemetry, takes no fee of its own, holds no key on a server and offers no key recovery.
+- Signs its release images with Sigstore cosign and ships them with SLSA build provenance and an SBOM, so you can check that an image was built by this repository's workflow before you run it ([verify an image](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image)).
 
 [Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilot never does, and scores it against money4band, income-generator, InternetIncome, earning-machine and CashFactory. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. To report a vulnerability, use a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new) ([SECURITY.md](SECURITY.md)).
 

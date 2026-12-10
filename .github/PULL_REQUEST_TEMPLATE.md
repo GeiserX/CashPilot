@@ -15,6 +15,7 @@
 
 - [ ] `ruff check app/` passes
 - [ ] `ruff format --check app/` passes
+- [ ] Tests added or updated, including a test that fails without this change
 - [ ] Service YAML follows `services/_schema.yml`
 - [ ] Guide page added in `docs/guides/` (if new service)
 - [ ] README service table updated (if new service)

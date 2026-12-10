@@ -45,7 +45,7 @@ proxy tidak menemukan kebijakan dan tidak menyajikan socket.
    `/var/run/cashpilot-docker`, tempat proxy menyajikan socket
    yang difilter.
 
-Secara bawaan, worker memagari aplikasi penghasilnya dari LAN Anda (**LAN isolation** bernilai
+Pada instalasi baru, worker memagari aplikasi penghasilnya dari LAN Anda (**LAN isolation** bernilai
 `auto`). Setel **Settings**, **Docker**, **Preserve user defined networks** ke
 **Yes**, atau aplikasi penghasil akan tetap mati setelah setiap reboot sampai worker
 memindahkannya kembali.

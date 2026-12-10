@@ -44,7 +44,7 @@ socket，那就相当于主机上的 root。
    文件夹 `/var/run/cashpilot-docker`，代理在那里提供经过过滤的
    socket。
 
-工作节点默认用隔离墙把它的收益应用与你的 LAN 隔开（**LAN isolation** 为
+在新安装中，工作节点用隔离墙把它的收益应用与你的 LAN 隔开（**LAN isolation** 为
 `auto`）。请把 **Settings**、**Docker**、**Preserve user defined networks** 设为
 **Yes**，否则每次重启后收益应用都会一直停止，直到工作节点把它们
 移回去。

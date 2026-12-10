@@ -26,7 +26,7 @@ page is about the second and third.
 1. [Put the earning machine on its own network segment](#1-give-it-its-own-network-segment),
    a guest network or VLAN.
 2. [Firewall the containers off your LAN and off the host](#2-firewall-the-containers-off-your-lan-and-the-host).
-   CashPilot does this by default; check that it holds.
+   CashPilot does this by default on new Docker installs; check that it holds.
 3. [Keep CashPilot's own dashboard and worker private](#3-keep-cashpilots-control-plane-private).
 4. [Don't run it next to your valuable data](#4-dont-run-it-next-to-what-you-cannot-lose),
    or put it in a VM.
@@ -58,7 +58,7 @@ into the new segment and nothing else changes.
 
 ## 2. Firewall the containers off your LAN and the host
 
-**CashPilot does this for you.** A worker puts every earner it deploys onto a
+**On Docker, CashPilot does this for you.** A worker puts every earner it deploys onto a
 bridge into its own network, `cashpilot-isolated`, and writes one firewall
 table that drops traffic from it to private ranges, your tailnet, cloud
 metadata and the host itself. Nothing to set up on a new install. An upgraded
@@ -288,8 +288,12 @@ error but `wget http://1.1.1.1/` works, it is DNS: see
 The dashboard can command the worker, and the worker can start containers,
 which is close to root on that machine: through the socket proxy with the
 shipped compose files, and with the raw Docker socket, which is root, in the
-[app-store listings](app-stores.md). Both bind to `127.0.0.1` out of the box
-([security defaults](security-defaults.md)). Keep it that way:
+TrueNAS and Cosmos listings and older Unraid installs ([app stores](app-stores.md)). In Docker Compose the dashboard binds to
+`127.0.0.1` by default. The worker's port is not published in
+`docker-compose.yml`, and `docker-compose.fleet.yml` and
+`docker-compose.worker.yml` publish it on `127.0.0.1` only by default. The Unraid
+templates publish both on every interface ([security defaults](security-defaults.md)).
+Either way:
 
 - **Never port-forward** the dashboard (8080) or the worker (8081) from your
   router.

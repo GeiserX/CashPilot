@@ -129,7 +129,7 @@ docker compose -f docker-compose.worker.yml up -d
 ```
 
 `CASHPILOT_UI_URL` is the UI's published host port (`CASHPILOT_UI_PORT`).
-The worker must reach the UI, and the default UI listens only on 127.0.0.1.
+The worker must reach the UI, and in Docker Compose the UI listens only on 127.0.0.1 by default.
 On the main server, set `CASHPILOT_BIND_ADDR` to its LAN or Tailscale
 address ([configuration](configuration.md#compose-level)).
 `CASHPILOT_WORKER_BIND_ADDR` is this server's private or VPN address, never
@@ -228,7 +228,7 @@ store and the only key that can decrypt it.
 Keeping them apart means a compromised or misbehaving worker cannot simply read
 every provider password you have entered. It does not make the worker safe to
 expose (a worker with the Docker socket is as privileged as the host, which is
-why its API binds to loopback by default), but it does stop one component's
+why its API is unpublished or bound to loopback by default in Docker Compose), but it does stop one component's
 blast radius from automatically including the other's secrets.
 
 **`/fleet` is shared, deliberately.** It holds only the enrolment key, which both

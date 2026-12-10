@@ -45,7 +45,7 @@ You can change all of these. None of them require changing for a normal install.
 | Alert delivery (ntfy / webhook / Telegram) | inert | Nothing is sent anywhere until you configure a target. |
 | `CASHPILOT_UPDATE_CHECK` | on | One unauthenticated request a day to GitHub's public releases endpoint, to tell you a newer CashPilot exists. `off` stops it and the banner never appears. |
 | `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. `off` stops it; `CASHPILOT_EGRESS_IP` states the address instead. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
-| Image tags | mostly unpinned | Only some service images in this catalog carry a version tag; the rest follow the image's default tag, so an upstream push changes what runs on your next deploy. The desktop app pins every service image by digest. In the web app you can pin one yourself under the service's **Advanced** box ([Configuration](configuration.md#a-services-image)). CashPilot's own images are pinned to a release series in both compose files. |
+| Image tags | pinned by digest | Every catalog image the worker can deploy (<!-- n:pinned -->30<!-- /n --> of <!-- n:docker -->30<!-- /n -->) is pinned by digest, checked by `tests/test_catalog_image_pins.py`, so an upstream push under the same tag does not change what runs. A CashPilotClub release moves the pins. A [custom service](custom-services.md), or an image you set yourself under a service's **Advanced** box ([Configuration](configuration.md#a-services-image)), runs the reference you give it. The desktop app pins every service image by digest too. CashPilot's own images are pinned to a release series in both compose files. |
 
 ## Tier 3: preference, no security dimension
 
@@ -401,8 +401,8 @@ decode `HostConfig.Capabilities` (Docker 29 drops that field), and a lowercase
 HTTP method skips body inspection (Docker's router answers 404 to it).
 
 **Without the proxy.** An install whose compose file predates it, an Unraid
-worker installed before the proxy template, the TrueNAS app and a worker
-started with `docker run` still mount
+worker installed before the proxy template, the TrueNAS app, the Cosmos
+listing and a worker started with `docker run` still mount
 `/var/run/docker.sock` into the worker, so the worker is root on the host.
 [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
 says how to move an existing install, and

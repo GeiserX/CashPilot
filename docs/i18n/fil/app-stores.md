@@ -45,7 +45,7 @@ walang mahahanap na policy ang proxy at wala itong isisilbing socket.
    ng host na `/var/run/cashpilot-docker`, kung saan isinisilbi ng proxy ang na-filter na
    socket.
 
-Bilang default, nilalagyan ng worker ng bakod ang mga earner app nito mula sa iyong LAN
+Sa bagong install, nilalagyan ng worker ng bakod ang mga earner app nito mula sa iyong LAN
 (`auto` ang **LAN isolation**). Itakda sa **Yes** ang **Settings**, **Docker**,
 **Preserve user defined networks**, kung hindi ay mananatiling down ang mga earner app
 pagkatapos ng bawat reboot hanggang ibalik sila ng worker.

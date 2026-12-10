@@ -12,7 +12,7 @@ runc) or under gVisor.
 | Layer | What it guards | Default | What it costs |
 |---|---|---|---|
 | Socket proxy | Docker on the host, from the worker: no privileged containers, no host folders, only CashPilot's own containers | On in the shipped compose files | Nothing |
-| LAN fence | Your LAN, this host, your tailnet and cloud metadata, from each earner | On for new installs. An upgraded install turns it on with one click on the Fleet page | Nothing |
+| LAN fence | Your LAN, this host, your tailnet and cloud metadata, from each earner | On for new Docker installs. An upgraded install turns it on with one click on the Fleet page. Podman gets no fence | Nothing |
 | gVisor | The host's kernel, from an earner that escapes its container | Off. You install it and choose it per earner | Throughput close to Standard, and about six times the CPU for the same traffic ([measured](home-network-security.md#what-it-costs)) |
 | Secure VM | The host's kernel, files and passwords, your LAN and your tailnet | One command from the Fleet page, on a Linux host with KVM: [The Secure VM on Linux](secure-vm.md) | 580 to 810 MB of RAM and 1.6 GB of disk |
 
@@ -25,8 +25,8 @@ The worker never holds the raw Docker socket in the shipped compose files. It
 talks to a proxy that refuses privileged containers, binds of `/` and of the
 socket, and anything without CashPilot's owner label
 ([security defaults](security-defaults.md)). The Fleet page shows **Socket
-proxy: off** for a worker that holds the raw socket, as the TrueNAS listing and
-an Unraid worker installed before the proxy template still do.
+proxy: off** for a worker that holds the raw socket, as the TrueNAS and Cosmos
+listings and an Unraid worker installed before the proxy template still do.
 
 ## The LAN fence
 
