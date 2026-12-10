@@ -120,8 +120,18 @@ jobs:
       # A new entry must carry the facts that cost us before when they were
       # missing: a pinned image, its referral code, its terms and VM verdict.
       # Entries older than the rules are on a baseline that may only shrink.
+      # The commit before the change tells a provider added as dead (refused)
+      # from one retired after it was admitted (allowed).
       - name: Every new entry carries the intake facts
-        run: python scripts/check_catalog_intake.py
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$BASE"
+            python scripts/check_catalog_intake.py --base "$BASE"
+          else
+            python scripts/check_catalog_intake.py
+          fi
 
       - name: Every service has a guide
         run: |

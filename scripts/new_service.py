@@ -33,7 +33,7 @@ TODO = "TODO(scaffold)"
 
 YAML_TEMPLATE = """\
 name: {name_yaml}
-slug: {slug}
+slug: "{slug}"
 category: {category}
 # beta until the entry has run on our own fleet.
 status: beta
@@ -189,7 +189,9 @@ def render_yaml(category: str, slug: str, name: str, image: str, today: str) -> 
         todo=TODO,
         today=today,
         image=image,
-        platforms="linux/amd64, linux/arm64" if image else "",
+        # Which platforms the image publishes is read from its manifest
+        # (docker manifest inspect), never assumed.
+        platforms=f'"{TODO}: linux/amd64, linux/arm64 or both, as the image manifest lists"' if image else "",
         app_platforms="docker" if image else "",
         verdicts="\n".join(f"    {k}: unknown" for k in keys),
         notes="\n".join(f'    {k}: "{TODO}: what was searched, and what was found"' for k in keys),
