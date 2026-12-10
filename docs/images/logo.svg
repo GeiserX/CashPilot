@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="CashPilot">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="CashPilotClub">
   <!--
-    The CashPilot mark, the same file as app/static/favicon.svg. No plate: the
+    The CashPilotClub mark, the same file as app/static/favicon.svg. No plate: the
     header bar is #000010, the banner's own background, and the disc sits on it
     directly. Bands and jet are drawn thick enough to survive 1.6rem.
     docs/images/icon.svg is this mark on a plate, for the browser tab.
