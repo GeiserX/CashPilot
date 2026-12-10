@@ -19,6 +19,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "competitor_watch"
 
 _spec = importlib.util.spec_from_file_location("competitor_watch", ROOT / "scripts" / "competitor_watch.py")
 watch = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = watch  # dataclasses look their module up there
 _spec.loader.exec_module(watch)
 
 
@@ -119,8 +120,91 @@ def test_an_unreadable_rival_fails_the_run(tmp_path):
 
 def test_every_alias_target_is_a_real_entry():
     catalog = watch.load_catalog(ROOT / "services")
-    for label, slug in watch.load_aliases()["same"].items():
-        assert slug in catalog.status, f"{label} points at {slug}, which has no catalog entry"
+    for label, slugs in watch.load_aliases()["same"].items():
+        for slug in slugs:
+            assert slug in catalog.status, f"{label} points at {slug}, which has no catalog entry"
+
+
+def test_one_container_running_two_of_ours_counts_for_both():
+    catalog = watch.load_catalog(ROOT / "services")
+    findings = watch.classify({"ii": ["Depin Chrome Extensions", "MystNode"]}, catalog, watch.load_aliases())
+    assert findings["grass"].rivals == {"ii": "Depin Chrome Extensions"}
+    assert findings["gradient"].rivals == {"ii": "Depin Chrome Extensions"}
+    assert findings["mysterium"].ours == "mysterium" and "grass" not in findings["mysterium"].rivals
+
+
+def test_a_name_with_a_pipe_or_a_line_break_stays_in_its_cell():
+    catalog = watch.load_catalog(ROOT / "services")
+    findings = watch.classify({"igm": ["North | Net\nTwo"]}, catalog, watch.load_aliases())
+    table = watch.overlap_table(findings, {"igm": "a" * 40}, catalog)
+    row = next(line for line in table.splitlines() if line.startswith("| North"))
+    assert row == "| North \\| Net Two | **new: not reviewed** | ✓ |"
+
+
+def test_a_quoted_marker_is_not_issue_history():
+    """Only the marker issue_body ends with counts, not one quoted in a discussion."""
+    issues = watch.Issues("token", "owner/repo")
+    pages = [
+        [
+            {"title": "x", "body": "Like <!-- competitor-watch:quoted --> this.\n\nMore text."},
+            {"title": "x", "body": "Opened by the watcher.\n\n<!-- competitor-watch:real -->\n"},
+        ],
+        [],
+    ]
+    issues._call = lambda method, url, payload=None: pages.pop(0)
+    assert issues.opened_keys() == {"real"}
+
+
+def test_a_broken_rival_layout_is_a_read_failure_not_a_crash(tmp_path):
+    import shutil
+
+    rival = {r.key: r for r in watch.RIVALS}
+    shutil.copytree(FIXTURES, tmp_path / "f")
+    root = tmp_path / "f"
+    (root / "igm" / "apps.json").write_text("null", encoding="utf-8")
+    (root / "cf" / "docker-compose.yml").write_text("services:\n  1234:\n    image: x\n", encoding="utf-8")
+    for key in ("igm", "cf"):
+        try:
+            watch.read_rival(rival[key], watch.FixtureSource(root))
+        except ValueError as exc:
+            assert "layout changed" in str(exc)
+        else:
+            raise AssertionError(f"{key} read a broken layout as fine")
+
+
+def test_a_missing_catalogue_folder_is_refused(tmp_path):
+    result = _cli("--services", str(tmp_path / "no-such-folder"))
+    assert result.returncode == 2 and "not a catalogue folder" in result.stderr
+    try:
+        watch.load_catalog(tmp_path / "no-such-folder")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an empty catalogue would raise every provider")
+
+
+def test_issue_history_from_a_file_never_goes_with_a_live_run(tmp_path):
+    opened = tmp_path / "opened.json"
+    opened.write_text("[]", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "competitor_watch.py"), "--issues-from", str(opened)],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", "GITHUB_TOKEN": "unused"},
+    )
+    assert result.returncode == 2 and "--issues-from only goes with" in result.stderr
+
+
+def test_a_failed_read_keeps_the_last_overlap_page(tmp_path, monkeypatch):
+    page = tmp_path / "overlap.md"
+    page.write_text("last complete table\n", encoding="utf-8")
+    monkeypatch.setattr(watch, "OVERLAP_DOC", page)
+    monkeypatch.setattr(watch, "ROOT", tmp_path)
+    for rival in watch.RIVALS:
+        (tmp_path / "f" / rival.key).mkdir(parents=True)
+    rc = watch.run(["--fixtures", str(tmp_path / "f"), "--services", str(ROOT / "services"), "--write"])
+    assert rc == 1
+    assert page.read_text(encoding="utf-8") == "last complete table\n"
 
 
 def test_a_rival_reading_only_non_providers_is_a_layout_change():
