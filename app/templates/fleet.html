@@ -2717,8 +2717,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (ev.target.dataset.testOn) _testOn[ev.target.dataset.testOn] = ev.target.value;
   });
 
-  // Paste a list: Check asks for a dry run, Add sends the same list for real.
-  // The server reads the list again on Add, so what is added is what it checked.
+  // Paste a list: Check asks for a dry run, Add sends the body it checked for
+  // real. The server reads that list again on Add, so what is added is what
+  // was shown. Any change to the form takes the preview away.
+  let _importChecked = null;
+  function clearImport() {
+    _importChecked = null;
+    document.getElementById('proxy-import-preview').innerHTML = '';
+  }
   function importBody(dryRun) {
     const v = (id) => document.getElementById(id).value;
     const body = {
@@ -2767,23 +2773,38 @@ CASHPILOT_WORKER_NAME=server-name</code>
     // Read here, never uploaded as a file: the server takes the text only.
     document.getElementById('proxy-import-text').value = await file.text();
     ev.target.value = '';
+    clearImport();
   });
+  for (const type of ['input', 'change']) {
+    document.getElementById('proxy-import-form').addEventListener(type, (ev) => {
+      if (ev.target.id !== 'proxy-import-file') clearImport();
+    });
+  }
   document.getElementById('proxy-import-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const body = importBody(true);
     try {
-      renderImport(await CP.api('/api/proxies/import', {method: 'POST', body: importBody(true)}));
+      const out = await CP.api('/api/proxies/import', {method: 'POST', body});
+      renderImport(out);
+      _importChecked = body;
     } catch (err) { CP.toast(err.message, 'error'); }
   });
   document.getElementById('proxy-import-preview').addEventListener('click', async (ev) => {
-    if (!ev.target.closest('#proxy-import-add')) return;
+    const button = ev.target.closest('#proxy-import-add');
+    if (!button || !_importChecked || button.disabled) return;
+    // Disabled until the answer comes, so a double click adds the list once.
+    button.disabled = true;
     try {
-      const out = await CP.api('/api/proxies/import', {method: 'POST', body: importBody(false)});
+      const out = await CP.api('/api/proxies/import', {method: 'POST', body: {..._importChecked, dry_run: false}});
       CP.toast(t('fleet.proxy_import.added', { n: out.counts.added }), 'success');
       document.getElementById('proxy-import-text').value = '';
-      document.getElementById('proxy-import-preview').innerHTML = '';
+      clearImport();
       document.getElementById('proxy-import-box').open = false;
       load();
-    } catch (err) { CP.toast(err.message, 'error'); }
+    } catch (err) {
+      button.disabled = false;
+      CP.toast(err.message, 'error');
+    }
   });
 
   document.getElementById('proxy-form').addEventListener('submit', async (ev) => {
