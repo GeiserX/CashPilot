@@ -160,7 +160,7 @@ class TestDefinition:
         view = proxies.public_view({"id": 1, "definition": d, "state": {}})
         text = json.dumps(view)
         assert PASSWORD not in text and USERNAME not in text
-        assert view["secrets"] == {"username": True, "password": True, "auth_key": False}
+        assert view["secrets"] == {"username": True, "password": True, "auth_key": False, "wg_config": False}
 
 
 # ---------------------------------------------------------------------------
@@ -2914,7 +2914,7 @@ class TestWorkerChecksTheAcknowledgements:
                 kind=kind,
             ),
         )
-        assert refused.status_code == 400 and "Use a Tailscale exit node instead" in refused.detail
+        assert refused.status_code == 400 and "Use a Tailscale exit node or a WireGuard VPN instead" in refused.detail
 
     @pytest.mark.parametrize("cap", ["SYS_ADMIN", "ALL"])
     def test_sys_admin_and_all_are_never_taken_even_ticked(self, cap):

@@ -1680,8 +1680,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} は通信を UDP で行いますが、SOCKS5 や HTTP のプロキシは UDP を通しません。代わりに Tailscale の出口ノードを使ってください。",
-    "source": "a29d1e7f242c"
+    "text": "{name} は通信を UDP で行いますが、SOCKS5 や HTTP のプロキシは UDP を通しません。代わりに Tailscale の出口ノードか WireGuard VPN を使ってください。",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "不明なアーキテクチャ「{value}」です。次のいずれかを使ってください: {families}",
@@ -1854,6 +1854,10 @@
   "api.worker_too_old_run_service": {
     "text": "このワーカーは古すぎて、1 つのサービスを複数実行できません。先にワーカーを更新してください。",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "このワーカーは WireGuard VPN を使うには古すぎます。先に最新バージョンへ更新してください。",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "ワーカー URL にホストがありません",
@@ -4576,8 +4580,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "UDP が必要なため、この通信を運べるのは Tailscale の出口ノードだけです。SOCKS5 や HTTP のプロキシでは運べません。",
-    "source": "104b6eac7d93"
+    "text": "UDP が必要なため、この通信を運べるのは Tailscale の出口ノードか WireGuard VPN だけです。SOCKS5 や HTTP のプロキシでは運べません。",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "プロキシ経由",
@@ -7296,8 +7300,12 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "種類は socks5、http、tailscale のいずれかにする必要があります",
-    "source": "8b3fd9a59e1b"
+    "text": "種類は socks5、http、tailscale、wireguard のいずれかにする必要があります",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "VPN プロバイダーから渡された WireGuard ファイルを貼り付けるか、「ファイルを選択」で選んでください。",
+    "source": "754acdc1bf5c"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub はこの行でホストとユーザー名を区別できません。URL 形式で書いてください: socks5://user:password@host:port",
@@ -7710,6 +7718,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "応答にリリースタグがありません",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address 行のアドレスは、どこにも使えないアドレスです (ループバック、リンクローカル、マルチキャスト、ブロードキャスト)。VPN プロバイダーから渡されたファイルを使ってください。",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint 行は、ホスト名または IPv4 アドレスの後に、コロンと 1 から 65535 のポートを続ける必要があります。",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive は off、または 0 から 600 の秒数にする必要があります。",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} は WireGuard の鍵ではありません。鍵は base64 の 44 文字で、= で終わります。",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "{line} 行目は、セクション名でも Key = value の行でもありません。",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU は 1280 から 1500 の数値にする必要があります。",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard ファイルを貼り付けるか、「ファイルを選択」で選んでください。",
+    "source": "6b4146f87a4a"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint が IPv6 アドレスです。トンネルは IPv4 で動作するため、Endpoint が IPv4 アドレスかホスト名のファイルを VPN プロバイダーに依頼してください。",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address 行に IPv4 アドレスがありません。トンネルは IPv4 で動作するため、IPv4 アドレスを含むファイルを VPN プロバイダーに依頼してください。",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs は、すべての通信をトンネル経由で送る必要があります (0.0.0.0/0)。このファイルは一部しか送らないため、収益アプリが自分の回線から外に出る可能性があります。",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "ファイルには [Interface] セクションがちょうど 1 つ必要です。",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "ファイルには [Peer] セクションがちょうど 1 つ必要です。VPN プロバイダーのアプリでサーバーを 1 つ選び、そのファイルをダウンロードしてください。",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} はワーカー上でコマンドを実行します。CashPilotClub は VPN ファイルのコマンドを実行しません: {key} の行を削除してください。",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "{key} は CashPilotClub が自分で設定します: {key} の行を削除してください。",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "ファイルが {n} バイトを超えています。WireGuard ファイルは 1 KB を大きく下回るので、正しいファイルを選んだか確認してください。",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "{line} 行目に CashPilotClub の知らないキーがあるため、その動作を推測しません。その行を削除するか、VPN プロバイダーに通常の WireGuard ファイルを依頼してください。",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "{line} 行目は WireGuard にないセクションを指定しています。使えるのは [Interface] と [Peer] だけです。",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "このデプロイでは、ノードがウォレットを保持する {folder} に何もマウントされません。何もデプロイされていません。",
@@ -9435,6 +9511,14 @@
     "text": "Tailscale の出口ノード",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "1 つのプロキシは 1 つの VPN サーバーです。CashPilotClub はファイルを自分で読み取り、そのコマンドを実行することはありません。PostUp などのフックを含むファイルは拒否され、通信の一部しか VPN 経由で送らないファイルも拒否されます。",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "ホスト",
     "source": "4a823118b9ba"
@@ -9446,6 +9530,10 @@
   "fleet.proxy.kept_login": {
     "text": "空欄の場合は保持されます (ログインサーバーを変更した場合を除く)",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "空欄の場合は保持されます。新しいファイルを入れると置き換わります",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "種類",
@@ -9459,9 +9547,17 @@
     "text": "TCP と UDP を通します。",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP と UDP を通し、VPN サーバーまで暗号化されます。",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale の出口ノード",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "ログインサーバー",
@@ -9594,6 +9690,34 @@
   "fleet.proxy.user_stored": {
     "text": "ユーザーが保存されています。",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN 経由の 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "保存済み: サーバー {endpoint}、トンネルアドレス {address}、リゾルバー {dns}、MTU {mtu}、サーバーの鍵 {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard ファイル",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "VPN プロバイダーから渡された、1 つのサーバー用の .conf ファイルを貼り付けるか、下で選んでください。暗号化して保存され、二度と表示されません。",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "WireGuard ファイルが保存されています。",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "または .conf ファイルを選択",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
   },
   "fleet.proxy_import.add": {
     "text": "{n, plural, other {# 個のプロキシを追加}}",
@@ -11819,6 +11943,10 @@
     "text": "ユーザー名",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard ファイル",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "このホストでは LAN フェンスが完全ではないため、ワーカーがフェンスを元に戻すまでノードは停止したままです",
     "source": "c1feb875836a"
@@ -13108,8 +13236,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "このサービスは通信を UDP で行いますが、SOCKS5 や HTTP のプロキシは UDP を通しません。代わりに Tailscale の出口ノードを使ってください。",
-    "source": "b6571eb4920c"
+    "text": "このサービスは通信を UDP で行いますが、SOCKS5 や HTTP のプロキシは UDP を通しません。代わりに Tailscale の出口ノードか WireGuard VPN を使ってください。",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "プロキシ経由のコピーのボリュームは、直接実行されるサービスのものではなく、コピー専用のもの (…-p{proxy_id} という名前) でなければなりません",

@@ -95,6 +95,7 @@ compose file can. The deploy form marks such a box **proxy only**.
 | SOCKS5 | host, port, optional user and password | TCP only: the tunnel lets out only TCP to the proxy's port, so SOCKS5 UDP relays are dropped. Name lookups still work (see [DNS](#dns)). Not encrypted: the user, the password and any plain-HTTP traffic cross the network in the clear. |
 | HTTP CONNECT | host, port, optional user and password | TCP only. Name lookups still work (see [DNS](#dns)). Not encrypted, as SOCKS5. |
 | Tailscale exit node | an auth key and the exit node's 100.x address | Traffic leaves from the exit node's connection, UDP included. See [Tailscale exit nodes](#tailscale-exit-nodes). |
+| WireGuard VPN | the `.conf` file your VPN provider gives you | Traffic leaves from the VPN server, UDP included, encrypted to it. See [WireGuard VPNs](#wireguard-vpns). |
 
 Any provider works. Nothing in CashPilot is specific to one.
 
@@ -407,6 +408,12 @@ line, which is visible inside the tunnel container's own process list; the
 earner has a separate process namespace and cannot see it. Anyone with the
 host's Docker socket can, as they can see every earner's credentials today.
 
+A WireGuard file reaches the tunnel the same way, as root-only files. The keys
+go to the kernel with `wg setconf` from a file, never on a command line, so
+they are not in the tunnel's process list either. The file the tunnel gets
+holds only the keys: the worker takes out the address, the resolver and the
+server, and sends those as files of their own.
+
 ### One tunnel per proxy
 
 Copies through the same proxy already leave from the same exit IP, so a tunnel
@@ -524,6 +531,13 @@ own session to a proxy that trusts the box's IP and ask for the proxy's own
 network. A host without cgroup v2, or a kernel that cannot match on it, keeps
 the older rule and the tunnel's log says so.
 
+A WireGuard tunnel has no tun2proxy, and needs none of this. Lookups go
+through the VPN to the resolver from the file's `DNS` line, or to 1.1.1.1
+when the file names none, so the VPN server answers them and your own
+resolver never sees them. The firewall judges each answer's address as above.
+An earner cannot reach the WireGuard server outside the VPN either: only
+WireGuard's marked packets go to it ([WireGuard VPNs](#wireguard-vpns)).
+
 <a id="what-cannot-run-through-a-proxy"></a>
 
 ## What runs through a proxy
@@ -539,11 +553,11 @@ follow it there. Others cannot, and the form says why before anything starts.
 | A published port (inbound connections) | Refused. Those connections reach the box, never the proxy's address. Run it directly on the box. |
 | A GPU, or a host device other than `/dev/net/tun` | Refused. |
 | `SYS_ADMIN` or `ALL` | Refused. They reach past any network namespace. |
-| UDP | Refused through SOCKS5 or HTTP CONNECT: the tunnel lets out only TCP to the proxy. A Tailscale exit node carries it. |
+| UDP | Refused through SOCKS5 or HTTP CONNECT: the tunnel lets out only TCP to the proxy. A Tailscale exit node or a WireGuard VPN carries it. |
 | A named volume | Runs. A copy gets a fresh volume of its own (below). |
 | A host folder | A copy is refused: it would share the folder with the original. A routed service keeps its folder, as it is the same service. |
 | `NET_ADMIN`, `NET_RAW` or `/dev/net/tun` | Runs in an isolated tunnel, after you tick each one (below). |
-| Inbound UDP ports (Mysterium) | Runs through a Tailscale exit node, after you tick that nobody can reach it there. It can earn less or nothing. The worker refuses it through any other proxy, or without the tick. |
+| Inbound UDP ports (Mysterium) | Runs through a Tailscale exit node or a WireGuard VPN, after you tick that nobody can reach it there. It can earn less or nothing. The worker refuses it through a SOCKS5 or HTTP proxy, or without the tick. |
 
 What this means for each Docker earner the catalog had refused before:
 
@@ -822,7 +836,7 @@ to the old address.
 ## Editing a proxy
 
 The copies on a box keep the settings their tunnel was last started with. An
-edit (a new password, host, port, type, auth key or exit node) reaches them the
+edit (a new password, host, port, type, auth key, exit node or WireGuard file) reaches them the
 next time any copy through that proxy on that box is started from the page or
 by a cap reset. If the tunnel is stopped, the worker writes the proxy's current
 settings into it and starts it. If it is running for other copies, the worker
@@ -998,6 +1012,84 @@ To keep it running there as well, add a proxied copy instead:
    them again on another worker.
 3. Add its copy through the exit node.
 
+## WireGuard VPNs
+
+A WireGuard proxy sends its copies through a VPN server. Most VPN providers
+let you download a WireGuard file for one server: a `.conf` with an
+`[Interface]` and a `[Peer]` section. Pick one server in your provider's app
+or site, download its file, then paste it into **WireGuard file** or pick it
+with **Choose file**. Each proxy is one server. For a second exit, add the
+file of a second server as a second proxy.
+
+![The WireGuard proxy form after a save: the file is stored, and only the server, tunnel address, resolver, MTU and the start of the server's key show](images/screenshots/proxy-wireguard.png)
+
+The file holds a private key, so it is stored like a password: encrypted, and
+never shown again. The page shows only what tells two files apart: the
+server's address and port, the tunnel address, the resolver, the MTU and the
+first 8 characters of the server's public key. A new file replaces the stored
+one. With no new file, an edit keeps it.
+
+CashPilotClub reads the file itself and never runs `wg-quick`. It takes only
+the keys it knows, and refuses the file with the key's name when it holds
+anything else:
+
+| Key | What happens |
+|---|---|
+| `PrivateKey`, `PublicKey`, `PresharedKey` | Used. Each must be a WireGuard key (44 characters of base64). |
+| `Address` | The first IPv4 address, as `/32`. IPv6 addresses are left out: the tunnel runs on IPv4. A file with no IPv4 address is refused. |
+| `DNS` | The first IPv4 resolver that can answer (not loopback, link-local or multicast). Names and IPv6 resolvers are left out. With none, lookups go to 1.1.1.1 through the VPN. |
+| `MTU` | 1280 to 1500. 1420 when the file has none. |
+| `ListenPort` | Ignored. |
+| `Endpoint` | A host name or an IPv4 address, and a port. The worker looks the name up again before each start, so a server that moves needs no new file. An IPv6 endpoint is refused. |
+| `AllowedIPs` | Must send all IPv4 traffic through the VPN (`0.0.0.0/0`, or `0.0.0.0/1` and `128.0.0.0/1`). A file that sends only part of it is refused, because the rest would leave by your own line. |
+| `PersistentKeepalive` | 0 to 600 seconds. 25 when the file has none or says off. |
+| `PreUp`, `PostUp`, `PreDown`, `PostDown` | Refused. These run commands on the worker. |
+| `Table`, `FwMark`, `SaveConfig` | Refused. The tunnel sets these itself. |
+| A second `[Peer]`, any other key or section | Refused. |
+
+The tunnel is the same tunnel as for the other kinds
+([How it works](#how-it-works)), with kernel WireGuard as its way out:
+
+- **Only WireGuard's own packets leave.** WireGuard marks the packets it sends
+  to the server, and the firewall lets out only those marked packets, only to
+  the server's address and port. An earner cannot set that mark, because it has
+  no `NET_ADMIN` in the tunnel. A copy that needs `NET_ADMIN` or `NET_RAW` runs
+  behind a gate ([Copies that need NET_ADMIN or NET_RAW](#copies-that-need-net_admin-or-net_raw)).
+- **The VPN's own network stays closed.** Private, link-local and tailnet
+  addresses are dropped before they reach the VPN, and so is all IPv6. The one
+  exception is the resolver from the file's `DNS` line: providers put it at a
+  private address inside the tunnel, so port 53 there is let through, and
+  nothing else at that address.
+- **It fails closed.** With the server down, no traffic goes anywhere. The
+  copies stay running and wait. When the tunnel stops, its WireGuard interface
+  is deleted with it, and the watchdog deletes it as it trips. If the server
+  has not answered for 3 minutes, the tunnel's ready file says so
+  (`"stale":true`), and it goes again at the next answer.
+- **UDP works.** WireGuard carries any IP traffic, so services that need UDP
+  can run through it. Inbound ports do not: a VPN server forwards no port to
+  you. Mysterium runs through it, as through a Tailscale exit node, after you
+  tick that nobody can reach it there.
+
+`scripts/vpn_leak_test.sh` proves this against a real Docker daemon and a
+WireGuard server of its own, with a made-up internet that never touches the
+real one. With the server stopped, wg0 deleted, the hold loop stopped or
+killed, or the firewall changed, the earner reaches nothing, and a capture on
+the tunnel's real interface sees only WireGuard's own packets to the server.
+The earner's own UDP to the server's port is caught there too. It reaches no
+LAN address, no gateway, nothing on the VPN's own network and no name that
+points at a private address, and a lookup of a random name never shows up as
+a plain DNS packet on the box. The same checks against a tunnel opened on
+purpose see the leak.
+
+The worker's host needs the `wireguard` kernel module. Linux has it built in
+since 5.6, and most NAS systems ship it. Where it is missing, the start fails
+with "this host cannot make a WireGuard interface". Load it with
+`modprobe wireguard` on the host, or use a SOCKS5 or HTTP proxy instead.
+
+Read your VPN provider's terms before you run earners through it. Some VPN
+providers forbid reselling or sharing the connection, and some earners forbid
+VPNs ([What runs through a proxy](#what-runs-through-a-proxy)).
+
 ## From the command line or an agent
 
 Everything on the page goes through the UI's API, so a script or an agent such
@@ -1043,6 +1135,14 @@ curl -s -H @"$AUTH" -X POST "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm/stop"
 curl -s -H @"$AUTH" -X POST "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm/start"
 curl -s -H @"$AUTH" -X DELETE "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm"
 )
+```
+
+A WireGuard proxy takes the whole file as one JSON string. `jq --rawfile`
+reads it from disk, so the private key is never on a command line:
+
+```bash
+jq -n --rawfile conf ./vpn-amsterdam.conf '{"name": "VPN Amsterdam", "kind": "wireguard", "wg_config": $conf}' |
+  curl -sf -H @"$AUTH" -H 'Content-Type: application/json' -X POST "$UI/api/proxies" --data @- | jq -er .id
 ```
 
 On the box itself, `docker ps -a --filter label=cashpilot.proxy=<id>` lists the tunnel

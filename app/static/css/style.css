@@ -1980,6 +1980,8 @@ a.svc-name:hover { text-decoration: underline; }
 @media (min-width: 769px) {
   .import-table td:not(:last-child) { white-space: nowrap; overflow-wrap: normal; }
 }
+/* .form-input fixes a 30px height; a WireGuard file needs its rows. */
+#proxy-wgconf { width: 100%; height: auto; padding: 8px; resize: vertical; font-size: var(--fs-2); }
 /* Two words that may wrap: kept on one line they widen a 320 px catalog table. */
 .badge-third-party { margin-left: 6px; font-weight: 600; white-space: normal; }
 .third-party-ack { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--radius); font-size: 0.85rem; }
