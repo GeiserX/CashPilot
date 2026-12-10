@@ -134,6 +134,7 @@ jobs:
       # passed: false, or is missing, and the pages show "not yet verified".
       # security-verify-stamp.yml and the test workflow are the checks that go red.
       - name: Install uv
+        continue-on-error: true
         uses: ./.github/actions/setup-uv
       - name: Generate security verification stamp
         continue-on-error: true
