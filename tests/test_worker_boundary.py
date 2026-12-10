@@ -481,29 +481,54 @@ def test_entrypoint_sets_a_private_umask_before_any_exec():
     assert "chmod 700 /data" in text
 
 
-def _restore_line() -> str:
+def _restore_block() -> str:
+    """The entrypoint's restore lines, from the mount list to the find."""
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
-    lines = [line for line in text.splitlines() if line.startswith("find /data ")]
-    assert len(lines) == 1, lines
-    return lines[0]
+    start = text.index("CP_DATA_MOUNTS=")
+    end = text.index("unset CP_DATA_MOUNTS")
+    assert text.count("find /data ") == 1
+    return text[start:end]
 
 
 def test_entrypoint_gives_restored_files_back_before_dropping_root():
     """Home Assistant restores an add-on's /data as root and never chowns it: the
     entrypoint hands root-owned folders and files back before su-exec."""
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
-    line = _restore_line()
-    assert "-xdev" in line and "-user 0" in line and "-links 1" in line
-    assert "-L" not in line.split() and "-follow" not in line
-    assert text.index(line) < text.index("exec su-exec")
+    block = _restore_block()
+    assert "-xdev" in block and "-user 0" in block and "-links 1" in block
+    assert "-L" not in block.split() and "-follow" not in block
+    assert "chown -h" not in block and "chown -R" not in block
+    assert text.index(block) < text.index("exec su-exec")
+
+
+def _run_restore(tmp_path, data, mountinfo=""):
+    """Run the real lines on a stand-in /data, owned by the test's user in place of
+    root, with chown recorded; returns what was handed back, relative to data."""
+    import os
+    import subprocess
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    record = tmp_path / "chowned"
+    record.write_text("")
+    (bin_dir / "chown").write_text(f'#!/bin/sh\nshift\nfor p in "$@"; do echo "$p" >> "{record}"; done\n')
+    (bin_dir / "chown").chmod(0o755)
+    info = tmp_path / "mountinfo"
+    info.write_text(mountinfo)
+    block = (
+        _restore_block()
+        .replace("/proc/self/mountinfo", str(info))
+        .replace("/data", str(data))
+        .replace("-user 0", f"-user {os.getuid()}")
+    )
+    subprocess.run(["sh", "-c", block], env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, check=True)
+    return {os.path.relpath(p, data) for p in record.read_text().splitlines()}
 
 
 def test_the_restore_line_skips_links(tmp_path):
-    """Run the real line on a stand-in /data, owned by the test's user in place of
-    root, with chown recorded: folders and single-link files are handed back; a
-    symlink or a hard link to a file elsewhere is not."""
+    """Folders and single-link files are handed back; a symlink or a hard link to
+    a file elsewhere is not."""
     import os
-    import subprocess
 
     data = tmp_path / "data"
     (data / "sub").mkdir(parents=True)
@@ -513,13 +538,27 @@ def test_the_restore_line_skips_links(tmp_path):
     outside.write_text("not the app's")
     (data / "symlink").symlink_to(outside)
     os.link(outside, data / "hardlink")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    record = tmp_path / "chowned"
-    (bin_dir / "chown").write_text(f'#!/bin/sh\nshift\nfor p in "$@"; do echo "$p" >> "{record}"; done\n')
-    (bin_dir / "chown").chmod(0o755)
-    line = _restore_line().replace("/data", str(data)).replace("-user 0", f"-user {os.getuid()}")
-    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
-    subprocess.run(["sh", "-c", line], env=env, check=True)
-    owned = {os.path.relpath(p, data) for p in record.read_text().split()}
+    owned = _run_restore(tmp_path, data)
     assert owned == {".", "sub", "cashpilot.db", os.path.join("sub", ".fernet_key")}
+
+
+def test_the_restore_line_skips_what_is_mounted_under_data(tmp_path):
+    """A host file or folder bound in under /data is not the app's: neither the
+    mount point nor anything below it is re-owned, whatever its device. The
+    mount points come from mountinfo, with its octal escapes decoded."""
+    data = tmp_path / "data"
+    (data / "exports" / "deep").mkdir(parents=True)
+    (data / "exports" / "deep" / "host.txt").write_text("h")
+    (data / "with space").mkdir()
+    (data / "tls.key").write_text("host key")
+    (data / "tls.key.bak").write_text("the app's")
+    (data / "cashpilot.db").write_text("db")
+    rows = [
+        f"1 0 0:1 / {data} rw - ext4 /dev/sda1 rw",
+        f"2 1 0:1 /srv/shared {data}/exports rw - ext4 /dev/sda1 rw",
+        f"3 1 0:2 /srv/key {data}/tls.key rw - ext4 /dev/sdb1 rw",
+        f"4 1 0:1 /srv/x {data}/with\\040space rw - ext4 /dev/sda1 rw",
+    ]
+    owned = _run_restore(tmp_path, data, "\n".join(rows) + "\n")
+    assert owned == {".", "cashpilot.db", "tls.key.bak"}, owned
+    assert not any(p.startswith("exports") for p in owned)
