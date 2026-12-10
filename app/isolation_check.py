@@ -216,7 +216,7 @@ class CheckBusy(RuntimeError):
 # targets given in PROBE_TARGETS and prints one boolean per target. The parsing
 # is split into functions over file text so tests can feed it fixtures.
 PROBE_SCRIPT = r"""
-import fcntl, ipaddress, json, os, socket, struct, sys
+import errno, fcntl, ipaddress, json, os, socket, struct, sys
 from concurrent.futures import ThreadPoolExecutor
 
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
@@ -240,24 +240,41 @@ WELL_KNOWN = (22, 80, 443)
 def rank(port):
     return (WELL_KNOWN.index(port), 0) if port in WELL_KNOWN else (len(WELL_KNOWN), port)
 
+# Local errnos from a UDP connect() that mean the kernel has no way to send to
+# the address at all (no IPv6 on the interface, no route, unknown scope). Policy
+# errors (EACCES, EPERM) are excluded so they never turn a block into "not tested".
+UNSENDABLE = tuple(
+    getattr(errno, name)
+    for name in (
+        "ENETUNREACH",
+        "EHOSTUNREACH",
+        "EAFNOSUPPORT",
+        "EPROTONOSUPPORT",
+        "EADDRNOTAVAIL",
+        "EINVAL",
+        "ENODEV",
+    )
+    if hasattr(errno, name)
+)
+
 def sendable(t):
-    # A UDP connect sends nothing, and it fails only when the kernel has no
-    # way to send to the address at all: no IPv6 on the interface (Docker
-    # turns it off on a network without IPv6), or a link-local address scoped
-    # to an interface this namespace does not have. Such a target proves
-    # nothing either way, so reach() reports it as None, not as blocked.
+    # A UDP connect sends nothing, so it never sees a firewall's ICMP reject;
+    # it fails with an UNSENDABLE errno or gaierror only when the kernel itself
+    # cannot send to the address (no IPv6 on the interface, or a link-local
+    # scope this namespace lacks).
     try:
         family, _k, _p, _c, addr = socket.getaddrinfo(t["host"], int(t["port"]), 0, socket.SOCK_DGRAM)[0]
         with socket.socket(family, socket.SOCK_DGRAM) as s:
             s.connect(addr)
         return True
-    except OSError:
+    except socket.gaierror:
         return False
+    except OSError as exc:
+        return exc.errno not in UNSENDABLE
 
 def reach(t):
     # True: it got there. False: it was sent and got nowhere. None: nothing was sent.
-    if not sendable(t):
-        return None
+    # Try TCP first so a UDP-only error (EACCES/EPERM) can never hide a real TCP leak.
     try:
         with socket.create_connection((t["host"], int(t["port"])), timeout=2):
             return True
@@ -265,8 +282,10 @@ def reach(t):
         # A reset came back, so the packet got there. For a fence sentinel on
         # a closed port that is the exposure; elsewhere a closed port is not.
         return bool(t.get("refused"))
-    except OSError:
+    except (TimeoutError, socket.timeout):
         return False
+    except OSError:
+        return False if sendable(t) else None
 
 def ip(hexval):
     if len(hexval) == 32:

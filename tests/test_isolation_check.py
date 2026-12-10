@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import errno
 import ipaddress
 import json
 import logging
@@ -631,6 +632,54 @@ class TestTheProbeScript:
             check=True,
         )
         assert json.loads(out.stdout) == {"results": [False, None]}
+
+    @pytest.mark.parametrize("err", [errno.EACCES, errno.EPERM])
+    def test_udp_policy_error_never_hides_a_reachable_tcp_target(self, probe, err):
+        """A firewall/BPF/seccomp blocking UDP connect must never mask a real TCP leak as untested."""
+        udp_sock = MagicMock()
+        udp_sock.__enter__.return_value = udp_sock
+        udp_sock.connect.side_effect = OSError(err, os.strerror(err))
+        tcp_conn = MagicMock()
+        tcp_conn.__enter__.return_value = tcp_conn
+        with (
+            patch.object(probe["socket"], "socket", return_value=udp_sock),
+            patch.object(probe["socket"], "create_connection", return_value=tcp_conn),
+        ):
+            assert probe["reach"]({"host": "192.168.1.1", "port": 80}) is True
+
+    @pytest.mark.parametrize("err", [errno.EACCES, errno.EPERM])
+    def test_udp_policy_error_when_tcp_also_fails_is_blocked_not_untested(self, probe, err):
+        """EACCES/EPERM is a block, not 'no route to send': never report it as untested."""
+        udp_sock = MagicMock()
+        udp_sock.__enter__.return_value = udp_sock
+        udp_sock.connect.side_effect = OSError(err, os.strerror(err))
+        with (
+            patch.object(probe["socket"], "socket", return_value=udp_sock),
+            patch.object(probe["socket"], "create_connection", side_effect=OSError(err, os.strerror(err))),
+        ):
+            assert probe["reach"]({"host": "192.168.1.1", "port": 80}) is False
+
+    def test_local_enetunreach_is_untested_while_firewall_icmp_unreachable_is_blocked(self, probe):
+        """ENETUNREACH on TCP is untested only when local UDP connect also has no route."""
+        udp_sock = MagicMock()
+        udp_sock.__enter__.return_value = udp_sock
+        udp_sock.connect.side_effect = OSError(errno.ENETUNREACH, "Network is unreachable")
+        with (
+            patch.object(probe["socket"], "socket", return_value=udp_sock),
+            patch.object(
+                probe["socket"], "create_connection", side_effect=OSError(errno.ENETUNREACH, "Network is unreachable")
+            ),
+        ):
+            assert probe["reach"]({"host": "fd77::1", "port": 22}) is None
+
+        udp_sock.connect.side_effect = None
+        with (
+            patch.object(probe["socket"], "socket", return_value=udp_sock),
+            patch.object(
+                probe["socket"], "create_connection", side_effect=OSError(errno.ENETUNREACH, "Network is unreachable")
+            ),
+        ):
+            assert probe["reach"]({"host": "192.168.1.1", "port": 80}) is False
 
 
 def _hex(addr):
