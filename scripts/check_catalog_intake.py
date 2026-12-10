@@ -66,6 +66,8 @@ TERMS_KEYS = {"url", "checked", "vm", "vm_quote"}
 CASHOUT_METHODS = {"redirect", "api", "manual", "auto"}  # services/_schema.yml
 PAYOUT_MODELS = {"external", "internal", "minted", "unknown"}
 SCAFFOLD_MARK = "TODO(scaffold)"
+# One os/arch[/variant] per item, as `docker manifest inspect` lists them.
+PLATFORM = re.compile(r"linux/[a-z0-9]+(?:/v[0-9]+)?")
 
 #: A digest-pinned reference: anything, then @sha256: and 64 hex digits.
 _DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -164,6 +166,10 @@ def intake_findings(data: dict, guides_dir: pathlib.Path, *, new: bool = True) -
     docker = data.get("docker") if isinstance(data.get("docker"), dict) else {}
     if (docker.get("image") or docker.get("image_by_arch")) and not docker.get("platforms"):
         out.append("docker.platforms must list what the registry publishes for the image")
+    elif docker.get("image") or docker.get("image_by_arch"):
+        odd = [p for p in docker.get("platforms") or [] if not (isinstance(p, str) and PLATFORM.fullmatch(p))]
+        if odd:
+            out.append(f"docker.platforms has {odd[0]!r}: one platform per item, such as linux/amd64 or linux/arm/v7")
 
     ref = data.get("referral") or {}
     if not isinstance(ref, dict):
@@ -313,7 +319,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     baseline = load_baseline(args.baseline)
-    before = slugs_at(args.base, args.services) if args.base else None
+    before = None
+    if args.base:
+        try:
+            before = slugs_at(args.base, args.services)
+        except ValueError:
+            parser.error(f"--base needs --services inside this checkout, not {args.services}")
+        except subprocess.CalledProcessError as exc:
+            parser.error(f"--base {args.base}: git cannot list services/ there: {exc.stderr.strip()}")
     findings = check(args.services, args.guides, baseline, before)
     for finding in findings:
         print(finding)

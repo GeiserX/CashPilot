@@ -148,11 +148,12 @@ def test_a_quoted_marker_is_not_issue_history():
         [
             {"title": "x", "body": "Like <!-- competitor-watch:quoted --> this.\n\nMore text."},
             {"title": "x", "body": "Opened by the watcher.\n\n<!-- competitor-watch:real -->\n"},
+            {"title": "x", "body": "Opened.\r\n\r\n<!-- competitor-watch:crlf -->\r\n\r\nUpdate: a note added later."},
         ],
         [],
     ]
     issues._call = lambda method, url, payload=None: pages.pop(0)
-    assert issues.opened_keys() == {"real"}
+    assert issues.opened_keys() == {"real", "crlf"}
 
 
 def test_a_broken_rival_layout_is_a_read_failure_not_a_crash(tmp_path):
@@ -200,6 +201,7 @@ def test_a_failed_read_keeps_the_last_overlap_page(tmp_path, monkeypatch):
     page.write_text("last complete table\n", encoding="utf-8")
     monkeypatch.setattr(watch, "OVERLAP_DOC", page)
     monkeypatch.setattr(watch, "ROOT", tmp_path)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)  # keep the fake report out of CI's job summary
     for rival in watch.RIVALS:
         (tmp_path / "f" / rival.key).mkdir(parents=True)
     rc = watch.run(["--fixtures", str(tmp_path / "f"), "--services", str(ROOT / "services"), "--write"])

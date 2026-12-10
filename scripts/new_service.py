@@ -163,7 +163,9 @@ def _entry() -> dict:
 
 def test_{ident}_passes_every_intake_rule():
     assert "TODO(scaffold)" not in ENTRY.read_text(encoding="utf-8")
-    assert intake.intake_findings(_entry(), ROOT / "docs" / "guides") == []
+    # new=False: once admitted, the entry may be retired (CI's --base run
+    # refuses a provider added as dead).
+    assert intake.intake_findings(_entry(), ROOT / "docs" / "guides", new=False) == []
 
 
 def test_{ident}_is_not_on_the_intake_baseline():
