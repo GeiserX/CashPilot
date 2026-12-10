@@ -122,3 +122,102 @@ def test_version_skew_hint_says_the_product_name_throughout():
         " of CashPilotClub, for 25 hours), so part of what it checks on the node is unchecked. Update CashPilotClub"
         " on attic-nas and here to the same version."
     ]
+
+
+# --- In process, so coverage sees every renamed line ---------------------------
+
+
+def test_state_backup_cli_help_in_process(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as done:
+        state_backup._cli(["--help"])
+    assert done.value.code == 0
+    out = _words(capsys.readouterr().out)
+    assert "give CashPilotClub the public one" in out
+    assert "run it from the CashPilotClub image" in out
+    assert not OLD.search(out)
+
+
+def test_state_backup_cli_keygen_in_process(capsys):
+    assert state_backup._cli(["keygen"]) == 0
+    out = capsys.readouterr().out
+    assert "public key (paste this into CashPilotClub): " in out
+    assert not OLD.search(out)
+
+
+def test_every_bad_bundle_error_uses_the_product_name():
+    import json
+
+    import pytest
+
+    def framed(header: bytes) -> bytes:
+        return len(header).to_bytes(4, "big") + header
+
+    bad = {
+        "shorter than the length field": b"\x00\x01",
+        "a length past the end": (100).to_bytes(4, "big") + b"{}",
+        "a header that is not JSON": framed(b"\xff\xfe not json"),
+        "a header without the magic": framed(json.dumps({"magic": "other"}).encode()),
+    }
+    for why, bundle in bad.items():
+        with pytest.raises(state_backup.BackupError) as err:
+            state_backup.read_header(bundle)
+        assert str(err.value) == "Not a CashPilotClub backup bundle.", why
+
+
+def test_key_removal_refusal_in_the_database_layer():
+    from unittest.mock import patch
+
+    import pytest
+
+    from app import database
+
+    with (
+        patch.object(database, "encryption_key_status", lambda: {"removable": False}),
+        pytest.raises(ValueError) as err,
+    ):
+        database.remove_data_folder_key()
+    assert "only copy of a key CashPilotClub needs" in str(err.value)
+
+
+def test_key_reveal_prompt_uses_the_product_name():
+    from unittest.mock import AsyncMock, patch
+
+    from fastapi.testclient import TestClient
+
+    from app import database, deps
+
+    with (
+        patch.object(deps, "_require_owner", lambda r: {"uid": 1, "u": "owner", "r": "owner"}),
+        patch.object(database, "add_audit_event", AsyncMock()),
+    ):
+        res = TestClient(main.app).post("/api/settings/encryption-key/reveal", json={})
+    assert res.status_code == 403
+    assert res.json()["detail"]["message"] == (
+        "The key decrypts every credential CashPilotClub stores. Enter your password to show it."
+    )
+
+
+def test_deploy_target_refusal_names_the_desktop_app_in_its_message():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    import pytest
+    from fastapi import HTTPException
+
+    send = AsyncMock(return_value={"container_id": "x"})
+    with (
+        patch.object(main, "_worker_deploy_target", AsyncMock(return_value=("b" * 12, False))),
+        patch.object(main, "_worker_is_desktop", AsyncMock(return_value=True)),
+        patch.object(main, "_proxy_to_worker", send),
+        pytest.raises(HTTPException) as refused,
+    ):
+        asyncio.run(
+            main._send_worker_deploy(1, "honeygain", {"image": "honeygain/honeygain:latest"}, expected="a" * 12)
+        )
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error"] == "deploy_target_changed"
+    assert "CashPilotClub Desktop" in refused.value.detail["message"]
+    assert not OLD.search(refused.value.detail["message"])
+    send.assert_not_awaited()
