@@ -4568,7 +4568,7 @@ trees-app.referral.bonus.referee:
   text: "Bono de registro de $2"
   source: "c3a99b6ac7da"
 trees-app.disclosure.sells:
-  text: "Ancho de banda. Trees Research Inc. lo vende a su filial Proxidize Ltd, que revende el acceso a clientes empresariales para usos como estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda."
+  text: "Ancho de banda. Trees Research Inc. lo vende a su empresa afiliada Proxidize Ltd, que revende el acceso a clientes empresariales para usos como estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda."
   source: "fe7fd75e4e5d"
 trees-app.disclosure.third_party_traffic:
   text: "Sí. Tu dispositivo se convierte en un nodo de una red de proxies, y los sitios web ven el tráfico de los clientes de Proxidize como si viniera de tu dirección IP."
@@ -4580,7 +4580,7 @@ trees-app.disclosure.isp_risk:
   text: "Real. El tráfico de los clientes sale con tu IP, así que los sitios web pueden bloquearte o mostrarte comprobaciones de seguridad, y tu ISP puede enviarte avisos por abuso. Las condiciones advierten de que algunos ISP, caseros y empleadores restringen el ancho de banda compartido o el uso de proxies, y te hacen responsable de cumplir sus normas."
   source: "2d283e116ab6"
 trees-app.disclosure.account_rules:
-  text: "Una cuenta por persona, mayor de 18 años: nada de cuentas para otra persona, cuentas duplicadas ni compartir o vender una cuenta. Se pueden usar varios dispositivos con una cuenta, pero solo gana uno por red (dirección IP). Nada de autorreferidos, bots ni cuentas compradas para referidos. Los dispositivos deben ser tuyos o estar bajo tu control. Las condiciones prohíben las VPN, las máquinas virtuales, los emuladores, las granjas de dispositivos y las herramientas automáticas usadas para falsear tu ubicación, identidad, dispositivo o tráfico. No hay nada que reclamar automáticamente: cada cobro se solicita a mano."
+  text: "Una cuenta por persona, de 18 años o más: nada de cuentas para otra persona, cuentas duplicadas ni compartir o vender una cuenta. Se pueden usar varios dispositivos con una cuenta, pero solo gana uno por red (dirección IP). Nada de autorreferidos, bots ni cuentas compradas para referidos. Los dispositivos deben ser tuyos o estar bajo tu control. Las condiciones prohíben las VPN, las máquinas virtuales, los emuladores, las granjas de dispositivos y las herramientas automáticas usadas para falsear tu ubicación, identidad, dispositivo o tráfico. No hay nada que reclamar automáticamente: cada cobro se solicita a mano."
   source: "839cb17f6c30"
 trees-app.rating.cons.0.text:
   text: "Cada retirada paga una comisión de procesamiento que no es fija y depende del método y la región."
