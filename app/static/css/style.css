@@ -1523,6 +1523,8 @@ img { max-width: 100%; }
   font-style: italic;
   border-bottom: 1px dotted var(--border-color);
   cursor: help;
+  /* The product name is the longest word here; let it break in a narrow column. */
+  overflow-wrap: anywhere;
 }
 
 /* Irreplaceable state (CashPilot-e8u). The catalog's own wording is the
