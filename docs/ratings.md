@@ -274,7 +274,7 @@ What a cited con or pro may rest on:
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
 | Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
 | Earnings realism | Fair | Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless. Our estimate from the network hashrate, block reward and price on 2026-12-09 is about $0.02 a day for a 60 MH/s card before electricity, so earnings are small for most. |
-| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. Its terms name only Kryptex.com. |
+| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. Its terms identify the operator only by its website domain. |
 
 **Cons**
 
@@ -1040,7 +1040,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - Several Google Play reviewers say they cashed out between July and December 2026, for example "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out" (18 July).
-- Cash-outs start at $5 and can go to PayPal, a bank account or gift cards. [Source](https://www.trees.app/llms.txt), checked 2026-12-09.
+- Cash-outs start at $5 and can go to PayPal, a bank account or gift cards. [Source](https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees), checked 2026-12-09.
 - The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price comparison and search-results monitoring. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - The terms name the operator, Trees Research Inc., a Delaware corporation with an address in New York. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 
@@ -1611,7 +1611,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - ProxyRack publishes its own Docker image, proxyrack/pop, and accepts datacentre IPs at a lower rate. [Source](https://hub.docker.com/r/proxyrack/pop), checked 2026-11-04.
-- ProxyRack markets residential connections for web scraping, search analysis and ad verification.
+- ProxyRack markets residential connections for web scraping, search analysis and ad verification. [Source](https://www.proxyrack.com/blog/best-residential-proxies/), checked 2026-12-03.
 - ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen login details. [Source](https://help.proxyrack.com/en/articles/11325454-committed-to-ethical-and-secure-proxy-services), checked 2026-12-03.
 - ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service. [Source](https://www.proxyrack.com/terms-of-use/), checked 2026-12-03.
 - ProxyRack says it has run proxy networks since 2014. [Source](https://www.proxyrack.com/about/), checked 2026-12-03.
@@ -2232,8 +2232,8 @@ What a cited con or pro may rest on:
 
 **Cons**
 
-- The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount. [Source](https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards), checked 2026-11-27.
-- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token. [Source](https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards), checked 2026-11-04.
+- The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.
+- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token.
 - No $TENEO launch date, allocation or claim process had been confirmed by November 2026, after an earlier target of the second quarter of 2026 passed. [Source](https://blog.mexc.com/crypto-knowledge/teneo-airdrop-guide/), checked 2026-11-04.
 - Teneo says the traffic comes from vetted business customers and blocks private addresses and abuse-prone ports, but does not say how it vets those customers.
 - Teneo describes collecting connection and device data, including metadata from jobs run by the background browser. [Source](https://legal.teneo.pro/privacy), checked 2026-12-03.
