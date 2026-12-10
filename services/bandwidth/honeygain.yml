@@ -48,7 +48,7 @@ docker:
   network_mode: ""
   privileged: false
   # A copy can stay connected and get no work for days while the other copies
-  # stay busy. Only its traffic shows it, so CashPilot alerts on that.
+  # stay busy. Only its traffic shows it, so CashPilotClub alerts on that.
   traffic_stall:
     share: 0.05
     peer_min_mb_per_hour: 10

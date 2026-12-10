@@ -1,4 +1,4 @@
-# CashPilot Service Definition Schema
+# CashPilotClub Service Definition Schema
 # Each YAML file in services/ defines one income service.
 # This is the SINGLE SOURCE OF TRUTH — README, web UI, and guides all derive from these files.
 
@@ -60,7 +60,7 @@
 #     url: "https://provider.example/terms"   the provider's own page, https
 #     checked: "2026-12-09"                   quoted date it was read
 #     vm: allowed | refused | ambiguous       the VM verdict:
-#         refused    the terms ban virtual machines or virtualisation. CashPilot
+#         refused    the terms ban virtual machines or virtualisation. CashPilotClub
 #                    never places the provider in a Secure VM.
 #         ambiguous  the wording could mean either. Kept in the catalogue and
 #                    listed for a person to decide.
@@ -71,7 +71,7 @@
 # docker:
 #   image: Docker Hub image
 #   official: true (optional, default true) set to false when the image is
-#     maintained by a third party rather than the provider or CashPilot itself.
+#     maintained by a third party rather than the provider or CashPilotClub itself.
 #     The UI shows a "Third-party image" badge and requires an explicit
 #     confirmation checkbox before deploying when the service takes a secret
 #     (password, token or key).
@@ -116,7 +116,7 @@
 #         same format; a value in a format it cannot derive refuses the copy.
 #         Required on the key a device_link names.
 #       identifier: false (optional) the value names this device to the provider
-#         (a device name or id) without being a secret. CashPilot keeps the values
+#         (a device name or id) without being a secret. CashPilotClub keeps the values
 #         of these keys, and of per_device keys, in the owner-only identity list
 #         after the service is removed, so the owner can see and reuse them.
 #         Never on a secret key: the loader refuses that.
@@ -126,7 +126,7 @@
 #         that lives in a file in the service's own volume instead of this
 #         variable (app/wallet_seed.py). The worker that runs the service
 #         writes it there, creates a new one with the image's own command, or
-#         keeps the one there; CashPilot never stores it, and the container
+#         keeps the one there; CashPilotClub never stores it, and the container
 #         never gets the variable. The entry stays for clients that predate it.
 #         path: /data/node.yml   a file directly in a folder docker.volumes mounts
 #         key: recoveryPhrase    the YAML key the service reads the phrase from
@@ -171,7 +171,7 @@
 #                                         means is filled from that copy's env, ${HOST_ADDRESS}
 #                                         with the box's LAN address, ${WORKER_NAME} with
 #                                         the worker's name
-#         restart: false                  (optional) with window_hours, state failing: CashPilot
+#         restart: false                  (optional) with window_hours, state failing: CashPilotClub
 #                                         restarts a copy it deployed while the signal holds, at
 #                                         most once every 6 hours per copy. Only for a state you
 #                                         have seen a restart clear.
@@ -245,7 +245,7 @@
 #       count: 1           1 (default) | "all"
 #       rocm: false        amd only: also pass /dev/kfd
 #     Needs requirements.gpu: true and runtime: runc (gVisor cannot pass DRI
-#     through, and passes NVIDIA only with flags CashPilot does not set), and
+#     through, and passes NVIDIA only with flags CashPilotClub does not set), and
 #     cannot be used with network_mode: host. The image and every image_by_arch
 #     alternative must be pinned by SHA-256 digest. The worker refuses image
 #     overrides for GPU services. No docker.env key may start with
@@ -253,7 +253,7 @@
 #     NVIDIA_VISIBLE_DEVICES=void, and a grant's value is Docker's.
 #   privileged: false (optional, security-sensitive — grants the container full host device access)
 #   stop_timeout: 30 (optional, seconds to wait before SIGKILL on stop — default 30).
-#     Also set as the container's own stop timeout, so stops CashPilot does not
+#     Also set as the container's own stop timeout, so stops CashPilotClub does not
 #     send (a plain `docker stop`, Docker Desktop quitting, a host shutdown that
 #     does not pass its own timeout) get it too, and exported as stop_grace_period.
 #   entrypoint: ["/bin/sh", "-c", "..."] (optional, list of strings) replaces the
@@ -384,7 +384,7 @@
 #     Set ONLY when the provider explicitly forbids containers/VMs/servers for
 #     its own software. This is the strongest verdict the preflight can give:
 #     the outcome is a terminated account with the pending balance cancelled,
-#     and CashPilot deploying the service as a container IS the violation.
+#     and CashPilotClub deploying the service as a container IS the violation.
 #     Requires a first-party source; never infer it from a residential-IP rule.
 #   proxy_prohibited:  (optional)
 #     source: "https://..."  (the provider's own terms that say so)
@@ -421,7 +421,7 @@
 # cashout:
 #   method: redirect | api | manual | auto
 #     - redirect: user clicks through to service dashboard to request payout
-#     - api: CashPilot can trigger payout via API (rare)
+#     - api: CashPilotClub can trigger payout via API (rare)
 #     - manual: instructions only (e.g. crypto claim, no dashboard)
 #     - auto: payouts happen automatically; no user action needed
 #   dashboard_url: "https://service.com/dashboard/earnings"
@@ -442,7 +442,7 @@
 #   where the funds live and whether there is an address at all (CashPilot-luj).
 #
 #   model: external | internal | minted | unknown        (REQUIRED)
-#     - external: the USER supplies an address they already own. CashPilot never
+#     - external: the USER supplies an address they already own. CashPilotClub never
 #         holds a key. There IS an address to show.
 #     - internal: the service keeps an off-chain balance and pays out on
 #         request. There is NO address to register, and no chain to watch, until
@@ -515,7 +515,7 @@
 #   waiting" panel and pushed (app/obligations.py, docs/reminders.md). A rule with a
 #   fixed date also shows in the dashboard bell, to every user of the service (deployed,
 #   external, or a balance), from its first warning until the date passes. Encode only a
-#   rule the provider's own terms or docs state, with a signal CashPilot already has.
+#   rule the provider's own terms or docs state, with a signal CashPilotClub already has.
 #   A bad entry is dropped with a warning and the service still loads; CI fails on it.
 #   - id: claim-stage2-usdc        # kebab-case, unique in the file. NEVER rename it:
 #                                  # the done state and the push dedupe key on it.
@@ -556,7 +556,7 @@
 #                      when there is no increase; runs while the balance is above 0
 #       last_payout    the last payout, or the first reading when there is none;
 #                      runs while the balance is above 0
-#     A clock that started before CashPilot's first reading says "or earlier".
+#     A clock that started before CashPilotClub's first reading says "or earlier".
 #   Two reminders need no YAML: cash-out (the balance reached cashout.min_amount and
 #   at least $5; not for method: auto) and credential expiry.
 

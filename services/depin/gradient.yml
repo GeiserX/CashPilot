@@ -62,7 +62,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -84,7 +84,7 @@ rating:
       not find evidence that it paid out earlier points.
     payout_terms: No token, launch date or conversion rate announced
     account_safety: We did not establish a recurring pattern of points forfeited at cash-out.
-    terms_fit: CashPilot does not run Gradient. The Sentry Node beta used a browser extension.
+    terms_fit: CashPilotClub does not run Gradient. The Sentry Node beta used a browser extension.
     privacy: Gradient’s legacy guide describes the extension’s peer connections. We could not confirm
       all the data it collected.
     identity_checks: The legacy guide documents account setup. We did not find a Sentry Node cash-out

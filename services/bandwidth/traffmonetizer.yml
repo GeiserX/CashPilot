@@ -21,7 +21,7 @@ referral:
 docker:
   image: traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4
   # Docker Hub labels every tag of this image linux/amd64, including the two
-  # real ARM builds, so Docker cannot pick them itself. CashPilot chooses the
+  # real ARM builds, so Docker cannot pick them itself. CashPilotClub chooses the
   # tag from the architecture the worker reports.
   image_by_arch:
     arm64: traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721

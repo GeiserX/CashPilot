@@ -70,7 +70,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -93,7 +93,7 @@ rating:
     payout_terms: The terms describe requesting a payout once you reach the minimum. The FAQ describes
       automatic monthly payouts.
     account_safety: Wipter can keep unpaid earnings when it terminates an account for suspected violations.
-    terms_fit: CashPilot does not run Wipter. Its FAQ says it accepts hosting connections.
+    terms_fit: CashPilotClub does not run Wipter. Its FAQ says it accepts hosting connections.
     traffic_transparency: Wipter describes uses such as website testing. Its terms leave customer checks
       unexplained.
     privacy: Wipter’s privacy policy lists account details, device information and location.

@@ -96,7 +96,7 @@ payout:
 collector:
   type: manual
   notes: >-
-    Check your balance on the Kryptex Pool page for your address. CashPilot
+    Check your balance on the Kryptex Pool page for your address. CashPilotClub
     does not read Kryptex Pool balances yet.
 
 disclosure:
@@ -128,7 +128,7 @@ rating:
       for 90 days loses unpaid earnings.
     account_safety: Quai uses direct wallet payouts. We checked the inactive-wallet policy and public
       reviews for how the pool handles restrictions at cash-out.
-    terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
+    terms_fit: CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS.
     traffic_transparency: Kryptex documents the TLS endpoint where SRBMiner-Multi submits Quai shares.
     privacy: The miner is closed source. Kryptex sees your Quai address, worker name and IP address.
     identity_checks: Kryptex Pool accepts a public Quai address with no account.

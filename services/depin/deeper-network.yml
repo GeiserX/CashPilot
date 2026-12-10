@@ -64,7 +64,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -87,7 +87,7 @@ rating:
     payout_terms: Deeper Connect earns DPR tokens. Converting them to cash requires an exchange.
     account_safety: The device terms permit account closure. We did not find what happens to unpaid rewards
       or a repeated pattern of cash-out bans.
-    terms_fit: CashPilot does not run Deeper Network. Use a Deeper Connect device.
+    terms_fit: CashPilotClub does not run Deeper Network. Use a Deeper Connect device.
     traffic_transparency: Deeper Network says other users can use your connection. The terms do not explain
       how those users are screened.
     privacy: The device terms and security FAQ describe no central traffic logs and separate local logs.

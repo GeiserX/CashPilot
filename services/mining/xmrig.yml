@@ -4,7 +4,7 @@ category: mining
 status: beta
 website: https://xmrig.com
 description: >-
-  Mine Monero with your CPU. CashPilot runs XMRig, and your chosen pool pays
+  Mine Monero with your CPU. CashPilotClub runs XMRig, and your chosen pool pays
   Monero to your public payout address. XMRig uses 1% of hashing time to support
   its developers. Electricity can cost more than the XMR you earn.
 short_description: Mine Monero with your CPU and your choice of pool
@@ -141,7 +141,7 @@ collector:
   type: manual
   notes: >-
     Check your balance on your pool's website. To track unpaid balances from
-    SupportXMR in CashPilot, add its pool entry with the same Monero address.
+    SupportXMR in CashPilotClub, add its pool entry with the same Monero address.
 
 disclosure:
   sells: compute
@@ -169,7 +169,7 @@ rating:
     payout_terms: The pool sets its payout threshold and any payout fee.
     account_safety: We checked XMRig's pool documentation. Enforcement and forfeiture depend on the pool
       you choose.
-    terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
+    terms_fit: CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS.
     traffic_transparency: The miner submits shares to pools over outbound connections.
     privacy: The source is public. The pool sees your payout address, worker name and IP address.
     identity_checks: MoneroOcean and SupportXMR let workers connect with a public Monero address.

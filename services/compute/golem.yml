@@ -43,7 +43,7 @@ earnings:
   monthly_high: 50
   currency: USD
   per: "device"
-  notes: "Earnings depend on hardware, pricing, and task demand. CPU-only nodes earn less. GPU nodes earn more but require NVIDIA. Set up the Yagna provider agent on Linux outside CashPilot, using Golem's Docker image or a direct installation. Payments on Polygon in GLM tokens."
+  notes: "Earnings depend on hardware, pricing, and task demand. CPU-only nodes earn less. GPU nodes earn more but require NVIDIA. Set up the Yagna provider agent on Linux outside CashPilotClub, using Golem's Docker image or a direct installation. Payments on Polygon in GLM tokens."
 
 cashout:
   method: redirect
@@ -63,7 +63,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -84,7 +84,7 @@ rating:
     payout_record: Payments are on-chain per task; we have no provider of our own to report.
     payout_terms: Golem jobs pay in GLM on Polygon or Ethereum.
     account_safety: There is no account to ban.
-    terms_fit: CashPilot does not run Golem. Operators set up their own provider node.
+    terms_fit: CashPilotClub does not run Golem. Operators set up their own provider node.
     traffic_transparency: Golem explains how customers send workloads to providers. The public network
       is open to anyone.
     privacy: Open-source provider agent, yagna (GPL-3.0)

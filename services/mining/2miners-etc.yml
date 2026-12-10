@@ -5,7 +5,7 @@ status: beta
 website: https://etc.2miners.com/
 description: >
   Track the unpaid Ethereum Classic balance 2Miners holds for your public
-  ETC payout address. Run your own miner and point it at the pool. CashPilot
+  ETC payout address. Run your own miner and point it at the pool. CashPilotClub
   reads the balance and asks you to confirm payouts when the balance drops.
 short_description: Ethereum Classic mining pool, tracked by your payout address
 
@@ -66,7 +66,7 @@ payout:
   notes: >
     The unpaid balance is accrued at 2Miners. The wallet balance is a
     separate read from Ethereum Classic. Check your wallet for the amount
-    you received before confirming a payout in CashPilot.
+    you received before confirming a payout in CashPilotClub.
 
 disclosure:
   sells: compute

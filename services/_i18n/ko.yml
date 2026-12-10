@@ -5,8 +5,8 @@
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/ko.yml --restamp '<key>'
 2miners-etc.description:
-  text: "2Miners가 공개 ETC 지급 주소에 대해 보유하고 있는 미지급 Ethereum Classic 잔액을 추적합니다. 직접 채굴기를 실행하고 풀을 가리키도록 설정하십시오. CashPilot은 잔액을 읽고, 잔액이 줄어들면 지급을 확인하도록 요청합니다.\n"
-  source: "747461faaaff"
+  text: "2Miners가 공개 ETC 지급 주소에 대해 보유하고 있는 미지급 Ethereum Classic 잔액을 추적합니다. 직접 채굴기를 실행하고 풀을 가리키도록 설정하십시오. CashPilotClub은 잔액을 읽고, 잔액이 줄어들면 지급을 확인하도록 요청합니다.\n"
+  source: "67292a2ffc42"
 2miners-etc.short_description:
   text: "Ethereum Classic 채굴 풀, 지급 주소로 추적"
   source: "9a19622426b4"
@@ -20,8 +20,8 @@
   text: "선택한 기준액에 도달하면 2Miners가 자동으로 주소에 지급합니다. ETC 지급의 최저 기준액은 0.1 ETC입니다.\n"
   source: "67ca63927abf"
 2miners-etc.payout.notes:
-  text: "미지급 잔액은 2Miners에 누적됩니다. 지갑 잔액은 Ethereum Classic에서 별도로 읽습니다. CashPilot에서 지급을 확인하기 전에 지갑에서 받은 금액을 확인하십시오.\n"
-  source: "72e95aebfc18"
+  text: "미지급 잔액은 2Miners에 누적됩니다. 지갑 잔액은 Ethereum Classic에서 별도로 읽습니다. CashPilotClub에서 지급을 확인하기 전에 지갑에서 받은 금액을 확인하십시오.\n"
+  source: "5443d2646c8c"
 2miners-etc.collector.credential_hint:
   text: "채굴기가 2Miners에서 사용하는 공개 Ethereum Classic 지급 주소를 입력하십시오. 주소는 <b>0x</b>로 시작합니다. 워커 이름은 넣지 마십시오.\n"
   source: "70b5e684377a"
@@ -212,8 +212,8 @@ bitping.rating.pros.3.text:
   text: "Bitping은 신규 고객이나 대량 사용 고객의 신원 또는 사업체를 확인할 수 있습니다. 약관은 스팸, 피싱, 무단 테스트를 금지합니다."
   source: "ed18d77e904e"
 blockcast.description:
-  text: "Blockcast BEACON은 Blockcast 방송 CDN 네트워크를 위한 텔레메트리 및 도달성 노드로, 아웃바운드 연결만 사용합니다. 포인트만 적립됩니다. Blockcast 문서에 따르면 보상 적립과 추적은 곧 제공될 예정이며 아직 토큰은 출시되지 않았습니다. CashPilot은 BEACON만 표시합니다(RELAY는 절대 표시하지 않습니다. RELAY는 스테이크와 인바운드 포트 53, 80, 443, 2268이 필요하며 LAN 차단벽을 깨뜨립니다). 공식 Docker Compose 스택이 형제 컨테이너를 띄우려고 /var/run/docker.sock을 root로 마운트하여 CashPilot의 소켓 프록시 보안 기준과 충돌하므로, CashPilot은 Blockcast를 직접 배포하지 않습니다."
-  source: "90939cf8addf"
+  text: "Blockcast BEACON은 Blockcast 방송 CDN 네트워크를 위한 텔레메트리 및 도달성 노드로, 아웃바운드 연결만 사용합니다. 포인트만 적립됩니다. Blockcast 문서에 따르면 보상 적립과 추적은 곧 제공될 예정이며 아직 토큰은 출시되지 않았습니다. CashPilotClub은 BEACON만 표시합니다(RELAY는 절대 표시하지 않습니다. RELAY는 스테이크와 인바운드 포트 53, 80, 443, 2268이 필요하며 LAN 차단벽을 깨뜨립니다). 공식 Docker Compose 스택이 형제 컨테이너를 띄우려고 /var/run/docker.sock을 root로 마운트하여 CashPilotClub의 소켓 프록시 보안 기준과 충돌하므로, CashPilotClub은 Blockcast를 직접 배포하지 않습니다."
+  source: "151174c60229"
 blockcast.short_description:
   text: "아웃바운드 전용 DePIN 비콘 노드(포인트만, 직접 관리, RELAY 없음)"
   source: "279a5545f4bc"
@@ -230,8 +230,8 @@ blockcast.payout.notes:
   text: "아직 토큰이나 출금 방법은 출시되지 않았습니다. 등록한 BEACON이 24시간 동안 온라인 상태를 유지하면 보상 포인트가 쌓이기 시작합니다."
   source: "28caaa574671"
 blockcast.requirements.note:
-  text: "BEACON 전용입니다(아웃바운드 전용, 인바운드 포트 없음. RELAY 모드는 절대 켜지 마십시오). blockcastd가 beacond와 control-proxy를 실행하려고 /var/run/docker.sock을 root로 마운트하여 CashPilot의 비특권 컨테이너 기준과 충돌하므로, Blockcast/beacon-docker-compose로 직접 관리합니다. `blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 브라우저에서 한 번 등록해야 합니다."
-  source: "695e731cfe82"
+  text: "BEACON 전용입니다(아웃바운드 전용, 인바운드 포트 없음. RELAY 모드는 절대 켜지 마십시오). blockcastd가 beacond와 control-proxy를 실행하려고 /var/run/docker.sock을 root로 마운트하여 CashPilotClub의 비특권 컨테이너 기준과 충돌하므로, Blockcast/beacon-docker-compose로 직접 관리합니다. `blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 브라우저에서 한 번 등록해야 합니다."
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "네트워크 도달성 및 CDN 텔레메트리 신호(BEACON 모드 전용)."
   source: "b4d93bb03f41"
@@ -242,8 +242,8 @@ blockcast.disclosure.data_collected:
   text: "노드의 Hardware ID, Challenge Key 등록 정보, 브라우저 위치(등록 페이지가 위치 접근 권한을 요청합니다), 공인 IP 주소, 그리고 Blockcast 컨트롤러로 전송되는 아웃바운드 네트워크 측정 텔레메트리."
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
-  text: "BEACON 전용 모드에서는 낮습니다(아웃바운드 전용, 인바운드 포트 없음). RELAY 모드는 포트 53, 80, 443, 2268을 열고 CDN 트래픽을 제공하므로 CashPilot은 이를 거부합니다."
-  source: "7ddb7b883bf9"
+  text: "BEACON 전용 모드에서는 낮습니다(아웃바운드 전용, 인바운드 포트 없음). RELAY 모드는 포트 53, 80, 443, 2268을 열고 CDN 트래픽을 제공하므로 CashPilotClub은 이를 거부합니다."
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "`blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 app.blockcast.network에 각 BEACON을 등록하십시오. 포인트는 24시간 온라인 이후 시작됩니다."
   source: "51c8a4248e24"
@@ -275,8 +275,8 @@ bytebenefit.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 bytebenefit.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "추천한 사용자의 트래픽 수익 20%"
   source: "096a1e669ce2"
@@ -485,8 +485,8 @@ dawn.cashout.notes:
   text: "확장 프로그램은 작동하지만 완성도가 낮습니다. Black Box 하드웨어가 발표되었습니다. 나중에 다시 확인하십시오."
   source: "45ccbe07d490"
 dawn.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 dawn.rating.cons.0.text:
   text: "Dawn 약관은 검증자 포인트를 교환하거나 토큰으로 분배받을 수 있는 보장된 경로를 제시하지 않습니다."
   source: "db9270240861"
@@ -527,8 +527,8 @@ deeper-network.payment.frequency:
   text: "지속적"
   source: "04f13cecbc50"
 deeper-network.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "기기 판매에 대한 수수료"
   source: "571e7524161f"
@@ -554,8 +554,8 @@ deeper-network.rating.pros.1.text:
   text: "Deeper Network는 2026년 말에도 하드웨어와 보상에 관한 작업을 계속 보고했습니다."
   source: "3247517e52f3"
 earnapp.description:
-  text: "Bright Data의 EarnApp을 사용하면 사용하지 않는 대역폭을 판매하여 패시브 인컴을 얻을 수 있습니다. Bright Data는 세계 최대의 프록시 네트워크로, Fortune 500 기업의 데이터 수집을 지원합니다. CashPilot은 자체 이미지로 실행하며, 이 이미지는 첫 시작 시 Bright Data의 CDN에서 고정된 EarnApp 빌드를 내려받아 sha256을 확인한 뒤 UUID만으로 라이트 모드에서 실행합니다.\n"
-  source: "ae6a864e8bbb"
+  text: "Bright Data의 EarnApp을 사용하면 사용하지 않는 대역폭을 판매하여 패시브 인컴을 얻을 수 있습니다. Bright Data는 세계 최대의 프록시 네트워크로, Fortune 500 기업의 데이터 수집을 지원합니다. CashPilotClub은 자체 이미지로 실행하며, 이 이미지는 첫 시작 시 Bright Data의 CDN에서 고정된 EarnApp 빌드를 내려받아 sha256을 확인한 뒤 UUID만으로 라이트 모드에서 실행합니다.\n"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "대역폭 공유 - Bright Data 운영"
   source: "1b9f049172c9"
@@ -605,8 +605,8 @@ earnapp.disclosure.account_rules:
   text: "EarnApp은 계정당 기기 수에 제한이 없습니다. 같은 공인 IP에 있는 기기는 수익을 늘리지 않습니다. EarnApp 고객센터는 Docker 컨테이너, 가상 머신, 호스팅 서비스, 홈 서버를 엄격히 금지하며, 그렇게 실행하는 것이 발견된 계정은 통지 없이 해지되고 대기 중인 지급이 취소된다고 밝힙니다."
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
-  text: "EarnApp 고객센터에 따르면 Docker 컨테이너, 가상 머신, 호스팅 서비스 또는 홈 서버에 설치하는 것은 엄격히 금지되어 있는데, CashPilot은 바로 그렇게 실행합니다."
-  source: "f37a60bfdb30"
+  text: "EarnApp 고객센터에 따르면 Docker 컨테이너, 가상 머신, 호스팅 서비스 또는 홈 서버에 설치하는 것은 엄격히 금지되어 있는데, CashPilotClub은 바로 그렇게 실행합니다."
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "같은 도움말 문서에 따르면 그렇게 실행하는 것이 발견된 계정은 통지 없이 해지되고 대기 중인 지급이 취소됩니다."
   source: "a800fa42ea79"
@@ -734,8 +734,8 @@ ebesucher.cashout.notes:
   text: "PayPal 또는 은행 송금으로 유로 지급."
   source: "abf928e1d583"
 ebesucher.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 ebesucher.rating.cons.0.text:
   text: "약관에 따르면 eBesucher는 규칙 위반을 발견하면 수익을 동결하거나 지급된 크레딧을 회수할 수 있습니다."
   source: "bacd195a0667"
@@ -785,8 +785,8 @@ flux.payment.frequency:
   text: "블록 보상"
   source: "590433237f8a"
 flux.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -821,8 +821,8 @@ golem.short_description:
   text: "탈중앙화 컴퓨팅 마켓플레이스 - Yagna 에이전트로 GLM 토큰 적립"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "수익은 하드웨어, 가격, 작업 수요에 따라 다릅니다. CPU 전용 노드는 덜 법니다. GPU 노드는 더 많이 벌지만 NVIDIA가 필요합니다. CashPilot 외부의 Linux 환경에서 Yagna 제공자 에이전트를 설정합니다. Golem의 Docker 이미지를 사용하거나 직접 설치할 수 있습니다. 지급은 Polygon에서 GLM 토큰으로 이루어집니다."
-  source: "bdbc739c771a"
+  text: "수익은 하드웨어, 가격, 작업 수요에 따라 다릅니다. CPU 전용 노드는 덜 법니다. GPU 노드는 더 많이 벌지만 NVIDIA가 필요합니다. CashPilotClub 외부의 Linux 환경에서 Yagna 제공자 에이전트를 설정합니다. Golem의 Docker 이미지를 사용하거나 직접 설치할 수 있습니다. 지급은 Polygon에서 GLM 토큰으로 이루어집니다."
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "작업 완료 시마다"
   source: "1036d0c453bb"
@@ -830,8 +830,8 @@ golem.cashout.notes:
   text: "GLM 토큰을 적립합니다. 제공자 설정에서 지급 지갑을 설정하십시오."
   source: "b796f82bcc3a"
 golem.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -965,8 +965,8 @@ helium.payment.frequency:
   text: "에포크 단위"
   source: "75743e03bad2"
 helium.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "HIP 149로 2026년 7월 6일 Proof-of-Coverage 보상이 종료되었습니다. IoT 핫스팟은 이제 전송한 데이터에 대해서만 벌며, 114,000개가 넘는 핫스팟이 데이터를 전혀 전송하지 않았습니다."
   source: "e05c0111696f"
@@ -986,8 +986,8 @@ helium.rating.pros.1.text:
   text: "Helium은 여러 LoRaWAN 게이트웨이를 보상을 받는 핫스팟으로 운영하기 위한 서버 구성을 공개합니다."
   source: "5b8501af73da"
 herominers-kas.description:
-  text: "HeroMiners가 공개 지급 주소에 대해 보유하고 있는 미지급 Kaspa 잔액을 추적합니다. 직접 Kaspa 채굴기를 실행하고 풀을 가리키도록 설정하십시오. CashPilot은 풀 잔액을 읽고, 잔액이 줄어들면 지급을 확인하도록 요청합니다.\n"
-  source: "d27cc4c96f02"
+  text: "HeroMiners가 공개 지급 주소에 대해 보유하고 있는 미지급 Kaspa 잔액을 추적합니다. 직접 Kaspa 채굴기를 실행하고 풀을 가리키도록 설정하십시오. CashPilotClub은 풀 잔액을 읽고, 잔액이 줄어들면 지급을 확인하도록 요청합니다.\n"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Kaspa 채굴 풀, 지급 주소로 추적"
   source: "92c5784dcf30"
@@ -1001,8 +1001,8 @@ herominers-kas.cashout.notes:
   text: "선택한 기준액에 도달하면 HeroMiners가 자동으로 주소에 지급합니다. 최저 기준액은 1 KAS입니다.\n"
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
-  text: "잔액은 HeroMiners에 누적됩니다. CashPilot에서 지급을 확인하기 전에 지갑에서 받은 금액을 확인하십시오.\n"
-  source: "547b95fc6f1f"
+  text: "잔액은 HeroMiners에 누적됩니다. CashPilotClub에서 지급을 확인하기 전에 지갑에서 받은 금액을 확인하십시오.\n"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "채굴기가 HeroMiners에서 사용하는 전체 공개 Kaspa 지급 주소를 입력하십시오. <b>kaspa:</b> 접두사를 포함하고 워커 이름은 빼십시오.\n"
   source: "11b04c49529a"
@@ -1163,8 +1163,8 @@ honeygain.rating.pros.6.text:
   text: "Honeygain은 액세스를 허용하기 전에 기업에 트래픽을 어떻게 사용할지 묻는다고 밝힙니다. 합법적인 사용을 요구합니다."
   source: "25754dd4a31f"
 idlepay.description:
-  text: "아직 검증되지 않음: IdlePay가 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 회사의 역사가 짧고(도메인이 2025년 5월에 등록됨) 프록시와 앱 SDK도 판매합니다. CashPilot은 대역폭 클라이언트만 실행합니다. IdlePay는 연결이 전송한 대역폭에 대해 GB당 고정 요율을 지급합니다. 가정용 연결은 $0.10/GB, 데이터 센터 또는 VPS 주소는 $0.05/GB입니다. 공식 Docker 이미지는 등록 키로 계정에 스스로 연결되며 로그인 정보를 볼륨에 보관합니다. 계정 전체에서 공인 IP당 하나의 연결만 수익을 냅니다. 지급은 $10부터 USDT로 이루어지며, 각 지급은 수동으로 검토되고 전송됩니다.\n"
-  source: "687e81693c85"
+  text: "아직 검증되지 않음: IdlePay가 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 회사의 역사가 짧고(도메인이 2025년 5월에 등록됨) 프록시와 앱 SDK도 판매합니다. CashPilotClub은 대역폭 클라이언트만 실행합니다. IdlePay는 연결이 전송한 대역폭에 대해 GB당 고정 요율을 지급합니다. 가정용 연결은 $0.10/GB, 데이터 센터 또는 VPS 주소는 $0.05/GB입니다. 공식 Docker 이미지는 등록 키로 계정에 스스로 연결되며 로그인 정보를 볼륨에 보관합니다. 계정 전체에서 공인 IP당 하나의 연결만 수익을 냅니다. 지급은 $10부터 USDT로 이루어지며, 각 지급은 수동으로 검토되고 전송됩니다.\n"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "아직 검증되지 않음. 대역폭 공유 - GB당 고정 요율, USDT 지급"
   source: "f214ea4900eb"
@@ -1205,8 +1205,8 @@ idlepay.requirements.hosting_note:
   text: "IdlePay는 데이터 센터와 VPS 주소를 가정용 요율의 절반인 $0.05/GB로 받아들이며, 트래픽도 더 적습니다. 규칙상 데이터 센터 주소를 가정용 주소로 속이는 것은 금지됩니다."
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "IdlePay의 기업 고객을 위해 라우팅되는 대역폭. IdlePay는 고정 및 순환 프록시와 앱 개발자용 SDK도 판매하며, CashPilot은 대역폭 클라이언트만 실행합니다."
-  source: "d4508c4f98e1"
+  text: "IdlePay의 기업 고객을 위해 라우팅되는 대역폭. IdlePay는 고정 및 순환 프록시와 앱 개발자용 SDK도 판매하며, CashPilotClub은 대역폭 클라이언트만 실행합니다."
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "예. IdlePay의 기업 고객이 사용자의 연결을 통해 트래픽을 라우팅하며, 웹사이트에는 사용자의 IP에서 오는 것으로 보입니다."
   source: "ff5e150aa16b"
@@ -1262,8 +1262,8 @@ ionet.payment.frequency:
   text: "에포크 단위"
   source: "75743e03bad2"
 ionet.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "공급자 보상은 유료 작업과 관계없이 토큰 발행분에서 지급되었으며, GPU 소유자들은 대부분의 시간 동안 GPU가 놀고 있다고 보고합니다."
   source: "177f8e83c339"
@@ -1949,8 +1949,8 @@ kryptex-tari-randomx.rating.cons.3.text:
   text: "Kryptex 약관에는 서버나 컨테이너에서 채굴기를 실행하는 것에 관한 안내가 없습니다."
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
-  text: "XMRig는 오픈 소스이므로 누구나 CashPilot이 실행하는 채굴기를 검토할 수 있습니다."
-  source: "9ae720451ae5"
+  text: "XMRig는 오픈 소스이므로 누구나 CashPilotClub이 실행하는 채굴기를 검토할 수 있습니다."
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Kryptex는 Kryptex 계정 없이도 채굴 지갑으로 직접 지급합니다."
   source: "464376797028"
@@ -2066,8 +2066,8 @@ kryptex-xelis.rating.pros.6.text:
   text: "Kryptex는 2022년 8월에 채굴 풀을 직접 이용할 수 있도록 공개했습니다."
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
-  text: "Kryptex Pool을 가리키는 XMRig로 CPU를 사용해 Monero(XMR)를 채굴합니다. Kryptex 계정 이메일로 채굴하면 보상이 Kryptex 잔액에 적립되며, $1부터 BTC, USDT 또는 기프트 카드로 출금할 수 있습니다(또는 풀 최소 0.01 XMR로 XMR을 직접 채굴). XMRig는 해시 시간의 1%를 개발자 지원에 쓰고, Kryptex Pool은 1% PPS+ 풀 수수료를 받습니다. CashPilot은 기본 CPU 채굴 옵션으로 unMineable을 유지합니다(CashPilot 추천 코드 사용 시 플랫폼 수수료 0.75%). 전기 요금이 수익보다 클 수 있습니다."
-  source: "471959561ae7"
+  text: "Kryptex Pool을 가리키는 XMRig로 CPU를 사용해 Monero(XMR)를 채굴합니다. Kryptex 계정 이메일로 채굴하면 보상이 Kryptex 잔액에 적립되며, $1부터 BTC, USDT 또는 기프트 카드로 출금할 수 있습니다(또는 풀 최소 0.01 XMR로 XMR을 직접 채굴). XMRig는 해시 시간의 1%를 개발자 지원에 쓰고, Kryptex Pool은 1% PPS+ 풀 수수료를 받습니다. CashPilotClub은 기본 CPU 채굴 옵션으로 unMineable을 유지합니다(CashPilotClub 추천 코드 사용 시 플랫폼 수수료 0.75%). 전기 요금이 수익보다 클 수 있습니다."
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "Kryptex Pool을 가리키는 XMRig로 CPU에서 Monero 채굴"
   source: "cd1de529ff59"
@@ -2111,8 +2111,8 @@ kryptex-xmr.requirements.hosting_note:
   text: "이 장비는 호스팅 연결로 보고됩니다. 채굴 전에 제공업체 약관을 확인하십시오. Hetzner Cloud를 비롯한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
-  text: "XMRig는 1%의 채굴기 개발자 수수료를 사용합니다. Kryptex Pool은 별도로 1% PPS+ 풀 수수료를 받습니다(SOLO는 1%). 최소 지급액은 직접 지급 시 0.01 XMR이며, Kryptex 계정 출금 시 $1부터입니다(BTC, USDT 또는 기프트 카드. 수수료는 방법에 따라 다름). CashPilot 추천 코드 사용 시 플랫폼 수수료 0.75%인 unMineable이 계속 CashPilot의 기본 CPU 옵션입니다."
-  source: "0d34da44c21a"
+  text: "XMRig는 1%의 채굴기 개발자 수수료를 사용합니다. Kryptex Pool은 별도로 1% PPS+ 풀 수수료를 받습니다(SOLO는 1%). 최소 지급액은 직접 지급 시 0.01 XMR이며, Kryptex 계정 출금 시 $1부터입니다(BTC, USDT 또는 기프트 카드. 수수료는 방법에 따라 다름). CashPilotClub 추천 코드 사용 시 플랫폼 수수료 0.75%인 unMineable이 계속 CashPilotClub의 기본 CPU 옵션입니다."
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "컴퓨팅"
   source: "b04a12f6483e"
@@ -2138,14 +2138,14 @@ kryptex-xmr.rating.cons.2.text:
   text: "CPU 채굴로 늘어나는 전기 요금이 채굴한 XMR보다 클 수 있습니다."
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
-  text: "XMRig는 오픈 소스이며 CashPilot은 고정되고 서명된 공식 릴리스를 실행합니다."
-  source: "988296f3388f"
+  text: "XMRig는 오픈 소스이며 CashPilotClub은 고정되고 서명된 공식 릴리스를 실행합니다."
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "채굴기는 Kryptex Pool이 공개한 엔드포인트로 해시를 보내며, 다른 사람의 트래픽을 전달하지 않습니다."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
-  text: "XMRig는 오픈 소스이므로 누구나 CashPilot이 실행하는 채굴기를 검토할 수 있습니다."
-  source: "9ae720451ae5"
+  text: "XMRig는 오픈 소스이므로 누구나 CashPilotClub이 실행하는 채굴기를 검토할 수 있습니다."
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "Kryptex는 Kryptex 계정 없이도 채굴 지갑으로 직접 지급합니다."
   source: "464376797028"
@@ -2177,8 +2177,8 @@ mysterium.docker.env.UI_ADDRESS.description:
   text: "노드의 WebUI(포트 4449)를 게시하는 호스트 주소입니다. 127.0.0.1이면 이 머신에서만 접근할 수 있습니다. 리버스 프록시로 접근하려면 프록시가 연결하는 주소를 공백 없이 쉼표로 구분하여 추가하십시오: 127.0.0.1,172.18.0.1."
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
-  text: "노드가 VPN 세션에 사용하는 UDP 포트이며, start:end 형식입니다. 라우터에서 같은 범위를 포워딩하십시오. 세션마다 약 두 개의 포트를 사용하므로 기본값 30개로 동시에 약 15개의 세션을 처리할 수 있으며, 이는 가정용 노드가 받는 양보다 많습니다. 범위를 넓혀도 해결되는 것은 없고 비용만 늘어납니다: 게시된 포트마다 노드의 시작과 제거가 느려지고(300개 포트는 시작에 약 12 s 소요), CashPilot은 최대 300개만 허용하며, Docker의 기본 userland 프록시에서는 포트마다 약 2.5 MB의 메모리도 사용합니다. 모든 세션이 실패한다면 포트 부족이 아니라 라우터 문제입니다: Mysterium 가이드의 \"Routers that rewrite UDP source ports\"를 참조하십시오. 32768 미만으로 유지하십시오: 32768-60999 포트는 Linux의 임시(ephemeral) 포트 범위로, 호스트의 어떤 프로그램이든 잠시 점유할 수 있으며, 포트 하나만 점유되어도 노드 시작이 실패합니다. 이미 범위가 있는 노드는 그 범위를 유지합니다."
-  source: "530524e2e718"
+  text: "노드가 VPN 세션에 사용하는 UDP 포트이며, start:end 형식입니다. 라우터에서 같은 범위를 포워딩하십시오. 세션마다 약 두 개의 포트를 사용하므로 기본값 30개로 동시에 약 15개의 세션을 처리할 수 있으며, 이는 가정용 노드가 받는 양보다 많습니다. 범위를 넓혀도 해결되는 것은 없고 비용만 늘어납니다: 게시된 포트마다 노드의 시작과 제거가 느려지고(300개 포트는 시작에 약 12 s 소요), CashPilotClub은 최대 300개만 허용하며, Docker의 기본 userland 프록시에서는 포트마다 약 2.5 MB의 메모리도 사용합니다. 모든 세션이 실패한다면 포트 부족이 아니라 라우터 문제입니다: Mysterium 가이드의 \"Routers that rewrite UDP source ports\"를 참조하십시오. 32768 미만으로 유지하십시오: 32768-60999 포트는 Linux의 임시(ephemeral) 포트 범위로, 호스트의 어떤 프로그램이든 잠시 점유할 수 있으며, 포트 하나만 점유되어도 노드 시작이 실패합니다. 이미 범위가 있는 노드는 그 범위를 유지합니다."
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "gVisor는 iptables-nft와 커널 WireGuard를 제공하지 않으며, 둘 다 트래픽을 전달하는 데 필요합니다."
   source: "d8a72a275579"
@@ -2186,8 +2186,8 @@ mysterium.docker.critical_volumes.0.holds:
   text: "노드 신원 키 저장소입니다. 이를 삭제하면 완전히 새로운 신원이 만들어집니다: 노드는 평판과, 이전 신원에 아직 보류된 모든 수익을 잃습니다."
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
-  text: "노드가 컨테이너 안에서 sudo를 실행할 수 없어 VPN 인터페이스나 방화벽을 구성하지 못하므로 모든 세션이 설정 단계에서 실패합니다: 온라인으로 보이지만 아무것도 벌지 못합니다. 컨테이너가 SETUID와 SETGID 권한 없이 생성되었습니다. CashPilot과 이 노드를 실행하는 워커를 업데이트한 다음 대시보드에서 Mysterium을 재배포하십시오. 노드 신원은 데이터 볼륨에 있으므로 유지됩니다."
-  source: "8b06c9deb5fd"
+  text: "노드가 컨테이너 안에서 sudo를 실행할 수 없어 VPN 인터페이스나 방화벽을 구성하지 못하므로 모든 세션이 설정 단계에서 실패합니다: 온라인으로 보이지만 아무것도 벌지 못합니다. 컨테이너가 SETUID와 SETGID 권한 없이 생성되었습니다. CashPilotClub과 이 노드를 실행하는 워커를 업데이트한 다음 대시보드에서 Mysterium을 재배포하십시오. 노드 신원은 데이터 볼륨에 있으므로 유지됩니다."
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "지난 6시간 동안 이 노드에 직접 연결된 VPN 세션이 하나도 없습니다. 모든 세션이 홀 펀칭으로 대체되었고, 많은 구매자는 이 방식으로 연결에 실패하므로 노드의 수익이 줄어듭니다. 노드의 UDP 포트가 인터넷에서 접근되지 않습니다. 라우터에서 UDP 포트 범위 ${UDP_PORTS}(start:end, 양쪽 모두 같은 범위)를 ${HOST_ADDRESS}(으)로 포워딩하십시오. 세션이 직접 연결되면 이 메시지는 저절로 사라집니다."
   source: "86ff9f3ffbb4"
@@ -2288,8 +2288,8 @@ nodepay.cashout.notes:
   text: "현재 보상 자격은 Nodepay V2에서 확인하십시오."
   source: "432a7c5ca989"
 nodepay.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "Nodepay 앱의 일일 출석 체크입니다."
   source: "5d284d5194d1"
@@ -2387,8 +2387,8 @@ nodle.cashout.notes:
   text: "NODL은 ZKsync Era에 있는 앱 자체 지갑에 보관됩니다. 앱이나 ZKsync Era 블록 탐색기에서 확인하십시오. Nodle은 Polkadot 파라체인을 떠났고 Polkadot-ZKsync 브리지는 2025년 12월 31일에 닫혔으므로, 아직 Polkadot 쪽에 있는 NODL은 더 이상 ZKsync로 옮길 수 없습니다."
   source: "cd2b7f7914f7"
 nodle.payout.notes:
-  text: "NODL은 ZKsync Era에 있는 Nodle 앱 자체 지갑에 보관됩니다. CashPilot은 그 지갑의 주소를 볼 수 없습니다."
-  source: "796d67192f5f"
+  text: "NODL은 ZKsync Era에 있는 Nodle 앱 자체 지갑에 보관됩니다. CashPilotClub은 그 지갑의 주소를 볼 수 없습니다."
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "초대로 가입한 새 활성 사용자 한 명당 NODL 보상(Nodle은 금액을 공개하지 않음)"
   source: "03308fe33661"
@@ -2456,8 +2456,8 @@ nosana.rating.pros.1.text:
   text: "Nosana는 Solana 지갑 지급을 설명하며, 현재 신원을 확인하지 않는다고 말합니다."
   source: "2fa79986d603"
 ocean.description:
-  text: "OCEAN은 계정이 없는 Bitcoin 채굴 풀입니다: 채굴기가 Bitcoin 주소를 사용자 이름으로 로그인하고, 풀은 그 주소로 지급합니다. CashPilot은 여기서 채굴기를 실행하지 않습니다. OCEAN이 주소에 대해 보유한 미지급 잔액을 읽어, ASIC(Bitaxe, Antminer)이 번 금액을 다른 수입과 함께 볼 수 있게 합니다. 미지급 잔액은 벌었지만 아직 받지 않은 금액입니다: 지급 기준액을 넘으면 OCEAN이 온체인으로 지급합니다.\n"
-  source: "5d25f28a3de5"
+  text: "OCEAN은 계정이 없는 Bitcoin 채굴 풀입니다: 채굴기가 Bitcoin 주소를 사용자 이름으로 로그인하고, 풀은 그 주소로 지급합니다. CashPilotClub은 여기서 채굴기를 실행하지 않습니다. OCEAN이 주소에 대해 보유한 미지급 잔액을 읽어, ASIC(Bitaxe, Antminer)이 번 금액을 다른 수입과 함께 볼 수 있게 합니다. 미지급 잔액은 벌었지만 아직 받지 않은 금액입니다: 지급 기준액을 넘으면 OCEAN이 온체인으로 지급합니다.\n"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "Bitcoin 채굴 풀, 지급 주소로 추적"
   source: "7fb9a12a78b2"
@@ -2468,8 +2468,8 @@ ocean.payment.frequency:
   text: "블록 보상으로 잔액이 기준액을 넘을 때"
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
-  text: "미지급 잔액이 기준액에 도달하면 OCEAN이 주소로 온체인 지급합니다. Lightning 지급(선택 사항, BOLT12)은 CashPilot이 감지하지 못합니다."
-  source: "2d0f3e2d7422"
+  text: "미지급 잔액이 기준액에 도달하면 OCEAN이 주소로 온체인 지급합니다. Lightning 지급(선택 사항, BOLT12)은 CashPilotClub이 감지하지 못합니다."
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "미지급 금액은 벌었지만, Lightning 지급을 켜지 않은 한 OCEAN이 이 주소로 온체인 지급할 때까지는 받지 않은 것입니다."
   source: "ede2765fcbdd"
@@ -2597,8 +2597,8 @@ onocoy.rating.cons.4.text:
   text: "제공업체는 스트림이 기술 사양을 충족해야 한다고 요구합니다. 데이터 제공 약관에는 컨테이너에 대한 내용이 없습니다."
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
-  text: "CashPilot이 사용하는 RTKLIB 래퍼는 Dockerfile과 수신기 데이터를 전달하는 스크립트를 공개합니다."
-  source: "b141ae8912fc"
+  text: "CashPilotClub이 사용하는 RTKLIB 래퍼는 Dockerfile과 수신기 데이터를 전달하는 스크립트를 공개합니다."
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "onocoy Association은 2021년 스위스에서 설립되었습니다."
   source: "a62172b6135e"
@@ -2711,8 +2711,8 @@ passiveapp.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 passiveapp.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "추천한 사용자 수익의 10%, 평생"
   source: "f0262d54b65c"
@@ -2885,8 +2885,8 @@ proxylite.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "추천한 사용자 수익의 15%, 평생"
   source: "3168431b6644"
@@ -2948,8 +2948,8 @@ proxyrack.docker.health_signals.0.means:
   text: "ProxyRack 클라이언트가 이 사본에서 실행되지 않아 수익이 없습니다. 보통은 ProxyRack의 업데이트 서버가 응답하지 않는 것이 원인이며, 클라이언트는 이 서버 없이 시작할 수 없습니다. 사본은 5분마다 다시 시도하고 서버가 응답하면 바로 스스로 시작합니다. 직접 고칠 것은 없습니다."
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
-  text: "이 사본이 시작될 때 ProxyRack의 업데이트 서버에 연결할 수 없어 ProxyRack 클라이언트가 다운로드되지 않았습니다. 그래서 사본은 실행 중이지만 수익이 없습니다. CashPilot은 다시 시도하기 위해 6시간마다 사본을 재시작합니다. 사본을 재배포하면 CashPilot 자체 시작 방식을 쓰게 되며, 이 방식은 클라이언트를 유지하고 5분마다 스스로 다시 시도합니다."
-  source: "0a2ee4b478b2"
+  text: "이 사본이 시작될 때 ProxyRack의 업데이트 서버에 연결할 수 없어 ProxyRack 클라이언트가 다운로드되지 않았습니다. 그래서 사본은 실행 중이지만 수익이 없습니다. CashPilotClub은 다시 시도하기 위해 6시간마다 사본을 재시작합니다. 사본을 재배포하면 CashPilotClub 자체 시작 방식을 쓰게 되며, 이 방식은 클라이언트를 유지하고 5분마다 스스로 다시 시도합니다."
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "ProxyRack에 로그인하고 Devices를 연 다음 Add device를 선택하고 이 UUID를 붙여 넣으십시오. 기기가 계정에 추가되기 전까지는 누구를 위해서도 벌지 못합니다. API 키를 입력했다면 컨테이너가 스스로 등록합니다: 기기가 거기에 표시되는지 확인하십시오."
   source: "54c4041903b5"
@@ -3122,8 +3122,8 @@ salad.cashout.notes:
   text: "Salad 스토어를 통한 PayPal 또는 기프트 카드."
   source: "5128232e4f57"
 salad.payout.notes:
-  text: "PayPal과 기프트 카드만 가능하며 암호화폐는 절대 없습니다. 지갑 주소가 없으므로 CashPilot이 보여 줄 온체인 잔액이 없습니다."
-  source: "202ba88e23ba"
+  text: "PayPal과 기프트 카드만 가능하며 암호화폐는 절대 없습니다. 지갑 주소가 없으므로 CashPilotClub이 보여 줄 온체인 잔액이 없습니다."
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "<a href='https://app.salad.io' target='_blank'>app.salad.io</a>에 로그인하고 F12 → Application → Cookies에서 <b>auth</b> 쿠키 값을 복사하십시오."
   source: "06866b08538f"
@@ -3179,8 +3179,8 @@ sentinel-dvpn.payment.frequency:
   text: "세션마다"
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3230,8 +3230,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   text: "임차인 데이터를 저장할, 가장 큰 디스크의 호스트 경로(예: /srv/sia). 최소 256GB의 여유 공간이 필요합니다"
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
-  text: "배포 시 CashPilot은 노드를 실행하는 머신에 새 지갑을 만들고 시드 문구를 한 번 보여 줍니다: 적어 두십시오. 이미 가진 지갑을 쓰려면 대신 그 지갑의 시드 문구를 붙여 넣으십시오. 배포한 뒤 담보와 수수료용 Siacoin을 노드 지갑으로 보낸 다음, 대시보드에서 스토리지 폴더(/storage)를 추가하고 가격을 정하고 호스트를 공지하십시오.\n"
-  source: "63ba7c0d2fe1"
+  text: "배포 시 CashPilotClub은 노드를 실행하는 머신에 새 지갑을 만들고 시드 문구를 한 번 보여 줍니다: 적어 두십시오. 이미 가진 지갑을 쓰려면 대신 그 지갑의 시드 문구를 붙여 넣으십시오. 배포한 뒤 담보와 수수료용 Siacoin을 노드 지갑으로 보낸 다음, 대시보드에서 스토리지 폴더(/storage)를 추가하고 가격을 정하고 호스트를 공지하십시오.\n"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "지갑 시드 문구(hostd.yml), 지갑 데이터베이스, 호스트 설정, 계약 상태입니다. 이를 잃으면 노드의 신원과 계약 수익 추적이 사라지며, 그때는 적어 둔 시드 문구가 자금을 복구할 유일한 방법입니다."
   source: "d4893e66d686"
@@ -3248,8 +3248,8 @@ sia-hostd.cashout.notes:
   text: "수익은 호스트 자체 Siacoin 지갑(시드로 제어)에 쌓입니다. 거래소에서 SC를 환전하고 거기서 은행/카드로 출금하십시오. 제공업체 측의 지급 요청은 없습니다.\n"
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
-  text: "자금은 노드 안의, 시드로 제어되는 Sia 지갑에 있습니다. 시드 문구는 노드를 실행하는 머신의 hostd 데이터 볼륨에만 있으며, CashPilot은 이를 저장하지 않습니다. 지갑을 만들 때 적어 둔 문구가 유일한 복구 방법입니다.\n"
-  source: "1ebb53c82965"
+  text: "자금은 노드 안의, 시드로 제어되는 Sia 지갑에 있습니다. 시드 문구는 노드를 실행하는 머신의 hostd 데이터 볼륨에만 있으며, CashPilotClub은 이를 저장하지 않습니다. 지갑을 만들 때 적어 둔 문구가 유일한 복구 방법입니다.\n"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "포트 9981(TCP, 합의)과 9984(TCP 및 UDP, 임차인 계약)가 포워딩된 안정적인 공개 주소가 필요합니다. Sia에서는 데이터 센터/VPS 호스팅이 흔합니다. 노드가 계약을 받으려면 지갑에 Siacoin이 있어야 합니다."
   source: "c703c483d7de"
@@ -3314,8 +3314,8 @@ spide.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 spide.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "추천한 사용자 수익의 10%"
   source: "4a3b60ba9934"
@@ -3347,8 +3347,8 @@ spide.rating.cons.6.text:
   text: "Spide와 결제 처리업체는 출금 시 추가 개인 정보를 요청할 수 있습니다."
   source: "008103c5731f"
 srbminer-multi.description:
-  text: "NVIDIA GPU 한 장으로 Pearl, Zano 또는 Ravencoin을 채굴합니다. CashPilot은 첫 시작 시 공식 SRBMiner-Multi 릴리스를 내려받아 SHA-256을 확인합니다. 선택한 풀이 공개 지급 주소로 지급합니다. SRBMiner-Multi는 해싱 시간 중 Pearl에서 2%, 나머지 두 코인에서 0.85%를 가져갑니다. 전기 요금이 버는 코인보다 더 많이 들 수 있습니다."
-  source: "a32202ef76d4"
+  text: "NVIDIA GPU 한 장으로 Pearl, Zano 또는 Ravencoin을 채굴합니다. CashPilotClub은 첫 시작 시 공식 SRBMiner-Multi 릴리스를 내려받아 SHA-256을 확인합니다. 선택한 풀이 공개 지급 주소로 지급합니다. SRBMiner-Multi는 해싱 시간 중 Pearl에서 2%, 나머지 두 코인에서 0.85%를 가져갑니다. 전기 요금이 버는 코인보다 더 많이 들 수 있습니다."
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "NVIDIA GPU로 Pearl과 다른 GPU 코인 채굴"
   source: "21ebe0c11493"
@@ -3503,8 +3503,8 @@ storj.payout.notes:
   text: "잔액이 수수료 기반 최소 금액을 넘으면 매월 Ethereum 메인넷의 USDC로 WALLET의 주소에 지급됩니다. 2026년 9월 지급까지는 STORJ 토큰이었으며, zkSync Era 지급은 2026년 9월 1일에 종료되었습니다."
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
-  text: "포트 14002의 노드 대시보드 URL로, localhost 대신 서버의 LAN IP를 사용합니다. 예: <b>http://192.168.1.10:14002</b>. 노드가 여러 개라면 URL을 쉼표로 구분하여 나열하십시오: CashPilot이 합산합니다."
-  source: "e582f1e74baa"
+  text: "포트 14002의 노드 대시보드 URL로, localhost 대신 서버의 LAN IP를 사용합니다. 예: <b>http://192.168.1.10:14002</b>. 노드가 여러 개라면 URL을 쉼표로 구분하여 나열하십시오: CashPilotClub이 합산합니다."
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "Storj는 수신 데이터를 배정할 때 같은 공인 /24 서브넷의 노드들을 하나의 노드로 취급합니다."
   source: "04fcb6c34704"
@@ -3560,8 +3560,8 @@ storj.rating.pros.2.text:
   text: "Storj는 2026년 9월 지급을 USDC로 완료했다고 확인했습니다."
   source: "ebaa97a32f46"
 supportxmr.description:
-  text: "SupportXMR은 계정이 없는 Monero 채굴 풀입니다: 채굴기가 Monero 주소를 사용자 이름으로 로그인하고, 풀은 그 주소로 지급합니다. CashPilot은 여기서 채굴기를 실행하지 않습니다. SupportXMR이 주소에 대해 보유한 잔액을 읽어, CPU 채굴기가 번 금액을 다른 수입과 함께 볼 수 있게 합니다. 잔액은 벌었지만 아직 받지 않은 금액입니다: 지급 기준액을 넘으면 풀이 지급합니다.\n"
-  source: "46775dea0e78"
+  text: "SupportXMR은 계정이 없는 Monero 채굴 풀입니다: 채굴기가 Monero 주소를 사용자 이름으로 로그인하고, 풀은 그 주소로 지급합니다. CashPilotClub은 여기서 채굴기를 실행하지 않습니다. SupportXMR이 주소에 대해 보유한 잔액을 읽어, CPU 채굴기가 번 금액을 다른 수입과 함께 볼 수 있게 합니다. 잔액은 벌었지만 아직 받지 않은 금액입니다: 지급 기준액을 넘으면 풀이 지급합니다.\n"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "Monero 채굴 풀, 지급 주소로 추적"
   source: "9addded0c933"
@@ -3575,8 +3575,8 @@ supportxmr.cashout.notes:
   text: "잔액이 기준액(기본값 0.1 XMR)에 도달하면 SupportXMR이 주소로 지급합니다. 사이트에서 0.01 XMR부터 즉시 지급을 요청할 수도 있으며, 수수료는 0.001 XMR입니다."
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
-  text: "잔액은 벌었지만 SupportXMR이 이 주소로 지급할 때까지는 받지 않은 것입니다. Monero 잔액은 개인 보기 키(private view key) 없이는 온체인에서 읽을 수 없고 CashPilot은 이 키를 요구하지 않으므로, 지급은 매번 직접 확인합니다."
-  source: "cef087f09264"
+  text: "잔액은 벌었지만 SupportXMR이 이 주소로 지급할 때까지는 받지 않은 것입니다. Monero 잔액은 개인 보기 키(private view key) 없이는 온체인에서 읽을 수 없고 CashPilotClub은 이 키를 요구하지 않으므로, 지급은 매번 직접 확인합니다."
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "Monero 지급 주소입니다: 채굴기가 SupportXMR에서 사용하는 사용자 이름에서 <b>.workername</b>이나 <b>+difficulty</b> 부분을 뺀 것입니다. 공개 정보이며 자금에 접근할 수 없습니다."
   source: "aa51d0d3b25f"
@@ -3809,8 +3809,8 @@ theta-edge.payment.frequency:
   text: "지속적"
   source: "04f13cecbc50"
 theta-edge.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "Theta는 Edge Node 운영자에게 TFUEL로 지급합니다."
   source: "454427152bbc"
@@ -3842,8 +3842,8 @@ titan.payment.frequency:
   text: "프로그램과 작업에 따라 다름"
   source: "55a76f1b70c8"
 titan.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 titan.rating.cons.0.text:
   text: "Titan의 Galileo 테스트넷은 노드 보상을 TNT4로 지급했습니다. 노드가 온라인 상태여도 할당된 작업이 없으면 수익이 없었습니다."
   source: "ff1b6fe92d90"
@@ -3959,8 +3959,8 @@ traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer는 접근 권한을 주기 전에 마케팅 및 광고 고객을 검증한다고 말합니다. 규정 준수 팀이 트래픽을 라우팅하기 전에 목적지를 승인합니다."
   source: "aee07e2646e6"
 unmineable.description:
-  text: "CPU로 채굴하고 SHIB, DOGE, XMR 등 선택한 코인으로 지급받습니다. CashPilot은 unMineable의 RandomX 풀을 대상으로 XMRig를 실행하며, unMineable은 CPU가 채굴한 Monero를 선택한 코인으로 전환합니다. 잔액이 해당 코인의 지급 기준액에 도달하면 공개 주소로 지급합니다. CashPilot이 배포하는 모든 워커에는 CashPilot의 unMineable 추천 코드가 들어가며, 이 코드로 플랫폼 수수료가 1%에서 0.75%로 낮아집니다. 전기 요금이 버는 금액보다 더 많이 들 수 있습니다."
-  source: "a91a1a6282bd"
+  text: "CPU로 채굴하고 SHIB, DOGE, XMR 등 선택한 코인으로 지급받습니다. CashPilotClub은 unMineable의 RandomX 풀을 대상으로 XMRig를 실행하며, unMineable은 CPU가 채굴한 Monero를 선택한 코인으로 전환합니다. 잔액이 해당 코인의 지급 기준액에 도달하면 공개 주소로 지급합니다. CashPilotClub이 배포하는 모든 워커에는 CashPilotClub의 unMineable 추천 코드가 들어가며, 이 코드로 플랫폼 수수료가 1%에서 0.75%로 낮아집니다. 전기 요금이 버는 금액보다 더 많이 들 수 있습니다."
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "CPU로 채굴하고 선택한 코인으로 지급받기"
   source: "03bd0d4f2004"
@@ -3995,8 +3995,8 @@ unmineable.payment.frequency:
   text: "코인의 지급 기준액에 도달할 때"
   source: "6132dc539a14"
 unmineable.cashout.notes:
-  text: "잔액이 해당 코인의 지급 기준액에 도달하면 unMineable이 주소로 지급합니다. 기준액은 코인과 네트워크마다 다르며, CashPilot은 unMineable이 주소에 대해 알려 주는 기준액을 읽습니다."
-  source: "119caa81a181"
+  text: "잔액이 해당 코인의 지급 기준액에 도달하면 unMineable이 주소로 지급합니다. 기준액은 코인과 네트워크마다 다르며, CashPilotClub은 unMineable이 주소에 대해 알려 주는 기준액을 읽습니다."
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "잔액은 벌었지만 unMineable이 이 주소로 지급할 때까지는 받지 않은 것입니다. 체인은 선택한 코인에 따라 다릅니다."
   source: "25091c7aca36"
@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable은 플랫폼 수수료 1%를 부과합니다. CashPilot은 모든 워커 이름 뒤에 추천 코드(#cashpilot-club)를 붙이며, 이로써 수수료가 0.75%로 낮아집니다. 그러면 unMineable이 채굴 보상의 0.25%를 CashPilot 관리자에게 지급하며, 사용자는 99.25%를 갖습니다. 코인마다 지급 기준액이 있습니다(예: 0.03 XMR)."
-  source: "6287ce9a3acf"
+  text: "unMineable은 플랫폼 수수료 1%를 부과합니다. CashPilotClub은 모든 워커 이름 뒤에 추천 코드(#cashpilot-club)를 붙이며, 이로써 수수료가 0.75%로 낮아집니다. 그러면 unMineable이 채굴 보상의 0.25%를 CashPilotClub 관리자에게 지급하며, 사용자는 99.25%를 갖습니다. 코인마다 지급 기준액이 있습니다(예: 0.03 XMR)."
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "컴퓨팅"
   source: "b04a12f6483e"
@@ -4076,8 +4076,8 @@ uprock.cashout.notes:
   text: "UPT 토큰이며, 2단계 인증을 켠 상태에서 250 UPT부터 Solana 지갑으로 출금합니다. 출금 수수료가 있습니다."
   source: "9a70ab978908"
 uprock.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "일일 출석 체크: 기기마다 24시간에 한 번 출석 체크를 하고 짧은 광고 세 개를 보면 UPT를 추가로 받습니다."
   source: "ea11313f606e"
@@ -4184,8 +4184,8 @@ vast-ai.cashout.notes:
   text: "수익은 Vast.ai 잔액에 쌓입니다. Wise, PayPal 또는 Stripe로 출금합니다."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "추천한 임차인이 쓰는 금액의 3%, 그 계정이 유지되는 동안 추천 크레딧으로 지급. 최대 75%를 전용 추천 계정에서 현금으로 출금할 수 있습니다"
   source: "a52e6fabeaac"
@@ -4244,8 +4244,8 @@ wipter.cashout.notes:
   text: "Wipter에는 웹 대시보드가 없습니다. Wipter 데스크톱 앱이나 휴대폰 앱을 열고 로그인한 다음, 잔액이 $20에 도달하면 거기서 지급을 요청하십시오. Wipter는 BNB Smart Chain(BEP20)의 USDT로만, 앱의 Payments 섹션에서 설정한 지갑으로 지급합니다. PayPal 옵션은 없습니다."
   source: "80cc5b3e017b"
 wipter.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "8d61a71de590"
+  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "추천한 사용자가 지급 최소 금액에 도달하면 그 트래픽 수익의 10%, 추천 인원 제한 없음"
   source: "1626bbf63745"
@@ -4280,8 +4280,8 @@ wipter.rating.cons.8.text:
   text: "Wipter의 약관은 컨테이너 사용에 대해 다루지 않습니다."
   source: "10474b652f3e"
 xmrig.description:
-  text: "CPU로 Monero를 채굴합니다. CashPilot은 XMRig를 실행하며, 선택한 풀이 공개 지급 주소로 Monero를 지급합니다. XMRig는 개발자를 지원하기 위해 해싱 시간의 1%를 사용합니다. 전기 요금이 버는 XMR보다 더 많이 들 수 있습니다."
-  source: "a578c826aa2d"
+  text: "CPU로 Monero를 채굴합니다. CashPilotClub은 XMRig를 실행하며, 선택한 풀이 공개 지급 주소로 Monero를 지급합니다. XMRig는 개발자를 지원하기 위해 해싱 시간의 1%를 사용합니다. 전기 요금이 버는 XMR보다 더 많이 들 수 있습니다."
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "CPU와 원하는 풀로 Monero 채굴"
   source: "67b33077256d"

@@ -5,8 +5,8 @@
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/vi.yml --restamp '<key>'
 2miners-etc.description:
-  text: "Theo dõi số dư Ethereum Classic chưa thanh toán mà 2Miners đang giữ cho địa chỉ nhận thanh toán ETC công khai của bạn. Hãy tự chạy máy đào và trỏ nó tới pool. CashPilot đọc số dư và yêu cầu bạn xác nhận khoản thanh toán khi số dư giảm.\n"
-  source: "747461faaaff"
+  text: "Theo dõi số dư Ethereum Classic chưa thanh toán mà 2Miners đang giữ cho địa chỉ nhận thanh toán ETC công khai của bạn. Hãy tự chạy máy đào và trỏ nó tới pool. CashPilotClub đọc số dư và yêu cầu bạn xác nhận khoản thanh toán khi số dư giảm.\n"
+  source: "67292a2ffc42"
 2miners-etc.short_description:
   text: "Pool đào Ethereum Classic, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "9a19622426b4"
@@ -20,8 +20,8 @@
   text: "2Miners tự động thanh toán vào địa chỉ của bạn khi bạn đạt ngưỡng đã chọn. Ngưỡng thấp nhất cho khoản thanh toán ETC là 0.1 ETC.\n"
   source: "67ca63927abf"
 2miners-etc.payout.notes:
-  text: "Số dư chưa thanh toán được tích lũy tại 2Miners. Số dư ví là một lần đọc riêng từ Ethereum Classic. Hãy kiểm tra số tiền đã nhận trong ví trước khi xác nhận khoản thanh toán trong CashPilot.\n"
-  source: "72e95aebfc18"
+  text: "Số dư chưa thanh toán được tích lũy tại 2Miners. Số dư ví là một lần đọc riêng từ Ethereum Classic. Hãy kiểm tra số tiền đã nhận trong ví trước khi xác nhận khoản thanh toán trong CashPilotClub.\n"
+  source: "5443d2646c8c"
 2miners-etc.collector.credential_hint:
   text: "Nhập địa chỉ nhận thanh toán Ethereum Classic công khai mà máy đào của bạn dùng trên 2Miners, bắt đầu bằng <b>0x</b>. Không thêm tên worker.\n"
   source: "70b5e684377a"
@@ -212,8 +212,8 @@ bitping.rating.pros.3.text:
   text: "Bitping có thể xác minh danh tính hoặc doanh nghiệp của khách hàng mới hoặc khách hàng có khối lượng lớn. Điều khoản của Bitping cấm spam, lừa đảo phishing và kiểm thử trái phép."
   source: "ed18d77e904e"
 blockcast.description:
-  text: "Blockcast BEACON là nút đo từ xa và kiểm tra khả năng truy cập, chỉ dùng kết nối đi ra, cho mạng CDN phát sóng của Blockcast. Nút này chỉ kiếm điểm: tài liệu của Blockcast nói việc kiếm và theo dõi phần thưởng sắp ra mắt và chưa có token nào được phát hành. CashPilot chỉ liệt kê BEACON (không bao giờ RELAY, vì RELAY cần stake và các cổng vào 53, 80, 443 và 2268, làm hỏng hàng rào LAN). CashPilot không triển khai Blockcast trực tiếp vì stack Docker Compose chính thức của nó gắn /var/run/docker.sock với quyền root để khởi chạy các container anh em, điều này mâu thuẫn với nền tảng bảo mật proxy socket của CashPilot."
-  source: "90939cf8addf"
+  text: "Blockcast BEACON là nút đo từ xa và kiểm tra khả năng truy cập, chỉ dùng kết nối đi ra, cho mạng CDN phát sóng của Blockcast. Nút này chỉ kiếm điểm: tài liệu của Blockcast nói việc kiếm và theo dõi phần thưởng sắp ra mắt và chưa có token nào được phát hành. CashPilotClub chỉ liệt kê BEACON (không bao giờ RELAY, vì RELAY cần stake và các cổng vào 53, 80, 443 và 2268, làm hỏng hàng rào LAN). CashPilotClub không triển khai Blockcast trực tiếp vì stack Docker Compose chính thức của nó gắn /var/run/docker.sock với quyền root để khởi chạy các container anh em, điều này mâu thuẫn với nền tảng bảo mật proxy socket của CashPilotClub."
+  source: "151174c60229"
 blockcast.short_description:
   text: "Nút beacon DePIN chỉ kết nối đi ra (chỉ điểm, tự quản lý; không có RELAY)"
   source: "279a5545f4bc"
@@ -230,8 +230,8 @@ blockcast.payout.notes:
   text: "Chưa có token hay cách rút tiền nào được ra mắt. Phần thưởng bắt đầu tích điểm sau khi BEACON đã đăng ký trực tuyến đủ 24 giờ."
   source: "28caaa574671"
 blockcast.requirements.note:
-  text: "Chỉ BEACON (chỉ kết nối đi ra, không có cổng vào; KHÔNG BAO GIỜ bật chế độ RELAY). Tự quản lý qua Blockcast/beacon-docker-compose vì blockcastd gắn /var/run/docker.sock với quyền root để chạy beacond và control-proxy, điều này mâu thuẫn với nền tảng container không đặc quyền của CashPilot. Cần đăng ký một lần trên trình duyệt bằng Hardware ID và Challenge Key do `blockcastd init` in ra."
-  source: "695e731cfe82"
+  text: "Chỉ BEACON (chỉ kết nối đi ra, không có cổng vào; KHÔNG BAO GIỜ bật chế độ RELAY). Tự quản lý qua Blockcast/beacon-docker-compose vì blockcastd gắn /var/run/docker.sock với quyền root để chạy beacond và control-proxy, điều này mâu thuẫn với nền tảng container không đặc quyền của CashPilotClub. Cần đăng ký một lần trên trình duyệt bằng Hardware ID và Challenge Key do `blockcastd init` in ra."
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "Tín hiệu khả năng truy cập mạng và dữ liệu đo từ xa của CDN (chỉ chế độ BEACON)."
   source: "b4d93bb03f41"
@@ -242,8 +242,8 @@ blockcast.disclosure.data_collected:
   text: "Hardware ID của nút, việc đăng ký Challenge Key, vị trí của trình duyệt (trang đăng ký yêu cầu quyền truy cập vị trí), địa chỉ IP công khai và dữ liệu đo mạng đi ra được gửi đến bộ điều khiển của Blockcast."
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
-  text: "Thấp ở chế độ chỉ BEACON (chỉ kết nối đi ra, không có cổng vào). Chế độ RELAY mở các cổng 53, 80, 443 và 2268 và phục vụ lưu lượng CDN, nên CashPilot từ chối nó."
-  source: "7ddb7b883bf9"
+  text: "Thấp ở chế độ chỉ BEACON (chỉ kết nối đi ra, không có cổng vào). Chế độ RELAY mở các cổng 53, 80, 443 và 2268 và phục vụ lưu lượng CDN, nên CashPilotClub từ chối nó."
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "Đăng ký từng BEACON tại app.blockcast.network bằng Hardware ID và Challenge Key do `blockcastd init` in ra. Điểm bắt đầu tính sau 24 giờ trực tuyến."
   source: "51c8a4248e24"
@@ -275,8 +275,8 @@ bytebenefit.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 bytebenefit.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "20% thu nhập từ lưu lượng của người được giới thiệu"
   source: "096a1e669ce2"
@@ -485,8 +485,8 @@ dawn.cashout.notes:
   text: "Tiện ích chạy được nhưng còn dở dang. Phần cứng Black Box đã được công bố. Hãy kiểm tra lại sau."
   source: "45ccbe07d490"
 dawn.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 dawn.rating.cons.0.text:
   text: "Điều khoản của Dawn không đảm bảo con đường nào để quy đổi điểm validator hay để phân phối token."
   source: "db9270240861"
@@ -527,8 +527,8 @@ deeper-network.payment.frequency:
   text: "Liên tục"
   source: "04f13cecbc50"
 deeper-network.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "Hoa hồng trên mỗi thiết bị bán ra"
   source: "571e7524161f"
@@ -554,8 +554,8 @@ deeper-network.rating.pros.1.text:
   text: "Deeper Network vẫn tiếp tục báo cáo tiến độ về phần cứng và phần thưởng vào cuối năm 2026."
   source: "3247517e52f3"
 earnapp.description:
-  text: "EarnApp của Bright Data cho phép bạn bán băng thông chưa dùng để có thu nhập thụ động. Bright Data là mạng proxy lớn nhất thế giới, phục vụ thu thập dữ liệu cho các công ty trong Fortune 500. CashPilot chạy nó từ image riêng, image này tải bản EarnApp đã ghim phiên bản từ CDN của Bright Data ở lần khởi động đầu, kiểm tra sha256 và chạy ở chế độ lite chỉ với một UUID.\n"
-  source: "ae6a864e8bbb"
+  text: "EarnApp của Bright Data cho phép bạn bán băng thông chưa dùng để có thu nhập thụ động. Bright Data là mạng proxy lớn nhất thế giới, phục vụ thu thập dữ liệu cho các công ty trong Fortune 500. CashPilotClub chạy nó từ image riêng, image này tải bản EarnApp đã ghim phiên bản từ CDN của Bright Data ở lần khởi động đầu, kiểm tra sha256 và chạy ở chế độ lite chỉ với một UUID.\n"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "Chia sẻ băng thông - được Bright Data hậu thuẫn"
   source: "1b9f049172c9"
@@ -605,8 +605,8 @@ earnapp.disclosure.account_rules:
   text: "EarnApp cho phép không giới hạn số thiết bị mỗi tài khoản. Các thiết bị trên cùng một IP công khai không làm tăng thu nhập. Trung tâm trợ giúp của EarnApp nghiêm cấm container Docker, máy ảo, dịch vụ hosting và máy chủ tại nhà, và cho biết tài khoản bị phát hiện chạy theo cách này sẽ bị chấm dứt mà không báo trước và các khoản thanh toán đang chờ sẽ bị hủy."
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
-  text: "Trung tâm trợ giúp của EarnApp cho biết việc cài nó trong container Docker, máy ảo, dịch vụ hosting hoặc máy chủ tại nhà bị nghiêm cấm, mà đó lại chính là cách CashPilot chạy nó."
-  source: "f37a60bfdb30"
+  text: "Trung tâm trợ giúp của EarnApp cho biết việc cài nó trong container Docker, máy ảo, dịch vụ hosting hoặc máy chủ tại nhà bị nghiêm cấm, mà đó lại chính là cách CashPilotClub chạy nó."
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "Cũng bài trợ giúp đó cho biết tài khoản bị phát hiện chạy theo cách này sẽ bị chấm dứt mà không báo trước và các khoản thanh toán đang chờ sẽ bị hủy."
   source: "a800fa42ea79"
@@ -734,8 +734,8 @@ ebesucher.cashout.notes:
   text: "Thanh toán bằng euro qua PayPal hoặc chuyển khoản ngân hàng."
   source: "abf928e1d583"
 ebesucher.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 ebesucher.rating.cons.0.text:
   text: "Điều khoản cho phép eBesucher đóng băng thu nhập hoặc thu hồi điểm đã trả nếu phát hiện vi phạm quy định."
   source: "bacd195a0667"
@@ -785,8 +785,8 @@ flux.payment.frequency:
   text: "Phần thưởng khối"
   source: "590433237f8a"
 flux.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -821,8 +821,8 @@ golem.short_description:
   text: "Chợ điện toán phi tập trung - token GLM qua agent Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Thu nhập phụ thuộc vào phần cứng, giá đặt và nhu cầu tác vụ. Nút chỉ có CPU kiếm ít hơn. Nút GPU kiếm nhiều hơn nhưng cần NVIDIA. Thiết lập agent nhà cung cấp Yagna trên Linux bên ngoài CashPilot, bằng image Docker của Golem hoặc cài đặt trực tiếp. Thanh toán trên Polygon bằng token GLM."
-  source: "bdbc739c771a"
+  text: "Thu nhập phụ thuộc vào phần cứng, giá đặt và nhu cầu tác vụ. Nút chỉ có CPU kiếm ít hơn. Nút GPU kiếm nhiều hơn nhưng cần NVIDIA. Thiết lập agent nhà cung cấp Yagna trên Linux bên ngoài CashPilotClub, bằng image Docker của Golem hoặc cài đặt trực tiếp. Thanh toán trên Polygon bằng token GLM."
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "Mỗi khi hoàn thành tác vụ"
   source: "1036d0c453bb"
@@ -830,8 +830,8 @@ golem.cashout.notes:
   text: "Kiếm được token GLM. Cấu hình ví nhận thanh toán trong phần thiết lập nhà cung cấp."
   source: "b796f82bcc3a"
 golem.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -965,8 +965,8 @@ helium.payment.frequency:
   text: "Theo epoch"
   source: "75743e03bad2"
 helium.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "HIP 149 đã bỏ phần thưởng Proof-of-Coverage vào ngày 6 tháng 7 năm 2026; hotspot IoT giờ chỉ kiếm tiền từ dữ liệu chúng truyền, và hơn 114.000 hotspot không truyền chút dữ liệu nào."
   source: "e05c0111696f"
@@ -986,8 +986,8 @@ helium.rating.pros.1.text:
   text: "Helium công bố cấu hình máy chủ để chạy nhiều gateway LoRaWAN làm hotspot kiếm phần thưởng."
   source: "5b8501af73da"
 herominers-kas.description:
-  text: "Theo dõi số dư Kaspa chưa thanh toán mà HeroMiners đang giữ cho địa chỉ nhận thanh toán công khai của bạn. Hãy tự chạy máy đào Kaspa và trỏ nó tới pool. CashPilot đọc số dư của pool và yêu cầu bạn xác nhận khoản thanh toán khi số dư giảm.\n"
-  source: "d27cc4c96f02"
+  text: "Theo dõi số dư Kaspa chưa thanh toán mà HeroMiners đang giữ cho địa chỉ nhận thanh toán công khai của bạn. Hãy tự chạy máy đào Kaspa và trỏ nó tới pool. CashPilotClub đọc số dư của pool và yêu cầu bạn xác nhận khoản thanh toán khi số dư giảm.\n"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Pool đào Kaspa, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "92c5784dcf30"
@@ -1001,8 +1001,8 @@ herominers-kas.cashout.notes:
   text: "HeroMiners tự động thanh toán vào địa chỉ của bạn khi bạn đạt ngưỡng đã chọn. Ngưỡng thấp nhất là 1 KAS.\n"
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
-  text: "Số dư được tích lũy tại HeroMiners. Hãy kiểm tra số tiền đã nhận trong ví trước khi xác nhận khoản thanh toán trong CashPilot.\n"
-  source: "547b95fc6f1f"
+  text: "Số dư được tích lũy tại HeroMiners. Hãy kiểm tra số tiền đã nhận trong ví trước khi xác nhận khoản thanh toán trong CashPilotClub.\n"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "Nhập đầy đủ địa chỉ nhận thanh toán Kaspa công khai mà máy đào của bạn dùng trên HeroMiners. Bao gồm tiền tố <b>kaspa:</b> và bỏ tên worker.\n"
   source: "11b04c49529a"
@@ -1163,8 +1163,8 @@ honeygain.rating.pros.6.text:
   text: "Honeygain cho biết họ hỏi doanh nghiệp sẽ dùng lưu lượng như thế nào trước khi cấp quyền truy cập. Họ yêu cầu sử dụng hợp pháp."
   source: "25754dd4a31f"
 idlepay.description:
-  text: "Chưa được xác minh: chúng tôi chưa tìm thấy bằng chứng độc lập nào cho thấy IdlePay có trả tiền, công ty còn non trẻ (tên miền của nó có từ tháng 5 năm 2025), và nó cũng bán proxy cùng một SDK cho ứng dụng. CashPilot chỉ chạy client băng thông. IdlePay trả một mức cố định theo GB cho lượng băng thông mà kết nối của bạn truyền tải: $0.10/GB trên kết nối gia đình và $0.05/GB trên địa chỉ trung tâm dữ liệu hoặc VPS. Image Docker chính thức tự liên kết với tài khoản của bạn bằng một khóa ghi danh và lưu thông tin đăng nhập trên một volume. Trên toàn bộ tài khoản, mỗi IP công khai chỉ có một kết nối được tính thu nhập. Khoản thanh toán bằng USDT từ $10, và mỗi khoản đều được xem xét và gửi thủ công.\n"
-  source: "687e81693c85"
+  text: "Chưa được xác minh: chúng tôi chưa tìm thấy bằng chứng độc lập nào cho thấy IdlePay có trả tiền, công ty còn non trẻ (tên miền của nó có từ tháng 5 năm 2025), và nó cũng bán proxy cùng một SDK cho ứng dụng. CashPilotClub chỉ chạy client băng thông. IdlePay trả một mức cố định theo GB cho lượng băng thông mà kết nối của bạn truyền tải: $0.10/GB trên kết nối gia đình và $0.05/GB trên địa chỉ trung tâm dữ liệu hoặc VPS. Image Docker chính thức tự liên kết với tài khoản của bạn bằng một khóa ghi danh và lưu thông tin đăng nhập trên một volume. Trên toàn bộ tài khoản, mỗi IP công khai chỉ có một kết nối được tính thu nhập. Khoản thanh toán bằng USDT từ $10, và mỗi khoản đều được xem xét và gửi thủ công.\n"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "Chưa được xác minh. Chia sẻ băng thông - mức cố định theo GB, thanh toán bằng USDT"
   source: "f214ea4900eb"
@@ -1205,8 +1205,8 @@ idlepay.requirements.hosting_note:
   text: "IdlePay chấp nhận địa chỉ trung tâm dữ liệu và VPS với mức $0.05/GB, bằng một nửa mức cho kết nối gia đình, và với ít lưu lượng hơn. Quy định của IdlePay cấm giả mạo địa chỉ trung tâm dữ liệu thành địa chỉ gia đình."
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Băng thông, được định tuyến cho khách hàng doanh nghiệp của IdlePay. IdlePay cũng bán proxy tĩnh và xoay vòng cùng một SDK cho nhà phát triển ứng dụng; CashPilot chỉ chạy client băng thông."
-  source: "d4508c4f98e1"
+  text: "Băng thông, được định tuyến cho khách hàng doanh nghiệp của IdlePay. IdlePay cũng bán proxy tĩnh và xoay vòng cùng một SDK cho nhà phát triển ứng dụng; CashPilotClub chỉ chạy client băng thông."
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "Có. Khách hàng doanh nghiệp của IdlePay định tuyến lưu lượng qua kết nối của bạn, và các trang web thấy lưu lượng đó đến từ IP của bạn."
   source: "ff5e150aa16b"
@@ -1262,8 +1262,8 @@ ionet.payment.frequency:
   text: "Theo epoch"
   source: "75743e03bad2"
 ionet.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "Phần thưởng cho nhà cung cấp được trả từ lượng token phát hành bất kể có công việc trả phí hay không, và chủ GPU cho biết máy nhàn rỗi phần lớn thời gian."
   source: "177f8e83c339"
@@ -1949,8 +1949,8 @@ kryptex-tari-randomx.rating.cons.3.text:
   text: "Điều khoản của Kryptex không hướng dẫn gì về việc chạy trình đào trên máy chủ hoặc trong container."
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
-  text: "XMRig là mã nguồn mở, nên ai cũng có thể xem xét trình đào mà CashPilot chạy."
-  source: "9ae720451ae5"
+  text: "XMRig là mã nguồn mở, nên ai cũng có thể xem xét trình đào mà CashPilotClub chạy."
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Kryptex trả tiền thẳng vào ví đào mà không cần tài khoản Kryptex."
   source: "464376797028"
@@ -2066,8 +2066,8 @@ kryptex-xelis.rating.pros.6.text:
   text: "Kryptex mở các pool đào để truy cập trực tiếp vào tháng 8 năm 2022."
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
-  text: "Đào Monero (XMR) bằng CPU với XMRig trỏ tới Kryptex Pool. Khi đào bằng email tài khoản Kryptex, phần thưởng vào số dư Kryptex của bạn và bạn có thể rút bằng BTC, USDT hoặc thẻ quà tặng từ $1 (hoặc đào XMR với mức tối thiểu của pool là 0.01 XMR). XMRig dành 1% thời gian băm cho nhà phát triển, và Kryptex Pool thu phí pool PPS+ 1%. CashPilot giữ unMineable làm lựa chọn đào coin bằng CPU mặc định (phí nền tảng 0.75% với mã giới thiệu của CashPilot). Tiền điện có thể cao hơn số bạn kiếm được."
-  source: "471959561ae7"
+  text: "Đào Monero (XMR) bằng CPU với XMRig trỏ tới Kryptex Pool. Khi đào bằng email tài khoản Kryptex, phần thưởng vào số dư Kryptex của bạn và bạn có thể rút bằng BTC, USDT hoặc thẻ quà tặng từ $1 (hoặc đào XMR với mức tối thiểu của pool là 0.01 XMR). XMRig dành 1% thời gian băm cho nhà phát triển, và Kryptex Pool thu phí pool PPS+ 1%. CashPilotClub giữ unMineable làm lựa chọn đào coin bằng CPU mặc định (phí nền tảng 0.75% với mã giới thiệu của CashPilotClub). Tiền điện có thể cao hơn số bạn kiếm được."
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "Đào Monero trên CPU với XMRig trỏ tới Kryptex Pool"
   source: "cd1de529ff59"
@@ -2111,8 +2111,8 @@ kryptex-xmr.requirements.hosting_note:
   text: "Máy này báo kết nối hosting. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, kể cả Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi tin vào ước tính lợi nhuận."
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
-  text: "XMRig dùng phí nhà phát triển trình đào 1%. Kryptex Pool thu riêng phí pool PPS+ 1% (1% với SOLO). Mức thanh toán tối thiểu là 0.01 XMR trực tiếp, hoặc từ $1 qua rút tiền từ tài khoản Kryptex (BTC, USDT hoặc thẻ quà tặng; phí tùy phương thức). unMineable vẫn là lựa chọn CPU mặc định của CashPilot, với phí nền tảng 0.75% khi dùng mã giới thiệu của CashPilot."
-  source: "0d34da44c21a"
+  text: "XMRig dùng phí nhà phát triển trình đào 1%. Kryptex Pool thu riêng phí pool PPS+ 1% (1% với SOLO). Mức thanh toán tối thiểu là 0.01 XMR trực tiếp, hoặc từ $1 qua rút tiền từ tài khoản Kryptex (BTC, USDT hoặc thẻ quà tặng; phí tùy phương thức). unMineable vẫn là lựa chọn CPU mặc định của CashPilotClub, với phí nền tảng 0.75% khi dùng mã giới thiệu của CashPilotClub."
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "điện toán"
   source: "b04a12f6483e"
@@ -2138,14 +2138,14 @@ kryptex-xmr.rating.cons.2.text:
   text: "Lượng điện thêm cho việc đào bằng CPU có thể tốn hơn số XMR kiếm được."
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
-  text: "XMRig là mã nguồn mở và CashPilot chạy một bản phát hành chính thức được ghim và ký."
-  source: "988296f3388f"
+  text: "XMRig là mã nguồn mở và CashPilotClub chạy một bản phát hành chính thức được ghim và ký."
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "Trình đào gửi hash tới endpoint công bố của Kryptex Pool và không chuyển tiếp lưu lượng của ai khác."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
-  text: "XMRig là mã nguồn mở, nên ai cũng có thể xem xét trình đào mà CashPilot chạy."
-  source: "9ae720451ae5"
+  text: "XMRig là mã nguồn mở, nên ai cũng có thể xem xét trình đào mà CashPilotClub chạy."
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "Kryptex trả tiền thẳng vào ví đào mà không cần tài khoản Kryptex."
   source: "464376797028"
@@ -2177,8 +2177,8 @@ mysterium.docker.env.UI_ADDRESS.description:
   text: "Các địa chỉ trên máy chủ mà WebUI của nút (cổng 4449) được công bố. 127.0.0.1 giữ nó chỉ trên máy này. Để truy cập qua reverse proxy, hãy thêm địa chỉ mà proxy kết nối tới, phân tách bằng dấu phẩy và không có khoảng trắng: 127.0.0.1,172.18.0.1."
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
-  text: "Các cổng UDP mà nút dùng cho phiên VPN, theo dạng bắt_đầu:kết_thúc. Hãy chuyển tiếp đúng dải này trên router. Mỗi phiên dùng khoảng hai cổng, nên 30 cổng mặc định phục vụ được khoảng 15 phiên cùng lúc, nhiều hơn số phiên một nút tại nhà nhận được. Dải rộng hơn không sửa được gì mà còn tốn hơn: mỗi cổng được công bố làm chậm việc khởi động và gỡ bỏ nút (300 cổng mất khoảng 12 s để khởi động), CashPilot chấp nhận tối đa 300, và với userland proxy mặc định của Docker, mỗi cổng còn tốn khoảng 2.5 MB bộ nhớ. Nếu mọi phiên đều thất bại thì đó là vấn đề của router, không phải do thiếu cổng: xem \"Routers that rewrite UDP source ports\" trong hướng dẫn Mysterium. Hãy giữ dưới 32768: các cổng 32768-60999 là dải cổng tạm của Linux, nơi bất kỳ chương trình nào trên máy chủ cũng có thể chiếm một cổng trong giây lát, và chỉ một cổng bị chiếm là nút không khởi động được. Nút đã có dải cổng sẽ giữ nguyên dải đó."
-  source: "530524e2e718"
+  text: "Các cổng UDP mà nút dùng cho phiên VPN, theo dạng bắt_đầu:kết_thúc. Hãy chuyển tiếp đúng dải này trên router. Mỗi phiên dùng khoảng hai cổng, nên 30 cổng mặc định phục vụ được khoảng 15 phiên cùng lúc, nhiều hơn số phiên một nút tại nhà nhận được. Dải rộng hơn không sửa được gì mà còn tốn hơn: mỗi cổng được công bố làm chậm việc khởi động và gỡ bỏ nút (300 cổng mất khoảng 12 s để khởi động), CashPilotClub chấp nhận tối đa 300, và với userland proxy mặc định của Docker, mỗi cổng còn tốn khoảng 2.5 MB bộ nhớ. Nếu mọi phiên đều thất bại thì đó là vấn đề của router, không phải do thiếu cổng: xem \"Routers that rewrite UDP source ports\" trong hướng dẫn Mysterium. Hãy giữ dưới 32768: các cổng 32768-60999 là dải cổng tạm của Linux, nơi bất kỳ chương trình nào trên máy chủ cũng có thể chiếm một cổng trong giây lát, và chỉ một cổng bị chiếm là nút không khởi động được. Nút đã có dải cổng sẽ giữ nguyên dải đó."
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "gVisor không cung cấp iptables-nft và WireGuard của nhân, những thứ dịch vụ cần để truyền lưu lượng."
   source: "d8a72a275579"
@@ -2186,8 +2186,8 @@ mysterium.docker.critical_volumes.0.holds:
   text: "Kho khóa danh tính của nút. Xóa nó sẽ tạo một danh tính hoàn toàn mới: nút mất uy tín và mọi thu nhập còn đang được giữ theo danh tính cũ."
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
-  text: "Nút không chạy được sudo bên trong container, nên không thể cấu hình giao diện VPN hay tường lửa và mọi phiên đều thất bại ngay khi thiết lập: nó trông như đang trực tuyến nhưng không kiếm được gì. Container đã được tạo mà không có quyền SETUID và SETGID. Hãy cập nhật CashPilot và worker đang chạy nút này, rồi triển khai lại Mysterium từ bảng điều khiển; danh tính của nút nằm trong volume dữ liệu và được giữ nguyên."
-  source: "8b06c9deb5fd"
+  text: "Nút không chạy được sudo bên trong container, nên không thể cấu hình giao diện VPN hay tường lửa và mọi phiên đều thất bại ngay khi thiết lập: nó trông như đang trực tuyến nhưng không kiếm được gì. Container đã được tạo mà không có quyền SETUID và SETGID. Hãy cập nhật CashPilotClub và worker đang chạy nút này, rồi triển khai lại Mysterium từ bảng điều khiển; danh tính của nút nằm trong volume dữ liệu và được giữ nguyên."
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "Trong 6 giờ qua không có phiên VPN nào kết nối trực tiếp tới nút này. Tất cả đều phải dùng hole punching, và nhiều người mua không kết nối được theo cách đó, nên nút kiếm được ít hơn. Các cổng UDP của nút không truy cập được từ internet. Trên router, hãy chuyển tiếp dải cổng UDP ${UDP_PORTS} (bắt_đầu:kết_thúc, cùng một dải ở cả hai phía) tới ${HOST_ADDRESS}. Cảnh báo này tự biến mất khi có một phiên kết nối trực tiếp."
   source: "86ff9f3ffbb4"
@@ -2288,8 +2288,8 @@ nodepay.cashout.notes:
   text: "Hãy kiểm tra điều kiện nhận thưởng hiện tại trong Nodepay V2."
   source: "432a7c5ca989"
 nodepay.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "Điểm danh hằng ngày trong ứng dụng Nodepay."
   source: "5d284d5194d1"
@@ -2387,8 +2387,8 @@ nodle.cashout.notes:
   text: "NODL nằm trong ví riêng của ứng dụng trên ZKsync Era; hãy kiểm tra trong ứng dụng hoặc trên một block explorer của ZKsync Era. Nodle đã rời parachain Polkadot, và cầu nối Polkadot sang ZKsync đã đóng vào ngày 31 tháng 12 năm 2025, nên NODL còn ở phía Polkadot không thể chuyển sang ZKsync nữa."
   source: "cd2b7f7914f7"
 nodle.payout.notes:
-  text: "NODL của bạn nằm trong ví riêng của ứng dụng Nodle trên ZKsync Era. CashPilot không thể xem địa chỉ của ví đó."
-  source: "796d67192f5f"
+  text: "NODL của bạn nằm trong ví riêng của ứng dụng Nodle trên ZKsync Era. CashPilotClub không thể xem địa chỉ của ví đó."
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "Một phần thưởng NODL cho mỗi người dùng mới hoạt động tham gia qua lời mời (Nodle không công bố số tiền)"
   source: "03308fe33661"
@@ -2456,8 +2456,8 @@ nosana.rating.pros.1.text:
   text: "Nosana mô tả việc thanh toán vào ví Solana và cho biết hiện không xác minh danh tính."
   source: "2fa79986d603"
 ocean.description:
-  text: "OCEAN là một pool đào Bitcoin không cần tài khoản: máy đào của bạn đăng nhập bằng địa chỉ Bitcoin làm tên người dùng, và pool trả tiền vào địa chỉ đó. CashPilot không chạy máy đào ở đây. Nó đọc số dư chưa thanh toán mà OCEAN đang giữ cho địa chỉ của bạn, để bạn thấy ASIC của mình (Bitaxe, Antminer) đã kiếm được bao nhiêu bên cạnh các nguồn thu nhập khác. Số dư chưa thanh toán là đã kiếm được nhưng chưa nhận: OCEAN trả nó on-chain khi vượt ngưỡng thanh toán.\n"
-  source: "5d25f28a3de5"
+  text: "OCEAN là một pool đào Bitcoin không cần tài khoản: máy đào của bạn đăng nhập bằng địa chỉ Bitcoin làm tên người dùng, và pool trả tiền vào địa chỉ đó. CashPilotClub không chạy máy đào ở đây. Nó đọc số dư chưa thanh toán mà OCEAN đang giữ cho địa chỉ của bạn, để bạn thấy ASIC của mình (Bitaxe, Antminer) đã kiếm được bao nhiêu bên cạnh các nguồn thu nhập khác. Số dư chưa thanh toán là đã kiếm được nhưng chưa nhận: OCEAN trả nó on-chain khi vượt ngưỡng thanh toán.\n"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "Pool đào Bitcoin, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "7fb9a12a78b2"
@@ -2468,8 +2468,8 @@ ocean.payment.frequency:
   text: "Khi một khối đưa số dư của bạn vượt ngưỡng"
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
-  text: "OCEAN trả on-chain vào địa chỉ của bạn khi số dư chưa thanh toán đạt ngưỡng. Thanh toán qua Lightning (tùy chọn bật, BOLT12) không được CashPilot phát hiện."
-  source: "2d0f3e2d7422"
+  text: "OCEAN trả on-chain vào địa chỉ của bạn khi số dư chưa thanh toán đạt ngưỡng. Thanh toán qua Lightning (tùy chọn bật, BOLT12) không được CashPilotClub phát hiện."
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "Số chưa thanh toán là đã kiếm được nhưng chưa nhận cho đến khi OCEAN trả on-chain vào địa chỉ này, trừ khi bạn đã bật thanh toán qua Lightning."
   source: "ede2765fcbdd"
@@ -2597,8 +2597,8 @@ onocoy.rating.cons.4.text:
   text: "Nhà cung cấp yêu cầu các luồng phải đáp ứng thông số kỹ thuật của họ. Điều khoản cung cấp dữ liệu không đề cập đến container."
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
-  text: "Wrapper RTKLIB mà CashPilot dùng công bố Dockerfile và các script chuyển tiếp dữ liệu bộ thu."
-  source: "b141ae8912fc"
+  text: "Wrapper RTKLIB mà CashPilotClub dùng công bố Dockerfile và các script chuyển tiếp dữ liệu bộ thu."
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "onocoy Association được thành lập tại Thụy Sĩ năm 2021."
   source: "a62172b6135e"
@@ -2711,8 +2711,8 @@ passiveapp.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 passiveapp.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "10% thu nhập của họ trọn đời"
   source: "f0262d54b65c"
@@ -2885,8 +2885,8 @@ proxylite.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "15% thu nhập của họ trọn đời"
   source: "3168431b6644"
@@ -2948,8 +2948,8 @@ proxyrack.docker.health_signals.0.means:
   text: "Client của ProxyRack không thể chạy trên bản sao này, nên bản sao không kiếm được gì. Nguyên nhân thường gặp là máy chủ cập nhật của ProxyRack không phản hồi, và client không thể khởi động nếu thiếu nó. Bản sao thử lại mỗi 5 phút và tự khởi động ngay khi máy chủ phản hồi. Bạn không cần sửa gì cả."
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
-  text: "Client của ProxyRack không được tải về khi bản sao này khởi động, vì không kết nối được với máy chủ cập nhật của ProxyRack, nên bản sao vẫn chạy nhưng không kiếm được gì. CashPilot khởi động lại nó mỗi 6 giờ để thử lại. Hãy triển khai lại nó để nó có cách khởi động riêng của CashPilot, cách này giữ lại client và tự thử lại mỗi 5 phút."
-  source: "0a2ee4b478b2"
+  text: "Client của ProxyRack không được tải về khi bản sao này khởi động, vì không kết nối được với máy chủ cập nhật của ProxyRack, nên bản sao vẫn chạy nhưng không kiếm được gì. CashPilotClub khởi động lại nó mỗi 6 giờ để thử lại. Hãy triển khai lại nó để nó có cách khởi động riêng của CashPilotClub, cách này giữ lại client và tự thử lại mỗi 5 phút."
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "Đăng nhập ProxyRack, mở Devices, chọn Add device và dán UUID này. Cho đến khi thiết bị có trong tài khoản của bạn, nó không kiếm tiền cho ai cả. Nếu bạn đã nhập khóa API, container sẽ tự đăng ký: hãy kiểm tra thiết bị có trong danh sách ở đó."
   source: "54c4041903b5"
@@ -3122,8 +3122,8 @@ salad.cashout.notes:
   text: "PayPal hoặc thẻ quà tặng qua cửa hàng Salad."
   source: "5128232e4f57"
 salad.payout.notes:
-  text: "Chỉ PayPal và thẻ quà tặng, không bao giờ có crypto. Không có địa chỉ ví nào, nên CashPilot không có số dư on-chain để hiển thị."
-  source: "202ba88e23ba"
+  text: "Chỉ PayPal và thẻ quà tặng, không bao giờ có crypto. Không có địa chỉ ví nào, nên CashPilotClub không có số dư on-chain để hiển thị."
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "Đăng nhập tại <a href='https://app.salad.io' target='_blank'>app.salad.io</a>, nhấn F12 → Application → Cookies, sao chép giá trị cookie <b>auth</b>."
   source: "06866b08538f"
@@ -3179,8 +3179,8 @@ sentinel-dvpn.payment.frequency:
   text: "Theo phiên"
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3230,8 +3230,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   text: "Đường dẫn trên máy chủ, trên ổ đĩa lớn nhất của bạn, nơi lưu dữ liệu của người thuê (ví dụ /srv/sia). Cần trống ít nhất 256GB"
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
-  text: "Khi triển khai, CashPilot tạo một ví mới trên máy chạy nút và hiển thị cụm từ khôi phục của nó một lần: hãy ghi lại. Để dùng ví bạn đã có, hãy dán cụm từ khôi phục của ví đó vào. Sau khi triển khai, gửi một ít Siacoin vào ví của nút cho tài sản thế chấp và phí, rồi thêm thư mục lưu trữ (/storage), đặt giá và công bố chủ máy trên bảng điều khiển.\n"
-  source: "63ba7c0d2fe1"
+  text: "Khi triển khai, CashPilotClub tạo một ví mới trên máy chạy nút và hiển thị cụm từ khôi phục của nó một lần: hãy ghi lại. Để dùng ví bạn đã có, hãy dán cụm từ khôi phục của ví đó vào. Sau khi triển khai, gửi một ít Siacoin vào ví của nút cho tài sản thế chấp và phí, rồi thêm thư mục lưu trữ (/storage), đặt giá và công bố chủ máy trên bảng điều khiển.\n"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "Cụm từ khôi phục ví (hostd.yml), cơ sở dữ liệu ví, cài đặt chủ máy và trạng thái hợp đồng. Mất nó là mất danh tính của nút và việc theo dõi doanh thu hợp đồng; khi đó cụm từ khôi phục bạn đã ghi lại là cách duy nhất để lấy lại tiền."
   source: "d4893e66d686"
@@ -3248,8 +3248,8 @@ sia-hostd.cashout.notes:
   text: "Thu nhập tích lũy trong ví Siacoin riêng của chủ máy (được kiểm soát bằng cụm từ khôi phục). Hãy đổi SC trên sàn giao dịch và rút về ngân hàng/thẻ từ đó; không có yêu cầu thanh toán phía nhà cung cấp.\n"
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
-  text: "Tiền nằm trong ví Sia được kiểm soát bằng cụm từ khôi phục, bên trong nút. Cụm từ khôi phục chỉ nằm trong volume dữ liệu của hostd trên máy chạy nó; CashPilot không bao giờ lưu nó. Cụm từ bạn ghi lại khi tạo ví là cách khôi phục duy nhất.\n"
-  source: "1ebb53c82965"
+  text: "Tiền nằm trong ví Sia được kiểm soát bằng cụm từ khôi phục, bên trong nút. Cụm từ khôi phục chỉ nằm trong volume dữ liệu của hostd trên máy chạy nó; CashPilotClub không bao giờ lưu nó. Cụm từ bạn ghi lại khi tạo ví là cách khôi phục duy nhất.\n"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "Một địa chỉ công khai ổn định với các cổng 9981 (TCP, đồng thuận) và 9984 (TCP và UDP, hợp đồng người thuê) được chuyển tiếp. Thuê máy chủ ở trung tâm dữ liệu/VPS là phổ biến trên Sia. Ví cần có Siacoin trước khi nút nhận được hợp đồng."
   source: "c703c483d7de"
@@ -3314,8 +3314,8 @@ spide.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 spide.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "10% thu nhập của họ"
   source: "4a3b60ba9934"
@@ -3347,8 +3347,8 @@ spide.rating.cons.6.text:
   text: "Spide và các bên xử lý thanh toán của họ có thể yêu cầu thêm thông tin cá nhân khi bạn rút tiền."
   source: "008103c5731f"
 srbminer-multi.description:
-  text: "Đào Pearl, Zano hoặc Ravencoin bằng một GPU NVIDIA. CashPilot tải bản phát hành chính thức của SRBMiner-Multi ở lần khởi động đầu tiên và kiểm tra SHA-256. Pool bạn chọn trả tiền vào địa chỉ nhận thanh toán công khai của bạn. SRBMiner-Multi giữ 2% thời gian băm trên Pearl và 0.85% trên hai đồng còn lại. Tiền điện có thể cao hơn số coin bạn kiếm được."
-  source: "a32202ef76d4"
+  text: "Đào Pearl, Zano hoặc Ravencoin bằng một GPU NVIDIA. CashPilotClub tải bản phát hành chính thức của SRBMiner-Multi ở lần khởi động đầu tiên và kiểm tra SHA-256. Pool bạn chọn trả tiền vào địa chỉ nhận thanh toán công khai của bạn. SRBMiner-Multi giữ 2% thời gian băm trên Pearl và 0.85% trên hai đồng còn lại. Tiền điện có thể cao hơn số coin bạn kiếm được."
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "Đào Pearl và các coin GPU khác trên GPU NVIDIA"
   source: "21ebe0c11493"
@@ -3503,8 +3503,8 @@ storj.payout.notes:
   text: "Trả hằng tháng bằng USDC trên Ethereum mainnet vào địa chỉ trong WALLET khi số dư vượt mức tối thiểu dựa trên phí. Token STORJ cho đến kỳ thanh toán tháng 9 năm 2026; thanh toán qua zkSync Era đã kết thúc ngày 1 tháng 9 năm 2026."
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
-  text: "URL bảng điều khiển của nút ở cổng 14002, dùng IP LAN của máy chủ thay vì localhost, ví dụ <b>http://192.168.1.10:14002</b>. Với nhiều nút, hãy liệt kê URL của chúng, phân tách bằng dấu phẩy: CashPilot sẽ cộng chúng lại."
-  source: "e582f1e74baa"
+  text: "URL bảng điều khiển của nút ở cổng 14002, dùng IP LAN của máy chủ thay vì localhost, ví dụ <b>http://192.168.1.10:14002</b>. Với nhiều nút, hãy liệt kê URL của chúng, phân tách bằng dấu phẩy: CashPilotClub sẽ cộng chúng lại."
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "Khi phân bổ dữ liệu đến, Storj coi các nút trong cùng một mạng con công cộng /24 là một nút."
   source: "04fcb6c34704"
@@ -3560,8 +3560,8 @@ storj.rating.pros.2.text:
   text: "Storj xác nhận đã hoàn tất khoản thanh toán tháng 9 năm 2026 bằng USDC."
   source: "ebaa97a32f46"
 supportxmr.description:
-  text: "SupportXMR là một pool đào Monero không cần tài khoản: máy đào của bạn đăng nhập bằng địa chỉ Monero làm tên người dùng, và pool trả tiền vào địa chỉ đó. CashPilot không chạy máy đào ở đây. Nó đọc số dư mà SupportXMR đang giữ cho địa chỉ của bạn, để bạn thấy máy đào CPU của mình đã kiếm được bao nhiêu bên cạnh các nguồn thu nhập khác. Số dư là đã kiếm được nhưng chưa nhận: pool trả nó khi vượt ngưỡng thanh toán của bạn.\n"
-  source: "46775dea0e78"
+  text: "SupportXMR là một pool đào Monero không cần tài khoản: máy đào của bạn đăng nhập bằng địa chỉ Monero làm tên người dùng, và pool trả tiền vào địa chỉ đó. CashPilotClub không chạy máy đào ở đây. Nó đọc số dư mà SupportXMR đang giữ cho địa chỉ của bạn, để bạn thấy máy đào CPU của mình đã kiếm được bao nhiêu bên cạnh các nguồn thu nhập khác. Số dư là đã kiếm được nhưng chưa nhận: pool trả nó khi vượt ngưỡng thanh toán của bạn.\n"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "Pool đào Monero, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "9addded0c933"
@@ -3575,8 +3575,8 @@ supportxmr.cashout.notes:
   text: "SupportXMR trả tiền vào địa chỉ của bạn khi số dư đạt ngưỡng (mặc định 0.1 XMR). Trên website, bạn cũng có thể yêu cầu thanh toán ngay từ 0.01 XMR, với phí 0.001 XMR."
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
-  text: "Số dư là đã kiếm được nhưng chưa nhận cho đến khi SupportXMR trả vào địa chỉ này. Không thể đọc số dư Monero on-chain nếu không có private view key, thứ mà CashPilot không bao giờ hỏi, nên bạn tự xác nhận từng khoản thanh toán."
-  source: "cef087f09264"
+  text: "Số dư là đã kiếm được nhưng chưa nhận cho đến khi SupportXMR trả vào địa chỉ này. Không thể đọc số dư Monero on-chain nếu không có private view key, thứ mà CashPilotClub không bao giờ hỏi, nên bạn tự xác nhận từng khoản thanh toán."
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "Địa chỉ nhận thanh toán Monero của bạn: tên người dùng mà máy đào dùng trên SupportXMR, không có phần <b>.workername</b> hay <b>+difficulty</b>. Địa chỉ này công khai và không mở khóa được tiền."
   source: "aa51d0d3b25f"
@@ -3809,8 +3809,8 @@ theta-edge.payment.frequency:
   text: "Liên tục"
   source: "04f13cecbc50"
 theta-edge.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "Theta trả cho người vận hành Edge Node bằng TFUEL."
   source: "454427152bbc"
@@ -3842,8 +3842,8 @@ titan.payment.frequency:
   text: "Tùy theo chương trình và tác vụ"
   source: "55a76f1b70c8"
 titan.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 titan.rating.cons.0.text:
   text: "Mạng thử nghiệm Galileo của Titan trả thưởng cho các nút bằng TNT4. Nút đang trực tuyến không kiếm được gì nếu chưa được giao tác vụ."
   source: "ff1b6fe92d90"
@@ -3959,8 +3959,8 @@ traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer cho biết họ xác minh khách hàng tiếp thị và quảng cáo trước khi cấp quyền truy cập. Đội tuân thủ của họ phê duyệt các điểm đích trước khi định tuyến lưu lượng."
   source: "aee07e2646e6"
 unmineable.description:
-  text: "Đào bằng CPU và nhận thanh toán bằng đồng coin bạn chọn, như SHIB, DOGE hoặc XMR. CashPilot chạy XMRig trên pool RandomX của unMineable, và unMineable quy đổi số Monero mà CPU của bạn đào được sang đồng coin của bạn. Nó trả tiền vào địa chỉ công khai của bạn khi số dư đạt ngưỡng thanh toán của đồng coin. Mỗi worker mà CashPilot triển khai đều mang mã giới thiệu unMineable của CashPilot, giúp giảm phí nền tảng của bạn từ 1% xuống 0.75%. Tiền điện có thể cao hơn số bạn kiếm được."
-  source: "a91a1a6282bd"
+  text: "Đào bằng CPU và nhận thanh toán bằng đồng coin bạn chọn, như SHIB, DOGE hoặc XMR. CashPilotClub chạy XMRig trên pool RandomX của unMineable, và unMineable quy đổi số Monero mà CPU của bạn đào được sang đồng coin của bạn. Nó trả tiền vào địa chỉ công khai của bạn khi số dư đạt ngưỡng thanh toán của đồng coin. Mỗi worker mà CashPilotClub triển khai đều mang mã giới thiệu unMineable của CashPilotClub, giúp giảm phí nền tảng của bạn từ 1% xuống 0.75%. Tiền điện có thể cao hơn số bạn kiếm được."
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "Đào bằng CPU và nhận thanh toán bằng đồng coin bạn chọn"
   source: "03bd0d4f2004"
@@ -3995,8 +3995,8 @@ unmineable.payment.frequency:
   text: "Khi đạt ngưỡng thanh toán của đồng coin"
   source: "6132dc539a14"
 unmineable.cashout.notes:
-  text: "unMineable trả tiền vào địa chỉ của bạn khi số dư đạt ngưỡng thanh toán của đồng coin. Ngưỡng khác nhau theo đồng coin và mạng; CashPilot đọc ngưỡng mà unMineable báo cho địa chỉ của bạn."
-  source: "119caa81a181"
+  text: "unMineable trả tiền vào địa chỉ của bạn khi số dư đạt ngưỡng thanh toán của đồng coin. Ngưỡng khác nhau theo đồng coin và mạng; CashPilotClub đọc ngưỡng mà unMineable báo cho địa chỉ của bạn."
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "Số dư là đã kiếm được nhưng chưa nhận cho đến khi unMineable trả vào địa chỉ này. Chuỗi phụ thuộc vào đồng coin bạn chọn."
   source: "25091c7aca36"
@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable thu phí nền tảng 1%. CashPilot thêm mã giới thiệu của mình (#cashpilot-club) sau mỗi tên worker, giúp giảm phí của bạn xuống 0.75%. Sau đó unMineable trả cho người duy trì CashPilot 0.25% phần thưởng đào của bạn; bạn giữ 99.25%. Mỗi đồng coin có ngưỡng thanh toán riêng, ví dụ 0.03 XMR."
-  source: "6287ce9a3acf"
+  text: "unMineable thu phí nền tảng 1%. CashPilotClub thêm mã giới thiệu của mình (#cashpilot-club) sau mỗi tên worker, giúp giảm phí của bạn xuống 0.75%. Sau đó unMineable trả cho người duy trì CashPilotClub 0.25% phần thưởng đào của bạn; bạn giữ 99.25%. Mỗi đồng coin có ngưỡng thanh toán riêng, ví dụ 0.03 XMR."
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "điện toán"
   source: "b04a12f6483e"
@@ -4076,8 +4076,8 @@ uprock.cashout.notes:
   text: "Token UPT, rút về ví Solana từ 250 UPT, với xác thực hai yếu tố được bật. Có áp dụng phí rút."
   source: "9a70ab978908"
 uprock.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "Điểm danh hằng ngày: mỗi thiết bị một lần mỗi 24 giờ, điểm danh và xem ba quảng cáo ngắn để nhận thêm UPT."
   source: "ea11313f606e"
@@ -4184,8 +4184,8 @@ vast-ai.cashout.notes:
   text: "Thu nhập tích lũy trong số dư Vast.ai. Rút qua Wise, PayPal hoặc Stripe."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "3% số tiền người thuê được giới thiệu chi tiêu, trong suốt thời gian tồn tại tài khoản của họ, dưới dạng tín dụng giới thiệu; tối đa 75% có thể rút ra từ một tài khoản giới thiệu riêng"
   source: "a52e6fabeaac"
@@ -4244,8 +4244,8 @@ wipter.cashout.notes:
   text: "Wipter không có bảng điều khiển web. Hãy mở ứng dụng Wipter trên máy tính hoặc điện thoại, đăng nhập, và gửi yêu cầu thanh toán ở đó khi số dư đạt $20. Wipter chỉ trả bằng USDT trên BNB Smart Chain (BEP20), vào ví bạn đặt trong mục Payments của ứng dụng; không có lựa chọn PayPal."
   source: "80cc5b3e017b"
 wipter.payout.notes:
-  text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "8d61a71de590"
+  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "10% thu nhập lưu lượng của họ khi họ đạt mức thanh toán tối thiểu, áp dụng cho mọi người bạn bạn giới thiệu"
   source: "1626bbf63745"
@@ -4280,8 +4280,8 @@ wipter.rating.cons.8.text:
   text: "Điều khoản của Wipter không đề cập đến việc dùng container."
   source: "10474b652f3e"
 xmrig.description:
-  text: "Đào Monero bằng CPU. CashPilot chạy XMRig, và pool bạn chọn trả Monero vào địa chỉ nhận thanh toán công khai của bạn. XMRig dùng 1% thời gian băm để ủng hộ các nhà phát triển. Tiền điện có thể cao hơn số XMR bạn kiếm được."
-  source: "a578c826aa2d"
+  text: "Đào Monero bằng CPU. CashPilotClub chạy XMRig, và pool bạn chọn trả Monero vào địa chỉ nhận thanh toán công khai của bạn. XMRig dùng 1% thời gian băm để ủng hộ các nhà phát triển. Tiền điện có thể cao hơn số XMR bạn kiếm được."
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "Đào Monero bằng CPU với pool bạn chọn"
   source: "67b33077256d"

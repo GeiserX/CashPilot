@@ -5,8 +5,8 @@
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/tr.yml --restamp '<key>'
 2miners-etc.description:
-  text: "2Miners'ın herkese açık ETC ödeme adresiniz için tuttuğu ödenmemiş Ethereum Classic bakiyesini takip edin. Kendi madencinizi çalıştırın ve havuza yönlendirin. CashPilot bakiyeyi okur ve bakiye düştüğünde ödemeleri onaylamanızı ister.\n"
-  source: "747461faaaff"
+  text: "2Miners'ın herkese açık ETC ödeme adresiniz için tuttuğu ödenmemiş Ethereum Classic bakiyesini takip edin. Kendi madencinizi çalıştırın ve havuza yönlendirin. CashPilotClub bakiyeyi okur ve bakiye düştüğünde ödemeleri onaylamanızı ister.\n"
+  source: "67292a2ffc42"
 2miners-etc.short_description:
   text: "Ethereum Classic madencilik havuzu, ödeme adresinizle takip edilir"
   source: "9a19622426b4"
@@ -20,8 +20,8 @@
   text: "2Miners, seçtiğiniz eşiğe ulaştığınızda adresinize otomatik olarak ödeme yapar. ETC ödemeleri için en düşük eşik 0.1 ETC'dir.\n"
   source: "67ca63927abf"
 2miners-etc.payout.notes:
-  text: "Ödenmemiş bakiye 2Miners'ta birikir. Cüzdan bakiyesi Ethereum Classic'ten ayrıca okunur. CashPilot'ta bir ödemeyi onaylamadan önce cüzdanınızda gelen tutarı kontrol edin.\n"
-  source: "72e95aebfc18"
+  text: "Ödenmemiş bakiye 2Miners'ta birikir. Cüzdan bakiyesi Ethereum Classic'ten ayrıca okunur. CashPilotClub'da bir ödemeyi onaylamadan önce cüzdanınızda gelen tutarı kontrol edin.\n"
+  source: "5443d2646c8c"
 2miners-etc.collector.credential_hint:
   text: "Madencinizin 2Miners'ta kullandığı, <b>0x</b> ile başlayan herkese açık Ethereum Classic ödeme adresini girin. Worker adını eklemeyin.\n"
   source: "70b5e684377a"
@@ -212,8 +212,8 @@ bitping.rating.pros.3.text:
   text: "Bitping, yeni veya yüksek hacimli müşterilerin kimliklerini ya da işletmelerini doğrulayabilir. Koşulları spam, kimlik avı ve yetkisiz testleri yasaklar."
   source: "ed18d77e904e"
 blockcast.description:
-  text: "Blockcast BEACON, Blockcast'in yayın CDN ağı için yalnızca giden trafik kullanan bir telemetri ve erişilebilirlik düğümüdür. Yalnızca puan kazanır: Blockcast belgeleri, ödül kazanma ve takibin yakında geleceğini ve henüz token çıkmadığını söyler. CashPilot yalnızca BEACON'ı listeler (asla RELAY'i değil; RELAY bir stake ve LAN bariyerini bozan 53, 80, 443 ve 2268 gelen portlarını ister). CashPilot, Blockcast'i doğrudan dağıtmaz, çünkü resmi Docker Compose yığını kardeş konteynerler başlatmak için /var/run/docker.sock'u root olarak bağlar. Bu, CashPilot'ın soket proxy güvenlik temeliyle çelişir."
-  source: "90939cf8addf"
+  text: "Blockcast BEACON, Blockcast'in yayın CDN ağı için yalnızca giden trafik kullanan bir telemetri ve erişilebilirlik düğümüdür. Yalnızca puan kazanır: Blockcast belgeleri, ödül kazanma ve takibin yakında geleceğini ve henüz token çıkmadığını söyler. CashPilotClub yalnızca BEACON'ı listeler (asla RELAY'i değil; RELAY bir stake ve LAN bariyerini bozan 53, 80, 443 ve 2268 gelen portlarını ister). CashPilotClub, Blockcast'i doğrudan dağıtmaz, çünkü resmi Docker Compose yığını kardeş konteynerler başlatmak için /var/run/docker.sock'u root olarak bağlar. Bu, CashPilotClub'ın soket proxy güvenlik temeliyle çelişir."
+  source: "151174c60229"
 blockcast.short_description:
   text: "Yalnızca giden trafikli DePIN beacon düğümü (yalnızca puan, kendin yönetirsin; RELAY yok)"
   source: "279a5545f4bc"
@@ -230,8 +230,8 @@ blockcast.payout.notes:
   text: "Henüz token ya da para çekme yolu yok. Kayıtlı BEACON 24 saat çevrimiçi kaldıktan sonra ödüller puan biriktirmeye başlar."
   source: "28caaa574671"
 blockcast.requirements.note:
-  text: "Yalnızca BEACON (yalnızca giden trafik, gelen port yok; RELAY modunu ASLA açmayın). Blockcast/beacon-docker-compose ile kendiniz yönetirsiniz, çünkü blockcastd beacond ve control-proxy'yi başlatmak için /var/run/docker.sock'u root olarak bağlar. Bu, CashPilot'ın ayrıcalıksız konteyner temeliyle çelişir. `blockcastd init` komutunun verdiği Hardware ID ve Challenge Key ile tarayıcıda tek seferlik kayıt gerekir."
-  source: "695e731cfe82"
+  text: "Yalnızca BEACON (yalnızca giden trafik, gelen port yok; RELAY modunu ASLA açmayın). Blockcast/beacon-docker-compose ile kendiniz yönetirsiniz, çünkü blockcastd beacond ve control-proxy'yi başlatmak için /var/run/docker.sock'u root olarak bağlar. Bu, CashPilotClub'ın ayrıcalıksız konteyner temeliyle çelişir. `blockcastd init` komutunun verdiği Hardware ID ve Challenge Key ile tarayıcıda tek seferlik kayıt gerekir."
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "Ağ erişilebilirliği ve CDN telemetri sinyalleri (yalnızca BEACON modunda)."
   source: "b4d93bb03f41"
@@ -242,8 +242,8 @@ blockcast.disclosure.data_collected:
   text: "Düğümün Hardware ID'si, Challenge Key kaydı, tarayıcının konumu (kayıt sayfası konum erişimi ister), genel IP adresi ve Blockcast denetleyicisine gönderilen giden ağ ölçümü telemetrisi."
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
-  text: "Yalnızca BEACON modunda düşük (yalnızca giden trafik, gelen port yok). RELAY modu 53, 80, 443 ve 2268 portlarını açar ve CDN trafiği sunar, bu yüzden CashPilot onu reddeder."
-  source: "7ddb7b883bf9"
+  text: "Yalnızca BEACON modunda düşük (yalnızca giden trafik, gelen port yok). RELAY modu 53, 80, 443 ve 2268 portlarını açar ve CDN trafiği sunar, bu yüzden CashPilotClub onu reddeder."
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "Her BEACON'ı app.blockcast.network'te, `blockcastd init` komutunun yazdırdığı Hardware ID ve Challenge Key ile kaydedin. Puanlar 24 saat çevrimiçi kaldıktan sonra başlar."
   source: "51c8a4248e24"
@@ -275,8 +275,8 @@ bytebenefit.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 bytebenefit.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "Referans trafiği kazancının %20'si"
   source: "096a1e669ce2"
@@ -485,8 +485,8 @@ dawn.cashout.notes:
   text: "Eklenti çalışıyor ama yarım yamalak. Black Box donanımı duyuruldu. İleride tekrar kontrol edin."
   source: "45ccbe07d490"
 dawn.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 dawn.rating.cons.0.text:
   text: "Dawn'ın koşulları, doğrulayıcı puanlarının paraya çevrilmesi ya da bir token dağıtımı için garantili bir yol sunmaz."
   source: "db9270240861"
@@ -527,8 +527,8 @@ deeper-network.payment.frequency:
   text: "Sürekli"
   source: "04f13cecbc50"
 deeper-network.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "Cihaz satışından komisyon"
   source: "571e7524161f"
@@ -554,8 +554,8 @@ deeper-network.rating.pros.1.text:
   text: "Deeper Network, 2026'nın sonlarında da donanımı ve ödülleri üzerindeki çalışmalarını bildirmeye devam etti."
   source: "3247517e52f3"
 earnapp.description:
-  text: "Bright Data'nın EarnApp uygulaması, kullanılmayan bant genişliğinizi satarak pasif gelir elde etmenizi sağlar. Bright Data, Fortune 500 şirketlerinin veri toplama işlerine güç veren, dünyanın en büyük proxy ağıdır. CashPilot bunu kendi imajıyla çalıştırır: bu imaj ilk başlatmada sabitlenmiş EarnApp sürümünü Bright Data'nın CDN'inden indirir, sha256 değerini kontrol eder ve yalnızca bir UUID ile lite modunda çalıştırır.\n"
-  source: "ae6a864e8bbb"
+  text: "Bright Data'nın EarnApp uygulaması, kullanılmayan bant genişliğinizi satarak pasif gelir elde etmenizi sağlar. Bright Data, Fortune 500 şirketlerinin veri toplama işlerine güç veren, dünyanın en büyük proxy ağıdır. CashPilotClub bunu kendi imajıyla çalıştırır: bu imaj ilk başlatmada sabitlenmiş EarnApp sürümünü Bright Data'nın CDN'inden indirir, sha256 değerini kontrol eder ve yalnızca bir UUID ile lite modunda çalıştırır.\n"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "Bant genişliği paylaşımı - Bright Data destekli"
   source: "1b9f049172c9"
@@ -605,8 +605,8 @@ earnapp.disclosure.account_rules:
   text: "EarnApp hesap başına sınırsız cihaza izin verir. Aynı genel IP'deki cihazlar kazancı artırmaz. EarnApp'in yardım merkezi Docker konteynerlerini, sanal makineleri, barındırma hizmetlerini ve ev sunucularını kesinlikle yasaklar ve bu şekilde çalıştırıldığı tespit edilen hesapların bildirimsiz olarak kapatıldığını ve bekleyen ödemelerinin iptal edildiğini belirtir."
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
-  text: "EarnApp'in yardım merkezine göre Docker konteynerlerine, sanal makinelere, barındırma hizmetlerine veya ev sunucularına kurulması kesinlikle yasaktır; CashPilot ise onu tam da bu şekilde çalıştırır."
-  source: "f37a60bfdb30"
+  text: "EarnApp'in yardım merkezine göre Docker konteynerlerine, sanal makinelere, barındırma hizmetlerine veya ev sunucularına kurulması kesinlikle yasaktır; CashPilotClub ise onu tam da bu şekilde çalıştırır."
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "Aynı yardım makalesine göre bu şekilde çalıştırıldığı tespit edilen bir hesap bildirimsiz olarak kapatılır ve bekleyen ödemeleri iptal edilir."
   source: "a800fa42ea79"
@@ -734,8 +734,8 @@ ebesucher.cashout.notes:
   text: "PayPal veya banka havalesiyle euro olarak ödeme."
   source: "abf928e1d583"
 ebesucher.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 ebesucher.rating.cons.0.text:
   text: "Kullanım koşulları, eBesucher'e bir kural ihlali tespit ederse kazançları dondurma veya ödenmiş kredileri geri alma hakkı verir."
   source: "bacd195a0667"
@@ -785,8 +785,8 @@ flux.payment.frequency:
   text: "Blok ödülleri"
   source: "590433237f8a"
 flux.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -821,8 +821,8 @@ golem.short_description:
   text: "Merkeziyetsiz işlem gücü pazarı - Yagna aracısıyla GLM token"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Kazanç donanıma, fiyatlandırmaya ve görev talebine bağlıdır. Yalnızca CPU'lu düğümler daha az kazanır. GPU düğümleri daha çok kazanır ama NVIDIA gerektirir. Yagna sağlayıcı aracısını Linux'ta CashPilot dışında kurun. Golem'in Docker imajını kullanabilir veya doğrudan kurulum yapabilirsiniz. Ödemeler Polygon üzerinde GLM token olarak yapılır."
-  source: "bdbc739c771a"
+  text: "Kazanç donanıma, fiyatlandırmaya ve görev talebine bağlıdır. Yalnızca CPU'lu düğümler daha az kazanır. GPU düğümleri daha çok kazanır ama NVIDIA gerektirir. Yagna sağlayıcı aracısını Linux'ta CashPilotClub dışında kurun. Golem'in Docker imajını kullanabilir veya doğrudan kurulum yapabilirsiniz. Ödemeler Polygon üzerinde GLM token olarak yapılır."
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "Her görev tamamlandığında"
   source: "1036d0c453bb"
@@ -830,8 +830,8 @@ golem.cashout.notes:
   text: "GLM token kazanılır. Ödeme cüzdanını sağlayıcı kurulumunda yapılandırın."
   source: "b796f82bcc3a"
 golem.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -965,8 +965,8 @@ helium.payment.frequency:
   text: "Dönem (epoch) bazlı"
   source: "75743e03bad2"
 helium.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "HIP 149, 6 Temmuz 2026'da Proof-of-Coverage ödüllerini kaldırdı; IoT hotspot'ları artık yalnızca taşıdıkları veri için kazanıyor ve bunların 114.000'den fazlası hiç veri taşımadı."
   source: "e05c0111696f"
@@ -986,8 +986,8 @@ helium.rating.pros.1.text:
   text: "Helium, birden fazla LoRaWAN ağ geçidini ödül kazanan hotspot'lar olarak çalıştırmak için bir sunucu kurulumu yayımlar."
   source: "5b8501af73da"
 herominers-kas.description:
-  text: "HeroMiners'ın herkese açık ödeme adresiniz için tuttuğu ödenmemiş Kaspa bakiyesini takip edin. Kendi Kaspa madencinizi çalıştırın ve havuza yönlendirin. CashPilot havuz bakiyesini okur ve bakiye düştüğünde ödemeleri onaylamanızı ister.\n"
-  source: "d27cc4c96f02"
+  text: "HeroMiners'ın herkese açık ödeme adresiniz için tuttuğu ödenmemiş Kaspa bakiyesini takip edin. Kendi Kaspa madencinizi çalıştırın ve havuza yönlendirin. CashPilotClub havuz bakiyesini okur ve bakiye düştüğünde ödemeleri onaylamanızı ister.\n"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Kaspa madencilik havuzu, ödeme adresinizle takip edilir"
   source: "92c5784dcf30"
@@ -1001,8 +1001,8 @@ herominers-kas.cashout.notes:
   text: "HeroMiners, seçtiğiniz eşiğe ulaştığınızda adresinize otomatik olarak ödeme yapar. En düşük eşik 1 KAS'tır.\n"
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
-  text: "Bakiye HeroMiners'ta birikir. CashPilot'ta bir ödemeyi onaylamadan önce cüzdanınızda gelen tutarı kontrol edin.\n"
-  source: "547b95fc6f1f"
+  text: "Bakiye HeroMiners'ta birikir. CashPilotClub'da bir ödemeyi onaylamadan önce cüzdanınızda gelen tutarı kontrol edin.\n"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "Madencinizin HeroMiners'ta kullandığı herkese açık Kaspa ödeme adresinin tamamını girin. <b>kaspa:</b> önekini ekleyin ve worker adını yazmayın.\n"
   source: "11b04c49529a"
@@ -1163,8 +1163,8 @@ honeygain.rating.pros.6.text:
   text: "Honeygain, erişim vermeden önce işletmelere trafiği nasıl kullanacaklarını sorduğunu söylüyor. Yasal kullanım şartı arar."
   source: "25754dd4a31f"
 idlepay.description:
-  text: "Henüz doğrulanmadı: IdlePay'in ödeme yaptığına dair bağımsız bir kanıt bulamadık, şirket yeni (alan adı Mayıs 2025 tarihli) ve ayrıca proxy'ler ile bir uygulama SDK'sı satıyor. CashPilot yalnızca bant genişliği istemcisini çalıştırır. IdlePay, bağlantınızın taşıdığı bant genişliği için GB başına sabit bir ücret öder: ev bağlantısında $0.10/GB, veri merkezi veya VPS adresinde $0.05/GB. Resmi Docker imajı bir kayıt anahtarıyla kendini hesabınıza bağlar ve oturum bilgisini bir birimde (volume) tutar. Hesabın tamamında herkese açık IP başına yalnızca bir bağlantı kazanç sağlar. Ödemeler $10'dan itibaren USDT cinsindendir ve her biri elle incelenip gönderilir.\n"
-  source: "687e81693c85"
+  text: "Henüz doğrulanmadı: IdlePay'in ödeme yaptığına dair bağımsız bir kanıt bulamadık, şirket yeni (alan adı Mayıs 2025 tarihli) ve ayrıca proxy'ler ile bir uygulama SDK'sı satıyor. CashPilotClub yalnızca bant genişliği istemcisini çalıştırır. IdlePay, bağlantınızın taşıdığı bant genişliği için GB başına sabit bir ücret öder: ev bağlantısında $0.10/GB, veri merkezi veya VPS adresinde $0.05/GB. Resmi Docker imajı bir kayıt anahtarıyla kendini hesabınıza bağlar ve oturum bilgisini bir birimde (volume) tutar. Hesabın tamamında herkese açık IP başına yalnızca bir bağlantı kazanç sağlar. Ödemeler $10'dan itibaren USDT cinsindendir ve her biri elle incelenip gönderilir.\n"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "Henüz doğrulanmadı. Bant genişliği paylaşımı - GB başına sabit ücret, USDT ödemeleri"
   source: "f214ea4900eb"
@@ -1205,8 +1205,8 @@ idlepay.requirements.hosting_note:
   text: "IdlePay veri merkezi ve VPS adreslerini ev ücretinin yarısı olan $0.05/GB ücretle ve daha az trafikle kabul eder. Kuralları bir veri merkezi adresini ev adresi gibi göstermeyi yasaklar."
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bant genişliği; IdlePay'in kurumsal müşterileri için yönlendirilir. IdlePay ayrıca statik ve dönen proxy'ler ile uygulama geliştiricileri için bir SDK satar; CashPilot yalnızca bant genişliği istemcisini çalıştırır."
-  source: "d4508c4f98e1"
+  text: "Bant genişliği; IdlePay'in kurumsal müşterileri için yönlendirilir. IdlePay ayrıca statik ve dönen proxy'ler ile uygulama geliştiricileri için bir SDK satar; CashPilotClub yalnızca bant genişliği istemcisini çalıştırır."
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "Evet. IdlePay'in kurumsal müşterileri trafiği bağlantınız üzerinden yönlendirir ve web siteleri bu trafiği sizin IP'nizden geliyor olarak görür."
   source: "ff5e150aa16b"
@@ -1262,8 +1262,8 @@ ionet.payment.frequency:
   text: "Dönem (epoch) bazlı"
   source: "75743e03bad2"
 ionet.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "Tedarikçi ödülleri, ücretli işlerden bağımsız olarak token emisyonlarından ödendi ve GPU sahipleri çoğu zaman boşta beklediklerini bildiriyor."
   source: "177f8e83c339"
@@ -1949,8 +1949,8 @@ kryptex-tari-randomx.rating.cons.3.text:
   text: "Kryptex'in şartları, bir madenciyi sunucuda veya konteynerde çalıştırma konusunda yol göstermez."
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
-  text: "XMRig açık kaynaktır, bu yüzden CashPilot'ın çalıştırdığı madenciyi herkes inceleyebilir."
-  source: "9ae720451ae5"
+  text: "XMRig açık kaynaktır, bu yüzden CashPilotClub'ın çalıştırdığı madenciyi herkes inceleyebilir."
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Kryptex, Kryptex hesabı gerektirmeden doğrudan bir madencilik cüzdanına ödeme yapar."
   source: "464376797028"
@@ -2066,8 +2066,8 @@ kryptex-xelis.rating.pros.6.text:
   text: "Kryptex, madencilik havuzlarını Ağustos 2022'de doğrudan erişime açtı."
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
-  text: "XMRig'i Kryptex Pool'a yönlendirerek CPU'nuzla Monero (XMR) madenciliği yapın. Kryptex hesap e-postanızla madencilik yaparsanız ödüller Kryptex bakiyenize geçer ve $1'dan başlayarak BTC, USDT veya hediye kartı olarak çekebilirsiniz (ya da 0.01 XMR havuz minimumuyla XMR kazabilirsiniz). XMRig hash süresinin %1'ini geliştiricilerine ayırır ve Kryptex Pool %1 PPS+ havuz ücreti alır. CashPilot, varsayılan CPU madencilik seçeneği olarak unMineable'ı korur (CashPilot'ın referans koduyla %0.75 platform ücreti). Elektrik, kazandığınızdan fazlasına mal olabilir."
-  source: "471959561ae7"
+  text: "XMRig'i Kryptex Pool'a yönlendirerek CPU'nuzla Monero (XMR) madenciliği yapın. Kryptex hesap e-postanızla madencilik yaparsanız ödüller Kryptex bakiyenize geçer ve $1'dan başlayarak BTC, USDT veya hediye kartı olarak çekebilirsiniz (ya da 0.01 XMR havuz minimumuyla XMR kazabilirsiniz). XMRig hash süresinin %1'ini geliştiricilerine ayırır ve Kryptex Pool %1 PPS+ havuz ücreti alır. CashPilotClub, varsayılan CPU madencilik seçeneği olarak unMineable'ı korur (CashPilotClub'ın referans koduyla %0.75 platform ücreti). Elektrik, kazandığınızdan fazlasına mal olabilir."
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "XMRig'i Kryptex Pool'a yönlendirerek CPU'nuzda Monero kazın"
   source: "cd1de529ff59"
@@ -2111,8 +2111,8 @@ kryptex-xmr.requirements.hosting_note:
   text: "Bu makine bir barındırma bağlantısı bildiriyor. Madencilikten önce sağlayıcınızın koşullarını kontrol edin. Hetzner Cloud dahil bazı sağlayıcılar bunu yasaklar. Bir kâr tahminine güvenmeden önce gerçek elektrik maliyetinizi kontrol edin."
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
-  text: "XMRig %1 madenci geliştirici ücreti kullanır. Kryptex Pool ayrıca %1 PPS+ havuz ücreti alır (SOLO için %1). Minimum ödeme doğrudan 0.01 XMR'dir ya da Kryptex hesabından çekimlerle $1'dan başlar (BTC, USDT veya hediye kartı; ücretler yönteme göre değişir). unMineable, CashPilot'ın referans koduyla %0.75 platform ücretiyle CashPilot'ın varsayılan CPU seçeneği olmaya devam eder."
-  source: "0d34da44c21a"
+  text: "XMRig %1 madenci geliştirici ücreti kullanır. Kryptex Pool ayrıca %1 PPS+ havuz ücreti alır (SOLO için %1). Minimum ödeme doğrudan 0.01 XMR'dir ya da Kryptex hesabından çekimlerle $1'dan başlar (BTC, USDT veya hediye kartı; ücretler yönteme göre değişir). unMineable, CashPilotClub'ın referans koduyla %0.75 platform ücretiyle CashPilotClub'ın varsayılan CPU seçeneği olmaya devam eder."
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "işlem gücü"
   source: "b04a12f6483e"
@@ -2138,14 +2138,14 @@ kryptex-xmr.rating.cons.2.text:
   text: "CPU madenciliğinin harcadığı ek elektrik, kazanılan XMR'den fazlasına mal olabilir."
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
-  text: "XMRig açık kaynaktır ve CashPilot sabitlenmiş, imzalı bir resmi sürüm çalıştırır."
-  source: "988296f3388f"
+  text: "XMRig açık kaynaktır ve CashPilotClub sabitlenmiş, imzalı bir resmi sürüm çalıştırır."
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "Madenci, hash'leri Kryptex Pool'un yayımlanmış uç noktasına gönderir ve başkasının trafiğini aktarmaz."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
-  text: "XMRig açık kaynaktır, bu yüzden CashPilot'ın çalıştırdığı madenciyi herkes inceleyebilir."
-  source: "9ae720451ae5"
+  text: "XMRig açık kaynaktır, bu yüzden CashPilotClub'ın çalıştırdığı madenciyi herkes inceleyebilir."
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "Kryptex, Kryptex hesabı gerektirmeden doğrudan bir madencilik cüzdanına ödeme yapar."
   source: "464376797028"
@@ -2177,8 +2177,8 @@ mysterium.docker.env.UI_ADDRESS.description:
   text: "Düğümün WebUI'sinin (port 4449) yayımlandığı ana makine adresleri. 127.0.0.1 onu bu makinede tutar. Bir ters proxy üzerinden erişmek için proxy'nin bağlandığı adresi virgülle ayırarak ve boşluk bırakmadan ekleyin: 127.0.0.1,172.18.0.1."
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
-  text: "Düğümün VPN oturumları için kullandığı UDP portları, start:end biçiminde. Aynı aralığı yönlendiricinizde de yönlendirin. Her oturum yaklaşık iki port kullanır; bu yüzden varsayılan 30 port aynı anda yaklaşık 15 oturum taşır, bu da bir ev düğümünün aldığından fazladır. Daha geniş bir aralık hiçbir şeyi düzeltmez ve maliyeti artırır: yayımlanan her port düğümün başlatılmasını ve kaldırılmasını yavaşlatır (300 portun başlatılması yaklaşık 12 s sürer), CashPilot en fazla 300 port kabul eder ve Docker'ın varsayılan userland proxy'si ile her port ayrıca yaklaşık 2.5 MB bellek kullanır. Tüm oturumların başarısız olması port azlığından değil, yönlendiriciden kaynaklanır: Mysterium rehberindeki \"Routers that rewrite UDP source ports\" bölümüne bakın. Aralığı 32768'in altında tutun: 32768-60999 portları Linux'un geçici port aralığıdır; ana makinedeki herhangi bir program bunlardan birini kısa süreliğine tutabilir ve tek bir dolu port düğümün başlatılmasını başarısız kılar. Zaten bir aralığı olan düğüm onu korur."
-  source: "530524e2e718"
+  text: "Düğümün VPN oturumları için kullandığı UDP portları, start:end biçiminde. Aynı aralığı yönlendiricinizde de yönlendirin. Her oturum yaklaşık iki port kullanır; bu yüzden varsayılan 30 port aynı anda yaklaşık 15 oturum taşır, bu da bir ev düğümünün aldığından fazladır. Daha geniş bir aralık hiçbir şeyi düzeltmez ve maliyeti artırır: yayımlanan her port düğümün başlatılmasını ve kaldırılmasını yavaşlatır (300 portun başlatılması yaklaşık 12 s sürer), CashPilotClub en fazla 300 port kabul eder ve Docker'ın varsayılan userland proxy'si ile her port ayrıca yaklaşık 2.5 MB bellek kullanır. Tüm oturumların başarısız olması port azlığından değil, yönlendiriciden kaynaklanır: Mysterium rehberindeki \"Routers that rewrite UDP source ports\" bölümüne bakın. Aralığı 32768'in altında tutun: 32768-60999 portları Linux'un geçici port aralığıdır; ana makinedeki herhangi bir program bunlardan birini kısa süreliğine tutabilir ve tek bir dolu port düğümün başlatılmasını başarısız kılar. Zaten bir aralığı olan düğüm onu korur."
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "gVisor ona iptables-nft ve çekirdek WireGuard sağlamaz; trafiği taşımak için ikisine de ihtiyacı var."
   source: "d8a72a275579"
@@ -2186,8 +2186,8 @@ mysterium.docker.critical_volumes.0.holds:
   text: "Düğüm kimliği anahtar deposu. Silinirse yepyeni bir kimlik oluşturulur: düğüm itibarını ve eski kimliğe bağlı olarak hâlâ tutulan kazançlarını kaybeder."
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
-  text: "Düğüm konteyneri içinde sudo çalıştıramıyor; bu yüzden VPN arayüzünü veya güvenlik duvarını yapılandıramıyor ve her oturum kurulum aşamasında başarısız oluyor: çevrimiçi görünüyor ama hiçbir şey kazanmıyor. Konteyner SETUID ve SETGID yetkileri olmadan oluşturulmuş. CashPilot'u ve bu düğümü çalıştıran worker'ı güncelleyin, ardından Mysterium'u panodan yeniden dağıtın; düğüm kimliği veri biriminde durur ve korunur."
-  source: "8b06c9deb5fd"
+  text: "Düğüm konteyneri içinde sudo çalıştıramıyor; bu yüzden VPN arayüzünü veya güvenlik duvarını yapılandıramıyor ve her oturum kurulum aşamasında başarısız oluyor: çevrimiçi görünüyor ama hiçbir şey kazanmıyor. Konteyner SETUID ve SETGID yetkileri olmadan oluşturulmuş. CashPilotClub'ı ve bu düğümü çalıştıran worker'ı güncelleyin, ardından Mysterium'u panodan yeniden dağıtın; düğüm kimliği veri biriminde durur ve korunur."
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "Son 6 saatte hiçbir VPN oturumu bu düğüme doğrudan ulaşmadı. Hepsi hole punching yöntemine geri döndü ve birçok alıcı bu yolla bağlanamıyor; bu yüzden düğüm daha az kazanıyor. Düğümün UDP portlarına internetten erişilemiyor. Yönlendiricinizde ${UDP_PORTS} UDP port aralığını (start:end, her iki tarafta aynı aralık) ${HOST_ADDRESS} adresine yönlendirin. Bir oturum doğrudan bağlandığında bu uyarı kendiliğinden kalkar."
   source: "86ff9f3ffbb4"
@@ -2288,8 +2288,8 @@ nodepay.cashout.notes:
   text: "Güncel ödül uygunluğunu Nodepay V2'de kontrol edin."
   source: "432a7c5ca989"
 nodepay.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "Nodepay uygulamasında günlük check-in."
   source: "5d284d5194d1"
@@ -2387,8 +2387,8 @@ nodle.cashout.notes:
   text: "NODL, uygulamanın ZKsync Era üzerindeki kendi cüzdanında durur; uygulamadan veya bir ZKsync Era blok gezgininden kontrol edin. Nodle, Polkadot parachain'inden ayrıldı ve Polkadot-ZKsync köprüsü 31 Aralık 2025'te kapandı; bu yüzden hâlâ Polkadot tarafında olan NODL artık ZKsync'e taşınamaz."
   source: "cd2b7f7914f7"
 nodle.payout.notes:
-  text: "NODL'leriniz, Nodle uygulamasının ZKsync Era üzerindeki kendi cüzdanında durur. CashPilot bu cüzdanın adresini göremez."
-  source: "796d67192f5f"
+  text: "NODL'leriniz, Nodle uygulamasının ZKsync Era üzerindeki kendi cüzdanında durur. CashPilotClub bu cüzdanın adresini göremez."
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "Davetle katılan her yeni etkin kullanıcı için bir NODL ödülü (Nodle tutarı yayımlamaz)"
   source: "03308fe33661"
@@ -2456,8 +2456,8 @@ nosana.rating.pros.1.text:
   text: "Nosana, Solana cüzdanına yapılan ödemeleri anlatır ve şu anda kimlik doğrulaması yapmadığını söyler."
   source: "2fa79986d603"
 ocean.description:
-  text: "OCEAN, hesap gerektirmeyen bir Bitcoin madencilik havuzudur: madenciniz kullanıcı adı olarak Bitcoin adresinizle oturum açar ve havuz o adrese ödeme yapar. CashPilot burada bir madenci çalıştırmaz. OCEAN'ın adresiniz için tuttuğu ödenmemiş bakiyeyi okur; böylece ASIC'inizin (bir Bitaxe, bir Antminer) ne kazandığını diğer gelirlerinizin yanında görürsünüz. Ödenmemiş bakiye kazanılmıştır ama henüz alınmamıştır: OCEAN, ödeme eşiğini geçtiğinde bunu zincir üstünde öder.\n"
-  source: "5d25f28a3de5"
+  text: "OCEAN, hesap gerektirmeyen bir Bitcoin madencilik havuzudur: madenciniz kullanıcı adı olarak Bitcoin adresinizle oturum açar ve havuz o adrese ödeme yapar. CashPilotClub burada bir madenci çalıştırmaz. OCEAN'ın adresiniz için tuttuğu ödenmemiş bakiyeyi okur; böylece ASIC'inizin (bir Bitaxe, bir Antminer) ne kazandığını diğer gelirlerinizin yanında görürsünüz. Ödenmemiş bakiye kazanılmıştır ama henüz alınmamıştır: OCEAN, ödeme eşiğini geçtiğinde bunu zincir üstünde öder.\n"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "Bitcoin madencilik havuzu, ödeme adresinizle takip edilir"
   source: "7fb9a12a78b2"
@@ -2468,8 +2468,8 @@ ocean.payment.frequency:
   text: "Bir blok bakiyenizi eşiğin üzerine çıkardığında"
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
-  text: "OCEAN, ödenmemiş bakiyeniz eşiğe ulaştığında adresinize zincir üstünde ödeme yapar. Lightning ödemeleri (isteğe bağlı, BOLT12) CashPilot tarafından algılanmaz."
-  source: "2d0f3e2d7422"
+  text: "OCEAN, ödenmemiş bakiyeniz eşiğe ulaştığında adresinize zincir üstünde ödeme yapar. Lightning ödemeleri (isteğe bağlı, BOLT12) CashPilotClub tarafından algılanmaz."
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "Ödenmemiş tutar kazanılmıştır, ancak Lightning ödemelerini açmadıysanız OCEAN bunu bu adrese zincir üstünde ödeyene kadar alınmış sayılmaz."
   source: "ede2765fcbdd"
@@ -2597,8 +2597,8 @@ onocoy.rating.cons.4.text:
   text: "Sağlayıcı, akışların teknik şartnamesine uymasını ister. Veri sağlama koşulları konteynerlerden bahsetmez."
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
-  text: "CashPilot'ın kullandığı RTKLIB sarmalayıcısı, Dockerfile'ını ve alıcı verisini ileten betiklerini yayımlar."
-  source: "b141ae8912fc"
+  text: "CashPilotClub'ın kullandığı RTKLIB sarmalayıcısı, Dockerfile'ını ve alıcı verisini ileten betiklerini yayımlar."
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "onocoy Association 2021'de İsviçre'de kuruldu."
   source: "a62172b6135e"
@@ -2711,8 +2711,8 @@ passiveapp.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 passiveapp.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "Kazançlarının %10'u, ömür boyu"
   source: "f0262d54b65c"
@@ -2885,8 +2885,8 @@ proxylite.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "Kazançlarının %15'i, ömür boyu"
   source: "3168431b6644"
@@ -2948,8 +2948,8 @@ proxyrack.docker.health_signals.0.means:
   text: "ProxyRack istemcisi bu kopyada çalışamıyor, bu yüzden kopya hiçbir şey kazanmıyor. Genellikle sebep, ProxyRack'in güncelleme sunucusunun yanıt vermemesidir ve istemci o olmadan başlayamaz. Kopya her 5 dakikada bir yeniden dener ve sunucu yanıt verir vermez kendiliğinden başlar. Sizin düzeltmeniz gereken bir şey yok."
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
-  text: "Bu kopya başladığında ProxyRack istemcisi indirilmedi, çünkü ProxyRack'in güncelleme sunucusuna ulaşılamadı. Bu yüzden kopya çalışıyor ama hiçbir şey kazanmıyor. CashPilot yeniden denemek için onu her 6 saatte bir yeniden başlatır. CashPilot'un kendi başlatmasını alması için onu yeniden dağıtın. Bu başlatma istemciyi korur ve her 5 dakikada bir kendiliğinden yeniden dener."
-  source: "0a2ee4b478b2"
+  text: "Bu kopya başladığında ProxyRack istemcisi indirilmedi, çünkü ProxyRack'in güncelleme sunucusuna ulaşılamadı. Bu yüzden kopya çalışıyor ama hiçbir şey kazanmıyor. CashPilotClub yeniden denemek için onu her 6 saatte bir yeniden başlatır. CashPilotClub'ın kendi başlatmasını alması için onu yeniden dağıtın. Bu başlatma istemciyi korur ve her 5 dakikada bir kendiliğinden yeniden dener."
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "ProxyRack'te oturum açın, Devices'ı açın, Add device'ı seçin ve bu UUID'yi yapıştırın. Cihaz hesabınıza eklenene kadar kimse için kazanmaz. Bir API anahtarı girdiyseniz konteyner kendini kaydeder: cihazın orada listelendiğini kontrol edin."
   source: "54c4041903b5"
@@ -3122,8 +3122,8 @@ salad.cashout.notes:
   text: "Salad mağazası üzerinden PayPal veya hediye kartları."
   source: "5128232e4f57"
 salad.payout.notes:
-  text: "Yalnızca PayPal ve hediye kartları, asla kripto değil. Cüzdan adresi yoktur, bu yüzden CashPilot'un gösterebileceği zincir üstü bir bakiye yoktur."
-  source: "202ba88e23ba"
+  text: "Yalnızca PayPal ve hediye kartları, asla kripto değil. Cüzdan adresi yoktur, bu yüzden CashPilotClub'ın gösterebileceği zincir üstü bir bakiye yoktur."
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "<a href='https://app.salad.io' target='_blank'>app.salad.io</a> adresinde oturum açın, F12'ye basın → Application → Cookies, <b>auth</b> çerezinin değerini kopyalayın."
   source: "06866b08538f"
@@ -3179,8 +3179,8 @@ sentinel-dvpn.payment.frequency:
   text: "Oturum başına"
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3230,8 +3230,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   text: "Kiracı verilerinin depolandığı, en büyük diskinizdeki ana makine yolu (ör. /srv/sia). En az 256GB boş alan gerekir"
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
-  text: "Dağıtım sırasında CashPilot, düğümü çalıştıran makinede yeni bir cüzdan oluşturur ve kurtarma ifadesini bir kez gösterir: bunu bir yere yazın. Zaten sahip olduğunuz bir cüzdanı kullanmak için bunun yerine onun kurtarma ifadesini yapıştırın. Dağıtımdan sonra teminat ve ücretler için düğümün cüzdanına biraz Siacoin gönderin, ardından panoda depolama klasörünü (/storage) ekleyin, fiyatları belirleyin ve ev sahibini duyurun.\n"
-  source: "63ba7c0d2fe1"
+  text: "Dağıtım sırasında CashPilotClub, düğümü çalıştıran makinede yeni bir cüzdan oluşturur ve kurtarma ifadesini bir kez gösterir: bunu bir yere yazın. Zaten sahip olduğunuz bir cüzdanı kullanmak için bunun yerine onun kurtarma ifadesini yapıştırın. Dağıtımdan sonra teminat ve ücretler için düğümün cüzdanına biraz Siacoin gönderin, ardından panoda depolama klasörünü (/storage) ekleyin, fiyatları belirleyin ve ev sahibini duyurun.\n"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "Cüzdan kurtarma ifadesi (hostd.yml), cüzdan veritabanı, ev sahibi ayarları ve sözleşme durumu. Bunu kaybetmek düğümün kimliğini ve sözleşme gelirinin takibini kaybettirir; bu durumda fonlar için tek kurtarma yolu yazdığınız kurtarma ifadesidir."
   source: "d4893e66d686"
@@ -3248,8 +3248,8 @@ sia-hostd.cashout.notes:
   text: "Kazançlar ev sahibinin kendi Siacoin cüzdanında (kurtarma ifadesiyle kontrol edilen) birikir. SC'yi bir borsada dönüştürün ve oradan bankaya/karta çekin; sağlayıcı tarafında bir ödeme talebi yoktur.\n"
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
-  text: "Fonlar, düğümün içindeki kurtarma ifadesiyle kontrol edilen Sia cüzdanında durur. Kurtarma ifadesi yalnızca, hostd'yi çalıştıran makinedeki veri biriminde bulunur; CashPilot onu asla saklamaz. Cüzdan oluşturulurken yazdığınız ifade tek kurtarma yoludur.\n"
-  source: "1ebb53c82965"
+  text: "Fonlar, düğümün içindeki kurtarma ifadesiyle kontrol edilen Sia cüzdanında durur. Kurtarma ifadesi yalnızca, hostd'yi çalıştıran makinedeki veri biriminde bulunur; CashPilotClub onu asla saklamaz. Cüzdan oluşturulurken yazdığınız ifade tek kurtarma yoludur.\n"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "9981 (TCP, konsensüs) ve 9984 (TCP ve UDP, kiracı sözleşmeleri) portları yönlendirilmiş, sabit bir herkese açık adres. Sia'da veri merkezi/VPS barındırma yaygındır. Düğümün sözleşme alabilmesi için cüzdanda Siacoin bulunmalıdır."
   source: "c703c483d7de"
@@ -3314,8 +3314,8 @@ spide.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 spide.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "Kazançlarının %10'u"
   source: "4a3b60ba9934"
@@ -3347,8 +3347,8 @@ spide.rating.cons.6.text:
   text: "Spide ve ödeme işlemcileri, para çektiğinizde daha fazla kişisel bilgi isteyebilir."
   source: "008103c5731f"
 srbminer-multi.description:
-  text: "Tek bir NVIDIA GPU ile Pearl, Zano veya Ravencoin kazın. CashPilot ilk başlatmada resmi SRBMiner-Multi sürümünü indirir ve SHA-256 değerini kontrol eder. Seçtiğiniz havuz herkese açık ödeme adresinize ödeme yapar. SRBMiner-Multi, hash süresinin Pearl'de %2'sini, diğer ikisinde %0.85'ini alır. Elektrik, kazandığınız coin'lerden daha pahalıya gelebilir."
-  source: "a32202ef76d4"
+  text: "Tek bir NVIDIA GPU ile Pearl, Zano veya Ravencoin kazın. CashPilotClub ilk başlatmada resmi SRBMiner-Multi sürümünü indirir ve SHA-256 değerini kontrol eder. Seçtiğiniz havuz herkese açık ödeme adresinize ödeme yapar. SRBMiner-Multi, hash süresinin Pearl'de %2'sini, diğer ikisinde %0.85'ini alır. Elektrik, kazandığınız coin'lerden daha pahalıya gelebilir."
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "NVIDIA GPU ile Pearl ve diğer GPU coin'lerini kazın"
   source: "21ebe0c11493"
@@ -3503,8 +3503,8 @@ storj.payout.notes:
   text: "Bakiye ücrete dayalı minimumu aştığında, WALLET'taki adrese Ethereum ana ağında USDC olarak aylık ödenir. Eylül 2026 ödemesine kadar STORJ token ile ödeniyordu; zkSync Era ödemeleri 1 Eylül 2026'da sona erdi."
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
-  text: "Düğüm panosunun 14002 portundaki URL'si; localhost yerine sunucunun LAN IP'siyle, örneğin <b>http://192.168.1.10:14002</b>. Birden fazla düğüm için URL'lerini virgülle ayırarak listeleyin: CashPilot bunları toplar."
-  source: "e582f1e74baa"
+  text: "Düğüm panosunun 14002 portundaki URL'si; localhost yerine sunucunun LAN IP'siyle, örneğin <b>http://192.168.1.10:14002</b>. Birden fazla düğüm için URL'lerini virgülle ayırarak listeleyin: CashPilotClub bunları toplar."
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "Storj, gelen veriler için aynı genel /24 alt ağındaki düğümleri tek bir düğüm olarak değerlendirir."
   source: "04fcb6c34704"
@@ -3560,8 +3560,8 @@ storj.rating.pros.2.text:
   text: "Storj, Eylül 2026 ödemesini USDC kullanarak tamamladığını doğruladı."
   source: "ebaa97a32f46"
 supportxmr.description:
-  text: "SupportXMR, hesap gerektirmeyen bir Monero madencilik havuzudur: madenciniz kullanıcı adı olarak Monero adresinizle oturum açar ve havuz o adrese ödeme yapar. CashPilot burada bir madenci çalıştırmaz. SupportXMR'ın adresiniz için tuttuğu bakiyeyi okur; böylece CPU madencinizin ne kazandığını diğer gelirlerinizin yanında görürsünüz. Bakiye kazanılmıştır ama henüz alınmamıştır: havuz, ödeme eşiğinizi geçtiğinde bunu öder.\n"
-  source: "46775dea0e78"
+  text: "SupportXMR, hesap gerektirmeyen bir Monero madencilik havuzudur: madenciniz kullanıcı adı olarak Monero adresinizle oturum açar ve havuz o adrese ödeme yapar. CashPilotClub burada bir madenci çalıştırmaz. SupportXMR'ın adresiniz için tuttuğu bakiyeyi okur; böylece CPU madencinizin ne kazandığını diğer gelirlerinizin yanında görürsünüz. Bakiye kazanılmıştır ama henüz alınmamıştır: havuz, ödeme eşiğinizi geçtiğinde bunu öder.\n"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "Monero madencilik havuzu, ödeme adresinizle takip edilir"
   source: "9addded0c933"
@@ -3575,8 +3575,8 @@ supportxmr.cashout.notes:
   text: "SupportXMR, bakiye eşiğinize (varsayılan olarak 0.1 XMR) ulaştığında adresinize ödeme yapar. Sitesinde 0.001 XMR ücret karşılığında 0.01 XMR'dan itibaren anında ödeme de talep edebilirsiniz."
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
-  text: "Bakiye kazanılmıştır, ancak SupportXMR bunu bu adrese ödeyene kadar alınmış sayılmaz. Monero bakiyeleri, CashPilot'un asla istemediği özel bir görüntüleme anahtarı (view key) olmadan zincir üstünde okunamaz; bu yüzden her ödemeyi kendiniz onaylarsınız."
-  source: "cef087f09264"
+  text: "Bakiye kazanılmıştır, ancak SupportXMR bunu bu adrese ödeyene kadar alınmış sayılmaz. Monero bakiyeleri, CashPilotClub'ın asla istemediği özel bir görüntüleme anahtarı (view key) olmadan zincir üstünde okunamaz; bu yüzden her ödemeyi kendiniz onaylarsınız."
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "Monero ödeme adresiniz: madencinizin SupportXMR'da kullandığı kullanıcı adı, herhangi bir <b>.workername</b> veya <b>+difficulty</b> kısmı olmadan. Herkese açıktır ve hiçbir fonun kilidini açmaz."
   source: "aa51d0d3b25f"
@@ -3809,8 +3809,8 @@ theta-edge.payment.frequency:
   text: "Sürekli"
   source: "04f13cecbc50"
 theta-edge.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "Theta, Edge Node operatörlerine TFUEL ile ödeme yapar."
   source: "454427152bbc"
@@ -3842,8 +3842,8 @@ titan.payment.frequency:
   text: "Programa ve göreve bağlıdır"
   source: "55a76f1b70c8"
 titan.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 titan.rating.cons.0.text:
   text: "Titan'ın Galileo test ağı, düğüm ödüllerini TNT4 olarak ödedi. Çevrimiçi olan bir düğüm, kendisine görev atanmadığında hiçbir şey kazanmadı."
   source: "ff1b6fe92d90"
@@ -3959,8 +3959,8 @@ traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer'a göre pazarlama ve reklam müşterileri erişim verilmeden önce doğrulanır. Uyum ekibi, trafiği yönlendirmeden önce hedefleri onaylar."
   source: "aee07e2646e6"
 unmineable.description:
-  text: "CPU'nuzla madencilik yapın ve seçtiğiniz coin ile, örneğin SHIB, DOGE veya XMR ile ödeme alın. CashPilot, XMRig'i unMineable'ın RandomX havuzuna karşı çalıştırır ve unMineable, CPU'nuzun kazdığı Monero'yu sizin coin'inize çevirir. Bakiyeniz coin'in ödeme eşiğine ulaştığında herkese açık adresinize ödeme yapar. CashPilot'un dağıttığı her worker, CashPilot'un unMineable referans kodunu taşır; bu da platform ücretinizi %1'den %0.75'e düşürür. Elektrik, kazandığınızdan daha pahalıya gelebilir."
-  source: "a91a1a6282bd"
+  text: "CPU'nuzla madencilik yapın ve seçtiğiniz coin ile, örneğin SHIB, DOGE veya XMR ile ödeme alın. CashPilotClub, XMRig'i unMineable'ın RandomX havuzuna karşı çalıştırır ve unMineable, CPU'nuzun kazdığı Monero'yu sizin coin'inize çevirir. Bakiyeniz coin'in ödeme eşiğine ulaştığında herkese açık adresinize ödeme yapar. CashPilotClub'ın dağıttığı her worker, CashPilotClub'ın unMineable referans kodunu taşır; bu da platform ücretinizi %1'den %0.75'e düşürür. Elektrik, kazandığınızdan daha pahalıya gelebilir."
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "CPU'nuzla madencilik yapın, seçtiğiniz coin ile ödeme alın"
   source: "03bd0d4f2004"
@@ -3995,8 +3995,8 @@ unmineable.payment.frequency:
   text: "Coin'in ödeme eşiğine ulaşıldığında"
   source: "6132dc539a14"
 unmineable.cashout.notes:
-  text: "unMineable, bakiyeniz coin'in ödeme eşiğine ulaştığında adresinize ödeme yapar. Eşikler coin'e ve ağa göre farklıdır; CashPilot, unMineable'ın adresiniz için bildirdiği eşiği okur."
-  source: "119caa81a181"
+  text: "unMineable, bakiyeniz coin'in ödeme eşiğine ulaştığında adresinize ödeme yapar. Eşikler coin'e ve ağa göre farklıdır; CashPilotClub, unMineable'ın adresiniz için bildirdiği eşiği okur."
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "Bakiye kazanılmıştır, ancak unMineable bunu bu adrese ödeyene kadar alınmış sayılmaz. Zincir, seçtiğiniz coin'e bağlıdır."
   source: "25091c7aca36"
@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "Bu makine bir barındırma bağlantısı bildiriyor. Madencilik yapmadan önce sağlayıcınızın koşullarını kontrol edin. Hetzner Cloud dahil bazı sağlayıcılar bunu yasaklar. Bir kâr tahminine güvenmeden önce gerçek elektrik maliyetlerinizi kontrol edin."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable %1 platform ücreti alır. CashPilot her worker adının sonuna referans kodunu (#cashpilot-club) ekler; bu da ücretinizi %0.75'e düşürür. Ardından unMineable, madencilik ödüllerinizin %0.25'ini CashPilot'un geliştiricisine öder; %99.25'i sizde kalır. Her coin'in kendi ödeme eşiği vardır, örneğin 0.03 XMR."
-  source: "6287ce9a3acf"
+  text: "unMineable %1 platform ücreti alır. CashPilotClub her worker adının sonuna referans kodunu (#cashpilot-club) ekler; bu da ücretinizi %0.75'e düşürür. Ardından unMineable, madencilik ödüllerinizin %0.25'ini CashPilotClub'ın geliştiricisine öder; %99.25'i sizde kalır. Her coin'in kendi ödeme eşiği vardır, örneğin 0.03 XMR."
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "işlem gücü"
   source: "b04a12f6483e"
@@ -4076,8 +4076,8 @@ uprock.cashout.notes:
   text: "UPT token'ları, iki faktörlü kimlik doğrulama açıkken, 250 UPT'den itibaren bir Solana cüzdanına çekilir. Bir para çekme ücreti uygulanır."
   source: "9a70ab978908"
 uprock.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "Günlük check-in: cihaz başına 24 saatte bir check-in yapın ve ekstra UPT için üç kısa reklam izleyin."
   source: "ea11313f606e"
@@ -4184,8 +4184,8 @@ vast-ai.cashout.notes:
   text: "Kazançlar Vast.ai bakiyesinde birikir. Wise, PayPal veya Stripe ile çekin."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "Davet edilen kiracıların harcamalarının %3'ü, hesapları var olduğu sürece, referans kredisi olarak; %75'e kadarı özel bir referans hesabından nakde çevrilebilir"
   source: "a52e6fabeaac"
@@ -4244,8 +4244,8 @@ wipter.cashout.notes:
   text: "Wipter'ın web panosu yoktur. Wipter masaüstü veya telefon uygulamasını açın, oturum açın ve bakiye $20'a ulaştığında ödemeyi oradan talep edin. Wipter yalnızca BNB Smart Chain (BEP20) üzerinde USDT ile, uygulamanın Payments bölümünde ayarladığınız cüzdana ödeme yapar; PayPal seçeneği yoktur."
   source: "80cc5b3e017b"
 wipter.payout.notes:
-  text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "8d61a71de590"
+  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "Minimum ödeme tutarına ulaştıklarında trafik kazançlarının %10'u; davet ettiğiniz arkadaş sayısında sınır yok"
   source: "1626bbf63745"
@@ -4280,8 +4280,8 @@ wipter.rating.cons.8.text:
   text: "Wipter'ın koşulları konteyner kullanımına değinmez."
   source: "10474b652f3e"
 xmrig.description:
-  text: "CPU'nuzla Monero kazın. CashPilot XMRig'i çalıştırır ve seçtiğiniz havuz herkese açık ödeme adresinize Monero öder. XMRig, geliştiricilerini desteklemek için hash süresinin %1'ini kullanır. Elektrik, kazandığınız XMR'dan daha pahalıya gelebilir."
-  source: "a578c826aa2d"
+  text: "CPU'nuzla Monero kazın. CashPilotClub XMRig'i çalıştırır ve seçtiğiniz havuz herkese açık ödeme adresinize Monero öder. XMRig, geliştiricilerini desteklemek için hash süresinin %1'ini kullanır. Elektrik, kazandığınız XMR'dan daha pahalıya gelebilir."
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "CPU'nuzla ve seçtiğiniz havuzla Monero kazın"
   source: "67b33077256d"

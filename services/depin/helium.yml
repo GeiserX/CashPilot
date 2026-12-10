@@ -63,7 +63,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -87,7 +87,7 @@ rating:
     account_safety: Helium's terms say a Hotspot suspected of gaming can be put on a ban list that stops
       it earning rewards. They do not say what happens to rewards earned before; we found no pattern of
       balances kept.
-    terms_fit: CashPilot does not run Helium. Set up hotspot hardware yourself. Helium also documents
+    terms_fit: CashPilotClub does not run Helium. Set up hotspot hardware yourself. Helium also documents
       a server that manages multiple IoT gateways.
     traffic_transparency: Helium names LoRaWAN and mobile carrier offload. It documents how mobile clients
       authenticate, with less detail on vetting IoT buyers.

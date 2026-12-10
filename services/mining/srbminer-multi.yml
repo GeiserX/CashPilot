@@ -4,7 +4,7 @@ category: mining
 status: beta
 website: https://github.com/doktor83/SRBMiner-Multi
 description: >-
-  Mine Pearl, Zano or Ravencoin with one NVIDIA GPU. CashPilot downloads the
+  Mine Pearl, Zano or Ravencoin with one NVIDIA GPU. CashPilotClub downloads the
   official SRBMiner-Multi release at first start and checks its SHA-256. Your
   chosen pool pays your public payout address. SRBMiner-Multi keeps 2% of
   hashing time on Pearl and 0.85% on the other two. Electricity can cost more
@@ -114,7 +114,7 @@ payout:
 collector:
   type: manual
   notes: >-
-    Check your balance on your pool's website. CashPilot does not read Pearl
+    Check your balance on your pool's website. CashPilotClub does not read Pearl
     pool balances yet.
 
 disclosure:
@@ -145,7 +145,7 @@ rating:
     payout_terms: The pool sets its payout threshold and fee. The miner keeps a share of hashing time.
     account_safety: We checked the miner's licence and the Pearl pool guide. The pool handles payments
       and we did not verify a pattern of balance forfeiture.
-    terms_fit: CashPilot runs the upstream miner release in its own container. The miner licence leaves
+    terms_fit: CashPilotClub runs the upstream miner release in its own container. The miner licence leaves
       container use unaddressed.
     traffic_transparency: The miner submits work to the pool over an outbound connection.
     privacy: The miner is closed source. The pool sees your payout address, worker name and IP address.

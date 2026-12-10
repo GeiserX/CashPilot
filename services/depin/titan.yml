@@ -50,11 +50,11 @@ platforms: [browser-extension, windows, macos, linux, android]
 
 collector:
   type: manual
-  notes: "Check rewards in the Titan dashboard. CashPilot has no Titan collector."
+  notes: "Check rewards in the Titan dashboard. CashPilotClub has no Titan collector."
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -77,7 +77,7 @@ rating:
     payout_terms: Titan lists token withdrawals to compatible wallets. Its terms also allow unpaid rewards
       to be forfeited.
     account_safety: Titan can keep unpaid or locked rewards when it terminates an account.
-    terms_fit: CashPilot does not run Titan. Set up the official app or node yourself.
+    terms_fit: CashPilotClub does not run Titan. Set up the official app or node yourself.
     traffic_transparency: Titan’s whitepaper describes checks for distributed crawler applications. The
       published general buyer checks are incomplete.
     privacy: Titan’s app privacy notice lists hardware details, location, usage and network activity.

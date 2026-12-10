@@ -47,11 +47,11 @@ platforms: [web, android, ios]
 
 collector:
   type: manual
-  notes: "Check rewards in Nodepay V2. CashPilot has no Nodepay collector."
+  notes: "Check rewards in Nodepay V2. CashPilotClub has no Nodepay collector."
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -74,7 +74,7 @@ rating:
     payout_terms: Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the
       pool.
     account_safety: Removed 300,000+ bot accounts, cancelled 17 billion points
-    terms_fit: Nodepay V2 runs on the web, Android, and iOS. CashPilot cannot deploy or update it.
+    terms_fit: Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it.
       We could not find current terms covering servers or containers.
     traffic_transparency: The privacy policy mentions bandwidth shared, and the docs say Node Collect
       gathers public market and social data, but neither says who uses your connection.

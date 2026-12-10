@@ -62,7 +62,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -84,7 +84,7 @@ rating:
       have been paid out.
     payout_terms: Validator rewards are points with no guaranteed redemption.
     account_safety: We did not establish a pattern of account closures with rewards withheld.
-    terms_fit: CashPilot does not run Dawn. Use the browser extension.
+    terms_fit: CashPilotClub does not run Dawn. Use the browser extension.
     traffic_transparency: Dawn says the extension tests its network operators' connectivity. It does not
       explain how it screens those operators.
     privacy: Dawn's privacy policy lists device, logging and network usage data.

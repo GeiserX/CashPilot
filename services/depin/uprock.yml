@@ -59,7 +59,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -82,7 +82,7 @@ rating:
     payout_terms: UPT tokens to a Solana wallet only, 250 UPT minimum
     account_safety: UpRock describes when it can suspend accounts. We could not verify what happens to
       unpaid earnings after a ban.
-    terms_fit: CashPilot does not run UpRock’s residential app. UpRock also offers a separate headless
+    terms_fit: CashPilotClub does not run UpRock’s residential app. UpRock also offers a separate headless
       client for servers.
     traffic_transparency: UpRock names business customers and tells them how it checks some requests.
     privacy: The privacy policy lists activity logs, device details and location.

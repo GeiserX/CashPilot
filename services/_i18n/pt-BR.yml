@@ -5,8 +5,8 @@
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/pt-BR.yml --restamp '<key>'
 2miners-etc.description:
-  text: "Acompanhe o saldo não pago de Ethereum Classic que a 2Miners mantém para o seu endereço público de pagamento em ETC. Rode o seu próprio minerador e aponte-o para o pool. O CashPilot lê o saldo e pede que você confirme os pagamentos quando o saldo cai.\n"
-  source: "747461faaaff"
+  text: "Acompanhe o saldo não pago de Ethereum Classic que a 2Miners mantém para o seu endereço público de pagamento em ETC. Rode o seu próprio minerador e aponte-o para o pool. O CashPilotClub lê o saldo e pede que você confirme os pagamentos quando o saldo cai.\n"
+  source: "67292a2ffc42"
 2miners-etc.short_description:
   text: "Pool de mineração de Ethereum Classic, acompanhado pelo seu endereço de pagamento"
   source: "9a19622426b4"
@@ -20,8 +20,8 @@
   text: "A 2Miners paga o seu endereço automaticamente assim que você atinge o limite escolhido. O limite mais baixo para pagamentos em ETC é 0.1 ETC.\n"
   source: "67ca63927abf"
 2miners-etc.payout.notes:
-  text: "O saldo não pago se acumula na 2Miners. O saldo da carteira é uma leitura separada, feita na rede Ethereum Classic. Confira na sua carteira o valor recebido antes de confirmar um pagamento no CashPilot.\n"
-  source: "72e95aebfc18"
+  text: "O saldo não pago se acumula na 2Miners. O saldo da carteira é uma leitura separada, feita na rede Ethereum Classic. Confira na sua carteira o valor recebido antes de confirmar um pagamento no CashPilotClub.\n"
+  source: "5443d2646c8c"
 2miners-etc.collector.credential_hint:
   text: "Informe o endereço público de pagamento em Ethereum Classic que o seu minerador usa na 2Miners, começando com <b>0x</b>. Não inclua nenhum nome de worker.\n"
   source: "70b5e684377a"
@@ -212,8 +212,8 @@ bitping.rating.pros.3.text:
   text: "A Bitping pode verificar a identidade ou a empresa de clientes novos ou de alto volume. Os termos dela proíbem spam, phishing e testes não autorizados."
   source: "ed18d77e904e"
 blockcast.description:
-  text: "O Blockcast BEACON é um nó de telemetria e alcançabilidade, apenas de saída, para a rede CDN de transmissão da Blockcast. Ele só ganha pontos: a documentação da Blockcast diz que o ganho e o acompanhamento de recompensas chegam em breve e nenhum token foi lançado. O CashPilot lista apenas o BEACON (nunca o RELAY, que exige um stake e as portas de entrada 53, 80, 443 e 2268, que quebram a barreira da LAN). O CashPilot não implanta o Blockcast diretamente porque o stack oficial de Docker Compose dele monta /var/run/docker.sock como root para iniciar contêineres irmãos, o que conflita com a base de segurança do proxy de socket do CashPilot."
-  source: "90939cf8addf"
+  text: "O Blockcast BEACON é um nó de telemetria e alcançabilidade, apenas de saída, para a rede CDN de transmissão da Blockcast. Ele só ganha pontos: a documentação da Blockcast diz que o ganho e o acompanhamento de recompensas chegam em breve e nenhum token foi lançado. O CashPilotClub lista apenas o BEACON (nunca o RELAY, que exige um stake e as portas de entrada 53, 80, 443 e 2268, que quebram a barreira da LAN). O CashPilotClub não implanta o Blockcast diretamente porque o stack oficial de Docker Compose dele monta /var/run/docker.sock como root para iniciar contêineres irmãos, o que conflita com a base de segurança do proxy de socket do CashPilotClub."
+  source: "151174c60229"
 blockcast.short_description:
   text: "Nó beacon DePIN apenas de saída (só pontos, autogerenciado; sem RELAY)"
   source: "279a5545f4bc"
@@ -230,8 +230,8 @@ blockcast.payout.notes:
   text: "Nenhum token ou forma de saque foi lançado ainda. As recompensas começam a acumular pontos depois que o BEACON registrado fica 24 horas online."
   source: "28caaa574671"
 blockcast.requirements.note:
-  text: "Apenas BEACON (apenas de saída, sem portas de entrada; NUNCA ative o modo RELAY). Autogerenciado com Blockcast/beacon-docker-compose, porque o blockcastd monta /var/run/docker.sock como root para iniciar o beacond e o control-proxy, o que conflita com a base de contêineres sem privilégios do CashPilot. Exige um registro único no navegador com o Hardware ID e a Challenge Key gerados por `blockcastd init`."
-  source: "695e731cfe82"
+  text: "Apenas BEACON (apenas de saída, sem portas de entrada; NUNCA ative o modo RELAY). Autogerenciado com Blockcast/beacon-docker-compose, porque o blockcastd monta /var/run/docker.sock como root para iniciar o beacond e o control-proxy, o que conflita com a base de contêineres sem privilégios do CashPilotClub. Exige um registro único no navegador com o Hardware ID e a Challenge Key gerados por `blockcastd init`."
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "Sinais de alcançabilidade de rede e telemetria de CDN (apenas no modo BEACON)."
   source: "b4d93bb03f41"
@@ -242,8 +242,8 @@ blockcast.disclosure.data_collected:
   text: "Hardware ID do nó, registro da Challenge Key, localização do navegador (a página de registro pede acesso à localização), endereço IP público e telemetria de medições de rede de saída enviada ao controlador da Blockcast."
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
-  text: "Baixo no modo apenas BEACON (apenas de saída, sem portas de entrada). O modo RELAY abre as portas 53, 80, 443 e 2268 e serve tráfego de CDN, por isso o CashPilot o recusa."
-  source: "7ddb7b883bf9"
+  text: "Baixo no modo apenas BEACON (apenas de saída, sem portas de entrada). O modo RELAY abre as portas 53, 80, 443 e 2268 e serve tráfego de CDN, por isso o CashPilotClub o recusa."
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "Registre cada BEACON em app.blockcast.network com o Hardware ID e a Challenge Key mostrados por `blockcastd init`. Os pontos começam após 24 horas online."
   source: "51c8a4248e24"
@@ -275,8 +275,8 @@ bytebenefit.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 bytebenefit.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "20% dos ganhos de tráfego dos indicados"
   source: "096a1e669ce2"
@@ -485,8 +485,8 @@ dawn.cashout.notes:
   text: "A extensão funciona, mas está incompleta. Hardware Black Box anunciado. Verificar no futuro."
   source: "45ccbe07d490"
 dawn.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 dawn.rating.cons.0.text:
   text: "Os termos do Dawn não garantem aos pontos de validador nenhum caminho para resgate nem para uma distribuição de tokens."
   source: "db9270240861"
@@ -527,8 +527,8 @@ deeper-network.payment.frequency:
   text: "Contínuo"
   source: "04f13cecbc50"
 deeper-network.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "Comissão sobre a venda do dispositivo"
   source: "571e7524161f"
@@ -554,8 +554,8 @@ deeper-network.rating.pros.1.text:
   text: "A Deeper Network continuou relatando trabalho no seu hardware e nas recompensas no fim de 2026."
   source: "3247517e52f3"
 earnapp.description:
-  text: "O EarnApp, da Bright Data, permite vender a largura de banda que você não usa para obter renda passiva. A Bright Data é a maior rede de proxies do mundo e alimenta a coleta de dados de empresas da Fortune 500. O CashPilot o roda a partir de uma imagem própria, que baixa a versão fixada do EarnApp da CDN da Bright Data na primeira inicialização, verifica o sha256 e a executa no modo lite apenas com um UUID.\n"
-  source: "ae6a864e8bbb"
+  text: "O EarnApp, da Bright Data, permite vender a largura de banda que você não usa para obter renda passiva. A Bright Data é a maior rede de proxies do mundo e alimenta a coleta de dados de empresas da Fortune 500. O CashPilotClub o roda a partir de uma imagem própria, que baixa a versão fixada do EarnApp da CDN da Bright Data na primeira inicialização, verifica o sha256 e a executa no modo lite apenas com um UUID.\n"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "Compartilhamento de banda - apoiado pela Bright Data"
   source: "1b9f049172c9"
@@ -605,8 +605,8 @@ earnapp.disclosure.account_rules:
   text: "O EarnApp permite dispositivos ilimitados por conta. Dispositivos no mesmo IP público não aumentam os ganhos. A central de ajuda do EarnApp proíbe estritamente contêineres Docker, máquinas virtuais, serviços de hospedagem e servidores domésticos, e afirma que contas flagradas rodando dessa forma são encerradas sem aviso, com os pagamentos pendentes cancelados."
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
-  text: "A central de ajuda do EarnApp diz que instalá-lo em contêineres Docker, máquinas virtuais, serviços de hospedagem ou servidores domésticos é estritamente proibido, e é assim que o CashPilot o roda."
-  source: "f37a60bfdb30"
+  text: "A central de ajuda do EarnApp diz que instalá-lo em contêineres Docker, máquinas virtuais, serviços de hospedagem ou servidores domésticos é estritamente proibido, e é assim que o CashPilotClub o roda."
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "O mesmo artigo de ajuda diz que uma conta flagrada rodando dessa forma é encerrada sem aviso e os seus pagamentos pendentes são cancelados."
   source: "a800fa42ea79"
@@ -734,8 +734,8 @@ ebesucher.cashout.notes:
   text: "Pagamento em euros via PayPal ou transferência bancária."
   source: "abf928e1d583"
 ebesucher.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 ebesucher.rating.cons.0.text:
   text: "Os termos permitem que o eBesucher congele ganhos ou recupere créditos pagos se encontrar uma violação das regras."
   source: "bacd195a0667"
@@ -785,8 +785,8 @@ flux.payment.frequency:
   text: "Recompensas de bloco"
   source: "590433237f8a"
 flux.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -821,8 +821,8 @@ golem.short_description:
   text: "Marketplace de computação descentralizada - tokens GLM via agente Yagna"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Os ganhos dependem do hardware, dos preços e da demanda por tarefas. Nós só com CPU ganham menos. Nós com GPU ganham mais, mas exigem NVIDIA. Configure o agente de provedor Yagna no Linux fora do CashPilot, usando a imagem Docker da Golem ou uma instalação direta. Pagamentos na Polygon em tokens GLM."
-  source: "bdbc739c771a"
+  text: "Os ganhos dependem do hardware, dos preços e da demanda por tarefas. Nós só com CPU ganham menos. Nós com GPU ganham mais, mas exigem NVIDIA. Configure o agente de provedor Yagna no Linux fora do CashPilotClub, usando a imagem Docker da Golem ou uma instalação direta. Pagamentos na Polygon em tokens GLM."
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "A cada tarefa concluída"
   source: "1036d0c453bb"
@@ -830,8 +830,8 @@ golem.cashout.notes:
   text: "Ganha tokens GLM. Configure a carteira de pagamento na configuração do provedor."
   source: "b796f82bcc3a"
 golem.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -965,8 +965,8 @@ helium.payment.frequency:
   text: "Por época (epoch)"
   source: "75743e03bad2"
 helium.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "A HIP 149 encerrou as recompensas de Proof-of-Coverage em 6 de julho de 2026; os hotspots IoT agora só ganham pelos dados que transportam, e mais de 114.000 deles não transportaram nenhum."
   source: "e05c0111696f"
@@ -986,8 +986,8 @@ helium.rating.pros.1.text:
   text: "A Helium publica uma configuração de servidor para rodar vários gateways LoRaWAN como hotspots que ganham recompensas."
   source: "5b8501af73da"
 herominers-kas.description:
-  text: "Acompanhe o saldo não pago de Kaspa que a HeroMiners mantém para o seu endereço público de pagamento. Rode o seu próprio minerador de Kaspa e aponte-o para o pool. O CashPilot lê o saldo do pool e pede que você confirme os pagamentos quando o saldo cai.\n"
-  source: "d27cc4c96f02"
+  text: "Acompanhe o saldo não pago de Kaspa que a HeroMiners mantém para o seu endereço público de pagamento. Rode o seu próprio minerador de Kaspa e aponte-o para o pool. O CashPilotClub lê o saldo do pool e pede que você confirme os pagamentos quando o saldo cai.\n"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Pool de mineração de Kaspa, acompanhado pelo seu endereço de pagamento"
   source: "92c5784dcf30"
@@ -1001,8 +1001,8 @@ herominers-kas.cashout.notes:
   text: "A HeroMiners paga o seu endereço automaticamente assim que você atinge o limite escolhido. O limite mais baixo é 1 KAS.\n"
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
-  text: "O saldo se acumula na HeroMiners. Confira na sua carteira o valor recebido antes de confirmar um pagamento no CashPilot.\n"
-  source: "547b95fc6f1f"
+  text: "O saldo se acumula na HeroMiners. Confira na sua carteira o valor recebido antes de confirmar um pagamento no CashPilotClub.\n"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "Informe o endereço público completo de pagamento em Kaspa que o seu minerador usa na HeroMiners. Inclua o prefixo <b>kaspa:</b> e não inclua o nome do worker.\n"
   source: "11b04c49529a"
@@ -1163,8 +1163,8 @@ honeygain.rating.pros.6.text:
   text: "O Honeygain diz que pergunta às empresas como elas vão usar o tráfego antes de conceder acesso. Ele exige uso lícito."
   source: "25754dd4a31f"
 idlepay.description:
-  text: "Ainda não verificado: não encontramos nenhuma prova independente de que o IdlePay paga, a empresa é jovem (o domínio dela é de maio de 2025) e ela também vende proxies e um SDK para apps. O CashPilot roda apenas o cliente de largura de banda. O IdlePay paga uma taxa fixa por GB pela largura de banda que a sua conexão transporta: $0.10/GB em uma conexão residencial e $0.05/GB em um endereço de data center ou VPS. A imagem Docker oficial se vincula à sua conta com uma chave de registro e guarda o login em um volume. Apenas uma conexão por IP público ganha em toda a conta. Os pagamentos são em USDT a partir de $10, e cada um é revisado e enviado manualmente.\n"
-  source: "687e81693c85"
+  text: "Ainda não verificado: não encontramos nenhuma prova independente de que o IdlePay paga, a empresa é jovem (o domínio dela é de maio de 2025) e ela também vende proxies e um SDK para apps. O CashPilotClub roda apenas o cliente de largura de banda. O IdlePay paga uma taxa fixa por GB pela largura de banda que a sua conexão transporta: $0.10/GB em uma conexão residencial e $0.05/GB em um endereço de data center ou VPS. A imagem Docker oficial se vincula à sua conta com uma chave de registro e guarda o login em um volume. Apenas uma conexão por IP público ganha em toda a conta. Os pagamentos são em USDT a partir de $10, e cada um é revisado e enviado manualmente.\n"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "Ainda não verificado. Compartilhamento de banda - taxa fixa por GB, pagamentos em USDT"
   source: "f214ea4900eb"
@@ -1205,8 +1205,8 @@ idlepay.requirements.hosting_note:
   text: "O IdlePay aceita endereços de data center e de VPS a $0.05/GB, metade da taxa residencial, e com menos tráfego. As regras dele proíbem fazer um endereço de data center passar por residencial."
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Largura de banda, roteada para os clientes empresariais do IdlePay. O IdlePay também vende proxies estáticos e rotativos e um SDK para desenvolvedores de apps; o CashPilot roda apenas o cliente de largura de banda."
-  source: "d4508c4f98e1"
+  text: "Largura de banda, roteada para os clientes empresariais do IdlePay. O IdlePay também vende proxies estáticos e rotativos e um SDK para desenvolvedores de apps; o CashPilotClub roda apenas o cliente de largura de banda."
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "Sim. Os clientes empresariais do IdlePay roteiam tráfego pela sua conexão, e os sites o veem como vindo do seu IP."
   source: "ff5e150aa16b"
@@ -1262,8 +1262,8 @@ ionet.payment.frequency:
   text: "Por época (epoch)"
   source: "75743e03bad2"
 ionet.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "As recompensas dos fornecedores eram pagas com a emissão de tokens, independentemente de trabalhos pagos, e donos de GPUs relatam ficar ociosos a maior parte do tempo."
   source: "177f8e83c339"
@@ -1949,8 +1949,8 @@ kryptex-tari-randomx.rating.cons.3.text:
   text: "Os termos da Kryptex não dão nenhuma orientação sobre rodar um minerador em um servidor ou em um contêiner."
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
-  text: "O XMRig é de código aberto, então qualquer pessoa pode revisar o minerador que o CashPilot roda."
-  source: "9ae720451ae5"
+  text: "O XMRig é de código aberto, então qualquer pessoa pode revisar o minerador que o CashPilotClub roda."
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "A Kryptex paga diretamente em uma carteira de mineração, sem exigir uma conta Kryptex."
   source: "464376797028"
@@ -2066,8 +2066,8 @@ kryptex-xelis.rating.pros.6.text:
   text: "A Kryptex abriu seus pools de mineração para acesso direto em agosto de 2022."
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
-  text: "Minere Monero (XMR) com sua CPU usando o XMRig apontado para o Kryptex Pool. Minerando com o e-mail da sua conta Kryptex, as recompensas vão para o seu saldo na Kryptex e você pode sacar em BTC, USDT ou cartões-presente a partir de $1 (ou minerar XMR com mínimo de pool de 0.01 XMR). O XMRig dedica 1% do tempo de hash aos desenvolvedores, e o Kryptex Pool cobra uma taxa de pool PPS+ de 1%. O CashPilot mantém o unMineable como opção padrão de mineração por CPU (taxa de plataforma de 0.75% com o código de indicação do CashPilot). A eletricidade pode custar mais do que você ganha."
-  source: "471959561ae7"
+  text: "Minere Monero (XMR) com sua CPU usando o XMRig apontado para o Kryptex Pool. Minerando com o e-mail da sua conta Kryptex, as recompensas vão para o seu saldo na Kryptex e você pode sacar em BTC, USDT ou cartões-presente a partir de $1 (ou minerar XMR com mínimo de pool de 0.01 XMR). O XMRig dedica 1% do tempo de hash aos desenvolvedores, e o Kryptex Pool cobra uma taxa de pool PPS+ de 1%. O CashPilotClub mantém o unMineable como opção padrão de mineração por CPU (taxa de plataforma de 0.75% com o código de indicação do CashPilotClub). A eletricidade pode custar mais do que você ganha."
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "Minere Monero na sua CPU com o XMRig apontado para o Kryptex Pool"
   source: "cd1de529ff59"
@@ -2111,8 +2111,8 @@ kryptex-xmr.requirements.hosting_note:
   text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, como o Hetzner Cloud, proíbem isso. Confira seu custo real de energia antes de confiar em uma estimativa de lucro."
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
-  text: "O XMRig usa uma taxa de desenvolvedor do minerador de 1%. O Kryptex Pool cobra à parte uma taxa de pool PPS+ de 1% (1% no SOLO). O pagamento mínimo é 0.01 XMR direto, ou a partir de $1 via saques da conta Kryptex (BTC, USDT ou cartões-presente; as taxas variam conforme o método). O unMineable continua sendo a opção padrão de CPU do CashPilot, com taxa de plataforma de 0.75% com o código de indicação do CashPilot."
-  source: "0d34da44c21a"
+  text: "O XMRig usa uma taxa de desenvolvedor do minerador de 1%. O Kryptex Pool cobra à parte uma taxa de pool PPS+ de 1% (1% no SOLO). O pagamento mínimo é 0.01 XMR direto, ou a partir de $1 via saques da conta Kryptex (BTC, USDT ou cartões-presente; as taxas variam conforme o método). O unMineable continua sendo a opção padrão de CPU do CashPilotClub, com taxa de plataforma de 0.75% com o código de indicação do CashPilotClub."
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "computação"
   source: "b04a12f6483e"
@@ -2138,14 +2138,14 @@ kryptex-xmr.rating.cons.2.text:
   text: "A eletricidade extra gasta pela mineração por CPU pode custar mais do que o XMR ganho."
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
-  text: "O XMRig é de código aberto e o CashPilot roda uma versão oficial fixada e assinada."
-  source: "988296f3388f"
+  text: "O XMRig é de código aberto e o CashPilotClub roda uma versão oficial fixada e assinada."
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "O minerador envia hashes ao endpoint publicado do Kryptex Pool e não repassa o tráfego de mais ninguém."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
-  text: "O XMRig é de código aberto, então qualquer pessoa pode revisar o minerador que o CashPilot roda."
-  source: "9ae720451ae5"
+  text: "O XMRig é de código aberto, então qualquer pessoa pode revisar o minerador que o CashPilotClub roda."
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "A Kryptex paga diretamente em uma carteira de mineração, sem exigir uma conta Kryptex."
   source: "464376797028"
@@ -2177,8 +2177,8 @@ mysterium.docker.env.UI_ADDRESS.description:
   text: "Os endereços do host em que a WebUI do nó (porta 4449) é publicada. 127.0.0.1 a mantém nesta máquina. Para acessá-la por um proxy reverso, adicione o endereço ao qual o proxy se conecta, separado por vírgula e sem espaços: 127.0.0.1,172.18.0.1."
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
-  text: "As portas UDP que o nó usa para sessões de VPN, no formato início:fim. Encaminhe essa mesma faixa no seu roteador. Cada sessão ocupa cerca de duas portas, então as 30 padrão comportam cerca de 15 sessões ao mesmo tempo, mais do que um nó doméstico recebe. Uma faixa maior não resolve nada e custa mais: cada porta publicada deixa mais lentas a inicialização e a remoção do nó (300 portas levam cerca de 12 s para iniciar), o CashPilot aceita no máximo 300 e, com o userland proxy padrão do Docker, cada porta também ocupa cerca de 2.5 MB de memória. Se todas as sessões falham, o problema é o roteador, não a falta de portas: veja \"Routers that rewrite UDP source ports\" no guia do Mysterium. Mantenha abaixo de 32768: as portas 32768-60999 são a faixa efêmera do Linux, em que qualquer programa no host pode ocupar uma por um instante, e uma única porta ocupada faz a inicialização do nó falhar. Um nó que já tem uma faixa a mantém."
-  source: "530524e2e718"
+  text: "As portas UDP que o nó usa para sessões de VPN, no formato início:fim. Encaminhe essa mesma faixa no seu roteador. Cada sessão ocupa cerca de duas portas, então as 30 padrão comportam cerca de 15 sessões ao mesmo tempo, mais do que um nó doméstico recebe. Uma faixa maior não resolve nada e custa mais: cada porta publicada deixa mais lentas a inicialização e a remoção do nó (300 portas levam cerca de 12 s para iniciar), o CashPilotClub aceita no máximo 300 e, com o userland proxy padrão do Docker, cada porta também ocupa cerca de 2.5 MB de memória. Se todas as sessões falham, o problema é o roteador, não a falta de portas: veja \"Routers that rewrite UDP source ports\" no guia do Mysterium. Mantenha abaixo de 32768: as portas 32768-60999 são a faixa efêmera do Linux, em que qualquer programa no host pode ocupar uma por um instante, e uma única porta ocupada faz a inicialização do nó falhar. Um nó que já tem uma faixa a mantém."
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "O gVisor não oferece iptables-nft nem o WireGuard do kernel, que ele precisa para transportar tráfego."
   source: "d8a72a275579"
@@ -2186,8 +2186,8 @@ mysterium.docker.critical_volumes.0.holds:
   text: "Keystore da identidade do nó. Destruí-lo cria uma identidade totalmente nova: o nó perde a reputação e todos os ganhos ainda retidos na identidade antiga."
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
-  text: "O nó não consegue executar sudo dentro do contêiner, então não consegue configurar a interface de VPN nem o firewall, e toda sessão falha na configuração: ele parece online e não ganha nada. O contêiner foi criado sem as capabilities SETUID e SETGID. Atualize o CashPilot e o worker que roda este nó e depois reimplante o Mysterium pelo painel; a identidade do nó fica no volume de dados e é mantida."
-  source: "8b06c9deb5fd"
+  text: "O nó não consegue executar sudo dentro do contêiner, então não consegue configurar a interface de VPN nem o firewall, e toda sessão falha na configuração: ele parece online e não ganha nada. O contêiner foi criado sem as capabilities SETUID e SETGID. Atualize o CashPilotClub e o worker que roda este nó e depois reimplante o Mysterium pelo painel; a identidade do nó fica no volume de dados e é mantida."
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "Nenhuma sessão de VPN nas últimas 6 horas chegou diretamente a este nó. Todas recorreram ao hole punching, e muitos compradores não conseguem se conectar dessa forma, então o nó ganha menos. As portas UDP dele não estão acessíveis pela internet. No seu roteador, encaminhe a faixa de portas UDP ${UDP_PORTS} (início:fim, a mesma faixa dos dois lados) para ${HOST_ADDRESS}. Este aviso some sozinho assim que uma sessão se conectar diretamente."
   source: "86ff9f3ffbb4"
@@ -2288,8 +2288,8 @@ nodepay.cashout.notes:
   text: "Confira a elegibilidade atual para recompensas no Nodepay V2."
   source: "432a7c5ca989"
 nodepay.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "Check-in diário no app do Nodepay."
   source: "5d284d5194d1"
@@ -2387,8 +2387,8 @@ nodle.cashout.notes:
   text: "O NODL fica na carteira do próprio app, na ZKsync Era; confira no app ou em um explorador de blocos da ZKsync Era. A Nodle saiu da sua parachain na Polkadot, e a bridge de Polkadot para ZKsync foi fechada em 31 de dezembro de 2025, então os NODL que ainda estão do lado da Polkadot não podem mais ir para a ZKsync."
   source: "cd2b7f7914f7"
 nodle.payout.notes:
-  text: "Seus NODL ficam na carteira própria do app Nodle, na ZKsync Era. O CashPilot não consegue ver o endereço dessa carteira."
-  source: "796d67192f5f"
+  text: "Seus NODL ficam na carteira própria do app Nodle, na ZKsync Era. O CashPilotClub não consegue ver o endereço dessa carteira."
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "Uma recompensa em NODL para cada novo usuário ativo que entrar pelo convite (a Nodle não publica o valor)"
   source: "03308fe33661"
@@ -2456,8 +2456,8 @@ nosana.rating.pros.1.text:
   text: "A Nosana descreve pagamentos em carteira Solana e diz que atualmente não verifica identidades."
   source: "2fa79986d603"
 ocean.description:
-  text: "O OCEAN é um pool de mineração de Bitcoin sem conta: o seu minerador faz login usando o seu endereço Bitcoin como nome de usuário, e o pool paga esse endereço. O CashPilot não roda um minerador aqui. Ele lê o saldo não pago que o OCEAN mantém para o seu endereço, para você ver o que o seu ASIC (um Bitaxe, um Antminer) ganhou junto com as suas outras rendas. O saldo não pago foi ganho, mas não recebido: o OCEAN o paga on-chain assim que ele passa do limite de pagamento.\n"
-  source: "5d25f28a3de5"
+  text: "O OCEAN é um pool de mineração de Bitcoin sem conta: o seu minerador faz login usando o seu endereço Bitcoin como nome de usuário, e o pool paga esse endereço. O CashPilotClub não roda um minerador aqui. Ele lê o saldo não pago que o OCEAN mantém para o seu endereço, para você ver o que o seu ASIC (um Bitaxe, um Antminer) ganhou junto com as suas outras rendas. O saldo não pago foi ganho, mas não recebido: o OCEAN o paga on-chain assim que ele passa do limite de pagamento.\n"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "Pool de mineração de Bitcoin, acompanhado pelo seu endereço de pagamento"
   source: "7fb9a12a78b2"
@@ -2468,8 +2468,8 @@ ocean.payment.frequency:
   text: "Quando um bloco leva o seu saldo além do limite"
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
-  text: "O OCEAN paga on-chain no seu endereço assim que o seu saldo não pago atinge o limite. Os pagamentos via Lightning (opcionais, BOLT12) não são detectados pelo CashPilot."
-  source: "2d0f3e2d7422"
+  text: "O OCEAN paga on-chain no seu endereço assim que o seu saldo não pago atinge o limite. Os pagamentos via Lightning (opcionais, BOLT12) não são detectados pelo CashPilotClub."
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "O não pago foi ganho, mas só é recebido quando o OCEAN o paga on-chain neste endereço, a menos que você tenha ativado os pagamentos via Lightning."
   source: "ede2765fcbdd"
@@ -2597,8 +2597,8 @@ onocoy.rating.cons.4.text:
   text: "O provedor exige que os fluxos sigam suas especificações técnicas. Os termos de fornecimento de dados não falam de contêineres."
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
-  text: "O wrapper do RTKLIB usado pelo CashPilot publica o Dockerfile e os scripts que repassam os dados do receptor."
-  source: "b141ae8912fc"
+  text: "O wrapper do RTKLIB usado pelo CashPilotClub publica o Dockerfile e os scripts que repassam os dados do receptor."
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "A onocoy Association foi fundada na Suíça em 2021."
   source: "a62172b6135e"
@@ -2711,8 +2711,8 @@ passiveapp.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 passiveapp.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "10% dos ganhos deles para sempre"
   source: "f0262d54b65c"
@@ -2885,8 +2885,8 @@ proxylite.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "15% dos ganhos deles para sempre"
   source: "3168431b6644"
@@ -2948,8 +2948,8 @@ proxyrack.docker.health_signals.0.means:
   text: "O cliente da ProxyRack não consegue rodar nesta cópia, então ela não ganha nada. A causa mais comum é que o servidor de atualizações da ProxyRack não está respondendo, e o cliente não consegue iniciar sem ele. A cópia tenta de novo a cada 5 minutos e inicia sozinha assim que o servidor responder. Não há nada para você corrigir."
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
-  text: "O cliente da ProxyRack não foi baixado quando esta cópia iniciou, porque não foi possível acessar o servidor de atualizações da ProxyRack, então a cópia roda, mas não ganha nada. O CashPilot a reinicia a cada 6 horas para tentar de novo. Reimplante-a para dar a ela a inicialização própria do CashPilot, que mantém o cliente e tenta de novo sozinha a cada 5 minutos."
-  source: "0a2ee4b478b2"
+  text: "O cliente da ProxyRack não foi baixado quando esta cópia iniciou, porque não foi possível acessar o servidor de atualizações da ProxyRack, então a cópia roda, mas não ganha nada. O CashPilotClub a reinicia a cada 6 horas para tentar de novo. Reimplante-a para dar a ela a inicialização própria do CashPilotClub, que mantém o cliente e tenta de novo sozinha a cada 5 minutos."
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "Entre na ProxyRack, abra Devices, escolha Add device e cole este UUID. Enquanto o dispositivo não estiver na sua conta, ele não ganha para ninguém. Se você informou uma chave de API, o contêiner se registra sozinho: confira se o dispositivo aparece na lista."
   source: "54c4041903b5"
@@ -3122,8 +3122,8 @@ salad.cashout.notes:
   text: "PayPal ou vales-presente pela loja do Salad."
   source: "5128232e4f57"
 salad.payout.notes:
-  text: "Somente PayPal e vales-presente, nunca cripto. Não existe endereço de carteira, então o CashPilot não tem saldo on-chain para mostrar."
-  source: "202ba88e23ba"
+  text: "Somente PayPal e vales-presente, nunca cripto. Não existe endereço de carteira, então o CashPilotClub não tem saldo on-chain para mostrar."
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "Faça login em <a href='https://app.salad.io' target='_blank'>app.salad.io</a>, pressione F12 → Application → Cookies e copie o valor do cookie <b>auth</b>."
   source: "06866b08538f"
@@ -3179,8 +3179,8 @@ sentinel-dvpn.payment.frequency:
   text: "Por sessão"
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3230,8 +3230,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   text: "Caminho no host, no seu maior disco, onde os dados dos locatários ficam armazenados (por exemplo, /srv/sia). Precisa de pelo menos 256GB livres"
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
-  text: "Na implantação, o CashPilot cria uma nova carteira na máquina que roda o nó e mostra a frase de recuperação uma única vez: anote-a. Para usar uma carteira que você já tem, cole a frase de recuperação dela. Depois da implantação, envie algum Siacoin para a carteira do nó para a garantia e as taxas, depois adicione a pasta de armazenamento (/storage), defina os preços e anuncie o host no painel.\n"
-  source: "63ba7c0d2fe1"
+  text: "Na implantação, o CashPilotClub cria uma nova carteira na máquina que roda o nó e mostra a frase de recuperação uma única vez: anote-a. Para usar uma carteira que você já tem, cole a frase de recuperação dela. Depois da implantação, envie algum Siacoin para a carteira do nó para a garantia e as taxas, depois adicione a pasta de armazenamento (/storage), defina os preços e anuncie o host no painel.\n"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "A frase de recuperação da carteira (hostd.yml), o banco de dados da carteira, as configurações do host e o estado dos contratos. Perdê-lo significa perder a identidade do nó e o acompanhamento da receita dos contratos; a frase de recuperação que você anotou passa a ser a única forma de recuperar os fundos."
   source: "d4893e66d686"
@@ -3248,8 +3248,8 @@ sia-hostd.cashout.notes:
   text: "Os ganhos se acumulam na própria carteira Siacoin do host (controlada pela frase de recuperação). Converta os SC em uma exchange e saque de lá para banco/cartão; não há solicitação de pagamento junto ao provedor.\n"
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
-  text: "Os fundos ficam na carteira Sia controlada pela frase de recuperação, dentro do nó. A frase de recuperação fica apenas no volume de dados do hostd, na máquina que o roda; o CashPilot nunca a armazena. A frase que você anota quando a carteira é criada é a única forma de recuperação.\n"
-  source: "1ebb53c82965"
+  text: "Os fundos ficam na carteira Sia controlada pela frase de recuperação, dentro do nó. A frase de recuperação fica apenas no volume de dados do hostd, na máquina que o roda; o CashPilotClub nunca a armazena. A frase que você anota quando a carteira é criada é a única forma de recuperação.\n"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "Um endereço público estável com as portas 9981 (TCP, consenso) e 9984 (TCP e UDP, contratos com locatários) encaminhadas. Hospedagem em data center/VPS é comum na Sia. A carteira precisa de Siacoin antes que o nó possa aceitar contratos."
   source: "c703c483d7de"
@@ -3314,8 +3314,8 @@ spide.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 spide.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "10% dos ganhos deles"
   source: "4a3b60ba9934"
@@ -3347,8 +3347,8 @@ spide.rating.cons.6.text:
   text: "O Spide e os processadores de pagamento dele podem pedir mais informações pessoais quando você saca."
   source: "008103c5731f"
 srbminer-multi.description:
-  text: "Minere Pearl, Zano ou Ravencoin com uma GPU NVIDIA. O CashPilot baixa a versão oficial do SRBMiner-Multi na primeira inicialização e verifica o SHA-256. O pool que você escolher paga o seu endereço público de pagamento. O SRBMiner-Multi fica com 2% do tempo de hash no Pearl e 0.85% nas outras duas moedas. A eletricidade pode custar mais do que as moedas que você ganha."
-  source: "a32202ef76d4"
+  text: "Minere Pearl, Zano ou Ravencoin com uma GPU NVIDIA. O CashPilotClub baixa a versão oficial do SRBMiner-Multi na primeira inicialização e verifica o SHA-256. O pool que você escolher paga o seu endereço público de pagamento. O SRBMiner-Multi fica com 2% do tempo de hash no Pearl e 0.85% nas outras duas moedas. A eletricidade pode custar mais do que as moedas que você ganha."
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "Minere Pearl e outras moedas de GPU em uma GPU NVIDIA"
   source: "21ebe0c11493"
@@ -3503,8 +3503,8 @@ storj.payout.notes:
   text: "Pago mensalmente em USDC na mainnet da Ethereum para o endereço em WALLET assim que o saldo passar do mínimo baseado nas taxas. Token STORJ até o pagamento de setembro de 2026; os pagamentos na zkSync Era terminaram em 1 de setembro de 2026."
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
-  text: "A URL do painel do nó na porta 14002, com o IP do servidor na rede local em vez de localhost, por exemplo <b>http://192.168.1.10:14002</b>. Para vários nós, liste as URLs separadas por vírgulas: o CashPilot soma os valores."
-  source: "e582f1e74baa"
+  text: "A URL do painel do nó na porta 14002, com o IP do servidor na rede local em vez de localhost, por exemplo <b>http://192.168.1.10:14002</b>. Para vários nós, liste as URLs separadas por vírgulas: o CashPilotClub soma os valores."
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "Para os dados recebidos, a Storj trata os nós na mesma sub-rede pública /24 como um único nó."
   source: "04fcb6c34704"
@@ -3560,8 +3560,8 @@ storj.rating.pros.2.text:
   text: "A Storj confirmou que concluiu o pagamento de setembro de 2026 usando USDC."
   source: "ebaa97a32f46"
 supportxmr.description:
-  text: "O SupportXMR é um pool de mineração de Monero sem conta: o seu minerador faz login usando o seu endereço Monero como nome de usuário, e o pool paga esse endereço. O CashPilot não roda um minerador aqui. Ele lê o saldo que o SupportXMR mantém para o seu endereço, para você ver o que o seu minerador de CPU ganhou junto com as suas outras rendas. O saldo foi ganho, mas não recebido: o pool o paga assim que ele passa do seu limite de pagamento.\n"
-  source: "46775dea0e78"
+  text: "O SupportXMR é um pool de mineração de Monero sem conta: o seu minerador faz login usando o seu endereço Monero como nome de usuário, e o pool paga esse endereço. O CashPilotClub não roda um minerador aqui. Ele lê o saldo que o SupportXMR mantém para o seu endereço, para você ver o que o seu minerador de CPU ganhou junto com as suas outras rendas. O saldo foi ganho, mas não recebido: o pool o paga assim que ele passa do seu limite de pagamento.\n"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "Pool de mineração de Monero, acompanhado pelo seu endereço de pagamento"
   source: "9addded0c933"
@@ -3575,8 +3575,8 @@ supportxmr.cashout.notes:
   text: "O SupportXMR paga o seu endereço assim que o saldo atinge o seu limite (0.1 XMR por padrão). No site dele, você também pode solicitar um pagamento instantâneo a partir de 0.01 XMR, com taxa de 0.001 XMR."
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
-  text: "O saldo foi ganho, mas só é recebido quando o SupportXMR o paga neste endereço. Saldos de Monero não podem ser lidos on-chain sem uma chave privada de visualização, que o CashPilot nunca pede, então você mesmo confirma cada pagamento."
-  source: "cef087f09264"
+  text: "O saldo foi ganho, mas só é recebido quando o SupportXMR o paga neste endereço. Saldos de Monero não podem ser lidos on-chain sem uma chave privada de visualização, que o CashPilotClub nunca pede, então você mesmo confirma cada pagamento."
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "O seu endereço de pagamento em Monero: o nome de usuário que o seu minerador usa no SupportXMR, sem nenhuma parte <b>.workername</b> ou <b>+difficulty</b>. Ele é público e não dá acesso a nenhum fundo."
   source: "aa51d0d3b25f"
@@ -3809,8 +3809,8 @@ theta-edge.payment.frequency:
   text: "Contínuo"
   source: "04f13cecbc50"
 theta-edge.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "A Theta paga os operadores de Edge Node em TFUEL."
   source: "454427152bbc"
@@ -3842,8 +3842,8 @@ titan.payment.frequency:
   text: "Depende do programa e da tarefa"
   source: "55a76f1b70c8"
 titan.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 titan.rating.cons.0.text:
   text: "A rede de testes Galileo da Titan pagava as recompensas dos nós em TNT4. Um nó online sem nenhuma tarefa atribuída não ganhava nada."
   source: "ff1b6fe92d90"
@@ -3959,8 +3959,8 @@ traffmonetizer.rating.pros.3.text:
   text: "O TraffMonetizer diz que verifica os clientes de marketing e publicidade antes de conceder acesso. A equipe de compliance dele aprova os destinos antes de encaminhar o tráfego."
   source: "aee07e2646e6"
 unmineable.description:
-  text: "Minere com a sua CPU e receba na moeda que você escolher, como SHIB, DOGE ou XMR. O CashPilot roda o XMRig no pool RandomX da unMineable, e a unMineable converte o Monero que a sua CPU minera na sua moeda. Ela paga o seu endereço público assim que o seu saldo atinge o limite de pagamento da moeda. Todo worker que o CashPilot implanta leva o código de indicação do CashPilot na unMineable, que reduz a sua taxa de plataforma de 1% para 0.75%. A eletricidade pode custar mais do que você ganha."
-  source: "a91a1a6282bd"
+  text: "Minere com a sua CPU e receba na moeda que você escolher, como SHIB, DOGE ou XMR. O CashPilotClub roda o XMRig no pool RandomX da unMineable, e a unMineable converte o Monero que a sua CPU minera na sua moeda. Ela paga o seu endereço público assim que o seu saldo atinge o limite de pagamento da moeda. Todo worker que o CashPilotClub implanta leva o código de indicação do CashPilotClub na unMineable, que reduz a sua taxa de plataforma de 1% para 0.75%. A eletricidade pode custar mais do que você ganha."
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "Minere com a sua CPU e receba na moeda que você escolher"
   source: "03bd0d4f2004"
@@ -3995,8 +3995,8 @@ unmineable.payment.frequency:
   text: "Quando o limite de pagamento da moeda é atingido"
   source: "6132dc539a14"
 unmineable.cashout.notes:
-  text: "A unMineable paga o seu endereço assim que o seu saldo atinge o limite de pagamento da moeda. Os limites variam conforme a moeda e a rede; o CashPilot lê o que a unMineable informa para o seu endereço."
-  source: "119caa81a181"
+  text: "A unMineable paga o seu endereço assim que o seu saldo atinge o limite de pagamento da moeda. Os limites variam conforme a moeda e a rede; o CashPilotClub lê o que a unMineable informa para o seu endereço."
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "O saldo foi ganho, mas só é recebido quando a unMineable o paga neste endereço. A rede depende da moeda que você escolher."
   source: "25091c7aca36"
@@ -4013,8 +4013,8 @@ unmineable.requirements.hosting_note:
   text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "A unMineable cobra uma taxa de plataforma de 1%. O CashPilot adiciona o seu código de indicação (#cashpilot-club) depois de cada nome de worker, o que reduz a sua taxa para 0.75%. A unMineable então paga ao mantenedor do CashPilot 0.25% das suas recompensas de mineração; você fica com 99.25%. Cada moeda tem o seu próprio limite de pagamento, por exemplo 0.03 XMR."
-  source: "6287ce9a3acf"
+  text: "A unMineable cobra uma taxa de plataforma de 1%. O CashPilotClub adiciona o seu código de indicação (#cashpilot-club) depois de cada nome de worker, o que reduz a sua taxa para 0.75%. A unMineable então paga ao mantenedor do CashPilotClub 0.25% das suas recompensas de mineração; você fica com 99.25%. Cada moeda tem o seu próprio limite de pagamento, por exemplo 0.03 XMR."
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "computação"
   source: "b04a12f6483e"
@@ -4076,8 +4076,8 @@ uprock.cashout.notes:
   text: "Tokens UPT, sacados para uma carteira Solana a partir de 250 UPT, com a autenticação de dois fatores ativada. É cobrada uma taxa de saque."
   source: "9a70ab978908"
 uprock.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "Check-in diário: uma vez a cada 24 horas por dispositivo, faça o check-in e assista a três anúncios curtos para ganhar UPT extra."
   source: "ea11313f606e"
@@ -4184,8 +4184,8 @@ vast-ai.cashout.notes:
   text: "Os ganhos se acumulam no saldo da Vast.ai. Saque via Wise, PayPal ou Stripe."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "3% do que os locatários indicados gastarem, durante toda a vida da conta deles, em créditos de indicação; até 75% pode ser sacado a partir de uma conta de indicação dedicada"
   source: "a52e6fabeaac"
@@ -4244,8 +4244,8 @@ wipter.cashout.notes:
   text: "O Wipter não tem painel web. Abra o app do Wipter para desktop ou celular, entre na conta e solicite o pagamento ali quando o saldo chegar a $20. O Wipter paga apenas em USDT na BNB Smart Chain (BEP20), para a carteira que você definir na seção Payments do app; não há opção de PayPal."
   source: "80cc5b3e017b"
 wipter.payout.notes:
-  text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "8d61a71de590"
+  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "10% dos ganhos de tráfego deles quando atingirem o pagamento mínimo, para quantos amigos você indicar"
   source: "1626bbf63745"
@@ -4280,8 +4280,8 @@ wipter.rating.cons.8.text:
   text: "Os termos do Wipter não tratam do uso em contêineres."
   source: "10474b652f3e"
 xmrig.description:
-  text: "Minere Monero com a sua CPU. O CashPilot roda o XMRig, e o pool que você escolher paga Monero no seu endereço público de pagamento. O XMRig usa 1% do tempo de hash para apoiar os seus desenvolvedores. A eletricidade pode custar mais do que os XMR que você ganha."
-  source: "a578c826aa2d"
+  text: "Minere Monero com a sua CPU. O CashPilotClub roda o XMRig, e o pool que você escolher paga Monero no seu endereço público de pagamento. O XMRig usa 1% do tempo de hash para apoiar os seus desenvolvedores. A eletricidade pode custar mais do que os XMR que você ganha."
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "Minere Monero com a sua CPU e o pool que você escolher"
   source: "67b33077256d"

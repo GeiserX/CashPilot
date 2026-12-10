@@ -55,7 +55,7 @@ rating:
       vary. Direct payout starts at 200 XTM.
     account_safety: We checked the account suspension and inactivity terms and found no policy on paying
       the balance of a banned account.
-    terms_fit: CashPilot tracks Tari Cuckaroo29 on Kryptex Pool. You set up its miner separately.
+    terms_fit: CashPilotClub tracks Tari Cuckaroo29 on Kryptex Pool. You set up its miner separately.
     traffic_transparency: Kryptex publishes its Stratum endpoints for Tari Cuckaroo29 shares.
     privacy: Kryptex lists lolMiner among the tools for mining this coin.
     identity_checks: A direct wallet payout does not require a Kryptex account. Account withdrawals use

@@ -2,7 +2,7 @@ name: Noderr Micronodes
 slug: noderr
 category: depin
 status: beta
-# Listed on request of the project (issue #409). Link-only: CashPilot does not
+# Listed on request of the project (issue #409). Link-only: CashPilotClub does not
 # deploy, run or collect anything for it. Everything below comes from
 # micronodes.noderr.xyz and docs.noderr.xyz as read on 2026-10-07, updated
 # from micronodes.noderr.xyz as read on 2026-12-02.
@@ -109,7 +109,7 @@ platforms: [android, windows, macos, linux, browser-extension]
 
 collector:
   type: manual
-  notes: "Connect the node wallet in the Noderr dApp to see rewards. CashPilot does not collect Micronode balances."
+  notes: "Connect the node wallet in the Noderr dApp to see rewards. CashPilotClub does not collect Micronode balances."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -132,7 +132,7 @@ rating:
     payout_terms: Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed
       to run weekly; no minimum published
     account_safety: There is no account in the usual sense; the identity is a wallet.
-    terms_fit: CashPilot does not run Noderr; you use its own app, extension or Linux installer. Noderr
+    terms_fit: CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr
       says the Linux node runs on servers, headless.
     traffic_transparency: Says others' web traffic exits through your IP when sharing is on, not who sends
       it or how they are checked
