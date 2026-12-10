@@ -1,24 +1,30 @@
 """The Docker socket proxy's policy, built from the catalog.
 
 The worker reaches Docker through a pinned sockguard container (see
-docs/security-defaults.md). The policy sits inline in each shipped compose
-file; scripts/socket_proxy_policy.py writes it there from this module. The
+docs/security-defaults.md). The shipped compose files read the policy from
+cashpilot-socket-policy.yaml next to them (a `file:` config, which Compose
+2.20 reads; the inline `content:` form needs 2.23.1). The app store files keep
+it inline, between the policy markers, because a store installs the compose
+file alone. scripts/socket_proxy_policy.py writes both from this module. The
 worker imports the same module, so it can tell when the policy the proxy
 loaded is older than the image it runs (``digest`` against the
 CASHPILOT_PROXY_POLICY value the compose file gives it), and refuse a runtime
 the proxy would refuse before a running container is touched.
 
-The policy stays in the operator's compose file, never in the image: the image
-is what the policy restricts, so an image update must not be able to widen it.
-An operator who keeps their own compose file brings the policy up to date with
-this image, without giving the image any access to that file:
+The policy stays with the operator's compose file, never in the image: the
+image is what the policy restricts, so an image update must not be able to
+widen it. An operator who keeps their own compose file brings the policy up to
+date with this image, without giving the image any access to either file:
 
     docker run --rm -i --network none drumsergio/cashpilot-worker:<version> \
         python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml
+    docker run --rm --network none drumsergio/cashpilot-worker:<version> \
+        python -m app.socket_policy --policy-file > cashpilot-socket-policy.new.yaml
 
-It replaces the block between the policy markers and the fingerprints, adds
-the proxy's fingerprint to a file from before the proxy carried one, changes
-nothing else, and the operator reads the diff before using the new file.
+The first replaces the fingerprints (and an inline policy block), adds the
+proxy's fingerprint to a file from before the proxy carried one, and changes
+nothing else. The second writes the policy file. The operator reads both
+diffs before using the new files.
 """
 
 from __future__ import annotations
@@ -280,6 +286,33 @@ def digest(services_dir: Path = SERVICES_DIR) -> str:
     return hashlib.sha256(policy(services_dir).encode()).hexdigest()[:16]
 
 
+#: The file the shipped compose files read the policy from, next to them.
+POLICY_FILE = "cashpilot-socket-policy.yaml"
+#: A compose file's `file:` line for it, as the shipped files write it.
+_POLICY_FILE_RE = re.compile(r"^ *file: *(['\"]?)(\./)?" + re.escape(POLICY_FILE) + r"\1 *$", re.M)
+
+
+def policy_file(services_dir: Path = SERVICES_DIR) -> str:
+    """The policy file as it ships next to the compose files.
+
+    Compose copies it into the proxy as it is: a `file:` config is not
+    interpolated, so `$` stays single. The header names the fingerprint the
+    compose file's CASHPILOT_PROXY_POLICY lines must carry.
+    """
+    return (
+        "# The Docker socket proxy's policy for CashPilotClub (sockguard reads it).\n"
+        "# Written by scripts/socket_proxy_policy.py from the catalog; do not edit by hand.\n"
+        "# Keep it next to the compose file that reads it, and take both from the same release.\n"
+        f"# Fingerprint {digest(services_dir)}: the compose file's CASHPILOT_PROXY_POLICY lines say the same.\n"
+        + policy(services_dir)
+    )
+
+
+def reads_policy_file(text: str) -> bool:
+    """Whether a compose file reads the policy from POLICY_FILE instead of carrying it inline."""
+    return _POLICY_FILE_RE.search(text) is not None
+
+
 BEGIN = "      # BEGIN socket proxy policy: written by scripts/socket_proxy_policy.py, do not edit by hand\n"
 END = "      # END socket proxy policy\n"
 #: The worker's copy of the policy's fingerprint, so it can tell when its image
@@ -297,10 +330,17 @@ def compose_block(services_dir: Path = SERVICES_DIR, passes: int = 1) -> str:
 
 
 def render(text: str, block: str, fingerprint: str) -> str:
-    """A compose file with its policy block and fingerprint replaced, nothing else."""
+    """A compose file with its policy block and fingerprint replaced, nothing else.
+
+    A file that reads the policy from POLICY_FILE has no block: only its
+    fingerprints change, and the policy file is written on its own."""
     start, end = text.find(BEGIN), text.find(END)
+    if start < 0 and reads_policy_file(text):
+        if not DIGEST_RE.search(text):
+            raise SystemExit("compose file gives the worker no CASHPILOT_PROXY_POLICY")
+        return DIGEST_RE.sub(lambda m: m.group(1) + fingerprint, text)
     if start < 0 or end < start:
-        raise SystemExit("compose file has no socket proxy policy markers")
+        raise SystemExit(f"compose file has no socket proxy policy markers and does not read {POLICY_FILE}")
     if not DIGEST_RE.search(text):
         raise SystemExit("compose file gives the worker no CASHPILOT_PROXY_POLICY")
     text = text[:start] + block + text[end + len(END) :]
@@ -351,6 +391,8 @@ def update(text: str, passes: int | None = None) -> str:
     interpolation passes (CasaOS writes `$$$$`) keeps two. A block with no `$`
     in it says nothing, so then ``passes`` must say.
     """
+    if passes is None and reads_policy_file(text) and text.find(BEGIN) < 0:
+        passes = 1  # no block to escape
     if passes is None:
         start, end = text.find(BEGIN), text.find(END)
         block = text[start:end] if start >= 0 else ""
@@ -382,12 +424,20 @@ def main(argv: list[str] | None = None) -> int:
     """Read a compose file on stdin, write it with this image's policy on stdout.
 
     ``--passes N`` sets how many times the file is interpolated before the
-    proxy reads it (1 for Compose, 2 for a CasaOS store template)."""
+    proxy reads it (1 for Compose, 2 for a CasaOS store template).
+    ``--policy-file`` reads nothing and writes this image's POLICY_FILE."""
     args = sys.argv[1:] if argv is None else argv
     passes = None
+    if args == ["--policy-file"]:
+        sys.stdout.write(policy_file())
+        return 0
     if args:
         if len(args) != 2 or args[0] != "--passes" or args[1] not in ("1", "2"):
-            print("usage: python -m app.socket_policy [--passes 1|2] < compose.yml", file=sys.stderr)
+            print(
+                "usage: python -m app.socket_policy [--passes 1|2] < compose.yml\n"
+                f"       python -m app.socket_policy --policy-file > {POLICY_FILE}",
+                file=sys.stderr,
+            )
             return 2
         passes = int(args[1])
     try:

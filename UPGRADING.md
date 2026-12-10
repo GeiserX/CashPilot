@@ -68,7 +68,9 @@ You can stop the migration from starting now, once it has done its work:
    file of the same name from the newest release
    (`https://github.com/GeiserX/CashPilot/releases/latest/download/docker-compose.yml`,
    or `docker-compose.fleet.yml` / `docker-compose.worker.yml`), and carry
-   over your own changes. Put your file name in the `grep` line. If the
+   over your own changes. Take `cashpilot-socket-policy.yaml` from the same
+   release too ([why](#after-360-the-proxys-policy-moves-to-a-file-next-to-the-compose-file)).
+   Put your file name in the `grep` line. If the
    newest release's file does not print it either, that release does not
    have the setting yet: stop here, and leave the migration as it is.
 4. Add this line to the `.env` file next to your compose file, then run
@@ -127,6 +129,42 @@ whatever the worker wrote in between.
 On CasaOS, run the migration by hand once before you update. The command is
 the one in [App stores](docs/app-stores.md#unraid-community-applications), with
 `/DATA/AppData/<app id>/migrate-state` as the state folder.
+
+---
+
+## After 3.6.0: the proxy's policy moves to a file next to the compose file
+
+**Affects you if** you download a new `docker-compose.yml`,
+`docker-compose.fleet.yml` or `docker-compose.worker.yml`. If you keep your
+compose file and update with the button or `docker compose pull && docker
+compose up -d`, nothing changes: your file still carries the policy inline,
+and the in-app update never rewrites it.
+
+**What changed.** The socket proxy's policy is no longer inline in the
+compose files. They read it from `cashpilot-socket-policy.yaml` in the same
+folder. Inline policy needed Docker Compose 2.23.1 or newer, which ruled out
+Synology Container Manager (it ships Compose 2.20.1). The new files work with
+Compose 2.20.1 or newer.
+
+**What to do** when you replace your compose file with a new one:
+
+1. Keep a copy of yours: `cp docker-compose.yml docker-compose.yml.bak`
+   (use your file's name if it is the fleet or worker one).
+2. Download the new compose file and `cashpilot-socket-policy.yaml` of the
+   same release into the same folder, for example:
+
+       curl -fsSL -O https://raw.githubusercontent.com/GeiserX/CashPilot/vX.Y.Z/docker-compose.yml \
+                 -O https://raw.githubusercontent.com/GeiserX/CashPilot/vX.Y.Z/cashpilot-socket-policy.yaml
+
+3. Carry your own changes over from the copy, then run `docker compose up -d`
+   as before.
+
+Without the policy file, `docker compose up` stops at the proxy with
+`bind source path does not exist: .../cashpilot-socket-policy.yaml`. It stops
+before it removes the running proxy, so the worker keeps working. Download the
+file and run it again.
+
+---
 
 ## After 3.5.0: move the socket proxy to sockguard 3.0.0
 

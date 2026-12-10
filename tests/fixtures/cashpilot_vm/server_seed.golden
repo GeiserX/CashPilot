@@ -102,6 +102,8 @@ write_files:
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
       echo "@COMPOSE_SHA256@  docker-compose.worker.yml" | sha256sum -c --quiet -
+      retry curl -fsSL -o cashpilot-socket-policy.yaml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/cashpilot-socket-policy.yaml
+      echo "@POLICY_SHA256@  cashpilot-socket-policy.yaml" | sha256sum -c --quiet -
       mkdir -p /run/cashpilot-vm
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
@@ -238,6 +240,8 @@ write_files:
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
       echo "@COMPOSE_SHA256@  docker-compose.worker.yml" | sha256sum -c --quiet -
+      retry curl -fsSL -o cashpilot-socket-policy.yaml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/cashpilot-socket-policy.yaml
+      echo "@POLICY_SHA256@  cashpilot-socket-policy.yaml" | sha256sum -c --quiet -
       mkdir -p /run/cashpilot-vm
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q

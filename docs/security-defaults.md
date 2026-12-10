@@ -216,20 +216,25 @@ dangerous containers, not only dangerous URLs:
   sidecar's proxy settings), with no setuid files, device nodes or escaping
   links.
 
-The policy is the `configs` block at the end of each compose file, never part
-of an image: the worker image is what the policy restricts, so an image update
-must not be able to widen it. An image update does not rewrite that file either,
-so the worker gets the policy's fingerprint (`CASHPILOT_PROXY_POLICY`) and
-compares it with the policy its own catalog needs. When they differ, its log,
-its status page and the dashboard's update card name the release and give the
-command that brings your own compose file to that release's policy, changing
-nothing else:
+The policy is `cashpilot-socket-policy.yaml`, which each shipped compose file
+reads from its own folder (the `configs` block at its end), never part of an
+image: the worker image is what the policy restricts, so an image update must
+not be able to widen it. The app store packages carry the same policy inline
+in their compose file, because a store installs that file alone. An image
+update, the in-app one included, rewrites neither file, so the worker gets the
+policy's fingerprint (`CASHPILOT_PROXY_POLICY`) and compares it with the
+policy its own catalog needs. When they differ, its log, its status page and
+the dashboard's update card name the release and give the commands that bring
+your own files to that release's policy, changing nothing else:
 
     docker run --rm -i --network none drumsergio/cashpilot-worker:<version> \
         python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml
+    docker run --rm --network none drumsergio/cashpilot-worker:<version> \
+        python -m app.socket_policy --policy-file > cashpilot-socket-policy.new.yaml
 
-The image gets no access to the file and no network; read the diff before you
-use the new file. The proxy carries the same fingerprint in its environment,
+The first updates the fingerprints (and an inline policy); the second writes
+the policy file. The image gets no access to your files and no network; read
+the diffs before you use the new files. The proxy carries the same fingerprint in its environment,
 because Compose does not recreate a container when only a config's content
 changes: without it, `docker compose up -d` would leave the proxy on the old
 policy. `scripts/socket_proxy_policy.py`
