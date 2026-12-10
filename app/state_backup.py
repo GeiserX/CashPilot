@@ -622,7 +622,7 @@ def _cli(argv: list[str] | None = None) -> int:
     Secrets are read from the terminal (or stdin when piped), never from the
     command line, where they would land in shell history and the process list.
     Needs only Python and the ``cryptography`` package, so it runs without
-    CashPilot: copy this one file, or run it from the CashPilot image with
+    CashPilotClub: copy this one file, or run it from the CashPilotClub image with
     ``--network none``.
     """
     import argparse

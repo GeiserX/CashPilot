@@ -3069,7 +3069,7 @@ _probe_hints: dict[tuple[str, int, int], list[str]] = {}
 _probe_state: dict[tuple[str, int, int], tuple[str, dict[int, tuple[bool, float]]]] = {}
 PROBE_STALE_SECONDS = 24 * 3600
 # Why a probe went unread when the worker's catalog differs from this one.
-PROBE_OTHER_VERSION = "the worker runs another version of CashPilot"
+PROBE_OTHER_VERSION = "the worker runs another version of CashPilotClub"
 
 
 _DOCKER_POOLS = ipaddress.ip_network("172.16.0.0/12")
@@ -9133,7 +9133,7 @@ async def _send_worker_deploy(
             key = str(instance) if proxy_id is None else f"p{proxy_id}"
             if current != "none" and expected == "none":
                 await _ask_deploy_confirmation(worker_id, slug, {key: current}, old=True)
-            product = "CashPilot-Desktop" if await _worker_is_desktop(worker_id) else "the worker"
+            product = "CashPilotClub Desktop" if await _worker_is_desktop(worker_id) else "the worker"
             raise HTTPException(
                 status_code=409,
                 detail={
