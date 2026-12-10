@@ -7855,6 +7855,10 @@
     "text": "Tambah mesin",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "Halaman ini dibuka di bawah prefiks jalur sebuah proxy, seperti sidebar Home Assistant, dan worker tidak dapat memakai alamat itu. Masukkan alamat LAN atau Tailscale server ini dan port milik dasbor sendiri di <code>CASHPILOT_UI_URL</code>, lalu pastikan port itu dapat dijangkau. Di Home Assistant, buka port itu di tab Konfigurasi add-on. Instalasi Docker Compose secara bawaan hanya mendengarkan di 127.0.0.1, jadi atur <code>CASHPILOT_BIND_ADDR</code> terlebih dahulu (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">caranya</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "Komputer dengan CashPilot Desktop",
     "source": "e7d8fea6c6e0"

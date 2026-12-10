@@ -7855,6 +7855,10 @@
     "text": "إضافة آلة",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "هذه الصفحة مفتوحة تحت بادئة مسار لبروكسي، مثل الشريط الجانبي في Home Assistant، ولا يستطيع العامل استخدام هذا العنوان. ضع عنوان هذا الخادم في الشبكة المحلية أو في Tailscale والمنفذ الخاص بلوحة التحكم في <code>CASHPILOT_UI_URL</code>، واجعل هذا المنفذ قابلًا للوصول. في Home Assistant، افتحه من تبويب الإعدادات في الإضافة. تثبيت Docker Compose لا يستمع افتراضيًا إلا على 127.0.0.1، لذا اضبط <code>CASHPILOT_BIND_ADDR</code> أولًا (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">الطريقة</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "حاسوب مع CashPilot Desktop",
     "source": "e7d8fea6c6e0"

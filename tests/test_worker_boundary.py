@@ -545,11 +545,12 @@ def test_the_restore_line_skips_links(tmp_path):
 def test_the_restore_line_skips_what_is_mounted_under_data(tmp_path):
     """A host file or folder bound in under /data is not the app's: neither the
     mount point nor anything below it is re-owned, whatever its device. The
-    mount points come from mountinfo, with its octal escapes decoded."""
+    mount points come from mountinfo, each with its octal escapes decoded on its own."""
     data = tmp_path / "data"
     (data / "exports" / "deep").mkdir(parents=True)
     (data / "exports" / "deep" / "host.txt").write_text("h")
     (data / "with space").mkdir()
+    (data / "new\nline" / "a").mkdir(parents=True)
     (data / "tls.key").write_text("host key")
     (data / "tls.key.bak").write_text("the app's")
     (data / "cashpilot.db").write_text("db")
@@ -558,6 +559,8 @@ def test_the_restore_line_skips_what_is_mounted_under_data(tmp_path):
         f"2 1 0:1 /srv/shared {data}/exports rw - ext4 /dev/sda1 rw",
         f"3 1 0:2 /srv/key {data}/tls.key rw - ext4 /dev/sdb1 rw",
         f"4 1 0:1 /srv/x {data}/with\\040space rw - ext4 /dev/sda1 rw",
+        # A newline stays escaped in mountinfo, so it cannot split the list.
+        f"5 1 0:1 /srv/y {data}/new\\012line rw - ext4 /dev/sda1 rw",
     ]
     owned = _run_restore(tmp_path, data, "\n".join(rows) + "\n")
     assert owned == {".", "cashpilot.db", "tls.key.bak"}, owned

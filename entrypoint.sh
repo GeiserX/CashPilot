@@ -24,8 +24,9 @@ chmod 700 /data 2>/dev/null || true
 # followed nor re-owned. Nothing mounted under /data either (a host file or
 # folder bound in): -xdev still visits a mount point itself, and a bind mount
 # from the same filesystem is no device change at all, so the mount points
-# come from mountinfo (its \040-style escapes decoded by printf %b).
-CP_DATA_MOUNTS=$(printf '%b' "$(awk '$5 ~ "^/data/" { print $5 }' /proc/self/mountinfo 2>/dev/null)")
+# come from mountinfo, one per line. They stay escaped there (\040 for a space,
+# \012 for a newline) until each is decoded on its own with printf %b.
+CP_DATA_MOUNTS=$(awk '$5 ~ "^/data/" { print $5 }' /proc/self/mountinfo 2>/dev/null)
 export CP_DATA_MOUNTS
 find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
   set -f
@@ -33,6 +34,8 @@ find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
 "
   for f; do
     for m in $CP_DATA_MOUNTS; do
+      m=$(printf "%bx" "$m")
+      m=${m%x}
       case "$f" in "$m" | "$m"/*) continue 2 ;; esac
     done
     chown cashpilot:root "$f"

@@ -114,7 +114,10 @@ class TestTheMiddleware:
     def test_static_files_are_served_under_the_prefix(self, trusted):
         assert _get("/static/js/base-path.js").status_code == 200
 
-    @pytest.mark.parametrize("prefix", ["/api", "/api/workers", "/fleet", "/static", "/settings"])
+    @pytest.mark.parametrize(
+        "prefix",
+        ["/api", "/api/workers", "/fleet", "/static", "/settings", "/api/services/honeygain", "/static/js", "/i18n/x"],
+    )
     def test_a_prefix_that_starts_the_apps_own_paths_is_ignored(self, trusted, prefix):
         """The pages take a path that starts with the prefix as already carrying it:
         under /api, fetch('/api/workers') would go out without it."""
@@ -124,6 +127,15 @@ class TestTheMiddleware:
     def test_home_assistants_prefix_starts_no_path_of_the_app(self):
         assert not base_path.clashes(PREFIX, app)
         assert base_path.clashes("/api", app)
+
+    def test_a_value_of_a_route_parameter_or_a_path_below_a_mount_clashes(self):
+        """/api/services/honeygain is one of /api/services/{slug}: under it, the stop
+        call /api/services/honeygain/stop would read as already prefixed."""
+        assert base_path.clashes("/api/services/honeygain", app)
+        assert base_path.clashes("/static/css", app)
+        assert base_path.clashes("/i18n/en.js", app)
+        assert not base_path.clashes("/cashpilot", app)
+        assert not base_path.clashes("/api/hassio_ingress/other-token", app)
 
 
 class TestFormsAndLinksUnderThePrefix:

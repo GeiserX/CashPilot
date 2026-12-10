@@ -7855,6 +7855,10 @@
     "text": "添加机器",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "此页面是通过代理的路径前缀打开的（例如 Home Assistant 的侧边栏），工作节点无法使用这个地址。请将这台服务器的局域网或 Tailscale 地址以及仪表板自己的端口填入 <code>CASHPILOT_UI_URL</code>，并确保该端口可以访问。在 Home Assistant 中，请在加载项的“配置”选项卡上开放该端口。Docker Compose 安装默认只监听 127.0.0.1，因此请先设置 <code>CASHPILOT_BIND_ADDR</code>（<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">方法</a>）。",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "装有 CashPilot Desktop 的电脑",
     "source": "e7d8fea6c6e0"

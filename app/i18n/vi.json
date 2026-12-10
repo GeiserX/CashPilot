@@ -7855,6 +7855,10 @@
     "text": "Thêm máy",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "Trang này đang mở dưới tiền tố đường dẫn của một proxy, chẳng hạn thanh bên của Home Assistant, và worker không thể dùng địa chỉ đó. Hãy đặt địa chỉ LAN hoặc Tailscale của máy chủ này và cổng riêng của bảng điều khiển vào <code>CASHPILOT_UI_URL</code>, rồi bảo đảm có thể truy cập cổng đó. Trong Home Assistant, hãy mở cổng ở thẻ Cấu hình của add-on. Bản cài đặt Docker Compose mặc định chỉ lắng nghe trên 127.0.0.1, nên hãy đặt <code>CASHPILOT_BIND_ADDR</code> trước (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">cách làm</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "Máy tính có CashPilot Desktop",
     "source": "e7d8fea6c6e0"

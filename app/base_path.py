@@ -21,11 +21,14 @@ builds URLs (redirects, ``request.url``) with the prefix in them.
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import logging
 import os
 import re
 from typing import Any
+
+from starlette.routing import Mount
 
 logger = logging.getLogger(__name__)
 
@@ -122,18 +125,53 @@ class BasePathMiddleware:
 
 
 def clashes(prefix: str, app: Any) -> bool:
-    """Whether ``prefix`` is also the start of one of the app's own paths.
+    """Whether ``prefix`` is also the start of a path the app serves.
 
     The pages and this middleware take a path that starts with the prefix as
-    one that already carries it. Under a prefix like /api or /fleet that is
-    also true of the app's own paths, so their links and calls would break.
-    Home Assistant's /api/hassio_ingress/<token> starts no path of the app.
+    one that already carries it. Under a prefix like /api, /fleet or
+    /api/services/honeygain (a value of /api/services/{slug}) that is also
+    true of the app's own paths, so their links and calls would break. A
+    mount (/static, /i18n) serves everything below its path. Home
+    Assistant's /api/hassio_ingress/<token> starts no path of the app.
     """
-    return any(path == prefix or path.startswith(prefix + "/") for path in _paths(getattr(app, "routes", None)))
+    return _clashes(prefix, app)
+
+
+@functools.lru_cache(maxsize=64)
+def _clashes(prefix: str, app: Any) -> bool:
+    # Cached: a proxy sends the same prefix on every request, and the walk
+    # covers every route. Only a listed proxy's prefix gets here.
+    parts = prefix.strip("/").split("/")
+    return any(_starts(parts, path, mount) for path, mount in _paths(getattr(app, "routes", None)))
+
+
+_PARAM = re.compile(r"\{[^{}]*\}")
+
+
+@functools.lru_cache(maxsize=1024)
+def _segment(pattern: str) -> re.Pattern[str]:
+    """One path segment of a route as a regex: each {param} stands for any text."""
+    pieces = _PARAM.split(pattern)
+    return re.compile("[^/]+".join(re.escape(piece) for piece in pieces))
+
+
+def _starts(parts: list[str], path: str, mount: bool) -> bool:
+    """Whether some path ``path`` serves starts with the segments ``parts``."""
+    pattern = path.strip("/").split("/") if path.strip("/") else []
+    for i, part in enumerate(parts):
+        if i >= len(pattern):
+            return mount
+        segment = pattern[i]
+        if segment.endswith(":path}") and segment.startswith("{"):
+            return True
+        if not _segment(segment).fullmatch(part):
+            return False
+    return True
 
 
 def _paths(routes, base: str = ""):
-    """Every path pattern under ``routes``, through included routers.
+    """Every path pattern under ``routes``, through included routers, each
+    with whether it is a mount.
 
     Recent FastAPI keeps each include_router call as one pathless entry that
     holds the router and its prefix (``original_router``, ``include_context``)
@@ -144,7 +182,7 @@ def _paths(routes, base: str = ""):
     for route in routes or ():
         path = getattr(route, "path", "") or ""
         if path:
-            yield base + path
+            yield base + path, isinstance(route, Mount)
         inner = getattr(route, "original_router", None)
         if inner is not None:
             context = getattr(route, "include_context", None)

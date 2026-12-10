@@ -7855,6 +7855,10 @@
     "text": "Добавить машину",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "Эта страница открыта под префиксом пути прокси, например на боковой панели Home Assistant, и воркер не может использовать этот адрес. Укажите в <code>CASHPILOT_UI_URL</code> адрес этого сервера в локальной сети или в Tailscale и собственный порт панели, и сделайте этот порт доступным. В Home Assistant откройте его на вкладке «Конфигурация» дополнения. Установка через Docker Compose по умолчанию слушает только 127.0.0.1, поэтому сначала задайте <code>CASHPILOT_BIND_ADDR</code> (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">как это сделать</a>).",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "Компьютер с CashPilot Desktop",
     "source": "e7d8fea6c6e0"

@@ -7855,6 +7855,10 @@
     "text": "เพิ่มเครื่อง",
     "source": "a4ebd0524e22"
   },
+  "fleet.add.via_prefix_html": {
+    "text": "หน้านี้เปิดอยู่ภายใต้คำนำหน้าเส้นทางของพร็อกซี เช่น แถบด้านข้างของ Home Assistant และเวิร์กเกอร์ใช้ที่อยู่นั้นไม่ได้ โปรดใส่ที่อยู่ LAN หรือ Tailscale ของเซิร์ฟเวอร์นี้และพอร์ตของแดชบอร์ดเองใน <code>CASHPILOT_UI_URL</code> และทำให้เข้าถึงพอร์ตนั้นได้ ใน Home Assistant ให้เปิดพอร์ตที่แท็บ Configuration ของส่วนเสริม การติดตั้งด้วย Docker Compose รอรับการเชื่อมต่อบน 127.0.0.1 เท่านั้นโดยค่าเริ่มต้น จึงต้องตั้งค่า <code>CASHPILOT_BIND_ADDR</code> ก่อน (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">วิธีการ</a>)",
+    "source": "64889907a987"
+  },
   "fleet.add.way.desktop": {
     "text": "คอมพิวเตอร์ที่มี CashPilot Desktop",
     "source": "e7d8fea6c6e0"

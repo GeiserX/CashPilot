@@ -1963,6 +1963,7 @@
   "fleet.add.reveal": "Reveal API Key",
   "fleet.add.revealing": "Revealing…",
   "fleet.add.title": "Add a box",
+  "fleet.add.via_prefix_html": "This page is open under a proxy's path prefix, such as Home Assistant's sidebar, and a worker cannot use that address. Put this server's LAN or Tailscale address and the dashboard's own port in <code>CASHPILOT_UI_URL</code>, and make that port reachable. In Home Assistant, open it on the add-on's Configuration tab. A Docker Compose install listens only on 127.0.0.1 by default, so set <code>CASHPILOT_BIND_ADDR</code> first (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">how</a>).",
   "fleet.add.way.desktop": "Computer with CashPilot Desktop",
   "fleet.add.way.docker": "Docker",
   "fleet.add.way.server": "Server or phone",
