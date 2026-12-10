@@ -449,7 +449,8 @@ class TestTheRealCatalog:
         result = ratings.for_service(svc)
         assert result["rated"] and result["grade"] in ratings.GRADE_ORDER
         for item in svc["rating"].get("cons", []) + svc["rating"].get("pros", []):
-            assert item["source"].startswith("https://")
+            if "source" in item:
+                assert item["source"].startswith("https://")
 
     def test_earnapp_forbids_containers_so_b_is_its_highest_possible_grade(self):
         service = catalog.get_service("earnapp")

@@ -40,7 +40,10 @@ def _live() -> list[dict]:
 
 
 def _cited(item: dict) -> str:
-    return f"{_cell(item['text'])} [Source]({item['source']}), checked {item['checked_on']}."
+    text = _cell(item["text"])
+    if source := item.get("source"):
+        return f"{text} [Source]({source}), checked {item['checked_on']}."
+    return text
 
 
 def _method(rules: dict) -> list[str]:

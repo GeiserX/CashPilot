@@ -5275,8 +5275,12 @@ const CP = (() => {
       return `<div class="sd-block sd-rating"><h4 class="sd-h">${t('app.rating.title')}</h4>
         <p class="muted">${t('app.rating.not_yet')} <a href="https://geiserx.github.io/CashPilot/ratings/" target="_blank" rel="noopener">${t('app.rating.how')}</a></p></div>`;
     }
-    const cited = (item) => `<li>${escapeHtml(item.text)}
-        <span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span></li>`;
+    const cited = (item) => {
+      const source = item.source
+        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
+        : '';
+      return `<li>${escapeHtml(item.text)} ${source}</li>`;
+    };
     const caps = (r.caps || []).map(c => `<li>${escapeHtml(c.reason)}</li>`).join('');
     const cons = (r.top_cons || []).map(cited).join('');
     const pros = (r.pros || []).map(cited).join('');

@@ -192,7 +192,7 @@ platforms: [docker, windows, macos, linux]
 collector:
   type: api
   notes: "Dashboard behind Cloudflare. May need API key from browser session. Per-device earnings visible."
-  credential_hint: "Log in at <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, press F12 → Network, find any API request and copy the <b>Api-Key</b> header value. Need an account? Sign up with <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
+  credential_hint: "Sign in to your ProxyRack dashboard, press F12 → Network, find any API request and copy the <b>Api-Key</b> header value."
 
 payout:
   model: internal
@@ -272,7 +272,6 @@ rating:
   - text: ProxyRack markets residential connections for web scraping, search analysis and ad verification.
     criterion: traffic_transparency
     kind: terms
-    source: https://www.proxyrack.com/
     checked_on: "2026-12-03"
   - text: ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen
       login details.

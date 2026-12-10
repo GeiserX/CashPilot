@@ -148,7 +148,7 @@ rating:
   - text: KRig uses a published TLS endpoint to submit Pearl shares to Kryptex Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://pool.kryptex.com/en/prl
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-pearl.md
     checked_on: "2026-11-25"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks

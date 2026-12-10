@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "Het saldo wordt door Bytelixir aangehouden; het walletadres typ je bij elke uitbetalingsaanvraag in en wordt nooit in de container opgeslagen."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Log in op <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>met Remember Me aangevinkt</b>, druk op F12 → Application → klap <b>Cookies</b> open in de linkerzijbalk → klik op <code>https://dash.bytelixir.com</code> en kopieer dan drie waarden: <b>bytelixir_session</b>, <b>remember_web_…</b> (de lange die met dat voorvoegsel begint) en <b>XSRF-TOKEN</b>. De sessiecookie alleen verloopt ongeveer twee uur nadat je hem kopieert, waardoor het uitlezen dezelfde middag stopt; de remember_web-cookie blijft een jaar geldig en zorgt ervoor dat het blijft werken."
-  source: "5a3362c1c9fa"
+  text: "Log in op het Bytelixir-dashboard <b>met Remember Me aangevinkt</b>, druk op F12 → Application → klap <b>Cookies</b> open in de linkerzijbalk → klik op de vermelding voor Bytelixir en kopieer dan drie waarden: <b>bytelixir_session</b>, <b>remember_web_…</b> (de lange die met dat voorvoegsel begint) en <b>XSRF-TOKEN</b>. De sessiecookie alleen verloopt ongeveer twee uur nadat je hem kopieert, waardoor het uitlezen dezelfde middag stopt; de remember_web-cookie blijft een jaar geldig en zorgt ervoor dat het blijft werken."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "Levenslang 50% van hun winst"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir documenteerde in april 2023 zijn werkende verdienapp voor Android en Windows."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore is een peer-to-peer-marktplaats voor GPU's. Je biedt een Linux-machine met NVIDIA-GPU's aan, stelt je eigen spot- en on-demandprijzen in, en huurders draaien er hun eigen Docker-containers op. Je wordt alleen betaald voor de minuten dat hij verhuurd is, in CLORE, BTC, USDT of USDC. Voor hosting is een x86_64-machine nodig met Ubuntu 22.04 of nieuwer (of HiveOS), een werkende NVIDIA-driver en minstens 100 Mbps up en down. AMD-GPU's worden niet ondersteund.\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai is een peer-to-peer-marktplaats voor GPU's. Je biedt een Linux-machine met NVIDIA-GPU's aan, stelt je eigen spot- en on-demandprijzen in, en huurders draaien er hun eigen Docker-containers op. Je wordt alleen betaald voor de minuten dat hij verhuurd is, in CLORE, BTC, USDT of USDC. Voor hosting is een x86_64-machine nodig met Ubuntu 22.04 of nieuwer (of HiveOS), een werkende NVIDIA-driver en minstens 100 Mbps up en down. AMD-GPU's worden niet ondersteund.\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "GPU-marktplaats - verhuur NVIDIA-GPU's, betaald in CLORE, BTC of USD-stablecoins"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "Het saldo wordt door EarnApp aangehouden; ingewisseld via Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Log in op <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, druk op F12 → Application → Cookies en kopieer de waarde van <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Log in op het EarnApp-dashboard, druk op F12 → Application → Cookies en kopieer de waarde van <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "Levenslang 10% van hun inkomsten, bovenop die van hen uitbetaald"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "De voorwaarden leggen uit dat apparaten ook beheerd rekenwerk kunnen ondersteunen, waaronder AI-inferentie."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM betaalt je voor het delen van je internetbandbreedte. De inkomstencollector gebruikt authenticatie met e-mailadres en wachtwoord via Supabase. Lichtgewicht Docker-image die eenvoudig uit te rollen is (de Docker-client gebruikt een apart UUID-token).\n"
-  source: "455c15b3b607"
+  text: "Earn.fm betaalt je voor het delen van je internetbandbreedte. De inkomstencollector gebruikt authenticatie met e-mailadres en wachtwoord via Supabase. Lichtgewicht Docker-image die eenvoudig uit te rollen is (de Docker-client gebruikt een apart UUID-token).\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "Bandbreedte delen - inloggen met e-mail/wachtwoord, lichtgewicht client"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API-sleutel"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Log in op het EarnFM-dashboard → klik op je profielpictogram (rechtsboven) → Account Settings → kopieer de API Key (UUID-formaat)"
-  source: "fbb0730eacee"
+  text: "Log in op het Earn.fm-dashboard → klik op je profielpictogram (rechtsboven) → Account Settings → kopieer de API Key (UUID-formaat)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Relatief nieuw platform. De inkomsten verschillen per locatie en beschikbare bandbreedte."
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "Minimum $15. Methoden: USDT op BEP20 of Polygon ($1 kosten) of TRC20 ($3 kosten), PayPal, cadeaukaarten van Amazon of Starbucks vanaf $15, of een bankoverschrijving vanaf $1.000 waarbij de overboekingskosten worden ingehouden. Vóór de eerste uitbetaling vul je een factuurprofiel in (wettelijke naam en adres), dat wordt gebruikt voor de uitbetalingsbewijzen."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "Het saldo wordt door EarnFM aangehouden; opgenomen op aanvraag."
-  source: "04bc012d4729"
+  text: "Het saldo wordt door Earn.fm aangehouden; opgenomen op aanvraag."
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Earn.fm-account (dezelfde als de login op <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Gebruik het e-mailadres en wachtwoord van je Earn.fm-account."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "Levenslang 10% van hun inkomsten"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "$5 startsaldo"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "Bandbreedte. EarnFM verkoopt je ongebruikte internetbandbreedte via zijn proxynetwerk (de voorwaarden linken naar de zakelijke voorwaarden van InfiniteProxies)."
-  source: "bd65d947d19b"
+  text: "Bandbreedte. Earn.fm verkoopt je ongebruikte internetbandbreedte via zijn proxynetwerk (de voorwaarden linken naar de zakelijke voorwaarden van InfiniteProxies)."
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "Ja. Kopers sturen proxyverkeer via jouw IP-adres, en EarnFM publiceert niet hoe kopers worden gescreend."
-  source: "9a1de061562a"
+  text: "Ja. Kopers sturen proxyverkeer via jouw IP-adres, en Earn.fm publiceert niet hoe kopers worden gescreend."
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "Het e-mailadres van je account, je API-token, IP-adres en bandbreedtegebruik. Vóór de eerste uitbetaling moet je een factuurprofiel invullen met je wettelijke naam en adres; de client is closed source."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "Vóór de eerste uitbetaling vul je een factuurprofiel in met je wettelijke naam en adres."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "Reviewers melden in 2025 dat support via e-mail en Discord niet reageert; Trustpilot vermeldt dat EarnFM niet op negatieve reviews heeft gereageerd."
-  source: "de8cee3f2221"
+  text: "Reviewers melden in 2025 dat support via e-mail en Discord niet reageert; Trustpilot vermeldt dat Earn.fm niet op negatieve reviews heeft gereageerd."
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM vereist minstens $15 voordat je kunt opnemen. PayPal-uitbetalingen worden ingewisseld via Tremendous."
-  source: "f4cf77a82b53"
+  text: "Earn.fm vereist minstens $15 voordat je kunt opnemen. PayPal-uitbetalingen worden ingewisseld via Tremendous."
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM zegt dat datawetenschappers de bandbreedte gebruiken. Het legt niet uit wie in aanmerking komt voor toegang."
-  source: "f5464cbd6d52"
+  text: "Earn.fm zegt dat datawetenschappers de bandbreedte gebruiken. Het legt niet uit wie in aanmerking komt voor toegang."
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "De iOS-privacyverklaring van EarnFM zegt dat de app contactgegevens en diagnostische gegevens kan verzamelen. De ontwikkelaar kan contactgegevens voor marketing gebruiken."
-  source: "824af409c748"
+  text: "De iOS-privacyverklaring van Earn.fm zegt dat de app contactgegevens en diagnostische gegevens kan verzamelen. De ontwikkelaar kan contactgegevens voor marketing gebruiken."
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM publiceert een eigen Docker-image, earnfm/earnfm-client."
-  source: "dd24a860c836"
+  text: "Earn.fm publiceert een eigen Docker-image, earnfm/earnfm-client."
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "Meerdere gebruikers van EarnFM melden dat ze hun uitbetalingen hebben ontvangen, onder wie twee die hun eerste opname in 2026 meldden."
-  source: "90f1c9f026fb"
+  text: "Meerdere gebruikers van Earn.fm melden dat ze hun uitbetalingen hebben ontvangen, onder wie twee die hun eerste opname in 2026 meldden."
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "TeraShift GmbH staat vermeld als verkoper. De releasegeschiedenis van EarnFM in de App Store gaat terug tot 2023."
-  source: "2bfbe43b7e86"
+  text: "TeraShift GmbH staat vermeld als verkoper. De releasegeschiedenis van Earn.fm in de App Store gaat terug tot 2023."
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher is een platform voor verkeersuitwisseling waarop je credits verdient door websites te bezoeken via een geautomatiseerde surfbar. Draait als browserextensie/add-on. Geen traditionele dienst voor het delen van bandbreedte — het genereert verkeer door automatisch websites te bezoeken.\n"
   source: "d634f4bfa5b6"
@@ -887,8 +887,8 @@ grass.payout.notes:
   text: "Je spaart punten. Claim de USDC voor fase 2 in het Grass-dashboard. Eerdere uitkeringen waren in GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Log in op <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, druk op F12 → Application → Local Storage en kopieer de waarde van <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Log in op het Grass-dashboard, druk op F12 → Application → Local Storage en kopieer de waarde van <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% van de uptimepunten van directe doorverwijzingen, 10% op het tweede niveau, 5% op het derde"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass houdt elke Stage 2-toewijzing die niet uiterlijk op 22 jan 2027 is geclaimd, en de periode kan eerder sluiten zodra alle toewijzingen zijn geclaimd."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Log in op het Grass-dashboard met het account dat je in Stage 2 gebruikte, activeer de Grass Wallet, open het tabblad Allocation en bevestig. Claim alleen op het Grass-dashboard. Geen Stage 2-punten? Demp deze herinnering."
-  source: "20bf0f87d1a9"
+  text: "Log in op het Grass-dashboard met het account dat je in Stage 2 gebruikte, activeer de Grass Wallet, open het tabblad Allocation en bevestig. Claim alleen op app.grass.io. Geen Stage 2-punten? Demp deze herinnering."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Bandbreedte voor webscraping. Grass stuurt openbare webscrapingverzoeken via je residentiële verbinding om datasets voor AI-training op te bouwen."
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "Het saldo wordt door Honeygain aangehouden; opgenomen op aanvraag."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Honeygain-account (dezelfde als op <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Gebruik het e-mailadres en wachtwoord van je Honeygain-account."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% in Honeygain-modus"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Saldo wordt bewaard door IdlePay; op aanvraag opgenomen in USDT. De chain wordt per opname gekozen."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je IdlePay-account (dezelfde als op <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Inloggen met tweestapsverificatie wordt niet ondersteund door de collector. Nog geen account? Meld je aan via <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Gebruik het e-mailadres en wachtwoord van je IdlePay-account. Inloggen met tweestapsverificatie wordt niet ondersteund door de collector."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% van wat de doorverwezen gebruiker verdient, bovenop betaald door IdlePay, zonder einddatum, zodra 3 doorverwezen gebruikers elk $1 hebben verdiend"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "De beneficiary-wallet wordt NA het uitrollen ingesteld, via TequilAPI of de WebUI van de node -- niet met een omgevingsvariabele, dus hij is niet uit de containerspecificatie af te lezen."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je MystNodes-account (dezelfde als op <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Gebruik het e-mailadres en wachtwoord van je MystNodes-account."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "1% tot 5% van de maandelijkse inkomsten van je gekwalificeerde vrienden, afhankelijk van je level (een vriend kwalificeert zich met 14 dagen uptime in de maand; alleen residentiële IP's)"
   source: "0988f6e5e5c1"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "Het saldo wordt door PacketStream aangehouden; opgenomen op aanvraag."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Log in op <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, druk op F12 → Application → Cookies en kopieer de waarde van de cookie <b>auth</b> (het is een JWT)."
-  source: "15bae9d455f5"
+  text: "Log in op het PacketStream-dashboard, druk op F12 → Application → Cookies en kopieer de waarde van de cookie <b>auth</b> (het is een JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% van hun bandbreedte-inkomsten (tijdelijke Packeter-bonus)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "Volgens de voorwaarden mag Passive App opgebouwde inkomsten intrekken vanwege onjuiste, verouderde of onvolledige accountgegevens."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "De voorwaarden noemen PassiveApp als contractpartij en geven geen juridische bedrijfsnaam."
-  source: "eb71b7582b3d"
+  text: "De voorwaarden noemen alleen de domeinnaam van de aanbieder en vermelden geen bedrijfsnaam."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App kan opgebouwde inkomsten intrekken als het een account opschort of sluit vanwege gegevens die het onjuist, verouderd of onvolledig vindt."
   source: "0ca0385cbab5"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Het saldo wordt door ProxyRack aangehouden; opgenomen op aanvraag."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Log in op <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, druk op F12 → Network, zoek een willekeurig API-verzoek en kopieer de waarde van de header <b>Api-Key</b>. Nog geen account? Meld je aan via <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Log in op het ProxyRack-dashboard, druk op F12 → Network, zoek een willekeurig API-verzoek en kopieer de waarde van de header <b>Api-Key</b>."
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack documenteert een limiet van 500 apparaten per ACCOUNT en geen limiet per IP-adres. IP-adressen van datacenters worden geaccepteerd, maar ingedeeld in een lager tarief."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Het saldo wordt door Repocket aangehouden; opgenomen op aanvraag."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account (dezelfde als op <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Nog geen account? Meld je aan via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 zodra de doorverwezen gebruiker $7 heeft verdiend, daarna levenslang 5% van hun inkomsten"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide kan opgebouwde inkomsten annuleren als het meent dat de accountinformatie onjuist of onvolledig is."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "De voorwaarden van Spide noemen als exploitant alleen Spide."
-  source: "05e954e5994c"
+  text: "De voorwaarden noemen alleen de domeinnaam van de aanbieder en vermelden geen bedrijfsnaam."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "De voorwaarden van Spide verbieden het gebruik van de app op servers of met VPN's of proxy's."
   source: "dd88a607f49c"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "USDT op de chain die in de uitbetalingsinstellingen van het profiel is opgeslagen (Solana, TON, Arbitrum of Tron), of een bankoverschrijving. Het adres staat in de instellingen van Traffmonetizer, niet in de container."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Log in op <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, druk op F12 → Application → Local Storage → waarde van <b>authToken</b> (ongeveer 54 tekens: cijfers, een <code>|</code>, en dan letters en cijfers)."
-  source: "8e328668bca3"
+  text: "Log in op het Traffmonetizer-dashboard, druk op F12 → Application → Local Storage → waarde van <b>authToken</b> (ongeveer 54 tekens: cijfers, een <code>|</code>, en dan letters en cijfers)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% van elke uitbetaling die zij aanvragen"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork betaalt de netwerkkosten wanneer het namens jou settlement-v2-beloningen claimt."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI is een marktplaats voor GPU-cloud waarop je je NVIDIA-GPU verhuurt aan AI/ML-onderzoekers en -ontwikkelaars. Een platform dat volledig op Docker is gebouwd, waarop je je eigen uurprijzen instelt. Een RTX 3090 verdient bij verhuur meestal $0.20-0.40/uur. Vereist een NVIDIA-GPU met recente drivers en een stabiele internetverbinding. De opbrengst hangt sterk af van het GPU-model, je prijsstrategie en de vraag op de markt.\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai is een marktplaats voor GPU-cloud waarop je je NVIDIA-GPU verhuurt aan AI/ML-onderzoekers en -ontwikkelaars. Een platform dat volledig op Docker is gebouwd, waarop je je eigen uurprijzen instelt. Een RTX 3090 verdient bij verhuur meestal $0.20-0.40/uur. Vereist een NVIDIA-GPU met recente drivers en een stabiele internetverbinding. De opbrengst hangt sterk af van het GPU-model, je prijsstrategie en de vraag op de markt.\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "GPU-marktplaats - stel je eigen prijzen in, RTX 3090 ~$0.20-0.40/uur"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "API-sleutel"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "Host-API-sleutel van Vast AI uit het dashboard"
-  source: "ba45721517e7"
+  text: "Host-API-sleutel van Vast.ai uit het dashboard"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "RTX 3090 ~$0.20-0.40/uur, RTX 4090 ~$0.40-0.80/uur bij verhuur. De bezettingsgraad wisselt. Vereist een NVIDIA-GPU, een Linux-host, Docker en nvidia-container-toolkit. Stel je eigen prijzen in."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "Wekelijks (vrijdag)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Inkomsten worden opgebouwd in je Vast AI-saldo. Opnemen via Wise, PayPal of Stripe."
-  source: "10ea0f363d07"
+  text: "Inkomsten worden opgebouwd in je Vast.ai-saldo. Opnemen via Wise, PayPal of Stripe."
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "Een host verdient alleen zolang hij verhuurd is, en de eigen cijfers van Vast voor een consumenten-GPU hangen af van het type verhuur en de betrouwbaarheidsscore."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI beschrijft hoe klanten GPU's huren. De handleiding voor de marktplaats legt niet uit hoe het huurders screent."
-  source: "2147a84608e3"
+  text: "Vast.ai beschrijft hoe klanten GPU's huren. De handleiding voor de marktplaats legt niet uit hoe het huurders screent."
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Het privacybeleid van de marktplaats van Vast AI vermeldt dat het op brede schaal contactgegevens, demografische gegevens en betaalgegevens verzamelt."
-  source: "6a3f217b3e18"
+  text: "Het privacybeleid van de marktplaats van Vast.ai vermeldt dat het op brede schaal contactgegevens, demografische gegevens en betaalgegevens verzamelt."
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "De openbaar gedeponeerde hostingovereenkomst van Vast AI geeft hosts geen toegang tot de broncode van de hostsoftware."
-  source: "d32f7da8992d"
+  text: "De openbaar gedeponeerde hostingovereenkomst van Vast.ai geeft hosts geen toegang tot de broncode van de hostsoftware."
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI vereist een geverifieerd account bij een uitbetalingsaanbieder die zakelijke betalingen kan ontvangen."
-  source: "a508b01fe531"
+  text: "Vast.ai vereist een geverifieerd account bij een uitbetalingsaanbieder die zakelijke betalingen kan ontvangen."
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI verwijst hosts voor het instellen van hun machine en het oplossen van problemen door naar andere operators op Discord."
-  source: "3e72d187f1a6"
+  text: "Vast.ai verwijst hosts voor het instellen van hun machine en het oplossen van problemen door naar andere operators op Discord."
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Volgens Vast is het tarief dat een host instelt ook het tarief dat hij ontvangt, zonder ingehouden kosten."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "Uitbetalingen gaan via Wise, PayPal of Stripe vanaf een minimum van $20, wekelijks gefactureerd; een kleiner saldo schuift door naar de volgende week."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI documenteert hosting vanaf een Linux-server."
-  source: "7d51e4cb7211"
+  text: "Vast.ai documenteert hosting vanaf een Linux-server."
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI werd in 2016 opgericht en lanceerde de marktplaats in 2018."
-  source: "d83a66acffb1"
+  text: "Vast.ai werd in 2016 opgericht en lanceerde de marktplaats in 2018."
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Drie reviewers op Trustpilot die machines op Vast AI hosten, melden in juli en augustus 2026 dat de support hun antwoordde over een probleem met een gehoste machine. Eén schrijft dat het eerste antwoord wat heen en weer kostte."
-  source: "11ba1cd13acf"
+  text: "Drie reviewers op Trustpilot die machines op Vast.ai hosten, melden in juli en augustus 2026 dat de support hun antwoordde over een probleem met een gehoste machine. Eén schrijft dat het eerste antwoord wat heen en weer kostte."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter is een platform voor het delen van bandbreedte, beschikbaar voor Windows, Mac, Linux en Android. Het beweert tot $1/GB gedeelde bandbreedte te betalen, met een minimale uitbetalingsdrempel van $20. Het platform werkt vergelijkbaar met traditionele apps voor het delen van bandbreedte en stuurt legitiem verkeer via residentiële verbindingen.\n"
   source: "4c6a5b747327"

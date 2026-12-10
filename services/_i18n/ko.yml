@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "잔액은 Bytelixir가 보유합니다. 지갑 주소는 지급 요청마다 입력하며, 컨테이너에는 저장되지 않습니다."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a>에 <b>Remember Me를 체크하고</b> 로그인한 뒤 F12 → Application → 왼쪽 사이드바에서 <b>Cookies</b> 펼치기 → <code>https://dash.bytelixir.com</code> 클릭, 그다음 세 값을 복사하십시오: <b>bytelixir_session</b>, <b>remember_web_…</b>(이 접두사로 시작하는 긴 값), <b>XSRF-TOKEN</b>. 세션 쿠키만 있으면 복사한 지 약 2시간 뒤에 만료되어 같은 날 오후에 수집이 멈춥니다. remember_web 쿠키는 1년 동안 유효하며 수집이 계속되게 해 줍니다."
-  source: "5a3362c1c9fa"
+  text: "Bytelixir 대시보드에 <b>Remember Me를 체크하고</b> 로그인한 뒤 F12 → Application → 왼쪽 사이드바에서 <b>Cookies</b> 펼치기 → Bytelixir 사이트 항목 클릭, 그다음 세 값을 복사하십시오: <b>bytelixir_session</b>, <b>remember_web_…</b>(이 접두사로 시작하는 긴 값), <b>XSRF-TOKEN</b>. 세션 쿠키만 있으면 복사한 지 약 2시간 뒤에 만료되어 같은 날 오후에 수집이 멈춥니다. remember_web 쿠키는 1년 동안 유효하며 수집이 계속되게 해 줍니다."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "추천한 사용자 수익의 50%, 평생"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir는 2023년 4월에 운영 중인 Android 및 Windows 수익 앱을 문서화했습니다."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore는 P2P GPU 마켓플레이스입니다. NVIDIA GPU가 있는 Linux 머신을 등록하고 스팟 가격과 온디맨드 가격을 직접 정하면, 임차인이 그 머신에서 자신의 Docker 컨테이너를 실행합니다. 임대된 시간(분)에 대해서만 CLORE, BTC, USDT 또는 USDC로 지급됩니다. 호스팅하려면 Ubuntu 22.04 이상(또는 HiveOS)을 실행하는 x86_64 머신, 정상 작동하는 NVIDIA 드라이버, 업로드와 다운로드 모두 최소 100 Mbps가 필요합니다. AMD GPU는 지원되지 않습니다.\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai는 P2P GPU 마켓플레이스입니다. NVIDIA GPU가 있는 Linux 머신을 등록하고 스팟 가격과 온디맨드 가격을 직접 정하면, 임차인이 그 머신에서 자신의 Docker 컨테이너를 실행합니다. 임대된 시간(분)에 대해서만 CLORE, BTC, USDT 또는 USDC로 지급됩니다. 호스팅하려면 Ubuntu 22.04 이상(또는 HiveOS)을 실행하는 x86_64 머신, 정상 작동하는 NVIDIA 드라이버, 업로드와 다운로드 모두 최소 100 Mbps가 필요합니다. AMD GPU는 지원되지 않습니다.\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "GPU 마켓플레이스 - NVIDIA GPU 임대, CLORE, BTC 또는 USD 스테이블코인으로 지급"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "잔액은 EarnApp이 보유하며, Amazon/Wise/PayPal로 교환합니다."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a>에 로그인하고 F12 → Application → Cookies에서 <b>oauth-refresh-token</b> 값을 복사하십시오."
-  source: "9058ca90793f"
+  text: "EarnApp 대시보드에 로그인하고 F12 → Application → Cookies에서 <b>oauth-refresh-token</b> 값을 복사하십시오."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "추천한 사용자 수익의 10%, 평생, 그들의 수익과 별도로 지급"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "약관에 따르면 기기는 AI 추론을 포함한 관리형 컴퓨팅 작업도 지원할 수 있습니다."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM은 인터넷 대역폭을 공유하면 보상을 줍니다. 수익 수집기는 Supabase를 통한 이메일/비밀번호 인증을 사용합니다. 가벼운 Docker 이미지로 간단하게 배포할 수 있습니다(Docker 클라이언트는 별도의 UUID 토큰을 사용).\n"
-  source: "455c15b3b607"
+  text: "Earn.fm은 인터넷 대역폭을 공유하면 보상을 줍니다. 수익 수집기는 Supabase를 통한 이메일/비밀번호 인증을 사용합니다. 가벼운 Docker 이미지로 간단하게 배포할 수 있습니다(Docker 클라이언트는 별도의 UUID 토큰을 사용).\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "대역폭 공유 - 이메일/비밀번호 인증, 가벼운 클라이언트"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API 키"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "EarnFM 대시보드에 로그인 → 프로필 아이콘(오른쪽 위) 클릭 → Account Settings → API Key 복사(UUID 형식)"
-  source: "fbb0730eacee"
+  text: "Earn.fm 대시보드에 로그인 → 프로필 아이콘(오른쪽 위) 클릭 → Account Settings → API Key 복사(UUID 형식)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "비교적 새로운 플랫폼입니다. 수익은 위치와 사용 가능한 대역폭에 따라 다릅니다."
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "최소 $15. 방법: BEP20 또는 Polygon의 USDT(수수료 $1), TRC20(수수료 $3), PayPal, $15부터 Amazon 또는 Starbucks 기프트 카드, 또는 $1,000부터 송금 수수료를 차감한 은행 송금. 첫 지급 전에 청구 프로필(법적 이름과 주소)을 작성해야 하며, 이는 지급 영수증에 사용됩니다."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "잔액은 EarnFM이 보유하며, 요청 시 출금합니다."
-  source: "04bc012d4729"
+  text: "잔액은 Earn.fm이 보유하며, 요청 시 출금합니다."
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Earn.fm 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> 로그인과 동일)."
-  source: "cd2a625dffa6"
+  text: "Earn.fm 계정 이메일과 비밀번호를 사용하십시오."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "추천한 사용자 수익의 10%, 평생"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "$5 시작 잔액"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "대역폭. EarnFM은 사용하지 않는 인터넷 대역폭을 자사 프록시 네트워크를 통해 판매합니다(약관은 InfiniteProxies의 비즈니스 약관으로 연결됩니다)."
-  source: "bd65d947d19b"
+  text: "대역폭. Earn.fm은 사용하지 않는 인터넷 대역폭을 자사 프록시 네트워크를 통해 판매합니다(약관은 InfiniteProxies의 비즈니스 약관으로 연결됩니다)."
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "예. 구매자가 사용자의 IP 주소를 통해 프록시 트래픽을 보내며, EarnFM은 구매자를 어떻게 심사하는지 공개하지 않습니다."
-  source: "9a1de061562a"
+  text: "예. 구매자가 사용자의 IP 주소를 통해 프록시 트래픽을 보내며, Earn.fm은 구매자를 어떻게 심사하는지 공개하지 않습니다."
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "계정 이메일, API 토큰, IP 주소, 대역폭 사용량. 첫 지급 전에 법적 이름과 주소가 포함된 청구 프로필을 작성해야 하며, 클라이언트는 비공개 소스입니다."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "첫 지급 전에 법적 이름과 주소가 포함된 청구 프로필을 작성해야 합니다."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "2025년 리뷰어들은 이메일과 Discord 지원이 응답하지 않는다고 보고합니다. Trustpilot에 따르면 EarnFM은 부정적인 리뷰에 답하지 않았습니다."
-  source: "de8cee3f2221"
+  text: "2025년 리뷰어들은 이메일과 Discord 지원이 응답하지 않는다고 보고합니다. Trustpilot에 따르면 Earn.fm은 부정적인 리뷰에 답하지 않았습니다."
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM은 출금 전에 최소 $15가 필요합니다. PayPal 지급은 Tremendous를 통해 교환됩니다."
-  source: "f4cf77a82b53"
+  text: "Earn.fm은 출금 전에 최소 $15가 필요합니다. PayPal 지급은 Tremendous를 통해 교환됩니다."
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM은 데이터 과학자들이 대역폭을 사용한다고 밝힙니다. 누가 접근 자격을 얻는지는 설명하지 않습니다."
-  source: "f5464cbd6d52"
+  text: "Earn.fm은 데이터 과학자들이 대역폭을 사용한다고 밝힙니다. 누가 접근 자격을 얻는지는 설명하지 않습니다."
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "EarnFM의 iOS 개인정보 공개에 따르면 앱이 연락처 정보와 진단 정보를 수집할 수 있습니다. 개발자는 연락처 데이터를 마케팅에 사용할 수 있습니다."
-  source: "824af409c748"
+  text: "Earn.fm의 iOS 개인정보 공개에 따르면 앱이 연락처 정보와 진단 정보를 수집할 수 있습니다. 개발자는 연락처 데이터를 마케팅에 사용할 수 있습니다."
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM은 자체 Docker 이미지 earnfm/earnfm-client를 공개합니다."
-  source: "dd24a860c836"
+  text: "Earn.fm은 자체 Docker 이미지 earnfm/earnfm-client를 공개합니다."
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "여러 EarnFM 사용자가 지급을 받았다고 보고하며, 그중 두 명은 2026년에 첫 출금을 받았다고 보고했습니다."
-  source: "90f1c9f026fb"
+  text: "여러 Earn.fm 사용자가 지급을 받았다고 보고하며, 그중 두 명은 2026년에 첫 출금을 받았다고 보고했습니다."
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "판매자로 TeraShift GmbH가 등록되어 있습니다. EarnFM의 App Store 출시 기록은 2023년까지 거슬러 올라갑니다."
-  source: "2bfbe43b7e86"
+  text: "판매자로 TeraShift GmbH가 등록되어 있습니다. Earn.fm의 App Store 출시 기록은 2023년까지 거슬러 올라갑니다."
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher는 자동 서프바로 웹사이트를 방문하여 크레딧을 얻는 트래픽 교환 플랫폼입니다. 브라우저 확장 프로그램/애드온으로 실행됩니다. 전통적인 대역폭 공유 서비스가 아니며 — 웹사이트를 자동으로 탐색하여 트래픽을 만들어 냅니다.\n"
   source: "d634f4bfa5b6"
@@ -887,8 +887,8 @@ grass.payout.notes:
   text: "포인트가 적립됩니다. Grass 대시보드에서 2단계 USDC를 청구하세요. 이전 보상은 GRASS로 지급되었습니다."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>에 로그인하고 F12 → Application → Local Storage에서 <b>accessToken</b> 값을 복사하십시오."
-  source: "67fc88ee45fb"
+  text: "Grass 대시보드에 로그인하고 F12 → Application → Local Storage에서 <b>accessToken</b> 값을 복사하십시오."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "직접 추천한 사용자의 가동 시간 포인트 20%, 2단계 10%, 3단계 5%"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "2027년 1월 22일이 지나도록 수령하지 않은 Stage 2 할당은 모두 Grass가 가져가며, 모든 할당이 수령되면 기간이 더 일찍 끝날 수 있습니다."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2에서 사용한 계정으로 Grass 대시보드에 로그인하고 Grass Wallet을 활성화한 뒤 Allocation 탭을 열어 확인하십시오. 수령은 Grass 대시보드에서만 하십시오. Stage 2 포인트가 없습니까? 이 리마인더를 끄십시오."
-  source: "20bf0f87d1a9"
+  text: "Stage 2에서 사용한 계정으로 Grass 대시보드에 로그인하고 Grass Wallet을 활성화한 뒤 Allocation 탭을 열어 확인하십시오. 수령은 app.grass.io에서만 하십시오. Stage 2 포인트가 없습니까? 이 리마인더를 끄십시오."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "웹 스크래핑용 대역폭. Grass는 AI 학습용 데이터셋을 만들기 위해 공개 웹 스크래핑 요청을 사용자의 가정용 회선을 통해 보냅니다."
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "잔액은 Honeygain이 보유하며, 요청 시 출금합니다."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Honeygain 계정 이메일과 비밀번호를 사용하십시오(<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>과 동일)."
-  source: "fd0be22aeb14"
+  text: "Honeygain 계정 이메일과 비밀번호를 사용하십시오."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain 모드에서 30%"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "잔액은 IdlePay가 보관하며, 요청 시 USDT로 출금합니다. 체인은 출금할 때마다 선택합니다."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay 계정 이메일과 비밀번호(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>와 동일)를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다. 계정이 필요하십니까? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>에서 가입하십시오."
-  source: "7a7e5ea1777b"
+  text: "IdlePay 계정 이메일과 비밀번호를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "추천받은 사용자가 버는 금액의 10%를 IdlePay가 별도로 기한 없이 지급합니다. 추천받은 사용자 3명이 각각 $1을 번 후부터 적용됩니다"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "수익자 지갑은 배포한 뒤에 TequilAPI나 노드 WebUI로 설정합니다 -- 환경 변수로 설정하지 않으므로 컨테이너 사양에서 읽을 수 없습니다."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "MystNodes 계정 이메일과 비밀번호를 사용하십시오(<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>과 동일)."
-  source: "33e956b7b9ad"
+  text: "MystNodes 계정 이메일과 비밀번호를 사용하십시오."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "자격을 갖춘 친구의 월 수익의 1%~5%, 레벨에 따라 지급 (한 달에 14일 가동하면 자격 충족, 주거용 IP만 해당)"
   source: "0988f6e5e5c1"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "잔액은 PacketStream이 보유하며, 요청 시 출금합니다."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a>에 로그인하고 F12 → Application → Cookies에서 <b>auth</b> 쿠키 값을 복사하십시오(JWT입니다)."
-  source: "15bae9d455f5"
+  text: "PacketStream 대시보드에 로그인하고 F12 → Application → Cookies에서 <b>auth</b> 쿠키 값을 복사하십시오(JWT입니다)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "추천한 사용자 대역폭 수익의 20%(기간 한정 Packeter 보너스)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "약관에 따르면 Passive App은 부정확하거나 오래되었거나 불완전한 계정 정보를 이유로 적립된 수익을 취소할 수 있습니다."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "약관은 PassiveApp을 계약 당사자로 명시하며 법인명은 밝히지 않습니다."
-  source: "eb71b7582b3d"
+  text: "약관에는 운영자의 도메인 이름만 나오며 회사 이름은 명시되어 있지 않습니다."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App은 부정확하거나 오래되었거나 불완전하다고 판단한 정보를 이유로 계정을 정지하거나 폐쇄하면 적립된 수익을 취소할 수 있습니다."
   source: "0ca0385cbab5"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "잔액은 ProxyRack이 보유하며, 요청 시 출금합니다."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오. 계정이 없습니까? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>에서 가입하십시오."
-  source: "8f7aa2aa70be"
+  text: "ProxyRack 대시보드에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오."
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack은 계정당 기기 500대 제한을 명시하며 IP당 제한은 없습니다. 데이터 센터 IP는 허용되지만 더 낮은 요율로 재분류됩니다."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "잔액은 Repocket이 보유하며, 요청 시 출금합니다."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
-  source: "a2beef19fce1"
+  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "추천한 사용자가 $7을 벌면 $2, 이후 그 사용자 수익의 5%, 평생"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide는 계정 정보가 부정확하거나 불완전하다고 판단하면 적립된 수익을 취소할 수 있습니다."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide의 약관은 운영자를 Spide로만 밝힙니다."
-  source: "05e954e5994c"
+  text: "약관에는 운영자의 도메인 이름만 나오며 회사 이름은 명시되어 있지 않습니다."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide의 약관은 서버에서 또는 VPN이나 프록시와 함께 앱을 사용하는 것을 금지합니다."
   source: "dd88a607f49c"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "프로필의 지급 설정에 저장된 체인(Solana, TON, Arbitrum 또는 Tron)의 USDT, 또는 은행 송금입니다. 주소는 컨테이너가 아니라 Traffmonetizer 설정에 있습니다."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>에 로그인하고 F12 → Application → Local Storage → <b>authToken</b> 값(약 54자: 숫자, <code>|</code>, 그다음 문자와 숫자)."
-  source: "8e328668bca3"
+  text: "Traffmonetizer 대시보드에 로그인하고 F12 → Application → Local Storage → <b>authToken</b> 값(약 54자: 숫자, <code>|</code>, 그다음 문자와 숫자)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "추천한 사용자가 요청하는 모든 지급의 10%"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork는 사용자를 대신해 settlement v2 보상을 수령할 때 네트워크 수수료를 부담합니다."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. RTX 3090은 임대 시 보통 $0.20-0.40/시간을 법니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. RTX 3090은 임대 시 보통 $0.20-0.40/시간을 법니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "GPU 마켓플레이스 - 가격 직접 설정, RTX 3090 ~$0.20-0.40/시간"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "API 키"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "대시보드의 Vast AI 호스트 API 키"
-  source: "ba45721517e7"
+  text: "대시보드의 Vast.ai 호스트 API 키"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "임대 시 RTX 3090 ~$0.20-0.40/시간, RTX 4090 ~$0.40-0.80/시간. 사용률은 변동합니다. NVIDIA GPU, Linux 호스트, Docker, nvidia-container-toolkit이 필요합니다. 가격은 직접 정합니다."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "매주(금요일)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "수익은 Vast AI 잔액에 쌓입니다. Wise, PayPal 또는 Stripe로 출금합니다."
-  source: "10ea0f363d07"
+  text: "수익은 Vast.ai 잔액에 쌓입니다. Wise, PayPal 또는 Stripe로 출금합니다."
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "호스트는 임대되는 동안에만 벌며, 소비자용 GPU에 대한 Vast 자체 수치는 임대 유형과 신뢰도 점수에 따라 다릅니다."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI는 고객이 GPU를 임대하는 방법을 설명합니다. 마켓플레이스 가이드에는 임차인을 어떻게 심사하는지 설명되어 있지 않습니다."
-  source: "2147a84608e3"
+  text: "Vast.ai는 고객이 GPU를 임대하는 방법을 설명합니다. 마켓플레이스 가이드에는 임차인을 어떻게 심사하는지 설명되어 있지 않습니다."
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Vast AI의 마켓플레이스 개인정보 처리방침에는 연락처, 인구통계, 결제 데이터를 폭넓게 수집한다고 명시되어 있습니다."
-  source: "6a3f217b3e18"
+  text: "Vast.ai의 마켓플레이스 개인정보 처리방침에는 연락처, 인구통계, 결제 데이터를 폭넓게 수집한다고 명시되어 있습니다."
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "공개적으로 제출된 Vast AI의 호스팅 계약은 호스트에게 호스트 소프트웨어 소스 코드에 대한 접근 권한을 주지 않습니다."
-  source: "d32f7da8992d"
+  text: "공개적으로 제출된 Vast.ai의 호스팅 계약은 호스트에게 호스트 소프트웨어 소스 코드에 대한 접근 권한을 주지 않습니다."
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI는 사업 대금을 받을 수 있는 지급 제공업체의 인증된 계정을 요구합니다."
-  source: "a508b01fe531"
+  text: "Vast.ai는 사업 대금을 받을 수 있는 지급 제공업체의 인증된 계정을 요구합니다."
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI는 머신 설정과 문제 해결을 위해 호스트를 Discord의 다른 운영자에게 안내합니다."
-  source: "3e72d187f1a6"
+  text: "Vast.ai는 머신 설정과 문제 해결을 위해 호스트를 Discord의 다른 운영자에게 안내합니다."
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Vast에 따르면 호스트가 정한 요율을 수수료 공제 없이 그대로 받습니다."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "지급은 최소 $20부터 Wise, PayPal 또는 Stripe로 이루어지며 매주 정산되고, 그보다 적은 잔액은 다음 주로 이월됩니다."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI는 Linux 서버에서 호스팅하는 방법을 문서로 제공합니다."
-  source: "7d51e4cb7211"
+  text: "Vast.ai는 Linux 서버에서 호스팅하는 방법을 문서로 제공합니다."
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI는 2016년에 법인을 설립했고 2018년에 마켓플레이스를 출시했습니다."
-  source: "d83a66acffb1"
+  text: "Vast.ai는 2016년에 법인을 설립했고 2018년에 마켓플레이스를 출시했습니다."
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Vast AI에서 호스트로 활동하는 Trustpilot 리뷰어 3명이 2026년 7월과 8월에 호스팅 중인 머신의 문제에 대해 지원팀의 답변을 받았다고 보고합니다. 한 명은 첫 답변을 받기까지 몇 차례 주고받아야 했다고 말합니다."
-  source: "11ba1cd13acf"
+  text: "Vast.ai에서 호스트로 활동하는 Trustpilot 리뷰어 3명이 2026년 7월과 8월에 호스팅 중인 머신의 문제에 대해 지원팀의 답변을 받았다고 보고합니다. 한 명은 첫 답변을 받기까지 몇 차례 주고받아야 했다고 말합니다."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter는 Windows, Mac, Linux, Android에서 사용할 수 있는 대역폭 공유 플랫폼입니다. 공유한 대역폭에 대해 최대 $1/GB를 지급한다고 주장하며, 최소 지급 기준액은 $20입니다. 이 플랫폼은 전통적인 대역폭 공유 앱과 비슷하게 작동하며, 정당한 트래픽을 가정용 연결로 보냅니다.\n"
   source: "4c6a5b747327"

@@ -112,7 +112,7 @@ rating:
       a set amount.
     criterion: payout_terms
     kind: terms
-    source: https://teneo-protocol.ai/beacon
+    source: https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards
     checked_on: "2026-11-27"
   - text: Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the
       $TENEO token.
@@ -130,7 +130,6 @@ rating:
       abuse-prone ports, but does not say how it vets those customers.
     criterion: traffic_transparency
     kind: terms
-    source: https://teneo-protocol.ai/beacon
     checked_on: "2026-11-27"
   - text: Teneo describes collecting connection and device data, including metadata from jobs run by the
       background browser.
@@ -152,13 +151,11 @@ rating:
   - text: The Beacon help page sends operators to Discord and the FAQ.
     criterion: support
     kind: terms
-    source: https://teneo-protocol.ai/beacon
     checked_on: "2026-12-03"
   - text: Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers
       can earn and pays those at half the Fragment rate.
     criterion: terms_fit
     kind: terms
-    source: https://teneo-protocol.ai/beacon/cli
     checked_on: "2026-12-03"
 
 # A reward the user must act to collect (services/_schema.yml daily_reward).

@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "Solde conservé par Bytelixir ; l'adresse du portefeuille se saisit dans chaque demande de paiement et n'est jamais enregistrée dans le conteneur."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Connectez-vous sur <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>en cochant Remember Me</b>, appuyez sur F12 → Application → dépliez <b>Cookies</b> dans la barre latérale gauche → cliquez sur <code>https://dash.bytelixir.com</code>, puis copiez trois valeurs : <b>bytelixir_session</b>, <b>remember_web_…</b> (la longue valeur qui commence par ce préfixe) et <b>XSRF-TOKEN</b>. Le cookie de session seul expire environ deux heures après sa copie, et la collecte s'arrête donc l'après-midi même ; le cookie remember_web dure un an et c'est lui qui maintient le fonctionnement."
-  source: "5a3362c1c9fa"
+  text: "Connectez-vous sur le tableau de bord de Bytelixir <b>en cochant Remember Me</b>, appuyez sur F12 → Application → dépliez <b>Cookies</b> dans la barre latérale gauche → cliquez sur l’entrée du site Bytelixir, puis copiez trois valeurs : <b>bytelixir_session</b>, <b>remember_web_…</b> (la longue valeur qui commence par ce préfixe) et <b>XSRF-TOKEN</b>. Le cookie de session seul expire environ deux heures après sa copie, et la collecte s'arrête donc l'après-midi même ; le cookie remember_web dure un an et c'est lui qui maintient le fonctionnement."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50 % de leur profit à vie"
   source: "04db04d249f2"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "ByteLixir a documenté son app de gains Android et Windows opérationnelle en avril 2023."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore est une place de marché de GPU de pair à pair. Vous proposez une machine Linux avec des GPU NVIDIA, fixez vos propres prix spot et à la demande, et les locataires y font tourner leurs propres conteneurs Docker. Vous n'êtes payé que pour les minutes de location, en CLORE, BTC, USDT ou USDC. L'hébergement nécessite une machine x86_64 sous Ubuntu 22.04 ou plus récent (ou HiveOS), un pilote NVIDIA fonctionnel et au moins 100 Mbps en envoi comme en réception. Les GPU AMD ne sont pas pris en charge.\n"
-  source: "31be5b776d2d"
+  text: "Clore.ai est une place de marché de GPU de pair à pair. Vous proposez une machine Linux avec des GPU NVIDIA, fixez vos propres prix spot et à la demande, et les locataires y font tourner leurs propres conteneurs Docker. Vous n'êtes payé que pour les minutes de location, en CLORE, BTC, USDT ou USDC. L'hébergement nécessite une machine x86_64 sous Ubuntu 22.04 ou plus récent (ou HiveOS), un pilote NVIDIA fonctionnel et au moins 100 Mbps en envoi comme en réception. Les GPU AMD ne sont pas pris en charge.\n"
+  source: "d4817118c773"
 clore-ai.short_description:
   text: "Place de marché de GPU - louez vos GPU NVIDIA, payé en CLORE, BTC ou stablecoins USD"
   source: "a124538d51cc"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "Solde conservé par EarnApp ; échangé vers Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Connectez-vous sur <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, appuyez sur F12 → Application → Cookies, puis copiez la valeur <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Connectez-vous sur le tableau de bord de EarnApp, appuyez sur F12 → Application → Cookies, puis copiez la valeur <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10 % de leurs gains à vie, versés en plus des leurs"
   source: "981b8c4109b7"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "Les conditions expliquent que les appareils peuvent aussi servir à des travaux de calcul gérés, y compris l'inférence d'IA."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "EarnFM vous paie pour partager votre bande passante Internet. Le collecteur de gains s'authentifie par e-mail et mot de passe via Supabase. Image Docker légère au déploiement simple (le client Docker utilise un jeton UUID distinct).\n"
-  source: "455c15b3b607"
+  text: "Earn.fm vous paie pour partager votre bande passante Internet. Le collecteur de gains s'authentifie par e-mail et mot de passe via Supabase. Image Docker légère au déploiement simple (le client Docker utilise un jeton UUID distinct).\n"
+  source: "1a3ca938fc72"
 earnfm.short_description:
   text: "Partage de bande passante - authentification par e-mail et mot de passe, client léger"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "Clé d'API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Connectez-vous sur le tableau de bord de EarnFM → cliquez sur l'icône de votre profil (en haut à droite) → Account Settings → copiez l'API Key (au format UUID)"
-  source: "fbb0730eacee"
+  text: "Connectez-vous sur le tableau de bord de Earn.fm → cliquez sur l'icône de votre profil (en haut à droite) → Account Settings → copiez l'API Key (au format UUID)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Plateforme assez récente. Les gains varient selon l'emplacement et la bande passante disponible."
   source: "8fc36f3ab110"
@@ -665,11 +665,11 @@ earnfm.cashout.notes:
   text: "Minimum $15. Moyens : USDT sur BEP20 ou Polygon (frais de $1) ou TRC20 (frais de $3), PayPal, cartes cadeaux Amazon ou Starbucks dès $15, ou virement bancaire dès $1 000, frais de transfert déduits. Avant le premier paiement, vous remplissez un profil de facturation (nom légal et adresse), utilisé pour les reçus de paiement."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "Solde conservé par EarnFM ; retiré sur demande."
-  source: "04bc012d4729"
+  text: "Solde conservé par Earn.fm ; retiré sur demande."
+  source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte Earn.fm (les mêmes que pour la connexion sur <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Utilisez l'e-mail et le mot de passe de votre compte Earn.fm."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10 % de leurs gains à vie"
   source: "f0262d54b65c"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "Solde de départ de $5"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "De la bande passante. EarnFM vend la bande passante internet que vous n'utilisez pas via son réseau de proxys (ses conditions renvoient aux conditions commerciales d'InfiniteProxies)."
-  source: "bd65d947d19b"
+  text: "De la bande passante. Earn.fm vend la bande passante internet que vous n'utilisez pas via son réseau de proxys (ses conditions renvoient aux conditions commerciales d'InfiniteProxies)."
+  source: "dbe4a02d1bdb"
 earnfm.disclosure.third_party_traffic:
-  text: "Oui. Des acheteurs font passer du trafic de proxy par votre adresse IP, et EarnFM ne publie pas la façon dont ces acheteurs sont vérifiés."
-  source: "9a1de061562a"
+  text: "Oui. Des acheteurs font passer du trafic de proxy par votre adresse IP, et Earn.fm ne publie pas la façon dont ces acheteurs sont vérifiés."
+  source: "1f2386fbf7a7"
 earnfm.disclosure.data_collected:
   text: "L'e-mail de votre compte, votre jeton d'API, votre adresse IP et votre consommation de bande passante. Avant le premier paiement, vous devez remplir un profil de facturation avec votre nom légal et votre adresse ; le client est à code source fermé."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "Avant le premier paiement, vous remplissez un profil de facturation avec votre nom légal et votre adresse."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "Des avis de 2025 signalent que le support par e-mail et sur Discord ne répond pas ; Trustpilot note qu'EarnFM n'a pas répondu aux avis négatifs."
-  source: "de8cee3f2221"
+  text: "Des avis de 2025 signalent que le support par e-mail et sur Discord ne répond pas ; Trustpilot note qu'Earn.fm n'a pas répondu aux avis négatifs."
+  source: "cb53e3b66c35"
 earnfm.rating.cons.3.text:
-  text: "EarnFM exige au moins $15 avant un retrait. Les paiements PayPal sont échangés via Tremendous."
-  source: "f4cf77a82b53"
+  text: "Earn.fm exige au moins $15 avant un retrait. Les paiements PayPal sont échangés via Tremendous."
+  source: "8a57f03a72c6"
 earnfm.rating.cons.4.text:
-  text: "EarnFM indique que des data scientists utilisent la bande passante. Il n'explique pas qui remplit les conditions d'accès."
-  source: "f5464cbd6d52"
+  text: "Earn.fm indique que des data scientists utilisent la bande passante. Il n'explique pas qui remplit les conditions d'accès."
+  source: "1bf5b171ee61"
 earnfm.rating.cons.5.text:
-  text: "La déclaration de confidentialité iOS d'EarnFM indique que l'app peut collecter des coordonnées et des diagnostics. Le développeur peut utiliser les coordonnées à des fins marketing."
-  source: "824af409c748"
+  text: "La déclaration de confidentialité iOS d'Earn.fm indique que l'app peut collecter des coordonnées et des diagnostics. Le développeur peut utiliser les coordonnées à des fins marketing."
+  source: "ad658a213d08"
 earnfm.rating.pros.0.text:
-  text: "EarnFM publie sa propre image Docker, earnfm/earnfm-client."
-  source: "dd24a860c836"
+  text: "Earn.fm publie sa propre image Docker, earnfm/earnfm-client."
+  source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "Plusieurs utilisateurs d'EarnFM disent avoir reçu leurs paiements, dont deux qui ont signalé leur premier retrait en 2026."
-  source: "90f1c9f026fb"
+  text: "Plusieurs utilisateurs d'Earn.fm disent avoir reçu leurs paiements, dont deux qui ont signalé leur premier retrait en 2026."
+  source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
-  text: "TeraShift GmbH est le vendeur indiqué. L'historique des versions d'EarnFM sur l'App Store remonte à 2023."
-  source: "2bfbe43b7e86"
+  text: "TeraShift GmbH est le vendeur indiqué. L'historique des versions d'Earn.fm sur l'App Store remonte à 2023."
+  source: "2ab914414c06"
 ebesucher.description:
   text: "Ebesucher est une plateforme d'échange de trafic où vous gagnez des crédits en visitant des sites web via une surfbar automatisée. Fonctionne comme extension ou module de navigateur. Ce n'est pas un service classique de partage de bande passante — il génère du trafic en naviguant automatiquement sur des sites web.\n"
   source: "d634f4bfa5b6"
@@ -887,8 +887,8 @@ grass.payout.notes:
   text: "Les points s’accumulent. Réclamez les USDC de la phase 2 dans le tableau de bord de Grass. Les distributions précédentes ont été versées en GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Connectez-vous sur <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, appuyez sur F12 → Application → Local Storage, puis copiez la valeur <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Connectez-vous sur le tableau de bord de Grass, appuyez sur F12 → Application → Local Storage, puis copiez la valeur <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20 % des points de disponibilité des filleuls directs, 10 % au deuxième niveau, 5 % au troisième"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass garde toute allocation du Stage 2 non réclamée au plus tard le 22 janv. 2027, et la période peut se fermer plus tôt une fois toutes les allocations réclamées."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Connectez-vous sur le tableau de bord de Grass avec le compte utilisé pendant le Stage 2, activez le Grass Wallet, ouvrez l'onglet Allocation et confirmez. Réclamez uniquement sur le tableau de bord de Grass. Pas de points du Stage 2 ? Désactivez ce rappel."
-  source: "20bf0f87d1a9"
+  text: "Connectez-vous sur le tableau de bord de Grass avec le compte utilisé pendant le Stage 2, activez le Grass Wallet, ouvrez l'onglet Allocation et confirmez. Réclamez uniquement sur app.grass.io. Pas de points du Stage 2 ? Désactivez ce rappel."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "De la bande passante pour le web scraping. Grass fait passer des requêtes de scraping du web public par votre connexion résidentielle afin de constituer des jeux de données pour l'entraînement d'IA."
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "Solde conservé par Honeygain ; retiré sur demande."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte Honeygain (les mêmes que sur <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Utilisez l'e-mail et le mot de passe de votre compte Honeygain."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30 % en mode Honeygain"
   source: "8ceb9f8116af"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Solde détenu par IdlePay ; retiré sur demande en USDT. La chaîne est choisie à chaque retrait."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte IdlePay (les mêmes que sur <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Le collecteur ne prend pas en charge la connexion à deux facteurs. Pas encore de compte ? Inscrivez-vous via <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Utilisez l'e-mail et le mot de passe de votre compte IdlePay. Le collecteur ne prend pas en charge la connexion à deux facteurs."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10 % de ce que gagne le filleul, versés en plus par IdlePay, sans date de fin, une fois que 3 filleuls ont chacun gagné $1"
   source: "ce4b3b8da36e"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "Le portefeuille bénéficiaire se définit APRÈS le déploiement, via TequilAPI ou la WebUI du nœud -- pas par une variable d'environnement, il ne peut donc pas être lu dans la spécification du conteneur."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte MystNodes (les mêmes que sur <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Utilisez l'e-mail et le mot de passe de votre compte MystNodes."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "De 1 % à 5 % des gains mensuels de vos amis qualifiés, selon le niveau (un ami est qualifié après 14 jours de disponibilité dans le mois ; IP résidentielles uniquement)"
   source: "0988f6e5e5c1"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "Solde conservé par PacketStream ; retiré sur demande."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Connectez-vous sur <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, appuyez sur F12 → Application → Cookies, puis copiez la valeur du cookie <b>auth</b> (c'est un JWT)."
-  source: "15bae9d455f5"
+  text: "Connectez-vous sur le tableau de bord de PacketStream, appuyez sur F12 → Application → Cookies, puis copiez la valeur du cookie <b>auth</b> (c'est un JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20 % de leurs gains de bande passante (bonus Packeter pour une durée limitée)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "Les conditions permettent à Passive App d'annuler les gains accumulés en cas d'informations de compte inexactes, obsolètes ou incomplètes."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Les conditions désignent PassiveApp comme partie contractante et ne donnent aucune raison sociale."
-  source: "eb71b7582b3d"
+  text: "Les conditions identifient l’exploitant uniquement par son nom de domaine. Elles ne donnent aucun nom de société."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App peut annuler les gains accumulés s'il suspend ou ferme un compte en raison d'informations qu'il juge inexactes, obsolètes ou incomplètes."
   source: "0ca0385cbab5"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Solde conservé par ProxyRack ; retiré sur demande."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Connectez-vous sur <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, appuyez sur F12 → Network, trouvez n'importe quelle requête d'API et copiez la valeur de l'en-tête <b>Api-Key</b>. Pas encore de compte ? Inscrivez-vous via <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Connectez-vous sur le tableau de bord de ProxyRack, appuyez sur F12 → Network, trouvez n'importe quelle requête d'API et copiez la valeur de l'en-tête <b>Api-Key</b>."
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack documente une limite de 500 appareils par COMPTE et aucune limite par IP. Les IP de centre de données sont acceptées mais reclassées à un tarif plus bas."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Solde conservé par Repocket ; retiré sur demande."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte Repocket (les mêmes que sur <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Pas encore de compte ? Inscrivez-vous via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Utilisez l'e-mail et le mot de passe de votre compte Repocket."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 dès que le filleul a gagné $7, puis 5 % de ses gains à vie"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide peut annuler les gains accumulés s'il estime que les informations du compte sont inexactes ou incomplètes."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Les conditions de Spide n'identifient l'opérateur que sous le nom Spide."
-  source: "05e954e5994c"
+  text: "Les conditions identifient l’exploitant uniquement par son nom de domaine. Elles ne donnent aucun nom de société."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Les conditions de Spide interdisent d'utiliser son app sur des serveurs ou avec des VPN ou des proxys."
   source: "dd88a607f49c"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "USDT sur la chaîne enregistrée dans les paramètres de paiement du profil (Solana, TON, Arbitrum ou Tron), ou virement bancaire. L'adresse se trouve dans les paramètres de Traffmonetizer, pas dans le conteneur."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Connectez-vous sur <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, appuyez sur F12 → Application → Local Storage → valeur <b>authToken</b> (environ 54 caractères : des chiffres, un <code>|</code>, puis des lettres et des chiffres)."
-  source: "8e328668bca3"
+  text: "Connectez-vous sur le tableau de bord de Traffmonetizer, appuyez sur F12 → Application → Local Storage → valeur <b>authToken</b> (environ 54 caractères : des chiffres, un <code>|</code>, puis des lettres et des chiffres)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10 % de chaque paiement qu'ils demandent"
   source: "5f4e86916609"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork paie les frais de réseau lorsqu'il réclame les récompenses settlement v2 en votre nom."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast AI est une place de marché de cloud GPU où vous louez votre GPU NVIDIA à des chercheurs et développeurs en IA/ML. Plateforme native Docker où vous fixez vos propres prix horaires. Une RTX 3090 gagne en général $0.20-0.40/h quand elle est louée. Nécessite un GPU NVIDIA avec des pilotes récents et une connexion Internet stable. Les revenus dépendent fortement du modèle de GPU, de la stratégie de prix et de la demande du marché.\n"
-  source: "44747b8b46f5"
+  text: "Vast.ai est une place de marché de cloud GPU où vous louez votre GPU NVIDIA à des chercheurs et développeurs en IA/ML. Plateforme native Docker où vous fixez vos propres prix horaires. Une RTX 3090 gagne en général $0.20-0.40/h quand elle est louée. Nécessite un GPU NVIDIA avec des pilotes récents et une connexion Internet stable. Les revenus dépendent fortement du modèle de GPU, de la stratégie de prix et de la demande du marché.\n"
+  source: "27599d9c6362"
 vast-ai.short_description:
   text: "Place de marché de GPU - fixez vos propres prix, RTX 3090 ~$0.20-0.40/h"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "Clé d'API"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "Clé d'API d'hôte Vast AI, issue du tableau de bord"
-  source: "ba45721517e7"
+  text: "Clé d'API d'hôte Vast.ai, issue du tableau de bord"
+  source: "434902a5680d"
 vast-ai.earnings.notes:
   text: "RTX 3090 ~$0.20-0.40/h, RTX 4090 ~$0.40-0.80/h en location. Le taux d'utilisation varie. Nécessite un GPU NVIDIA, un hôte Linux, Docker et nvidia-container-toolkit. Fixez vos propres prix."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "Hebdomadaire (le vendredi)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Les gains s'accumulent sur le solde Vast AI. Retirez via Wise, PayPal ou Stripe."
-  source: "10ea0f363d07"
+  text: "Les gains s'accumulent sur le solde Vast.ai. Retirez via Wise, PayPal ou Stripe."
+  source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Pas encore déterminé : CashPilot n'a pas encore vérifié où ce service conserve vos gains."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "Un hôte ne gagne que pendant la location, et les chiffres de Vast pour un GPU grand public dépendent du type de location et du score de fiabilité."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast AI décrit comment les clients louent des GPU. Son guide de la place de marché n'explique pas comment il contrôle les locataires."
-  source: "2147a84608e3"
+  text: "Vast.ai décrit comment les clients louent des GPU. Son guide de la place de marché n'explique pas comment il contrôle les locataires."
+  source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "La politique de confidentialité de la place de marché de Vast AI prévoit une collecte étendue de données de contact, démographiques et de paiement."
-  source: "6a3f217b3e18"
+  text: "La politique de confidentialité de la place de marché de Vast.ai prévoit une collecte étendue de données de contact, démographiques et de paiement."
+  source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
-  text: "Le contrat d'hébergement de Vast AI, déposé publiquement, ne donne pas aux hôtes accès au code source du logiciel d'hôte."
-  source: "d32f7da8992d"
+  text: "Le contrat d'hébergement de Vast.ai, déposé publiquement, ne donne pas aux hôtes accès au code source du logiciel d'hôte."
+  source: "39b6fa5c3a17"
 vast-ai.rating.cons.4.text:
-  text: "Vast AI exige un compte vérifié chez un prestataire de paiement capable de recevoir des paiements professionnels."
-  source: "a508b01fe531"
+  text: "Vast.ai exige un compte vérifié chez un prestataire de paiement capable de recevoir des paiements professionnels."
+  source: "2e288660e2a6"
 vast-ai.rating.cons.5.text:
-  text: "Vast AI renvoie les hôtes vers d'autres opérateurs sur Discord pour la configuration des machines et le dépannage."
-  source: "3e72d187f1a6"
+  text: "Vast.ai renvoie les hôtes vers d'autres opérateurs sur Discord pour la configuration des machines et le dépannage."
+  source: "e9df8f26a4cc"
 vast-ai.rating.pros.0.text:
   text: "Vast indique que le tarif fixé par un hôte est celui qu'il reçoit, sans frais déduits."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "Les paiements se font par Wise, PayPal ou Stripe à partir d'un minimum de $20, facturés chaque semaine ; un solde plus petit est reporté à la semaine suivante."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast AI documente l'hébergement depuis un serveur Linux."
-  source: "7d51e4cb7211"
+  text: "Vast.ai documente l'hébergement depuis un serveur Linux."
+  source: "626288ea8c79"
 vast-ai.rating.pros.3.text:
-  text: "Vast AI a été constitué en société en 2016 et a lancé la place de marché en 2018."
-  source: "d83a66acffb1"
+  text: "Vast.ai a été constitué en société en 2016 et a lancé la place de marché en 2018."
+  source: "1e272b09755a"
 vast-ai.rating.pros.4.text:
-  text: "Trois auteurs d'avis sur Trustpilot qui hébergent des machines sur Vast AI rapportent, en juillet et août 2026, que le support leur a répondu au sujet d'un problème sur une machine hébergée. L'un d'eux précise que la première réponse a demandé quelques allers-retours."
-  source: "11ba1cd13acf"
+  text: "Trois auteurs d'avis sur Trustpilot qui hébergent des machines sur Vast.ai rapportent, en juillet et août 2026, que le support leur a répondu au sujet d'un problème sur une machine hébergée. L'un d'eux précise que la première réponse a demandé quelques allers-retours."
+  source: "e7d528f59830"
 wipter.description:
   text: "Wipter est une plateforme de partage de bande passante disponible sur Windows, Mac, Linux et Android. Elle affirme payer jusqu'à $1/GB de bande passante partagée, avec un seuil de paiement minimum de $20. La plateforme fonctionne comme les apps classiques de partage de bande passante, en faisant passer du trafic légitime par des connexions résidentielles.\n"
   source: "4c6a5b747327"
