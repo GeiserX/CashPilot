@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Przejście z InternetIncome { #moving-from-internetincome }
 
-CashPilot potrafi odczytać `properties.conf` InternetIncome oraz pliki, w których
+CashPilotClub potrafi odczytać `properties.conf` InternetIncome oraz pliki, w których
 trzyma on identyfikatory twoich urządzeń EarnApp i ProxyRack, i je przenieść. Wszystko
-sprawdzasz, zanim CashPilot to zapisze.
+sprawdzasz, zanim CashPilotClub to zapisze.
 
 ## Zanim zaczniesz { #before-you-start }
 
-Potrzebujesz konta właściciela CashPilot i co najmniej jednego workera CashPilot.
+Potrzebujesz konta właściciela CashPilotClub i co najmniej jednego workera CashPilotClub.
 
 Zatrzymaj InternetIncome na maszynie, zanim wdrożysz tam te same usługi z
-CashPilot. Dwie kopie za jednym łączem zarabiają jak jedna, a ten sam identyfikator urządzenia
+CashPilotClub. Dwie kopie za jednym łączem zarabiają jak jedna, a ten sam identyfikator urządzenia
 nie może działać dwa razy. W folderze InternetIncome uruchom:
 
 ```bash
@@ -35,7 +35,7 @@ Z folderu InternetIncome:
 - `proxyrack.txt`, jeśli uruchamiałeś ProxyRack. Jeden UUID urządzenia na linię
   ([linie od 817 do 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot bierze pierwsze urządzenie z każdego pliku: to, którego używał twój główny kontener,
+CashPilotClub bierze pierwsze urządzenie z każdego pliku: to, którego używał twój główny kontener,
 i to, które połączyłeś ze swoim kontem. Pozostałe linie należały do kopii przez proxy,
 a strona mówi ci, ile z nich pominęła.
 
@@ -45,7 +45,7 @@ Wartość w pojedynczych cudzysłowach jest brana tak, jak jest zapisana, zgodni
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf).
 Wartość poza pojedynczymi cudzysłowami, która zawiera `$`, grawis, spację lub
 inny znak, który powłoka by zmieniła, nie jest tym, co pokazuje plik, więc
-CashPilot prosi cię o jej ponowne wpisanie, zamiast uruchamiać powłokę, żeby to sprawdzić.
+CashPilotClub prosi cię o jej ponowne wpisanie, zamiast uruchamiać powłokę, żeby to sprawdzić.
 
 ## Jak zaimportować { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot prosi cię o jej ponowne wpisanie, zamiast uruchamiać powłokę, żeb
 
 ## Co zostaje przeniesione { #what-comes-over }
 
-| Aplikacja InternetIncome | Odczytywane klucze | Usługa CashPilot | Co zostaje przeniesione |
+| Aplikacja InternetIncome | Odczytywane klucze | Usługa CashPilotClub | Co zostaje przeniesione |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | klucz API (dodaj swój e-mail) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
@@ -81,17 +81,17 @@ Te aplikacje są wymienione, ale nie zostają przeniesione:
 
 | Aplikacja InternetIncome | Dlaczego |
 |---|---|
-| `urnetwork` | InternetIncome używa tokena sesji. CashPilot loguje się do URnetwork twoim e-mailem i hasłem. |
-| `grass` | Grass działa jako rozszerzenie przeglądarki. CashPilot tylko go śledzi, za pomocą tokena dostępu z panelu Grass. |
-| `titan`, `ebesucher`, `wipter` | CashPilot je śledzi, ale nie ma kontenera do wdrożenia. |
+| `urnetwork` | InternetIncome używa tokena sesji. CashPilotClub loguje się do URnetwork twoim e-mailem i hasłem. |
+| `grass` | Grass działa jako rozszerzenie przeglądarki. CashPilotClub tylko go śledzi, za pomocą tokena dostępu z panelu Grass. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub je śledzi, ale nie ma kontenera do wdrożenia. |
 | `peer2profit` | Już niedostępna. |
 
-Ustawienia aplikacji, których CashPilot nie ma (antGain, Adnade i inne), są
+Ustawienia aplikacji, których CashPilotClub nie ma (antGain, Adnade i inne), są
 wymienione z nazwy jako nieodczytane.
 
 ## Czego nigdy nie przenosi { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot nazywa każde urządzenie od workera, na którym działa, więc
+- **`DEVICE_NAME`.** CashPilotClub nazywa każde urządzenie od workera, na którym działa, więc
   dwa workery nigdy nie zgłaszają tej samej nazwy. Twoje stare urządzenia pozostają na liście jako
   offline w panelu każdego dostawcy, dopóki ich tam nie usuniesz.
 - **Proxy** (`USE_PROXIES`, `proxies.txt`). Dodaj każde w sekcji **Proxies** (Proxy)
@@ -108,13 +108,13 @@ wymienione z nazwy jako nieodczytane.
 ## Śledzenie zarobków { #earnings-tracking }
 
 W Honeygain, IPRoyal Pawns i Bitping dane logowania kontenera są zarazem danymi logowania
-do konta, więc CashPilot uzupełnia też ich dane do zbierania zarobków, chyba że
+do konta, więc CashPilotClub uzupełnia też ich dane do zbierania zarobków, chyba że
 już ustawiłeś je w **Settings** (Ustawienia). Dla każdej innej usługi dodaj dane logowania do zbierania zarobków
 w **Settings > Earnings collection** (Ustawienia > Zbieranie zarobków).
 
 ## Mysterium { #mysterium }
 
-Import włącza Mysterium, ale CashPilot uruchamia nowy węzeł z nową
+Import włącza Mysterium, ale CashPilotClub uruchamia nowy węzeł z nową
 tożsamością. Magazyn kluczy starego węzła i wszelkie nierozliczone zarobki zostają w
 folderze `mysterium-data` InternetIncome. Najpierw je rozlicz albo postępuj zgodnie z
 [przewodnikiem po Mysterium](../guides/mysterium.md), aby przenieść tożsamość.
@@ -123,7 +123,7 @@ folderze `mysterium-data` InternetIncome. Najpierw je rozlicz albo postępuj zgo
 
 - Nic z plików nie jest uruchamiane ani rozwijane i żaden adres z nich nie jest pobierany.
 - Pliki są czytane raz i nie są przechowywane. To, co zapiszesz, jest przechowywane w postaci zaszyfrowanej, jak
-  wszystkie inne dane logowania w CashPilot.
+  wszystkie inne dane logowania w CashPilotClub.
 - Sekrety są pokazywane na stronie tylko jako **set** (ustawione).
 - Zapisane importy zostają na stronie importu, dopóki nie naciśniesz **Forget** (Zapomnij), więc możesz
   później wdrożyć je na kolejne workery.

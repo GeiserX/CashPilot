@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Jak to działa { #how-it-works }
 
-CashPilot ma architekturę podzieloną na **UI + workera**. UI nigdy nie dotyka Dockera -- wszystkie operacje na kontenerach przechodzą przez workery. Ten podział to podstawowa zasada projektu i to on umożliwia zarządzanie flotą wielu serwerów.
+CashPilotClub ma architekturę podzieloną na **UI + workera**. UI nigdy nie dotyka Dockera -- wszystkie operacje na kontenerach przechodzą przez workery. Ten podział to podstawowa zasada projektu i to on umożliwia zarządzanie flotą wielu serwerów.
 
 ## Komponenty { #components }
 
 | Komponent | Obraz | Port | Dostęp do Dockera | Zadanie |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Nie | Panel webowy, zbieranie zarobków, katalog usług, przechowywanie danych logowania, harmonogram |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Przez `cashpilot-socket-proxy` | Cykl życia kontenerów Dockera, raportowanie kondycji, sygnały życia do UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Nie | Panel webowy, zbieranie zarobków, katalog usług, przechowywanie danych logowania, harmonogram |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Przez `cashpilot-socket-proxy` | Cykl życia kontenerów Dockera, raportowanie kondycji, sygnały życia do UI |
 
 Nie ma **trybu samodzielnego**. Każdy serwer, który uruchamia kontenery Dockera, potrzebuje workera. UI to wyłącznie panel i harmonogram -- może działać na dowolnej maszynie, także bez Dockera.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

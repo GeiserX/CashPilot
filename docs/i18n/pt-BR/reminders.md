@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Dinheiro à espera: lembretes antes de você perder ganhos { #money-waiting-reminders-before-you-lose-earnings }
 
 Alguns provedores tomam de volta o dinheiro que fica parado por tempo demais. Um saldo pode expirar depois
 de meses sem atividade. Uma janela de resgate pode se fechar. Um provedor pode banir uma
 conta, parar de pagar ou encerrar as atividades enquanto o seu saldo ainda está lá.
-O CashPilot já lê quase tudo de que precisa para ver isso chegando. O
+O CashPilotClub já lê quase tudo de que precisa para ver isso chegando. O
 quadro **Money waiting** (Dinheiro à espera) no painel mostra o que fazer e até quando, e
 os seus canais de notificação recebem um push antes de cada prazo. Um lembrete com
 data fixa, como uma janela de resgate, também aparece no sino do painel.
 
-O CashPilot nunca resgata nem saca nada por você. Cada lembrete leva à
+O CashPilotClub nunca resgata nem saca nada por você. Cada lembrete leva à
 página do próprio provedor, e é lá que você age.
 
 ## Do que ele lembra você { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu **More** (Mais) da linha abre essa página.
 | Bitping | Saque o seu saldo | 12 meses após o último saque |
 | Salad | Ganhe alguns Reward Points ou gaste o seu saldo | 12 meses depois da última vez que o saldo cresceu. Gastar parte dele não reinicia esse prazo. |
 
-**Saque.** O CashPilot avisa quando um saldo atinge o mínimo
+**Saque.** O CashPilotClub avisa quando um saldo atinge o mínimo
 do provedor. Isso vale para todos os serviços dos quais ele coleta, exceto os serviços que
 pagam sozinhos. O saldo também precisa valer pelo menos $5, para que um provedor
 com mínimo de 5 centavos não incomode já no primeiro centavo. Quando o mínimo do provedor
-é maior, vale o mínimo do provedor. Quando o CashPilot não consegue
+é maior, vale o mínimo do provedor. Quando o CashPilotClub não consegue
 converter o mínimo ou o saldo, ele não mostra nada. Ele nunca supõe que
 você pode sacar.
 
 **Expiração de credenciais.** Você recebe um push antes que um token ou cookie salvo expire.
-O CashPilot usa a data de expiração que a própria credencial informa. Quando ela não informa
-nenhuma, o CashPilot usa a vida útil habitual desse tipo de credencial, contada
+O CashPilotClub usa a data de expiração que a própria credencial informa. Quando ela não informa
+nenhuma, o CashPilotClub usa a vida útil habitual desse tipo de credencial, contada
 a partir do dia em que você a salvou. Os proprietários já veem isso em **Needs attention** (Precisa de atenção),
 com um botão **Renew** (Renovar), então o quadro não repete o aviso. Só os proprietários recebem
 lembretes de credenciais pela API, assim como na verificação de saúde das credenciais.
 Uma credencial que o provedor rejeitou já está no sino e já foi enviada por push,
 então não gera outro push.
 
-**A sua exportação anual de renda.** De 1º a 31 de janeiro, os proprietários recebem um lembrete para baixar a exportação de renda do ano civil anterior se o CashPilot tiver registrado renda para aquele ano.
+**A sua exportação anual de renda.** De 1º a 31 de janeiro, os proprietários recebem um lembrete para baixar a exportação de renda do ano civil anterior se o CashPilotClub tiver registrado renda para aquele ano.
 [Exportação de renda para impostos](income-export.md#the-yearly-reminder) explica quando baixá-la.
 
 ## Quais serviços ele cobre { #which-services-it-covers }
@@ -75,18 +75,18 @@ sino.
 
 ## Datas e "ou antes" { #dates-and-or-earlier }
 
-Os relógios de atividade contam a partir do que o CashPilot registrou:
+Os relógios de atividade contam a partir do que o CashPilotClub registrou:
 
 - a última vez que o saldo cresceu,
 - o último pagamento,
 - ou a primeira leitura igual ou acima do mínimo.
 
-Às vezes o relógio começou antes da primeira leitura do CashPilot. Nesse caso, o prazo real
-pode ser anterior ao que o CashPilot consegue ver, e a linha diz
+Às vezes o relógio começou antes da primeira leitura do CashPilotClub. Nesse caso, o prazo real
+pode ser anterior ao que o CashPilotClub consegue ver, e a linha diz
 "até 3 de out. de 2027 ou antes".
 
-O CashPilot apaga o histórico de ganhos depois de 400 dias, e o relógio da Honeygain
-dura 730 dias. Por isso, o CashPilot guarda o início de cada relógio na primeira vez que
+O CashPilotClub apaga o histórico de ganhos depois de 400 dias, e o relógio da Honeygain
+dura 730 dias. Por isso, o CashPilotClub guarda o início de cada relógio na primeira vez que
 o vê e o mantém depois que o histórico por trás dele some. Um pagamento reinicia
 o relógio, exceto quando o provedor conta só os ganhos. A Salad é um desses casos: um
 pagamento que deixa saldo não reinicia os 12 meses dela.
@@ -138,9 +138,9 @@ lugar onde eles aparecem.
   lembrete visto pela primeira vez 5 dias antes do dia do vencimento envia um único push, com 5 dias restantes.
 - Os pushes esperam o fim do horário de silêncio, que vai das 21:00 às 09:00, a menos que
   você o altere em **Settings** (Configurações) > **Notifications** (Notificações)
-  ([o que cada opção faz](configuration.md#notifications)). O CashPilot usa o fuso horário do
+  ([o que cada opção faz](configuration.md#notifications)). O CashPilotClub usa o fuso horário do
   primeiro proprietário em **Settings** (Configurações), depois o `TZ` do contêiner, depois UTC.
-  Na primeira verificação após o horário de silêncio, o CashPilot envia o aviso atual se o lembrete ainda estiver ativo. Se o horário de silêncio acabar depois que um prazo com data fixa passar, o CashPilot remove o lembrete sem enviar a notificação pendente.
+  Na primeira verificação após o horário de silêncio, o CashPilotClub envia o aviso atual se o lembrete ainda estiver ativo. Se o horário de silêncio acabar depois que um prazo com data fixa passar, o CashPilotClub remove o lembrete sem enviar a notificação pendente.
 - Quando mais de 3 pushes vencem ao mesmo tempo, você recebe um único resumo. Isso
   acontece no dia em que você atualiza, quando todos os saldos acima do mínimo aparecem
   juntos.
@@ -155,7 +155,7 @@ lugar onde eles aparecem.
 
 As regras ficam no arquivo YAML de cada serviço, em `obligations:`.
 O `services/_schema.yml` documenta os campos. Adicione uma regra só quando os
-próprios termos ou a documentação do provedor a declararem, e quando o CashPilot conseguir ver o sinal de que
+próprios termos ou a documentação do provedor a declararem, e quando o CashPilotClub conseguir ver o sinal de que
 ela depende. O link de uma regra precisa estar no próprio domínio do serviço, porque existem sites falsos de
 resgate exatamente para esses serviços. O CI falha com uma regra inválida, e
 com uma regra datada vencida há mais de 30 dias.

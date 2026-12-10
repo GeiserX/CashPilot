@@ -1,31 +1,31 @@
 ---
-source_hash: 628d6341873a
+source_hash: e4d440b2dfea
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
-Abra **Payouts** (Pagamentos), encontre **Income for taxes** (Renda para impostos) e selecione um intervalo de datas, uma moeda e um formato. **This year** (Este ano) vai até hoje, e **Last year** (Ano passado) cobre o ano-calendário anterior. Deixe as datas em branco para exportar o histórico disponível até hoje. O CashPilot usa datas em UTC e inclui as duas pontas do intervalo.
+Abra **Payouts** (Pagamentos), encontre **Income for taxes** (Renda para impostos) e selecione um intervalo de datas, uma moeda e um formato. **This year** (Este ano) vai até hoje, e **Last year** (Ano passado) cobre o ano-calendário anterior. Deixe as datas em branco para exportar o histórico disponível até hoje. O CashPilotClub usa datas em UTC e inclui as duas pontas do intervalo.
 
 **Format** (Formato) tem três opções:
 
-- **CashPilot CSV (all rows).** (CSV do CashPilot, todas as linhas) Todas as linhas earned, accrued e payout, com as colunas abaixo.
+- **CashPilotClub CSV (all rows).** (CSV do CashPilotClub, todas as linhas) Todas as linhas earned, accrued e payout, com as colunas abaixo.
 - **Koinly universal: payouts (cash basis).** (Koinly universal: pagamentos, regime de caixa) Um arquivo que o Koinly importa como está. Ele tem uma linha por pagamento confirmado. Veja [Arquivo do Koinly](#koinly-file).
 - **Koinly universal: earnings (accrual basis).** (Koinly universal: ganhos, regime de competência) O mesmo formato do Koinly, com a renda ganha e acumulada somada por mês UTC encerrado.
 
-Esta exportação não é aconselhamento tributário. Ela registra o que o CashPilot viu. As regras tributárias do lugar onde você declara decidem o que você deve declarar e quando.
+Esta exportação não é aconselhamento tributário. Ela registra o que o CashPilotClub viu. As regras tributárias do lugar onde você declara decidem o que você deve declarar e quando.
 
-O CashPilot apaga as leituras de ganhos 400 dias depois de registrá-las. Ele mantém a última leitura mais antiga de cada serviço, para poder medir o próximo aumento. O CSV usa o histórico que resta, então um ano passado pode conter só parte da renda ganha ou acumulada dele.
+O CashPilotClub apaga as leituras de ganhos 400 dias depois de registrá-las. Ele mantém a última leitura mais antiga de cada serviço, para poder medir o próximo aumento. O CSV usa o histórico que resta, então um ano passado pode conter só parte da renda ganha ou acumulada dele.
 
 ## O lembrete anual { #the-yearly-reminder }
 
-De 1º a 31 de janeiro, o CashPilot lembra os proprietários de baixar a exportação de renda do ano civil anterior. O lembrete aparece no sino do painel se o CashPilot tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano. Ele inclui links para a exportação e para esta página. O CashPilot envia no máximo uma notificação em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. O horário de silêncio padrão vai das 21h às 9h. Uma notificação que ainda estiver pendente no início de fevereiro expira.
+De 1º a 31 de janeiro, o CashPilotClub lembra os proprietários de baixar a exportação de renda do ano civil anterior. O lembrete aparece no sino do painel se o CashPilotClub tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano. Ele inclui links para a exportação e para esta página. O CashPilotClub envia no máximo uma notificação em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. O horário de silêncio padrão vai das 21h às 9h. Uma notificação que ainda estiver pendente no início de fevereiro expira.
 
-Em janeiro, o ano anterior já terminou e as leituras ainda estão dentro do período de retenção de 400 dias. O CashPilot começa a apagar as leituras mais antigas no início de fevereiro. Baixe a exportação em janeiro e guarde o arquivo para a declaração de imposto de renda.
+Em janeiro, o ano anterior já terminou e as leituras ainda estão dentro do período de retenção de 400 dias. O CashPilotClub começa a apagar as leituras mais antigas no início de fevereiro. Baixe a exportação em janeiro e guarde o arquivo para a declaração de imposto de renda.
 
 **Dismiss** (Dispensar) oculta o lembrete até janeiro do ano seguinte.
 
 ## Escolha um regime contábil { #choose-an-accounting-basis }
 
-- **Regime de caixa.** Use as linhas de payout. Elas registram o dinheiro que o serviço pagou. O CashPilot inclui apenas pagamentos confirmados.
+- **Regime de caixa.** Use as linhas de payout. Elas registram o dinheiro que o serviço pagou. O CashPilotClub inclui apenas pagamentos confirmados.
 - **Regime de competência.** Use as linhas earned e accrued. As linhas earned mostram crédito que você pode sacar nas condições do serviço. As linhas accrued mostram crédito não pago do pool, que o pool pode nunca pagar.
 
 Use um único regime para a mesma renda. Somar as linhas de payout às linhas earned e accrued pode contar o mesmo dinheiro duas vezes. Verifique qual regime se aplica à sua declaração.
@@ -34,11 +34,11 @@ Use um único regime para a mesma renda. Somar as linhas de payout às linhas ea
 
 | Coluna | Significado |
 |---|---|
-| date | Dia em UTC da leitura mais recente ou do pagamento. Um pagamento usa a data que você informou ou o dia em que o CashPilot o detectou. |
+| date | Dia em UTC da leitura mais recente ou do pagamento. Um pagamento usa a data que você informou ou o dia em que o CashPilotClub o detectou. |
 | period_start | Dia em UTC da leitura anterior deste serviço e desta fonte. Em branco para pagamentos. Um intervalo entre leituras significa que o valor cobre o período inteiro. |
 | kind | earned, accrued ou payout. |
-| service | ID do serviço no CashPilot. |
-| coin | Código da moeda ou do token conforme registrado pelo CashPilot. |
+| service | ID do serviço no CashPilotClub. |
+| coin | Código da moeda ou do token conforme registrado pelo CashPilotClub. |
 | amount | Valor nessa moeda ou nesse token. |
 | usd_rate | Quantidade de dólares americanos por unidade de coin. |
 | usd_value | Valor em dólares americanos. |
@@ -47,11 +47,11 @@ Use um único regime para a mesma renda. Somar as linhas de payout às linhas ea
 | local_value | Valor na moeda selecionada. |
 | method | Método de pagamento, se registrado. |
 
-Uma avaliação em branco significa que a cotação não estava disponível. O valor nativo continua presente. O CashPilot ignora pontos internos, como os pontos da Grass, nas leituras de ganhos. A primeira leitura de cada fonte fornece um saldo de abertura. As linhas seguintes registram aumentos, então o CSV pode começar depois da leitura mais antiga do intervalo selecionado.
+Uma avaliação em branco significa que a cotação não estava disponível. O valor nativo continua presente. O CashPilotClub ignora pontos internos, como os pontos da Grass, nas leituras de ganhos. A primeira leitura de cada fonte fornece um saldo de abertura. As linhas seguintes registram aumentos, então o CSV pode começar depois da leitura mais antiga do intervalo selecionado.
 
 Se mais de uma fonte lê a mesma conta, o CSV pode contar essa renda mais de uma vez.
 
-A cotação em USD vem da leitura mais recente ou do registro do pagamento. Quando o CashPilot preenche retroativamente o preço de uma leitura, ele usa o preço do CoinGecko às 00:00 UTC daquele dia. O CashPilot usa a taxa de referência do BCE mais recente na data da linha ou antes dela para converter USD para a moeda selecionada. Isso cobre fins de semana, feriados e dias em que o BCE ainda não publicou a taxa. [Taxas diárias do Frankfurter](https://frankfurter.dev/v1/)
+A cotação em USD vem da leitura mais recente ou do registro do pagamento. Quando o CashPilotClub preenche retroativamente o preço de uma leitura, ele usa o preço do CoinGecko às 00:00 UTC daquele dia. O CashPilotClub usa a taxa de referência do BCE mais recente na data da linha ou antes dela para converter USD para a moeda selecionada. Isso cobre fins de semana, feriados e dias em que o BCE ainda não publicou a taxa. [Taxas diárias do Frankfurter](https://frankfurter.dev/v1/)
 
 O Frankfurter lista estas moedas para a exportação. [Moedas suportadas](https://api.frankfurter.dev/v1/currencies)
 
@@ -73,28 +73,28 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 
 O exemplo usa valores inventados.
 
-| Coluna | O que o CashPilot escreve |
+| Coluna | O que o CashPilotClub escreve |
 |---|---|
 | Date | Horário em UTC no formato YYYY-MM-DD HH:mm:ss. Um pagamento mantém o horário registrado. Um pagamento que você informou manualmente fica com 12:00:00. Uma linha mensal de ganhos usa o último dia do mês dela às 00:00:00. |
 | Sent Amount, Sent Currency | Em branco. A renda é um depósito, então só o lado Received é preenchido. |
-| Received Amount, Received Currency | O valor e a moeda conforme registrada pelo CashPilot. |
-| Fee Amount, Fee Currency | Em branco. O CashPilot não registra taxas. |
+| Received Amount, Received Currency | O valor e a moeda conforme registrada pelo CashPilotClub. |
+| Fee Amount, Fee Currency | Em branco. O CashPilotClub não registra taxas. |
 | Net Worth Amount, Net Worth Currency | O valor na moeda que você selecionou. Se essa cotação estiver faltando, o valor fica em USD. Os dois ficam em branco quando a moeda não tinha preço, e então o Koinly usa o próprio preço. Uma linha mensal só tem valor quando todas as leituras dela têm valor na mesma moeda. |
 | Tag | mining para serviços de mineração, reward para serviços DePIN e other income para serviços de largura de banda, armazenamento e computação. O Koinly conta os três como renda. |
-| Description | CashPilot, o ID do serviço e o método de pagamento ou o mês que a linha cobre, do primeiro ao último dia dele. |
-| TxHash | Em branco. O CashPilot não registra hashes de transação. |
+| Description | CashPilotClub, o ID do serviço e o método de pagamento ou o mês que a linha cobre, do primeiro ao último dia dele. |
+| TxHash | Em branco. O CashPilotClub não registra hashes de transação. |
 
-O Koinly cobra um relatório fiscal pelo número de transações em um ano fiscal: até 100, 1.000, 3.000 ou 10.000. [Planos fiscais do Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) As leituras de ganhos chegam cerca de uma vez por dia para cada serviço, então uma linha por leitura leva 10 serviços a cerca de 3.650 linhas por ano. Por isso, o arquivo de competência tem uma linha para cada mês, serviço, moeda e tipo: cerca de 120 linhas por ano para 10 serviços. Cada leitura recebe o valor do próprio dia antes de o CashPilot somá-la ao mês. Quando todas as leituras têm valor, o valor total do mês é, portanto, o mesmo do CSV do CashPilot. O custo é a data: o Koinly vê as moedas chegarem no último dia do mês. Use o CSV do CashPilot se você precisa declarar cada recebimento no próprio dia.
+O Koinly cobra um relatório fiscal pelo número de transações em um ano fiscal: até 100, 1.000, 3.000 ou 10.000. [Planos fiscais do Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) As leituras de ganhos chegam cerca de uma vez por dia para cada serviço, então uma linha por leitura leva 10 serviços a cerca de 3.650 linhas por ano. Por isso, o arquivo de competência tem uma linha para cada mês, serviço, moeda e tipo: cerca de 120 linhas por ano para 10 serviços. Cada leitura recebe o valor do próprio dia antes de o CashPilotClub somá-la ao mês. Quando todas as leituras têm valor, o valor total do mês é, portanto, o mesmo do CSV do CashPilotClub. O custo é a data: o Koinly vê as moedas chegarem no último dia do mês. Use o CSV do CashPilotClub se você precisa declarar cada recebimento no próprio dia.
 
 O arquivo de competência contém apenas meses UTC inteiros e encerrados, então uma linha mensal normalmente continua igual depois que você a importa:
 
 - O intervalo se ajusta aos limites dos meses. O início recua para o dia 1º do mês dele, e o fim avança para o último dia do mês dele.
 - O mês atual fica de fora até terminar, porque a leitura de hoje ainda muda. Exporte de novo depois que o mês terminar para incluí-lo.
 - Um mês também fica de fora se a exclusão de 400 dias puder remover uma das leituras dele. **Income for taxes** (Renda para impostos) mostra quais meses o arquivo contém antes de você baixá-lo.
-- Uma exportação posterior repete a data, a moeda e o valor de cada linha, então o Koinly a ignora como duplicata. [Detecção de duplicatas do Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Um Net Worth em branco pode receber um valor mais tarde, quando o CashPilot preenche um preço que faltava. O Koinly mantém a linha que você importou primeiro.
-- Um mês encerrado ainda pode mudar. Quando você pareia o CashPilot Desktop, ele envia leituras anteriores, e o CashPilot pode preencher um preço que faltava mais tarde. Depois de parear um cliente, ou quando o total de um mês for diferente do Koinly, baixe primeiro a nova exportação e confirme que ela ainda contém esse mês (meses mais antigos que o período de retenção ficam de fora). Depois, exclua permanentemente as linhas do CashPilot desse mês no Koinly antes de importar o novo arquivo. Uma exclusão normal só risca a linha. O Koinly então ignora a mesma linha do novo arquivo como duplicata, e essa renda fica faltando. [Koinly: excluir e excluir permanentemente transações](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+- Uma exportação posterior repete a data, a moeda e o valor de cada linha, então o Koinly a ignora como duplicata. [Detecção de duplicatas do Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Um Net Worth em branco pode receber um valor mais tarde, quando o CashPilotClub preenche um preço que faltava. O Koinly mantém a linha que você importou primeiro.
+- Um mês encerrado ainda pode mudar. Quando você pareia o CashPilotClub Desktop, ele envia leituras anteriores, e o CashPilotClub pode preencher um preço que faltava mais tarde. Depois de parear um cliente, ou quando o total de um mês for diferente do Koinly, baixe primeiro a nova exportação e confirme que ela ainda contém esse mês (meses mais antigos que o período de retenção ficam de fora). Depois, exclua permanentemente as linhas do CashPilotClub desse mês no Koinly antes de importar o novo arquivo. Uma exclusão normal só risca a linha. O Koinly então ignora a mesma linha do novo arquivo como duplicata, e essa renda fica faltando. [Koinly: excluir e excluir permanentemente transações](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
 
-Se o intervalo não contém nenhum mês encerrado, o CashPilot recusa a exportação e diz o motivo.
+Se o intervalo não contém nenhum mês encerrado, o CashPilotClub recusa a exportação e diz o motivo.
 
 O arquivo de caixa tem uma linha para cada pagamento confirmado. Os pagamentos costumam ser bem menos numerosos que as leituras, então o regime de caixa mantém o número de transações o mais baixo possível. Use-o se a sua declaração permitir.
 
@@ -106,11 +106,11 @@ Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna D
 
 Se o CSV incluir um Net Worth Amount para um pagamento correspondente, compare esse valor e a moeda com a avaliação do depósito sincronizado. Se o valor estiver ausente ou for diferente e você quiser usar a avaliação do CSV, informe o valor total do depósito na moeda indicada no CSV. [Definir o valor no Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Antes de remover uma linha correspondente do CSV, adicione uma tag ao depósito sincronizado no Koinly e confira se ele aparece como receita. Depois, remova apenas as linhas correspondentes do CSV. Se você já importou esse pagamento no Koinly, exclua lá a linha duplicada do CashPilot.
+Antes de remover uma linha correspondente do CSV, adicione uma tag ao depósito sincronizado no Koinly e confira se ele aparece como receita. Depois, remova apenas as linhas correspondentes do CSV. Se você já importou esse pagamento no Koinly, exclua lá a linha duplicada do CashPilotClub.
 
-O Koinly pode recusar uma tag em um depósito em moeda fiduciária, como um pagamento em USD para o PayPal. Nesse caso, ele não conta essa linha como renda. Confira o relatório de renda do Koinly e use a renda em moeda fiduciária do CSV do CashPilot se o Koinly a deixar de fora.
+O Koinly pode recusar uma tag em um depósito em moeda fiduciária, como um pagamento em USD para o PayPal. Nesse caso, ele não conta essa linha como renda. Confira o relatório de renda do Koinly e use a renda em moeda fiduciária do CSV do CashPilotClub se o Koinly a deixar de fora.
 
-Importe o arquivo em uma carteira do Koinly como um arquivo CSV personalizado. Ainda não tem conta no Koinly? Você pode se cadastrar pelo [link de indicação](https://koinly.io/?via=FFF185D5) do CashPilot (não custa nada para você; o Koinly paga ao projeto uma comissão nos planos pagos) ou ir diretamente para [koinly.io](https://koinly.io).
+Importe o arquivo em uma carteira do Koinly como um arquivo CSV personalizado. Ainda não tem conta no Koinly? Você pode se cadastrar pelo [link de indicação](https://koinly.io/?via=FFF185D5) do CashPilotClub (não custa nada para você; o Koinly paga ao projeto uma comissão nos planos pagos) ou ir diretamente para [koinly.io](https://koinly.io).
 
 ## Importar em outra ferramenta { #import-into-another-tool }
 
@@ -128,7 +128,7 @@ Defina Type como Income e Location como external. O rotki também aceita Deposit
 
 ### Koinly { #koinly }
 
-Escolha um formato do Koinly em **Format** (Formato). Veja [Arquivo do Koinly](#koinly-file). Para mapear o CSV do CashPilot manualmente, use as colunas obrigatórias do template Universal.
+Escolha um formato do Koinly em **Format** (Formato). Veja [Arquivo do Koinly](#koinly-file). Para mapear o CSV do CashPilotClub manualmente, use as colunas obrigatórias do template Universal.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Formate Date como YYYY-MM-DD HH:mm:ss em UTC. Preencha Received Amount com amount e Received Currency com coin. Deixe os dois campos Sent em branco. Para os valores conhecidos, mapeie local_value e local_currency para os campos opcionais Net Worth Amount e Net Worth Currency. Use a coluna Tag para mining ou reward quando for o caso. Description e TxHash são opcionais. [Template Universal do Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Ainda não tem conta no Koinly? Você pode se cadastrar pelo [link de indicação](https://koinly.io/?via=FFF185D5) do CashPilot (não custa nada para você; o Koinly paga ao projeto uma comissão nos planos pagos) ou ir diretamente para [koinly.io](https://koinly.io).
+Ainda não tem conta no Koinly? Você pode se cadastrar pelo [link de indicação](https://koinly.io/?via=FFF185D5) do CashPilotClub (não custa nada para você; o Koinly paga ao projeto uma comissão nos planos pagos) ou ir diretamente para [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 
@@ -149,4 +149,4 @@ Converta as linhas de renda para o formato CSV regular do CoinTracking. O Custom
 
 Defina Type como Income ou Mining, conforme o caso. Mapeie amount para Buy Amount, coin para Buy Currency e service para Comment. Deixe os campos Sell em branco. Formate Date como DD.MM.YYYY HH:MM:SS. A exportação fornece o dia em UTC, então use 00:00:00 como horário. Use os rótulos de tipo do idioma da sua conta. [Formato CSV regular do CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Ainda não tem conta no CoinTracking? Este link de cadastro dá 10% de desconto em todos os planos pagos: https://cointracking.info?ref=G962413. É um link de indicação. O CoinTracking paga ao projeto CashPilot 20% do que você pagar, e isso não custa mais para você.
+Ainda não tem conta no CoinTracking? Este link de cadastro dá 10% de desconto em todos os planos pagos: https://cointracking.info?ref=G962413. É um link de indicação. O CoinTracking paga ao projeto CashPilotClub 20% do que você pagar, e isso não custa mais para você.

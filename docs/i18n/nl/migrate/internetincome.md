@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Overstappen van InternetIncome { #moving-from-internetincome }
 
-CashPilot kan de `properties.conf` van InternetIncome lezen, en de bestanden waarin het
+CashPilotClub kan de `properties.conf` van InternetIncome lezen, en de bestanden waarin het
 je apparaat-id's van EarnApp en ProxyRack bewaart, en ze overnemen. Je controleert
-alles voordat CashPilot het opslaat.
+alles voordat CashPilotClub het opslaat.
 
 ## Voordat je begint { #before-you-start }
 
-Je hebt het eigenaarsaccount van CashPilot nodig en minstens één CashPilot-worker.
+Je hebt het eigenaarsaccount van CashPilotClub nodig en minstens één CashPilotClub-worker.
 
 Stop InternetIncome op een machine voordat je daar dezelfde diensten vanuit
-CashPilot uitrolt. Twee kopieën achter één verbinding verdienen als één, en hetzelfde apparaat-id
+CashPilotClub uitrolt. Twee kopieën achter één verbinding verdienen als één, en hetzelfde apparaat-id
 mag niet twee keer draaien. Voer in de map van InternetIncome uit:
 
 ```bash
@@ -35,7 +35,7 @@ Uit de map van InternetIncome:
 - `proxyrack.txt`, als je ProxyRack draaide. Eén UUID van een apparaat per regel
   ([regels 817 tot 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot neemt het eerste apparaat in elk bestand: het apparaat dat je hoofdcontainer
+CashPilotClub neemt het eerste apparaat in elk bestand: het apparaat dat je hoofdcontainer
 gebruikte en dat je aan je account hebt gekoppeld. De andere regels hoorden bij proxy-kopieën,
 en de pagina vertelt je hoeveel er zijn weggelaten.
 
@@ -45,7 +45,7 @@ Een waarde tussen enkele aanhalingstekens wordt genomen zoals ze geschreven is, 
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 aanraden. Een waarde buiten enkele aanhalingstekens die `$`, een backtick, een spatie of
 een ander teken bevat dat de shell zou veranderen, is niet wat het bestand toont, dus
-CashPilot vraagt je haar opnieuw in te typen in plaats van een shell te draaien om het uit te zoeken.
+CashPilotClub vraagt je haar opnieuw in te typen in plaats van een shell te draaien om het uit te zoeken.
 
 ## Zo importeer je { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot vraagt je haar opnieuw in te typen in plaats van een shell te draaien 
 
 ## Wat er meekomt { #what-comes-over }
 
-| App in InternetIncome | Gelezen sleutels | Dienst in CashPilot | Wat er meekomt |
+| App in InternetIncome | Gelezen sleutels | Dienst in CashPilotClub | Wat er meekomt |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | API-sleutel (voeg je e-mail toe) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
@@ -81,17 +81,17 @@ Deze apps worden getoond maar niet overgenomen:
 
 | App in InternetIncome | Waarom |
 |---|---|
-| `urnetwork` | InternetIncome gebruikt een sessietoken. CashPilot meldt URnetwork aan met je e-mail en wachtwoord. |
-| `grass` | Grass draait als browserextensie. CashPilot volgt het alleen, met het toegangstoken uit het dashboard van Grass. |
-| `titan`, `ebesucher`, `wipter` | CashPilot volgt deze, maar er is geen container om uit te rollen. |
+| `urnetwork` | InternetIncome gebruikt een sessietoken. CashPilotClub meldt URnetwork aan met je e-mail en wachtwoord. |
+| `grass` | Grass draait als browserextensie. CashPilotClub volgt het alleen, met het toegangstoken uit het dashboard van Grass. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub volgt deze, maar er is geen container om uit te rollen. |
 | `peer2profit` | Niet meer beschikbaar. |
 
-Instellingen voor apps die CashPilot niet heeft (antGain, Adnade en andere), worden
+Instellingen voor apps die CashPilotClub niet heeft (antGain, Adnade en andere), worden
 op naam getoond als niet gelezen.
 
 ## Wat nooit meekomt { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot noemt elk apparaat naar de worker waarop het draait, zodat
+- **`DEVICE_NAME`.** CashPilotClub noemt elk apparaat naar de worker waarop het draait, zodat
   twee workers nooit dezelfde naam melden. Je oude apparaten blijven als
   offline vermeld in het dashboard van elke aanbieder tot je ze daar verwijdert.
 - **Proxy's** (`USE_PROXIES`, `proxies.txt`). Voeg ze een voor een toe in het onderdeel **Proxies** (Proxy's)
@@ -107,13 +107,13 @@ op naam getoond als niet gelezen.
 ## Inkomsten volgen { #earnings-tracking }
 
 Voor Honeygain, IPRoyal Pawns en Bitping is de login van de container ook de
-login van het account, dus CashPilot vult ook hun inloggegevens voor de inkomsten in, tenzij je
+login van het account, dus CashPilotClub vult ook hun inloggegevens voor de inkomsten in, tenzij je
 die al in **Settings** (Instellingen) hebt ingesteld. Voeg voor elke andere dienst de login voor de inkomsten toe
 in **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen).
 
 ## Mysterium { #mysterium }
 
-Importeren zet Mysterium aan, maar CashPilot start een nieuwe node met een nieuwe
+Importeren zet Mysterium aan, maar CashPilotClub start een nieuwe node met een nieuwe
 identiteit. De keystore van de oude node en eventuele niet-afgerekende inkomsten blijven in
 de map `mysterium-data` van InternetIncome. Reken ze eerst af, of volg de
 [handleiding van Mysterium](../guides/mysterium.md) om de identiteit mee te nemen.
@@ -122,7 +122,7 @@ de map `mysterium-data` van InternetIncome. Reken ze eerst af, of volg de
 
 - Niets in de bestanden wordt uitgevoerd of ingevuld, en geen enkel adres erin wordt opgehaald.
 - De bestanden worden één keer gelezen en niet bewaard. Wat je opslaat, wordt versleuteld bewaard, net als
-  alle andere inloggegevens in CashPilot.
+  alle andere inloggegevens in CashPilotClub.
 - Geheimen worden op de pagina alleen als **set** (ingesteld) getoond.
 - Opgeslagen imports blijven op de importpagina staan tot je op **Forget** (Vergeten) drukt, zodat je
   ze later naar meer workers kunt uitrollen.

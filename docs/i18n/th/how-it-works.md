@@ -1,17 +1,17 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 
 # วิธีการทำงาน { #how-it-works }
 
-CashPilot ใช้สถาปัตยกรรมที่แยก **UI + เวิร์กเกอร์** ออกจากกัน UI ไม่แตะ Docker เลย -- การทำงานกับคอนเทนเนอร์ทั้งหมดผ่านเวิร์กเกอร์ การแยกส่วนนี้เป็นหลักการออกแบบหลัก และเป็นสิ่งที่ทำให้จัดการกลุ่มเครื่องหลายเซิร์ฟเวอร์ได้
+CashPilotClub ใช้สถาปัตยกรรมที่แยก **UI + เวิร์กเกอร์** ออกจากกัน UI ไม่แตะ Docker เลย -- การทำงานกับคอนเทนเนอร์ทั้งหมดผ่านเวิร์กเกอร์ การแยกส่วนนี้เป็นหลักการออกแบบหลัก และเป็นสิ่งที่ทำให้จัดการกลุ่มเครื่องหลายเซิร์ฟเวอร์ได้
 
 ## ส่วนประกอบ { #components }
 
 | ส่วนประกอบ | อิมเมจ | พอร์ต | การเข้าถึง Docker | หน้าที่ |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | ไม่มี | แดชบอร์ดเว็บ การเก็บรายได้ แคตตาล็อกบริการ การจัดเก็บข้อมูลรับรอง การตั้งเวลา |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | ผ่าน `cashpilot-socket-proxy` | วงจรชีวิตของคอนเทนเนอร์ Docker การรายงานสุขภาพ สัญญาณชีพไปยัง UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | ไม่มี | แดชบอร์ดเว็บ การเก็บรายได้ แคตตาล็อกบริการ การจัดเก็บข้อมูลรับรอง การตั้งเวลา |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | ผ่าน `cashpilot-socket-proxy` | วงจรชีวิตของคอนเทนเนอร์ Docker การรายงานสุขภาพ สัญญาณชีพไปยัง UI |
 
 **ไม่มีโหมดสแตนด์อโลน** ทุกเซิร์ฟเวอร์ที่รันคอนเทนเนอร์ Docker ต้องมีเวิร์กเกอร์ UI เป็นเพียงแดชบอร์ดและตัวตั้งเวลา -- รันบนเครื่องใดก็ได้ รวมถึงเครื่องที่ไม่มี Docker
 
@@ -67,8 +67,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

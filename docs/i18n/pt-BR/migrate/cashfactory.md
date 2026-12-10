@@ -1,17 +1,17 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # Migrar do CashFactory { #moving-from-cashfactory }
 
-O CashPilot consegue ler o `.env` do CashFactory e trazer os logins dos seus serviços, para
-você não precisar digitá-los de novo. Você confere tudo antes de o CashPilot salvar.
+O CashPilotClub consegue ler o `.env` do CashFactory e trazer os logins dos seus serviços, para
+você não precisar digitá-los de novo. Você confere tudo antes de o CashPilotClub salvar.
 
 ## Antes de começar { #before-you-start }
 
-Você precisa da conta de proprietário do CashPilot e de pelo menos um worker do CashPilot.
+Você precisa da conta de proprietário do CashPilotClub e de pelo menos um worker do CashPilotClub.
 
 Pare o CashFactory em uma máquina antes de implantar os mesmos serviços nela pelo
-CashPilot. Duas cópias atrás de uma única conexão ganham como uma só, e o mesmo id de dispositivo
+CashPilotClub. Duas cópias atrás de uma única conexão ganham como uma só, e o mesmo id de dispositivo
 do EarnApp não pode rodar duas vezes. Rode `docker compose down` na pasta
 do CashFactory. O
 [arquivo compose](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml)
@@ -25,7 +25,7 @@ Use o arquivo `.env` da sua pasta do CashFactory, aquele que você preencheu a p
 [exemplo](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env).
 
 O Docker Compose lê esse arquivo e expande `$` em valores que não estão entre
-aspas simples. Um valor assim não é o que o arquivo mostra, então o CashPilot pede
+aspas simples. Um valor assim não é o que o arquivo mostra, então o CashPilotClub pede
 que você o digite de novo em vez de tentar adivinhar.
 
 ## Como importar { #how-to-import }
@@ -40,7 +40,7 @@ que você o digite de novo em vez de tentar adivinhar.
 
 ## O que é trazido { #what-comes-over }
 
-| App do CashFactory | Chaves lidas | Serviço do CashPilot | O que é trazido |
+| App do CashFactory | Chaves lidas | Serviço do CashPilotClub | O que é trazido |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | id do dispositivo, para que o seu dispositivo vinculado continue ganhando |
 | `honeygain` | `HONEYGAIN_EMAIL`, `HONEYGAIN_PASSWD` | Honeygain | e-mail, senha |
@@ -59,19 +59,19 @@ tabela.
 
 ## O que nunca é trazido { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** O CashPilot dá a cada dispositivo o nome do worker em que ele roda, para que
+- **`DEVICE_NAME`.** O CashPilotClub dá a cada dispositivo o nome do worker em que ele roda, para que
   dois workers nunca informem o mesmo nome. Os seus dispositivos antigos continuam listados como
   offline no painel de cada provedor até você removê-los lá.
 - **Bitping.** O CashFactory guarda o login do Bitping em um volume Docker, e não no
   `.env`, então a importação não tem nada para ler e não mostra nenhuma linha do Bitping. Digite o
   login no formulário de implantação do Bitping.
-- **Portainer e Watchtower.** O CashPilot gerencia e atualiza os próprios
+- **Portainer e Watchtower.** O CashPilotClub gerencia e atualiza os próprios
   contêineres.
 
 ## Acompanhamento dos ganhos { #earnings-tracking }
 
 No Honeygain e no IPRoyal Pawns, o login do contêiner também é o login da conta,
-então o CashPilot preenche também as credenciais de ganhos deles, a menos que você já
+então o CashPilotClub preenche também as credenciais de ganhos deles, a menos que você já
 as tenha definido em **Settings** (Configurações). Para todos os outros serviços, adicione o login de ganhos em
 **Settings > Earnings collection** (Configurações > Coleta de ganhos).
 
@@ -79,7 +79,7 @@ as tenha definido em **Settings** (Configurações). Para todos os outros servi�
 
 - Nada no arquivo é executado ou expandido, e nenhum endereço contido nele é acessado.
 - O arquivo é lido uma vez e não é guardado. O que você salva é armazenado criptografado, como
-  todas as outras credenciais do CashPilot.
+  todas as outras credenciais do CashPilotClub.
 - Os segredos aparecem na página apenas como "definido".
 - As importações salvas ficam na página de importação até você clicar em **Forget** (Esquecer), para que você possa
   implantá-las em mais workers depois.
