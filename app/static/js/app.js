@@ -8597,7 +8597,12 @@ const CP = (() => {
   //     come, and a version once dismissed stays dismissed.
   //   * A SECURITY release shows at once, pause or not, until that release has
   //     itself been dismissed. The server marks it (state.security_latest) from
-  //     a "### Security" section in the release notes.
+  //     a "### Security" section in the release notes, and only for a release
+  //     build, so it shows even when the newest tag is unknown (a refused
+  //     /releases/latest on a cold start).
+  //   * The two dismissals are kept apart: the ordinary release and the
+  //     security release each have their own key, and a version dismissed
+  //     under either stays dismissed under both. They share one pause.
   const UPDATE_PAUSE_MS = 7 * 24 * 60 * 60 * 1000;
 
   async function checkForUpdate() {
@@ -8609,9 +8614,10 @@ const CP = (() => {
     } catch (err) {
       return; // Unknown. Say nothing at all.
     }
-    if (!state || !state.known || !state.latest) return;
+    if (!state) return;
     const security = state.security && state.security_latest ? state.security_latest : null;
-    if (!state.behind && !security) return;
+    const ordinary = Boolean(state.known && state.latest && state.behind);
+    if (!ordinary && !security) return;
 
     let dismissed = null;
     let dismissedAt = 0;
@@ -8624,11 +8630,12 @@ const CP = (() => {
       // private mode / storage disabled: just show it
     }
     // The newest security release only grows while this version runs, so one
-    // that is not the dismissed one is newer than it.
-    const showSecurity = Boolean(security) && security !== dismissedSecurity;
+    // that is not the dismissed one is newer than it. A release dismissed as an
+    // ordinary one before the list named it a security fix stays dismissed.
+    const showSecurity = Boolean(security) && security !== dismissedSecurity && security !== dismissed;
     if (!showSecurity) {
-      if (!state.behind) return; // only a security patch, and it was dismissed
-      if (dismissed === state.latest) return;
+      if (!ordinary) return; // only a security patch, and it was dismissed
+      if (dismissed === state.latest || dismissedSecurity === state.latest) return;
       // A stamp in the future (the clock moved back) does not pause anything.
       const age = Date.now() - dismissedAt;
       if (dismissedAt && age >= 0 && age < UPDATE_PAUSE_MS) return;
@@ -8651,12 +8658,12 @@ const CP = (() => {
       dismiss.onclick = () => {
         banner.hidden = true;
         try {
-          // Mark the release the banner named, not the newest one: an older
+          // Mark the release the banner named, under its own key: an older
           // security release dismissed here must not hide the newest plain
-          // release for good, only for the week.
-          localStorage.setItem('cp-update-dismissed', shown);
+          // release for good, only for the week, and must not replace the
+          // plain release the owner dismissed before.
+          localStorage.setItem(showSecurity ? 'cp-update-dismissed-security' : 'cp-update-dismissed', shown);
           localStorage.setItem('cp-update-dismissed-at', String(Date.now()));
-          if (security) localStorage.setItem('cp-update-dismissed-security', security);
         } catch (err) {
           /* storage disabled: it will reappear next load, which is acceptable */
         }
