@@ -58,7 +58,7 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # docker-compose.worker.yml of the same release as this script. The guest
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
-readonly COMPOSE_SHA256=61c7d5ee9eb584c1556991e9536b09dc482e8e52a36cbb7ca536c361f42fb8ba
+readonly COMPOSE_SHA256=80b2d4ef586b5da183e39990e7aedcea3363768df623dfd20be942e35253ae1c
 # cashpilot-socket-policy.yaml of the same release, which that compose file
 # reads for the socket proxy's policy. Fetched and checked the same way.
 readonly POLICY_SHA256=719f13ef56b39ced87106a65c078f6b35c2c55852a436a1767d1fec3b5be8902

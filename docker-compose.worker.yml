@@ -64,7 +64,8 @@ services:
   # the worker does not make: a privileged container, a bind of / or of the
   # socket, a capability or device outside the catalog's, exec of anything but
   # the catalog's readers, swarm, plugins, builds. The policy is the configs
-  # block at the end of this file. docs/security-defaults.md has the details.
+  # block at the end of this file, which reads cashpilot-socket-policy.yaml.
+  # docs/security-defaults.md has the details.
   #
   # Pinned by digest and bumped on purpose; the in-app update never recreates
   # it (it runs `up --no-deps` on the UI and worker only).
