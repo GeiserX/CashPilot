@@ -35,7 +35,7 @@ FILES = {
 }
 
 
-def _run(tmp_path: Path, files: dict[str, str] | None = None, *, link_add_fails=False, gate=False):
+def _run(tmp_path: Path, files: dict[str, str] | None = None, *, link_add_fails=False, gate=False, on_link=""):
     """cp-tunnel up to step 4 (the probe). Returns (exit code, stdout, stderr, commands, loaded rules)."""
     run = tmp_path / "run"
     secret = run / "cashpilot-secret"
@@ -57,6 +57,8 @@ def _run(tmp_path: Path, files: dict[str, str] | None = None, *, link_add_fails=
 case "$*" in
 *"-o addr"*) printf "{addrs}" ;;
 "-4 route show default") echo "default via 172.17.0.1 dev eth0" ;;
+"-4 route get {on_link}") echo "{on_link} dev eth0 src 172.17.0.2" ;;
+"-4 route get "*) echo "$4 via 172.17.0.1 dev eth0 src 172.17.0.2" ;;
 "link add wg0 type wireguard") {fail} ;;
 esac""",
         "wg": f'echo "wg $*" >> {log}',
@@ -147,6 +149,23 @@ class TestTheFirewall:
 
     def test_the_other_kinds_get_no_lookup_redirect(self, tmp_path):
         assert "DNS_OUT=\nDNS_GUARD=\n" in CP_TUNNEL
+
+    @pytest.mark.parametrize(
+        ("files", "on_link", "why"),
+        [
+            # The server's own address: routed outside the tunnel for WireGuard's packets.
+            ({**FILES, "wg_dns": "203.0.113.9"}, "", "the VPN server's own address"),
+            # On the box's own network, as Docker's bridge gateway: reached on eth0.
+            ({**FILES, "wg_dns": "172.17.0.1"}, "172.17.0.1", "on this box's own network"),
+        ],
+    )
+    def test_a_resolver_the_vpn_cannot_reach_gives_way_to_1111(self, tmp_path, files, on_link, why):
+        code, out, err, _cmds, rules = _run(tmp_path, files, on_link=on_link)
+        assert code == 0 and "REACHED_STEP_4" in out, err
+        assert why in err
+        assert "dnat ip to 1.1.1.1" in rules and files["wg_dns"] not in "\n".join(_chain(rules, "dns"))
+        # And no exception for it in front of the private ranges.
+        assert not [line for line in _chain(rules, "out") if line.startswith('oifname "wg0"') and "dport 53" in line]
 
     def test_without_a_resolver_lookups_go_to_1111_and_no_private_exception(self, tmp_path):
         _code, _out, _err, _cmds, rules = _run(tmp_path, {**FILES, "wg_dns": ""})

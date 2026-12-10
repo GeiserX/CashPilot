@@ -194,7 +194,21 @@ wireguard)
     # in 0/8, 127/8, 169.254/16, 224/4 or 240/4. Anything else is no resolver.
     if [ -n "$WG_DNS" ]; then
         unicast_v4 "$WG_DNS" || die "wg_dns is not a unicast IPv4 address"
-        DNS_TARGET=$WG_DNS
+        # Two resolvers the VPN cannot carry a lookup to. The server's own
+        # address is routed outside the tunnel for WireGuard's packets, and an
+        # address on this box's own network (no gateway on the way, as Docker's
+        # bridge gateway) is reached on the real interface. dns_guard would
+        # drop the lookups there: no leak, but no answers. So 1.1.1.1 answers
+        # them through the VPN instead.
+        if [ "$WG_DNS" = "$PROXY_IP" ]; then
+            echo "cp-tunnel: the file's resolver is the VPN server's own address, which the tunnel cannot send lookups to; lookups go to $DNS_TARGET through the VPN" >&2
+            WG_DNS=
+        elif ! ip -4 route get "$WG_DNS" 2>/dev/null | grep -q " via "; then
+            echo "cp-tunnel: the file's resolver is on this box's own network, outside the VPN; lookups go to $DNS_TARGET through the VPN" >&2
+            WG_DNS=
+        else
+            DNS_TARGET=$WG_DNS
+        fi
     fi
     TUN=wg0
     # Kernel WireGuard sends from a kernel socket, so no cgroup can name it.
