@@ -3243,10 +3243,6 @@
     "text": "{methods} (мин. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Панель провайдера",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Удалить с этой машины",
     "source": "b28ddc016f02"
@@ -5766,10 +5762,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Учётные данные выше запускают сервис. Чтобы также видеть его <strong>баланс</strong> на панели, после развёртывания добавьте учётные данные для отслеживания заработка в разделе <a {attrs}>«Настройки» → «Сбор заработка»</a>. Это необязательно — сервис зарабатывает в любом случае.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Панель",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Развернуть {name}",
@@ -11304,8 +11296,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Ссылки регистрации могут содержать реферальный код, поддерживающий CashPilot без затрат для вас. Рядом с каждой реферальной ссылкой есть обычная ссылка.",
-    "source": "c3767ade47c9"
+    "text": "Ссылки регистрации могут содержать реферальный код, поддерживающий CashPilot без затрат для вас.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Оценка {grade}",
@@ -12318,14 +12310,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Обычная ссылка",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Открыть сайт провайдера без реферального кода",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "Справочник API",

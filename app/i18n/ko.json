@@ -3243,10 +3243,6 @@
     "text": "{methods}(최소 {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "제공업체 대시보드",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "이 머신에서 제거",
     "source": "b28ddc016f02"
@@ -5766,10 +5762,6 @@
   "app.wiz.collector_notice_html": {
     "text": "위의 자격 증명은 서비스를 실행하는 데 쓰입니다. 대시보드에서 <strong>잔액</strong>도 보려면, 배포 후 <a {attrs}>설정 → 수익 수집</a>에서 수익 추적 자격 증명을 추가하십시오. 이는 선택 사항이며, 서비스는 어느 쪽이든 수익을 냅니다.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "대시보드",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "{name} 배포",
@@ -11304,8 +11296,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "가입 링크에는 추가 비용 없이 CashPilot을 지원하는 추천 코드가 포함될 수 있습니다. 추천 링크가 있는 모든 공급자 옆에는 일반 링크도 제공됩니다.",
-    "source": "c3767ade47c9"
+    "text": "가입 링크에는 추가 비용 없이 CashPilot을 지원하는 추천 코드가 포함될 수 있습니다.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "등급 {grade}",
@@ -12318,14 +12310,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "일반 링크 사용",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "추천 코드 없이 제공업체 웹사이트 열기",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "API 참조",

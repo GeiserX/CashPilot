@@ -3243,10 +3243,6 @@
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Panel dostawcy",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Usuń z tej maszyny",
     "source": "b28ddc016f02"
@@ -5766,10 +5762,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Powyższe dane logowania uruchamiają usługę. Aby widzieć w panelu także jej <strong>saldo</strong>, po wdrożeniu dodaj dane logowania do śledzenia zarobków w <a {attrs}>Ustawienia → Zbieranie zarobków</a>. To opcjonalne — usługa zarabia tak czy inaczej.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Panel",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Wdróż {name}",
@@ -11304,8 +11296,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Linki rejestracji mogą zawierać kod polecający wspierający CashPilot bez żadnych kosztów dla Ciebie. Obok każdego linku polecającego znajduje się też zwykły link.",
-    "source": "c3767ade47c9"
+    "text": "Linki rejestracji mogą zawierać kod polecający wspierający CashPilot bez żadnych kosztów dla Ciebie.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Ocena {grade}",
@@ -12318,14 +12310,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Użyj zwykłego linku",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Otwórz stronę dostawcy bez kodu polecającego",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "Dokumentacja API",

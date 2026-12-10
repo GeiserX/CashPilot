@@ -395,8 +395,6 @@ def onboarding_signup_providers() -> list[dict[str, object]]:
         unknowns = int(rating.get("unknown_count") or 0)
 
         has_referral = bool(ref.get("code") and ref.get("signup_url"))
-        website = str(svc.get("website") or "")
-        plain_url = website if (has_referral and website and website != signup_url) else ""
         bonus = ref.get("bonus") if isinstance(ref.get("bonus"), dict) else {}
         referee_bonus = str(bonus.get("referee") or "").strip() if has_referral else ""
 
@@ -410,8 +408,6 @@ def onboarding_signup_providers() -> list[dict[str, object]]:
                     "category": svc.get("category") or "",
                     "grade": grade if rated else "",
                     "signup_url": signup_url,
-                    "plain_url": plain_url,
-                    "has_referral": has_referral,
                     "referee_bonus": referee_bonus,
                     "code_entry": str(ref.get("code_entry") or "").strip(),
                 },

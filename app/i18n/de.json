@@ -3243,10 +3243,6 @@
     "text": "{methods} (mind. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dashboard des Anbieters",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Von diesem Rechner entfernen",
     "source": "b28ddc016f02"
@@ -5766,10 +5762,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Die Zugangsdaten oben betreiben den Dienst. Um auch sein <strong>Guthaben</strong> im Dashboard zu sehen, füge nach der Bereitstellung Zugangsdaten für die Einnahmen-Erfassung unter <a {attrs}>Einstellungen → Einnahmen-Erfassung</a> hinzu. Das ist optional — der Dienst verdient so oder so.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Dashboard",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "{name} bereitstellen",
@@ -11304,8 +11296,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Registrierungslinks können einen Empfehlungscode enthalten, der CashPilot ohne Kosten für dich unterstützt. Neben jedem Empfehlungslink steht auch ein einfacher Link.",
-    "source": "c3767ade47c9"
+    "text": "Registrierungslinks können einen Empfehlungscode enthalten, der CashPilot ohne Kosten für dich unterstützt.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Note {grade}",
@@ -12318,14 +12310,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Direkten Link nutzen",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Anbieter-Website ohne Empfehlungscode öffnen",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "API-Referenz",
