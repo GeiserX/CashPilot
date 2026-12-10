@@ -43,9 +43,9 @@ Peer2Profit monetizes unused internet bandwidth by routing legitimate traffic th
 
 Not possible: peer2profit.com no longer resolves.
 
-### 2. Deploy with CashPilot
+### 2. Deploy with CashPilotClub { #2-deploy-with-cashpilot }
 
-You can't. CashPilot hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
+You can't. CashPilotClub hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
 
 ## Docker Configuration
 

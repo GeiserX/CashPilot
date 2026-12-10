@@ -38,7 +38,7 @@ Nodle uses smartphone Bluetooth to create IoT infrastructure. The app passively 
 
 Download the Nodle app from [Google Play](https://play.google.com/store/apps/details?id=io.nodle.cash) or [App Store](https://apps.apple.com/app/nodle-cash/id1480763553). There is no Docker image — Nodle is mobile-only and uses your phone's Bluetooth to detect nearby IoT devices.
 
-To join through the CashPilot invite, open [the invite link](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) on your phone, install Nodle from there, then open the link again so the app reads the invite.
+To join through the CashPilotClub invite, open [the invite link](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) on your phone, install Nodle from there, then open the link again so the app reads the invite.
 
 ### 2. Create a wallet
 

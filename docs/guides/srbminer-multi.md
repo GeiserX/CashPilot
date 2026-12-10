@@ -4,7 +4,7 @@
 >
 > **Website:** [github.com/doktor83/SRBMiner-Multi](https://github.com/doktor83/SRBMiner-Multi)
 
-SRBMiner-Multi mines Pearl, Zano or Ravencoin with one NVIDIA GPU. CashPilot
+SRBMiner-Multi mines Pearl, Zano or Ravencoin with one NVIDIA GPU. CashPilotClub
 runs it on a Linux amd64 Docker worker. Choose a pool and enter your public
 payout address. Keep your wallet keys and recovery phrase in your wallet.
 
@@ -21,14 +21,14 @@ payout address. Keep your wallet keys and recovery phrase in your wallet.
   Zano (`progpow_zano`) and Ravencoin (`kawpow`).
   [SRBMiner-Multi fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md)
 - The miner is closed source, and its license does not let us ship it in the
-  image. The [CashPilot image](https://github.com/GeiserX/CashPilot/tree/main/images/srbminer-multi)
+  image. The [CashPilotClub image](https://github.com/GeiserX/CashPilot/tree/main/images/srbminer-multi)
   downloads the official release from GitHub at first start. It checks the
   archive and the executable against SHA-256 values we pinned. The worker
   needs outbound HTTPS to GitHub and its release asset host.
 - HeroMiners is the default Pearl pool. It charges a 1% pool fee, checks
   payouts every hour and pays from 1 PRL.
   [HeroMiners Pearl pool configuration](https://pearl.herominers.com/api/stats)
-- The pool holds the balance until it pays your wallet. CashPilot does not
+- The pool holds the balance until it pays your wallet. CashPilotClub does not
   read Pearl pool balances yet. Check the balance on the pool's site.
 - Check your hosting contract before mining on a rented server. Hetzner Cloud,
   for example, prohibits mining. [Hetzner Cloud terms](https://www.hetzner.com/legal/cloud-server/)
@@ -67,9 +67,9 @@ uses about 101 kWh. At $0.20/kWh that costs about $20 a month. Compare that
 cost with what the pool credits you. The Pearl price, the network difficulty
 and your hashrate all change.
 
-On the Fleet page, enter the machine's total draw while it mines. CashPilot
+On the Fleet page, enter the machine's total draw while it mines. CashPilotClub
 uses it for the machine's cost. The SRBMiner-Multi row shows its own
-electricity cost as unknown, because CashPilot cannot split one machine's draw
+electricity cost as unknown, because CashPilotClub cannot split one machine's draw
 between its GPU and its other services.
 
 ## Troubleshooting
@@ -78,12 +78,12 @@ between its GPU and its other services.
   Install the NVIDIA Container Toolkit and restart Docker.
 - **`download failed`.** The worker cannot reach GitHub. Allow outbound HTTPS
   to `github.com` and its release asset host, then restart the miner.
-- **`SHA-256 mismatch`.** The downloaded file is not the release CashPilot
+- **`SHA-256 mismatch`.** The downloaded file is not the release CashPilotClub
   pinned. The miner does not start. Update the worker's catalog, and report
   it if the error stays.
-- **The container stops at once with an empty log outside CashPilot.** The
+- **The container stops at once with an empty log outside CashPilotClub.** The
   miner quits without a message when it runs as the container's first
-  process. CashPilot's worker and its Compose export start it behind Docker's
+  process. CashPilotClub's worker and its Compose export start it behind Docker's
   init. In a Compose file of your own, add `init: true` to the service. With
   `docker run`, add `--init`.
 - **The pool never connects.** Check the host and port. Some DNS filters

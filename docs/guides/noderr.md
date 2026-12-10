@@ -8,7 +8,7 @@
 
 Noderr Micronodes is the free entry tier of the Noderr Protocol on Base. A micronode runs on a spare Android phone, a Windows PC, a Mac, a Linux box (including a Raspberry Pi) or a Chromium browser. It can share part of your internet connection with the network and earn NODR. Sharing is off unless you turn it on. When it is on, sites other people visit through your node see your IP address.
 
-CashPilot only lists this service. It does not deploy it, run it or read its balance. You install the client yourself from the official download page and keep track of it there.
+CashPilotClub only lists this service. It does not deploy it, run it or read its balance. You install the client yourself from the official download page and keep track of it there.
 
 ## Earning Estimates
 
@@ -18,7 +18,7 @@ CashPilot only lists this service. It does not deploy it, run it or read its bal
 | Payout methods | crypto (NODR, on Base) |
 | Minimum payout | Not documented |
 
-The network is still a testnet. The provider publishes this reward rule: up to 0.1 NODR for each hour your node is online and sharing for at least 45 minutes, if its wallet holds the Utility NFT, and up to 2.4 NODR a day per wallet. Rewards are paid in batches, a new wallet waits 7 days for its first payout, and a batch can be lower if its budget is reached. Testnet NODR has no market value, so CashPilot counts it as $0.
+The network is still a testnet. The provider publishes this reward rule: up to 0.1 NODR for each hour your node is online and sharing for at least 45 minutes, if its wallet holds the Utility NFT, and up to 2.4 NODR a day per wallet. Rewards are paid in batches, a new wallet waits 7 days for its first payout, and a batch can be lower if its budget is reached. Testnet NODR has no market value, so CashPilotClub counts it as $0.
 
 ## Requirements
 
@@ -57,11 +57,11 @@ The provider says wallet keys stay on the device. Wallet addresses and TrustFing
 4. Keep it running. On Windows leave **Keep node running** on (it is on from the first start) so it survives a reboot; on Linux the installer starts the node at boot; on Android disable battery optimisation for the app and, to share its carrier connection, leave mobile data on.
 5. Rewards arrive in the node wallet in batches designed to run weekly. To see your totals, connect the node wallet at [dapp.noderr.xyz/nodes](https://dapp.noderr.xyz/nodes).
 
-There is nothing to add in CashPilot. The service shows in the catalog with its signup link and no deploy button.
+There is nothing to add in CashPilotClub. The service shows in the catalog with its signup link and no deploy button.
 
 ## Referral
 
-CashPilot uses the plain Micronodes download link without a referral code. The project confirmed in October 2026 that the download page has no invite parameter.
+CashPilotClub uses the plain Micronodes download link without a referral code. The project confirmed in October 2026 that the download page has no invite parameter.
 
 ## Sources
 

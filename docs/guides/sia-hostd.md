@@ -51,16 +51,16 @@ Sia hosting is permissionless. There is no signup, no account and no API key, an
 
 A 12-word BIP-39 seed phrase controls the node's wallet. Anyone with the phrase controls the funds, and the phrase is the only way to reach them if the machine is lost.
 
-CashPilot keeps the phrase in one place only: the file `hostd.yml` in hostd's own data volume, on the machine that runs the node. It is not in CashPilot's database, not in the container's settings (`docker inspect`), not in the logs and not in a CashPilot backup of its own data. hostd reads it from that file.
+CashPilotClub keeps the phrase in one place only: the file `hostd.yml` in hostd's own data volume, on the machine that runs the node. It is not in CashPilotClub's database, not in the container's settings (`docker inspect`), not in the logs and not in a CashPilotClub backup of its own data. hostd reads it from that file.
 
 When you deploy, you pick one of two options:
 
-- **Create a new wallet.** The worker on that machine runs hostd's own `hostd seed` command, offline, and writes the phrase into the file. The dashboard shows the phrase and the wallet address once. Write the words down, then type three of them back to confirm. CashPilot does not keep a copy, so after you close that window, the only ways to see the phrase again are your written copy and **Show seed phrase**.
-- **Use a wallet I already have.** Paste its 12 words. CashPilot checks them (the words and the checksum), sends them to that one worker, and writes them into the file. It keeps no copy.
+- **Create a new wallet.** The worker on that machine runs hostd's own `hostd seed` command, offline, and writes the phrase into the file. The dashboard shows the phrase and the wallet address once. Write the words down, then type three of them back to confirm. CashPilotClub does not keep a copy, so after you close that window, the only ways to see the phrase again are your written copy and **Show seed phrase**.
+- **Use a wallet I already have.** Paste its 12 words. CashPilotClub checks them (the words and the checksum), sends them to that one worker, and writes them into the file. It keeps no copy.
 
 To see the phrase later, open the service and click **Show seed phrase** on the machine's row. It asks for your password, reads the phrase from the node's file, and writes an entry in the activity log (without the phrase). It allows a few reveals per hour.
 
-A redeploy or an update keeps the wallet in the file. CashPilot never replaces a wallet: to change wallets, remove the service with its data, then deploy again.
+A redeploy or an update keeps the wallet in the file. CashPilotClub never replaces a wallet: to change wallets, remove the service with its data, then deploy again.
 
 ### 3. Port forwarding
 
@@ -69,17 +69,17 @@ Forward these ports through your router or firewall to the machine running the n
 - **TCP 9981**: Sia consensus, the node's peer-to-peer sync with the network.
 - **TCP and UDP 9984**: RHP4, the protocol renters use to form contracts and move data (SiaMux on TCP, QUIC on UDP).
 
-Do not forward 9980. CashPilot binds the dashboard to `127.0.0.1` on the host, as Sia's own Docker guide does, because its API can spend the wallet.
+Do not forward 9980. CashPilotClub binds the dashboard to `127.0.0.1` on the host, as Sia's own Docker guide does, because its API can spend the wallet.
 
-### 4. Deploy with CashPilot
+### 4. Deploy with CashPilotClub { #4-deploy-with-cashpilot }
 
-In CashPilot, click **Add** on the **Sia (hostd)** row in **Catalog** (or use **+ Add service**). It asks for:
+In CashPilotClub, click **Add** on the **Sia (hostd)** row in **Catalog** (or use **+ Add service**). It asks for:
 
 - **Wallet**: a new wallet, or the seed phrase of one you have (step 2). Your own phrase goes to one box at a time, because one wallet must not run on two nodes. A new wallet on several boxes makes one wallet per box.
 - **Dashboard password**: any long passphrase. It protects the web UI and the local API.
 - **Storage directory**: a host path on your largest disk where renter data will live, for example `/srv/sia`.
 
-Pick the boxes under **Deploy to** and click **Deploy Sia (hostd)**. CashPilot keeps the consensus and host databases on a named volume and mounts the storage directory at `/storage` in the container.
+Pick the boxes under **Deploy to** and click **Deploy Sia (hostd)**. CashPilotClub keeps the consensus and host databases on a named volume and mounts the storage directory at `/storage` in the container.
 
 ### 5. Fund the wallet, configure the host and wait
 
@@ -100,7 +100,7 @@ Renters start sending data over days to weeks as your host builds a reliability 
 
 ### Deployments made before the seed file
 
-A deployment made by an older CashPilot passed the phrase as `HOSTD_WALLET_SEED` and kept it in CashPilot's database. On its next redeploy or update, the worker writes that phrase into `/data/hostd.yml`, recreates the container without the variable, and CashPilot deletes its stored copy. If the file already holds a phrase, the file wins, as it already does in hostd. The worker must be updated first: until then, the deployment keeps running the old way, and a new wallet on that worker is refused.
+A deployment made by an older CashPilotClub passed the phrase as `HOSTD_WALLET_SEED` and kept it in CashPilotClub's database. On its next redeploy or update, the worker writes that phrase into `/data/hostd.yml`, recreates the container without the variable, and CashPilotClub deletes its stored copy. If the file already holds a phrase, the file wins, as it already does in hostd. The worker must be updated first: until then, the deployment keeps running the old way, and a new wallet on that worker is refused.
 
 ## Docker Configuration
 
@@ -120,7 +120,7 @@ A deployment made by an older CashPilot passed the phrase as `HOSTD_WALLET_SEED`
 - **Collateral is locked, not spent.** It returns when a contract completes. If the node goes offline or loses renter data and misses a storage proof, it loses that contract's collateral and its revenue. Keep a small SC balance in the wallet too: a proof that cannot pay its fee is a missed proof.
 - **Two kinds of state, two kinds of loss.** The `/data` volume holds the seed phrase (`hostd.yml`), the wallet database, host settings and contract state. Losing it loses the node's identity, and the phrase you wrote down is then the only recovery path for funds. The `/storage` directory holds renter data. Losing it fails storage proofs and forfeits the collateral locked against those contracts.
 - **Earnings scale with data stored, not disk offered.** Offering 4TB earns nothing until renters fill it.
-- **No collector yet.** hostd exposes a local REST API on port 9980 (`/api/wallet`, `/api/metrics`, `/api/settings`) that a future CashPilot collector can read, the same way the Storj collector reads the storagenode dashboard. Until then the balance is in the hostd dashboard.
+- **No collector yet.** hostd exposes a local REST API on port 9980 (`/api/wallet`, `/api/metrics`, `/api/settings`) that a future CashPilotClub collector can read, the same way the Storj collector reads the storagenode dashboard. Until then the balance is in the hostd dashboard.
 
 ## Sources
 

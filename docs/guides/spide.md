@@ -45,6 +45,6 @@ Sign up at [Spide](https://spide.network/register.html?f3bc51).
 
 Install the Spide client on Windows or Linux.
 
-### 3. CashPilot
+### 3. CashPilotClub { #3-cashpilot }
 
-There is no Docker image, so CashPilot cannot deploy Spide, and its catalog row has only a **Visit** link. CashPilot has no earnings collector for it either; check your balance on the Spide dashboard.
+There is no Docker image, so CashPilotClub cannot deploy Spide, and its catalog row has only a **Visit** link. CashPilotClub has no earnings collector for it either; check your balance on the Spide dashboard.

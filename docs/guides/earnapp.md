@@ -6,7 +6,7 @@
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
-!!! danger "EarnApp prohibits the way CashPilot runs it: read this first"
+!!! danger "EarnApp prohibits the way CashPilotClub runs it: read this first"
 
     EarnApp's help centre states: **"Installing EarnApp on Virtual Machines
     (VMs), Docker containers, or hosting services is strictly prohibited."** It
@@ -15,14 +15,14 @@
     that your **account is terminated without prior notice** and any **pending
     payments are cancelled**.
 
-    CashPilot deploys every service as a Docker container, usually on a home
-    server. **Deploying EarnApp through CashPilot means knowingly accepting that
+    CashPilotClub deploys every service as a Docker container, usually on a home
+    server. **Deploying EarnApp through CashPilotClub means knowingly accepting that
     risk.** This guide is kept so the decision is an informed one, not so the
     risk is hidden behind a signup link.
 
     EarnApp does support ordinary desktops, laptops, phones and Raspberry Pi via
     its own installer. If you want to earn with it, that is the route that does
-    not put your account and balance at risk, and CashPilot cannot manage it.
+    not put your account and balance at risk, and CashPilotClub cannot manage it.
 
 ## Description
 
@@ -73,9 +73,9 @@ echo sdk-node-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 
 Use a new UUID on every machine. Two containers with the same UUID count as one device.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **EarnApp** row, or click **+ Add service** in the top bar and pick it there. Paste the UUID into **Node UUID** and click **Deploy EarnApp**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **EarnApp** row, or click **+ Add service** in the top bar and pick it there. Paste the UUID into **Node UUID** and click **Deploy EarnApp**.
 
 ### 4. Link the device to your account
 
@@ -101,7 +101,7 @@ Link again whenever you redeploy with a new UUID. A redeploy that keeps the UUID
 
 ## Docker Configuration
 
-- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, CashPilot's own image
+- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, CashPilotClub's own image
 - **Platforms:** linux/amd64, linux/arm64, linux/arm/v7
 
 The image holds no Bright Data code. At first start it downloads the pinned EarnApp build
@@ -111,7 +111,7 @@ lowercase hex characters, which is what `earnapp showid` prints. If `earnapp run
 image restarts it inside the same container and says so in the log: the container itself
 keeps running. EarnApp never gives memory back and grows with its traffic, so the image also
 restarts `earnapp run` once it uses three quarters of the container's memory limit: 192 MB
-under the 256 MB CashPilot sets. A device moved from `fazalfarhan01/earnapp:lite` keeps its
+under the 256 MB CashPilotClub sets. A device moved from `fazalfarhan01/earnapp:lite` keeps its
 UUID and volume.
 
 One exception to the pin: Bright Data's CDN keeps only the build its installer serves today.
@@ -122,7 +122,7 @@ https://github.com/GeiserX/CashPilot/blob/main/images/earnapp/README.md
 
 If you need another image, put it in the deploy form's **Advanced** box. For `venatum/earnapp`
 only the `lite` tag works: `venatum/earnapp` (`latest`) and `venatum/earnapp:debian` boot
-systemd and need a privileged container, so CashPilot refuses them, as it refuses any image
+systemd and need a privileged container, so CashPilotClub refuses them, as it refuses any image
 that boots an init system.
 
 ### Environment Variables

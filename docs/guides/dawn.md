@@ -42,9 +42,9 @@ Install the [DAWN Validator extension](https://chromewebstore.google.com/detail/
 
 <small>Referral code and link: the CashPilot maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub { #2-run-it-outside-cashpilot }
 
-CashPilot cannot deploy Dawn Internet. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Keep the extension running and logged in. CashPilot does not read Dawn Internet earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Dawn Internet. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Keep the extension running and logged in. CashPilotClub does not read Dawn Internet earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

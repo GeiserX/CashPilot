@@ -123,7 +123,7 @@ def render_index(services: list[dict]) -> str:
         "",
         "# Service guides",
         "",
-        "Setup and configuration for every service CashPilot supports.",
+        "Setup and configuration for every service CashPilotClub supports.",
         "",
         f"**{len(services)} services** across {len(grouped)} categories. "
         "The table is sortable — click a heading to reorder it.",
@@ -181,8 +181,8 @@ def render_index(services: list[dict]) -> str:
     out += [
         "## Not a service guide",
         "",
-        "- [Prometheus metrics](prometheus-metrics.md) — what CashPilot exports for scraping.",
-        "- [Livepeer Open Pool](livepeer-open-pool.md) — guide only; why CashPilot does not deploy it as a catalog container.",
+        "- [Prometheus metrics](prometheus-metrics.md) — what CashPilotClub exports for scraping.",
+        "- [Livepeer Open Pool](livepeer-open-pool.md) — guide only; why CashPilotClub does not deploy it as a catalog container.",
         "",
     ]
     return "\n".join(out)

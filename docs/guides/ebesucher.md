@@ -45,6 +45,6 @@ Sign up at [Ebesucher](https://www.ebesucher.com/?ref=geiserx).
 
 Install the Ebesucher surfbar browser extension; it is the only client.
 
-### 3. CashPilot
+### 3. CashPilotClub { #3-cashpilot }
 
-There is no Docker image, so CashPilot cannot deploy Ebesucher, and its catalog row has only a **Visit** link. CashPilot has no earnings collector for it either; check your balance on the Ebesucher dashboard.
+There is no Docker image, so CashPilotClub cannot deploy Ebesucher, and its catalog row has only a **Visit** link. CashPilotClub has no earnings collector for it either; check your balance on the Ebesucher dashboard.

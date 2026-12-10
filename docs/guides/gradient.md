@@ -46,9 +46,9 @@ Sign up at [Gradient Network](https://app.gradient.network/signup?referralCode=Y
 
 <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
-### 2. Not available in CashPilot
+### 2. Not available in CashPilotClub { #2-not-available-in-cashpilot }
 
-CashPilot hides Gradient Network from the catalog, because its catalog status is **Broken**: Sentry Nodes earn no rewards since 28 August 2025. The catalog has no Docker image for it either.
+CashPilotClub hides Gradient Network from the catalog, because its catalog status is **Broken**: Sentry Nodes earn no rewards since 28 August 2025. The catalog has no Docker image for it either.
 
 ## Docker Configuration
 

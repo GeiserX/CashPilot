@@ -58,9 +58,9 @@ Download the Beacon for your device from [teneo-protocol.ai/beacon](https://tene
 
 For a Raspberry Pi or a home server, use the [Beacon CLI](https://teneo-protocol.ai/beacon/cli) instead. Run `teneo-beacon`, scan the QR code with your phone while you are signed in at the Hub, and confirm.
 
-### 3. Run it outside CashPilot
+### 3. Run it outside CashPilotClub { #3-run-it-outside-cashpilot }
 
-CashPilot cannot deploy Teneo Protocol. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. CashPilot does not read Teneo Protocol earnings either, so check your Points and Fragments in the [Expedition Hub](https://hub.teneo.pro).
+CashPilotClub cannot deploy Teneo Protocol. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. CashPilotClub does not read Teneo Protocol earnings either, so check your Points and Fragments in the [Expedition Hub](https://hub.teneo.pro).
 
 ### 4. Bind a wallet for the USDC prizes
 
