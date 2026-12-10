@@ -1,5 +1,5 @@
 ---
-source_hash: a9cc5795c4bd
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Confira as contribuições aceitas na página do pool.
+Confira as participações aceitas nas estatísticas do Kryptex Pool para seu nome de usuário de mineração.
 
 - Taxa do minerador 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Taxa do pool Kryptex 2% (PROP). Pagamento mínimo na moeda nativa 200 XTM.
