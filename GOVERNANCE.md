@@ -26,6 +26,8 @@ CashPilotClub is licensed under GPL-3.0, so anyone may fork it and keep it going
 
 If the maintainer can no longer maintain the project, the maintainer will hand the repositories, the Docker Hub images and the domain to a contributor who has a track record here and wants the role. If nobody does, the repositories will be archived with a note in the README that says so, so that users are not left running an unmaintained stack without knowing it.
 
+This plan depends on the maintainer being able to act. Today nobody else holds admin access to the repositories, the Docker Hub images or the domain. If the maintainer cannot act at all, nobody can transfer or archive them, and the project continues only through forks. When a second maintainer joins (see Maintainer above), they will also get the access needed to transfer or archive the project.
+
 ## Changes to this file
 
 Changes to this file go through a pull request like any other change.
