@@ -3,12 +3,12 @@
 Some providers take back money that sits too long. A balance can expire after
 months with no activity. A claim window can close. A provider can ban an
 account, stop paying or shut down while your balance is still there.
-CashPilot already reads most of what it needs to see these coming. The
+CashPilotClub already reads most of what it needs to see these coming. The
 **Money waiting** panel on the dashboard shows what to do and by when, and
 your notification channels get a push before each deadline. A reminder with a
 fixed date, such as a claim window, also shows in the dashboard bell.
 
-CashPilot never claims or withdraws anything for you. Each reminder links to
+CashPilotClub never claims or withdraws anything for you. Each reminder links to
 the provider's own page, and you act there.
 
 ## What it reminds you about
@@ -27,17 +27,17 @@ row's **More** menu opens it.
 | Bitping | Withdraw your balance | 12 months after the last withdrawal |
 | Salad | Earn some Reward Points, or spend your balance | 12 months after the balance last grew. Spending part of it does not reset this. |
 
-**Cash-out.** CashPilot tells you when a balance reaches the provider's
+**Cash-out.** CashPilotClub tells you when a balance reaches the provider's
 minimum. This applies to every service it collects from, except services that
 pay out by themselves. A balance must also be worth at least $5, so a provider
 with a 5-cent minimum does not nag at the first cent. When the provider's
-minimum is higher, the provider's minimum applies. When CashPilot cannot
+minimum is higher, the provider's minimum applies. When CashPilotClub cannot
 convert the minimum or the balance, it shows nothing. It never guesses that
 you can withdraw.
 
 **Credential expiry.** You get a push before a saved token or cookie expires.
-CashPilot uses the expiry date the credential itself states. When it states
-none, CashPilot uses the usual lifetime of that kind of credential, counted
+CashPilotClub uses the expiry date the credential itself states. When it states
+none, CashPilotClub uses the usual lifetime of that kind of credential, counted
 from the day you saved it. Owners already see it under **Needs attention**,
 with a **Renew** button, so the panel does not repeat it. Only owners get
 credential reminders from the API, the same as the credential health check.
@@ -45,7 +45,7 @@ A credential the provider rejected is already in the bell and already pushed,
 so it does not push again.
 
 **Your yearly income export.** From 1 to 31 January, owners get a reminder to
-download the previous calendar year's income export if CashPilot recorded
+download the previous calendar year's income export if CashPilotClub recorded
 income for that year. [Income export for taxes](income-export.md#the-yearly-reminder)
 explains when to download it.
 
@@ -75,18 +75,18 @@ bell.
 
 ## Dates and "or earlier"
 
-The activity clocks count from what CashPilot recorded:
+The activity clocks count from what CashPilotClub recorded:
 
 - the last time the balance grew,
 - the last payout,
 - or the first reading at or above the minimum.
 
-Sometimes the clock started before CashPilot's first reading. Then the real
-deadline may be earlier than CashPilot can see, and the row says
+Sometimes the clock started before CashPilotClub's first reading. Then the real
+deadline may be earlier than CashPilotClub can see, and the row says
 "by 3 Oct 2027 or earlier".
 
-CashPilot deletes earnings history after 400 days, and the Honeygain clock
-runs for 730 days. So CashPilot stores each clock start the first time it
+CashPilotClub deletes earnings history after 400 days, and the Honeygain clock
+runs for 730 days. So CashPilotClub stores each clock start the first time it
 sees one, and keeps it after the history behind it is gone. A payout resets
 the clock, except where the provider counts earning only. Salad is one: a
 payout that leaves a balance does not reset its 12 months.
@@ -138,11 +138,11 @@ place they show.
   reminder first seen 5 days before its due day pushes once, with 5 days left.
 - Pushes wait for the end of quiet hours, which run from 21:00 to 09:00 unless
   you change them in **Settings** > **Notifications**
-  ([what each choice does](configuration.md#notifications)). CashPilot uses the
+  ([what each choice does](configuration.md#notifications)). CashPilotClub uses the
   first owner's timezone from Settings, then the container's `TZ`, then UTC.
-  At the first check after quiet hours, CashPilot sends the current warning if
+  At the first check after quiet hours, CashPilotClub sends the current warning if
   the reminder is still active. If quiet hours last past a fixed deadline's
-  date, CashPilot drops the reminder without sending the waiting push.
+  date, CashPilotClub drops the reminder without sending the waiting push.
 - When more than 3 pushes are due at once, you get one summary instead. This
   happens on the day you upgrade, when every balance over its minimum shows up
   together.
@@ -157,7 +157,7 @@ place they show.
 
 Rules live in each service's YAML file, under `obligations:`.
 `services/_schema.yml` documents the fields. Add a rule only when the
-provider's own terms or docs state it, and when CashPilot can see the signal it
+provider's own terms or docs state it, and when CashPilotClub can see the signal it
 depends on. A rule's link must be on the service's own domain, because fake
 claim sites exist for exactly these services. CI fails on an invalid rule, and
 on a dated rule more than 30 days past.

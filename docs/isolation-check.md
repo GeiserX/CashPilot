@@ -10,7 +10,7 @@ So the goal is narrow: earners may reach the internet, and nothing else. Not
 your LAN, not the host, not your VPN or overlay network (Tailscale, ZeroTier,
 WireGuard), not cloud metadata.
 
-A CashPilot worker fences its earners by default
+A CashPilotClub worker fences its earners by default
 ([LAN isolation by default](isolation.md#lan-isolation-by-default)). The
 platform notes below are for running your own rules with
 `CASHPILOT_CONTAINER_NETWORK`, for upgraded installs not switched over yet, and
@@ -98,7 +98,7 @@ sudo nsenter -t "$PID" -n curl -m 3 -sS http://192.168.1.1/
 
 ## 2. Fix it, by platform
 
-What CashPilot's own fence has been tested on:
+What CashPilotClub's own fence has been tested on:
 
 | Platform | Default fence |
 |---|---|
@@ -172,7 +172,7 @@ that list often starts with `100.100.100.100`. Dropped, every lookup waits about
 four seconds before Docker tries the next server; we measured exactly that. Two
 ways out:
 
-- Let CashPilot give earners public DNS servers. Containers it deploys onto
+- Let CashPilotClub give earners public DNS servers. Containers it deploys onto
   `CASHPILOT_CONTAINER_NETWORK` get `1.1.1.1` and `9.9.9.9`
   ([details](home-network-security.md#name-lookups-need-a-resolver-the-rules-allow)).
   Containers deployed before you set it keep the old list until their next
@@ -275,7 +275,7 @@ update can replace Docker and its rules.
 
 ### Docker Desktop on Windows and macOS
 
-CashPilot's own fence writes its table inside Docker Desktop's VM, where the
+CashPilotClub's own fence writes its table inside Docker Desktop's VM, where the
 containers' bridge lives, so it does not need the host firewall. The rest of
 this section is for running without it.
 
@@ -297,7 +297,7 @@ earner reaches before and after.
 
 ### Mysterium
 
-After 2.0.6 a Mysterium node CashPilot deploys runs in its own network
+After 2.0.6 a Mysterium node CashPilotClub deploys runs in its own network
 namespace on `cashpilot-isolated`, like every other earner, with its UDP range
 published ([Mysterium on the fenced bridge](isolation.md#mysterium-on-the-fenced-bridge)).
 Its customers' traffic arrives through WireGuard interfaces inside that
@@ -307,7 +307,7 @@ and **Check isolation** reads both.
 
 **The host's fence, and a red line for the old setup.** The check fails with
 "These containers hold firewall capabilities in this host's own network
-namespace" for any CashPilot container on host networking that holds
+namespace" for any CashPilotClub container on host networking that holds
 `NET_ADMIN` or `SYS_ADMIN`, or runs privileged. Such a container can rewrite
 the host's firewall, so no probe result can make it safe. A node deployed
 through 2.0.6 shows it until you redeploy it from the dashboard (UPGRADING.md).
@@ -336,12 +336,12 @@ backend").
 **The node's own list.** Mysterium blocks some destinations for its customers
 itself. Its default list is `10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
 127.0.0.0/8`, which leaves out link-local addresses and the 100.64.0.0/10 range
-that Tailscale uses. Since 1.46.0 CashPilot's catalog starts the node with the
+that Tailscale uses. Since 1.46.0 CashPilotClub's catalog starts the node with the
 full list, `--firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16`.
 A node deployed before that keeps the default list until you redeploy it from
 the dashboard; the identity lives in its data volume and is kept. Inside its
 own namespace the list stays as a second layer behind the host's fence. For a node
-you run outside CashPilot, add the ranges in its config file
+you run outside CashPilotClub, add the ranges in its config file
 (`/var/lib/mysterium-node/config-mainnet.toml` inside the container) and
 restart it:
 
@@ -364,7 +364,7 @@ one you run yourself that way) has them on the host:
 `sudo iptables -t nat -S MYST` (Unraid: `iptables-nft`).
 
 **A node you run yourself on host networking.** Everything from here on is
-for a node outside CashPilot that still shares the host's network. Prefer the
+for a node outside CashPilotClub that still shares the host's network. Prefer the
 setup above: on the host's network the node holds `NET_ADMIN` in the host's own
 namespace and can rewrite any rule below. The node's list only applies while
 the node is running and configured. Add these lines to the end of the `mangle` script. The

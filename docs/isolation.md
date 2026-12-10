@@ -13,7 +13,7 @@ enforcement. That is not a bug in these services; it is what they sell.
 Assistant, your NAS shares, your media server, your password manager. Those sit
 on the same network you just handed a closed-source container.
 
-CashPilot cannot fix the first. Selling that egress is the product, and blocking
+CashPilotClub cannot fix the first. Selling that egress is the product, and blocking
 it would break the thing you installed this to do. What it says instead is the
 truth, before you deploy, rather than in an FAQ nobody opens.
 
@@ -125,7 +125,7 @@ only its own:
   list changes. When a box's IP lookup fails, the dashboard keeps that box's
   last address on the list. Phones are left out: on mobile data a phone reports its
   carrier's address, which changes as it moves.
-- **Lines with no CashPilot box.** List them on each worker in
+- **Lines with no CashPilotClub box.** List them on each worker in
   `CASHPILOT_FENCE_EXITS`: public IPv4 addresses and host names, separated by
   commas, for example `CASHPILOT_FENCE_EXITS=203.0.113.9,office.duckdns.org`.
   The worker looks up each name before every fence run: every 5 minutes and
@@ -176,7 +176,7 @@ lists one `egress-<IP>` rule for each of your lines, and one `tunnel-` rule for
 each proxy tunnel that needs one. On an `iptables-legacy` host, run
 `iptables-legacy -t mangle -S CP-FWD` instead. The worker's log line
 `Isolation: mode on, fence applied` says the fence runs on that box. With
-`CASHPILOT_CONTAINER_NETWORK` set, the log says `mode operator`, and CashPilot
+`CASHPILOT_CONTAINER_NETWORK` set, the log says `mode operator`, and CashPilotClub
 writes none of these drops: your own rules must drop your lines' public IPs
 ([Drop your own public IPs too](#drop-your-own-public-ips-too) shows how).
 
@@ -184,11 +184,11 @@ writes none of these drops: your own rules must drop your lines' public IPs
 
 | Mode | When | What happens |
 |---|---|---|
-| on | a new install, `CASHPILOT_ISOLATION=on`, the `cashpilot-isolated` network CashPilot created exists, an earner is still bound to it after Unraid removed it, or the worker recorded it in `.isolation_on` in its data folder (`CASHPILOT_DATA_DIR`, `/data` by default) | earners join the fenced network |
+| on | a new install, `CASHPILOT_ISOLATION=on`, the `cashpilot-isolated` network CashPilotClub created exists, an earner is still bound to it after Unraid removed it, or the worker recorded it in `.isolation_on` in its data folder (`CASHPILOT_DATA_DIR`, `/data` by default) | earners join the fenced network |
 | legacy | an upgraded install whose earners already sit on Docker's default bridge | nothing changes on upgrade; the fleet page offers **Turn on isolation** |
 | unsupported | a Podman engine, with `CASHPILOT_ISOLATION` not `off` | earners deploy on Podman's default network, not fenced, and the fleet page says so; with `CASHPILOT_ISOLATION=on`, deploys are refused, since the fence was asked for and cannot be given |
 | off | `CASHPILOT_ISOLATION=off` | Docker's default bridge, as before; earners left on the fenced network keep their internet until you redeploy them |
-| your own network | `CASHPILOT_CONTAINER_NETWORK` is set | that network, with your own rules, as before; CashPilot writes no table, except the NAT alone while earners are still on `cashpilot-isolated`, so they keep their internet, without the fence's drops, until you redeploy them |
+| your own network | `CASHPILOT_CONTAINER_NETWORK` is set | that network, with your own rules, as before; CashPilotClub writes no table, except the NAT alone while earners are still on `cashpilot-isolated`, so they keep their internet, without the fence's drops, until you redeploy them |
 
 The mode lives in Docker and in the worker's `/data` (`.isolation_on`, written
 the first time the worker is on, deleted by `CASHPILOT_ISOLATION=off`), so losing
@@ -245,7 +245,7 @@ every other earner:
   the node, with the customer's own source address. At most 300 ports: each
   published port slows the node's start, about 12 s for 300 and 51 s for
   1,000. A node already running with a wider range
-  keeps running; CashPilot refuses to redeploy it until the range is narrowed.
+  keeps running; CashPilotClub refuses to redeploy it until the range is narrowed.
 - Its WebUI listens on `0.0.0.0` inside its namespace and is published only
   on the host addresses in `UI_ADDRESS`, `127.0.0.1` by default. The Tequila
   API is never published.
@@ -286,7 +286,7 @@ keystore ([Backing up node identities](backup.md)) and check the data mount
 before a redeploy.
 
 On your own network (`CASHPILOT_CONTAINER_NETWORK`) there is no fence of
-CashPilot's to wait for: the node starts as soon as it is deployed, under your
+CashPilotClub's to wait for: the node starts as soon as it is deployed, under your
 rules, and keeping other containers off its WebUI is up to those rules too. In
 `off` and `legacy` mode, and on Podman, the worker does not run the node at
 all: on Docker's default bridge every other earner could reach its WebUI and
@@ -349,7 +349,7 @@ its redeploy; see UPGRADING.md.
   Desktop, the Enhanced Container Isolation setting may block the helper; the
   deploy is then refused with the opt-out in the message.
 
-## What CashPilot tells you per service
+## What CashPilotClub tells you per service { #what-cashpilot-tells-you-per-service }
 
 It **tells you** which services can be confined and exactly what each needs
 allowed through: `GET /api/fleet/isolation-guide`.
@@ -364,7 +364,7 @@ allowed through: `GET /api/fleet/isolation-guide`.
 
 No catalog service is the third case today. `storj` is the second: it needs
 its inbound port **and** its local dashboard reachable, because that dashboard
-is where CashPilot reads its earnings. So is `mysterium`, whose UDP range must
+is where CashPilotClub reads its earnings. So is `mysterium`, whose UDP range must
 accept inbound packets.
 
 ## Running your own rules
@@ -399,12 +399,12 @@ networks:
     [Protecting your home network](home-network-security.md#2-firewall-the-containers-off-your-lan-and-the-host)
     has the exact rules, tested, including the one most recipes miss: traffic
     to the Docker host itself never passes the `DOCKER-USER` chain. It also
-    shows how to make the CashPilot worker deploy onto this bridge with
+    shows how to make the CashPilotClub worker deploy onto this bridge with
     `CASHPILOT_CONTAINER_NETWORK`.
 
 ### Drop your own public IPs too
 
-With `CASHPILOT_CONTAINER_NETWORK` set, CashPilot writes none of the drops in
+With `CASHPILOT_CONTAINER_NETWORK` set, CashPilotClub writes none of the drops in
 [Your other internet lines](#your-other-internet-lines). You must add them
 yourself, or an earner can reach the port forwards and the services on each
 of your internet lines. Add one drop for the public IPv4 address of each line
@@ -442,7 +442,7 @@ same check is `POST /api/workers/{id}/isolation-check`. The worker has to run
 not offer the button.
 
 The worker starts two short-lived containers from its own image, so it pulls
-nothing. With CashPilot's own fence on, it also reads the fence's packet
+nothing. With CashPilotClub's own fence on, it also reads the fence's packet
 counters before and after. They have no capabilities, run as `nobody`, and the worker removes
 them and their volumes when the check ends, whether it passed, failed or timed
 out. If Docker refuses to remove one, the result names it and gives the
@@ -468,10 +468,10 @@ no firewall rule.
    counts the ones it left out.
 2. **The earner side** joins a running earner's network, or the isolated
    network when no earner runs, and tries the same addresses. It also tries
-   `1.1.1.1:443`, to show the earner still reaches the internet. The CashPilot
+   `1.1.1.1:443`, to show the earner still reaches the internet. The CashPilotClub
    dashboard's own address is one of the targets: an earner that reaches it is
    the clearest risk there is.
-3. **The fence's own proof**, with CashPilot's fence on. The earner side sends
+3. **The fence's own proof**, with CashPilotClub's fence on. The earner side sends
    one connection to an unused address in each blocked range (for example
    `10.255.255.254:9`) and one to the host. Each drop rule's packet counter is
    read before and after. A counter that went up proves the fence dropped that
@@ -506,7 +506,7 @@ no firewall rule.
       the host's `iptables` misses on Unraid. An empty chain means the node has
       carried no session since it started. Check again later. The chain
       name and the blackhole address come from the service's catalog entry
-      (`docker.node_firewall`), not from CashPilot's code.
+      (`docker.node_firewall`), not from CashPilotClub's code.
 - **Could not test.** Nothing answered from the host, the earner could not
   reach the internet either, or a probe could not run at all: a Docker error,
   no running earner on a bridge and no `CASHPILOT_CONTAINER_NETWORK` to test

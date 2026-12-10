@@ -1,14 +1,14 @@
 # Multi-Node Fleet Management
 
-For power users running services across multiple servers, CashPilot supports a federated architecture where a single UI aggregates data from workers deployed on each server.
+For power users running services across multiple servers, CashPilotClub supports a federated architecture where a single UI aggregates data from workers deployed on each server.
 
-Each Docker host runs one CashPilot worker, under one dashboard. A worker manages every container on its host that carries CashPilot's labels, so a second CashPilot install on the same host would see and control the first one's earners ([One CashPilot per Docker host](getting-started.md#prerequisites)).
+Each Docker host runs one CashPilotClub worker, under one dashboard. A worker manages every container on its host that carries CashPilotClub's labels, so a second CashPilotClub install on the same host would see and control the first one's earners ([One CashPilotClub per Docker host](getting-started.md#prerequisites)).
 
 ## Topology
 
 ```mermaid
 graph TB
-    UI[CashPilot UI<br>Port 8080<br>Dashboard + Earnings + Catalog]
+    UI[CashPilotClub UI<br>Port 8080<br>Dashboard + Earnings + Catalog]
 
     W1[Worker: server-a<br>Port 8081<br>Bandwidth services]
     W2[Worker: server-b<br>Port 8081<br>Storj + Compute]
@@ -41,7 +41,7 @@ A worker can add [LAN miner readings](mining-devices.md) to its heartbeat. Fleet
 ### Importing earnings a client collected on its own
 
 `POST /api/workers/earnings-import` lets a client that has been reading a
-provider account by itself (CashPilot Desktop, typically, before it was paired)
+provider account by itself (CashPilotClub Desktop, typically, before it was paired)
 hand that history to the UI, so the fleet view shows the complete picture rather
 than starting from the day of pairing.
 
@@ -134,7 +134,7 @@ On the main server, set `CASHPILOT_BIND_ADDR` to its LAN or Tailscale
 address ([configuration](configuration.md#compose-level)).
 `CASHPILOT_WORKER_BIND_ADDR` is this server's private or VPN address, never
 `0.0.0.0` or a public IP. To use the in-app update, also add
-`CASHPILOT_COMPOSE_DIR=$PWD`, and set **Updates from CashPilot** to **Allowed**
+`CASHPILOT_COMPOSE_DIR=$PWD`, and set **Updates from CashPilotClub** to **Allowed**
 for this server in **Settings**, **About and updates** (every server starts in
 **Announce only**). It is opt-in because it lets containers bind the
 compose folder through the proxy, which weakens it
@@ -160,11 +160,11 @@ box** and fill in **New server, with a one-time token**:
   listens (`CASHPILOT_WORKER_BIND_ADDR`). Never a public address.
 - **Its host name** (optional): a private name for that address, which the
   dashboard then uses to reach the worker.
-- **Updates from CashPilot**: **Announce only** or **Allowed**. **Allowed**
+- **Updates from CashPilotClub**: **Announce only** or **Allowed**. **Allowed**
   also adds `CASHPILOT_COMPOSE_DIR` to the server's `.env`.
 
 **Make the command** shows a block to paste into a shell on the new server, in
-the folder that should hold CashPilot. It creates a `cashpilot-worker` folder,
+the folder that should hold CashPilotClub. It creates a `cashpilot-worker` folder,
 downloads the worker compose file of this dashboard's release (of `main` for
 a development build), writes the
 `.env` with the token and starts the worker. It stops before it changes
@@ -244,7 +244,7 @@ sides need by definition.
 
 ## Authentication
 
-CashPilot uses **per-worker fleet keys** (since v1.0.0). The shared `CASHPILOT_API_KEY` is only a bootstrap/enrollment credential; each worker then gets its own key.
+CashPilotClub uses **per-worker fleet keys** (since v1.0.0). The shared `CASHPILOT_API_KEY` is only a bootstrap/enrollment credential; each worker then gets its own key.
 
 - Set `CASHPILOT_API_KEY` on the UI and all workers (or let the UI + co-located worker auto-generate one via the `/fleet` volume).
 - A new server can use a one-time token in place of the shared key ([how](#add-a-server-with-a-one-time-token)).
@@ -270,9 +270,9 @@ Every heartbeat carries the worker's key, and every command from the UI carries 
 - a single-label name, such as `cashpilot-ui` or `nas`
 - a name under `.local`, `.lan`, `.home.arpa`, `.internal` or `.ts.net`
 
-CashPilot Desktop and the Android app use the same list. The check reads the host as written in the URL and never asks DNS, so a public name such as `nas.example.com` counts as public even when your router resolves it to a LAN address. Use the box's IP or one of the names above instead.
+CashPilotClub Desktop and the Android app use the same list. The check reads the host as written in the URL and never asks DNS, so a public name such as `nas.example.com` counts as public even when your router resolves it to a LAN address. Use the box's IP or one of the names above instead.
 
-When a URL is refused, CashPilot says why and what to change:
+When a URL is refused, CashPilotClub says why and what to change:
 
 - **A refused `CASHPILOT_UI_URL`.** The worker logs an error once at start, its status page on port 8081 shows the reason, and `/api/health` answers `503` with the reason in `error`, so Docker marks the container unhealthy. The worker does not appear in the UI until you fix the URL and recreate the container.
 - **A refused worker URL.** The worker still reports in. On the Fleet page its row has a **plain HTTP refused** flag with the reason, and every deploy, start, stop or logs request to it fails with the same message.
@@ -285,7 +285,7 @@ The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT
 
 - **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. It is there so boxes and phones can check it on the fleet port. No worker or Desktop checks it in this release (that comes with step 2b), so for them it does not yet stop another machine posing as your UI. From the Android app release after 1.1.0, a phone checks it when you give it the key ([A phone on the fleet port](#a-phone-on-the-fleet-port)). The certificate is self-signed on purpose: the id is the check, not a certificate authority.
 - **Back up the key file.** Keep `/data/.identity_key` with your other UI backups ([Backing up and restoring](backup-restore.md)). A UI restored with it keeps its id. A UI without it makes a new id, and every box that checks the id must be given the new one.
-- **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilot never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilot cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. So does a key file other users can read when CashPilot cannot make it private: run `chmod 600` on it, or `chown` it to the user CashPilot runs as, and restart. The dashboard and `8080` keep working.
+- **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilotClub never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilotClub cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. So does a key file other users can read when CashPilotClub cannot make it private: run `chmod 600` on it, or `chown` it to the user CashPilotClub runs as, and restart. The dashboard and `8080` keep working.
 - **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
 - **Publishing it.** The compose files publish it next to `8080` on `CASHPILOT_BIND_ADDR`. `CASHPILOT_FLEET_PORT` moves it and is the same number on the host and in the container. `CASHPILOT_FLEET_PORT=off` keeps it closed when set as a container variable (`docker run -e`, Unraid) or outside Docker; in a compose install, remove its line under `ports:` instead.
 - **An install updated in place does not publish it yet.** The update keeps your own compose file, and a compose file from before this release has no `8443` line. To open the port, add two lines to the UI service, one under `ports:` next to the `8080` line and one under `environment:`, then run `docker compose up -d`. The second line passes the same number into the container, so a port you move in `.env` matches inside and out:
@@ -320,22 +320,22 @@ The **Fleet** page lists every box:
 - each worker with its system, worker version and last report, shown in red once it stops reporting;
 - its wall power draw in watts, which the [Running costs](#running-costs) block weighs against what the machine earned in the last 30 days;
 - the containers it reported or, for a phone running the [Android app](https://github.com/GeiserX/CashPilot-android), its earning apps. A box that stopped reporting keeps its last known list, greyed out;
-- the newest release on that box's own track ("v3.4.5 available") when the box runs an older one. CashPilot only announces it. Updating stays your step: in **Settings**, **About and updates** for a box set to **Allowed**, or with your own pipeline (see [Updates from the dashboard](#updates-from-the-dashboard));
+- the newest release on that box's own track ("v3.4.5 available") when the box runs an older one. CashPilotClub only announces it. Updating stays your step: in **Settings**, **About and updates** for a box set to **Allowed**, or with your own pipeline (see [Updates from the dashboard](#updates-from-the-dashboard));
 - **Check isolation** on Docker workers that support it ([what it tests](isolation-check.md)) and **Remove**;
 - **Add a box** at the bottom, with the environment variables for the next worker. The owner also gets **New server, with a one-time token**, which writes the whole setup command ([how](#add-a-server-with-a-one-time-token)).
-  A computer with [CashPilot Desktop](https://github.com/GeiserX/CashPilot-Desktop) can join using the **Add a box** block. Sign in as the CashPilot owner and press **Copy** under **Add a box** to fetch and copy the enrollment key with the rest of the block. In Desktop, pick **Join my CashPilot** (on first run, or in Settings under **How this computer runs**) and paste the block into **Paste from Add a box**.
-  A joined Desktop shows the **Desktop** tag. You deploy services to it, and use Stop, Restart, Logs and **Stop on all servers** on its copies, as on a Docker worker, while its dashboard switch **can start and stop services on this computer** is on. The switch is on by default on a new install of Desktop 2.0, and off after an upgrade from Desktop 1.x. A Desktop takes these commands only from CashPilot 3.0 or later. CashPilot sends it only the key it gave that Desktop when it joined, never the shared key. The Desktop runs the image its own catalog pins, one copy per service, and refuses to delete data that cannot be recovered. Before a deploy, CashPilot asks the Desktop which container the deploy would replace. If a container holds the service's name, even one that no CashPilot made, CashPilot asks you before it replaces it, and the Desktop replaces only the container you approved. A Desktop without this check gets no deploy, and CashPilot asks you to update it to 2.0.0 or newer. When it sends no address to take commands at, it shows **Desktop, reports only**: with the switch off, on Windows before you allow it through Windows Firewall on its dashboard, or with no private network or Tailscale address. It reports what runs there, its buttons on the dashboard are off and say why, and you add services in its own app. A deploy asks it for one copy only; copies you add on that computer stay there. A deploy through a proxy is refused for a Desktop: add that copy in CashPilot Desktop on that computer. The update card lists Docker workers only. You update a Desktop by hand from its [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). A deploy that names no worker still goes to the one Docker worker.
+  A computer with [CashPilotClub Desktop](https://github.com/GeiserX/CashPilot-Desktop) can join using the **Add a box** block. Sign in as the CashPilotClub owner and press **Copy** under **Add a box** to fetch and copy the enrollment key with the rest of the block. In Desktop, pick **Join my CashPilotClub** (on first run, or in Settings under **How this computer runs**) and paste the block into **Paste from Add a box**.
+  A joined Desktop shows the **Desktop** tag. You deploy services to it, and use Stop, Restart, Logs and **Stop on all servers** on its copies, as on a Docker worker, while its dashboard switch **can start and stop services on this computer** is on. The switch is on by default on a new install of Desktop 2.0, and off after an upgrade from Desktop 1.x. A Desktop takes these commands only from CashPilotClub 3.0 or later. CashPilotClub sends it only the key it gave that Desktop when it joined, never the shared key. The Desktop runs the image its own catalog pins, one copy per service, and refuses to delete data that cannot be recovered. Before a deploy, CashPilotClub asks the Desktop which container the deploy would replace. If a container holds the service's name, even one that no CashPilotClub made, CashPilotClub asks you before it replaces it, and the Desktop replaces only the container you approved. A Desktop without this check gets no deploy, and CashPilotClub asks you to update it to 2.0.0 or newer. When it sends no address to take commands at, it shows **Desktop, reports only**: with the switch off, on Windows before you allow it through Windows Firewall on its dashboard, or with no private network or Tailscale address. It reports what runs there, its buttons on the dashboard are off and say why, and you add services in its own app. A deploy asks it for one copy only; copies you add on that computer stay there. A deploy through a proxy is refused for a Desktop: add that copy in CashPilotClub Desktop on that computer. The update card lists Docker workers only. You update a Desktop by hand from its [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). A deploy that names no worker still goes to the one Docker worker.
 
 ### Updates from the dashboard
 
 Each Docker worker has an update mode, set in **Settings**, **About and
-updates** with **Updates from CashPilot**:
+updates** with **Updates from CashPilotClub**:
 
 - **Announce only** (the default): the Fleet page and the card show the newest
-  release, and CashPilot never asks this worker to update.
+  release, and CashPilotClub never asks this worker to update.
 - **Allowed**: the card offers the update for this worker. It runs
   `docker compose pull` and `docker compose up -d` from a helper container, for
-  the CashPilot services of the worker's own compose project. It applies the
+  the CashPilotClub services of the worker's own compose project. It applies the
   compose file as it is on disk and never edits it. With the shipped files,
   that is the newest patch of the series they pin.
 
@@ -360,13 +360,13 @@ The **Running costs** block shows earnings for the last 30 days and estimates el
 
 - **Tracked devices.** If you track a mining pool or GPU service, enter the total wall draw of all equipment on that account in its **Device** row. Leave the field empty if you do not know the draw. The electricity cost and net stay unknown. Pool figures show what accrued during the period.
 
-- **Break-even tariff.** If you pay per kWh and CashPilot knows the machine's draw and earnings, its row says "Earns more than its electricity below 0.069 EUR/kWh". That is the electricity price at which the machine's earnings exactly cover its power. If you pay less, it makes money. If you pay more, it costs you money. The line shows before you enter a price, in the currency of your tariff setting (in USD when no exchange rate is available). With a price entered it adds "(you pay 0.250)" so you can compare. A machine that earned nothing in the window loses money at any price, so its break-even is 0. A machine whose services have no earnings reading at all (no collector, no credentials or no exchange rate) shows no break-even, because CashPilot does not know what it earned.
-- **Every figure rests on the watts you typed.** CashPilot measures no power. Read the draw from a plug meter or the machine's spec, and expect the figures to be only as good as that number.
+- **Break-even tariff.** If you pay per kWh and CashPilotClub knows the machine's draw and earnings, its row says "Earns more than its electricity below 0.069 EUR/kWh". That is the electricity price at which the machine's earnings exactly cover its power. If you pay less, it makes money. If you pay more, it costs you money. The line shows before you enter a price, in the currency of your tariff setting (in USD when no exchange rate is available). With a price entered it adds "(you pay 0.250)" so you can compare. A machine that earned nothing in the window loses money at any price, so its break-even is 0. A machine whose services have no earnings reading at all (no collector, no credentials or no exchange rate) shows no break-even, because CashPilotClub does not know what it earned.
+- **Every figure rests on the watts you typed.** CashPilotClub measures no power. Read the draw from a plug meter or the machine's spec, and expect the figures to be only as good as that number.
 - **Per-service figures start from the same watts.** CPU-based services, including CPU miners, split the machine's draw by CPU use. Their shares never add up to more than the typed draw. Without that value, the split falls back to a 65 W estimate or a configured host TDP. `/api/earnings/net` shows a service's break-even when its CPU share is at least 5 W or you enter its whole-device draw.
 - **Fixed-price hosting.** Select **Not billed per kWh** in the machine's Boxes row and save. Fleet leaves out its electricity cost and break-even tariff. Clear the checkbox to restore these figures from the saved draw. Enter the hosting fee as its rent, or Fleet shows no net for the machine.
-- **Rent.** If you rent the machine, such as a VPS or a rented server, type its monthly rent in its Boxes row and save. The field shows the currency it uses: your tariff's currency, or your display currency if you have set no tariff currency or price. The rent is saved with that currency and keeps it, so a later change to the tariff currency does not change what a saved rent means. To change a rent's currency, clear the rent and save, set the tariff currency, then type the rent again and save. To pick a currency without a price per kWh, type only the currency in the tariff setting and save. If a price is stored and you empty the price field, that save removes the price, so electricity is no longer counted. Fleet takes the rent off what the machine earned: gross − rent = net. A machine with a rent and a per-kWh bill pays both: gross − (rent + electricity) + heat = net. A row with a rent shows no break-even tariff, because that figure assumes electricity is the only cost. A machine billed per kWh with no price or draw yet counts its rent, and its net says it is before electricity. Until CashPilot reads what a rented machine earns, its row gives no verdict, and the fleet total leaves it out of the net. With no exchange rate to USD, the machine's cost shows as unknown. Per-service figures leave the rent out, because it belongs to the whole machine. Leave the field empty when there is no rent.
+- **Rent.** If you rent the machine, such as a VPS or a rented server, type its monthly rent in its Boxes row and save. The field shows the currency it uses: your tariff's currency, or your display currency if you have set no tariff currency or price. The rent is saved with that currency and keeps it, so a later change to the tariff currency does not change what a saved rent means. To change a rent's currency, clear the rent and save, set the tariff currency, then type the rent again and save. To pick a currency without a price per kWh, type only the currency in the tariff setting and save. If a price is stored and you empty the price field, that save removes the price, so electricity is no longer counted. Fleet takes the rent off what the machine earned: gross − rent = net. A machine with a rent and a per-kWh bill pays both: gross − (rent + electricity) + heat = net. A row with a rent shows no break-even tariff, because that figure assumes electricity is the only cost. A machine billed per kWh with no price or draw yet counts its rent, and its net says it is before electricity. Until CashPilotClub reads what a rented machine earns, its row gives no verdict, and the fleet total leaves it out of the net. With no exchange rate to USD, the machine's cost shows as unknown. Per-service figures leave the rent out, because it belongs to the whole machine. Leave the field empty when there is no rent.
 - **Heat credit.** A miner turns all the power it draws into heat. If that heat replaces heating you pay for, press the button in its **Heat** column (it names what the heat replaces, or "None") to open the heat form under its row. Pick what it replaces (electric resistive heating, a heat pump with its COP, or a fuel with the cost of one kWh of heat in your tariff currency) and tick the months you heat. No months are ticked for you, and a heat source without months is not saved. The credit is part of the net, and the **Net** column shows it under the figure as "incl. heat": gross − electricity + heat = net. A kWh of heat is never worth more than your tariff, because a resistive heater could always make it at that price, so the credit never exceeds the electricity cost. A machine on fixed-price hosting gets no credit. The credit counts the days of the last 30 that fall in your ticked months. The break-even line adds the price below which it pays in your heating months. The credit assumes all its heat replaces heating you pay for during those months. If the room overheats, that heat is wasted and the credit is too high.
-- **Expected earnings (Bitcoin pools).** When a Bitcoin pool reports your hashrate with the balance (today OCEAN, over its last 5 minutes), the pool's row adds what that hashrate should earn in 30 days. Next to it is what the pool credited, compared with the estimate for the same days: a pool tracked for 3 days is compared over those 3 days, never against the 30-day figure. Days next to a reading with no exchange rate count in neither figure. CashPilot works it out from the network difficulty and the average reward of the last 144 blocks, read from the Bitcoin endpoint of the [Payouts lookup](onchain.md#choose-where-the-lookup-goes) (mempool.space by default). It is an estimate before the pool's fee, not money the pool owes you: luck, the fee and how the pool shares rewards move the real figure up or down in any month. It uses the pool's latest reading, so a short burst or dip in hashrate moves it too. If that read fails, the row shows no estimate until the next good read. If the network figures cannot be read, the row says so and shows no expected amount. Other coins get no estimate yet.
+- **Expected earnings (Bitcoin pools).** When a Bitcoin pool reports your hashrate with the balance (today OCEAN, over its last 5 minutes), the pool's row adds what that hashrate should earn in 30 days. Next to it is what the pool credited, compared with the estimate for the same days: a pool tracked for 3 days is compared over those 3 days, never against the 30-day figure. Days next to a reading with no exchange rate count in neither figure. CashPilotClub works it out from the network difficulty and the average reward of the last 144 blocks, read from the Bitcoin endpoint of the [Payouts lookup](onchain.md#choose-where-the-lookup-goes) (mempool.space by default). It is an estimate before the pool's fee, not money the pool owes you: luck, the fee and how the pool shares rewards move the real figure up or down in any month. It uses the pool's latest reading, so a short burst or dip in hashrate moves it too. If that read fails, the row shows no estimate until the next good read. If the network figures cannot be read, the row says so and shows no expected amount. Other coins get no estimate yet.
 
 ## Budgeting a small box
 
@@ -388,7 +388,7 @@ per proxy, shared by every copy through it.
 
 **Measure on the box.** The **Dashboard** shows each container's CPU and
 memory, refreshed every few minutes, for the services it reports; earners
-you started outside CashPilot may not show there. For a snapshot of everything
+you started outside CashPilotClub may not show there. For a snapshot of everything
 at once:
 
 ```bash
@@ -396,10 +396,10 @@ docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
 ```
 
 It lists every running container, including earners you started outside
-CashPilot. CPU is per core: `100%` is one full core. Take a few snapshots at different
+CashPilotClub. CPU is per core: `100%` is one full core. Take a few snapshots at different
 times of day, since bandwidth earners and exits are busiest when someone is
 buying traffic. `docker stats` counts only what runs inside containers, so
-also look at the host as a whole (`free -m`, `uptime`) and at the CashPilot UI
+also look at the host as a whole (`free -m`, `uptime`) and at the CashPilotClub UI
 and worker themselves ([Memory](configuration.md#memory)).
 
 **Then decide.** Put storage nodes and GPU work on the machine with the disk
@@ -458,7 +458,7 @@ Notifications fire **only the first time** a particular failure appears: a colle
 
 | Variable | Required | Default | Description |
 |----------|:--------:|---------|-------------|
-| `CASHPILOT_UI_URL` | Yes | -- | URL of the CashPilot UI (e.g. `http://192.168.1.10:8080`). A remote worker uses the UI's published host port, so `:8088` if the UI host sets `CASHPILOT_UI_PORT=8088`. A worker beside the UI keeps `http://cashpilot-ui:8080`, the container port on the compose network. Plain `http://` works only to a private or Tailscale host; see [Plain HTTP only on your own network](#plain-http-only-on-your-own-network) |
+| `CASHPILOT_UI_URL` | Yes | -- | URL of the CashPilotClub UI (e.g. `http://192.168.1.10:8080`). A remote worker uses the UI's published host port, so `:8088` if the UI host sets `CASHPILOT_UI_PORT=8088`. A worker beside the UI keeps `http://cashpilot-ui:8080`, the container port on the compose network. Plain `http://` works only to a private or Tailscale host; see [Plain HTTP only on your own network](#plain-http-only-on-your-own-network) |
 | `CASHPILOT_API_KEY` | Yes, unless `CASHPILOT_ENROLL_TOKEN` is set | -- | Must match the UI's API key |
 | `CASHPILOT_ENROLL_TOKEN` | No | -- | A one-time token from **Add a box**, in place of the shared key. See [Add a server with a one-time token](#add-a-server-with-a-one-time-token) |
 | `CASHPILOT_WORKER_NAME` | No | *(hostname)* | Display name for this worker. Recommended on Docker workers: without it the name is the container hostname, so it changes on every recreate and the dashboard label churns -- see [Worker identity](#worker-identity) |
@@ -502,7 +502,7 @@ from the machine's own hardware identifiers, so nothing is sent anywhere and it
 works offline; a plain hypervisor such as QEMU or VMware is **not** treated as
 hosting, because a VM on a home server is a residential connection.
 
-The public-IP lookup is the one outbound call CashPilot makes purely to learn
+The public-IP lookup is the one outbound call CashPilotClub makes purely to learn
 about your setup. It is a single request per hour to a public IP-echo service.
 Turn it off with `CASHPILOT_EGRESS_DETECT=off`, point it at your own endpoint
 with `CASHPILOT_EGRESS_IP_URL`, or skip it entirely by stating the address with

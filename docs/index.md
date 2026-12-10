@@ -3,11 +3,13 @@ hide:
   - navigation
 ---
 
-# CashPilot { .cp-visually-hidden }
+# CashPilotClub { .cp-visually-hidden }
 
 <p align="center">
-  <img src="images/banner.svg" alt="CashPilot" width="100%">
+  <img src="images/banner.svg" alt="CashPilotClub" width="100%">
 </p>
+
+<p align="center"><em>CashPilot is now CashPilotClub. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
 
 <p align="center">
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
@@ -18,7 +20,7 @@ hide:
 
 ---
 
-**Every earner, every box, one view.** CashPilot is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the earners in Docker (through a socket proxy with the shipped compose files). CashPilot can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard holds the catalog, the credentials and the earnings history, and shows every box: Docker workers, [CashPilot Desktop](https://github.com/GeiserX/CashPilot-Desktop) and [Android phones](https://github.com/GeiserX/CashPilot-android). Start with [Getting started](getting-started.md), then pick services in the [Service guides](guides/index.md).
+**Every earner, every box, one view.** CashPilotClub is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the earners in Docker (through a socket proxy with the shipped compose files). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard holds the catalog, the credentials and the earnings history, and shows every box: Docker workers, [CashPilotClub Desktop](https://github.com/GeiserX/CashPilot-Desktop) and [Android phones](https://github.com/GeiserX/CashPilot-android). Start with [Getting started](getting-started.md), then pick services in the [Service guides](guides/index.md).
 
 Upgrading from 2.x? Upgrade the UI first, then every worker: [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) has the steps.
 
@@ -54,7 +56,7 @@ Upgrading from 2.x? Upgrade the UI first, then every worker: [UPGRADING.md](http
 
 The dashboard is what you look at every day: the balances, a 7-day or 30-day earnings chart, the payouts waiting for your confirmation, and every deployed service with its status, balance, CPU and memory. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers every hour; for the rest, check the provider's own dashboard. Below that, **Resource use per server** graphs hourly CPU, memory and network traffic for each server, or for one container, over 7 or 30 days. The **Payouts** page lists every service, the boxes that run it and the address each one pays to.
 
-![The CashPilot dashboard: the balance first, a short list of what needs attention with a button for each, which service runs on which box, earnings per day, and the deployed services table with status, balance, CPU, memory and payout progress for eight services](images/screenshots/dashboard.png)
+![The CashPilotClub dashboard: the balance first, a short list of what needs attention with a button for each, which service runs on which box, earnings per day, and the deployed services table with status, balance, CPU, memory and payout progress for eight services](images/screenshots/dashboard.png)
 
 ![Resource use per server for box-a over 7 days: hourly CPU, memory, and network down and up as three line charts](images/screenshots/resource-use.png)
 
@@ -103,10 +105,10 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 ## What it runs
 
 - **<!-- n:docker -->32<!-- /n --> services run in Docker**, started by the worker from the catalog: no compose file to write. Bandwidth sharing (Honeygain, EarnApp, PacketStream, Repocket, Traffmonetizer, ProxyRack, and more), MystNodes, Anyone Protocol, Storj and Sia (hostd).
-- **<!-- n:extension -->20<!-- /n --> services run as browser extensions, apps, or self-managed nodes** (Grass, Nodepay, Dawn, Helium, Blockcast BEACON, and more). CashPilot lists them with signup links and reads their balances where a collector exists.
+- **<!-- n:extension -->20<!-- /n --> services run as browser extensions, apps, or self-managed nodes** (Grass, Nodepay, Dawn, Helium, Blockcast BEACON, and more). CashPilotClub lists them with signup links and reads their balances where a collector exists.
 - **Proxied copies**: an extra copy of a deployed service that leaves through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one box earns on several IPs ([Proxied copies](proxies.md)).
-- **<!-- n:gpu -->7<!-- /n --> GPU compute services** (Salad, Vast.ai, Clore.ai, io.net, Nosana, Golem, Flux) run on their own software, and Salad, Vast.ai, Clore.ai, io.net and Nosana need a GPU; CashPilot tracks them the same way.
-- **Mining** includes CPU mining with [XMRig](guides/xmrig.md), [unMineable](guides/unmineable.md), and Kryptex Pool ([Monero](guides/kryptex-xmr.md) and [Tari RandomX](guides/kryptex-tari-randomx.md)), two GPU miners, [SRBMiner-Multi](guides/srbminer-multi.md) and KRig for Kryptex Pool ([Pearl](guides/kryptex-pearl.md) or [Quantus](guides/kryptex-quantus.md)), and **<!-- n:mining_pools -->4<!-- /n --> tracked pools**. Enter your pool payout address in CashPilot to read the unpaid balance. See [Mining](mining.md).
+- **<!-- n:gpu -->7<!-- /n --> GPU compute services** (Salad, Vast.ai, Clore.ai, io.net, Nosana, Golem, Flux) run on their own software, and Salad, Vast.ai, Clore.ai, io.net and Nosana need a GPU; CashPilotClub tracks them the same way.
+- **Mining** includes CPU mining with [XMRig](guides/xmrig.md), [unMineable](guides/unmineable.md), and Kryptex Pool ([Monero](guides/kryptex-xmr.md) and [Tari RandomX](guides/kryptex-tari-randomx.md)), two GPU miners, [SRBMiner-Multi](guides/srbminer-multi.md) and KRig for Kryptex Pool ([Pearl](guides/kryptex-pearl.md) or [Quantus](guides/kryptex-quantus.md)), and **<!-- n:mining_pools -->4<!-- /n --> tracked pools**. Enter your pool payout address in CashPilotClub to read the unpaid balance. See [Mining](mining.md).
 - <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->27<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. The other <!-- n:retired -->12<!-- /n --> died, broke or were dropped; [Discontinued services](discontinued-services.md) says why, so nobody re-adds them.
 
 The [Service guides](guides/index.md) table shows, for every service, what it needs (residential IP, GPU, disk), how it runs, the minimum payout and its status. Services marked residential-only do not pay a datacenter IP; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
@@ -115,8 +117,8 @@ The [Service guides](guides/index.md) table shows, for every service, what it ne
 
 ```mermaid
 graph LR
-    A[You, in a browser] -->|Configure and deploy| B[CashPilot UI<br>port 8080, loopback]
-    B -->|Container specs| C[CashPilot worker<br>one per server]
+    A[You, in a browser] -->|Configure and deploy| B[CashPilotClub UI<br>port 8080, loopback]
+    B -->|Container specs| C[CashPilotClub worker<br>one per server]
     C -->|Filtered Docker API| P[Socket proxy<br>one per server]
     P -->|Docker socket| D[Service containers]
     D -->|Status and resources| C
@@ -153,18 +155,18 @@ graph LR
 
 - Something broken: read the [FAQ](faq.md), then open an [issue](https://github.com/GeiserX/CashPilot/issues) with your version and the `docker compose logs cashpilot-ui` lines around the error.
 - Upgrading: [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) first, then the [release notes](https://github.com/GeiserX/CashPilot/releases).
-- Removing CashPilot, or starting over on a clean machine: [Removing CashPilot completely](uninstall.md).
+- Removing CashPilotClub, or starting over on a clean machine: [Removing CashPilotClub completely](uninstall.md).
 - Scraping metrics: [Prometheus metrics](guides/prometheus-metrics.md).
 - Adding a service or sending a fix: [Development](development.md).
 - The rest of the family: [Related projects](related.md).
-- An AI agent setting CashPilot up for someone: [For AI agents](for-ai-agents.md).
+- An AI agent setting CashPilotClub up for someone: [For AI agents](for-ai-agents.md).
 
 ## Useful tools & discounts
 
 Hardware to run your earners on, crypto tax tools (10% off CoinTracking with code `G962413`, 10% off CoinLedger with code `CRYPTOTAX10`), hardware wallets and uptime monitoring: see [Tools & Discounts](tools.md).
 
-<sub>The signup links in CashPilot and in these docs are referral links: if you sign up through one, the maintainer may earn a commission, at no extra cost to you.</sub>
+<sub>The signup links in CashPilotClub and in these docs are referral links: if you sign up through one, the maintainer may earn a commission, at no extra cost to you.</sub>
 
 ## License
 
-CashPilot is released under the [GPL-3.0-or-later](https://github.com/GeiserX/CashPilot/blob/main/LICENSE) license.
+CashPilotClub is released under the [GPL-3.0-or-later](https://github.com/GeiserX/CashPilot/blob/main/LICENSE) license.

@@ -1,6 +1,6 @@
 # What a self-hosting operator hits
 
-A review of the gaps between "CashPilot runs" and "an operator can look after it
+A review of the gaps between "CashPilotClub runs" and "an operator can look after it
 for a year". Written after upgrading a live five-server fleet from 1.10.1, and
 every claim below was checked against the repository as it stands rather than
 against that deployment, which matters, because **two of the seven concerns

@@ -1,15 +1,15 @@
 # Moving from money4band
 
-CashPilot can read money4band's config and bring your service logins over, so
-you do not type them again. You check everything before CashPilot saves it.
+CashPilotClub can read money4band's config and bring your service logins over, so
+you do not type them again. You check everything before CashPilotClub saves it.
 
 ## Before you start
 
-You need the CashPilot owner account and at least one CashPilot worker on the
+You need the CashPilotClub owner account and at least one CashPilotClub worker on the
 machine where money4band runs now, or on another machine.
 
 Stop money4band on a machine before you deploy the same services there from
-CashPilot. Two copies behind one connection earn as one, and the same EarnApp
+CashPilotClub. Two copies behind one connection earn as one, and the same EarnApp
 or ProxyRack device id must not run twice. Use **Stop apps stack** in
 money4band's menu
 ([m4b-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/m4b-config.json)),
@@ -19,7 +19,7 @@ instances, stop each of them too.
 ## Which file to use
 
 Use `config/user-config.json` in your money4band folder. How you get it to
-CashPilot depends on your money4band version.
+CashPilotClub depends on your money4band version.
 
 In money4band 4.x, money4band writes the file when you run **Setup Apps**, and
 it holds exactly what you typed. The `.env` next to it is generated from that
@@ -32,7 +32,7 @@ money4band 5.0 encrypts `config/user-config.json` on disk
 ([security notes](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/docs/security.md#credential-encryption)),
 and it deletes its `.env` after each start
 ([env builder](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/docker/env_builder.py#L5-L11)).
-CashPilot cannot read the encrypted file. In your money4band folder, run its
+CashPilotClub cannot read the encrypted file. In your money4band folder, run its
 `config edit` command. For the release binary, use the file for your system,
 for example `./Money4Band-linux-amd64 config edit`, or
 `.\Money4Band-windows-amd64.exe config edit` on Windows. From source, run
@@ -44,7 +44,7 @@ The command opens the decrypted file in your editor
 Copy all of its text, paste it on the **Import from another tool** page, then close the editor.
 
 Prefer the JSON file. In a `.env`, Docker Compose expands `$` in unquoted
-values, so a password with `$` in it is not what the file shows. CashPilot does
+values, so a password with `$` in it is not what the file shows. CashPilotClub does
 not guess: it asks you to retype that value.
 
 ## How to import
@@ -67,7 +67,7 @@ writes (`<APP>_<FLAG>`, for example `REPOCKET_APIKEY`). money4band 5.0 keeps
 the same field names in its
 [app catalog](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/config/catalog/supported).
 
-| money4band app | CashPilot service | What comes over |
+| money4band app | CashPilotClub service | What comes over |
 |---|---|---|
 | `earnapp` | EarnApp | device id (`uuid`), so your linked device keeps earning |
 | `honeygain` | Honeygain | email, password |
@@ -89,17 +89,17 @@ These apps are listed but not brought over:
 
 | money4band app | Why |
 |---|---|
-| `proxybase` | money4band runs ProxyBase's old client with a user id. CashPilot runs the current one, which needs the Access Token from proxybase.org. |
-| `urnetwork` | money4band keeps a session token. CashPilot signs URnetwork in with your email and password. |
-| `grass` | Grass runs as a browser extension. CashPilot only tracks it, with the access token from the Grass dashboard. |
-| `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot tracks these, but there is no container to deploy. |
+| `proxybase` | money4band runs ProxyBase's old client with a user id. CashPilotClub runs the current one, which needs the Access Token from proxybase.org. |
+| `urnetwork` | money4band keeps a session token. CashPilotClub signs URnetwork in with your email and password. |
+| `grass` | Grass runs as a browser extension. CashPilotClub only tracks it, with the access token from the Grass dashboard. |
+| `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilotClub tracks these, but there is no container to deploy. |
 | `packetshare`, `peer2profit`, `speedshare` | No longer available. |
 
-Any other app is listed as "CashPilot has no such service".
+Any other app is listed as "CashPilotClub has no such service".
 
 ## What never comes over
 
-- **Device name.** CashPilot names each device after the worker it runs on, so
+- **Device name.** CashPilotClub names each device after the worker it runs on, so
   two workers never report the same name. Your old devices stay listed as
   offline in each provider's dashboard until you remove them there.
 - **Proxies.** Add each one in the Proxies section of the Fleet page, then run
@@ -108,19 +108,19 @@ Any other app is listed as "CashPilot has no such service".
   deployed on the worker first, and deploying it runs it on the worker's own
   connection, so a service that must never use that connection should stay
   unticked. See [Proxied copies](../proxies.md).
-- **Watchtower and notifications.** CashPilot updates its own containers.
+- **Watchtower and notifications.** CashPilotClub updates its own containers.
 - **money4band's dashboard and its ports.**
 
 ## Earnings tracking
 
 For Honeygain, IPRoyal Pawns and Bitping the container login is also the
-account login, so CashPilot fills in their earnings credentials too, unless you
+account login, so CashPilotClub fills in their earnings credentials too, unless you
 already set them in Settings. For every other service, add the earnings login
 in **Settings > Earnings collection**.
 
 ## Mysterium
 
-Importing turns Mysterium on, but CashPilot starts a new node with a new
+Importing turns Mysterium on, but CashPilotClub starts a new node with a new
 identity. The old node's keystore and any unsettled earnings stay in
 money4band's `.data/mysterium-node` folder
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)). Settle them first, or follow the
@@ -134,7 +134,7 @@ it from the catalog if you ran it.
 
 - Nothing in the file is run or expanded, and no address in it is fetched.
 - The file is read once and not kept. What you save is stored encrypted, like
-  every other credential in CashPilot.
+  every other credential in CashPilotClub.
 - Secrets are shown only as "set" on the page.
 - Saved imports stay on the import page until you press **Forget**, so you can
   deploy them to more workers later.
