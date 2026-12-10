@@ -344,8 +344,11 @@ class TestOnlyARealDependencyChangeBuilds:
 
         doc = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
         step = next(s for s in doc["jobs"]["release"]["steps"] if s.get("name") == "Install uv")
-        assert "astral-sh/uv:" in step["run"], "the release job installs some uv, not the images' uv"
-        assert 'pip install "uv==$UV_VERSION"' in step["run"], "the derived version is read but not installed"
+        assert step.get("uses") == "./.github/actions/setup-uv", "the release job installs some uv, not the images' uv"
+        action = (ROOT / ".github" / "actions" / "setup-uv" / "action.yml").read_text(encoding="utf-8")
+        assert ".github/scripts/install-uv.sh" in action
+        script = (ROOT / ".github" / "scripts" / "install-uv.sh").read_text(encoding="utf-8")
+        assert "astral-sh/uv:" in script and "Dockerfile" in script, "the installer no longer reads the images' uv"
 
     def test_the_dockerfile_still_states_a_uv_version_to_derive(self):
         """The derivation above degrades to a warning, so this is what notices."""

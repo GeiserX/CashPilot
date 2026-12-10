@@ -37,7 +37,8 @@ updates:
         update-types:
           - version-update:semver-major
   # The docs toolchain is a separate install and needs its own watcher: docs.yml
-  # pip-installs docs/requirements-docs.txt to run Zensical, and `uv` does not
+  # pip-installs docs/requirements-docs.txt (compiled with hashes from
+  # requirements-docs.in) to run Zensical, and `uv` does not
   # see that file. Dependabot's pip ecosystem did (it opened #125 for
   # mkdocs-material), so dropping pip entirely would have quietly frozen the
   # docs build. Monthly: Zensical releases every week or two, and the strict

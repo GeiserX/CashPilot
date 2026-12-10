@@ -28,6 +28,7 @@ PUBLISHERS = (
     ("earnapp-image", "publish"),
     ("krig-image", "publish"),
     ("srbminer-multi-image", "publish"),
+    ("teneo-beacon-image", "publish"),
     ("xmrig-image", "manifest"),
 )
 BUILD_JOBS = (
@@ -305,7 +306,7 @@ def test_security_md_checks_one_digest_with_both_tools():
 
 
 #: Publishes an image but does not sign it yet. SECURITY.md must say so.
-UNSIGNED_PUBLISHERS = {"teneo-beacon-image": "drumsergio/cashpilot-teneo-beacon"}
+UNSIGNED_PUBLISHERS: dict[str, str] = {}
 
 
 def test_every_image_publisher_signs_or_security_md_says_it_does_not():
