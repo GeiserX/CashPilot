@@ -188,6 +188,27 @@ class TestTheFirewall:
         private = next(i for i, line in enumerate(lines) if "10.0.0.0/8" in line)
         assert dns < private < lines.index('iifname "eth1" oifname "wg0" accept')
 
+    @pytest.mark.parametrize(
+        "files, on_link, target",
+        [
+            (FILES, "", "10.64.0.1"),
+            # The copy reads 172.17.0.1 from the file (cp-inner); only the gate
+            # knows it gave that one up, so it sends the copy's lookups on.
+            ({**FILES, "wg_dns": "172.17.0.1"}, "172.17.0.1", "1.1.1.1"),
+        ],
+    )
+    def test_a_gate_sends_its_copys_lookups_to_its_own_resolver(self, tmp_path, files, on_link, target):
+        code, _out, err, _cmds, rules = _run(tmp_path, files, gate=True, on_link=on_link)
+        assert code == 0, err
+        assert _chain(rules, "gate_dns") == [
+            "type nat hook prerouting priority -100; policy accept;",
+            f'iifname "eth1" meta l4proto {{ tcp, udp }} th dport 53 dnat ip to {target}',
+        ]
+        # A lookup that would still leave by the real interface is dropped.
+        assert 'ct status dnat meta l4proto { tcp, udp } th dport 53 oifname != "wg0" drop' in _chain(
+            rules, "dns_guard"
+        )
+
 
 class TestTheSetup:
     def test_no_wg_quick_the_keys_from_the_file_and_the_server_from_proxy_ip(self, tmp_path):
