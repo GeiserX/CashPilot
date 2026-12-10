@@ -2612,13 +2612,13 @@ BITPING = {
     "slug": "bitping",
     "name": "Bitping",
     "status": "active",
-    "docker": {"image": "bitping/bitpingd:1", "cap_add": ["NET_RAW"], "volumes": ["bitping-data:/root/.bitping"]},
+    "docker": {"image": "bitping/bitpingd:1", "cap_add": ["NET_RAW"], "volumes": ["bitping-data:/root/.bitpingd"]},
 }
 BITPING_RECORD = {
     "image": "bitping/bitpingd:1",
     "env": {"EMAIL": "a@b"},
     "cap_add": ["NET_RAW"],
-    "volumes": {"bitping-data": {"bind": "/root/.bitping", "mode": "rw"}},
+    "volumes": {"bitping-data": {"bind": "/root/.bitpingd", "mode": "rw"}},
 }
 ISOLATING = {"proxy_tunnel", "proxied_isolation"}
 
@@ -2667,7 +2667,7 @@ class TestReducedIsolation:
         sent = call.call_args.kwargs["json"]
         assert sent["acknowledged"] == ["net_raw"]
         assert sent["earner"]["cap_add"] == ["NET_RAW"]
-        assert sent["earner"]["volumes"] == {f"bitping-data-p{pid}": {"bind": "/root/.bitping", "mode": "rw"}}
+        assert sent["earner"]["volumes"] == {f"bitping-data-p{pid}": {"bind": "/root/.bitpingd", "mode": "rw"}}
         assert [c["acknowledged"] for c in copies] == [["net_raw"]]
         # The service page reads the tick back, for the badge.
         assert proxies.public_view({"id": pid, "definition": _socks(), "state": {}}, copies)["copies"][0][
@@ -2745,7 +2745,7 @@ class TestReducedIsolation:
 
     def test_the_needs_endpoint_takes_the_volumes_from_the_boxs_record(self, db):
         """The copy's volumes come from the box's record (copy_volumes), not the catalog's current list."""
-        renamed = {**BITPING_RECORD, "volumes": {"node-data": {"bind": "/root/.bitping", "mode": "rw"}}}
+        renamed = {**BITPING_RECORD, "volumes": {"node-data": {"bind": "/root/.bitpingd", "mode": "rw"}}}
 
         async def go():
             created = await main.api_create_proxy(_Req(_socks(username=USERNAME, password=PASSWORD)), {})
@@ -2940,7 +2940,7 @@ class TestWorkerChecksTheAcknowledgements:
         assert refused.status_code == 400 and refused.detail == "A proxied copy gets no host devices but /dev/net/tun"
 
     def test_a_copy_volume_is_its_own_and_never_a_host_folder(self):
-        mount = {"bind": "/root/.bitping", "mode": "rw"}
+        mount = {"bind": "/root/.bitpingd", "mode": "rw"}
         own = self._spec("bitping", cap_add=["NET_RAW"], acknowledged=["net_raw"], volumes={"bitping-data-p3": mount})
         assert self._check("bitping", own) is None
         shared = self._spec("bitping", cap_add=["NET_RAW"], acknowledged=["net_raw"], volumes={"bitping-data": mount})
