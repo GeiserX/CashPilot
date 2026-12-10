@@ -669,7 +669,7 @@ async def _container_down_check(statuses: list[dict[str, Any]], account_disabled
             elif slug in down and slug not in stopped_here:
                 continue
             elif slug in stopped_here:
-                cause = "was stopped or removed from CashPilot"
+                cause = "was stopped or removed from CashPilotClub"
             elif slug in listed:
                 cause = "is running again"
             else:
@@ -3119,7 +3119,7 @@ async def _render_signal_means(signal: dict[str, Any], slug: str, worker: dict[s
     used = set(re.findall(r"\$\{(\w+)\}", text)) - {"HOST_ADDRESS", "WORKER_NAME"}
     if recorded is not None and any(key not in recorded_env for key in used):
         text = (
-            "This copy was deployed before CashPilot set these values, so it does not use them yet: "
+            "This copy was deployed before CashPilotClub set these values, so it does not use them yet: "
             "redeploy it from the dashboard first. " + text
         )
     return re.sub(r"\$\{(\w+)\}", lambda m: env.get(m.group(1), m.group(0)), text)
@@ -3945,7 +3945,7 @@ async def lifespan(app: FastAPI):
     # (fleet_tls.SETUP_TIMEOUT, STARTUP_TIMEOUT), so the dashboard always starts.
     fleet_listener = fleet_tls.FleetListener(app)
     await fleet_listener.start()
-    logger.info("CashPilot UI started (container ops via workers)")
+    logger.info("CashPilotClub UI started (container ops via workers)")
 
     yield
 
@@ -3956,11 +3956,11 @@ async def lifespan(app: FastAPI):
     from app.collectors import close_all_collectors
 
     await close_all_collectors()
-    logger.info("CashPilot stopped")
+    logger.info("CashPilotClub stopped")
 
 
 app = FastAPI(
-    title="CashPilot",
+    title="CashPilotClub",
     version=version.current(),
     lifespan=lifespan,
     # Off by default. FastAPI serves these unauthenticated, and this app's
@@ -4977,7 +4977,7 @@ async def _custom_deployed_on(slug: str) -> list[str]:
         if row["slug"] == slug:
             names.add(by_id.get(row["worker_id"], f"worker {row['worker_id']}"))
     if not names and await database.get_deployment(slug) is not None:
-        names.add("a box CashPilot has a record for")
+        names.add("a box CashPilotClub has a record for")
     return sorted(names)
 
 
@@ -6081,12 +6081,12 @@ async def _wallet_choice(
         recovery = ""
         if retained:
             recovery = (
-                " CashPilot kept a saved seed phrase because it could be your only copy."
-                ' If the wallet is in CashPilot Desktop, use "Reveal seed phrase" there to see it.'
+                " CashPilotClub kept a saved seed phrase because it could be your only copy."
+                ' If the wallet is in CashPilotClub Desktop, use "Reveal seed phrase" there to see it.'
                 ' To clear the saved copy, choose "Use a wallet I already have" and enter the phrase.'
             )
         elif removed:
-            recovery = " CashPilot cleared the saved seed phrase that you supplied."
+            recovery = " CashPilotClub cleared the saved seed phrase that you supplied."
         raise _desktop_wallet_refusal(svc, recovery=recovery)
     capable = wallet_seed.FEATURE in await _worker_features(worker_id)
     posted = wallet_seed.normalize(posted_env.get(key))
@@ -7950,7 +7950,7 @@ async def _remove_routed(worker_id: int, slug: str) -> dict[str, Any]:
     if pending:
         out["status"] = "removing"
         out["note"] = (
-            "The worker has not confirmed yet. CashPilot asks it again with each of its heartbeats and drops "
+            "The worker has not confirmed yet. CashPilotClub asks it again with each of its heartbeats and drops "
             "the copy once it confirms."
         )
     return out
@@ -9012,10 +9012,10 @@ async def _desktop_needs_checked_route(worker_id: int) -> str:
     name = worker.get("name") or f"worker {worker_id}"
     reported = placement.system_info(worker).get("version")
     known = isinstance(reported, str) and version.release_tuple(reported) is not None
-    runs = f"CashPilot Desktop {reported.strip().removeprefix('v')}" if known else "a CashPilot Desktop"
+    runs = f"CashPilotClub Desktop {reported.strip().removeprefix('v')}" if known else "a CashPilotClub Desktop"
     return (
         f"{name} runs {runs} that cannot check which container a deploy would replace, so nothing was deployed. "
-        "Update CashPilot Desktop on that computer to 2.0.0 or newer, then deploy again."
+        "Update CashPilotClub Desktop on that computer to 2.0.0 or newer, then deploy again."
     )
 
 
@@ -12091,7 +12091,7 @@ async def api_earnings_net(request: Request, days: int = 30) -> dict[str, Any]:
     if not watts_known:
         result["watts_unavailable"] = True
         result["cost_unavailable_reason"] = (
-            "CashPilot could not reach its workers. Costs that need worker readings are unknown, not zero."
+            "CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero."
         )
     if not fx_ok:
         result["cost_known"] = False
@@ -14522,7 +14522,7 @@ async def api_set_config(
         existing = await database.get_deployment(slug)
         if not existing:
             await database.save_deployment(slug=slug, container_id="", status="external")
-            logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
+            logger.info("Tracking %s from stored credentials (no container deployed by CashPilotClub)", slug)
 
     await _recheck_claim_consent()
     return response

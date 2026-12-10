@@ -294,7 +294,7 @@ def container_drift(
             found.append(f"missing device {gpu.KFD}, which the catalog now passes in")
 
     if shape.get("privileged") and not docker_conf.get("privileged"):
-        found.append("runs privileged, which CashPilot no longer allows")
+        found.append("runs privileged, which CashPilotClub no longer allows")
 
     entrypoint = docker_conf.get("entrypoint")
     if isinstance(entrypoint, list) and entrypoint and shape.get("entrypoint") != [str(p) for p in entrypoint]:

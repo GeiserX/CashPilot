@@ -211,7 +211,10 @@ class TestTheEarnerCredentialsCard:
     @pytest.mark.parametrize(
         ("row", "todo"),
         [
-            (_box(kind="desktop", mode="env", in_config=4), "Start CashPilotClub Desktop with the environment variable"),
+            (
+                _box(kind="desktop", mode="env", in_config=4),
+                "Start CashPilotClub Desktop with the environment variable",
+            ),
             (_box(kind="desktop", mode="unavailable", in_config=4), "Update CashPilotClub Desktop"),
             (_box(kind="desktop", mode="file", in_file=1, in_config=2), "Redeploy 2 earners in CashPilotClub Desktop"),
             (_box(kind="desktop", mode="file", in_file=3, in_config=0), "Nothing to do"),

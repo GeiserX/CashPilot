@@ -149,7 +149,7 @@ class FolderLockBusy(Exception):
     def __init__(self, path: Path, waited: float) -> None:
         super().__init__(
             f"another process has held its lock file {path} for over {waited:g} s. "
-            "Stop any other CashPilot that uses this data folder, then restart CashPilot"
+            "Stop any other CashPilotClub that uses this data folder, then restart CashPilotClub"
         )
         self.path = path
 
@@ -372,7 +372,7 @@ def _load_identity_key(path: Path) -> Ed25519PrivateKey:
     if not private:
         raise IdentityKeyExposed(
             path,
-            f"mode {st.st_mode & 0o777:03o}, owner uid {st.st_uid}, CashPilot runs as uid {os.geteuid()}",
+            f"mode {st.st_mode & 0o777:03o}, owner uid {st.st_uid}, CashPilotClub runs as uid {os.geteuid()}",
         )
     return key
 
@@ -542,7 +542,7 @@ def ensure_leaf(identity: Ed25519PrivateKey, folder: Path, *, locked: bool = Tru
         raise OSError(
             errno.ENOLCK,
             f"the TLS leaf must be made again, which needs the lock file {lock}. "
-            f"Fix the owner of {lock} or delete it, then restart CashPilot",
+            f"Fix the owner of {lock} or delete it, then restart CashPilotClub",
         )
     leaf_key = ec.generate_private_key(ec.SECP256R1())
     leaf = build_leaf_cert(identity, leaf_key)
@@ -1050,7 +1050,7 @@ class FleetListener:
             logger.error(
                 "The fleet port stays closed: %s is not a valid identity key (%s). Restore it from your "
                 "backup, or delete it and restart to make a new key; with a new key, every box or phone "
-                "that checks this UI's key must be given the new one. CashPilot never replaces this file "
+                "that checks this UI's key must be given the new one. CashPilotClub never replaces this file "
                 "by itself.",
                 exc.path,
                 exc.detail,
@@ -1060,7 +1060,7 @@ class FleetListener:
             _set_status(state="unreadable", port=self.port, path=str(exc.path), error=exc.detail)
             logger.error(
                 "The fleet port stays closed: cannot read the identity key %s (%s). Fix the file's owner "
-                "or permissions so CashPilot can read it, then restart. CashPilot never replaces this file "
+                "or permissions so CashPilotClub can read it, then restart. CashPilotClub never replaces this file "
                 "by itself.",
                 exc.path,
                 exc.detail,
@@ -1069,9 +1069,9 @@ class FleetListener:
         except IdentityKeyExposed as exc:
             _set_status(state="loose_key", port=self.port, path=str(exc.path), error=exc.detail)
             logger.error(
-                "The fleet port stays closed: other users can read the identity key %s (%s), and CashPilot "
-                "cannot make it private. Run chmod 600 on it, or chown it to the user CashPilot runs as, "
-                "then restart. CashPilot never replaces this file by itself.",
+                "The fleet port stays closed: other users can read the identity key %s (%s), and CashPilotClub "
+                "cannot make it private. Run chmod 600 on it, or chown it to the user CashPilotClub runs as, "
+                "then restart. CashPilotClub never replaces this file by itself.",
                 exc.path,
                 exc.detail,
             )
@@ -1204,7 +1204,7 @@ class FleetListener:
                 _set_status(
                     state="listener_failed",
                     port=self.bound_port,
-                    error="the fleet server stopped; restart CashPilot to open it again",
+                    error="the fleet server stopped; restart CashPilotClub to open it again",
                     endpoint_id=eid,
                 )
                 if self.stopping:

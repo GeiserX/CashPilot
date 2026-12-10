@@ -976,9 +976,9 @@ def ensure_network(client: Any) -> Any:
     if other is not None and getattr(other, "name", NETWORK_NAME) == NETWORK_NAME:
         if (other.attrs or {}).get("Containers"):
             raise IsolationConflict(
-                f"A network named {NETWORK_NAME} already exists, CashPilot did not create it, and containers use "
+                f"A network named {NETWORK_NAME} already exists, CashPilotClub did not create it, and containers use "
                 f"it. Either set CASHPILOT_CONTAINER_NETWORK={NETWORK_NAME} to keep managing it and its firewall "
-                "rules yourself, or remove it so CashPilot can create its own."
+                "rules yourself, or remove it so CashPilotClub can create its own."
             )
         other.remove()
     logger.info("Creating the isolated network %s (interface %s)", NETWORK_NAME, BRIDGE_INTERFACE)
@@ -1012,9 +1012,9 @@ def _check_managed(net: Any) -> None:
     wrong = [k for k, v in _REQUIRED_OPTIONS.items() if str(options.get(k, "")).lower() != v]
     if attrs.get("Driver", "bridge") != "bridge" or wrong:
         raise IsolationConflict(
-            f"The {NETWORK_NAME} network carries CashPilot's label but not the settings its fence needs "
+            f"The {NETWORK_NAME} network carries CashPilotClub's label but not the settings its fence needs "
             f"({', '.join(wrong) or 'driver ' + str(attrs.get('Driver'))}). Remove it, or move its containers "
-            "off it, so CashPilot can create it again."
+            "off it, so CashPilotClub can create it again."
         )
 
 
@@ -1820,7 +1820,7 @@ def enable() -> dict[str, Any]:
     if orch._CONTAINER_NETWORK:
         raise IsolationConflict(
             f"This worker uses CASHPILOT_CONTAINER_NETWORK={orch._CONTAINER_NETWORK}, so its firewall rules are "
-            "yours to manage. Remove that setting to let CashPilot fence the earners."
+            "yours to manage. Remove that setting to let CashPilotClub fence the earners."
         )
     if setting() == "off":
         raise IsolationConflict(

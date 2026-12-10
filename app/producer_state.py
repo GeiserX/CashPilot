@@ -154,7 +154,7 @@ def assess(
     else:
         candidates.append(UNKNOWN)
         reasons.append(
-            "This service has no collector, so CashPilot cannot see its earnings. "
+            "This service has no collector, so CashPilotClub cannot see its earnings. "
             "Only declared log signals can say anything about it."
         )
 
