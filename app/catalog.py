@@ -742,12 +742,28 @@ def validate_volume_per_copy(data: dict[str, Any], name: str) -> list[str]:
         return [f"{name}: docker.volume_per_copy needs docker.volumes"]
     if any(_named_source(m) is None for m in volumes):
         return [f"{name}: docker.volume_per_copy works only with a named volume, not a host folder"]
+    sources: list[str] = []
     for mapping in volumes:
-        source, _, target = str(mapping).partition(":")
-        # A literal volume name and an absolute target: the worker compares
-        # copy N's mounts with these exactly, so nothing may be filled in later.
-        if not _VOLUME_NAME.fullmatch(source) or not target.split(":")[0].startswith("/"):
+        # A literal volume name, an absolute target and at most ro or rw: the
+        # worker compares copy N's mounts with these exactly, so nothing may be
+        # filled in later. As CashPilot-Desktop's volumePerCopyProblem, a
+        # Windows folder such as C:/data:/var/lib/tm never reads as volume "C".
+        parts = str(mapping).split(":")
+        if (
+            len(parts) not in (2, 3)
+            or not _VOLUME_NAME.fullmatch(parts[0])
+            or not parts[1].startswith("/")
+            or (len(parts) == 3 and parts[2] not in ("ro", "rw"))
+            or "\\" in str(mapping)
+        ):
             return [f"{name}: docker.volume_per_copy needs each volume as name:/absolute/target, got {mapping!r}"]
+        sources.append(parts[0])
+    # Copy N mounts <volume>-N: a second volume named like that would be another
+    # copy's, and one name twice would be one volume at two targets.
+    for source in sources:
+        taken = [other for other in sources if other == source or re.fullmatch(re.escape(source) + r"-\d+", other)]
+        if len(taken) > 1:
+            return [f"{name}: docker.volume_per_copy volumes collide across copies: {', '.join(taken)}"]
     if docker.get("critical_volumes"):
         return [f"{name}: docker.volume_per_copy cannot be combined with docker.critical_volumes"]
     return []
@@ -758,11 +774,18 @@ def copy_volume_name(source: str, instance: int) -> str:
     return source if instance <= 1 else f"{source}-{instance}"
 
 
-def copy_volumes(volumes: dict[str, Any], instance: int) -> dict[str, Any]:
-    """A deploy spec's volumes, renamed for copy ``instance`` (named volumes only)."""
-    return {
-        (copy_volume_name(src, instance) if _named_source(src) else src): bind for src, bind in (volumes or {}).items()
-    }
+def per_copy_volumes(docker_conf: dict[str, Any], instance: int) -> dict[str, dict[str, str]]:
+    """The volumes copy ``instance`` of a docker.volume_per_copy service mounts.
+
+    Always from the catalogue's own names, never from a deploy record: a record
+    can be copy N's (a raw deploy names ``instance``), and a name derived from
+    it would put copy 1 on copy N's volume, or copy N on ``<volume>-N-N``.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for mapping in docker_conf.get("volumes") or []:
+        parts = str(mapping).split(":")
+        out[copy_volume_name(parts[0], instance)] = {"bind": parts[1], "mode": parts[2] if len(parts) > 2 else "rw"}
+    return out
 
 
 def volume_per_copy(service: dict[str, Any] | None) -> bool:

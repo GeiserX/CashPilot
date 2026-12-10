@@ -5095,13 +5095,30 @@ def remove_instance(slug: str, instance: int) -> dict[str, Any]:
     own = _own_copy_volumes(container, slug, instance)
     _remove_container(container, slug)
     logger.info("Removed container %s", container.name)
+    report: dict[str, list[str]] = {}
     for name in own:
-        try:
-            _get_client().volumes.get(name).remove()
-            logger.info("Removed volume %s of %s", name, container.name)
-        except (APIError, NotFound) as exc:
-            logger.warning("Could not remove volume %s of %s: %s", name, container.name, exc)
-    return {"container": container.name, **identity}
+        _remove_copy_volume(_get_client(), name, container.name, report)
+    # The container is gone, so nothing names a volume that stayed but this answer.
+    return {"container": container.name, **identity, **report}
+
+
+def _remove_copy_volume(client: Any, name: str, owner: str, report: dict[str, list[str]]) -> None:
+    """Delete one copy's own volume; add it to ``report["deleted_volumes"]`` or ``["failed_volumes"]``.
+
+    As the primary volumes' removal: a volume already gone counts as deleted,
+    and any other error, Docker's or the transport's, leaves it on disk and
+    says so, without stopping the cleanup that follows.
+    """
+    try:
+        client.volumes.get(name).remove()
+        logger.info("Removed volume %s of %s", name, owner)
+    except NotFound:
+        pass  # already gone: nothing stayed on disk
+    except Exception as exc:  # noqa: BLE001 - an APIError or a transport error: the volume stays
+        logger.warning("Could not remove volume %s of %s: %s", name, owner, exc)
+        report.setdefault("failed_volumes", []).append(name)
+        return
+    report.setdefault("deleted_volumes", []).append(name)
 
 
 def _own_copy_volumes(container: Any, slug: str, instance: int) -> list[str]:
@@ -5141,17 +5158,7 @@ def remove_extra_instances(
             extra.remove(force=True)
             secret_env.remove_volume(client, volume)
             for name in own:
-                try:
-                    client.volumes.get(name).remove()
-                except NotFound:
-                    pass  # already gone: nothing stayed on disk
-                except APIError as exc:
-                    logger.warning("Could not remove volume %s of %s: %s", name, extra.name, exc)
-                    if report is not None:
-                        report.setdefault("failed_volumes", []).append(name)
-                    continue
-                if report is not None:
-                    report.setdefault("deleted_volumes", []).append(name)
+                _remove_copy_volume(client, name, extra.name, report if report is not None else {})
             logger.info("Removed container %s", extra.name)
             removed.append(extra.name)
     return removed
