@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Mga on-chain na balanse ng payout { #on-chain-payout-balances }
 
 Buksan ang **Payouts** (Mga payout) para makita ang balanse sa isang pampublikong payout address. Gumagamit ang Bitcoin ng
 [mempool.space](https://mempool.space/docs/api/rest) at gumagamit ang Kaspa ng
 [api.kaspa.org](https://api.kaspa.org/docs). Gumagamit ang Ethereum, Polygon at Solana ng mga
-pampublikong RPC node. Kayang basahin ng CashPilot ang mga address na ito nang walang key.
+pampublikong RPC node. Kayang basahin ng CashPilotClub ang mga address na ito nang walang key.
 
 | Ang nakikita mo | Ang ibig sabihin |
 |---|---|
 | Isang halaga | Nag-ulat ang explorer ng balanse. Lumalabas na zero ang iniulat na zero. Itapat ang cursor sa halaga para makita ang pinagmulan. |
 | **Pending** (Nakabinbin) | Sa Bitcoin, may nakikitang hindi pa kumpirmadong pagbabago ang explorer. Ang plus ay nangangahulugang may paparating na pondo. Ang minus ay nangangahulugang ginagastos ang pondo. Hiwalay na ipinapakita ang kumpirmadong halaga. |
-| **Could not check** (Hindi matingnan) | Hindi sumagot ang explorer o nagpadala ito ng data na hindi mabasa ng CashPilot. |
-| **Address not valid** (Hindi valid ang address) | Pumalya ang address sa pagsusuri ng format. Nilaktawan ng CashPilot ang request. |
-| **Private chain** (Pribadong chain) | Kailangan ng iyong private view key para mabasa ang balanse ng Monero. Tingnan ang balanse sa iyong wallet. Hindi kailanman hihingin sa iyo ng CashPilot ang key na ito. |
+| **Could not check** (Hindi matingnan) | Hindi sumagot ang explorer o nagpadala ito ng data na hindi mabasa ng CashPilotClub. |
+| **Address not valid** (Hindi valid ang address) | Pumalya ang address sa pagsusuri ng format. Nilaktawan ng CashPilotClub ang request. |
+| **Private chain** (Pribadong chain) | Kailangan ng iyong private view key para mabasa ang balanse ng Monero. Tingnan ang balanse sa iyong wallet. Hindi kailanman hihingin sa iyo ng CashPilotClub ang key na ito. |
 | Isang gitling | Walang address o reader para sa row na ito, o naka-off ang lookup. Kapag isang setting ang nag-off sa lookup, itapat ang cursor sa gitling para makita kung alin. |
 
 Isang balanse lang ang iniuulat ng pampublikong endpoint ng Kaspa. Wala itong ibinibigay na hiwalay na pending
@@ -29,7 +29,7 @@ masasabi ng balanse kung aling mga transfer ang nagmula sa iyong pool.
 
 Sa ilalim ng balanse, sinasabi rin ng bawat row kung may anumang dumating na kailanman sa
 address. Walang pinatutunayan ang mababang balanse: ganoon talaga ang itsura kapag inililipat mo ang iyong pera.
-Kaya binabasa ng CashPilot ang mga papasok na transfer sa halip. Inilalarawan nito ang address.
+Kaya binabasa ng CashPilotClub ang mga papasok na transfer sa halip. Inilalarawan nito ang address.
 Sa iisang kaso lang lumalampas pa rito ang pahina at sinasabing mukhang atrasado ang isang payout (tingnan
 sa ibaba).
 
@@ -41,10 +41,10 @@ sa ibaba).
 
 Sumasagot ang Bitcoin nang walang key. Kailangan ng Ethereum at Polygon ang sarili mong
 [Etherscan API key](https://etherscan.io/apis) sa `CASHPILOT_ETHERSCAN_API_KEY`,
-dahil hindi kayang ilista ng mga pampublikong RPC node ang mga transfer. Walang kasamang shared key ang CashPilot.
+dahil hindi kayang ilista ng mga pampublikong RPC node ang mga transfer. Walang kasamang shared key ang CashPilotClub.
 Makikita noon ng Etherscan kung aling mga address ang tinitingnan mo, na naka-link sa iyong account.
 
-Sa Ethereum at Polygon, binabasa ng CashPilot ang bawat listahang iniingatan ng Etherscan para sa
+Sa Ethereum at Polygon, binabasa ng CashPilotClub ang bawat listahang iniingatan ng Etherscan para sa
 address: mga token transfer (ERC-20, ERC-721 at ERC-1155), mga karaniwan at internal na
 transaksyon, mga block reward at, sa Ethereum, mga uncle reward at mga validator
 withdrawal. Hindi binibilang ang transfer mula sa address papunta sa sarili nito. May isang credit
@@ -61,7 +61,7 @@ iyon.
 
 ### Kapag mukhang atrasado ang isang payout { #when-a-payout-looks-overdue }
 
-Maaari ring sabihin ng isang row ang **payout looks overdue** (Mukhang atrasado ang payout). Ipinapakita lang ito ng CashPilot kapag totoo ang lahat ng
+Maaari ring sabihin ng isang row ang **payout looks overdue** (Mukhang atrasado ang payout). Ipinapakita lang ito ng CashPilotClub kapag totoo ang lahat ng
 apat na ito:
 
 - Kusang nagbabayad ang serbisyo kapag lumampas ang iyong balanse sa isang minimum, at hindi mo
@@ -71,26 +71,26 @@ apat na ito:
 - Wala kailanmang dumating sa payout address, at inilista ng explorer ang buong
   history nito.
 - Sa loob ng hindi bababa sa 7 araw sa kalendaryo (UTC), hanggang sa pinakabagong reading, nasa itaas ng minimum na iyon ang pinakamababang balanseng
-  nabasa ng CashPilot bawat araw. Iyon ay 8 magkakasunod na pang-araw-araw na reading:
+  nabasa ng CashPilotClub bawat araw. Iyon ay 8 magkakasunod na pang-araw-araw na reading:
   ang una ang nagsisimula ng bilang. Hindi binibilang ang araw na eksaktong nasa minimum.
   Dapat mula ngayong araw o kahapon ang pinakabagong reading.
 - Lumaki ang balanse sa mga araw na iyon. Walang ipinapakitang bagong kita ang balanseng nananatili lang kung nasaan ito,
-  kaya hindi masasabi ng CashPilot kung may dapat nang bayarang payout.
+  kaya hindi masasabi ng CashPilotClub kung may dapat nang bayarang payout.
 
-Nagbibilang pabalik ang CashPilot mula sa pinakabagong reading. Tinatapos ang bilang ng araw na walang reading,
+Nagbibilang pabalik ang CashPilotClub mula sa pinakabagong reading. Tinatapos ang bilang ng araw na walang reading,
 reading para sa ibang address, reading sa ibang currency, o pagbaba ng balanse,
 at walang halaga ang anumang bago ang puntong iyon. Lumalaki lang ang balanse
 hanggang may perang lumabas, kaya pagkatapos ng pagbaba ay nagsisimula ulit ang linggo. Ang sariling mga reading lang ng server na ito ang binibilang:
-hindi binibilang ang mga balanseng in-import mula sa mga worker. Hindi rin binibilang ang mga reading mula bago naitala ng CashPilot
+hindi binibilang ang mga balanseng in-import mula sa mga worker. Hindi rin binibilang ang mga reading mula bago naitala ng CashPilotClub
 ang address at ang pinakamababang balanse ng araw, kaya lalabas lang ang babala
 pagkatapos ng isang linggo ng mga bagong reading. Ganoon din pagkatapos mong magpatakbo ng
-mas lumang CashPilot sa parehong data at saka mag-upgrade ulit: hindi iniingatan ng mas lumang bersyon
-ang mga record na ito, kaya kinakalimutan ito ng CashPilot at sinisimulan ulit ang linggo.
+mas lumang CashPilotClub sa parehong data at saka mag-upgrade ulit: hindi iniingatan ng mas lumang bersyon
+ang mga record na ito, kaya kinakalimutan ito ng CashPilotClub at sinisimulan ulit ang linggo.
 
-Bago mismo ipakita ang babala, nagtatanong ulit ang CashPilot sa explorer at nilalaktawan
+Bago mismo ipakita ang babala, nagtatanong ulit ang CashPilotClub sa explorer at nilalaktawan
 ang cache nito. Agad na inaalis ang babala ng payout na dumating ilang minuto pa lang ang nakalipas,
 at ipinapakita ng row ang mas bagong sagot na iyon. Kung may bagong reading na dumating habang sumasagot
-ang explorer, inaalis ng CashPilot ang babala hanggang sa susunod na pagsusuri. Kung hindi
+ang explorer, inaalis ng CashPilotClub ang babala hanggang sa susunod na pagsusuri. Kung hindi
 ma-refresh ng pahina ang mga natanggap, ibinababa nito ang anumang babala hanggang may pagsusuring magtagumpay.
 
 Hindi naaangkop ang babala kung may custom na kasunduan ka sa payout sa

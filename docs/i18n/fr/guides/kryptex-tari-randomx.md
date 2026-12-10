@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Lancez XMRig sur votre CPU pour miner Tari RandomX.
 
-Dans CashPilot, ouvrez le catalogue, sélectionnez Minage puis Kryptex Pool (Tari RandomX). Saisissez le nom de minage et le nom du worker, puis déployez le mineur.
+Dans CashPilotClub, ouvrez le catalogue, sélectionnez Minage puis Kryptex Pool (Tari RandomX). Saisissez le nom de minage et le nom du worker, puis déployez le mineur.
 
 [Vérifiez les parts acceptées sur la page du pool.](https://pool.kryptex.com/xtm-rx)
 

@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Cómo funciona { #how-it-works }
 
-CashPilot usa una arquitectura dividida en **UI + worker**. La UI nunca toca Docker: todas las operaciones con contenedores pasan por los workers. Esta separación es un principio central del diseño y es lo que permite gestionar una flota de varios servidores.
+CashPilotClub usa una arquitectura dividida en **UI + worker**. La UI nunca toca Docker: todas las operaciones con contenedores pasan por los workers. Esta separación es un principio central del diseño y es lo que permite gestionar una flota de varios servidores.
 
 ## Componentes { #components }
 
 | Componente | Imagen | Puerto | Acceso a Docker | Función |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | No | Panel web, recolección de ganancias, catálogo de servicios, almacenamiento de credenciales, programación |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | A través de `cashpilot-socket-proxy` | Ciclo de vida de los contenedores de Docker, informe del estado de salud, señales de vida a la UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | No | Panel web, recolección de ganancias, catálogo de servicios, almacenamiento de credenciales, programación |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | A través de `cashpilot-socket-proxy` | Ciclo de vida de los contenedores de Docker, informe del estado de salud, señales de vida a la UI |
 
 **No existe un modo independiente**. Cada servidor que ejecuta contenedores de Docker necesita un worker. La UI es solo un panel y un programador: puede funcionar en cualquier máquina, incluso en una sin Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

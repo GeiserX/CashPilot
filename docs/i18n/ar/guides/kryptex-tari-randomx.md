@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 شغّل XMRig على CPU لتعدين Tari RandomX.
 
-في CashPilot، افتح الكتالوج واختر التعدين ثم Kryptex Pool (Tari RandomX). أدخل اسم مستخدم التعدين واسم العامل ثم انشره.
+في CashPilotClub، افتح الكتالوج واختر التعدين ثم Kryptex Pool (Tari RandomX). أدخل اسم مستخدم التعدين واسم العامل ثم انشره.
 
 [تحقق من الأسهم المقبولة في صفحة المجمّع.](https://pool.kryptex.com/xtm-rx)
 

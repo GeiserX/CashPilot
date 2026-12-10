@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Wartendes Geld: Erinnerungen, bevor du Einnahmen verlierst { #money-waiting-reminders-before-you-lose-earnings }
 
 Manche Anbieter nehmen Geld zurück, das zu lange liegt. Ein Guthaben kann nach
 Monaten ohne Aktivität verfallen. Ein Zeitfenster zum Abholen kann sich schließen. Ein Anbieter kann ein
 Konto sperren, nicht mehr zahlen oder den Betrieb einstellen, während dein Guthaben noch dort liegt.
-CashPilot liest bereits das meiste, was es braucht, um das kommen zu sehen. Das
+CashPilotClub liest bereits das meiste, was es braucht, um das kommen zu sehen. Das
 Panel **Money waiting** (Wartendes Geld) auf dem Dashboard zeigt, was zu tun ist und bis wann, und
 deine Benachrichtigungskanäle bekommen vor jeder Frist eine Push-Nachricht. Eine Erinnerung mit
 festem Datum, etwa ein Zeitfenster zum Abholen, erscheint außerdem in der Glocke des Dashboards.
 
-CashPilot holt oder zahlt nie etwas für dich ab oder aus. Jede Erinnerung verlinkt auf
+CashPilotClub holt oder zahlt nie etwas für dich ab oder aus. Jede Erinnerung verlinkt auf
 die eigene Seite des Anbieters, und dort handelst du.
 
 ## Woran es dich erinnert { #what-it-reminds-you-about }
@@ -30,23 +30,23 @@ Menü **More** (Mehr) der Zeile öffnet sie.
 | Bitping | Zahl dein Guthaben aus | 12 Monate nach der letzten Auszahlung |
 | Salad | Verdien ein paar Reward Points oder gib dein Guthaben aus | 12 Monate, nachdem das Guthaben zuletzt gewachsen ist. Wenn du einen Teil davon ausgibst, setzt das die Frist nicht zurück. |
 
-**Auszahlung.** CashPilot sagt dir, wenn ein Guthaben die Mindestauszahlung des Anbieters
+**Auszahlung.** CashPilotClub sagt dir, wenn ein Guthaben die Mindestauszahlung des Anbieters
 erreicht. Das gilt für jeden Dienst, von dem es erfasst, außer für Dienste, die
 von sich aus auszahlen. Ein Guthaben muss außerdem mindestens $5 wert sein, damit ein Anbieter
 mit 5 Cent Minimum nicht schon beim ersten Cent nervt. Ist die Mindestauszahlung des Anbieters
-höher, gilt die des Anbieters. Kann CashPilot das Minimum oder das Guthaben nicht
+höher, gilt die des Anbieters. Kann CashPilotClub das Minimum oder das Guthaben nicht
 umrechnen, zeigt es nichts an. Es rät nie, dass du auszahlen kannst.
 
 **Ablauf von Zugangsdaten.** Du bekommst eine Push-Nachricht, bevor ein gespeichertes Token oder Cookie abläuft.
-CashPilot verwendet das Ablaufdatum, das die Zugangsdaten selbst angeben. Geben sie
-keines an, verwendet CashPilot die übliche Lebensdauer dieser Art von Zugangsdaten, gezählt
+CashPilotClub verwendet das Ablaufdatum, das die Zugangsdaten selbst angeben. Geben sie
+keines an, verwendet CashPilotClub die übliche Lebensdauer dieser Art von Zugangsdaten, gezählt
 ab dem Tag, an dem du sie gespeichert hast. Eigentümer sehen das bereits unter **Needs attention** (Braucht Aufmerksamkeit),
 mit einer Schaltfläche **Renew** (Erneuern), daher wiederholt das Panel es nicht. Nur Eigentümer bekommen
 Erinnerungen zu Zugangsdaten von der API, genau wie bei der Prüfung der Zugangsdaten.
 Zugangsdaten, die der Anbieter abgelehnt hat, stehen bereits in der Glocke und wurden bereits per Push gemeldet,
 daher kommt keine weitere Push-Nachricht.
 
-**Dein jährlicher Einkommensexport.** Vom 1. bis 31. Januar erhalten Eigentümer eine Erinnerung, den Einkommensexport für das vorherige Kalenderjahr herunterzuladen, wenn CashPilot für dieses Jahr Einkommen erfasst hat.
+**Dein jährlicher Einkommensexport.** Vom 1. bis 31. Januar erhalten Eigentümer eine Erinnerung, den Einkommensexport für das vorherige Kalenderjahr herunterzuladen, wenn CashPilotClub für dieses Jahr Einkommen erfasst hat.
 [Einkommensexport für die Steuer](income-export.md#the-yearly-reminder) erklärt, wann du ihn herunterladen solltest.
 
 ## Welche Dienste es abdeckt { #which-services-it-covers }
@@ -74,18 +74,18 @@ Glocke füllen.
 
 ## Daten und „oder früher“ { #dates-and-or-earlier }
 
-Die Aktivitätsfristen zählen ab dem, was CashPilot aufgezeichnet hat:
+Die Aktivitätsfristen zählen ab dem, was CashPilotClub aufgezeichnet hat:
 
 - dem letzten Mal, als das Guthaben gewachsen ist,
 - der letzten Auszahlung,
 - oder dem ersten Messwert auf oder über dem Minimum.
 
-Manchmal hat die Frist vor dem ersten Messwert von CashPilot begonnen. Dann kann die echte
-Frist früher enden, als CashPilot sehen kann, und die Zeile sagt
+Manchmal hat die Frist vor dem ersten Messwert von CashPilotClub begonnen. Dann kann die echte
+Frist früher enden, als CashPilotClub sehen kann, und die Zeile sagt
 „bis 3. Okt. 2027 oder früher“.
 
-CashPilot löscht die Einnahmenhistorie nach 400 Tagen, und die Frist bei Honeygain
-läuft 730 Tage. Daher speichert CashPilot jeden Fristbeginn, sobald es ihn zum ersten Mal
+CashPilotClub löscht die Einnahmenhistorie nach 400 Tagen, und die Frist bei Honeygain
+läuft 730 Tage. Daher speichert CashPilotClub jeden Fristbeginn, sobald es ihn zum ersten Mal
 sieht, und behält ihn, auch wenn die Historie dahinter weg ist. Eine Auszahlung setzt
 die Frist zurück, außer wo der Anbieter nur Verdienen zählt. Salad ist so ein Fall: Eine
 Auszahlung, die ein Guthaben übrig lässt, setzt seine 12 Monate nicht zurück.
@@ -137,9 +137,9 @@ Ort, an dem sie erscheinen.
   Erinnerung, die zum ersten Mal 5 Tage vor ihrem Fälligkeitstag auftaucht, meldet sich einmal, mit 5 verbleibenden Tagen.
 - Push-Nachrichten warten auf das Ende der Ruhezeit, die von 21:00 bis 09:00 läuft, sofern
   du sie nicht unter **Settings** (Einstellungen) > **Notifications** (Benachrichtigungen) änderst
-  ([was jede Option bewirkt](configuration.md#notifications)). CashPilot verwendet die
+  ([was jede Option bewirkt](configuration.md#notifications)). CashPilotClub verwendet die
   Zeitzone des ersten Eigentümers aus **Settings** (Einstellungen), dann die `TZ` des Containers, dann UTC.
-  Bei der ersten Prüfung nach der Ruhezeit sendet CashPilot die aktuelle Warnung, sofern die Erinnerung noch aktiv ist. Endet die Ruhezeit erst nach Ablauf einer Frist mit festem Datum, entfernt CashPilot die Erinnerung, ohne die ausstehende Push-Nachricht zu senden.
+  Bei der ersten Prüfung nach der Ruhezeit sendet CashPilotClub die aktuelle Warnung, sofern die Erinnerung noch aktiv ist. Endet die Ruhezeit erst nach Ablauf einer Frist mit festem Datum, entfernt CashPilotClub die Erinnerung, ohne die ausstehende Push-Nachricht zu senden.
 - Sind mehr als 3 Push-Nachrichten auf einmal fällig, bekommst du stattdessen eine Zusammenfassung. Das
   passiert am Tag deines Upgrades, wenn jedes Guthaben über seinem Minimum
   gleichzeitig auftaucht.
@@ -154,7 +154,7 @@ Ort, an dem sie erscheinen.
 
 Regeln stehen in der YAML-Datei jedes Dienstes, unter `obligations:`.
 `services/_schema.yml` dokumentiert die Felder. Füge eine Regel nur hinzu, wenn die
-eigenen Bedingungen oder Dokumente des Anbieters sie nennen und wenn CashPilot das Signal sehen kann,
+eigenen Bedingungen oder Dokumente des Anbieters sie nennen und wenn CashPilotClub das Signal sehen kann,
 von dem sie abhängt. Der Link einer Regel muss auf der eigenen Domain des Dienstes liegen, denn es gibt gefälschte
 Seiten zum Abholen genau für diese Dienste. CI schlägt bei einer ungültigen Regel fehl, und
 bei einer datierten Regel, die mehr als 30 Tage abgelaufen ist.

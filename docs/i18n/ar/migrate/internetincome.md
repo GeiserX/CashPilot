@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # الانتقال من InternetIncome { #moving-from-internetincome }
 
-يستطيع CashPilot قراءة ملف `properties.conf` الخاص بـ InternetIncome، والملفات التي
+يستطيع CashPilotClub قراءة ملف `properties.conf` الخاص بـ InternetIncome، والملفات التي
 يحتفظ فيها بمعرّفات أجهزتك في EarnApp وProxyRack، ونقلها. وأنت تراجع
-كل شيء قبل أن يحفظه CashPilot.
+كل شيء قبل أن يحفظه CashPilotClub.
 
 ## قبل أن تبدأ { #before-you-start }
 
-تحتاج إلى حساب المالك في CashPilot وإلى عامل CashPilot واحد على الأقل.
+تحتاج إلى حساب المالك في CashPilotClub وإلى عامل CashPilotClub واحد على الأقل.
 
 أوقف InternetIncome على الجهاز قبل أن تنشر الخدمات نفسها هناك من
-CashPilot. فنسختان خلف اتصال واحد تكسبان كنسخة واحدة، ولا يجوز تشغيل معرّف الجهاز نفسه
+CashPilotClub. فنسختان خلف اتصال واحد تكسبان كنسخة واحدة، ولا يجوز تشغيل معرّف الجهاز نفسه
 مرتين. في مجلد InternetIncome، شغّل:
 
 ```bash
@@ -35,7 +35,7 @@ sudo bash internetIncome.sh --delete
 - `proxyrack.txt`، إذا كنت تشغّل ProxyRack. UUID جهاز واحد في كل سطر
   ([الأسطر من 817 إلى 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-يأخذ CashPilot أول جهاز في كل ملف: الجهاز الذي استخدمته حاويتك الرئيسية
+يأخذ CashPilotClub أول جهاز في كل ملف: الجهاز الذي استخدمته حاويتك الرئيسية
 والجهاز الذي ربطته بحسابك. أما الأسطر الأخرى فكانت تخص نسخ
 البروكسي، وتخبرك الصفحة بعدد ما استبعده منها.
 
@@ -45,7 +45,7 @@ sudo bash internetIncome.sh --delete
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf).
 أما القيمة غير المحاطة بعلامات اقتباس مفردة والتي تحتوي على `$`، أو علامة backtick، أو مسافة، أو
 حرف آخر قد تغيّره الصدفة، فليست كما يعرضها الملف، لذلك
-يطلب منك CashPilot إعادة كتابتها بدلًا من تشغيل صدفة لمعرفة القيمة.
+يطلب منك CashPilotClub إعادة كتابتها بدلًا من تشغيل صدفة لمعرفة القيمة.
 
 ## طريقة الاستيراد { #how-to-import }
 
@@ -60,7 +60,7 @@ sudo bash internetIncome.sh --delete
 
 ## ما الذي يُنقل { #what-comes-over }
 
-| تطبيق InternetIncome | المفاتيح المقروءة | خدمة CashPilot | ما الذي يُنقل |
+| تطبيق InternetIncome | المفاتيح المقروءة | خدمة CashPilotClub | ما الذي يُنقل |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | مفتاح API (أضف بريدك الإلكتروني) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | الرمز (token) |
@@ -81,17 +81,17 @@ sudo bash internetIncome.sh --delete
 
 | تطبيق InternetIncome | السبب |
 |---|---|
-| `urnetwork` | يستخدم InternetIncome رمز جلسة. أما CashPilot فيسجّل الدخول إلى URnetwork ببريدك الإلكتروني وكلمة مرورك. |
-| `grass` | يعمل Grass كإضافة متصفح. ولا يفعل CashPilot إلا تتبّعه، برمز الوصول من لوحة تحكم Grass. |
-| `titan`، `ebesucher`، `wipter` | يتتبّع CashPilot هذه التطبيقات، لكن لا توجد حاوية لنشرها. |
+| `urnetwork` | يستخدم InternetIncome رمز جلسة. أما CashPilotClub فيسجّل الدخول إلى URnetwork ببريدك الإلكتروني وكلمة مرورك. |
+| `grass` | يعمل Grass كإضافة متصفح. ولا يفعل CashPilotClub إلا تتبّعه، برمز الوصول من لوحة تحكم Grass. |
+| `titan`، `ebesucher`، `wipter` | يتتبّع CashPilotClub هذه التطبيقات، لكن لا توجد حاوية لنشرها. |
 | `peer2profit` | لم تعد متاحة. |
 
-إعدادات التطبيقات التي لا يملكها CashPilot (antGain وAdnade وغيرهما)
+إعدادات التطبيقات التي لا يملكها CashPilotClub (antGain وAdnade وغيرهما)
 تُدرج بأسمائها على أنها لم تُقرأ.
 
 ## ما الذي لا يُنقل أبدًا { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** يسمّي CashPilot كل جهاز باسم العامل الذي يعمل عليه، لذلك
+- **`DEVICE_NAME`.** يسمّي CashPilotClub كل جهاز باسم العامل الذي يعمل عليه، لذلك
   لا يبلّغ عاملان أبدًا عن الاسم نفسه. وتبقى أجهزتك القديمة مدرجة على أنها
   غير متصلة في لوحة تحكم كل مزوّد إلى أن تزيلها هناك.
 - **البروكسيات** (`USE_PROXIES`، `proxies.txt`). أضف كلًّا منها في قسم **Proxies** (البروكسيات)
@@ -108,13 +108,13 @@ sudo bash internetIncome.sh --delete
 ## تتبّع الأرباح { #earnings-tracking }
 
 بالنسبة إلى Honeygain وIPRoyal Pawns وBitping، تسجيل الدخول في الحاوية هو أيضًا
-تسجيل الدخول إلى الحساب، لذلك يملأ CashPilot بيانات اعتماد الأرباح لها أيضًا، إلا إذا كنت
+تسجيل الدخول إلى الحساب، لذلك يملأ CashPilotClub بيانات اعتماد الأرباح لها أيضًا، إلا إذا كنت
 قد ضبطتها بالفعل في **Settings** (الإعدادات). ولكل خدمة أخرى، أضف بيانات تسجيل الدخول للأرباح
 في **Settings > Earnings collection** (الإعدادات > جمع الأرباح).
 
 ## Mysterium { #mysterium }
 
-يفعّل الاستيراد Mysterium، لكن CashPilot يبدأ عقدة جديدة بهوية
+يفعّل الاستيراد Mysterium، لكن CashPilotClub يبدأ عقدة جديدة بهوية
 جديدة. ويبقى مخزن المفاتيح الخاص بالعقدة القديمة وأي أرباح غير مسوّاة في مجلد
 `mysterium-data` الخاص بـ InternetIncome. سوِّها أولًا، أو اتبع
 [دليل Mysterium](../guides/mysterium.md) لنقل الهوية.
@@ -123,7 +123,7 @@ sudo bash internetIncome.sh --delete
 
 - لا يُشغَّل أي شيء في الملفات ولا يُوسَّع، ولا يُجلب أي عنوان فيها.
 - تُقرأ الملفات مرة واحدة ولا يُحتفظ بها. وما تحفظه يُخزَّن مشفّرًا، مثل
-  كل بيانات الاعتماد الأخرى في CashPilot.
+  كل بيانات الاعتماد الأخرى في CashPilotClub.
 - لا تُعرض الأسرار في الصفحة إلا بالكلمة "set" (مضبوط).
 - تبقى عمليات الاستيراد المحفوظة في صفحة الاستيراد إلى أن تضغط **Forget** (نسيان)، حتى تستطيع
   نشرها على عمّال آخرين لاحقًا.

@@ -1,18 +1,18 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 90e711d76603
 ---
 # الانتقال من money4band { #moving-from-money4band }
 
-يستطيع CashPilot قراءة إعدادات money4band ونقل بيانات تسجيل الدخول إلى خدماتك، حتى
-لا تكتبها مرة أخرى. وأنت تراجع كل شيء قبل أن يحفظه CashPilot.
+يستطيع CashPilotClub قراءة إعدادات money4band ونقل بيانات تسجيل الدخول إلى خدماتك، حتى
+لا تكتبها مرة أخرى. وأنت تراجع كل شيء قبل أن يحفظه CashPilotClub.
 
 ## قبل أن تبدأ { #before-you-start }
 
-تحتاج إلى حساب المالك في CashPilot وإلى عامل CashPilot واحد على الأقل على
+تحتاج إلى حساب المالك في CashPilotClub وإلى عامل CashPilotClub واحد على الأقل على
 الجهاز الذي يعمل عليه money4band الآن، أو على جهاز آخر.
 
 أوقف money4band على الجهاز قبل أن تنشر الخدمات نفسها هناك من
-CashPilot. فنسختان خلف اتصال واحد تكسبان كنسخة واحدة، ولا يجوز تشغيل معرّف الجهاز نفسه
+CashPilotClub. فنسختان خلف اتصال واحد تكسبان كنسخة واحدة، ولا يجوز تشغيل معرّف الجهاز نفسه
 في EarnApp أو ProxyRack مرتين. استخدم **Stop apps stack** في
 قائمة money4band
 ([m4b-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/m4b-config.json))،
@@ -22,7 +22,7 @@ CashPilot. فنسختان خلف اتصال واحد تكسبان كنسخة و�
 ## أي ملف تستخدم { #which-file-to-use }
 
 استخدم `config/user-config.json` في مجلد money4band الخاص بك. وتعتمد طريقة إيصاله إلى
-CashPilot على إصدار money4band لديك.
+CashPilotClub على إصدار money4band لديك.
 
 في money4band 4.x، يكتب money4band الملف عندما تشغّل **Setup Apps**، وهو يحتوي بالضبط
 على ما كتبته. أما ملف `.env` بجانبه فمُولَّد من ذلك الملف ويعمل أيضًا، وكذلك ملف `.env`
@@ -34,7 +34,7 @@ CashPilot على إصدار money4band لديك.
 ([ملاحظات الأمان](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/docs/security.md#credential-encryption))،
 ويحذف ملف `.env` الخاص به بعد كل تشغيل
 ([مُنشئ env](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/docker/env_builder.py#L5-L11)).
-لا يستطيع CashPilot قراءة الملف المشفّر. في مجلد money4band الخاص بك، شغّل أمره
+لا يستطيع CashPilotClub قراءة الملف المشفّر. في مجلد money4band الخاص بك، شغّل أمره
 `config edit`. للملف التنفيذي المنشور، استخدم الملف المناسب لنظامك، مثل `./Money4Band-linux-amd64 config edit`، أو `.\Money4Band-windows-amd64.exe config edit` على Windows.
 عند التشغيل من الشيفرة المصدرية، شغّل `python run.py config edit`.
 يشغّل هذا الأمر money4band عبر uv، أو عبر بيئة pip عندما لا يكون uv مثبّتًا ([run.py](https://github.com/MRColorR/money4band/blob/eebbdd410131e4b0fd4c9f9d49f84dc60e6a0e3d/run.py#L48-L69)).
@@ -42,7 +42,7 @@ CashPilot على إصدار money4band لديك.
 انسخ نصه كله، والصقه في صفحة **Import from another tool** (الاستيراد من أداة أخرى)، ثم أغلق المحرّر.
 
 فضّل ملف JSON. ففي ملف `.env`، يوسّع Docker Compose الرمز `$` في القيم غير المحاطة بعلامات اقتباس،
-لذلك فإن كلمة المرور التي تحتوي على `$` ليست كما يعرضها الملف. لا يخمّن CashPilot:
+لذلك فإن كلمة المرور التي تحتوي على `$` ليست كما يعرضها الملف. لا يخمّن CashPilotClub:
 بل يطلب منك إعادة كتابة تلك القيمة.
 
 ## طريقة الاستيراد { #how-to-import }
@@ -66,7 +66,7 @@ CashPilot على إصدار money4band لديك.
 [كتالوج التطبيقات](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/config/catalog/supported)
 الخاص به.
 
-| تطبيق money4band | خدمة CashPilot | ما الذي يُنقل |
+| تطبيق money4band | خدمة CashPilotClub | ما الذي يُنقل |
 |---|---|---|
 | `earnapp` | EarnApp | معرّف الجهاز (`uuid`)، حتى يستمر جهازك المرتبط في الكسب |
 | `honeygain` | Honeygain | البريد الإلكتروني، كلمة المرور |
@@ -88,17 +88,17 @@ CashPilot على إصدار money4band لديك.
 
 | تطبيق money4band | السبب |
 |---|---|
-| `proxybase` | يشغّل money4band العميل القديم لـ ProxyBase بمعرّف مستخدم. أما CashPilot فيشغّل العميل الحالي، الذي يحتاج إلى Access Token من proxybase.org. |
-| `urnetwork` | يحتفظ money4band برمز جلسة. أما CashPilot فيسجّل الدخول إلى URnetwork ببريدك الإلكتروني وكلمة مرورك. |
-| `grass` | يعمل Grass كإضافة متصفح. ولا يفعل CashPilot إلا تتبّعه، برمز الوصول من لوحة تحكم Grass. |
-| `gradient`، `dawn`، `teneo`، `titan`، `spide`، `wipter` | يتتبّع CashPilot هذه التطبيقات، لكن لا توجد حاوية لنشرها. |
+| `proxybase` | يشغّل money4band العميل القديم لـ ProxyBase بمعرّف مستخدم. أما CashPilotClub فيشغّل العميل الحالي، الذي يحتاج إلى Access Token من proxybase.org. |
+| `urnetwork` | يحتفظ money4band برمز جلسة. أما CashPilotClub فيسجّل الدخول إلى URnetwork ببريدك الإلكتروني وكلمة مرورك. |
+| `grass` | يعمل Grass كإضافة متصفح. ولا يفعل CashPilotClub إلا تتبّعه، برمز الوصول من لوحة تحكم Grass. |
+| `gradient`، `dawn`، `teneo`، `titan`، `spide`، `wipter` | يتتبّع CashPilotClub هذه التطبيقات، لكن لا توجد حاوية لنشرها. |
 | `packetshare`، `peer2profit`، `speedshare` | لم تعد متاحة. |
 
-وأي تطبيق آخر يُدرج بالعبارة "CashPilot has no such service" (لا توجد لدى CashPilot خدمة كهذه).
+وأي تطبيق آخر يُدرج بالعبارة "CashPilotClub has no such service" (لا توجد لدى CashPilotClub خدمة كهذه).
 
 ## ما الذي لا يُنقل أبدًا { #what-never-comes-over }
 
-- **اسم الجهاز.** يسمّي CashPilot كل جهاز باسم العامل الذي يعمل عليه، لذلك
+- **اسم الجهاز.** يسمّي CashPilotClub كل جهاز باسم العامل الذي يعمل عليه، لذلك
   لا يبلّغ عاملان أبدًا عن الاسم نفسه. وتبقى أجهزتك القديمة مدرجة على أنها
   غير متصلة في لوحة تحكم كل مزوّد إلى أن تزيلها هناك.
 - **البروكسيات.** أضف كلًّا منها في قسم **Proxies** (البروكسيات) في صفحة **Fleet** (الأسطول)، ثم شغّل
@@ -106,19 +106,19 @@ CashPilot على إصدار money4band لديك.
   وحفظ الاستيراد لا يشغّل شيئًا أيضًا. تحتاج النسخة عبر بروكسي إلى أن تكون الخدمة نفسها
   منشورة على العامل أولًا، ونشرها يشغّلها على اتصال العامل نفسه،
   لذلك يجب أن تبقى غير محدَّدة الخدمةُ التي يجب ألا تستخدم ذلك الاتصال أبدًا. راجع [النسخ عبر بروكسي](../proxies.md).
-- **Watchtower والإشعارات.** يحدّث CashPilot حاوياته بنفسه.
+- **Watchtower والإشعارات.** يحدّث CashPilotClub حاوياته بنفسه.
 - **لوحة تحكم money4band ومنافذها.**
 
 ## تتبّع الأرباح { #earnings-tracking }
 
 بالنسبة إلى Honeygain وIPRoyal Pawns وBitping، تسجيل الدخول في الحاوية هو أيضًا
-تسجيل الدخول إلى الحساب، لذلك يملأ CashPilot بيانات اعتماد الأرباح لها أيضًا، إلا إذا كنت
+تسجيل الدخول إلى الحساب، لذلك يملأ CashPilotClub بيانات اعتماد الأرباح لها أيضًا، إلا إذا كنت
 قد ضبطتها بالفعل في **Settings** (الإعدادات). ولكل خدمة أخرى، أضف بيانات تسجيل الدخول للأرباح
 في **Settings > Earnings collection** (الإعدادات > جمع الأرباح).
 
 ## Mysterium { #mysterium }
 
-يفعّل الاستيراد Mysterium، لكن CashPilot يبدأ عقدة جديدة بهوية
+يفعّل الاستيراد Mysterium، لكن CashPilotClub يبدأ عقدة جديدة بهوية
 جديدة. ويبقى مخزن المفاتيح الخاص بالعقدة القديمة وأي أرباح غير مسوّاة في مجلد
 `.data/mysterium-node` الخاص بـ money4band
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)). سوِّها أولًا، أو اتبع
@@ -132,7 +132,7 @@ CashPilot على إصدار money4band لديك.
 
 - لا يُشغَّل أي شيء في الملف ولا يُوسَّع، ولا يُجلب أي عنوان فيه.
 - يُقرأ الملف مرة واحدة ولا يُحتفظ به. وما تحفظه يُخزَّن مشفّرًا، مثل
-  كل بيانات الاعتماد الأخرى في CashPilot.
+  كل بيانات الاعتماد الأخرى في CashPilotClub.
 - لا تُعرض الأسرار في الصفحة إلا بالكلمة "set" (مضبوط).
 - تبقى عمليات الاستيراد المحفوظة في صفحة الاستيراد إلى أن تضغط **Forget** (نسيان)، حتى تستطيع
   نشرها على عمّال آخرين لاحقًا.

@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Patakbuhin ang XMRig sa iyong CPU para magmina ng Tari RandomX.
 
-Sa CashPilot, buksan ang Catalog, piliin ang Mining at pagkatapos ang Kryptex Pool (Tari RandomX). Ilagay ang mining username at pangalan ng worker, saka i-deploy.
+Sa CashPilotClub, buksan ang Catalog, piliin ang Mining at pagkatapos ang Kryptex Pool (Tari RandomX). Ilagay ang mining username at pangalan ng worker, saka i-deploy.
 
 [Tingnan ang mga tinanggap na share sa pool page.](https://pool.kryptex.com/xtm-rx)
 

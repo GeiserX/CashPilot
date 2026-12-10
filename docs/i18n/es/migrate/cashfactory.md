@@ -1,17 +1,17 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # Migrar desde CashFactory { #moving-from-cashfactory }
 
-CashPilot puede leer el `.env` de CashFactory y traer tus inicios de sesión de los servicios, para
-que no tengas que volver a escribirlos. Tú lo revisas todo antes de que CashPilot lo guarde.
+CashPilotClub puede leer el `.env` de CashFactory y traer tus inicios de sesión de los servicios, para
+que no tengas que volver a escribirlos. Tú lo revisas todo antes de que CashPilotClub lo guarde.
 
 ## Antes de empezar { #before-you-start }
 
-Necesitas la cuenta de propietario de CashPilot y al menos un worker de CashPilot.
+Necesitas la cuenta de propietario de CashPilotClub y al menos un worker de CashPilotClub.
 
 Detén CashFactory en una máquina antes de desplegar allí los mismos servicios desde
-CashPilot. Dos copias detrás de una misma conexión ganan como una sola, y el mismo id de dispositivo
+CashPilotClub. Dos copias detrás de una misma conexión ganan como una sola, y el mismo id de dispositivo
 de EarnApp no debe ejecutarse dos veces. Ejecuta `docker compose down` en la carpeta de
 CashFactory. Su
 [archivo compose](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml)
@@ -25,7 +25,7 @@ Usa el archivo `.env` de tu carpeta de CashFactory, el que rellenaste a partir d
 [ejemplo](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env).
 
 Docker Compose lee ese archivo y expande `$` en los valores que no están entre
-comillas simples. Un valor así no es lo que muestra el archivo, así que CashPilot te pide
+comillas simples. Un valor así no es lo que muestra el archivo, así que CashPilotClub te pide
 que lo vuelvas a escribir en lugar de adivinarlo.
 
 ## Cómo importar { #how-to-import }
@@ -40,7 +40,7 @@ que lo vuelvas a escribir en lugar de adivinarlo.
 
 ## Qué se trae { #what-comes-over }
 
-| App de CashFactory | Claves que se leen | Servicio de CashPilot | Qué se trae |
+| App de CashFactory | Claves que se leen | Servicio de CashPilotClub | Qué se trae |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | id del dispositivo, para que tu dispositivo vinculado siga ganando |
 | `honeygain` | `HONEYGAIN_EMAIL`, `HONEYGAIN_PASSWD` | Honeygain | correo, contraseña |
@@ -59,19 +59,19 @@ la tabla.
 
 ## Qué no se trae nunca { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot da a cada dispositivo el nombre del worker en el que se ejecuta, para
+- **`DEVICE_NAME`.** CashPilotClub da a cada dispositivo el nombre del worker en el que se ejecuta, para
   que dos workers nunca informen con el mismo nombre. Tus dispositivos antiguos siguen apareciendo como
   desconectados en el panel de cada proveedor hasta que los elimines allí.
 - **Bitping.** CashFactory guarda el inicio de sesión de Bitping en un volumen de Docker, no en
   `.env`, así que la importación no tiene nada que leer y no muestra ninguna fila de Bitping. Escribe el
   inicio de sesión en el formulario de despliegue de Bitping.
-- **Portainer y Watchtower.** CashPilot gestiona y actualiza sus propios
+- **Portainer y Watchtower.** CashPilotClub gestiona y actualiza sus propios
   contenedores.
 
 ## Seguimiento de ganancias { #earnings-tracking }
 
 En Honeygain e IPRoyal Pawns, el inicio de sesión del contenedor es también el de la cuenta,
-así que CashPilot rellena también sus credenciales de ganancias, salvo que ya
+así que CashPilotClub rellena también sus credenciales de ganancias, salvo que ya
 las hayas configurado en Settings. Para cualquier otro servicio, añade el inicio de sesión de ganancias en
 **Settings > Earnings collection** (Ajustes > Recolección de ganancias).
 
@@ -79,7 +79,7 @@ las hayas configurado en Settings. Para cualquier otro servicio, añade el inici
 
 - Nada del archivo se ejecuta ni se expande, y no se accede a ninguna dirección que contenga.
 - El archivo se lee una vez y no se conserva. Lo que guardas se almacena cifrado, como
-  cualquier otra credencial en CashPilot.
+  cualquier otra credencial en CashPilotClub.
 - En la página, los secretos solo aparecen como «set» (configurado).
 - Las importaciones guardadas se quedan en la página de importación hasta que pulses **Forget** (Olvidar), para que puedas
   desplegarlas en más workers más adelante.

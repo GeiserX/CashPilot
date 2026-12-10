@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Perang naghihintay: mga paalala bago ka mawalan ng kita { #money-waiting-reminders-before-you-lose-earnings }
 
 May mga provider na binabawi ang perang matagal nang nakatengga. Maaaring mag-expire ang isang balanse pagkatapos
 ng ilang buwang walang aktibidad. Maaaring magsara ang palugit para mag-claim. Maaaring i-ban ng provider ang
 isang account, tumigil sa pagbabayad o magsara habang nandoon pa ang iyong balanse.
-Nababasa na ng CashPilot ang karamihan ng kailangan nito para makita ang mga ito bago mangyari. Ipinapakita ng panel na
+Nababasa na ng CashPilotClub ang karamihan ng kailangan nito para makita ang mga ito bago mangyari. Ipinapakita ng panel na
 **Money waiting** (Perang naghihintay) sa dashboard kung ano ang gagawin at hanggang kailan, at
 nakakatanggap ang iyong mga notification channel ng push bago ang bawat deadline. Lumalabas din sa bell ng dashboard
 ang paalalang may nakapirming petsa, gaya ng palugit para mag-claim.
 
-Hindi kailanman nagki-claim o nagwi-withdraw ang CashPilot ng kahit ano para sa iyo. Nagli-link ang bawat paalala sa
+Hindi kailanman nagki-claim o nagwi-withdraw ang CashPilotClub ng kahit ano para sa iyo. Nagli-link ang bawat paalala sa
 sariling pahina ng provider, at doon ka kikilos.
 
 ## Ano ang ipinapaalala nito { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu na **More** (Iba pa) ng row.
 | Bitping | I-withdraw ang iyong balanse | 12 buwan pagkatapos ng huling withdrawal |
 | Salad | Kumita ng ilang Reward Points, o gastusin ang iyong balanse | 12 buwan pagkatapos huling lumaki ang balanse. Hindi ito nire-reset ng paggastos ng bahagi nito. |
 
-**Cash-out.** Sinasabi sa iyo ng CashPilot kapag umabot ang isang balanse sa minimum ng provider.
+**Cash-out.** Sinasabi sa iyo ng CashPilotClub kapag umabot ang isang balanse sa minimum ng provider.
 Angkop ito sa bawat serbisyong kinokolektahan nito, maliban sa mga serbisyong
 kusang nagpa-payout. Dapat ding hindi bababa sa $5 ang halaga ng balanse, para ang provider
 na may minimum na 5 sentimo ay hindi mangulit sa unang sentimo. Kapag mas mataas ang minimum ng provider,
-ang minimum ng provider ang nasusunod. Kapag hindi ma-convert ng CashPilot ang minimum o ang balanse, wala itong
+ang minimum ng provider ang nasusunod. Kapag hindi ma-convert ng CashPilotClub ang minimum o ang balanse, wala itong
 ipinapakita. Hindi ito kailanman nanghuhula na
 maaari ka nang mag-withdraw.
 
 **Pag-expire ng credential.** Nakakatanggap ka ng push bago mag-expire ang isang naka-save na token o cookie.
-Ginagamit ng CashPilot ang petsa ng pag-expire na nakasaad mismo sa credential. Kapag wala itong
-nakasaad, ginagamit ng CashPilot ang karaniwang tagal ng ganoong uri ng credential, binibilang
+Ginagamit ng CashPilotClub ang petsa ng pag-expire na nakasaad mismo sa credential. Kapag wala itong
+nakasaad, ginagamit ng CashPilotClub ang karaniwang tagal ng ganoong uri ng credential, binibilang
 mula sa araw na sine-save mo ito. Nakikita na ito ng mga may-ari sa ilalim ng **Needs attention** (Kailangang asikasuhin),
 na may button na **Renew** (I-renew), kaya hindi na ito inuulit ng panel. Ang mga may-ari lang ang nakakatanggap
 ng mga paalala sa credential mula sa API, gaya ng credential health check.
 Ang credential na tinanggihan ng provider ay nasa bell na at na-push na,
 kaya hindi na ito muling nagpu-push.
 
-**Ang iyong taunang income export.** Mula 1 hanggang 31 Enero, nakakatanggap ang mga may-ari ng paalala na i-download ang income export ng nakaraang taon sa kalendaryo kung may naitalang kita ang CashPilot para sa taong iyon.
+**Ang iyong taunang income export.** Mula 1 hanggang 31 Enero, nakakatanggap ang mga may-ari ng paalala na i-download ang income export ng nakaraang taon sa kalendaryo kung may naitalang kita ang CashPilotClub para sa taong iyon.
 Ipinapaliwanag ng [Income export para sa buwis](income-export.md#the-yearly-reminder) kung kailan ito ida-download.
 
 ## Aling mga serbisyo ang sakop nito { #which-services-it-covers }
@@ -75,18 +75,18 @@ bell.
 
 ## Mga petsa at "o mas maaga" { #dates-and-or-earlier }
 
-Binibilang ng mga orasan ng aktibidad mula sa naitala ng CashPilot:
+Binibilang ng mga orasan ng aktibidad mula sa naitala ng CashPilotClub:
 
 - ang huling pagkakataong lumaki ang balanse,
 - ang huling payout,
 - o ang unang reading na nasa minimum o higit pa.
 
-Minsan nagsimula ang orasan bago ang unang reading ng CashPilot. Kung ganoon, maaaring mas maaga ang tunay na
-deadline kaysa sa nakikita ng CashPilot, at sinasabi ng row na
+Minsan nagsimula ang orasan bago ang unang reading ng CashPilotClub. Kung ganoon, maaaring mas maaga ang tunay na
+deadline kaysa sa nakikita ng CashPilotClub, at sinasabi ng row na
 "by 3 Oct 2027 or earlier" (hanggang 3 Okt 2027 o mas maaga).
 
-Binubura ng CashPilot ang history ng kita pagkalipas ng 400 araw, at tumatakbo ang orasan ng Honeygain
-nang 730 araw. Kaya iniimbak ng CashPilot ang bawat simula ng orasan sa unang pagkakataong
+Binubura ng CashPilotClub ang history ng kita pagkalipas ng 400 araw, at tumatakbo ang orasan ng Honeygain
+nang 730 araw. Kaya iniimbak ng CashPilotClub ang bawat simula ng orasan sa unang pagkakataong
 makita nito ito, at pinapanatili ito kahit wala na ang history sa likod nito. Nire-reset ng payout
 ang orasan, maliban kung saan ang pagkita lang ang binibilang ng provider. Isa rito ang Salad: ang
 payout na nag-iiwan ng balanse ay hindi nagre-reset sa 12 buwan nito.
@@ -136,9 +136,9 @@ lugar kung saan sila lumalabas.
   paalalang unang nakita 5 araw bago ang takdang araw nito ay nagpu-push nang isang beses, na may 5 araw na natitira.
 - Naghihintay ang mga push sa pagtatapos ng quiet hours, na mula 21:00 hanggang 09:00 maliban kung
   babaguhin mo ang mga ito sa **Settings** (Mga setting) > **Notifications** (Mga notification)
-  ([kung ano ang ginagawa ng bawat pagpili](configuration.md#notifications)). Ginagamit ng CashPilot ang
+  ([kung ano ang ginagawa ng bawat pagpili](configuration.md#notifications)). Ginagamit ng CashPilotClub ang
   timezone ng unang may-ari mula sa **Settings** (Mga setting), pagkatapos ang `TZ` ng container, pagkatapos ang UTC.
-  Sa unang pagsusuri pagkatapos ng quiet hours, ipapadala ng CashPilot ang kasalukuyang babala kung aktibo pa ang paalala. Kung lumipas na ang petsa ng nakatakdang deadline bago matapos ang quiet hours, aalisin ng CashPilot ang paalala nang hindi ipinapadala ang nakabinbing push.
+  Sa unang pagsusuri pagkatapos ng quiet hours, ipapadala ng CashPilotClub ang kasalukuyang babala kung aktibo pa ang paalala. Kung lumipas na ang petsa ng nakatakdang deadline bago matapos ang quiet hours, aalisin ng CashPilotClub ang paalala nang hindi ipinapadala ang nakabinbing push.
 - Kapag higit sa 3 push ang sabay-sabay na dapat ipadala, isang buod ang matatanggap mo sa halip. Nangyayari ito
   sa araw na nag-upgrade ka, kapag sabay-sabay na lumalabas ang bawat balanseng lampas sa minimum nito.
 - Dala ng push ang serbisyo, ang gagawin, ang mawawala sa iyo, ang petsa at ang
@@ -151,7 +151,7 @@ lugar kung saan sila lumalabas.
 
 Nakatira ang mga patakaran sa YAML file ng bawat serbisyo, sa ilalim ng `obligations:`.
 Idinodokumento ng `services/_schema.yml` ang mga field. Magdagdag lang ng patakaran kapag
-nakasaad ito sa sariling terms o docs ng provider, at kapag nakikita ng CashPilot ang signal na
+nakasaad ito sa sariling terms o docs ng provider, at kapag nakikita ng CashPilotClub ang signal na
 pinagbabatayan nito. Dapat nasa sariling domain ng serbisyo ang link ng patakaran, dahil may mga pekeng
 claim site para mismo sa mga serbisyong ito. Pumapalya ang CI sa isang invalid na patakaran, at
 sa isang patakarang may petsa na lampas na nang higit sa 30 araw.
