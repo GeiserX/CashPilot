@@ -193,3 +193,73 @@ class TestAFailedListLeavesTheRestAlone:
         ):
             assert asyncio.run(update_check.refresh_security(force=True)) is None
         assert client.get.await_count == 0
+
+
+def _page(url, releases, next_url=None):
+    headers = {"Link": f'<{next_url}>; rel="next"'} if next_url else {}
+    return httpx.Response(200, json=releases, headers=headers, request=httpx.Request("GET", url))
+
+
+PAGE_2 = "https://api.github.com/repositories/1/releases?per_page=100&page=2"
+PAGE_3 = "https://api.github.com/repositories/1/releases?per_page=100&page=3"
+
+
+class TestTheListIsReadPastItsFirstPage:
+    """A page is a page size, not a history limit (PR #1253 review).
+
+    An install many plain releases behind a security fix must still learn of
+    it, so the list is read page by page until it reaches the running version.
+    """
+
+    def _security(self, client, running="3.7.0"):
+        with (
+            patch.dict("os.environ", {"CASHPILOT_VERSION": running}, clear=False),
+            patch("app.update_check.httpx.AsyncClient", return_value=client),
+        ):
+            asyncio.run(update_check.refresh_security(force=True))
+            return update_check.state()
+
+    def test_a_security_fix_on_the_second_page_is_found(self):
+        plain = [_release(f"v3.{8 + i // 100}.{i % 100}") for i in range(100)]
+        client = _client(
+            _page(update_check.RELEASES_URL, plain, PAGE_2),
+            _page(PAGE_2, [_release("v3.7.1", SECURITY_NOTES), _release("v3.7.0")], PAGE_3),
+        )
+        state = self._security(client)
+        assert state["security"] is True, "a security fix behind a full page of plain releases was missed"
+        assert state["security_latest"] == "v3.7.1"
+        assert client.get.await_count == 2, "the list was read past the running version"
+
+    def test_the_first_page_is_enough_when_it_reaches_the_running_version(self):
+        client = _client(_page(update_check.RELEASES_URL, [_release("v3.8.0"), _release("v3.7.0")], PAGE_2))
+        assert self._security(client)["security"] is False
+        assert client.get.await_count == 1
+
+    def test_a_dev_build_reads_one_page(self):
+        client = _client(_page(update_check.RELEASES_URL, [_release("v3.8.0", SECURITY_NOTES)], PAGE_2))
+        assert self._security(client, running="dev")["security"] is False
+        assert client.get.await_count == 1
+
+    def test_a_next_link_off_the_github_api_is_not_followed(self):
+        client = _client(_page(update_check.RELEASES_URL, [_release("v3.8.0")], "https://evil.example/releases?page=2"))
+        assert self._security(client)["security"] is False
+        assert client.get.await_count == 1
+
+    def test_the_read_stops_at_the_page_cap(self):
+        pages = [
+            _page(f"{PAGE_2}&n={i}", [_release(f"v9.0.{i}")], f"{PAGE_2}&n={i + 1}")
+            for i in range(update_check.RELEASES_MAX_PAGES + 2)
+        ]
+        client = _client(*pages)
+        self._security(client)
+        assert client.get.await_count == update_check.RELEASES_MAX_PAGES
+
+    def test_a_failure_on_a_later_page_keeps_what_was_known(self):
+        ok = _client(_page(update_check.RELEASES_URL, [_release("v3.8.0", SECURITY_NOTES), _release("v3.7.0")]))
+        assert self._security(ok)["security_latest"] == "v3.8.0"
+        broken = _client(
+            _page(update_check.RELEASES_URL, [_release("v3.9.0")], PAGE_2),
+            httpx.ConnectError("offline"),
+        )
+        state = self._security(broken)
+        assert state["security_latest"] == "v3.8.0", "a half-read list replaced what was known"
