@@ -5,7 +5,7 @@
 {#- Reached from Settings and owner-only like it, so the Settings nav item is the active one. -#}
 {% set nav_page = 'settings' %}
 {% block topbar_title %}{{ t('apidocs.heading') }}{% endblock %}
-{% block page_actions %}<a class="btn btn-secondary btn-sm" href="/api/openapi.json" download="cashpilot-openapi.json">{{ t('apidocs.download') }}</a>{% endblock %}
+{% block page_actions %}<a class="btn btn-secondary btn-sm" href="{{ base }}/api/openapi.json" download="cashpilot-openapi.json">{{ t('apidocs.download') }}</a>{% endblock %}
 
 {% block content %}
 {#- Owner-only (app/routers/api_docs.py). Plain HTML from the schema: no Swagger
