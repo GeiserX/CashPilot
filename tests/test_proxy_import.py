@@ -217,6 +217,26 @@ class TestViewsAndNames:
             3: "a.example:1 #3",
         }
 
+    def test_a_long_host_still_gets_a_new_name_for_each_line(self):
+        host = "a" * 70 + ".example.net"  # 82 characters: host:port alone is past 80
+        lines = proxy_import.parse("\n".join(f"{host}:8080:user{n}:pw" for n in range(3)))
+        names = proxy_import.names(lines, "", {f"{host}:8080"[:80]})
+        assert len(set(names.values())) == 3
+        assert all(len(n) <= 80 for n in names.values())
+        assert [n[-3:] for n in names.values()] == [" #2", " #3", " #4"]
+
+    @pytest.mark.parametrize(
+        "text",
+        ["sk_live_TOKEN123@gate.example.net:8080", "user pa55word:8080", "user:pa55word"],
+    )
+    def test_a_refused_line_shows_none_of_its_text(self, text):
+        line = _one(text)
+        assert line.error and not line.ok
+        view = json.dumps(line.view())
+        for part in ("TOKEN123", "pa55word", "user", "sk_live"):
+            assert part not in view.replace('"has_user"', "")
+        assert (line.host, line.port, line.username, line.password) == ("", 0, "", "")
+
 
 @pytest.fixture
 def db(tmp_path):
@@ -326,6 +346,17 @@ class TestRoute:
             return await database.list_proxies()
 
         assert _run(go) == []
+
+    def test_two_adds_at_once_add_the_list_once(self, db):
+        async def go():
+            body = {"text": LIST, "dry_run": False}
+            outs = await asyncio.gather(
+                main.api_import_proxies(_Req(dict(body)), {}), main.api_import_proxies(_Req(dict(body)), {})
+            )
+            return outs, await database.list_proxies()
+
+        outs, stored = _run(go)
+        assert sorted(o["counts"]["added"] for o in outs) == [0, 3] and len(stored) == 3
 
     @pytest.mark.parametrize("body", [[], {"text": 5}, {}])
     def test_a_body_without_text_is_refused(self, db, body):
