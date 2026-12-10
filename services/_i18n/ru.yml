@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast публикует Docker-образ и Compose-файл для своего узла BEACON."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit — сервис обмена трафиком с выплатами через PayPal и криптовалюты. Официального Docker-образа нет; клиентами служат десктопное приложение для Windows и приложение для Android. Сервис работает на bytebenefit.io — старый домен bytebenefit.com заброшен и выставлен на продажу на торговой площадке, поэтому когда-то он был отмечен здесь как неработающий.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit — сервис обмена трафиком с выплатами через PayPal и криптовалюты. Официального Docker-образа нет; клиентами служат десктопное приложение для Windows и приложение для Android.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Обмен трафиком — выплаты через PayPal/криптовалюты, приложение для ПК/Android"
   source: "dac3dc1a1dfa"
@@ -302,8 +302,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit называет своим оператором Saler Pte. Ltd."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir позволяет получать пассивный доход, делясь неиспользуемым интернет-трафиком. Поддерживаются только Windows и Android — в официальном FAQ сказано, что клиент для Linux или Docker не планируется, iOS не поддерживается, а для macOS приложения нет. Заработок сильно зависит от местоположения. Для отслеживания есть веб-панель на dash.bytelixir.com. Docker-образа нет.\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir позволяет получать пассивный доход, делясь неиспользуемым интернет-трафиком. Поддерживаются только Windows и Android — в официальном FAQ сказано, что клиент для Linux или Docker не планируется, iOS не поддерживается, а для macOS приложения нет. Заработок сильно зависит от местоположения. Следите за доходом в панели управления Bytelixir. Docker-образа нет.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Обмен трафиком — только Windows + Android"
   source: "071f817595d7"
@@ -317,11 +317,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "Токен XSRF"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Войдите на <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>, нажмите F12 → Application → разверните <b>Cookies</b> на левой боковой панели → нажмите на подпункт <code>https://dash.bytelixir.com</code> → в списке cookie справа найдите <code>bytelixir_session</code> → скопируйте его Value (длинный JWT, начинающийся с eyJ)"
-  source: "e555d739498a"
+  text: "Войдите на панели управления Bytelixir, нажмите F12 → Application → разверните <b>Cookies</b> на левой боковой панели → нажмите на запись сайта Bytelixir → в списке cookie справа найдите <code>bytelixir_session</code> → скопируйте его Value (длинный JWT, начинающийся с eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "Там же (Cookies → <code>https://dash.bytelixir.com</code>) → найдите cookie с именем <code>remember_web_...</code> → скопируйте его Value (необязательно, продлевает срок жизни сессии)"
-  source: "af3d0da7126a"
+  text: "Там же (Cookies → запись сайта Bytelixir) → найдите cookie с именем <code>remember_web_...</code> → скопируйте его Value (необязательно, продлевает срок жизни сессии)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Там же → найдите <code>XSRF-TOKEN</code> → скопируйте его Value (необязательно)"
   source: "e638c59de75d"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "В апреле 2023 года ByteLixir задокументировал своё работающее приложение для заработка на Android и Windows."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore.ai — одноранговая площадка аренды GPU. Вы размещаете Linux-машину с GPU NVIDIA, сами задаёте спотовую цену и цену по запросу, а арендаторы запускают на ней собственные Docker-контейнеры. Вам платят только за минуты аренды, в CLORE, BTC, USDT или USDC. Для хостинга нужна машина x86_64 на Ubuntu 22.04 или новее (или HiveOS), рабочий драйвер NVIDIA и не менее 100 Mbps на загрузку и отдачу. GPU AMD не поддерживаются.\n"
-  source: "d4817118c773"
+  text: "Clore — одноранговая площадка аренды GPU. Вы размещаете Linux-машину с GPU NVIDIA, сами задаёте спотовую цену и цену по запросу, а арендаторы запускают на ней собственные Docker-контейнеры. Вам платят только за минуты аренды, в CLORE, BTC, USDT или USDC. Для хостинга нужна машина x86_64 на Ubuntu 22.04 или новее (или HiveOS), рабочий драйвер NVIDIA и не менее 100 Mbps на загрузку и отдачу. GPU AMD не поддерживаются.\n"
+  source: "31be5b776d2d"
 clore-ai.short_description:
   text: "Площадка GPU — сдавайте в аренду GPU NVIDIA с оплатой в CLORE, BTC или долларовых стейблкоинах"
   source: "a124538d51cc"
@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID узла"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID вашего узла EarnApp: sdk-node- и затем 32 шестнадцатеричных символа в нижнем регистре, как его выводит 'earnapp showid'. После развёртывания один раз привяжите его, открыв https://earnapp.com/r/ и добавив к нему этот UUID, под своим аккаунтом EarnApp; непривязанный узел зарабатывает, но на ваш баланс ничего не поступает"
-  source: "8338c981f36e"
+  text: "Идентификатор узла из 'earnapp showid' (sdk-node- и 32 строчных шестнадцатеричных символа). После развёртывания войдите в EarnApp и откройте адрес привязки устройства из журнала контейнера. Доход поступает на баланс после привязки узла."
+  source: "10646ddadb9a"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp постоянно не может связаться со своими серверами и перезапускается, поэтому зарабатывает мало или ничего. Перезапустите эту копию; если это повторяется, проверьте интернет-подключение этой машины."
   source: "5a0ef895b7d5"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "В условиях поясняется, что устройства также могут выполнять управляемые вычислительные задачи, в том числе инференс ИИ."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "Earn.fm платит вам за то, что вы делитесь интернет-трафиком. Сборщик заработка входит по эл. почте и паролю через Supabase. Лёгкий Docker-образ и простое развёртывание (Docker-клиент использует отдельный UUID-токен).\n"
-  source: "1a3ca938fc72"
+  text: "EarnFM платит вам за то, что вы делитесь интернет-трафиком. Сборщик заработка входит по эл. почте и паролю через Supabase. Лёгкий Docker-образ и простое развёртывание (Docker-клиент использует отдельный UUID-токен).\n"
+  source: "455c15b3b607"
 earnfm.short_description:
   text: "Обмен трафиком — вход по эл. почте и паролю, лёгкий клиент"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API-ключ"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Войдите на <a href=\"https://app.earn.fm\">app.earn.fm</a> → нажмите на значок профиля (справа вверху) → Account Settings → скопируйте API Key (в формате UUID)"
-  source: "ffda6d89eec7"
+  text: "Войдите на панели управления EarnFM → нажмите на значок профиля (справа вверху) → Account Settings → скопируйте API Key (в формате UUID)"
+  source: "fbb0730eacee"
 earnfm.earnings.notes:
   text: "Относительно новая платформа. Заработок зависит от местоположения и доступности трафика."
   source: "8fc36f3ab110"
@@ -665,8 +665,8 @@ earnfm.cashout.notes:
   text: "Минимум $15. Способы: USDT в BEP20 или Polygon (комиссия $1) или TRC20 (комиссия $3), PayPal, подарочные карты Amazon или Starbucks от $15 или банковский перевод от $1 000 за вычетом комиссий за перевод. Перед первой выплатой вы заполняете платёжный профиль (полное имя и адрес), который используется для квитанций о выплатах."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "Баланс хранится у Earn.fm; выводится по запросу."
-  source: "a4456fdb2585"
+  text: "Баланс хранится у EarnFM; выводится по запросу."
+  source: "04bc012d4729"
 earnfm.collector.credential_hint:
   text: "Используйте эл. почту и пароль аккаунта Earn.fm (те же, что для входа на <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
   source: "cd2a625dffa6"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "Стартовый баланс $5"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "Трафик. Earn.fm продаёт неиспользуемый трафик вашего интернет-подключения через свою прокси-сеть (его условия ссылаются на бизнес-условия InfiniteProxies)."
-  source: "dbe4a02d1bdb"
+  text: "Трафик. EarnFM продаёт неиспользуемый трафик вашего интернет-подключения через свою прокси-сеть (его условия ссылаются на бизнес-условия InfiniteProxies)."
+  source: "bd65d947d19b"
 earnfm.disclosure.third_party_traffic:
-  text: "Да. Покупатели пропускают прокси-трафик через ваш IP-адрес, а Earn.fm не публикует, как проверяются покупатели."
-  source: "1f2386fbf7a7"
+  text: "Да. Покупатели пропускают прокси-трафик через ваш IP-адрес, а EarnFM не публикует, как проверяются покупатели."
+  source: "9a1de061562a"
 earnfm.disclosure.data_collected:
   text: "Эл. почта аккаунта, API-токен, IP-адрес и использование трафика. Перед первой выплатой нужно заполнить платёжный профиль, указав полное имя и адрес; у клиента закрытый исходный код."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "Перед первой выплатой вы заполняете платёжный профиль, указав полное имя и адрес."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "Обозреватели в 2025 году сообщают, что поддержка по эл. почте и в Discord не отвечает; на Trustpilot отмечено, что Earn.fm не отвечает на негативные отзывы."
-  source: "cb53e3b66c35"
+  text: "Обозреватели в 2025 году сообщают, что поддержка по эл. почте и в Discord не отвечает; на Trustpilot отмечено, что EarnFM не отвечает на негативные отзывы."
+  source: "de8cee3f2221"
 earnfm.rating.cons.3.text:
-  text: "Earn.fm требует накопить не менее $15 для вывода средств. Выплаты в PayPal оформляются через Tremendous."
-  source: "8a57f03a72c6"
+  text: "EarnFM требует накопить не менее $15 для вывода средств. Выплаты в PayPal оформляются через Tremendous."
+  source: "f4cf77a82b53"
 earnfm.rating.cons.4.text:
-  text: "Earn.fm сообщает, что трафик используют специалисты по данным. Кто может получить доступ, не объясняется."
-  source: "1bf5b171ee61"
+  text: "EarnFM сообщает, что трафик используют специалисты по данным. Кто может получить доступ, не объясняется."
+  source: "f5464cbd6d52"
 earnfm.rating.cons.5.text:
-  text: "В сведениях о конфиденциальности Earn.fm для iOS сказано, что приложение может собирать контактные данные и диагностику. Разработчик может использовать контактные данные для маркетинга."
-  source: "ad658a213d08"
+  text: "В сведениях о конфиденциальности EarnFM для iOS сказано, что приложение может собирать контактные данные и диагностику. Разработчик может использовать контактные данные для маркетинга."
+  source: "824af409c748"
 earnfm.rating.pros.0.text:
-  text: "Earn.fm публикует собственный Docker-образ, earnfm/earnfm-client."
-  source: "0be7297e2539"
+  text: "EarnFM публикует собственный Docker-образ, earnfm/earnfm-client."
+  source: "dd24a860c836"
 earnfm.rating.pros.1.text:
-  text: "Несколько пользователей Earn.fm сообщают о получении выплат, в том числе двое, сообщившие о своём первом выводе средств в 2026 году."
-  source: "be0b8e41320a"
+  text: "Несколько пользователей EarnFM сообщают о получении выплат, в том числе двое, сообщившие о своём первом выводе средств в 2026 году."
+  source: "90f1c9f026fb"
 earnfm.rating.pros.2.text:
-  text: "Продавцом указана TeraShift GmbH. История выпусков Earn.fm в App Store начинается с 2023 года."
-  source: "2ab914414c06"
+  text: "Продавцом указана TeraShift GmbH. История выпусков EarnFM в App Store начинается с 2023 года."
+  source: "2bfbe43b7e86"
 ebesucher.description:
   text: "Ebesucher — платформа обмена трафиком, где вы зарабатываете кредиты, посещая сайты через автоматический сёрфбар. Работает как браузерное расширение (аддон). Это не обычный сервис обмена трафиком (bandwidth sharing): он создаёт трафик, автоматически просматривая сайты.\n"
   source: "d634f4bfa5b6"
@@ -872,8 +872,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Токен доступа"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Войдите на <a href=\"https://app.grass.io\">app.grass.io</a>, нажмите F12 → Application → Local Storage → нажмите <code>https://app.grass.io</code> → скопируйте значение <code>token</code>"
-  source: "635dbccffc75"
+  text: "Войдите на панели управления Grass, нажмите F12 → Application → Local Storage → нажмите запись сайта Grass → скопируйте значение <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Баллы Grass определяют вашу долю в периодических выплатах. Получайте баллы через расширение браузера или приложение."
   source: "66ac1fbd78c3"
@@ -881,8 +881,8 @@ grass.payment.frequency:
   text: "Аирдроп по эпохам"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Вознаграждения приходят периодическими распределениями, которые нужно получить в панели Grass. Распределение Stage 2 (активность с октября 2024 по июнь 2026 года) выплачивается в USDC: получите его на app.grass.io/dashboard не позднее 22 января 2027 года или раньше, если все доли будут разобраны до этого срока. Неполученные вознаграждения Grass оставляет себе."
-  source: "b46ff0a210b4"
+  text: "Вознаграждения приходят периодическими распределениями, которые нужно получить в панели Grass. Распределение Stage 2 (активность с октября 2024 по июнь 2026 года) выплачивается в USDC: получите его на панели управления Grass не позднее 22 января 2027 года или раньше, если все доли будут разобраны до этого срока. Неполученные вознаграждения Grass оставляет себе."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "Баллы накапливаются. Получите USDC за второй этап в панели Grass. Предыдущие выплаты были в GRASS."
   source: "268aa09a937a"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass оставляет себе каждую долю Stage 2, не полученную не позднее 22 янв. 2027 года, а окно может закрыться и раньше, если все доли будут разобраны."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Войдите на app.grass.io под аккаунтом, который вы использовали в Stage 2, активируйте Grass Wallet, откройте вкладку Allocation и подтвердите. Получайте только на app.grass.io. Нет очков Stage 2? Отключите это напоминание."
-  source: "f8719e8c31fc"
+  text: "Войдите на панели управления Grass под аккаунтом, который вы использовали в Stage 2, активируйте Grass Wallet, откройте вкладку Allocation и подтвердите. Получайте только на панели управления Grass. Нет очков Stage 2? Отключите это напоминание."
+  source: "20bf0f87d1a9"
 grass.disclosure.sells:
   text: "Трафик для веб-скрейпинга. Grass пропускает публичные запросы веб-скрейпинга через ваше домашнее подключение, чтобы собирать наборы данных для обучения ИИ."
   source: "da10595ee245"
@@ -1172,8 +1172,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Ключ подключения"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Войдите на <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (сначала подтвердите эл. почту), заполните <b>Enrollment keys</b> и нажмите Create. Ключ начинается с <code>ipk_</code> и показывается только один раз. Одним ключом можно привязать несколько машин; каждый контейнер расходует одно из его использований. Ключ читается только при первом запуске, после этого сеанс входа хранится на томе. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "Войдите на панели управления IdlePay (Устройства) (сначала подтвердите эл. почту), заполните <b>Enrollment keys</b> и нажмите Create. Ключ начинается с <code>ipk_</code> и показывается только один раз. Одним ключом можно привязать несколько машин; каждый контейнер расходует одно из его использований. Ключ читается только при первом запуске, после этого сеанс входа хранится на томе. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Создайте ключ подключения в разделе Devices в панели IdlePay. Каждой машине нужен собственный том: если скопировать том на другую машину, один и тот же токен устройства появится с двух IP, и IdlePay пометит его как клонированный."
   source: "e6d2717a9588"
@@ -2198,8 +2198,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "Каждая из последних пяти VPN-сессий узла на ${WORKER_NAME} завершилась примерно через минуту, не передав данных, поэтому узел ничего не зарабатывает, хотя выглядит работающим. Вероятная причина — роутер перед ${WORKER_NAME}: как только пакет извне доходит до порта, роутер переписывает порт источника в последующих ответах узла с этого порта, а каждая сессия начинается именно с такого пакета (собственной проверки портов узла), поэтому покупатели отбрасывают ответы узла. Более широкий диапазон портов не поможет. См. тест и способы исправления в руководстве: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Предупреждение исчезнет, когда какая-нибудь сессия передаст данные."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Заработок в токенах MYST. Домашние IP зарабатывают значительно больше. Для управления есть WebUI узла на порту 4449; по умолчанию он опубликован только на той машине, где работает узел (127.0.0.1). С другой машины сначала откройте SSH-туннель (ssh -L 14449:127.0.0.1:4449 и адрес машины узла, затем откройте в браузере http://127.0.0.1:14449; локальный порт 14449 выбран, чтобы не конфликтовать с узлом на вашей собственной машине) или добавьте адрес в UI_ADDRESS (см. «WebUI address» в руководстве по Mysterium). VPS принимаются. Настоятельно рекомендуется проброс портов UDP 23000-23029 (значение UDP_PORTS по умолчанию) — без него узлы получают статус Strict NAT, и многие VPN-сессии срываются, что сильно снижает доход. Важно: после первого запуска укажите через WebUI узла или CLI кошелёк получателя (для расчётов), совпадающий с вашим аккаунтом mystnodes.com, — так ончейн-заработок будет привязан к вашей облачной панели."
-  source: "d969069dbae3"
+  text: "Заработок в токенах MYST. Домашние IP зарабатывают значительно больше. Для управления есть WebUI узла на порту 4449; по умолчанию он опубликован только на той машине, где работает узел (127.0.0.1). С другой машины сначала откройте SSH-туннель (ssh -L 14449:127.0.0.1:4449 и адрес машины узла, затем откройте в браузере http://127.0.0.1:14449; локальный порт 14449 выбран, чтобы не конфликтовать с узлом на вашей собственной машине) или добавьте адрес в UI_ADDRESS (см. «WebUI address» в руководстве по Mysterium). VPS принимаются. Настоятельно рекомендуется проброс портов UDP 23000-23029 (значение UDP_PORTS по умолчанию) — без него узлы получают статус Strict NAT, и многие VPN-сессии срываются, что сильно снижает доход. Важно: после первого запуска укажите через WebUI узла или CLI кошелёк получателя (для расчётов), совпадающий с вашим аккаунтом MystNodes, — так ончейн-заработок будет привязан к вашей облачной панели."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2612,8 +2612,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "Войдите на <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → нажмите Setup на боковой панели → ваш CID показан в команде Docker"
-  source: "98b278da2ff7"
+  text: "Войдите на панели управления PacketStream → нажмите Setup на боковой панели → ваш CID показан в команде Docker"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream не принимает IP-адрес этой копии, считая его не домашним, поэтому она ничего не зарабатывает. Запустите её на машине, подключённой к интернету через домашнюю линию, или удалите эту копию."
   source: "fd7c962a931b"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "Условия позволяют Passive App аннулировать накопленный заработок из-за неточных, устаревших или неполных данных аккаунта."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "В условиях стороной договора указан PassiveApp.com, а юридическое название компании не приводится."
-  source: "d3b93a773e98"
+  text: "В условиях стороной договора указан PassiveApp, а юридическое название компании не приводится."
+  source: "eb71b7582b3d"
 passiveapp.rating.cons.2.text:
   text: "Passive App может аннулировать накопленный заработок, если приостановит или закроет аккаунт из-за данных, которые сочтёт неточными, устаревшими или неполными."
   source: "0ca0385cbab5"
@@ -2744,8 +2744,8 @@ proxybase.description:
   text: "ProxyBase — платформа обмена трафиком, которая платит пользователям криптовалютой за неиспользуемое интернет-подключение. Вы входите в клиент с помощью Access Token из своей панели. Больше всего зарабатывают домашние IP, но IP дата-центров тоже поддерживаются. Официальный мультиархитектурный Docker-образ (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org — обмен трафиком, выплаты в криптовалюте, вход по Access Token. Кошелёк не создаётся"
-  source: "5224bb16fee4"
+  text: "ProxyBase — обмен трафиком, выплаты в криптовалюте, вход по Access Token. Кошелёк не создаётся"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2753,8 @@ proxybase.docker.env.NAME.label:
   text: "Имя устройства"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "Войдите на <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → скопируйте свой Access Token (он показан в команде Docker на странице настройки)"
-  source: "3571c2e99729"
+  text: "Войдите на панели управления ProxyBase → скопируйте свой Access Token (он показан в команде Docker на странице настройки)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Любое имя (без пробелов), по которому вы узнаете это устройство в панели ProxyBase"
   source: "906ebedecbc7"
@@ -2801,8 +2801,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets — площадка SOCKS5-прокси для ИИ-агентов. Продавцы запускают лёгкий демон на Rust (CLI), который подключается по WebSocket и передаёт трафик покупателей через их интернет-подключение, зарабатывая USDC в Tempo Chain за каждый проданный GB. Поддерживаются режимы direct (собственный трафик) и upstream (перепродажа внешних прокси) с автоматическим переподключением. Покупатели приобретают прокси-сессии по стране, интернет-провайдеру и объёму трафика. Платежи проходят через Machine Payments Protocol (MPP) в Tempo Chain. Реферальная ссылка предназначена для покупателей: покупатель, открывший по ней консоль, получает 10% сверху к первому пополнению.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz — площадка SOCKS5 для ИИ-агентов, выплаты в USDC. Создаёт кошелёк, единственная копия ключа которого хранится в томе"
-  source: "818327893d5b"
+  text: "ProxyBase Markets — площадка SOCKS5 для ИИ-агентов, выплаты в USDC. Создаёт кошелёк, единственная копия ключа которого хранится в томе"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API бэкенда"
   source: "b5e52c6b16d5"
@@ -2876,8 +2876,8 @@ proxylite.docker.env.USER_ID.label:
   text: "ID пользователя"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Войдите на <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → ваш ID пользователя показан на главной странице панели рядом с эл. почтой. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "Войдите на панели управления ProxyLite → ваш ID пользователя показан на главной странице панели рядом с эл. почтой. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "Домашние IP зарабатывают больше. Подключения VPS и дата-центров принимаются по более низким ставкам."
   source: "d4c0149d1143"
@@ -2939,8 +2939,8 @@ proxyrack.docker.env.UUID.description:
   text: "Уникальный 64-символьный шестнадцатеричный ID для каждого устройства. Сгенерировать: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Войдите на <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → API-ключ показан на главной странице панели (если он указан, устройство регистрируется автоматически). Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "Войдите на панели управления ProxyRack → API-ключ показан на главной странице панели (если он указан, устройство регистрируется автоматически). Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Понятное имя устройства в панели"
   source: "df01af60b81c"
@@ -3017,8 +3017,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Эл. почта вашего аккаунта Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ваш API-ключ Repocket — войдите на <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> и скопируйте API-ключ со страницы Bandwidth sharing, из раздела «Use this API key with Docker» (это НЕ пароль от аккаунта). Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "Ваш API-ключ Repocket — войдите на панели управления Repocket и скопируйте API-ключ со страницы Bandwidth sharing, из раздела «Use this API key with Docker» (это НЕ пароль от аккаунта). Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "Домашние IP зарабатывают больше. IP VPS и дата-центров принимаются, но по более низким ставкам."
   source: "aca747392709"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide может аннулировать начисленный заработок, если сочтёт данные аккаунта неточными или неполными."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "В условиях Spide оператор указан только как Spide.network."
-  source: "97624ab8758e"
+  text: "В условиях Spide оператор указан только как Spide."
+  source: "05e954e5994c"
 spide.rating.cons.2.text:
   text: "Условия Spide запрещают использовать его приложение на серверах, а также с VPN или прокси."
   source: "dd88a607f49c"
@@ -3884,8 +3884,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Имя устройства"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Войдите на <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, нажмите F12 → Application → Local Storage → нажмите <code>https://app.traffmonetizer.io</code> → скопируйте значение <code>authToken</code> (около 54 символов: цифры, затем <code>|</code>, затем буквы и цифры)"
-  source: "94912e2bae8a"
+  text: "Войдите на панели управления Traffmonetizer, нажмите F12 → Application → Local Storage → нажмите запись сайта Traffmonetizer → скопируйте значение <code>authToken</code> (около 54 символов: цифры, затем <code>|</code>, затем буквы и цифры)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Имя, которое отображается в панели для управления устройствами"
   source: "89a674907060"
@@ -4034,8 +4034,8 @@ unmineable.disclosure.isp_risk:
   text: "Некоторые сети и DNS-резолверы блокируют подключения к майнинг-пулам."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Аккаунт не нужен. Идентификатором служат адрес и монета, и их статистику на unmineable.com может посмотреть кто угодно."
-  source: "1e3669950a46"
+  text: "Аккаунт не нужен. Идентификатором служат адрес и монета, и их статистику на unMineable может посмотреть кто угодно."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Неполученные вознаграждения могут быть аннулированы после шести месяцев без вознаграждений за майнинг или рефералов."
   source: "7b6fa0f071ee"
@@ -4124,8 +4124,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Пароль"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Эл. почта вашего аккаунта URnetwork (логин, который вы используете на <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). Для аккаунтов, созданных через вход Google/Apple, сначала нужно задать пароль. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "Эл. почта вашего аккаунта URnetwork. Для аккаунтов, созданных через вход Google/Apple, сначала нужно задать пароль. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Пароль вашего аккаунта URnetwork (без пробелов). Используется для входа провайдера через auth-provide; затем сессия сохраняется в томе данных."
   source: "e8c9783f68ce"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork оплачивает сетевую комиссию, когда получает награды settlement v2 от вашего имени."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai — облачная площадка GPU, где вы сдаёте в аренду свой GPU NVIDIA исследователям и разработчикам в области ИИ/ML. Платформа изначально построена на Docker, и почасовые цены вы задаёте сами. RTX 3090 при аренде обычно зарабатывает $0.20-0.40/ч. Нужен GPU NVIDIA со свежими драйверами и стабильное интернет-подключение. Доход сильно зависит от модели GPU, ценовой стратегии и рыночного спроса.\n"
-  source: "27599d9c6362"
+  text: "Vast AI — облачная площадка GPU, где вы сдаёте в аренду свой GPU NVIDIA исследователям и разработчикам в области ИИ/ML. Платформа изначально построена на Docker, и почасовые цены вы задаёте сами. RTX 3090 при аренде обычно зарабатывает $0.20-0.40/ч. Нужен GPU NVIDIA со свежими драйверами и стабильное интернет-подключение. Доход сильно зависит от модели GPU, ценовой стратегии и рыночного спроса.\n"
+  source: "44747b8b46f5"
 vast-ai.short_description:
   text: "Площадка GPU — цены задаёте сами, RTX 3090 ~$0.20-0.40/ч"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "API-ключ"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "API-ключ хоста Vast.ai из панели"
-  source: "434902a5680d"
+  text: "API-ключ хоста Vast AI из панели"
+  source: "ba45721517e7"
 vast-ai.earnings.notes:
   text: "RTX 3090 ~$0.20-0.40/ч, RTX 4090 ~$0.40-0.80/ч при аренде. Загрузка бывает разной. Нужны GPU NVIDIA, хост на Linux, Docker и nvidia-container-toolkit. Цены задаёте сами."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "Еженедельно (по пятницам)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Заработок накапливается на балансе Vast.ai. Вывод через Wise, PayPal или Stripe."
-  source: "4fd2a1b89e19"
+  text: "Заработок накапливается на балансе Vast AI. Вывод через Wise, PayPal или Stripe."
+  source: "10ea0f363d07"
 vast-ai.payout.notes:
   text: "Пока не определено: CashPilot ещё не проверил, где этот сервис хранит ваш заработок."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "Хост зарабатывает только во время аренды, а собственные цифры Vast для потребительского GPU зависят от типа аренды и оценки надёжности."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast.ai описывает, как клиенты арендуют GPU. Его руководство по площадке не объясняет, как он проверяет арендаторов."
-  source: "b394dc607ca3"
+  text: "Vast AI описывает, как клиенты арендуют GPU. Его руководство по площадке не объясняет, как он проверяет арендаторов."
+  source: "2147a84608e3"
 vast-ai.rating.cons.2.text:
-  text: "Политика конфиденциальности площадки Vast.ai предусматривает широкий сбор контактных, демографических и платёжных данных."
-  source: "00e0dbd16521"
+  text: "Политика конфиденциальности площадки Vast AI предусматривает широкий сбор контактных, демографических и платёжных данных."
+  source: "6a3f217b3e18"
 vast-ai.rating.cons.3.text:
-  text: "Публично размещённое соглашение Vast.ai о хостинге не даёт хостам доступа к исходному коду программы хоста."
-  source: "39b6fa5c3a17"
+  text: "Публично размещённое соглашение Vast AI о хостинге не даёт хостам доступа к исходному коду программы хоста."
+  source: "d32f7da8992d"
 vast-ai.rating.cons.4.text:
-  text: "Vast.ai требует подтверждённый аккаунт в платёжной системе для выплат, которая может принимать платежи для бизнеса."
-  source: "2e288660e2a6"
+  text: "Vast AI требует подтверждённый аккаунт в платёжной системе для выплат, которая может принимать платежи для бизнеса."
+  source: "a508b01fe531"
 vast-ai.rating.cons.5.text:
-  text: "Vast.ai отправляет хостов к другим операторам в Discord за помощью с настройкой машины и устранением неполадок."
-  source: "e9df8f26a4cc"
+  text: "Vast AI отправляет хостов к другим операторам в Discord за помощью с настройкой машины и устранением неполадок."
+  source: "3e72d187f1a6"
 vast-ai.rating.pros.0.text:
   text: "Vast утверждает, что хост получает ровно ту ставку, которую назначил, без вычета комиссии."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "Выплаты через Wise, PayPal или Stripe от минимума $20, счёт выставляется еженедельно; меньший баланс переносится на следующую неделю."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast.ai документирует хостинг на сервере с Linux."
-  source: "626288ea8c79"
+  text: "Vast AI документирует хостинг на сервере с Linux."
+  source: "7d51e4cb7211"
 vast-ai.rating.pros.3.text:
-  text: "Компания Vast.ai была зарегистрирована в 2016 году и запустила площадку в 2018 году."
-  source: "1e272b09755a"
+  text: "Компания Vast AI была зарегистрирована в 2016 году и запустила площадку в 2018 году."
+  source: "d83a66acffb1"
 vast-ai.rating.pros.4.text:
-  text: "Три автора отзывов на Trustpilot, которые сдают машины на Vast.ai, в июле и августе 2026 года пишут, что поддержка ответила им по проблеме с размещённой машиной. Один отмечает, что до первого ответа пришлось несколько раз переписываться."
-  source: "e7d528f59830"
+  text: "Три автора отзывов на Trustpilot, которые сдают машины на Vast AI, в июле и августе 2026 года пишут, что поддержка ответила им по проблеме с размещённой машиной. Один отмечает, что до первого ответа пришлось несколько раз переписываться."
+  source: "11ba1cd13acf"
 wipter.description:
   text: "Wipter — платформа обмена трафиком для Windows, Mac, Linux и Android. Она заявляет, что платит до $1/GB переданного трафика, с минимальным порогом выплаты $20. Платформа работает так же, как обычные приложения для обмена трафиком, пропуская легитимный трафик через домашние подключения.\n"
   source: "4c6a5b747327"
@@ -4370,8 +4370,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Обновлять клиент при запуске"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Войдите на <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> и найдите <b>API Key</b> в Account Settings. Если ключа ещё нет, нажмите <b>Generate API Key</b>, затем скопируйте его. Храните его в секрете, как пароль. Если вы создадите ключ заново, переразверните каждый контейнер AntGain с новым ключом и сохраните его том. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "Войдите на панели управления AntGain и найдите <b>API Key</b> в Account Settings. Если ключа ещё нет, нажмите <b>Generate API Key</b>, затем скопируйте его. Храните его в секрете, как пароль. Если вы создадите ключ заново, переразверните каждый контейнер AntGain с новым ключом и сохраните его том. Нужен аккаунт? Зарегистрируйтесь по ссылке <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Оставьте 0. В CashPilotClub обновление при запуске не может записать клиент (у контейнера нет переопределения прав на запись от имени root), поэтому при значении 1 в журнал лишь попадает неудачное обновление. AntGain всё равно может обновлять работающий клиент."
   source: "268a96979c09"
@@ -4418,8 +4418,8 @@ antgain.rating.cons.0.text:
   text: "AntGain не указывает ни компанию, ни адрес, ни юрисдикцию в своих условиях, политике конфиденциальности или на страницах About и Contact. Единственные контакты — форма поддержки и адрес эл. почты."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "Домен antgain.app зарегистрирован 8 сентября 2025 года."
-  source: "8b97128fca38"
+  text: "Домен AntGain зарегистрирован 8 сентября 2025 года."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "Условия описывают сервис обмена трафиком, который предоставляет доступ к пропускной способности вашего интернета, но ни в них, ни на страницах справки не сказано, кто ею пользуется, для чего и как проверяют этих клиентов."
   source: "809c7cd971f4"
@@ -4562,8 +4562,8 @@ trees-app.payment.frequency:
   text: "По запросу"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Запросите выплату в приложении или на странице Balance на dashboard.trees.app, когда баланс достигнет $5. Первую выплату Trees App проверяет вручную, за 1-3 рабочих дня; последующие обычно обрабатываются сразу или в течение 24 часов. Выплата приходит письмом от Tremendous с отправителем \"Trees App via Tremendous\". Нажмите Redeem и выберите PayPal, Cash App, Venmo, предоплаченную карту, подарочную карту или, в некоторых регионах, банковский перевод. Взимается комиссия за обработку; она не фиксирована, зависит от способа и региона, и Tremendous показывает её перед подтверждением."
-  source: "69eeb5cf5672"
+  text: "Запросите выплату в приложении или на странице Balance на панели управления Trees App, когда баланс достигнет $5. Первую выплату Trees App проверяет вручную, за 1-3 рабочих дня; последующие обычно обрабатываются сразу или в течение 24 часов. Выплата приходит письмом от Tremendous с отправителем \"Trees App via Tremendous\". Нажмите Redeem и выберите PayPal, Cash App, Venmo, предоплаченную карту, подарочную карту или, в некоторых регионах, банковский перевод. Взимается комиссия за обработку; она не фиксирована, зависит от способа и региона, и Tremendous показывает её перед подтверждением."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Баланс хранится у Trees Research Inc. и выплачивается в USD через Tremendous по запросу. Адреса кошелька нет, поэтому нет и баланса в блокчейне, который можно было бы показать."
   source: "e39dffc5ab9c"
@@ -4622,8 +4622,8 @@ trees-app.rating.cons.10.text:
   text: "Несколько авторов отзывов в Google Play пишут, что после первой выплаты или рядом с минимумом в $5 заработок резко замедляется."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "Домен trees.app зарегистрирован в марте 2025 года."
-  source: "f1510b733294"
+  text: "Домен Trees App зарегистрирован в марте 2025 года."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Несколько авторов отзывов в Google Play пишут, что выводили деньги с июля по декабрь 2026 года, например \"already cashed out 7 bucks in one month\" (2 ноября) и \"made $5 in three days and cashed out\" (18 июля)."
   source: "1ea300be239d"

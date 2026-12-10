@@ -36,7 +36,7 @@ docker:
       required: true
       secret: true
       pattern: '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}'
-      description: "Your Repocket API key — log in at <a href=\"https://app.repocket.com/dashboard/share-internet\">Bandwidth sharing</a> and copy the API key shown under Use this API key with Docker (this is NOT your account password). Need an account? Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+      description: "Your Repocket API key — sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password). Need an account? Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   ports: []
   volumes: []
   command: ""

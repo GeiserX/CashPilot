@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast pubblica un'immagine Docker e un file Compose per il suo nodo BEACON."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit è un servizio di condivisione di banda che paga tramite PayPal e criptovalute. Non esiste un'immagine Docker ufficiale; i client sono l'app desktop per Windows e l'app Android. Il servizio si trova su bytebenefit.io: il vecchio dominio bytebenefit.com è stato abbandonato ed è parcheggiato su un marketplace, ed è per questo che qui era stato segnato come chiuso.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit è un servizio di condivisione di banda che paga tramite PayPal e criptovalute. Non esiste un'immagine Docker ufficiale; i client sono l'app desktop per Windows e l'app Android.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Condivisione di banda - pagamenti PayPal/criptovalute, app desktop/Android"
   source: "dac3dc1a1dfa"
@@ -302,8 +302,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit indica Saler Pte. Ltd. come suo gestore."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir ti permette di guadagnare un reddito passivo condividendo la banda internet che non usi. Supporta solo Windows e Android: le FAQ ufficiali dicono che non è previsto un client per Linux o Docker, iOS non è supportato e macOS non è disponibile. I guadagni dipendono molto dalla zona. Per il monitoraggio c'è la dashboard web su dash.bytelixir.com. Nessuna immagine Docker disponibile.\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir ti permette di guadagnare un reddito passivo condividendo la banda internet che non usi. Supporta solo Windows e Android: le FAQ ufficiali dicono che non è previsto un client per Linux o Docker, iOS non è supportato e macOS non è disponibile. I guadagni dipendono molto dalla zona. Controlla i guadagni nella dashboard di Bytelixir. Nessuna immagine Docker disponibile.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Condivisione di banda - solo Windows + Android"
   source: "071f817595d7"
@@ -317,11 +317,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "Token XSRF"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Accedi a <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>, premi F12 → Application → espandi <b>Cookies</b> nella barra laterale sinistra → fai clic sulla voce <code>https://dash.bytelixir.com</code> → nell'elenco dei cookie a destra, trova <code>bytelixir_session</code> → copia il suo Value (un lungo JWT che inizia con eyJ)"
-  source: "e555d739498a"
+  text: "Accedi alla dashboard di Bytelixir, premi F12 → Application → espandi <b>Cookies</b> nella barra laterale sinistra → fai clic sulla voce del sito di Bytelixir → nell'elenco dei cookie a destra, trova <code>bytelixir_session</code> → copia il suo Value (un lungo JWT che inizia con eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "Stessa posizione (Cookies → <code>https://dash.bytelixir.com</code>) → trova il cookie chiamato <code>remember_web_...</code> → copia il suo Value (facoltativo, allunga la durata della sessione)"
-  source: "af3d0da7126a"
+  text: "Stessa posizione (Cookies → la voce del sito di Bytelixir) → trova il cookie chiamato <code>remember_web_...</code> → copia il suo Value (facoltativo, allunga la durata della sessione)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Stessa posizione → trova <code>XSRF-TOKEN</code> → copia il suo Value (facoltativo)"
   source: "e638c59de75d"
@@ -395,8 +395,8 @@ bytelixir.rating.pros.3.text:
   text: "Ad aprile 2023 ByteLixir ha documentato la sua app di guadagno attiva per Android e Windows."
   source: "3f7eeaad71d7"
 clore-ai.description:
-  text: "Clore.ai è un marketplace peer-to-peer di GPU. Metti a disposizione una macchina Linux con GPU NVIDIA, fissi i tuoi prezzi spot e on-demand, e chi noleggia esegue i propri container Docker su di essa. Vieni pagato solo per i minuti di noleggio, in CLORE, BTC, USDT o USDC. Per fare da host serve una macchina x86_64 con Ubuntu 22.04 o successivo (oppure HiveOS), un driver NVIDIA funzionante e almeno 100 Mbps in upload e download. Le GPU AMD non sono supportate.\n"
-  source: "d4817118c773"
+  text: "Clore è un marketplace peer-to-peer di GPU. Metti a disposizione una macchina Linux con GPU NVIDIA, fissi i tuoi prezzi spot e on-demand, e chi noleggia esegue i propri container Docker su di essa. Vieni pagato solo per i minuti di noleggio, in CLORE, BTC, USDT o USDC. Per fare da host serve una macchina x86_64 con Ubuntu 22.04 o successivo (oppure HiveOS), un driver NVIDIA funzionante e almeno 100 Mbps in upload e download. Le GPU AMD non sono supportate.\n"
+  source: "31be5b776d2d"
 clore-ai.short_description:
   text: "Marketplace di GPU - noleggia le tue GPU NVIDIA, pagato in CLORE, BTC o stablecoin in USD"
   source: "a124538d51cc"
@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID del nodo"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "L'ID del tuo nodo EarnApp: sdk-node- seguito da 32 caratteri esadecimali minuscoli, come lo mostra 'earnapp showid'. Dopo la distribuzione, collegalo una volta aprendo https://earnapp.com/r/ seguito da questo UUID con l'accesso a EarnApp effettuato; un nodo non collegato guadagna, ma nulla arriva al tuo saldo"
-  source: "8338c981f36e"
+  text: "ID del nodo mostrato da 'earnapp showid' (sdk-node- seguito da 32 caratteri esadecimali minuscoli). Dopo il deployment, accedi a EarnApp e apri l’indirizzo di associazione del dispositivo nel log del container. I guadagni vengono accreditati sul saldo quando associ il nodo."
+  source: "10646ddadb9a"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp continua a non riuscire a raggiungere i suoi server e a riavviarsi, quindi guadagna poco o nulla. Riavvia questa copia; se continua a succedere, controlla la connessione internet di questa macchina."
   source: "5a0ef895b7d5"
@@ -644,8 +644,8 @@ earnapp.rating.pros.5.text:
   text: "I termini spiegano che i dispositivi possono anche supportare lavori di calcolo gestiti, inclusa l'inferenza IA."
   source: "b145a7c2f609"
 earnfm.description:
-  text: "Earn.fm ti paga per condividere la tua banda internet. Il collettore dei guadagni usa l'autenticazione con email e password tramite Supabase. Immagine Docker leggera con una distribuzione semplice (il client Docker usa un token UUID separato).\n"
-  source: "1a3ca938fc72"
+  text: "EarnFM ti paga per condividere la tua banda internet. Il collettore dei guadagni usa l'autenticazione con email e password tramite Supabase. Immagine Docker leggera con una distribuzione semplice (il client Docker usa un token UUID separato).\n"
+  source: "455c15b3b607"
 earnfm.short_description:
   text: "Condivisione di banda - accesso con email/password, client leggero"
   source: "d74693321b51"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "Chiave API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Accedi a <a href=\"https://app.earn.fm\">app.earn.fm</a> → fai clic sull'icona del profilo (in alto a destra) → Account Settings → copia la API Key (formato UUID)"
-  source: "ffda6d89eec7"
+  text: "Accedi alla dashboard di EarnFM → fai clic sull'icona del profilo (in alto a destra) → Account Settings → copia la API Key (formato UUID)"
+  source: "fbb0730eacee"
 earnfm.earnings.notes:
   text: "Piattaforma relativamente nuova. I guadagni variano in base alla zona e alla banda disponibile."
   source: "8fc36f3ab110"
@@ -665,8 +665,8 @@ earnfm.cashout.notes:
   text: "Minimo $15. Metodi: USDT su BEP20 o Polygon (commissione $1) o TRC20 (commissione $3), PayPal, buoni regalo Amazon o Starbucks da $15, oppure un bonifico bancario da $1.000 con le spese di trasferimento detratte. Prima del primo pagamento compili un profilo di fatturazione (nome legale e indirizzo), usato per le ricevute dei pagamenti."
   source: "3df5624c8702"
 earnfm.payout.notes:
-  text: "Saldo conservato da Earn.fm; prelevato su richiesta."
-  source: "a4456fdb2585"
+  text: "Saldo conservato da EarnFM; prelevato su richiesta."
+  source: "04bc012d4729"
 earnfm.collector.credential_hint:
   text: "Usa l'email e la password del tuo account Earn.fm (le stesse dell'accesso a <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
   source: "cd2a625dffa6"
@@ -677,11 +677,11 @@ earnfm.referral.bonus.referee:
   text: "Saldo iniziale di $5"
   source: "fb8d2b82e1e7"
 earnfm.disclosure.sells:
-  text: "Banda. Earn.fm vende la banda inutilizzata della tua connessione internet attraverso la sua rete proxy (i suoi termini rimandano ai termini commerciali di InfiniteProxies)."
-  source: "dbe4a02d1bdb"
+  text: "Banda. EarnFM vende la banda inutilizzata della tua connessione internet attraverso la sua rete proxy (i suoi termini rimandano ai termini commerciali di InfiniteProxies)."
+  source: "bd65d947d19b"
 earnfm.disclosure.third_party_traffic:
-  text: "Sì. Gli acquirenti instradano traffico proxy attraverso il tuo indirizzo IP, ed Earn.fm non pubblica come vengono verificati gli acquirenti."
-  source: "1f2386fbf7a7"
+  text: "Sì. Gli acquirenti instradano traffico proxy attraverso il tuo indirizzo IP, ed EarnFM non pubblica come vengono verificati gli acquirenti."
+  source: "9a1de061562a"
 earnfm.disclosure.data_collected:
   text: "L'email del tuo account, il token API, l'indirizzo IP e l'utilizzo di banda. Prima del primo pagamento devi compilare un profilo di fatturazione con il tuo nome legale e indirizzo; il client è closed source."
   source: "7552754ac582"
@@ -698,26 +698,26 @@ earnfm.rating.cons.1.text:
   text: "Prima del primo pagamento compili un profilo di fatturazione con il tuo nome legale e indirizzo."
   source: "bec69b884da2"
 earnfm.rating.cons.2.text:
-  text: "Nel 2025 alcuni recensori segnalano che l'assistenza via email e Discord non risponde; Trustpilot nota che Earn.fm non ha risposto alle recensioni negative."
-  source: "cb53e3b66c35"
+  text: "Nel 2025 alcuni recensori segnalano che l'assistenza via email e Discord non risponde; Trustpilot nota che EarnFM non ha risposto alle recensioni negative."
+  source: "de8cee3f2221"
 earnfm.rating.cons.3.text:
-  text: "Earn.fm richiede almeno $15 prima di un prelievo. I pagamenti PayPal vengono riscattati tramite Tremendous."
-  source: "8a57f03a72c6"
+  text: "EarnFM richiede almeno $15 prima di un prelievo. I pagamenti PayPal vengono riscattati tramite Tremendous."
+  source: "f4cf77a82b53"
 earnfm.rating.cons.4.text:
-  text: "Earn.fm dice che la banda viene usata da data scientist. Non spiega chi ha i requisiti per accedervi."
-  source: "1bf5b171ee61"
+  text: "EarnFM dice che la banda viene usata da data scientist. Non spiega chi ha i requisiti per accedervi."
+  source: "f5464cbd6d52"
 earnfm.rating.cons.5.text:
-  text: "L'informativa sulla privacy iOS di Earn.fm dice che l'app può raccogliere dati di contatto e dati diagnostici. Lo sviluppatore può usare i dati di contatto per il marketing."
-  source: "ad658a213d08"
+  text: "L'informativa sulla privacy iOS di EarnFM dice che l'app può raccogliere dati di contatto e dati diagnostici. Lo sviluppatore può usare i dati di contatto per il marketing."
+  source: "824af409c748"
 earnfm.rating.pros.0.text:
-  text: "Earn.fm pubblica una propria immagine Docker, earnfm/earnfm-client."
-  source: "0be7297e2539"
+  text: "EarnFM pubblica una propria immagine Docker, earnfm/earnfm-client."
+  source: "dd24a860c836"
 earnfm.rating.pros.1.text:
-  text: "Diversi utenti di Earn.fm dicono di aver ricevuto i loro pagamenti, tra cui due che hanno segnalato il loro primo prelievo nel 2026."
-  source: "be0b8e41320a"
+  text: "Diversi utenti di EarnFM dicono di aver ricevuto i loro pagamenti, tra cui due che hanno segnalato il loro primo prelievo nel 2026."
+  source: "90f1c9f026fb"
 earnfm.rating.pros.2.text:
-  text: "Il venditore indicato è TeraShift GmbH. La cronologia delle versioni di Earn.fm sull'App Store risale al 2023."
-  source: "2ab914414c06"
+  text: "Il venditore indicato è TeraShift GmbH. La cronologia delle versioni di EarnFM sull'App Store risale al 2023."
+  source: "2bfbe43b7e86"
 ebesucher.description:
   text: "Ebesucher è una piattaforma di scambio di traffico in cui guadagni crediti visitando siti web tramite una surfbar automatica. Funziona come estensione/componente aggiuntivo del browser. Non è un classico servizio di condivisione di banda: genera traffico navigando automaticamente sui siti web.\n"
   source: "d634f4bfa5b6"
@@ -872,8 +872,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token di accesso"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Accedi a <a href=\"https://app.grass.io\">app.grass.io</a>, premi F12 → Application → Local Storage → fai clic su <code>https://app.grass.io</code> → copia il valore di <code>token</code>"
-  source: "635dbccffc75"
+  text: "Accedi alla dashboard di Grass, premi F12 → Application → Local Storage → fai clic su la voce del sito di Grass → copia il valore di <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "I punti Grass determinano la tua quota delle ricompense periodiche. Guadagna punti con l’estensione del browser o con l’app."
   source: "66ac1fbd78c3"
@@ -881,8 +881,8 @@ grass.payment.frequency:
   text: "Airdrop per epoca"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Le ricompense arrivano come distribuzioni periodiche da riscuotere sulla dashboard di Grass. La distribuzione della Stage 2 (attività da ottobre 2024 a giugno 2026) è pagata in USDC: riscuotila su app.grass.io/dashboard entro il 22 gennaio 2027, o prima se tutte le assegnazioni vengono riscosse prima. Grass trattiene le ricompense non riscosse."
-  source: "b46ff0a210b4"
+  text: "Le ricompense arrivano come distribuzioni periodiche da riscuotere sulla dashboard di Grass. La distribuzione della Stage 2 (attività da ottobre 2024 a giugno 2026) è pagata in USDC: riscuotila sulla dashboard di Grass entro il 22 gennaio 2027, o prima se tutte le assegnazioni vengono riscosse prima. Grass trattiene le ricompense non riscosse."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "I punti si accumulano. Richiedi gli USDC della fase 2 dalla dashboard di Grass. Le distribuzioni precedenti sono state pagate in GRASS."
   source: "268aa09a937a"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass trattiene ogni assegnazione della Stage 2 non riscossa entro il 22 gen 2027, e la finestra può chiudersi prima, appena tutte le assegnazioni sono state riscosse."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Accedi su app.grass.io con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo su app.grass.io. Nessun punto della Stage 2? Silenzia questo promemoria."
-  source: "f8719e8c31fc"
+  text: "Accedi sulla dashboard di Grass con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo sulla dashboard di Grass. Nessun punto della Stage 2? Silenzia questo promemoria."
+  source: "20bf0f87d1a9"
 grass.disclosure.sells:
   text: "Banda per il web scraping. Grass instrada richieste di web scraping pubblico attraverso la tua connessione residenziale per creare dataset per l'addestramento dell'IA."
   source: "da10595ee245"
@@ -1172,8 +1172,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Chiave di registrazione"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Accedi a <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (prima conferma la tua email), compila <b>Enrollment keys</b> e fai clic su Create. La chiave inizia con <code>ipk_</code> e viene mostrata una sola volta. Una chiave può collegare più macchine; ogni container consuma uno dei suoi utilizzi. La chiave viene letta solo al primo avvio, e dopo l'accesso resta nel volume. Ti serve un account? Registrati con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "Accedi alla dashboard di IdlePay (Dispositivi) (prima conferma la tua email), compila <b>Enrollment keys</b> e fai clic su Create. La chiave inizia con <code>ipk_</code> e viene mostrata una sola volta. Una chiave può collegare più macchine; ogni container consuma uno dei suoi utilizzi. La chiave viene letta solo al primo avvio, e dopo l'accesso resta nel volume. Ti serve un account? Registrati con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Crea una chiave di registrazione in Devices nella dashboard di IdlePay. Ogni macchina ha bisogno del proprio volume: copiare un volume su un'altra macchina fa comparire lo stesso token del dispositivo da due IP, e IdlePay lo segnala come token clonato."
   source: "e6d2717a9588"
@@ -2198,8 +2198,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "Le ultime cinque sessioni VPN del nodo su ${WORKER_NAME} sono terminate ciascuna dopo circa un minuto senza aver trasferito dati, quindi non guadagna nulla pur sembrando online. La causa probabile è il router davanti a ${WORKER_NAME}: dopo che un pacchetto dall'esterno raggiunge una porta, riscrive la porta di origine delle risposte successive del nodo da quella porta, e ogni sessione inizia proprio con un pacchetto del genere (il controllo delle porte del nodo stesso), quindi gli acquirenti scartano le risposte del nodo. Un intervallo di porte più ampio non aiuta. Vedi il test e le soluzioni nella guida: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports L'avviso sparisce appena una sessione trasferisce dati."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Guadagni in token MYST. Gli IP residenziali guadagnano molto di più. La WebUI del nodo per la gestione è sulla porta 4449 e per impostazione predefinita è pubblicata solo sulla macchina su cui gira (127.0.0.1); da un'altra macchina apri prima un tunnel SSH (ssh -L 14449:127.0.0.1:4449 seguito dall'indirizzo della macchina del nodo, poi apri http://127.0.0.1:14449 nel browser; la porta locale 14449 evita conflitti con un nodo sulla tua stessa macchina), oppure aggiungi un indirizzo a UI_ADDRESS (vedi WebUI address nella guida di Mysterium). VPS accettati. L'inoltro delle porte UDP 23000-23029 (il valore predefinito di UDP_PORTS) è fortemente consigliato: senza, i nodi finiscono in stato Strict NAT e molte sessioni VPN falliscono, riducendo molto i guadagni. Importante: dopo il primo avvio, imposta il wallet beneficiario (di settlement) dalla WebUI del nodo o dalla CLI in modo che corrisponda al tuo account mystnodes.com: così i guadagni on-chain vengono collegati alla tua dashboard cloud."
-  source: "d969069dbae3"
+  text: "Guadagni in token MYST. Gli IP residenziali guadagnano molto di più. La WebUI del nodo per la gestione è sulla porta 4449 e per impostazione predefinita è pubblicata solo sulla macchina su cui gira (127.0.0.1); da un'altra macchina apri prima un tunnel SSH (ssh -L 14449:127.0.0.1:4449 seguito dall'indirizzo della macchina del nodo, poi apri http://127.0.0.1:14449 nel browser; la porta locale 14449 evita conflitti con un nodo sulla tua stessa macchina), oppure aggiungi un indirizzo a UI_ADDRESS (vedi WebUI address nella guida di Mysterium). VPS accettati. L'inoltro delle porte UDP 23000-23029 (il valore predefinito di UDP_PORTS) è fortemente consigliato: senza, i nodi finiscono in stato Strict NAT e molte sessioni VPN falliscono, riducendo molto i guadagni. Importante: dopo il primo avvio, imposta il wallet beneficiario (di settlement) dalla WebUI del nodo o dalla CLI in modo che corrisponda al tuo account MystNodes: così i guadagni on-chain vengono collegati alla tua dashboard cloud."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2612,8 +2612,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "Accedi a <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → fai clic su Setup nella barra laterale → il tuo CID è mostrato nel comando Docker"
-  source: "98b278da2ff7"
+  text: "Accedi alla dashboard di PacketStream → fai clic su Setup nella barra laterale → il tuo CID è mostrato nel comando Docker"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream rifiuta l'indirizzo IP di questa copia perché non residenziale, quindi non guadagna nulla. Eseguila su una macchina la cui connessione internet sia una linea domestica, oppure rimuovi questa copia."
   source: "fd7c962a931b"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "I termini permettono a Passive App di annullare i guadagni maturati a causa di informazioni dell'account inesatte, non aggiornate o incomplete."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "I termini indicano PassiveApp.com come parte contraente e non riportano alcuna ragione sociale."
-  source: "d3b93a773e98"
+  text: "I termini indicano PassiveApp come parte contraente e non riportano alcuna ragione sociale."
+  source: "eb71b7582b3d"
 passiveapp.rating.cons.2.text:
   text: "Passive App può annullare i guadagni maturati se sospende o chiude un account per informazioni che ritiene inesatte, non aggiornate o incomplete."
   source: "0ca0385cbab5"
@@ -2744,8 +2744,8 @@ proxybase.description:
   text: "ProxyBase è una piattaforma di condivisione di banda che paga gli utenti in criptovalute per condividere la connessione internet che non usano. Autentichi il client peer con un Access Token preso dalla tua dashboard. Gli IP residenziali guadagnano di più, ma sono supportati anche gli IP di data center. Immagine Docker ufficiale multi-architettura (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - condivisione di banda, pagamenti in criptovalute, accesso con Access Token. Non viene generato alcun wallet"
-  source: "5224bb16fee4"
+  text: "ProxyBase - condivisione di banda, pagamenti in criptovalute, accesso con Access Token. Non viene generato alcun wallet"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2753,8 @@ proxybase.docker.env.NAME.label:
   text: "Nome del dispositivo"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "Accedi a <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → copia il tuo Access Token (mostrato nel comando Docker nella pagina di configurazione)"
-  source: "3571c2e99729"
+  text: "Accedi alla dashboard di ProxyBase → copia il tuo Access Token (mostrato nel comando Docker nella pagina di configurazione)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Un nome qualsiasi (senza spazi) per identificare questo dispositivo nella tua dashboard di ProxyBase"
   source: "906ebedecbc7"
@@ -2801,8 +2801,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets è un marketplace di proxy SOCKS5 pensato per gli agenti AI. I venditori eseguono un leggero daemon CLI in Rust che si connette tramite WebSocket per inoltrare il traffico degli acquirenti attraverso la loro connessione internet, guadagnando USDC su Tempo Chain per ogni GB venduto. Supporta sia la modalità diretta (la tua banda) sia quella upstream (rivendita di proxy esterni), con riconnessione automatica. Gli acquirenti comprano sessioni proxy per paese, ISP e banda. I pagamenti passano per il Machine Payments Protocol (MPP) su Tempo Chain. Il link referral è per gli acquirenti: un acquirente che apre la console tramite questo link riceve il 10% in più sul primo deposito.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - marketplace SOCKS5 per agenti AI, pagamenti in USDC. Genera un wallet il cui volume contiene l'unica copia della chiave"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - marketplace SOCKS5 per agenti AI, pagamenti in USDC. Genera un wallet il cui volume contiene l'unica copia della chiave"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL dell'API di backend"
   source: "b5e52c6b16d5"
@@ -2876,8 +2876,8 @@ proxylite.docker.env.USER_ID.label:
   text: "User ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Accedi a <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → il tuo User ID è mostrato nella pagina principale della dashboard accanto alla tua email. Ti serve un account? Registrati con <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "Accedi alla dashboard di ProxyLite → il tuo User ID è mostrato nella pagina principale della dashboard accanto alla tua email. Ti serve un account? Registrati con <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "Gli IP residenziali guadagnano di più. Le connessioni VPS/data center sono accettate a tariffe più basse."
   source: "d4c0149d1143"
@@ -2939,8 +2939,8 @@ proxyrack.docker.env.UUID.description:
   text: "ID esadecimale univoco di 64 caratteri per ogni dispositivo. Generalo con: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Accedi a <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → la API Key è mostrata nella pagina principale della dashboard (se la fornisci, il dispositivo si registra in automatico). Ti serve un account? Registrati con <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "Accedi alla dashboard di ProxyRack → la API Key è mostrata nella pagina principale della dashboard (se la fornisci, il dispositivo si registra in automatico). Ti serve un account? Registrati con <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Nome descrittivo del dispositivo nella dashboard"
   source: "df01af60b81c"
@@ -3017,8 +3017,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "L'email del tuo account Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "La tua chiave API di Repocket: accedi a <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Bandwidth sharing, sotto «Use this API key with Docker» (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "La tua chiave API di Repocket: accedi alla dashboard di Repocket e copia la chiave API mostrata nella pagina Bandwidth sharing, sotto «Use this API key with Docker» (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "Gli IP residenziali guadagnano di più. Gli IP di VPS/data center sono accettati ma a tariffe più basse."
   source: "aca747392709"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide può annullare i guadagni maturati se ritiene che i dati dell'account siano inesatti o incompleti."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "I termini di Spide identificano il gestore solo come Spide.network."
-  source: "97624ab8758e"
+  text: "I termini di Spide identificano il gestore solo come Spide."
+  source: "05e954e5994c"
 spide.rating.cons.2.text:
   text: "I termini di Spide vietano di usare la sua app su server o con VPN o proxy."
   source: "dd88a607f49c"
@@ -3884,8 +3884,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Nome del dispositivo"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Accedi a <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, premi F12 → Application → Local Storage → fai clic su <code>https://app.traffmonetizer.io</code> → copia il valore di <code>authToken</code> (circa 54 caratteri: cifre, un <code>|</code>, poi lettere e cifre)"
-  source: "94912e2bae8a"
+  text: "Accedi alla dashboard di Traffmonetizer, premi F12 → Application → Local Storage → fai clic su la voce del sito di Traffmonetizer → copia il valore di <code>authToken</code> (circa 54 caratteri: cifre, un <code>|</code>, poi lettere e cifre)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nome mostrato nella dashboard per gestire il dispositivo"
   source: "89a674907060"
@@ -4034,8 +4034,8 @@ unmineable.disclosure.isp_risk:
   text: "Alcune reti e alcuni resolver DNS bloccano le connessioni ai pool di mining."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Non serve un account. L'indirizzo e la moneta sono l'identità, e chiunque può leggerne le statistiche su unmineable.com."
-  source: "1e3669950a46"
+  text: "Non serve un account. L'indirizzo e la moneta sono l'identità, e chiunque può leggerne le statistiche su unMineable."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Le ricompense non riscosse possono andare perse dopo sei mesi senza una ricompensa da mining o da referral."
   source: "7b6fa0f071ee"
@@ -4124,8 +4124,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Password"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "L'email del tuo account URnetwork (quella con cui accedi a <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). Per gli account creati con l'accesso Google/Apple bisogna prima impostare una password. Ti serve un account? Registrati con <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "L'email del tuo account URnetwork. Per gli account creati con l'accesso Google/Apple bisogna prima impostare una password. Ti serve un account? Registrati con <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "La password del tuo account URnetwork (senza spazi). Viene usata per l'accesso auth-provide del provider; poi la sessione resta salvata nel volume dei dati."
   source: "e8c9783f68ce"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork paga la commissione di rete quando riscuote per tuo conto le ricompense di settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai è un marketplace cloud di GPU in cui noleggi la tua GPU NVIDIA a ricercatori e sviluppatori di AI/ML. È una piattaforma nativa per Docker in cui fissi i tuoi prezzi orari. Una RTX 3090 di solito guadagna $0.20-0.40/ora quando è noleggiata. Richiede una GPU NVIDIA con driver recenti e una connessione internet stabile. Le entrate dipendono molto dal modello di GPU, dalla strategia di prezzo e dalla domanda del mercato.\n"
-  source: "27599d9c6362"
+  text: "Vast AI è un marketplace cloud di GPU in cui noleggi la tua GPU NVIDIA a ricercatori e sviluppatori di AI/ML. È una piattaforma nativa per Docker in cui fissi i tuoi prezzi orari. Una RTX 3090 di solito guadagna $0.20-0.40/ora quando è noleggiata. Richiede una GPU NVIDIA con driver recenti e una connessione internet stabile. Le entrate dipendono molto dal modello di GPU, dalla strategia di prezzo e dalla domanda del mercato.\n"
+  source: "44747b8b46f5"
 vast-ai.short_description:
   text: "Marketplace di GPU - fissi tu i prezzi, RTX 3090 ~$0.20-0.40/ora"
   source: "74bf0bdf465f"
@@ -4178,8 +4178,8 @@ vast-ai.docker.env.VAST_API_KEY.label:
   text: "Chiave API"
   source: "23189d55f697"
 vast-ai.docker.env.VAST_API_KEY.description:
-  text: "Chiave API host di Vast.ai presa dalla dashboard"
-  source: "434902a5680d"
+  text: "Chiave API host di Vast AI presa dalla dashboard"
+  source: "ba45721517e7"
 vast-ai.earnings.notes:
   text: "RTX 3090 ~$0.20-0.40/ora, RTX 4090 ~$0.40-0.80/ora quando è noleggiata. L'utilizzo varia. Richiede GPU NVIDIA, una macchina Linux, Docker e nvidia-container-toolkit. Fissi tu i prezzi."
   source: "feb21f77d17e"
@@ -4187,8 +4187,8 @@ vast-ai.payment.frequency:
   text: "Settimanale (il venerdì)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "I guadagni si accumulano nel saldo di Vast.ai. Preleva tramite Wise, PayPal o Stripe."
-  source: "4fd2a1b89e19"
+  text: "I guadagni si accumulano nel saldo di Vast AI. Preleva tramite Wise, PayPal o Stripe."
+  source: "10ea0f363d07"
 vast-ai.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
@@ -4205,20 +4205,20 @@ vast-ai.rating.cons.0.text:
   text: "Un host guadagna solo mentre è noleggiato, e le cifre della stessa Vast per una GPU consumer dipendono dal tipo di noleggio e dal punteggio di affidabilità."
   source: "e9c6b2047b24"
 vast-ai.rating.cons.1.text:
-  text: "Vast.ai descrive come i clienti noleggiano le GPU. La sua guida al marketplace non spiega come seleziona gli affittuari."
-  source: "b394dc607ca3"
+  text: "Vast AI descrive come i clienti noleggiano le GPU. La sua guida al marketplace non spiega come seleziona gli affittuari."
+  source: "2147a84608e3"
 vast-ai.rating.cons.2.text:
-  text: "L'informativa sulla privacy del marketplace di Vast.ai elenca un'ampia raccolta di dati di contatto, demografici e di pagamento."
-  source: "00e0dbd16521"
+  text: "L'informativa sulla privacy del marketplace di Vast AI elenca un'ampia raccolta di dati di contatto, demografici e di pagamento."
+  source: "6a3f217b3e18"
 vast-ai.rating.cons.3.text:
-  text: "Il contratto di hosting di Vast.ai, depositato pubblicamente, non dà agli host accesso al codice sorgente del software host."
-  source: "39b6fa5c3a17"
+  text: "Il contratto di hosting di Vast AI, depositato pubblicamente, non dà agli host accesso al codice sorgente del software host."
+  source: "d32f7da8992d"
 vast-ai.rating.cons.4.text:
-  text: "Vast.ai richiede un account verificato presso un fornitore di pagamenti in grado di ricevere pagamenti aziendali."
-  source: "2e288660e2a6"
+  text: "Vast AI richiede un account verificato presso un fornitore di pagamenti in grado di ricevere pagamenti aziendali."
+  source: "a508b01fe531"
 vast-ai.rating.cons.5.text:
-  text: "Vast.ai rimanda gli host ad altri operatori su Discord per la configurazione della macchina e la risoluzione dei problemi."
-  source: "e9df8f26a4cc"
+  text: "Vast AI rimanda gli host ad altri operatori su Discord per la configurazione della macchina e la risoluzione dei problemi."
+  source: "3e72d187f1a6"
 vast-ai.rating.pros.0.text:
   text: "Vast dice che la tariffa fissata da un host è quella che riceve, senza commissioni detratte."
   source: "ebd16d43c26a"
@@ -4226,14 +4226,14 @@ vast-ai.rating.pros.1.text:
   text: "I pagamenti avvengono tramite Wise, PayPal o Stripe da un minimo di $20, fatturati ogni settimana; un saldo più piccolo passa alla settimana successiva."
   source: "1f51b1d2ddac"
 vast-ai.rating.pros.2.text:
-  text: "Vast.ai documenta l'hosting da un server Linux."
-  source: "626288ea8c79"
+  text: "Vast AI documenta l'hosting da un server Linux."
+  source: "7d51e4cb7211"
 vast-ai.rating.pros.3.text:
-  text: "Vast.ai è stata costituita nel 2016 e ha lanciato il marketplace nel 2018."
-  source: "1e272b09755a"
+  text: "Vast AI è stata costituita nel 2016 e ha lanciato il marketplace nel 2018."
+  source: "d83a66acffb1"
 vast-ai.rating.pros.4.text:
-  text: "Tre recensori su Trustpilot che ospitano macchine su Vast.ai riferiscono, a luglio e agosto 2026, che il supporto ha risposto loro su un problema con una macchina ospitata. Uno dice che per la prima risposta ci sono voluti alcuni scambi."
-  source: "e7d528f59830"
+  text: "Tre recensori su Trustpilot che ospitano macchine su Vast AI riferiscono, a luglio e agosto 2026, che il supporto ha risposto loro su un problema con una macchina ospitata. Uno dice che per la prima risposta ci sono voluti alcuni scambi."
+  source: "11ba1cd13acf"
 wipter.description:
   text: "Wipter è una piattaforma di condivisione di banda disponibile su Windows, Mac, Linux e Android. Dichiara di pagare fino a $1/GB di banda condivisa, con una soglia minima di pagamento di $20. La piattaforma funziona in modo simile alle classiche app di condivisione di banda, facendo passare traffico legittimo dalle connessioni residenziali.\n"
   source: "4c6a5b747327"
@@ -4370,8 +4370,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Aggiorna il client all'avvio"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Accedi a <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> e trova <b>API Key</b> in Account Settings. Se non ce n'è ancora una, fai clic su <b>Generate API Key</b>, poi copiala. Tienila privata, come una password. Se la rigeneri, ridistribuisci ogni container AntGain con la nuova chiave e mantieni il suo volume. Ti serve un account? Registrati con <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "Accedi alla dashboard di AntGain e trova <b>API Key</b> in Account Settings. Se non ce n'è ancora una, fai clic su <b>Generate API Key</b>, poi copiala. Tienila privata, come una password. Se la rigeneri, ridistribuisci ogni container AntGain con la nuova chiave e mantieni il suo volume. Ti serve un account? Registrati con <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Lascia 0. In CashPilotClub l'aggiornamento all'avvio non può scrivere il client (il container non ha un permesso di scrittura come root), quindi 1 registra solo un aggiornamento non riuscito. AntGain può comunque aggiornare il client in esecuzione."
   source: "268a96979c09"
@@ -4418,8 +4418,8 @@ antgain.rating.cons.0.text:
   text: "AntGain non indica alcuna azienda, indirizzo o giurisdizione nei termini, nell'informativa sulla privacy o nelle pagine About e Contact. Gli unici contatti sono un modulo di supporto e un indirizzo email."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "Il dominio antgain.app è stato registrato l'8 settembre 2025."
-  source: "8b97128fca38"
+  text: "Il dominio AntGain è stato registrato l'8 settembre 2025."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "I termini descrivono un servizio di condivisione di banda che rende disponibile la tua capacità internet, ma né i termini né le pagine di aiuto dicono chi usa quella capacità, per cosa, o come vengono verificati quei clienti."
   source: "809c7cd971f4"
@@ -4562,8 +4562,8 @@ trees-app.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Richiedi il prelievo nell'app o nella pagina Balance su dashboard.trees.app quando il saldo raggiunge $5. Trees App controlla a mano il primo, in 1-3 giorni lavorativi; i successivi di solito vengono elaborati subito o entro 24 ore. Il pagamento arriva come email di Tremendous da \"Trees App via Tremendous\". Fai clic su Redeem e scegli PayPal, Cash App, Venmo, una carta prepagata, una carta regalo o, in alcune regioni, un bonifico bancario. Si applica una commissione di elaborazione; non è fissa, dipende dal metodo e dalla regione, e Tremendous la mostra prima che tu confermi."
-  source: "69eeb5cf5672"
+  text: "Richiedi il prelievo nell'app o nella pagina Balance sulla dashboard di Trees App quando il saldo raggiunge $5. Trees App controlla a mano il primo, in 1-3 giorni lavorativi; i successivi di solito vengono elaborati subito o entro 24 ore. Il pagamento arriva come email di Tremendous da \"Trees App via Tremendous\". Fai clic su Redeem e scegli PayPal, Cash App, Venmo, una carta prepagata, una carta regalo o, in alcune regioni, un bonifico bancario. Si applica una commissione di elaborazione; non è fissa, dipende dal metodo e dalla regione, e Tremendous la mostra prima che tu confermi."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Saldo conservato da Trees Research Inc. e pagato in USD tramite Tremendous su richiesta. Non esiste un indirizzo wallet, quindi non c'è un saldo on-chain da mostrare."
   source: "e39dffc5ab9c"
@@ -4622,8 +4622,8 @@ trees-app.rating.cons.10.text:
   text: "Diversi recensori su Google Play dicono che i guadagni rallentano molto dopo il primo prelievo o vicino al minimo di $5."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "Il dominio trees.app è stato registrato a marzo 2025."
-  source: "f1510b733294"
+  text: "Il dominio Trees App è stato registrato a marzo 2025."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Diversi recensori su Google Play dicono di aver prelevato tra luglio e dicembre 2026, per esempio \"ho già prelevato 7 dollari in un mese\" (2 novembre) e \"ho guadagnato $5 in tre giorni e li ho prelevati\" (18 luglio)."
   source: "1ea300be239d"

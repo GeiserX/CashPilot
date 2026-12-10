@@ -106,7 +106,7 @@ rating:
     kind: terms
     source: https://www.spide.network/terms-of-use.html
     checked_on: "2026-12-03"
-  - text: Spide’s terms identify the operator only as Spide.network.
+  - text: Spide’s terms identify the operator only as Spide.
     criterion: longevity
     kind: terms
     source: https://www.spide.network/terms-of-use.html

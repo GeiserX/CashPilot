@@ -33,7 +33,7 @@ docker:
       label: "Node UUID"
       required: true
       secret: false
-      description: "Your EarnApp node ID: sdk-node- followed by 32 lowercase hex characters, as 'earnapp showid' prints it. After deploying, link it once by opening https://earnapp.com/r/ followed by this UUID while signed in to EarnApp; an unlinked node earns, but nothing reaches your balance"
+      description: "Node ID from 'earnapp showid' (sdk-node- followed by 32 lowercase hex digits). After deploying, sign in to EarnApp and open the device-link address from the container log. Earnings reach your balance after you link the node."
       # The image refuses any other form at start, so check it here instead of
       # letting a typo deploy and then exit on every restart.
       pattern: 'sdk-node-[0-9a-f]{32}'

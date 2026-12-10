@@ -35,7 +35,7 @@ docker:
       label: "User ID"
       required: true
       secret: false
-      description: "Log in at <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → your User ID is shown on the main dashboard page next to your email. Need an account? Sign up with <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+      description: "Sign in to your ProxyLite dashboard → your User ID is shown on the main dashboard page next to your email. Need an account? Sign up with <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
   ports: []
   volumes: []
   command: ""
