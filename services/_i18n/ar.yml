@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "لا توجد صورة حاوية Docker. تطبيقات سطح المكتب لنظام Windows وAndroid فقط."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "يتطلب إعداد المكافآت في التطبيق إنشاء محفظة. ولا يذكر المسار الموثّق أي تحقق من الهوية."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana سوق حوسبة GPU لامركزي مبني على Solana. يربط مالكي وحدات GPU بالطلب على أحمال عمل الذكاء الاصطناعي، ويدفع برموز NOS. تكسب بطاقة RTX 3060 نحو $0.048/hr. تركّز المنصة على أحمال عمل الاستدلال بالذكاء الاصطناعي، وتستخدم سلسلة Solana لجدولة المهام وتسوية الدفعات. تشغّل العقد أحمال عمل في حاويات عبر Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana سوق حوسبة GPU لامركزي مبني على Solana. يربط مالكي وحدات GPU بالطلب على أحمال عمل الذكاء الاصطناعي، ويدفع برموز NOS. تركّز المنصة على أحمال عمل الاستدلال بالذكاء الاصطناعي، وتستخدم سلسلة Solana لجدولة المهام وتسوية الدفعات. تشغّل العقد أحمال عمل في حاويات عبر Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "حوسبة GPU على Solana - رموز NOS، بطاقة RTX 3060 نحو $0.048/hr"
-  source: "317724b762f3"
+  text: "حوسبة GPU على Solana - رموز NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "بطاقة RTX 3060 نحو $0.048/hr، والبطاقات الأعلى تكسب أكثر. تعتمد الأرباح على توفر المهام وطراز GPU. يتطلب NVIDIA GPU وLinux وDocker وNosana CLI. الدفعات برمز NOS على Solana."
-  source: "77a9ba8e9b73"
+  text: "تعتمد الأرباح على توفر المهام وطراز GPU. يتطلب NVIDIA GPU وLinux وDocker وNosana CLI. الدفعات برمز NOS على Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "عند إكمال كل مهمة"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "مجلد التخزين"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "عبارة سرية بمعيار BIP-39 تتحكم في محفظة Siacoin للمضيف. أنشئ واحدة بالأمر `docker run --rm ghcr.io/siafoundation/hostd seed` واحتفظ بنسخة احتياطية منها -- فهي الطريقة الوحيدة للوصول إلى الأرباح"
-  source: "b6567587dec1"
+  text: "عبارة سرية بمعيار BIP-39 تتحكم في محفظة Siacoin للمضيف. ينشئها CashPilotClub عند النشر ويعرضها مرة واحدة؛ أما العميل الأقدم فيطلبها هنا، ويمكنك إنشاء واحدة بالأمر `docker run --rm ghcr.io/siafoundation/hostd seed`. احتفظ بنسخة احتياطية منها -- فهي الطريقة الوحيدة للوصول إلى الأرباح"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "كلمة المرور لواجهة الويب في hostd وواجهة API المحلية (BasicAuth). أي عبارة مرور طويلة"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "مسار على الجهاز المضيف في قرص دوّار (HDD) لتخزين بيانات Storj. يحتاج إلى 550GB فارغة على الأقل"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "قبل أول تشغيل، هيّئ إعدادات عقدة التخزين: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "قبل أول تشغيل، هيّئ إعدادات عقدة التخزين: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "هوية العقدة. معرّفها مرتبط بإثبات العمل (proof-of-work) ويستغرق إنشاؤه من جديد ساعات، ولا يمكن إعادة إنشائه من نسخة احتياطية لأي شيء آخر. فقدانها يؤدي إلى خسارة رصيد الدفع المحتجز."
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "مفتاح API للمضيف في Vast.ai من لوحة التحكم"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "بطاقة RTX 3090 نحو $0.20-0.40/hr، وبطاقة RTX 4090 نحو $0.40-0.80/hr عند تأجيرها. تختلف نسبة الاستخدام. يتطلب NVIDIA GPU، وجهازًا مضيفًا يعمل بنظام Linux، وDocker، وnvidia-container-toolkit. حدد أسعارك بنفسك."
-  source: "feb21f77d17e"
+  text: "تختلف نسبة الاستخدام. يتطلب NVIDIA GPU، وجهازًا مضيفًا يعمل بنظام Linux، وDocker، وnvidia-container-toolkit. حدد أسعارك بنفسك."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "أسبوعيًا (أيام الجمعة)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "يذكر ثلاثة مراجعين على Trustpilot يستضيفون أجهزتهم على Vast.ai، في يوليو وأغسطس 2026، أن الدعم ردّ عليهم بشأن مشكلة في جهاز يستضيفونه. ويقول أحدهم إن الوصول إلى الرد الأول احتاج إلى بعض الأخذ والرد."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter منصة لمشاركة عرض النطاق متاحة على Windows وMac وLinux وAndroid. تدّعي أنها تدفع حتى $1/GB من عرض النطاق المشترك، بحد أدنى للدفع قدره $20. تعمل المنصة بطريقة مشابهة لتطبيقات مشاركة عرض النطاق التقليدية، إذ توجّه حركة مرور مشروعة عبر الاتصالات المنزلية.\n"
-  source: "4c6a5b747327"
+  text: "Wipter منصة لمشاركة عرض النطاق متاحة على Windows وMac وLinux وAndroid. تعمل المنصة بطريقة مشابهة لتطبيقات مشاركة عرض النطاق التقليدية، إذ توجّه حركة مرور مشروعة عبر الاتصالات المنزلية.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "مشاركة عرض النطاق - تدّعي حتى $1/GB، الحد الأدنى للدفع $20"
-  source: "01d7d7fa2c7d"
+  text: "مشاركة عرض النطاق - الحد الأدنى للدفع $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "تدّعي حتى $1/GB لكن الأرباح الفعلية أقل. الحد الأدنى للدفع $20. تختلف الأرباح كثيرًا حسب الموقع والطلب."
-  source: "2be529de3995"
+  text: "الحد الأدنى للدفع $20. تختلف الأرباح كثيرًا حسب الموقع والطلب."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"

@@ -2318,7 +2318,7 @@ What evidence a con or pro can use:
 | Criterion | Verdict | Note |
 |---|---|---|
 | Payout record | Unknown | We found earlier reports of successful payouts and two newer reports of payout-page errors. The newer reports fall below our threshold for a recurring problem. |
-| Payout terms | Unknown | ByteBenefit advertises PayPal and cryptocurrency withdrawals from $3. Check the account dashboard for current options and thresholds. We could not verify current fees or the terms for earned funds. |
+| Payout terms | Unknown | ByteBenefit advertises PayPal and cryptocurrency withdrawals from 3 Coins. Check the account dashboard for current options and thresholds. We could not verify current fees or the terms for earned funds. |
 | Account safety | Unknown | No reports either way. |
 | Fit with how CashPilot runs it | Fair | CashPilot does not run ByteBenefit. You install its own app. |
 | Traffic transparency | Good | ByteBenefit says its bandwidth goes to Infatica’s web-intelligence clients. |

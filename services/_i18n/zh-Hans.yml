@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "没有可用的 Docker 镜像。仅有 Windows 桌面应用和 Android 应用。"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "该应用的奖励设置需要创建一个钱包。文档中描述的流程没有列出任何身份验证。"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana 是一个基于 Solana 的去中心化 GPU 算力市场。它把 GPU 所有者与 AI 工作负载需求连接起来，以 NOS 代币付款。一张 RTX 3060 大约可赚 $0.048/小时。该平台专注于 AI 推理工作负载，并使用 Solana 区块链进行任务调度和付款结算。节点通过 Nosana CLI 运行容器化工作负载。\n"
-  source: "6767fa2885ea"
+  text: "Nosana 是一个基于 Solana 的去中心化 GPU 算力市场。它把 GPU 所有者与 AI 工作负载需求连接起来，以 NOS 代币付款。该平台专注于 AI 推理工作负载，并使用 Solana 区块链进行任务调度和付款结算。节点通过 Nosana CLI 运行容器化工作负载。\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana 上的 GPU 算力 - NOS 代币，RTX 3060 约 $0.048/小时"
-  source: "317724b762f3"
+  text: "Solana 上的 GPU 算力 - NOS 代币"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 约 $0.048/小时，高端 GPU 收益更高。收益取决于任务供给情况和 GPU 型号。需要 NVIDIA GPU、Linux、Docker 和 Nosana CLI。在 Solana 上以 NOS 代币付款。"
-  source: "77a9ba8e9b73"
+  text: "收益取决于任务供给情况和 GPU 型号。需要 NVIDIA GPU、Linux、Docker 和 Nosana CLI。在 Solana 上以 NOS 代币付款。"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "每完成一个任务"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "存储目录"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "控制托管方 Siacoin 钱包的 BIP-39 助记词。用 `docker run --rm ghcr.io/siafoundation/hostd seed` 生成一个并做好备份 -- 这是取得收益的唯一途径"
-  source: "b6567587dec1"
+  text: "控制托管方 Siacoin 钱包的 BIP-39 助记词。CashPilotClub 会在部署时创建并只显示一次；较旧的客户端会在这里要求输入，你可以用 `docker run --rm ghcr.io/siafoundation/hostd seed` 生成一个。请做好备份 -- 这是取得收益的唯一途径"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd 网页界面和本地 API 的密码（BasicAuth）。任意较长的口令均可"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "机械硬盘（HDD）上用于 Storj 数据存储的主机路径。需要至少 550GB 可用空间"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "首次运行之前，请先初始化存储节点配置：docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "首次运行之前，请先初始化存储节点配置：docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "节点身份。其 ID 与工作量证明绑定，重新生成需要数小时，而且无法从任何其他内容的备份中重建。丢失它会失去被暂扣的付款余额。"
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "仪表板中的 Vast.ai 托管方 API 密钥"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "被租用时，RTX 3090 约 $0.20-0.40/小时，RTX 4090 约 $0.40-0.80/小时。利用率不固定。需要 NVIDIA GPU、Linux 主机、Docker 和 nvidia-container-toolkit。自行定价。"
-  source: "feb21f77d17e"
+  text: "利用率不固定。需要 NVIDIA GPU、Linux 主机、Docker 和 nvidia-container-toolkit。自行定价。"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "每周（周五）"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "三位在 Vast.ai 上做托管方的 Trustpilot 评论者表示，在 2026 年 7 月和 8 月，客服就他们托管机器的问题给了答复。其中一位说，第一次答复前来回沟通了几次。"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter 是一个带宽共享平台，支持 Windows、Mac、Linux 和 Android。它声称每共享 1 GB 带宽最多支付 $1，最低付款门槛为 $20。该平台的运作方式与传统带宽共享应用类似，通过住宅网络转发合法流量。\n"
-  source: "4c6a5b747327"
+  text: "Wipter 是一个带宽共享平台，支持 Windows、Mac、Linux 和 Android。该平台的运作方式与传统带宽共享应用类似，通过住宅网络转发合法流量。\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "带宽共享 - 声称最高 $1/GB，最低付款 $20"
-  source: "01d7d7fa2c7d"
+  text: "带宽共享 - 最低付款 $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "声称最高 $1/GB，但实际收益更低。最低付款额 $20。收益因地区和需求差异很大。"
-  source: "2be529de3995"
+  text: "最低付款额 $20。收益因地区和需求差异很大。"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "按需申请"
   source: "be820103712e"

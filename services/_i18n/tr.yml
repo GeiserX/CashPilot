@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Docker imajı yoktur. Yalnızca Windows masaüstü ve Android uygulamaları."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Uygulamanın ödül kurulumu bir cüzdan oluşturmayı gerektirir. Belgelenen akışta herhangi bir kimlik kontrolü yer almaz."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana, Solana üzerine kurulu merkeziyetsiz bir GPU işlem gücü pazarıdır. GPU sahiplerini yapay zekâ iş yükü talebiyle buluşturur ve NOS token ile ödeme yapar. Bir RTX 3060 saatte yaklaşık $0.048 kazanır. Platform yapay zekâ çıkarım (inference) iş yüklerine odaklanır ve iş planlaması ile ödeme mutabakatı için Solana blokzincirini kullanır. Düğümler, konteynerleştirilmiş iş yüklerini Nosana CLI ile çalıştırır.\n"
-  source: "6767fa2885ea"
+  text: "Nosana, Solana üzerine kurulu merkeziyetsiz bir GPU işlem gücü pazarıdır. GPU sahiplerini yapay zekâ iş yükü talebiyle buluşturur ve NOS token ile ödeme yapar. Platform yapay zekâ çıkarım (inference) iş yüklerine odaklanır ve iş planlaması ile ödeme mutabakatı için Solana blokzincirini kullanır. Düğümler, konteynerleştirilmiş iş yüklerini Nosana CLI ile çalıştırır.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana üzerinde GPU işlem gücü - NOS token, RTX 3060 saatte ~$0.048"
-  source: "317724b762f3"
+  text: "Solana üzerinde GPU işlem gücü - NOS token"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 saatte ~$0.048; daha üst seviye GPU'lar daha çok kazanır. Kazanç iş bulunabilirliğine ve GPU modeline bağlıdır. NVIDIA GPU, Linux, Docker ve Nosana CLI gerektirir. Ödemeler Solana üzerinde NOS token ile yapılır."
-  source: "77a9ba8e9b73"
+  text: "Kazanç iş bulunabilirliğine ve GPU modeline bağlıdır. NVIDIA GPU, Linux, Docker ve Nosana CLI gerektirir. Ödemeler Solana üzerinde NOS token ile yapılır."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Her iş tamamlandığında"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Depolama dizini"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Ev sahibinin Siacoin cüzdanını kontrol eden BIP-39 kurtarma ifadesi. `docker run --rm ghcr.io/siafoundation/hostd seed` ile bir tane oluşturun ve yedekleyin -- kazançlara ulaşmanın TEK yolu budur"
-  source: "b6567587dec1"
+  text: "Ev sahibinin Siacoin cüzdanını kontrol eden BIP-39 kurtarma ifadesi. CashPilotClub bunu dağıtım sırasında oluşturur ve bir kez gösterir; daha eski bir istemci bunu burada ister ve `docker run --rm ghcr.io/siafoundation/hostd seed` ile bir tane oluşturabilirsiniz. Yedekleyin -- kazançlara ulaşmanın TEK yolu budur"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd web arayüzü ve yerel API için şifre (BasicAuth). Herhangi bir uzun parola"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj veri depolaması için dönen bir diskteki (HDD) ana makine yolu. En az 550GB boş alan gerekir"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "İlk çalıştırmadan önce depolama düğümü yapılandırmasını başlatın: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "İlk çalıştırmadan önce depolama düğümü yapılandırmasını başlatın: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Düğüm kimliği. Kimliği iş kanıtına (proof-of-work) bağlıdır ve yeniden oluşturulması saatler sürer; başka hiçbir şeyin yedeğinden yeniden oluşturulamaz. Kaybedilirse tutulan ödeme bakiyesi de kaybedilir."
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Panodan alınan Vast.ai ev sahibi API anahtarı"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "Kiralandığında RTX 3090 saatte ~$0.20-0.40, RTX 4090 saatte ~$0.40-0.80. Kullanım oranı değişkendir. NVIDIA GPU, Linux ana makine, Docker ve nvidia-container-toolkit gerektirir. Fiyatlarınızı kendiniz belirleyin."
-  source: "feb21f77d17e"
+  text: "Kullanım oranı değişkendir. NVIDIA GPU, Linux ana makine, Docker ve nvidia-container-toolkit gerektirir. Fiyatlarınızı kendiniz belirleyin."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Haftalık (cuma günleri)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Vast.ai'de ev sahipliği yapan üç Trustpilot yorumcusu, Temmuz ve Ağustos 2026'da desteğin barındırdıkları bir makinedeki sorunla ilgili kendilerine yanıt verdiğini bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Paylaşılan bant genişliği için GB başına $1'a kadar ödeme yaptığını ve minimum ödeme eşiğinin $20 olduğunu iddia eder. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
-  source: "4c6a5b747327"
+  text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Bant genişliği paylaşımı - GB başına $1'a kadar iddiası, minimum ödeme $20"
-  source: "01d7d7fa2c7d"
+  text: "Bant genişliği paylaşımı - minimum ödeme $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "GB başına $1'a kadar ödediğini iddia eder, ancak gerçek kazançlar daha düşüktür. Minimum ödeme $20. Kazanç konuma ve talebe göre büyük ölçüde değişir."
-  source: "2be529de3995"
+  text: "Minimum ödeme $20. Kazanç konuma ve talebe göre büyük ölçüde değişir."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"

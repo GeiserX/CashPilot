@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "Tidak ada image Docker. Hanya aplikasi desktop Windows dan aplikasi Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Penyiapan reward di aplikasi mengharuskan pembuatan dompet. Alur yang didokumentasikan tidak mencantumkan pemeriksaan identitas."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana adalah marketplace komputasi GPU terdesentralisasi yang dibangun di Solana. Platform ini menghubungkan pemilik GPU dengan permintaan beban kerja AI, dan membayar dalam token NOS. RTX 3060 menghasilkan sekitar $0.048/jam. Platform ini berfokus pada beban kerja inferensi AI dan menggunakan blockchain Solana untuk penjadwalan pekerjaan dan penyelesaian pembayaran. Node menjalankan beban kerja dalam kontainer melalui Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana adalah marketplace komputasi GPU terdesentralisasi yang dibangun di Solana. Platform ini menghubungkan pemilik GPU dengan permintaan beban kerja AI, dan membayar dalam token NOS. Platform ini berfokus pada beban kerja inferensi AI dan menggunakan blockchain Solana untuk penjadwalan pekerjaan dan penyelesaian pembayaran. Node menjalankan beban kerja dalam kontainer melalui Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Komputasi GPU di Solana - token NOS, RTX 3060 ~$0.048/jam"
-  source: "317724b762f3"
+  text: "Komputasi GPU di Solana - token NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/jam, GPU kelas atas menghasilkan lebih banyak. Penghasilan bergantung pada ketersediaan pekerjaan dan model GPU. Memerlukan GPU NVIDIA, Linux, Docker, dan Nosana CLI. Pembayaran dalam token NOS di Solana."
-  source: "77a9ba8e9b73"
+  text: "Penghasilan bergantung pada ketersediaan pekerjaan dan model GPU. Memerlukan GPU NVIDIA, Linux, Docker, dan Nosana CLI. Pembayaran dalam token NOS di Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Per penyelesaian pekerjaan"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Direktori penyimpanan"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Frasa pemulihan BIP-39 yang mengendalikan dompet Siacoin host. Buat dengan `docker run --rm ghcr.io/siafoundation/hostd seed` dan cadangkan -- ini SATU-SATUNYA cara untuk menjangkau penghasilan"
-  source: "b6567587dec1"
+  text: "Frasa pemulihan BIP-39 yang mengendalikan dompet Siacoin host. CashPilotClub membuatnya saat Anda deploy dan menampilkannya sekali; klien yang lebih lama memintanya di sini, dan Anda dapat membuatnya dengan `docker run --rm ghcr.io/siafoundation/hostd seed`. Cadangkan -- ini SATU-SATUNYA cara untuk menjangkau penghasilan"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Kata sandi untuk UI web hostd dan API lokal (BasicAuth). Frasa sandi panjang apa saja"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Path host di hard disk (HDD) untuk penyimpanan data Storj. Memerlukan ruang kosong minimal 550GB"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Sebelum pertama kali dijalankan, inisialisasi konfigurasi node penyimpanan: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Sebelum pertama kali dijalankan, inisialisasi konfigurasi node penyimpanan: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Identitas node. ID-nya terikat proof-of-work dan butuh berjam-jam untuk dibuat ulang, dan tidak dapat dibuat ulang dari cadangan data lain. Kehilangannya berarti kehilangan saldo pembayaran yang ditahan."
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Kunci API host Vast.ai dari dasbor"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/jam, RTX 4090 ~$0.40-0.80/jam saat disewa. Tingkat pemakaian bervariasi. Memerlukan GPU NVIDIA, host Linux, Docker, dan nvidia-container-toolkit. Tetapkan harga sendiri."
-  source: "feb21f77d17e"
+  text: "Tingkat pemakaian bervariasi. Memerlukan GPU NVIDIA, host Linux, Docker, dan nvidia-container-toolkit. Tetapkan harga sendiri."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Mingguan (hari Jumat)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Tiga pengulas Trustpilot yang menjadi host di Vast.ai melaporkan, pada Juli dan Agustus 2026, bahwa tim dukungan menjawab mereka tentang masalah pada mesin yang mereka host. Satu orang mengatakan jawaban pertama butuh beberapa kali bolak-balik."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter adalah platform berbagi bandwidth yang tersedia di Windows, Mac, Linux, dan Android. Platform ini mengklaim membayar hingga $1/GB bandwidth yang dibagikan dengan ambang pembayaran minimum $20. Platform ini bekerja mirip dengan aplikasi berbagi bandwidth tradisional, meneruskan lalu lintas yang sah melalui koneksi residensial.\n"
-  source: "4c6a5b747327"
+  text: "Wipter adalah platform berbagi bandwidth yang tersedia di Windows, Mac, Linux, dan Android. Platform ini bekerja mirip dengan aplikasi berbagi bandwidth tradisional, meneruskan lalu lintas yang sah melalui koneksi residensial.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Berbagi bandwidth - klaim hingga $1/GB, pembayaran min $20"
-  source: "01d7d7fa2c7d"
+  text: "Berbagi bandwidth - pembayaran min $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Mengklaim hingga $1/GB tetapi penghasilan nyata lebih rendah. Pembayaran minimum $20. Penghasilan sangat bervariasi menurut lokasi dan permintaan."
-  source: "2be529de3995"
+  text: "Pembayaran minimum $20. Penghasilan sangat bervariasi menurut lokasi dan permintaan."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"

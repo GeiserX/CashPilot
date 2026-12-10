@@ -271,6 +271,9 @@ bytebenefit.short_description:
 bytebenefit.earnings.notes:
   text: "कोई Docker इमेज उपलब्ध नहीं। सिर्फ़ Windows डेस्कटॉप और Android ऐप।"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
@@ -2432,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "ऐप के इनाम सेटअप के लिए वॉलेट बनाना ज़रूरी है। दस्तावेज़ों में बताए गए तरीके में किसी पहचान जाँच का ज़िक्र नहीं है।"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana, Solana पर बना एक विकेंद्रीकृत GPU कंप्यूट मार्केटप्लेस है। यह GPU मालिकों को AI वर्कलोड की माँग से जोड़ता है और NOS टोकन में भुगतान करता है। एक RTX 3060 लगभग $0.048/घंटा कमाता है। प्लेटफ़ॉर्म का ध्यान AI इनफ़रेंस वर्कलोड पर है और यह जॉब शेड्यूलिंग और भुगतान सेटलमेंट के लिए Solana ब्लॉकचेन इस्तेमाल करता है। नोड Nosana CLI के ज़रिए कंटेनर वाले वर्कलोड चलाते हैं।\n"
-  source: "6767fa2885ea"
+  text: "Nosana, Solana पर बना एक विकेंद्रीकृत GPU कंप्यूट मार्केटप्लेस है। यह GPU मालिकों को AI वर्कलोड की माँग से जोड़ता है और NOS टोकन में भुगतान करता है। प्लेटफ़ॉर्म का ध्यान AI इनफ़रेंस वर्कलोड पर है और यह जॉब शेड्यूलिंग और भुगतान सेटलमेंट के लिए Solana ब्लॉकचेन इस्तेमाल करता है। नोड Nosana CLI के ज़रिए कंटेनर वाले वर्कलोड चलाते हैं।\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana पर GPU कंप्यूट - NOS टोकन, RTX 3060 ~$0.048/घंटा"
-  source: "317724b762f3"
+  text: "Solana पर GPU कंप्यूट - NOS टोकन"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/घंटा, ऊँचे दर्जे के GPU ज़्यादा कमाते हैं। कमाई जॉब की उपलब्धता और GPU मॉडल पर निर्भर करती है। NVIDIA GPU, Linux, Docker और Nosana CLI ज़रूरी। भुगतान Solana पर NOS टोकन में।"
-  source: "77a9ba8e9b73"
+  text: "कमाई जॉब की उपलब्धता और GPU मॉडल पर निर्भर करती है। NVIDIA GPU, Linux, Docker और Nosana CLI ज़रूरी। भुगतान Solana पर NOS टोकन में।"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "हर जॉब पूरा होने पर"
   source: "4d299a0eeedb"
@@ -3251,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "स्टोरेज डायरेक्टरी"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "BIP-39 सीड फ़्रेज़ जो होस्ट के Siacoin वॉलेट को नियंत्रित करता है। `docker run --rm ghcr.io/siafoundation/hostd seed` से एक बनाएँ और उसका बैकअप रखें -- कमाई तक पहुँचने का यही इकलौता तरीका है"
-  source: "b6567587dec1"
+  text: "BIP-39 सीड फ़्रेज़ जो होस्ट के Siacoin वॉलेट को नियंत्रित करता है। CashPilotClub डिप्लॉय करते समय इसे बनाता है और एक बार दिखाता है; पुराना क्लाइंट इसे यहीं माँगता है, और आप `docker run --rm ghcr.io/siafoundation/hostd seed` से एक बना सकते हैं। इसका बैकअप रखें -- कमाई तक पहुँचने का यही इकलौता तरीका है"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd वेब UI और लोकल API (BasicAuth) का पासवर्ड। कोई भी लंबा पासफ़्रेज़"
   source: "8008360c6e3f"
@@ -3506,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj डेटा स्टोरेज के लिए घूमने वाली डिस्क (HDD) पर होस्ट का पाथ। कम से कम 550GB खाली जगह चाहिए"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "पहली बार चलाने से पहले, स्टोरेज नोड कॉन्फ़िग शुरू करें: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "पहली बार चलाने से पहले, स्टोरेज नोड कॉन्फ़िग शुरू करें: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "नोड की पहचान। इसकी ID proof-of-work से बँधी है और दोबारा बनाने में घंटों लगते हैं, और इसे किसी और चीज़ के बैकअप से फिर से नहीं बनाया जा सकता। इसे खोने पर रोका गया भुगतान बैलेंस ज़ब्त हो जाता है।"
   source: "23b24ee72d12"
@@ -4223,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "डैशबोर्ड से Vast.ai होस्ट API कुंजी"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "किराए पर होने पर RTX 3090 ~$0.20-0.40/घंटा, RTX 4090 ~$0.40-0.80/घंटा। इस्तेमाल कितना होगा, यह बदलता रहता है। NVIDIA GPU, Linux होस्ट, Docker और nvidia-container-toolkit ज़रूरी। अपनी कीमत खुद तय करें।"
-  source: "feb21f77d17e"
+  text: "इस्तेमाल कितना होगा, यह बदलता रहता है। NVIDIA GPU, Linux होस्ट, Docker और nvidia-container-toolkit ज़रूरी। अपनी कीमत खुद तय करें।"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "साप्ताहिक (शुक्रवार)"
   source: "08d2916f2ff6"
@@ -4277,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Vast.ai पर होस्ट करने वाले तीन Trustpilot समीक्षक जुलाई और अगस्त 2026 में बताते हैं कि सपोर्ट ने होस्ट की गई मशीन की किसी समस्या पर उन्हें जवाब दिया। एक का कहना है कि पहला जवाब आने में कुछ बार बातचीत आगे-पीछे करनी पड़ी।"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो Windows, Mac, Linux और Android पर उपलब्ध है। यह शेयर की गई बैंडविड्थ के लिए $1/GB तक देने का दावा करता है, न्यूनतम भुगतान सीमा $20 के साथ। प्लेटफ़ॉर्म पारंपरिक बैंडविड्थ शेयरिंग ऐप की तरह काम करता है, जो वैध ट्रैफ़िक को आवासीय कनेक्शन से भेजता है।\n"
-  source: "4c6a5b747327"
+  text: "Wipter एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो Windows, Mac, Linux और Android पर उपलब्ध है। प्लेटफ़ॉर्म पारंपरिक बैंडविड्थ शेयरिंग ऐप की तरह काम करता है, जो वैध ट्रैफ़िक को आवासीय कनेक्शन से भेजता है।\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "बैंडविड्थ शेयरिंग - $1/GB तक का दावा, न्यूनतम भुगतान $20"
-  source: "01d7d7fa2c7d"
+  text: "बैंडविड्थ शेयरिंग - न्यूनतम भुगतान $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "$1/GB तक का दावा करता है, पर असली कमाई कम होती है। न्यूनतम भुगतान $20। कमाई लोकेशन और माँग के अनुसार बहुत बदलती है।"
-  source: "2be529de3995"
+  text: "न्यूनतम भुगतान $20। कमाई लोकेशन और माँग के अनुसार बहुत बदलती है।"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
