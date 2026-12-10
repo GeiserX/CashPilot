@@ -5268,10 +5268,11 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     rename = proxies.device_id_renamer(env, docker_conf, str(instance))
     env = {key: rename(value) for key, value in env.items()}
     copy = {**spec, "env": env, "instance": instance, "moved_mounts": []}
-    if docker_conf.get("volume_per_copy") is True and spec.get("volumes"):
+    if catalog.volume_per_copy({"docker": docker_conf}):
         # Each copy keeps its own state: copy N mounts <volume>-N, the same
-        # name on every redeploy, so its device id survives recreates.
-        copy["volumes"] = catalog.copy_volumes(spec["volumes"], instance)
+        # name on every redeploy, so its device id survives recreates. Named
+        # from the catalogue, never from ``spec``, which may be copy N's record.
+        copy["volumes"] = catalog.per_copy_volumes(docker_conf, instance)
     copy["hostname"] = f"{spec['hostname']}-{instance}" if spec.get("hostname") else None
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
@@ -5574,7 +5575,13 @@ async def _deploy(
     # Not for a custom service: its definition is the only source, so an edit
     # to it always reaches the redeploy instead of losing to the record.
     if recorded and not is_custom:
-        spec, divergence = _merge_recorded_spec(spec, recorded, typed_env, keys_by_target)
+        merge_from = recorded
+        if catalog.volume_per_copy(svc):
+            # Copy 1 mounts the catalogue's volumes, whatever the record holds:
+            # a raw deploy of copy N saves copy N's <volume>-N as the record,
+            # and copy 1 must never start on another copy's device id.
+            merge_from = {**recorded, "volumes": catalog.per_copy_volumes(docker_conf, 1)}
+        spec, divergence = _merge_recorded_spec(spec, merge_from, typed_env, keys_by_target)
         # Old or imported records may have a blank port range. Use the default
         # for both the command and the published ports in that case.
         for var in docker_conf.get("env", []):
@@ -5911,6 +5918,9 @@ async def _deploy(
             await _record_deploy_identities(slug, worker_id, spec, [n], docker_conf, scope="given")
             await _release_pending_identities(slug, worker_id, held)
     deleted: set[int] = set()
+    # A copy's own volume Docker kept when the copy went (docker.volume_per_copy):
+    # the copy is gone, so this answer is the last thing that names it.
+    stayed: list[str] = []
     for n in sorted(c for c in running_copies if c > instances):
         try:
             removed = await _proxy_to_worker(worker_id, "DELETE", f"/api/containers/{slug}/instances/{n}")
@@ -5925,6 +5935,8 @@ async def _deploy(
                 raise
             removed = None
         deleted.add(n)
+        if isinstance(removed, dict) and isinstance(removed.get("failed_volumes"), list):
+            stayed.extend(str(v) for v in removed["failed_volumes"])
         # Confirmed gone: keep the id it ran with, even if its row was never
         # written, when the worker's digest proves which one that was.
         digest = removed.get("identity_digest") if isinstance(removed, dict) else None
@@ -5959,6 +5971,9 @@ async def _deploy(
         link["registered"] = registered is True
         link["retrying"] = registered is None
         response["device_link"] = _device_link_for(auth.get_current_user(request) if request else None, link)
+    if stayed:
+        response["failed_volumes"] = stayed
+        divergence.append(f"volumes: Docker kept {', '.join(stayed)} of the copies removed; delete it by hand")
     if divergence:
         response["kept_from_previous_deployment"] = divergence
     if settle_seconds and isinstance(result.get("image_update"), dict):

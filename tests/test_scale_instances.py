@@ -136,7 +136,7 @@ def _worker(features=("instances",), copies=(1,)):
     }
 
 
-def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, env=None):
+def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, env=None, removed=None, response=None):
     deploys, deletes = [], []
 
     async def _deploy_hop(worker_id, slug, spec):
@@ -145,7 +145,7 @@ def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, 
 
     async def _hop(worker_id, method, path, **kwargs):
         deletes.append((method, path))
-        return {"status": "removed"}
+        return {"status": "removed", **(removed or {})}
 
     body = MagicMock()
     body.env = env or {"TOKEN": "t"}
@@ -173,7 +173,9 @@ def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, 
             patch.object(main, "_spawn", lambda coro: coro.close()),
             patch.object(main.metrics, "record_container_lifecycle", lambda *a: None),
         ):
-            await main.api_deploy(MagicMock(), "demo", body)
+            answer = await main.api_deploy(MagicMock(), "demo", body)
+        if response is not None:
+            response.update(answer)
 
     asyncio.run(run())
     return deploys, deletes, saved.call_args.kwargs["spec"] if saved.call_args else None
