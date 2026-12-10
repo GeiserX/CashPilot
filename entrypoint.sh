@@ -19,10 +19,25 @@ chmod 700 /data 2>/dev/null || true
 # A restored backup can hand every file back to root: Home Assistant's
 # Supervisor copies an add-on's data back as root and never chowns it, so the
 # app could not open its own database or keys. The app never makes a file here
-# as root, so a root-owned one goes back to it. This filesystem only, and only
-# folders and files with one link: a link the app's user made to a file of
-# root's elsewhere is neither followed nor re-owned.
-find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec chown cashpilot:root {} + 2>/dev/null || true
+# as root, so a root-owned one goes back to it. Only folders and files with one
+# link: a link the app's user made to a file of root's elsewhere is neither
+# followed nor re-owned. Nothing mounted under /data either (a host file or
+# folder bound in): -xdev still visits a mount point itself, and a bind mount
+# from the same filesystem is no device change at all, so the mount points
+# come from mountinfo (its \040-style escapes decoded by printf %b).
+CP_DATA_MOUNTS=$(printf '%b' "$(awk '$5 ~ "^/data/" { print $5 }' /proc/self/mountinfo 2>/dev/null)")
+export CP_DATA_MOUNTS
+find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
+  set -f
+  IFS="
+"
+  for f; do
+    for m in $CP_DATA_MOUNTS; do
+      case "$f" in "$m" | "$m"/*) continue 2 ;; esac
+    done
+    chown cashpilot:root "$f"
+  done' sh {} + 2>/dev/null || true
+unset CP_DATA_MOUNTS
 if [ -d "/fleet" ]; then
   chown cashpilot:root /fleet 2>/dev/null || true
 fi
