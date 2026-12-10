@@ -1751,6 +1751,10 @@
     "text": "{proxy} sudah memakai file WireGuard ini. Satu file adalah satu tunnel, dan dua proxy dengan file itu akan saling memutus. Unduh file lain dari penyedia VPN Anda untuk proxy ini.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "Proxy ini punya salinan, dan tunnel-nya memakai file WireGuard saat ini sampai tiap salinan dimulai ulang. Hapus salinannya sebelum memberinya file baru atau tipe lain, atau tambahkan file baru sebagai proxy baru. Nama baru atau pengaturan lain bisa disimpan sekarang.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} tidak bisa berjalan lewat {proxy}: satu file WireGuard adalah satu tunnel, dan tunnel itu sudah dipakai di tempat lain, atau {name} butuh tunnel sendiri. Tambahkan proxy WireGuard kedua untuknya, dengan file lain dari penyedia VPN Anda.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "VPN ini punya salinan, jadi tes akan memulai tunnel kedua dengan file WireGuard yang sama, dan server VPN hanya menyimpan satu: salinannya akan kehilangan koneksi. Baris tiap salinan menunjukkan jalur keluar yang didapatnya.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Tes VPN ini sedang berjalan. Coba lagi setelah selesai: tunnel lain sekarang akan memakai file WireGuard yang sama, dan server VPN hanya menyimpan satu.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Worker menjawab tanpa cadangan.",

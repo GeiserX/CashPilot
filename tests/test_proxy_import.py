@@ -122,11 +122,37 @@ class TestAmbiguity:
         line = _one(text)
         assert (line.error, line.host, line.port, line.username, line.password) == ("", host, port, user, password)
 
-    def test_a_line_that_fits_two_shapes_is_refused(self):
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "user.name:12345:proxy.example.com:8080",
+            # A dotted name first can be a user name too: host:port:user:pass or user:pass@host:port.
+            "alice.example:1234:pw@gate.example.net:8080",
+        ],
+    )
+    def test_a_line_that_fits_two_shapes_is_refused(self, text):
         with patch.object(proxy_import, "t", side_effect=lambda k, **_: k):
-            line = _one("user.name:12345:proxy.example.com:8080")
+            line = _one(text)
         assert line.error == "err.proxy_import.ambiguous_shape" and not line.ok
         assert line.host == "" and line.username == ""
+
+    @pytest.mark.parametrize(
+        ("text", "password"),
+        [
+            ("gate.example.net,7000,u,pa,ss", "pa,ss"),
+            ("gate.example.net 7000 u pa ss", "pa ss"),
+            ("gate.example.net\t7000\tu\tpa\tss", "pa\tss"),
+        ],
+    )
+    def test_a_delimited_password_keeps_the_separators_after_the_third(self, text, password):
+        line = _one(text)
+        assert (line.error, line.host, line.port, line.username, line.password) == (
+            "",
+            "gate.example.net",
+            7000,
+            "u",
+            password,
+        )
 
 
 class TestRefusals:
@@ -357,6 +383,17 @@ class TestRoute:
 
         outs, stored = _run(go)
         assert sorted(o["counts"]["added"] for o in outs) == [0, 3] and len(stored) == 3
+
+    def test_the_batch_writes_on_a_connection_of_its_own(self, db):
+        # On the shared one, another task's commit would commit half a batch,
+        # and the batch's rollback would drop that task's pending write.
+        async def go():
+            with patch.object(database, "_get_db", side_effect=AssertionError("the shared connection")):
+                ids = await database.create_proxies([({"name": "a", "kind": "socks5"}, {}), ({"name": "b"}, {})])
+            return ids, [p["definition"]["name"] for p in await database.list_proxies()]
+
+        ids, names = _run(go)
+        assert len(ids) == 2 and names == ["a", "b"]
 
     @pytest.mark.parametrize("body", [[], {"text": 5}, {}])
     def test_a_body_without_text_is_refused(self, db, body):

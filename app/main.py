@@ -6377,7 +6377,7 @@ async def _deploy_routed(
             had_record = any(
                 c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
             )
-            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged, runs_alone=True)
         # As on the direct path: the ids are held before the worker can start
         # anything, and a hold that cannot be written sends nothing.
         try:
@@ -9453,8 +9453,11 @@ async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
     for c in await database.list_proxied_copies(proxy_id):
         svc = catalog.get_service(c["slug"]) or await _custom_service(c["slug"], reveal=False) or {}
         recorded = await database.get_deployment_spec(c["slug"], worker_id=c["worker_id"])
+        # What the copy was built as (save_proxied_copy), and what its record
+        # says now: a direct redeploy changes the record, not the copy.
         alone = (
-            proxies.runs_alone(recorded, svc)
+            bool(c.get("runs_alone"))
+            or proxies.runs_alone(recorded, svc)
             or proxies.route_of(recorded) == proxy_id
             or (int(proxy_id), int(c["worker_id"]), c["slug"]) in _ROUTING_NOW
         )
@@ -9462,8 +9465,33 @@ async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
     return out
 
 
+#: WireGuard proxies a Test runs for now (api_test_proxy): its throwaway tunnel
+#: holds the key, so no copy starts meanwhile.
+_WG_TESTING: set[int] = set()
+#: After a Test that got no answer, how long the key stays held: the worker
+#: removes its throwaway tunnel when its own wait ends (proxy_tunnel.test).
+_WG_TEST_GRACE = 30.0
+
+
+def _release_wireguard_test(proxy_id: int, after: float) -> None:
+    if after <= 0:
+        _WG_TESTING.discard(proxy_id)
+        return
+    asyncio.get_running_loop().call_later(after, _WG_TESTING.discard, proxy_id)
+
+
 #: Orders the WireGuard file checks of creates and edits (_require_own_wireguard_file).
 _WG_FILE_LOCK = asyncio.Lock()
+
+
+def _wireguard_key(definition: dict[str, Any] | None) -> str:
+    """The private key of a WireGuard definition, or "" for any other kind."""
+    if (definition or {}).get("kind") != "wireguard":
+        return ""
+    try:
+        return vpn_config.parse_wireguard(str((definition or {}).get("wg_config") or "")).private_key
+    except vpn_config.VpnConfigError:
+        return ""
 
 
 async def _require_own_wireguard_file(definition: dict[str, Any], proxy_id: int | None = None) -> None:
@@ -9502,6 +9530,8 @@ async def _require_one_wireguard_tunnel(
     it on one box, or one copy that runs alone."""
     if (proxy.get("definition") or {}).get("kind") != "wireguard":
         return
+    if int(proxy["id"]) in _WG_TESTING:
+        raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
     copies = [c for c in await _wireguard_copy_tunnels(proxy["id"]) if (c[0], c[1]) != (worker_id, slug)]
     copies.append((worker_id, slug, routed or proxies.runs_alone(recorded, svc)))
     if len(proxies.wireguard_tunnels(copies)) > 1:
@@ -9649,6 +9679,15 @@ async def api_update_proxy(
             definition = proxies.clean_definition(body if isinstance(body, dict) else {}, current["definition"])
         except proxies.ProxyInputError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+        # The copies' tunnels run the old key until each is started again, so
+        # the key stays this proxy's while it has copies: no new key, and no
+        # other kind, which would free the old one for another proxy.
+        if (
+            _wireguard_key(current["definition"])
+            and _wireguard_key(current["definition"]) != _wireguard_key(definition)
+            and await database.list_proxied_copies(proxy_id)
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_key_in_use"))
         # A proxy made WireGuard keeps its copies: they must already fit in one
         # tunnel (_require_one_wireguard_tunnel).
         if (
@@ -9702,10 +9741,19 @@ async def api_test_proxy(
     await _require_proxy_feature(worker_id, definition.get("kind"))
     # A test is a second tunnel with the same WireGuard key. The VPN server
     # answers only the last peer it heard, so the copies would lose theirs.
-    if definition.get("kind") == "wireguard" and await database.list_proxied_copies(proxy_id):
-        raise HTTPException(status_code=409, detail=t("api.wireguard_test_in_use"))
+    # Checked and reserved under the lock the adds check under, so no copy
+    # starts while the test runs, and no second test either.
     worker = await database.get_worker(worker_id) or {}
     box = str(worker.get("name") or f"worker {worker_id}")
+    wireguard = definition.get("kind") == "wireguard"
+    if wireguard:
+        async with _proxy_state_lock(proxy_id):
+            if await database.list_proxied_copies(proxy_id):
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_in_use"))
+            if proxy_id in _WG_TESTING:
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+            _WG_TESTING.add(proxy_id)
+    settled = False
     try:
         result = await _proxy_worker_call(
             worker_id,
@@ -9715,7 +9763,12 @@ async def api_test_proxy(
             json={"proxy": proxies.worker_proxy_spec(definition)},
             timeout=90,
         )
+        # The worker answered, so its throwaway tunnel is gone (proxy_tunnel.test).
+        settled = True
     except HTTPException as exc:
+        # The worker said why, so it removed its tunnel too. A timeout or no
+        # answer may leave it running for a while yet.
+        settled = exc.status_code < 500
         # Kept on the proxy, so the reason outlives the toast that showed it.
         await _patch_proxy_state(
             proxy_id,
@@ -9729,6 +9782,9 @@ async def api_test_proxy(
             },
         )
         raise
+    finally:
+        if wireguard:
+            _release_wireguard_test(proxy_id, 0 if settled else _WG_TEST_GRACE)
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
     exit_ip = egress.public_ip(result.get("exit_ip"))
     country = str(result.get("country") or "") or None
@@ -9947,6 +10003,8 @@ async def _refresh_proxied_copies(
                 approved = (expected or {}).get(f"p{pid}", "none")
                 if approved == "none":
                     raise ValueError(t("api.current_container_needs_replacement_approval"))
+                # Built from the new record, the copy may need a tunnel of its own now.
+                await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
                 await _send_worker_deploy(
                     worker_id,
                     slug,
@@ -9968,6 +10026,8 @@ async def _refresh_proxied_copies(
                 # is still the record; a newer one means this rebuild left
                 # the copy on the old name, and it is marked.
                 await database.settle_proxied_copy_rename_pending(pid, worker_id, slug, recorded)
+                if proxies.runs_alone(recorded, svc):
+                    await database.mark_proxied_copy_alone(pid, worker_id, slug)
                 # The copy runs its new device name now: the ledger retires the old
                 # one. Under the lock, so a later deploy of this copy writes after it.
                 try:
@@ -10118,7 +10178,9 @@ async def api_add_proxied_copy(
         had_record = any(
             c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
         )
-        await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+        await database.save_proxied_copy(
+            proxy_id, worker_id, slug, acknowledged, runs_alone=proxies.runs_alone(recorded, svc)
+        )
     # Under the copy's lock, as a rename's rebuild of it: whichever deploy
     # reaches the worker last also sets the mark last. Built from the record
     # read above, so a copy a rename left on the old device name is on the new

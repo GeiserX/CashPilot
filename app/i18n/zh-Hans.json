@@ -1751,6 +1751,10 @@
     "text": "{proxy} 已在使用此 WireGuard 文件。一个文件就是一条隧道，使用同一文件的两个代理会互相挤掉连接。请从 VPN 提供商处为此代理下载另一个文件。",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "此代理有副本，在每个副本重新启动前，它们的隧道都使用当前的 WireGuard 文件。请先删除其副本，再为它换新文件或其他类型，或将新文件添加为新的代理。新名称或其他设置现在即可保存。",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} 无法通过 {proxy} 运行：一个 WireGuard 文件就是一条隧道，而这条隧道已在别处使用，或者 {name} 需要自己的隧道。请为它添加第二个 WireGuard 代理，使用 VPN 提供商给你的另一个文件。",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "此 VPN 已有副本，测试会用同一个 WireGuard 文件启动第二条隧道，而 VPN 服务器只保留一条：副本会断开连接。每个副本的行会显示它获得的出口。",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "此 VPN 的测试正在运行。请在结束后重试：现在再开一条隧道会使用同一个 WireGuard 文件，而 VPN 服务器只保留一条。",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "工作节点的回应中没有备份。",

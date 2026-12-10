@@ -1751,6 +1751,10 @@
     "text": "Nasa {proxy} na ang WireGuard file na ito. Ang isang file ay isang tunnel, at magtatanggalan ng koneksyon ang dalawang proxy na gumagamit nito. Mag-download ng ibang file mula sa VPN provider mo para sa proxy na ito.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "May mga kopya ang proxy na ito, at ginagamit ng mga tunnel nila ang kasalukuyang WireGuard file nito hanggang magsimula ulit ang bawat isa. Alisin muna ang mga kopya nito bago bigyan ng bagong file o ibang uri, o idagdag ang bagong file bilang bagong proxy. Maaaring i-save ngayon ang bagong pangalan o ibang setting.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "Hindi maaaring tumakbo ang {name} sa {proxy}: ang isang WireGuard file ay isang tunnel, at ginagamit na ang tunnel na iyon sa ibang lugar, o kailangan ng {name} ng sariling tunnel. Magdagdag ng pangalawang WireGuard proxy para dito, gamit ang ibang file mula sa VPN provider mo.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "May mga kopya ang VPN na ito, kaya magsisimula ang test ng pangalawang tunnel gamit ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server: mawawalan ng koneksyon ang mga kopya. Ipinapakita ng row ng bawat kopya ang exit na nakukuha nito.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "May tumatakbong test ng VPN na ito. Subukan ulit kapag tapos na: gagamitin ng isa pang tunnel ngayon ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Sumagot ang worker nang walang backup.",

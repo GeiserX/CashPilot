@@ -149,6 +149,14 @@ def _parse_url(number: int, scheme: str, rest: str) -> Line:
     return line
 
 
+def _is_ipv4(host: str) -> bool:
+    try:
+        ipaddress.IPv4Address(host)
+        return True
+    except ValueError:
+        return False
+
+
 def _strong_host(host: str) -> bool:
     """A host a seller's list would hold: an IPv4 address or a dotted name.
 
@@ -167,13 +175,15 @@ def _delimited(number: int, text: str, default_kind: str) -> Line | None:
     """A comma, tab or space separated line, or None when the line is not one.
 
     Only a split that gives host, port[, user, password] counts, so a comma or
-    a space inside a password of a colon line does not make it one."""
+    a space inside a password of a colon line does not make it one. The line
+    splits at its first three separators only, so the password keeps any
+    after them ("host,port,user,pa,ss" has the password "pa,ss")."""
     for sep in (",", "\t", None):
         if sep is not None and sep not in text:
             continue
         if sep is None and " " not in text:
             continue
-        fields = [f.strip() for f in text.split(sep)] if sep else text.split()
+        fields = [f.strip() for f in text.split(sep, 3)] if sep else text.split(None, 3)
         if len(fields) in (2, 4) and _is_port(fields[1]) and not _host_error(fields[0]):
             if len(fields) == 4 and not _strong_host(fields[0]):
                 continue
@@ -217,10 +227,12 @@ def _parse_plain(number: int, text: str, default_kind: str) -> Line:
         if sep and _is_port(port) and not _host_error(host):
             user, _, password = auth.partition(":")
             readings["at"] = (host, int(port), user, password)
-    # An IPv4 address or name followed by a port at the start is a host: no
-    # user name looks like that, so host:port:user:pass wins over a user:pass@
-    # reading (an e-mail user name holds "@").
-    if "hpup" in readings:
+    # An IPv4 address followed by a port at the start is a host: no user name
+    # looks like that, so host:port:user:pass wins over a user:pass@ reading
+    # (an e-mail user name holds "@"). A dotted name there can be a user name
+    # ("alice.example:1234:pw@gate.example.net:8080"), so that line keeps both
+    # readings and is refused.
+    if "hpup" in readings and _is_ipv4(parts[0]):
         readings.pop("at", None)
     if len(readings) == 1:
         line.host, line.port, line.username, line.password = next(iter(readings.values()))

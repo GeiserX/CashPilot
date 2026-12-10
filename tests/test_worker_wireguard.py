@@ -235,26 +235,65 @@ class TestOneFileIsOneTunnel:
         socks = {"id": 8, "definition": {"kind": "socks5", "name": "S"}, "state": {}}
         self._check([(1, "other", False)], 2, self.PLAIN, proxy=socks)
 
-    def test_a_test_is_refused_while_copies_run(self):
+    def _test(self, copies, call):
         import asyncio
 
         from app import database, main
 
-        async def go(copies):
+        async def go():
             with (
                 patch.object(main, "_proxy_or_404", AsyncMock(return_value=self.WG)),
                 patch.object(main, "_resolve_worker_id", AsyncMock(return_value=1)),
                 patch.object(main, "_require_proxy_feature", AsyncMock()),
                 patch.object(database, "list_proxied_copies", AsyncMock(return_value=copies)),
-                patch.object(database, "get_worker", AsyncMock(side_effect=RuntimeError("reached the worker"))),
+                patch.object(database, "get_worker", AsyncMock(return_value={"name": "box"})),
+                patch.object(main, "_proxy_worker_call", call),
+                patch.object(main, "_patch_proxy_state", AsyncMock()),
             ):
-                await main.api_test_proxy(7, 1, {})
+                return await main.api_test_proxy(7, 1, {})
 
+        return asyncio.run(go())
+
+    def test_a_test_is_refused_while_copies_run(self):
+        call = AsyncMock(return_value={"exit_ip": "203.0.113.9"})
         with pytest.raises(HTTPException) as exc:
-            asyncio.run(go([{"worker_id": 1, "slug": "plain"}]))
-        assert exc.value.status_code == 409
-        with pytest.raises(RuntimeError, match="reached the worker"):
-            asyncio.run(go([]))
+            self._test([{"worker_id": 1, "slug": "plain"}], call)
+        assert exc.value.status_code == 409 and not call.await_count
+        assert self._test([], call)["exit_ip"] == "203.0.113.9"
+        from app import main
+
+        assert 7 not in main._WG_TESTING
+
+    def test_a_running_test_holds_the_key(self):
+        from app import main
+
+        seen = []
+
+        async def call(*_a, **_k):
+            seen.append(7 in main._WG_TESTING)
+            # Meanwhile a copy and a second test are refused.
+            with pytest.raises(HTTPException) as exc:
+                await main._require_one_wireguard_tunnel(self.WG, 2, "plain", self.PLAIN, routed=False)
+            assert exc.value.status_code == 409
+            raise HTTPException(status_code=409, detail="the worker said no")
+
+        with pytest.raises(HTTPException):
+            self._test([], call)
+        # The worker answered, so its tunnel is gone and the key free again.
+        assert seen == [True] and 7 not in main._WG_TESTING
+
+    def test_a_test_with_no_answer_holds_the_key_a_while_longer(self):
+        from app import main
+
+        later = []
+
+        def release(proxy_id, after):
+            later.append(after)
+            main._WG_TESTING.discard(proxy_id)
+
+        with patch.object(main, "_release_wireguard_test", side_effect=release), pytest.raises(HTTPException):
+            self._test([], AsyncMock(side_effect=HTTPException(status_code=504, detail="timed out")))
+        assert later == [main._WG_TEST_GRACE]
 
     def test_the_record_says_which_copies_run_alone(self):
         import asyncio
@@ -377,3 +416,24 @@ def main_routing_left() -> set:
     from app import main
 
     return main._ROUTING_NOW
+
+
+class TestASettingsChangeIsNotProvedBesideTheRunningTunnel:
+    """A proof is a second tunnel: with the running one's key, the VPN server
+    would keep only one of them."""
+
+    def test_the_same_key_is_seen(self):
+        same = proxy_tunnel._same_wireguard_key
+        conf = f"[Interface]\nPrivateKey = {PRIV}\n\n[Peer]\nPublicKey = {PUB}\n"
+        assert same(conf, conf.replace("PublicKey", "PublicKey ")) is True
+        assert same(conf, conf.replace(PRIV, _key(31))) is False
+        # No WireGuard file on one side: another kind, so the proof runs.
+        assert same(None, conf) is False and same(conf, "") is False and same("", "") is False
+
+    def test_the_proof_is_skipped_only_for_the_same_key(self):
+        import inspect
+
+        source = inspect.getsource(proxy_tunnel._in_place)
+        guard = 'if not _same_wireguard_key(_read_secret_file(current, "wg_conf"), files.get("wg_conf", "")):'
+        assert guard in source
+        assert source.index(guard) < source.index("_prove(client, proxy, own_ip, files, deadline=deadline)")

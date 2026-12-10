@@ -1751,6 +1751,10 @@
     "text": "{proxy} heeft dit WireGuard-bestand al. Eén bestand is één tunnel, en twee proxy's ermee zouden elkaar eraf gooien. Download een ander bestand bij je VPN-aanbieder voor deze proxy.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "Deze proxy heeft kopieën, en hun tunnels gebruiken zijn huidige WireGuard-bestand tot elke opnieuw start. Verwijder zijn kopieën voordat je hem een nieuw bestand of een ander type geeft, of voeg het nieuwe bestand toe als nieuwe proxy. Een nieuwe naam of andere instellingen kun je nu opslaan.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} kan niet via {proxy} lopen: één WireGuard-bestand is één tunnel, en die tunnel wordt al ergens anders gebruikt, of {name} heeft een eigen tunnel nodig. Voeg er een tweede WireGuard-proxy voor toe, met een ander bestand van je VPN-aanbieder.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "Deze VPN heeft kopieën, dus een test zou een tweede tunnel starten met hetzelfde WireGuard-bestand, en de VPN-server houdt er maar één: de kopieën zouden hun verbinding verliezen. De rij van elke kopie toont de uitgang die ze krijgt.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Er loopt een test van deze VPN. Probeer het opnieuw als die klaar is: een andere tunnel zou nu hetzelfde WireGuard-bestand gebruiken, en de VPN-server houdt er maar één.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "De worker antwoordde zonder back-up.",

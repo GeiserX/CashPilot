@@ -1751,6 +1751,10 @@
     "text": "{proxy} ya tiene este archivo WireGuard. Un archivo es un túnel, y dos proxies con él se desconectarían entre sí. Descarga otro archivo de tu proveedor de VPN para este proxy.",
     "source": "cb677464d5d7"
   },
+  "api.wireguard_key_in_use": {
+    "text": "Este proxy tiene copias, y sus túneles usan su archivo WireGuard actual hasta que cada una se reinicie. Quita sus copias antes de darle un archivo nuevo u otro tipo, o añade el archivo nuevo como un proxy nuevo. Un nombre nuevo u otros ajustes se pueden guardar ya.",
+    "source": "1cc0c78a5fac"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} no puede funcionar a través de {proxy}: un archivo WireGuard es un túnel, y ese túnel ya se usa en otro lugar, o {name} necesita un túnel propio. Añade para ello un segundo proxy WireGuard con otro archivo de tu proveedor de VPN.",
     "source": "49e2ef3246a2"
@@ -1762,6 +1766,10 @@
   "api.wireguard_test_in_use": {
     "text": "Esta VPN tiene copias, así que una prueba iniciaría un segundo túnel con el mismo archivo WireGuard, y el servidor VPN solo mantiene uno: las copias perderían su conexión. La fila de cada copia muestra la salida que obtiene.",
     "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Hay una prueba de esta VPN en curso. Vuelve a intentarlo cuando termine: otro túnel ahora usaría el mismo archivo WireGuard, y el servidor VPN solo mantiene uno.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "El worker respondió sin una copia de seguridad.",
