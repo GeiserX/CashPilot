@@ -39,8 +39,7 @@ host's mining policy.
 
 SRBMiner-Multi keeps 1.5% of hashing time on `xelishashv3` as its miner fee. See
 the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md).
-Kryptex lists a separate 1% Xelis PROP pool fee. See the
-[Xelis pool configuration and fees](https://pool.kryptex.com/en/xel).
+Kryptex lists a separate 1% Xelis PROP pool fee.
 
 Check your earned balance in Kryptex. From **Request payment**, choose a payout
 method and then confirm the request by email. Bitcoin Lightning starts at

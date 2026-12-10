@@ -2,7 +2,7 @@
 
 > **Category:** bandwidth | **Status:** Beta
 >
-> **Website:** [idlepay.io](https://idlepay.io/?ref=5896D60E)
+> **Website:** [IdlePay](https://idlepay.io/?ref=5896D60E)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

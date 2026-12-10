@@ -1,5 +1,5 @@
 ---
-source_hash: fa55f7b41828
+source_hash: be62d8972528
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[تحقق من الأسهم المقبولة في صفحة المجمّع.](https://pool.kryptex.com/cfx)
+تحقق من الأسهم المقبولة في صفحة المجمّع.
 
 - رسوم برنامج التعدين 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - رسوم مجمّع Kryptex 1% (PPS+). الحد الأدنى للدفع بالعملة الأصلية 1 CFX.

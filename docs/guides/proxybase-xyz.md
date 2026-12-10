@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [proxybase.xyz](https://proxybase.xyz/console?ref=cashpilot)
+> **Website:** [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -18,7 +18,7 @@ The link above opens the ProxyBase console with referral code `cashpilot`. It is
 - The buyer gets 10% extra on their first deposit.
 - The referrer gets 15% of every deposit that buyer makes, as credit to spend on their own proxy sessions.
 
-Source: [ProxyBase referral program](https://proxybase.xyz/referrals).
+Source: ProxyBase's referral program rules.
 
 ## Earning Estimates
 

@@ -43,7 +43,7 @@ host's mining policy.
 ## Fees and withdrawals
 
 KRig has a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus
-PROP pool fee. See the [Quantus pool configuration and fees](https://pool.kryptex.com/en/qtc).
+PROP pool fee.
 
 Check your earned balance in Kryptex. From **Request payment**, choose a payout
 method and then confirm the request by email. Bitcoin Lightning starts at
