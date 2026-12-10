@@ -181,8 +181,41 @@ def test_disabled_storage_shows_the_banner():
     "state",
     [
         _state(behind=False),
-        {**_state(security_latest="v3.7.6"), "known": False},
+        {**_state(security_latest="v3.7.6"), "known": False, "latest": None, "behind": False, "security": False},
+        {**_state(current="dev"), "known": False, "behind": False},
     ],
 )
 def test_nothing_newer_or_unknown_shows_nothing(state):
     assert _run(state)["shown"] is False
+
+
+# PR #1253 review: a security notice stands on its own, and the two dismissals
+# (ordinary release, security release) are kept apart.
+
+
+def test_a_security_release_shows_when_the_newest_tag_is_unknown():
+    # Cold start: /releases/latest was refused, the release list was read.
+    state = {**_state(security_latest="v3.7.6"), "known": False, "latest": None, "behind": False}
+    result = _run(state)
+    assert result["shown"] is True, "a verified security fix was hidden because the newest tag is unknown"
+    assert result["link"].endswith("/releases/tag/v3.7.6")
+    assert result["security"] is True
+
+
+def test_a_release_dismissed_before_it_was_known_as_security_stays_dismissed():
+    storage = {"cp-update-dismissed": "v3.8.0", "cp-update-dismissed-at": str(NOW - HOUR)}
+    assert _run(_state(latest="v3.8.0", security_latest="v3.8.0"), storage)["shown"] is False
+
+
+def test_dismissing_a_security_notice_keeps_the_ordinary_dismissal():
+    # v3.8.0 dismissed while the release list was unreachable; later the list
+    # names v3.7.6 as a security fix, and that notice is dismissed too.
+    plain = _run(_state(latest="v3.8.0"), click=True)
+    assert plain["store"]["cp-update-dismissed"] == "v3.8.0"
+    state = _state(latest="v3.8.0", security_latest="v3.7.6")
+    sec = _run(state, plain["store"], now=NOW + HOUR, click=True)
+    assert sec["shown"] is True
+    assert sec["store"]["cp-update-dismissed"] == "v3.8.0", "the security dismissal replaced the ordinary one"
+    assert sec["store"]["cp-update-dismissed-security"] == "v3.7.6"
+    assert sec["store"]["cp-update-dismissed-at"] == str(NOW + HOUR)
+    assert _run(state, sec["store"], now=NOW + 9 * DAY)["shown"] is False, "a dismissed release came back"

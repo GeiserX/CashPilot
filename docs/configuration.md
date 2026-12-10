@@ -289,8 +289,8 @@ Three things it deliberately does not do:
   run yet all produce *unknown*, and unknown renders nothing at all: no error,
   no spinner, and no reassurance it has not earned.
 - **It sends nothing about you.** A few unauthenticated `GET`s a day to the
-  public releases endpoints: the newest release, and the list of recent ones to
-  learn which fix a security problem. No request body, no identifier, and your
+  public releases endpoints: the newest release, and the list of releases back
+  to the one you run, to learn which fix a security problem. No request body, no identifier, and your
   version is not reported upstream. GitHub learns that an IP asked which
   releases exist.
 
@@ -309,7 +309,8 @@ A release that fixes a security problem is the exception: its banner shows at
 once, with a red edge, even inside that week, and it names the security release
 even when a newer plain one exists. It also shows for a patch in the series you
 run, which a plain patch never does. Dismiss it and it stays hidden until a
-newer security release comes out. A release counts as a security release when
+newer security release comes out. It shows even when the newest release could
+not be read, because the release list already proved the fix. A release counts as a security release when
 its notes have a "Security" section, which a `security:` commit gives it (see
 [Contributing](#for-contributors-security-releases) below).
 
