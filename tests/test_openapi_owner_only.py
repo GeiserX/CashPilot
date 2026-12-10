@@ -170,3 +170,28 @@ async def test_the_page_lights_the_settings_nav_and_hides_developer_notes(db, mo
     shown = " ".join(re.findall(r'class="api-(?:sum|desc)">([^<]*)<', html))
     assert "The newest owner-action audit rows, owner only." in shown
     assert "(app/" not in shown and "(CashPilot-" not in shown
+
+
+async def test_an_optional_model_body_lists_its_fields():
+    # PR #1253 review: FastAPI writes an optional model body (`Model | None`)
+    # as anyOf [$ref, null]. The page named it "Model | null" and found no
+    # component of that name, so its fields were missing.
+    from app.routers import api_docs
+
+    schema = main.app.openapi()
+    components = schema["components"]["schemas"]
+    seen = 0
+    for item in schema["paths"].values():
+        for method in ("get", "post", "put", "patch", "delete"):
+            operation = item.get(method) or {}
+            for spec in ((operation.get("requestBody") or {}).get("content") or {}).values():
+                options = (spec.get("schema") or {}).get("anyOf") or []
+                refs = [o["$ref"].rsplit("/", 1)[-1] for o in options if "$ref" in o]
+                if len(refs) != 1 or {"type": "null"} not in options:
+                    continue
+                seen += 1
+                body = api_docs._body(operation, components)
+                assert body["name"] == f"{refs[0]} | null"
+                assert [f["name"] for f in body["fields"]] == list(components[refs[0]].get("properties", {})), refs[0]
+                assert body["fields"], f"{method.upper()} body {refs[0]} lists no fields"
+    assert seen, "no optional model body left to check; FastAPI's shape changed"
