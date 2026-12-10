@@ -28,13 +28,18 @@ const PASS = process.env.CP_DEMO_PASSWORD || 'demo-password-1';
 const PAGES = [
   { path: '/', out: 'index.html', explore: async (page) => {
     await clickAll(page, '.breakdown-row.expandable td:nth-child(2)');
-    await clickAll(page, 'button:has-text("30 days")');
-    await clickAll(page, 'button:has-text("7 days")');
-    for (const sel of await page.locator('select').all()) {
-      if (await sel.isVisible().catch(() => false)) {
-        for (const value of await sel.locator('option').evaluateAll((os) => os.map((o) => o.value))) {
-          await sel.selectOption(value).catch(() => {});
-          await page.waitForTimeout(400);
+    await clickAll(page, '.chart-period-btn');
+    // Every server, container and period the resource charts offer.
+    const options = (sel) => page.locator(sel + ' option').evaluateAll((os) => os.map((o) => o.value));
+    for (const server of await options('#usage-server')) {
+      await page.selectOption('#usage-server', server);
+      await page.waitForTimeout(400);
+      for (const container of await options('#usage-container')) {
+        await page.selectOption('#usage-container', container);
+        await page.waitForTimeout(300);
+        for (const days of ['30', '7']) {
+          await page.click(`.usage-period-btn[data-days="${days}"]`);
+          await page.waitForTimeout(300);
         }
       }
     }
@@ -67,7 +72,8 @@ function pagePath(prefix, path) {
 
 // Point the page's own absolute links and assets at the copy under <prefix>.
 function rewriteHtml(html, prefix, now) {
-  const routes = Object.fromEntries(PAGES.map((p) => [p.path, pagePath(prefix, p.path)]));
+  // Setup cannot run in the demo; its tab leads to the install page instead.
+  const routes = { ...Object.fromEntries(PAGES.map((p) => [p.path, pagePath(prefix, p.path)])), '/setup': '/download/' };
   html = html.replace(/\b(href|src)="\/(static|i18n)\/([^"?]*)(\?[^"]*)?"/g, (_m, attr, dir, rest) => `${attr}="${prefix}${dir}/${rest}"`);
   html = html.replace(/\bhref="(\/[a-z]*)"/g, (m, path) => (routes[path] ? `href="${routes[path]}"` : m));
   const head = [
@@ -177,7 +183,11 @@ const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample da
   }
   window.Date = DemoDate;
 
-  const bundle = fetch(prefix + 'api.json').then((r) => r.json());
+  // One shared read of the bundle; a failed one is forgotten so the next call retries.
+  let bundle = null;
+  const answers = () => bundle || (bundle = fetch(prefix + 'api.json')
+    .then((r) => { if (!r.ok) throw new Error('api.json: HTTP ' + r.status); return r.json(); })
+    .catch((e) => { bundle = null; throw e; }));
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const realFetch = window.fetch.bind(window);
   window.fetch = async (input, init = {}) => {
@@ -185,21 +195,26 @@ const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample da
     const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
     if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return realFetch(input, init);
     if (method !== 'GET') { notice(READ_ONLY); return json(403, { detail: READ_ONLY }); }
-    const answers = await bundle;
+    let all;
+    try { all = await answers(); } catch { return json(503, { detail: 'The demo data did not load. Try again.' }); }
     const key = url.pathname + url.search;
-    if (!(key in answers)) return json(404, { detail: 'Not part of the demo.' });
-    const answer = answers[key];
+    if (!(key in all)) return json(404, { detail: 'Not part of the demo.' });
+    const answer = all[key];
     return answer && answer.__status ? json(answer.__status, answer.body) : json(200, answer);
   };
 
-  // Links to the pages the demo has go to their copy; the rest stay closed.
+  // The app's own pages: the three the demo has go to their copy, the rest
+  // stay closed. Any other link (the site's own pages) works as usual.
+  const closed = ['/setup', '/payouts', '/activity', '/settings', '/import', '/login', '/logout', '/onboarding', '/register'];
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href^="/"]');
     if (!a || a.getAttribute('href').startsWith(prefix)) return;
     const url = new URL(a.href);
-    e.preventDefault();
-    if (url.pathname in pages) location.href = prefix + pages[url.pathname] + url.hash;
-    else notice('That page is not part of the demo. Install CashPilotClub to use it.');
+    if (url.pathname in pages) { e.preventDefault(); location.href = prefix + pages[url.pathname] + url.hash; }
+    else if (closed.some((p) => url.pathname === p || url.pathname.startsWith(p + '/'))) {
+      e.preventDefault();
+      notice('That page is not part of the demo. Install CashPilotClub to use it.');
+    }
   }, true);
   document.addEventListener('submit', (e) => { e.preventDefault(); notice(READ_ONLY); }, true);
 
@@ -227,8 +242,12 @@ const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample da
 })();
 `;
 
-const DEMO_CSS = `#demo-bar {
-  position: sticky; top: 0; z-index: 1000;
+const DEMO_CSS = `/* Controls that save to an account, which the demo has not got: the theme
+   and language pickers, the password form, the power tariff editor and
+   adding a box. The pages show the default theme in English. */
+.avatar-theme, .lang-picker, #change-password-btn, #power-settings, #add-worker { display: none !important; }
+#demo-bar {
+  position: relative; z-index: 1000;
   display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; justify-content: center;
   padding: 0.5rem 1rem; background: #fb7185; color: #07070c; font: 500 14px/1.4 system-ui, sans-serif; text-align: center;
 }
