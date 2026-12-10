@@ -58,9 +58,10 @@ API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "GeiserX/CashPilot")
 LABEL = "competitor-watch"
 MARKER = "<!-- competitor-watch:{key} -->"
-# Only at the end of the body, where issue_body writes it: a comment that
-# quotes a marker is not a record that the watcher raised the provider.
-MARKER_RE = re.compile(r"<!-- competitor-watch:([a-z0-9]+) -->\s*\Z")
+# Only on a line of its own, as issue_body writes it: a sentence that quotes a
+# marker is not a record that the watcher raised the provider. Text a person
+# adds below the marker keeps it counting.
+MARKER_RE = re.compile(r"^<!-- competitor-watch:([a-z0-9]+) -->[ \t]*\r?$", re.MULTILINE)
 TITLE = "Rival catalogue ships {label}, which CashPilotClub does not list"
 TITLE_RE = re.compile(r"Rival catalogue ships (.+), which CashPilotClub does not list$")
 USER_AGENT = "cashpilot-competitor-watch"
@@ -412,9 +413,7 @@ class Issues:
             for issue in batch:
                 if "pull_request" in issue:
                     continue
-                marker = MARKER_RE.search(issue.get("body") or "")
-                if marker:
-                    keys.add(marker.group(1))
+                keys.update(MARKER_RE.findall(issue.get("body") or ""))
                 title = TITLE_RE.match(issue.get("title") or "")
                 if title:
                     keys.add(fold(title.group(1)))

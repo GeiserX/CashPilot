@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -100,6 +101,27 @@ def test_a_bare_digest_and_a_registry_port_are_pinned(guides):
 def test_an_unpinned_per_arch_image_is_refused(guides):
     entry = _with(docker__image_by_arch={"arm64": "example/node:arm64"})
     assert any("image_by_arch.arm64" in f for f in intake.intake_findings(entry, guides))
+
+
+@pytest.mark.parametrize(
+    "platforms", [["linux/amd64, linux/arm64"], ["filled: linux/amd64 or both"], ["amd64"], [7], ["linux/arm64", ""]]
+)
+def test_each_platform_is_one_os_arch(guides, platforms):
+    findings = intake.intake_findings(_with(docker__platforms=platforms), guides)
+    assert any("one platform per item" in f for f in findings), findings
+
+
+def test_real_platform_lists_pass(guides):
+    platforms = ["linux/amd64", "linux/arm64/v8", "linux/arm/v7", "linux/386", "linux/riscv64"]
+    assert intake.intake_findings(_with(docker__platforms=platforms), guides) == []
+
+
+def test_a_bad_base_is_a_message_not_a_traceback(tmp_path, capsys):
+    for argv in (["--base", "no-such-ref-f3"], ["--base", "HEAD", "--services", str(tmp_path)]):
+        with pytest.raises(SystemExit) as exc:
+            intake.main(argv)
+        assert exc.value.code == 2
+        assert "--base" in capsys.readouterr().err
 
 
 def test_an_image_without_platforms_is_refused(guides):
@@ -426,7 +448,9 @@ class TestScaffold:
         """Every field the template asks for is one the intake rules accept."""
         root = self._make(tmp_path, "--image", f"example/node:1.0.0@{DIGEST}")
         entry = root / "services" / "bandwidth" / "new-earner.yml"
-        filled = entry.read_text(encoding="utf-8").replace("TODO(scaffold)", "filled")
+        filled = entry.read_text(encoding="utf-8")
+        filled = re.sub(r'platforms: \["TODO\(scaffold\)[^"]*"\]', 'platforms: ["linux/amd64"]', filled)
+        filled = filled.replace("TODO(scaffold)", "filled")
         filled = filled.replace('code: "filled"', 'code: "CODE"')
         entry.write_text(filled, encoding="utf-8")
         (root / "docs" / "guides" / "new-earner.md").write_text("# New Earner\n", encoding="utf-8")
