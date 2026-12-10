@@ -244,11 +244,23 @@ def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:
     reason = docker.get("runtime_reason")
     if reason is not None and (runtime is None or not isinstance(reason, str) or not reason.strip()):
         errors.append(f"{name}: docker.runtime_reason must be a sentence, next to docker.runtime")
+    network_mode = docker.get("network_mode")
+    if network_mode is not None and not isinstance(network_mode, str):
+        errors.append(f"{name}: docker.network_mode must be a string")
+    if "privileged" in docker and docker["privileged"] is not False:
+        errors.append(f"{name}: docker.privileged must be false")
     cap_add = docker.get("cap_add")
-    if cap_add is not None and not isinstance(cap_add, list):
-        # A string would read as a list of single letters and skip the rules below.
-        errors.append(f"{name}: docker.cap_add must be a list")
-    caps = {str(c).upper().removeprefix("CAP_") for c in (cap_add if isinstance(cap_add, list) else [])}
+    if cap_add is not None and (
+        not isinstance(cap_add, list) or not all(isinstance(c, str) and c.strip() for c in cap_add)
+    ):
+        # A string would read as a list of single letters and skip the rules below;
+        # a nested list or mapping would stringify and do the same.
+        errors.append(f"{name}: docker.cap_add must be a list of capability names")
+    caps = {
+        c.strip().upper().removeprefix("CAP_")
+        for c in (cap_add if isinstance(cap_add, list) else [])
+        if isinstance(c, str)
+    }
     if held := sorted(caps & NETNS_CAPABILITIES):
         # The threat class this rule closes: a container with these in the host's
         # namespace can rewrite the host firewall, the LAN fence included, and
@@ -438,6 +450,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             del data["rating"]
 
     docker = data.get("docker")
+    if "docker" in data and not isinstance(docker, dict):
+        errors.append(f"{path.name}: docker must be a mapping")
     if isinstance(docker, dict):
         image = docker.get("image")
         # Extension/app-only services legitimately have an empty (or absent) image —
@@ -460,6 +474,10 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         for field in ("env", "ports", "volumes"):
             if field in docker and not isinstance(docker[field], list):
                 errors.append(f"{path.name}: docker.{field} must be a list")
+        if isinstance(docker.get("volumes"), list) and not all(
+            isinstance(v, str) and v.strip() for v in docker["volumes"]
+        ):
+            errors.append(f"{path.name}: docker.volumes must contain non-empty strings")
         env = docker.get("env")
         if isinstance(env, list):
             for i, item in enumerate(env):
@@ -588,8 +606,11 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                         f"(already docker.ports[{seen[key]}])"
                     )
                 seen.setdefault(key, i)
-        if docker.get("devices") is not None and not isinstance(docker["devices"], list):
-            errors.append(f"{path.name}: docker.devices must be a list")
+        devices = docker.get("devices")
+        if devices is not None and (
+            not isinstance(devices, list) or not all(isinstance(d, str) and d.strip() for d in devices)
+        ):
+            errors.append(f"{path.name}: docker.devices must be a list of device mappings")
         if "serial_devices" in docker and not isinstance(docker["serial_devices"], bool):
             errors.append(f"{path.name}: docker.serial_devices must be a boolean")
         errors.extend(_validate_network_shape(docker, path.name))
@@ -779,8 +800,9 @@ def validate_payout_address_file(data: dict[str, Any], name: str) -> list[str]:
     if not isinstance(file_path, str) or not file_path.startswith("/") or ".." in file_path.split("/"):
         errors.append(f"{name}: payout.address_file.path must be an absolute path without '..', got {file_path!r}")
     else:
-        critical = (data.get("docker") or {}).get("critical_volumes") or []
-        if not path_inside_critical_volume(file_path, critical):
+        docker = data.get("docker")
+        critical = docker.get("critical_volumes") if isinstance(docker, dict) else None
+        if not path_inside_critical_volume(file_path, critical if isinstance(critical, list) else []):
             errors.append(
                 f"{name}: payout.address_file.path ({file_path!r}) must resolve strictly inside a declared "
                 "docker.critical_volumes target"

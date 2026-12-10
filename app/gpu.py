@@ -98,7 +98,7 @@ def spec_errors(data: dict[str, Any]) -> list[str]:
         if isinstance(key, str) and key.upper().startswith(ENV_PREFIX):
             errors.append(f"docker.env key {key}: CashPilot sets the {ENV_PREFIX} variables itself")
     for dev in devices if isinstance(devices, list) else []:
-        path = str(dev).split(":")[0].rstrip("/")
+        path = str(dev).split(":")[0].strip().rstrip("/")
         if path == KFD or path == "/dev/dri" or path.startswith("/dev/dri/"):
             errors.append(f"docker.devices {path}: a GPU comes only through docker.gpu")
     if "gpu" not in docker:
