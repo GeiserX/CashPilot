@@ -195,3 +195,28 @@ def test_credential_hints_never_pair_a_referral_link_with_another_link():
         if paid and len(links) > len(paid):
             failures.append(f"{slug} ({locale}): {links}")
     assert not failures, f"{len(failures)} hints pair a referral link with another link:\n" + "\n".join(failures[:5])
+
+
+def test_deploy_card_fee_source_is_never_a_plain_link_to_a_referral_provider():
+    # The deploy risk card links mining.dev_fee_source. For Kryptex Pearl and
+    # Quantus that source is a pool.kryptex.com page, a second way to sign up
+    # beside the referral link, so mining_facts must leave it out there.
+    checked = []
+    for service in catalog.get_services():
+        referral = service.get("referral") or {}
+        source = (service.get("mining") or {}).get("dev_fee_source")
+        if not (referral.get("code") and source):
+            continue
+        own = {
+            catalog._registrable_domain(referral.get("signup_url")),
+            catalog._registrable_domain(service.get("website")),
+        }
+        own_source = catalog._registrable_domain(source) in own - {None}
+        checked.append((service["slug"], own_source))
+        facts = catalog.mining_facts(service)
+        assert facts is not None
+        if own_source:
+            assert "dev_fee_source" not in facts, service["slug"]
+        else:
+            assert facts["dev_fee_source"] == source, service["slug"]
+    assert {own for _, own in checked} == {True, False}
