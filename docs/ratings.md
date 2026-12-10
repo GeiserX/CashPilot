@@ -166,8 +166,8 @@ What evidence a con or pro can use:
 **Cons**
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-30.
-- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method.
-- The extra electricity used by CPU mining can cost more than the XMR earned.
+- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-11-30.
+- The extra electricity used by CPU mining can cost more than the XMR earned. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md), checked 2026-11-30.
 
 **Pros**
 

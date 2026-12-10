@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Khóa ghi danh"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Đăng nhập tại bảng điều khiển IdlePay (Thiết bị) (xác nhận email trước), điền vào <b>Enrollment keys</b> và nhấp Create. Khóa bắt đầu bằng <code>ipk_</code> và chỉ hiển thị một lần. Một khóa có thể liên kết nhiều máy; mỗi container dùng một lượt của khóa. Khóa chỉ được đọc ở lần khởi động đầu tiên, sau đó thông tin đăng nhập được giữ trên volume. Cần tài khoản? Đăng ký qua <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  text: "Xác nhận email trước, sau đó đăng nhập vào bảng điều khiển IdlePay. Mở Thiết bị, điền vào <b>Enrollment keys</b> và nhấp Create. Khóa bắt đầu bằng <code>ipk_</code> và chỉ hiển thị một lần. Một khóa có thể liên kết nhiều máy; mỗi container dùng một lượt của khóa. Khóa chỉ được đọc ở lần khởi động đầu tiên, sau đó thông tin đăng nhập được giữ trên volume. Cần tài khoản? Đăng ký qua <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Tạo khóa ghi danh trong mục Devices trên bảng điều khiển IdlePay. Mỗi máy cần volume riêng: sao chép một volume sang máy khác khiến cùng một token thiết bị xuất hiện từ hai IP, và IdlePay đánh dấu đó là token bị nhân bản."

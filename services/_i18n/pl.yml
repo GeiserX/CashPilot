@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Klucz rejestracyjny"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Zaloguj się na panelu IdlePay (Urządzenia) (najpierw potwierdź e-mail), wypełnij <b>Enrollment keys</b> i kliknij Create. Klucz zaczyna się od <code>ipk_</code> i jest pokazywany tylko raz. Jeden klucz może połączyć kilka maszyn; każdy kontener zużywa jedno z jego użyć. Klucz jest odczytywany tylko przy pierwszym uruchomieniu, a potem zalogowanie zostaje na wolumenie. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  text: "Najpierw potwierdź e-mail, a potem zaloguj się do panelu IdlePay. Otwórz Urządzenia, wypełnij <b>Enrollment keys</b> i kliknij Create. Klucz zaczyna się od <code>ipk_</code> i jest pokazywany tylko raz. Jeden klucz może połączyć kilka maszyn; każdy kontener zużywa jedno z jego użyć. Klucz jest odczytywany tylko przy pierwszym uruchomieniu, a potem zalogowanie zostaje na wolumenie. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Utwórz klucz rejestracyjny w sekcji Devices w panelu IdlePay. Każda maszyna potrzebuje własnego wolumenu: skopiowanie wolumenu na inną maszynę sprawia, że ten sam token urządzenia pojawia się z dwóch IP, a IdlePay oznacza to jako sklonowany token."
