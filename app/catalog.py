@@ -189,10 +189,23 @@ _IMAGE_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 SERIAL_DEVICE_RE = re.compile(r"/dev/tty(?:USB|ACM)[0-9]")
 
 
+def _keyed_env(docker: Any) -> list[dict[str, Any]]:
+    """The docker.env entries that are mappings with a string key.
+
+    _validate reports every other shape on its own. The checks that look an
+    entry up by its key skip the rest instead of raising on a key that is a
+    list or a mapping, which would stop the whole catalog from loading.
+    """
+    env = docker.get("env") if isinstance(docker, dict) else None
+    if not isinstance(env, list):
+        return []
+    return [v for v in env if isinstance(v, dict) and isinstance(v.get("key"), str)]
+
+
 def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:
     """The keys that decide where a service's network namespace lives."""
     errors: list[str] = []
-    env_vars = {v.get("key"): v for v in docker.get("env") or [] if isinstance(v, dict)}
+    env_vars = {v["key"]: v for v in _keyed_env(docker)}
     rng = docker.get("udp_port_range")
     if rng is not None:
         if not isinstance(rng, dict) or not isinstance(rng.get("env"), str):
@@ -214,6 +227,7 @@ def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:
         port = ui.get("port") if isinstance(ui, dict) else None
         if (
             not isinstance(ui, dict)
+            or not isinstance(ui.get("env"), str)
             or ui.get("env") not in env_vars
             or isinstance(port, bool)
             or not isinstance(port, int)
@@ -230,7 +244,11 @@ def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:
     reason = docker.get("runtime_reason")
     if reason is not None and (runtime is None or not isinstance(reason, str) or not reason.strip()):
         errors.append(f"{name}: docker.runtime_reason must be a sentence, next to docker.runtime")
-    caps = {str(c).upper().removeprefix("CAP_") for c in docker.get("cap_add") or []}
+    cap_add = docker.get("cap_add")
+    if cap_add is not None and not isinstance(cap_add, list):
+        # A string would read as a list of single letters and skip the rules below.
+        errors.append(f"{name}: docker.cap_add must be a list")
+    caps = {str(c).upper().removeprefix("CAP_") for c in (cap_add if isinstance(cap_add, list) else [])}
     if held := sorted(caps & NETNS_CAPABILITIES):
         # The threat class this rule closes: a container with these in the host's
         # namespace can rewrite the host firewall, the LAN fence included, and
@@ -240,7 +258,8 @@ def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:
                 f"{name}: a service with {', '.join(held)} cannot use network_mode: host; it would hold them "
                 "in the host's network namespace"
             )
-        images = [docker.get("image")] + list((docker.get("image_by_arch") or {}).values())
+        by_arch = docker.get("image_by_arch")
+        images = [docker.get("image")] + (list(by_arch.values()) if isinstance(by_arch, dict) else [])
         if not all(isinstance(i, str) and _IMAGE_DIGEST_RE.search(i) for i in images if i):
             errors.append(f"{name}: a service with {', '.join(held)} must pin its image by @sha256: digest")
         if docker.get("fence_gated") is not True:
@@ -342,7 +361,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         errors.append(f"{path.name}: slug {slug!r} ends in a suffix the proxy tunnels reserve")
 
     category = data.get("category")
-    if category is not None and category not in _CATEGORIES:
+    if category is not None and (not isinstance(category, str) or category not in _CATEGORIES):
         errors.append(f"{path.name}: invalid category {category!r} (expected one of {sorted(_CATEGORIES)})")
 
     cashout = data.get("cashout")
@@ -381,7 +400,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             errors.append(f"{path.name}: cashout.currency_aliases needs a payout currency and a list of ticker codes")
 
     status = data.get("status")
-    if status is not None and status not in _VALID_STATUSES:
+    if status is not None and (not isinstance(status, str) or status not in _VALID_STATUSES):
         errors.append(f"{path.name}: invalid status {status!r} (expected one of {sorted(_VALID_STATUSES)})")
 
     campaign_ends = data.get("campaign_ends")
@@ -463,14 +482,13 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                     errors.append(f"{path.name}: docker.env[{i}] is secret, so it cannot be an identifier")
             # A key declared twice, once secret and once an identifier, is still secret.
             declared_env = [v for v in env if isinstance(v, dict)]
-            secret_keys = {v.get("key") for v in declared_env if v.get("secret")}
+            keyed_env = _keyed_env(docker)
+            secret_keys = {v["key"] for v in keyed_env if v.get("secret")}
             for key in sorted(
                 {
-                    str(v.get("key"))
-                    for v in declared_env
-                    if v.get("key") in secret_keys
-                    and not v.get("secret")
-                    and (v.get("identifier") or v.get("per_device"))
+                    v["key"]
+                    for v in keyed_env
+                    if v["key"] in secret_keys and not v.get("secret") and (v.get("identifier") or v.get("per_device"))
                 }
             ):
                 errors.append(f"{path.name}: docker.env key {key} is secret, so it cannot be an identifier")
@@ -478,7 +496,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             seeded = [v for v in declared_env if "seed_file" in v]
             if len(seeded) > 1:
                 errors.append(f"{path.name}: only one docker.env entry may have a seed_file")
-            targets = {str(m).split(":")[1].rstrip("/") for m in docker.get("volumes") or [] if str(m).count(":") >= 1}
+            volumes = docker.get("volumes") if isinstance(docker.get("volumes"), list) else []
+            targets = {str(m).split(":")[1].rstrip("/") for m in volumes if str(m).count(":") >= 1}
             for var in seeded:
                 if not isinstance(var.get("seed_file"), dict):
                     errors.append(f"{path.name}: docker.env {var.get('key')}.seed_file must be a mapping")
@@ -569,6 +588,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                         f"(already docker.ports[{seen[key]}])"
                     )
                 seen.setdefault(key, i)
+        if docker.get("devices") is not None and not isinstance(docker["devices"], list):
+            errors.append(f"{path.name}: docker.devices must be a list")
         if "serial_devices" in docker and not isinstance(docker["serial_devices"], bool):
             errors.append(f"{path.name}: docker.serial_devices must be a boolean")
         errors.extend(_validate_network_shape(docker, path.name))
@@ -606,12 +627,11 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
     if link is not None:
         # The id is shown on screen and put in a link, so it must be a value the
         # catalog already treats as public: a declared, non-secret env var.
-        env_vars = (docker.get("env") if isinstance(docker, dict) else None) or []
         # A key declared secret anywhere is secret, even if declared twice.
-        declared = [v for v in env_vars if isinstance(v, dict)]
-        public = {v.get("key") for v in declared} - {v.get("key") for v in declared if v.get("secret")}
+        declared = _keyed_env(docker)
+        public = {v["key"] for v in declared} - {v["key"] for v in declared if v.get("secret")}
         url = str(link.get("url") or "") if isinstance(link, dict) else ""
-        if not isinstance(link, dict) or link.get("id_env") not in public:
+        if not isinstance(link, dict) or not isinstance(link.get("id_env"), str) or link["id_env"] not in public:
             errors.append(f"{path.name}: device_link.id_env must name a non-secret docker.env key")
         elif link["id_env"] not in {v.get("key") for v in declared if v.get("per_device") is True}:
             # Copies through a proxy derive their own id only from marked keys.
@@ -900,7 +920,7 @@ def _obligation_when_error(when: object) -> str | None:
             return "when.due_days must be a positive integer"
         return None
     days = when.get("days")
-    if when["since"] not in OBLIGATION_CLOCKS:
+    if not isinstance(when["since"], str) or when["since"] not in OBLIGATION_CLOCKS:
         return f"when.since must be one of {', '.join(sorted(OBLIGATION_CLOCKS))}"
     if isinstance(days, bool) or not isinstance(days, int) or days < 1:
         return "when.days must be a positive integer"
@@ -947,7 +967,7 @@ def validate_obligations(data: dict[str, Any]) -> tuple[list[dict[str, Any]], li
             problem = "id must be kebab-case"
         elif rid in seen:
             problem = "id is used twice in this file"
-        elif rule.get("action") not in OBLIGATION_ACTIONS:
+        elif not isinstance(rule.get("action"), str) or rule["action"] not in OBLIGATION_ACTIONS:
             problem = f"action must be one of {', '.join(sorted(OBLIGATION_ACTIONS))}"
         elif not _plain_text(rule.get("title"), 80):
             problem = "title must be plain text of 80 characters or fewer, with no { or <"
