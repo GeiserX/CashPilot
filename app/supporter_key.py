@@ -26,6 +26,7 @@ import base64
 import binascii
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
@@ -84,10 +85,10 @@ def verify(text: object, keys: dict[str, str] | None = None) -> Supporter | None
         return None
     payload, signature = blob[:-SIGNATURE_BYTES], blob[-SIGNATURE_BYTES:]
     try:
-        data = json.loads(payload.decode("utf-8"))
+        data = json.loads(payload.decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
     except (UnicodeDecodeError, ValueError):
         return None
-    if not isinstance(data, dict) or data.get("v") != 1:
+    if not isinstance(data, dict) or type(data.get("v")) is not int or data["v"] != 1:
         return None
     kid = data.get("kid")
     public = (PUBLIC_KEYS if keys is None else keys).get(kid) if isinstance(kid, str) else None
@@ -108,8 +109,22 @@ def verify(text: object, keys: dict[str, str] | None = None) -> Supporter | None
     if name is not None:
         if not isinstance(name, str):
             return None
-        name = " ".join(name.split())[:MAX_NAME_CHARS] or None
+        name = tidy_name(name)[:MAX_NAME_CHARS] or None
     return Supporter(kid=kid, issued=issued, name=name)
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """json.loads hook: a payload that names a field twice is not a key we issued."""
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("duplicate key")
+    return data
+
+
+def tidy_name(name: str) -> str:
+    """Drop control and format characters (bidi overrides, NUL, ESC), then collapse whitespace."""
+    kept = "".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf") or ch.isspace())
+    return " ".join(kept.split())
 
 
 def view(stored: str | None) -> dict[str, object]:
