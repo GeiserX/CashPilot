@@ -68,6 +68,11 @@ async def _page(request: Request, template: str, user: dict, extra: dict | None 
         },
     )
     if saved_language == locale and request.cookies.get(i18n.COOKIE) != locale:
+        if base_path.of(request):
+            # A cookie at "/" from the dashboard's own address is sent too, and
+            # the last value wins, which is the root one: clear it, or this
+            # copy never takes and is sent again on every page.
+            response.delete_cookie(i18n.COOKIE, path="/", samesite="lax")
         response.set_cookie(
             i18n.COOKIE, locale, max_age=i18n.COOKIE_MAX_AGE, samesite="lax", path=base_path.cookie_path(request)
         )
