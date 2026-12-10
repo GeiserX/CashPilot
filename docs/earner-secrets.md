@@ -1,18 +1,45 @@
 # Earner credentials outside Docker's container config
 
 A worker starts each earner with the credentials you gave it: a password, a
-token, an API key. By default it passes them the way Docker expects, as
-environment variables and command-line arguments. Docker keeps both in the
-container's config. So anyone who can run `docker inspect`, read
-`/var/lib/docker/containers`, or talk to the Docker socket sees every earner
-password in plain text. Backups of the Docker folder hold them too.
+token, an API key. Passed the way Docker expects, as environment variables and
+command-line arguments, they sit in the container's config. Then anyone who
+can run `docker inspect`, read `/var/lib/docker/containers`, or talk to the
+Docker socket sees every earner password in plain text. Backups of the Docker
+folder hold them too.
 
-With `CASHPILOT_EARNER_SECRETS=file` on a worker, the worker keeps those
-values out of the container config.
+In file mode the worker keeps those values out of the container config.
 
-## How to turn it on
+## New installs: on by default
 
-Add the variable to the worker and recreate it:
+A new CashPilotClub install uses file mode with no setting. The worker decides
+this at its start and at each deploy, with the same rule the
+[LAN fence](isolation.md#lan-isolation-by-default) uses: a worker that has no
+earner keeping a password in Docker's config counts as new. It then writes
+`/data/.earner_secrets_file` and stays in file mode from then on.
+
+## Upgraded installs: one click in Settings
+
+A worker that already ran earners before this release keeps their passwords
+where they are, in Docker's config, so an update changes nothing on its own.
+It stays that way while one of its earners keeps a password there. Once none
+does (you removed the last one), the worker counts as new and picks file mode
+at its next start or deploy.
+**Settings > Earner credentials** shows such a worker with a **Switch to file
+mode** button. One click records file mode on the worker and redeploys each
+running earner that still keeps a password in Docker's config, one at a time.
+Each one restarts once. A stopped earner, and a service with a stopped copy,
+move the next time you deploy them, so the switch never starts what you
+stopped. A proxied copy moves when it is rebuilt from its proxy. The card then asks the
+worker again and names any earner that is still not in a file.
+
+The button needs the worker's `/data` to be writable and the standard worker
+image (it carries `cashpilot-env`). It is not shown when
+`CASHPILOT_EARNER_SECRETS` is set: the setting decides.
+
+## Set it yourself
+
+`CASHPILOT_EARNER_SECRETS` always wins over the worker's own choice. Add it to
+the worker and recreate it:
 
 ```yaml
 services:
@@ -31,7 +58,8 @@ Then redeploy each earner that has a password or a token (its service page,
 **Settings > Earner credentials** shows, for each worker, whether the setting is
 on and how many earners still keep their credentials in Docker's config.
 
-Turn it off the same way: remove the variable, recreate the worker, redeploy.
+To keep the old behaviour, set `CASHPILOT_EARNER_SECRETS=env`, recreate the
+worker and redeploy the earners. This also undoes the Settings switch.
 
 ## What changes in the earner
 

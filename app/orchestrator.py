@@ -688,6 +688,10 @@ def _shape(container: Any) -> dict[str, Any]:
         "entrypoint": [str(part) for part in entrypoint] if isinstance(entrypoint, list) else None,
         # Its credentials are in a file, not in Docker's config (app/secret_env.py).
         "secrets_file": secrets_file,
+        # It keeps a credential in Docker's config that file mode would move:
+        # the rule earner_secrets_report counts by, so Settings counts alike
+        # (an optional secret left blank is no credential). A yes or no, never a value.
+        "secrets_in_config": secret_env.in_config(attrs, get_service),
         "restart_policy": str((host.get("RestartPolicy") or {}).get("Name") or "no"),
         # The drivers of its GPU device requests (the GPU grant, app/gpu.py).
         "gpu": sorted(
@@ -1501,6 +1505,67 @@ def _validate_runtime_devices(
         )
 
 
+def resolve_earner_secrets(client: Any) -> str:
+    """secret_env.resolve over this worker's managed containers; returns the mode.
+
+    Never raises: the deploy calls it after the old earner is stopped. A list
+    Docker refuses leaves the mode as it was, which is "env" until resolved.
+    """
+    if secret_env.decided():
+        return secret_env.mode()
+    try:
+        containers = client.containers.list(all=True, filters={"label": f"{LABEL_MANAGED}=true"})
+    except Exception as exc:  # noqa: BLE001 - see above
+        logger.warning("Could not list the earners to choose where their credentials go: %s", exc)
+        return secret_env.mode()
+    return secret_env.resolve(containers, get_service)
+
+
+def earner_secrets_report(client: Any) -> dict[str, Any]:
+    """The mode, where it came from, and the earners that still keep a credential in Docker's config.
+
+    ``in_config`` are the services whose own containers all run: a redeploy
+    from the dashboard moves each one. ``in_config_stopped`` move the next time
+    they are deployed, and so does a service with any stopped copy, because a
+    redeploy rebuilds and starts every copy. ``in_config_copies`` (proxied
+    copies) move when the copy is rebuilt from its proxy.
+    """
+    running: set[str] = set()
+    stopped: set[str] = set()
+    copies: set[str] = set()
+    has_stopped: set[str] = set()
+    for container in client.containers.list(all=True, filters={"label": f"{LABEL_MANAGED}=true"}):
+        labels = container.labels or {}
+        if not labels.get(LABEL_PROXY) and container.status != "running" and labels.get(LABEL_SERVICE):
+            has_stopped.add(str(labels.get(LABEL_SERVICE)))
+        attrs = container.attrs if isinstance(getattr(container, "attrs", None), dict) else {}
+        if not secret_env.in_config(attrs, get_service):
+            continue
+        if labels.get(LABEL_PROXY):
+            copies.add(str(container.name))
+        elif container.status == "running":
+            running.add(str(labels.get(LABEL_SERVICE)))
+        else:
+            stopped.add(str(labels.get(LABEL_SERVICE)))
+    return {
+        "mode": secret_env.mode() if secret_env.shim_available() else "unavailable",
+        "source": secret_env.source(),
+        "in_config": sorted(running - has_stopped),
+        "in_config_stopped": sorted((stopped | running) - (running - has_stopped)),
+        "in_config_copies": sorted(copies),
+    }
+
+
+def switch_earner_secrets() -> dict[str, Any]:
+    """The owner's one-click switch to "file" (secret_env.switch_to_file), then the report.
+
+    Raises secret_env.SwitchRefused, OSError when /data cannot record it, and
+    Docker's errors for the list.
+    """
+    secret_env.switch_to_file()
+    return earner_secrets_report(_get_client())
+
+
 @_holds_route_lock
 @_holds_gated_lock
 def deploy_raw(
@@ -1888,7 +1953,9 @@ def deploy_raw(
     # applied, so an operator comparing against the catalog can see the gap.
     logger.info("Creating container %s from %s (resources: %s)", name, image, resource_kwargs or "docker defaults")
     # CASHPILOT_EARNER_SECRETS=file: the secret variables go into a file in the
-    # earner's own volume instead of its config (app/secret_env.py).
+    # earner's own volume instead of its config (app/secret_env.py). Without
+    # the setting, a new install's first deploy decides "file" here.
+    resolve_earner_secrets(client)
     secrets_plan = secret_env.plan(
         slug, get_service(slug) if get_service else None, env, command, entrypoint, image_config
     )
@@ -6084,6 +6151,222 @@ def _bind_entries(*raws: str) -> list[str]:
 def proxy_bind_mounts() -> list[str]:
     """The host paths CASHPILOT_PROXY_BIND_MOUNTS lists, each one bindable as itself only."""
     return _bind_entries(*os.getenv(BIND_MOUNTS_ENV, "").split(","))
+
+
+#: Host paths a listed path may not be, hold or sit under. Write access to any
+#: of them is root on the host: the Docker socket and the engine's own files,
+#: the kernel's interfaces, and the programs and settings root runs.
+_BIND_NEVER = (
+    "/etc",
+    "/boot",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/libx32",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/var/lib/docker",
+    "/var/lib/containerd",
+    "/run/docker.sock",
+    "/run/docker",
+    "/run/containerd",
+    "/run/podman",
+    "/run/user",
+)
+#: Host paths a listed path may not be or hold, though it may sit under them:
+#: /root/cashpilot is a usual compose folder, /root itself holds root's .ssh.
+_BIND_NEVER_HOLD = ("/root", "/home")
+
+
+def _bind_views(path: str, resolve: bool = True) -> set[str]:
+    """The spellings of one listed path to compare, all case-folded (a deny check).
+
+    ``/var/run`` is a link to ``/run`` on nearly every host, so a path under
+    either is compared under both. The worker's own realpath is added too: it
+    cannot see the host's links, but a refusal costs nothing when it agrees.
+    ``resolve=False`` leaves the realpath out, for the checks that let a pair
+    through: a link must only ever add refusals.
+    """
+    plain = os.path.normpath("/" + path.lstrip("/"))
+    views = {plain, os.path.realpath(plain)} if resolve else {plain}
+    for view in list(views):
+        if view == "/var/run" or view.startswith("/var/run/"):
+            views.add("/run" + view[len("/var/run") :])
+    return {view.casefold() for view in views}
+
+
+def _holds(outer: str, inner: str) -> bool:
+    """True when ``inner`` is ``outer`` or a path under it (both case-folded)."""
+    return outer == "/" or inner == outer or inner.startswith(outer + "/")
+
+
+def _bind_entry_spelling(raw: str, env: str) -> str | None:
+    """Why one listed path is not a path the proxy and the worker read alike, or None."""
+    if raw != raw.strip() or not raw.startswith("/"):
+        return (
+            f"{env} lists {raw!r}, which is not an absolute path written without spaces. "
+            "The proxy would read it differently from the worker."
+        )
+    if bind_source_untidy(raw):
+        return (
+            f"{env} lists {raw}, written with '//', '.' or '..'. Write it as {os.path.normpath('/' + raw.lstrip('/'))}."
+        )
+    return None
+
+
+def bind_list_problem(mounts: tuple[str, ...] | list[str] = (), docker_root: str = "") -> str | None:
+    """Why this worker must not start with its CASHPILOT_COMPOSE_DIR and CASHPILOT_PROXY_BIND_MOUNTS, or None.
+
+    The socket proxy lets the worker bind each listed path exactly and nothing
+    else, and it compares text only: it never sees the host's folders. So a
+    compromised worker could still reach the host's root through the list
+    itself when the list allows it:
+
+    * an entry that is ``/``, the Docker socket, a folder that holds either,
+      or a system folder (``/etc``, ``/usr``, ``/var/lib/docker`` and the rest
+      of _BIND_NEVER), is root in one bind;
+    * one entry inside another, the compose folder counted: a container that
+      binds the outer one replaces the inner one with a link to ``/``, and a
+      second container that binds the inner one gets the host's root;
+    * an entry that is a host folder the worker itself mounts (its ``/data``
+      or the proxy's socket folder): a container gets the worker's keys or
+      the socket in one bind;
+    * an entry inside such a folder, or holding one: the same two steps as
+      above, the first one done by the worker;
+    * an empty entry (``/a,``), which the proxy reads as a prefix of every path.
+
+    ``mounts`` are the host sources of the worker's own bind mounts and
+    ``docker_root`` is the engine's data folder, both read from Docker when it
+    answers (bind_list_problem_from_docker). The answer names the entries.
+    """
+    compose_raw = os.getenv(COMPOSE_DIR_ENV, "")
+    binds_raw = os.getenv(BIND_MOUNTS_ENV, "")
+    entries: list[tuple[str, str]] = []
+    if compose_raw:
+        if "," in compose_raw:
+            return (
+                f"{COMPOSE_DIR_ENV}={compose_raw} holds a comma. The socket proxy splits its list on commas, so it "
+                "would read this as more than one path. Move the compose folder to a path without a comma."
+            )
+        entries.append((compose_raw, COMPOSE_DIR_ENV))
+    if binds_raw:
+        for raw in binds_raw.split(","):
+            if not raw:
+                return (
+                    f"{BIND_MOUNTS_ENV}={binds_raw} has an empty entry. The socket proxy reads an empty entry as "
+                    "the start of every path, so it would let a container bind any folder on the host. "
+                    "Remove the extra comma."
+                )
+            entries.append((raw, BIND_MOUNTS_ENV))
+    if not entries:
+        return None
+    for raw, env in entries:
+        if why := _bind_entry_spelling(raw, env):
+            return why
+
+    never = [*_BIND_NEVER, *([docker_root.rstrip("/")] if docker_root.startswith("/") else [])]
+    for raw, env in entries:
+        views = _bind_views(raw)
+        if "/" in views:
+            return (
+                f"{env} lists /, the host's root folder. A container that binds it is root on this host. "
+                "List only folders that belong to your services."
+            )
+        for system in never:
+            key = system.casefold()
+            if any(_holds(view, key) or _holds(key, view) for view in views):
+                return (
+                    f"{env} lists {raw}, which is, holds or sits under {system}. A container that binds it can "
+                    "become root on this host. List only folders that belong to your services."
+                )
+        for system in _BIND_NEVER_HOLD:
+            if any(_holds(view, system) for view in views):
+                return (
+                    f"{env} lists {raw}, which is or holds {system}. A container that binds it can become root "
+                    "on this host. List only folders that belong to your services."
+                )
+
+    for i, (raw_a, env_a) in enumerate(entries):
+        for raw_b, env_b in entries[i + 1 :]:
+            views_a, views_b = _bind_views(raw_a), _bind_views(raw_b)
+            if _bind_views(raw_a, resolve=False) & _bind_views(raw_b, resolve=False):
+                continue  # the same folder listed twice opens nothing more
+            for outer, outer_env, inner, inner_env, outer_views, inner_views in (
+                (raw_a, env_a, raw_b, env_b, views_a, views_b),
+                (raw_b, env_b, raw_a, env_a, views_b, views_a),
+            ):
+                if any(_holds(o, i_) for o in outer_views for i_ in inner_views):
+                    return (
+                        f"{inner} ({inner_env}) sits inside {outer} ({outer_env}). A container that binds "
+                        f"{outer} could replace {inner} with a link to /, and a second container that binds "
+                        f"{inner} would get this host's root folder. Keep every listed path apart from the others "
+                        "and from the compose folder."
+                    )
+
+    for source in mounts:
+        if not str(source).startswith("/"):
+            continue
+        mine = _bind_views(str(source))
+        for raw, env in entries:
+            views = _bind_views(raw)
+            # No exception for the same folder: no shipped setup has the worker
+            # bind a path it lists (the update helper, not the worker, binds the
+            # compose folder), and the worker's own binds are its /data and the
+            # proxy's socket folder, which no container may get.
+            if views & mine:
+                return (
+                    f"{env} lists {raw}, a folder this worker mounts itself. A container that binds it gets "
+                    "what the worker keeps there: its keys and state, or the proxy's Docker socket. List only "
+                    "folders that belong to your services."
+                )
+            if any(_holds(m, v) for m in mine for v in views):
+                return (
+                    f"{env} lists {raw}, inside {source}, which this worker mounts itself. A compromised worker "
+                    f"could replace {raw} with a link to / and then bind it. List a folder outside {source}."
+                )
+            if any(_holds(v, m) for v in views for m in mine):
+                return (
+                    f"{env} lists {raw}, which holds {source}, a folder this worker mounts itself. A container "
+                    f"that binds {raw} could replace {source} with a link to /. List a folder that does not "
+                    f"hold {source}."
+                )
+    return None
+
+
+class BindListUnchecked(Exception):
+    """Docker answered, but could not say what bind_list_problem_from_docker needs. Ask again later."""
+
+
+def bind_list_problem_from_docker(client: Any) -> str | None:
+    """bind_list_problem with what only Docker knows: this worker's own host folders and the engine's.
+
+    None when nothing is listed or the list is safe. Raises BindListUnchecked
+    when Docker cannot say yet: an empty answer would pass an entry inside a
+    folder the worker mounts, so the caller keeps the check pending instead.
+    """
+    if not (os.getenv(COMPOSE_DIR_ENV, "") or os.getenv(BIND_MOUNTS_ENV, "")):
+        return None
+    try:
+        me = _self_container(client)
+    except Exception as exc:  # noqa: BLE001 - any failure means "not known yet"
+        raise BindListUnchecked(f"could not read this worker's own container: {exc}") from exc
+    if me is None:
+        # _self_container also answers None when Docker refused the lookup.
+        raise BindListUnchecked("could not find this worker's own container")
+    mounts = [
+        str(m.get("Source") or "")
+        for m in (me.attrs or {}).get("Mounts") or []
+        if isinstance(m, dict) and m.get("Type") == "bind"
+    ]
+    try:
+        docker_root = str((client.info() or {}).get("DockerRootDir") or "")
+    except Exception as exc:  # noqa: BLE001 - same
+        raise BindListUnchecked(f"could not read Docker's data folder: {exc}") from exc
+    return bind_list_problem(mounts, docker_root)
 
 
 def bind_source_plain(source: str) -> str:

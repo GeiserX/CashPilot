@@ -102,12 +102,29 @@ async def api_encryption_key_remove_copy(request: Request) -> dict[str, Any]:
     return database.encryption_key_status()
 
 
+def _secret_in_config(shape: dict[str, Any], service: dict[str, Any] | None) -> bool:
+    """Whether the worker would move this container's credential into a file.
+
+    The worker says so itself (``secrets_in_config``, from the same
+    secret_env.in_config its own report uses), so an earner whose optional
+    secret was never set is not counted. An older worker sends only the
+    variable names: count the container when it has one of the secrets.
+    """
+    said = shape.get("secrets_in_config")
+    if isinstance(said, bool):
+        return said
+    return bool(set(shape.get("env_keys") or ()) & set(secret_env.secret_keys(service)))
+
+
 @router.get("/api/settings/earner-secrets")
 async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
     """Per worker: its CASHPILOT_EARNER_SECRETS setting and how many earners keep credentials in a file.
 
     ``kind`` is "docker", "android" or "desktop". ``mode`` is what the worker last reported ("file", "env", "unavailable" for
     a worker image without the shim), or None for a worker older than this.
+    ``source`` is "setting" when CASHPILOT_EARNER_SECRETS decides it and
+    "default" when the worker chose it, None for an older worker, and
+    ``can_switch`` says the worker takes the one-click switch to "file".
     ``in_file`` and ``in_config`` count the containers of services that have a
     secret (and do not opt out): the first got the file, the second still has
     the values in Docker's config and needs a redeploy (or the setting). Both are None
@@ -133,15 +150,20 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
             if not isinstance(shape, dict):
                 continue
             shaped = True
-            if not secret_env.covers(catalog.get_service(slug), slug):
+            service = catalog.get_service(slug)
+            if not secret_env.covers(service, slug):
                 continue
             if shape.get("secrets_file"):
                 in_file += 1
-            else:
+            elif _secret_in_config(shape, service):
                 in_config += 1
         if not isinstance(info, dict):
             info = {}
         mode = info.get("earner_secrets")
+        # "default" when the worker chose the mode itself: an upgraded one on
+        # "env" then takes the one-click switch (POST /api/workers/{id}/earner-secrets).
+        source = info.get("earner_secrets_source")
+        features = info.get("features") if isinstance(info.get("features"), list) else []
         # What the box is, so the page can say "Android phone" and not offer Docker steps to it.
         kind = "android" if placement.is_android(info) else "desktop" if placement.is_desktop(info) else "docker"
         out.append(
@@ -151,6 +173,8 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
                 "status": worker.get("status") or "",
                 "kind": kind,
                 "mode": mode if mode in ("file", "env", "unavailable") else None,
+                "source": source if source in ("setting", "default") else None,
+                "can_switch": kind == "docker" and "earner_secrets_switch" in features,
                 "in_file": in_file if shaped or not containers else None,
                 "in_config": in_config if shaped or not containers else None,
             }

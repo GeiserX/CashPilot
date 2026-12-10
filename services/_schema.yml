@@ -250,8 +250,8 @@
 #     PID 1 so orphaned children are reaped. Set to false for an image whose main
 #     process breaks behind docker-init (for example, ProxyLite's dotnet builds
 #     write /mnt/app/process.pid and SIGKILL the same low PID on restart).
-#   secrets_in_file: true (optional, default true) whether a worker with
-#     CASHPILOT_EARNER_SECRETS=file may keep this service's secret variables in
+#   secrets_in_file: true (optional, default true) whether a worker in file
+#     mode (the default on a new install, app/secret_env.py) may keep this service's secret variables in
 #     a file instead of Docker's container config (app/secret_env.py). Set it to
 #     false for an image that reads a secret anywhere the entrypoint shim cannot
 #     reach, such as a HEALTHCHECK that uses the variable.
