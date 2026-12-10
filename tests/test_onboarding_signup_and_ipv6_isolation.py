@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import errno
 import json
-import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -91,14 +90,12 @@ class TestOnboardingSignupProviders:
 
         assert [p["slug"] for p in result] == ["safe-no-referral", "high-commission-low-grade"]
         assert result[0]["grade"] == "A"
-        assert result[0]["has_referral"] is False
-        assert result[0]["plain_url"] == ""
+        assert result[0]["signup_url"] == "https://safe.example.com/signup"
         assert result[1]["grade"] == "D"
-        assert result[1]["has_referral"] is True
-        assert result[1]["plain_url"] == "https://high.example.com"
+        assert result[1]["signup_url"] == "https://high.example.com/r/REF1"
         assert result[1]["referee_bonus"] == "$5 bonus"
 
-    def test_onboarding_template_renders_providers_bonus_and_plain_link(self):
+    def test_onboarding_template_renders_provider_bonus(self):
         env = Environment(
             loader=ChoiceLoader(
                 [
@@ -136,8 +133,6 @@ class TestOnboardingSignupProviders:
                 "category": "bandwidth",
                 "grade": "B",
                 "signup_url": "https://join.honeygain.com/CODE",
-                "plain_url": "https://www.honeygain.com",
-                "has_referral": True,
                 "referee_bonus": "$3 welcome bonus",
                 "code_entry": "",
             }
@@ -145,10 +140,6 @@ class TestOnboardingSignupProviders:
         html = tmpl.render(request=None, providers=providers)
         assert "Sign up for providers" in html
         assert "$3 welcome bonus" in html
-        hrefs = set(re.findall(r'href="([^"]+)"', html))
-        assert any(u == "https://join.honeygain.com/CODE" for u in hrefs)
-        assert any(u == "https://www.honeygain.com" for u in hrefs)
-        assert "Use plain link" in html
 
 
 class TestIPv6UlaAndLinkLocalIsolation:

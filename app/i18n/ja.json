@@ -3211,10 +3211,6 @@
     "text": "{methods} (最低 {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "プロバイダーのダッシュボード",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "このマシンから削除",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "上の認証情報はサービスを実行するためのものです。ダッシュボードでその<strong>残高</strong>も確認するには、デプロイ後に <a {attrs}>「設定」→「収益の収集」</a> で収益の追跡用の認証情報を追加してください。これは任意です。どちらの場合もサービスは稼ぎます。",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "ダッシュボード",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "{name} をデプロイ",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "登録リンクには追加費用なしでCashPilotを支援する紹介コードが含まれる場合があります。紹介リンクがあるすべてのプロバイダーには通常リンクも並べています。",
-    "source": "c3767ade47c9"
+    "text": "登録リンクには追加費用なしでCashPilotを支援する紹介コードが含まれる場合があります。",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "評価 {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "通常リンクを使用",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "紹介コードなしでプロバイダーのサイトを開く",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "API リファレンス",

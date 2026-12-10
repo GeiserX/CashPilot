@@ -3211,10 +3211,6 @@
     "text": "{methods} (الحد الأدنى {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "لوحة تحكم المزوّد",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "إزالة من هذه الآلة",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "بيانات الاعتماد أعلاه تشغّل الخدمة. ولرؤية <strong>رصيدها</strong> أيضًا في لوحة التحكم، أضف بيانات اعتماد تتبّع الأرباح في <a {attrs}>الإعدادات ← تجميع الأرباح</a> بعد النشر. هذا اختياري — فالخدمة تربح في الحالتين.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "لوحة التحكم",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "نشر {name}",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "قد تتضمن روابط التسجيل رمز إحالة يدعم CashPilot دون أي تكلفة عليك. لكل مزوّد يحمل رابط إحالة رابط عادي بجانبه أيضاً.",
-    "source": "c3767ade47c9"
+    "text": "قد تتضمن روابط التسجيل رمز إحالة يدعم CashPilot دون أي تكلفة عليك.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "التقييم {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "استخدم رابطًا عاديًا",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "افتح موقع المزود بدون رمز إحالة",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "مرجع API",

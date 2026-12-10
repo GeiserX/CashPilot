@@ -147,9 +147,6 @@
             </div>
             <div class="onboarding-provider-actions">
               <a href="{{ p.signup_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">{{ t('onboarding.providers.signup') }}</a>
-              {% if p.has_referral and p.plain_url %}
-              <a href="{{ p.plain_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="{{ t('service_detail.plain_link_title') }}">{{ t('service_detail.plain_link') }}</a>
-              {% endif %}
             </div>
           </div>
           {% endfor %}

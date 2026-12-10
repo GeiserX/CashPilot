@@ -3211,10 +3211,6 @@
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dashboard van de aanbieder",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Van deze machine verwijderen",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Met de inloggegevens hierboven draait de dienst. Voeg na het uitrollen inloggegevens voor het bijhouden van inkomsten toe onder <a {attrs}>Instellingen → Inkomsten verzamelen</a> om ook het <strong>saldo</strong> ervan op het dashboard te zien. Dit is optioneel — de dienst verdient hoe dan ook.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Dashboard",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "{name} uitrollen",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilot steunt zonder kosten voor jou. Naast elke verwijzingslink staat ook een gewone link.",
-    "source": "c3767ade47c9"
+    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilot steunt zonder kosten voor jou.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Cijfer {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Gebruik directe link",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Open de website van de aanbieder zonder verwijzingscode",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "API-referentie",

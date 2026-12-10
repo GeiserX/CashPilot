@@ -3211,10 +3211,6 @@
     "text": "{methods}（最低 {min}）",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "提供商仪表板",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "从这台机器移除",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "上面的凭据用于运行该服务。如果还想在仪表板上看到它的<strong>余额</strong>，请在部署后于<a {attrs}>设置 → 收益采集</a>中添加用于跟踪收益的凭据。这是可选的——无论如何，该服务都会产生收益。",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "仪表板",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "部署 {name}",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilot。每个包含推荐码的提供商旁也提供普通链接。",
-    "source": "c3767ade47c9"
+    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilot。",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "评级 {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "使用普通链接",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "不带推荐码打开服务商网站",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "API 参考",

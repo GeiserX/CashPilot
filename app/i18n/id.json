@@ -3211,10 +3211,6 @@
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dasbor penyedia",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Hapus dari mesin ini",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Kredensial di atas menjalankan layanan. Untuk juga melihat <strong>saldo</strong>-nya di dasbor, tambahkan kredensial pelacakan penghasilan di <a {attrs}>Pengaturan → Pengumpulan penghasilan</a> setelah penerapan. Ini opsional — layanan tetap menghasilkan.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Dasbor",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Terapkan {name}",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilot tanpa biaya bagi Anda. Setiap penyedia dengan tautan rujukan juga memiliki tautan biasa di sebelahnya.",
-    "source": "c3767ade47c9"
+    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilot tanpa biaya bagi Anda.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Nilai {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Gunakan tautan biasa",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Buka situs penyedia tanpa kode referral",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "Referensi API",

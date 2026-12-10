@@ -3211,10 +3211,6 @@
     "text": "{methods} (tối thiểu {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Bảng điều khiển của nhà cung cấp",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Gỡ khỏi máy này",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Thông tin đăng nhập ở trên dùng để chạy dịch vụ. Để cũng thấy <strong>số dư</strong> của nó trên bảng điều khiển, hãy thêm thông tin đăng nhập dùng để theo dõi thu nhập trong <a {attrs}>Cài đặt → Thu thập thu nhập</a> sau khi triển khai. Việc này không bắt buộc — dịch vụ vẫn kiếm tiền dù có hay không.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Bảng điều khiển",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Triển khai {name}",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilot mà không tốn thêm chi phí nào cho bạn. Mọi nhà cung cấp có liên kết giới thiệu đều có liên kết thường bên cạnh.",
-    "source": "c3767ade47c9"
+    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilot mà không tốn thêm chi phí nào cho bạn.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Hạng {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Dùng liên kết thường",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Mở trang web nhà cung cấp không kèm mã giới thiệu",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "Tài liệu tham khảo API",

@@ -3211,10 +3211,6 @@
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Sağlayıcı panosu",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Bu makineden kaldır",
     "source": "b28ddc016f02"
@@ -5734,10 +5730,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Yukarıdaki giriş bilgileri hizmeti çalıştırır. Hizmetin <strong>bakiyesini</strong> de panoda görmek için, dağıttıktan sonra <a {attrs}>Ayarlar → Kazanç toplama</a> altında kazanç takibi giriş bilgilerini ekleyin. Bu isteğe bağlıdır — hizmet her koşulda kazanır.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Pano",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "{name} dağıt",
@@ -11000,8 +10992,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilot'ı destekleyen bir referans kodu içerebilir. Referans bağlantısı olan her sağlayıcının yanında düz bir bağlantı da bulunur.",
-    "source": "c3767ade47c9"
+    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilot'ı destekleyen bir referans kodu içerebilir.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Not {grade}",
@@ -12006,14 +11998,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.plain_link": {
-    "text": "Düz bağlantı kullan",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Sağlayıcı web sitesini referans kodu olmadan aç",
-    "source": "799ad0268d41"
   },
   "settings.about.api_link": {
     "text": "API başvurusu",
