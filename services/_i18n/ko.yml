@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "등록 키"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "IdlePay 대시보드 (기기)에 로그인하고(먼저 이메일을 확인하십시오) <b>Enrollment keys</b>를 입력한 뒤 Create를 클릭합니다. 키는 <code>ipk_</code>로 시작하며 한 번만 표시됩니다. 키 하나로 여러 머신을 연결할 수 있으며, 컨테이너마다 사용 횟수를 하나씩 씁니다. 키는 처음 시작할 때만 읽히며, 그 후에는 로그인 정보가 볼륨에 남습니다. 계정이 필요하십니까? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>에서 가입하십시오"
+  text: "이메일을 확인한 뒤 IdlePay 대시보드에 로그인합니다. 기기를 열고 <b>Enrollment keys</b>를 입력한 뒤 Create를 클릭합니다. 키는 <code>ipk_</code>로 시작하며 한 번만 표시됩니다. 키 하나로 여러 머신을 연결할 수 있으며, 컨테이너마다 사용 횟수를 하나씩 씁니다. 키는 처음 시작할 때만 읽히며, 그 후에는 로그인 정보가 볼륨에 남습니다. 계정이 필요하십니까? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>에서 가입하십시오"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "IdlePay 대시보드의 Devices에서 등록 키를 만드십시오. 머신마다 별도의 볼륨이 필요합니다. 볼륨을 다른 머신에 복사하면 같은 기기 토큰이 두 IP에서 나타나며, IdlePay는 이를 복제된 토큰으로 표시합니다."

@@ -137,7 +137,6 @@ rating:
   - text: Kryptex keeps 1% of Xelis rewards as its pool fee.
     criterion: payout_terms
     kind: terms
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xelis.md
     checked_on: "2026-11-29"
   - text: SRBMiner-Multi keeps 1.5% of hashing time on Xelis as its miner fee.
     criterion: payout_terms
@@ -163,7 +162,6 @@ rating:
   - text: SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xelis.md
     checked_on: "2026-11-29"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks

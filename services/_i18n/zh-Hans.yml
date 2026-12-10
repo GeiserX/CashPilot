@@ -263,7 +263,7 @@ blockcast.rating.pros.0.text:
   text: "Blockcast 为其 BEACON 节点发布了 Docker 镜像和 Compose 文件。"
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和 加密货币 付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。\n"
+  text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和加密货币付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。\n"
   source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "带宽共享 - PayPal/加密货币 付款，桌面/Android 应用"
@@ -881,7 +881,7 @@ grass.payment.frequency:
   text: "按纪元（epoch）空投"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "奖励以定期分发的形式发放，在 Grass 仪表板上领取。Stage 2 的分发（2024 年 10 月至 2026 年 6 月的活动）以 USDC 支付：请最迟于 2027 年 1 月 22 日（含当日）到 Grass 控制面板 领取；如果所有份额提前被领完，截止时间会更早。未领取的奖励归 Grass 所有。"
+  text: "奖励以定期分发的形式发放，在 Grass 仪表板上领取。Stage 2 的分发（2024 年 10 月至 2026 年 6 月的活动）以 USDC 支付：请最迟于 2027 年 1 月 22 日（含当日）到 Grass 控制面板领取；如果所有份额提前被领完，截止时间会更早。未领取的奖励归 Grass 所有。"
   source: "5118720a8f8d"
 grass.payout.notes:
   text: "积分会累积。请在 Grass 控制面板领取第二阶段的 USDC。早期分配以 GRASS 支付。"
@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "接入密钥"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "登录 IdlePay 控制面板 (设备)（请先确认你的邮箱），填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。还没有账户？通过 <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> 注册"
+  text: "先确认你的邮箱，再登录 IdlePay 控制面板。打开设备页面，填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。还没有账户？通过 <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> 注册"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "在 IdlePay 仪表板的 Devices 下创建接入密钥。每台机器需要自己的卷：把卷复制到另一台机器会使同一个设备令牌从两个 IP 出现，IdlePay 会将其标记为克隆令牌。"
@@ -4562,7 +4562,7 @@ trees-app.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "余额达到 $5 后，在应用中或 Trees App 控制面板 的 Balance 页面申请提现。Trees App 会人工审核第一笔提现，需要 1-3 个工作日；之后的提现通常会立即处理，或在 24 小时内处理。付款会以 Tremendous 邮件的形式发送，发件人为 \"Trees App via Tremendous\"。点击 Redeem，然后选择 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可选择银行转账。需支付处理费；该费用不固定，取决于方式和地区，Tremendous 会在你确认前显示。"
+  text: "余额达到 $5 后，在应用中或 Trees App 控制面板的 Balance 页面申请提现。Trees App 会人工审核第一笔提现，需要 1-3 个工作日；之后的提现通常会立即处理，或在 24 小时内处理。付款会以 Tremendous 邮件的形式发送，发件人为 \"Trees App via Tremendous\"。点击 Redeem，然后选择 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可选择银行转账。需支付处理费；该费用不固定，取决于方式和地区，Tremendous 会在你确认前显示。"
   source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "余额由 Trees Research Inc. 持有，按申请通过 Tremendous 以 USD 支付。没有钱包地址，因此没有可显示的链上余额。"

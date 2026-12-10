@@ -263,7 +263,7 @@ blockcast.rating.pros.0.text:
   text: "Blockcast は、BEACON ノード用の Docker イメージと Compose ファイルを公開しています。"
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit は、PayPal と 暗号資産で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。\n"
+  text: "Bytebenefit は、PayPalと暗号資産で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。\n"
   source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "帯域共有 - PayPal/暗号資産 で支払い、デスクトップ/Android アプリ"
@@ -1172,7 +1172,7 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "参加キー"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "IdlePay のダッシュボード (デバイス) にサインインし(先にメールアドレスを確認してください)、<b>Enrollment keys</b> を入力して Create をクリックします。キーは <code>ipk_</code> で始まり、一度だけ表示されます。1 つのキーで複数のマシンをリンクでき、各コンテナはその使用回数を 1 回分使います。キーは初回起動時にのみ読み込まれ、その後はサインイン情報がボリュームに残ります。アカウントをお持ちでない場合は、<a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> から登録してください"
+  text: "メールアドレスを確認してから IdlePay のダッシュボードにサインインします。デバイスを開き、<b>Enrollment keys</b>を入力して Create をクリックします。キーは <code>ipk_</code> で始まり、一度だけ表示されます。1 つのキーで複数のマシンをリンクでき、各コンテナはその使用回数を 1 回分使います。キーは初回起動時にのみ読み込まれ、その後はサインイン情報がボリュームに残ります。アカウントをお持ちでない場合は、<a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> から登録してください"
   source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "IdlePay のダッシュボードの Devices で参加キーを作成します。マシンごとに専用のボリュームが必要です: ボリュームを別のマシンにコピーすると、同じデバイストークンが 2 つの IP から現れ、IdlePay はそれを複製されたトークンとして検出します。"

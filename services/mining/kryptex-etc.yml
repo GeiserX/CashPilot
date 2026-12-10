@@ -223,7 +223,7 @@ rating:
   - text: Kryptex keeps 1% of Ethereum Classic rewards as its pool fee.
     criterion: payout_terms
     kind: terms
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-etc.md
+    source: https://pool.kryptex.com/articles/about-pool-en
     checked_on: "2026-12-09"
   - text: SRBMiner-Multi keeps 0.65% of hashing time on Ethereum Classic as its miner fee.
     criterion: payout_terms
@@ -250,7 +250,6 @@ rating:
       Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-etc.md
     checked_on: "2026-12-09"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks

@@ -117,6 +117,7 @@ rating:
       $TENEO token.
     criterion: payout_terms
     kind: terms
+    source: https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards
     checked_on: "2026-11-04"
   - text: No $TENEO launch date, allocation or claim process had been confirmed by November 2026, after
       an earlier target of the second quarter of 2026 passed.
@@ -128,6 +129,7 @@ rating:
       abuse-prone ports, but does not say how it vets those customers.
     criterion: traffic_transparency
     kind: terms
+    source: https://teneo-protocol.ai/blog/live-web-data-for-ai-agents
     checked_on: "2026-11-27"
   - text: Teneo describes collecting connection and device data, including metadata from jobs run by the
       background browser.

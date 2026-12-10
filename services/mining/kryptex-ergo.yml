@@ -137,7 +137,7 @@ rating:
   - text: Kryptex keeps 1% of Ergo rewards as its pool fee.
     criterion: payout_terms
     kind: terms
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-ergo.md
+    source: https://pool.kryptex.com/articles/about-pool-en
     checked_on: "2026-11-29"
   - text: SRBMiner-Multi keeps 1% of hashing time on Ergo as its miner fee.
     criterion: payout_terms
@@ -163,7 +163,6 @@ rating:
   - text: SRBMiner-Multi uses a published TLS endpoint to submit Ergo shares to Kryptex Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-ergo.md
     checked_on: "2026-11-29"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks
