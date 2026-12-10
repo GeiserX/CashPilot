@@ -681,16 +681,16 @@ What a cited con or pro may rest on:
 
 - A $15 minimum, a $1 to $3 fee on USDT, and a bank wire only from $1,000. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/earnfm.yml), checked 2026-11-04.
 - Before the first payout you fill in a billing profile with your legal name and address. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/earnfm.yml), checked 2026-11-04.
-- Reviewers in 2025 report support on email and Discord not answering; Trustpilot notes Earn.fm has not replied to negative reviews. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-11-04.
-- Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous. [Source](https://help.earn.fm/portal/en/kb/articles/what-do-i-do-if-i-did-not-receive-my-payout), checked 2026-12-03.
-- Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access. [Source](https://help.earn.fm/portal/en/kb/articles/is-earnfm-secure), checked 2026-12-03.
-- Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
+- Reviewers in 2025 report support on email and Discord not answering; Trustpilot notes EarnFM has not replied to negative reviews. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-11-04.
+- EarnFM requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous. [Source](https://help.earn.fm/portal/en/kb/articles/what-do-i-do-if-i-did-not-receive-my-payout), checked 2026-12-03.
+- EarnFM says data scientists use the bandwidth. It does not explain who qualifies for access. [Source](https://help.earn.fm/portal/en/kb/articles/is-earnfm-secure), checked 2026-12-03.
+- EarnFM’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
 
 **Pros**
 
-- Earn.fm publishes its own Docker image, earnfm/earnfm-client. [Source](https://hub.docker.com/r/earnfm/earnfm-client), checked 2026-11-04.
-- Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-12-03.
-- TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
+- EarnFM publishes its own Docker image, earnfm/earnfm-client. [Source](https://hub.docker.com/r/earnfm/earnfm-client), checked 2026-11-04.
+- Several EarnFM users report receiving their payouts, including two who reported their first withdrawal in 2026. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-12-03.
+- TeraShift GmbH is the listed seller. EarnFM’s App Store release history goes back to 2023. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
 
 <a id="ocean"></a>
 
@@ -781,19 +781,19 @@ What a cited con or pro may rest on:
 **Cons**
 
 - A host earns only while rented, and Vast's own figures for a consumer GPU depend on rental type and reliability score. [Source](https://vast.ai/article/how-much-money-can-you-earn-renting-out-your-gpu-on-vast-ai), checked 2026-11-04.
-- Vast.ai describes how customers rent GPUs. Its marketplace guide does not explain how it screens renters. [Source](https://docs.vast.ai/guides/concepts), checked 2026-12-03.
-- Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection. [Source](https://vast.ai/privacy), checked 2026-12-03.
-- Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code. [Source](https://newsfile.futunn.com/public/NN-PersistNoticeAttachment/7781/20241119/SEDAR_PLUS/CSA_SEDAR_PLUS_NOTICE_RECORD_ID_60110.pdf#page=2), checked 2026-12-03.
-- Vast.ai requires a verified account with a payout provider that can receive business payments. [Source](https://docs.vast.ai/host/payment), checked 2026-12-03.
-- Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
+- Vast AI describes how customers rent GPUs. Its marketplace guide does not explain how it screens renters. [Source](https://docs.vast.ai/guides/concepts), checked 2026-12-03.
+- Vast AI’s marketplace privacy policy lists broad contact, demographic, and payment data collection. [Source](https://vast.ai/privacy), checked 2026-12-03.
+- Vast AI’s publicly filed hosting agreement does not give hosts access to the host software source code. [Source](https://newsfile.futunn.com/public/NN-PersistNoticeAttachment/7781/20241119/SEDAR_PLUS/CSA_SEDAR_PLUS_NOTICE_RECORD_ID_60110.pdf#page=2), checked 2026-12-03.
+- Vast AI requires a verified account with a payout provider that can receive business payments. [Source](https://docs.vast.ai/host/payment), checked 2026-12-03.
+- Vast AI sends hosts to other operators on Discord for machine setup and troubleshooting. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
 
 **Pros**
 
 - Vast says the rate a host sets is the rate it receives, with no fee deducted. [Source](https://vast.ai/hosting), checked 2026-11-04.
 - Payouts go by Wise, PayPal or Stripe from a $20 minimum, invoiced weekly; a smaller balance rolls forward to the next week. [Source](https://docs.vast.ai/host/payment), checked 2026-11-06.
-- Vast.ai documents hosting from a Linux server. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
-- Vast.ai incorporated in 2016 and launched the marketplace in 2018. [Source](https://vast.ai/about), checked 2026-12-03.
-- Three Trustpilot reviewers who host on Vast.ai report, in July and August 2026, that support answered them about a problem with a hosted machine. One says the first answer took some back and forth. [Source](https://www.trustpilot.com/review/vast.ai), checked 2026-12-08.
+- Vast AI documents hosting from a Linux server. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
+- Vast AI incorporated in 2016 and launched the marketplace in 2018. [Source](https://vast.ai/about), checked 2026-12-03.
+- Three Trustpilot reviewers who host on Vast AI report, in July and August 2026, that support answered them about a problem with a hosted machine. One says the first answer took some back and forth. [Source](https://www.trustpilot.com/review/vast.ai), checked 2026-12-08.
 
 <a id="flux"></a>
 
@@ -1035,7 +1035,7 @@ What a cited con or pro may rest on:
 - The privacy policy lists government-ID details and sanctions screening where required. [Source](https://www.trees.app/privacy-policy), checked 2026-12-09.
 - The site's llms.txt claims $10-30 a month per device. At the help centre's $0.10/GB that needs 100-300 GB shared a month. [Source](https://www.trees.app/llms.txt), checked 2026-12-09.
 - Several Google Play reviewers say earnings slow down sharply after the first cash-out or near the $5 minimum. [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
-- The trees.app domain was registered in March 2025. [Source](https://pubapi.registry.google/rdap/domain/trees.app), checked 2026-12-09.
+- The Trees App domain was registered in March 2025. [Source](https://pubapi.registry.google/rdap/domain/trees.app), checked 2026-12-09.
 
 **Pros**
 
@@ -1940,7 +1940,7 @@ What a cited con or pro may rest on:
 **Cons**
 
 - AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address. [Source](https://antgain.app/terms), checked 2026-12-09.
-- The antgain.app domain was registered on 8 September 2025. [Source](https://pubapi.registry.google/rdap/domain/antgain.app), checked 2026-12-09.
+- The AntGain domain was registered on 8 September 2025. [Source](https://pubapi.registry.google/rdap/domain/antgain.app), checked 2026-12-09.
 - The terms describe a bandwidth-sharing service that makes your internet capacity available, but neither they nor the help pages say who uses that capacity, what for, or how those customers are checked. [Source](https://antgain.app/terms), checked 2026-12-09.
 - AntGain pays only in crypto, with a $5 minimum per withdrawal. The networks, fees and processing times are shown only in the account, and the FAQ says availability may vary. [Source](https://docs.antgain.app/faq), checked 2026-12-09.
 - The terms say rates, payout methods, withdrawal thresholds, processing times and referral terms can change, and point to the account for the current details. [Source](https://antgain.app/terms), checked 2026-12-09.
@@ -2171,7 +2171,7 @@ What a cited con or pro may rest on:
 **Cons**
 
 - The terms allow Passive App to cancel accrued earnings over inaccurate, outdated or incomplete account information. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
-- The terms name PassiveApp.com as the contracting party and give no legal company name. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
+- The terms name PassiveApp as the contracting party and give no legal company name. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
 - Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
 - Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks. [Source](https://www.passiveapp.com/), checked 2026-12-03.
 - PassiveApp collects device details, approximate location, payout information and app analytics. [Source](https://www.passiveapp.com/privacy-policy), checked 2026-12-03.
@@ -2392,7 +2392,7 @@ What a cited con or pro may rest on:
 **Cons**
 
 - Spide can cancel accrued earnings if it believes account details are inaccurate or incomplete. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
-- Spide’s terms identify the operator only as Spide.network. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
+- Spide’s terms identify the operator only as Spide. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
 - Spide’s terms prohibit using its app on servers or with VPNs or proxies. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
 - Spide can close an account and cancel accrued earnings if it believes the account details are inaccurate or incomplete. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
 - Spide names uses such as market research and brand protection. Its terms do not explain how it vets those buyers. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.

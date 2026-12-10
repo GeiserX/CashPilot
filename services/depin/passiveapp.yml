@@ -100,7 +100,7 @@ rating:
     kind: terms
     source: https://www.passiveapp.com/terms-of-use
     checked_on: "2026-12-03"
-  - text: The terms name PassiveApp.com as the contracting party and give no legal company name.
+  - text: The terms name PassiveApp as the contracting party and give no legal company name.
     criterion: longevity
     kind: terms
     source: https://www.passiveapp.com/terms-of-use

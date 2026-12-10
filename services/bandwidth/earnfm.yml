@@ -5,9 +5,9 @@ status: active
 priority: 5
 website: https://earn.fm
 description: >
-  Earn.fm pays you for sharing your internet bandwidth. Earnings collector
-  uses email/password auth via Supabase. Lightweight Docker image with
-  straightforward deployment (Docker client uses separate UUID token).
+  EarnFM pays you for sharing your internet bandwidth. Earnings collector uses email/password
+  auth via Supabase. Lightweight Docker image with straightforward deployment (Docker client
+  uses separate UUID token).
 short_description: Bandwidth sharing - email/password auth, lightweight client
 
 referral:
@@ -31,7 +31,7 @@ docker:
       label: "API Key"
       required: true
       secret: true
-      description: "Log in at <a href=\"https://app.earn.fm\">app.earn.fm</a> → click your profile icon (top right) → Account Settings → copy the API Key (UUID format)"
+      description: "Sign in to your EarnFM dashboard → click your profile icon (top right) → Account Settings → copy the API Key (UUID format)"
   ports: []
   volumes: []
   command: ""
@@ -79,15 +79,15 @@ collector:
 
 payout:
   model: internal
-  notes: "Balance held by Earn.fm; withdrawn on request."
+  notes: "Balance held by EarnFM; withdrawn on request."
 
 disclosure:
   sells: >-
-    Bandwidth. Earn.fm sells your unused internet bandwidth through its proxy
-    network (its terms link to InfiniteProxies' business terms).
+    Bandwidth. EarnFM sells your unused internet bandwidth through its proxy network (its
+    terms link to InfiniteProxies' business terms).
   third_party_traffic: >-
-    Yes. Buyers route proxy traffic through your IP address, and Earn.fm does
-    not publish how buyers are vetted.
+    Yes. Buyers route proxy traffic through your IP address, and EarnFM does not publish how
+    buyers are vetted.
   data_collected: >-
     Your account email, API token, IP address, and bandwidth usage. Before the
     first payout you must fill in a billing profile with your legal name and
@@ -141,41 +141,41 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/earnfm.yml
     checked_on: "2026-11-04"
-  - text: Reviewers in 2025 report support on email and Discord not answering; Trustpilot notes Earn.fm
-      has not replied to negative reviews.
+  - text: Reviewers in 2025 report support on email and Discord not answering; Trustpilot notes
+      EarnFM has not replied to negative reviews.
     criterion: support
     kind: user_reports
     source: https://www.trustpilot.com/review/earn.fm
     checked_on: "2026-11-04"
-  - text: Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous.
+  - text: EarnFM requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous.
     criterion: payout_terms
     kind: terms
     source: https://help.earn.fm/portal/en/kb/articles/what-do-i-do-if-i-did-not-receive-my-payout
     checked_on: "2026-12-03"
-  - text: Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access.
+  - text: EarnFM says data scientists use the bandwidth. It does not explain who qualifies for access.
     criterion: traffic_transparency
     kind: terms
     source: https://help.earn.fm/portal/en/kb/articles/is-earnfm-secure
     checked_on: "2026-12-03"
-  - text: Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The
-      developer may use contact data for marketing.
+  - text: EarnFM’s iOS privacy disclosure says the app may collect contact details and
+      diagnostics. The developer may use contact data for marketing.
     criterion: privacy
     kind: terms
     source: https://apps.apple.com/us/app/earnfm/id6459364793
     checked_on: "2026-12-03"
   pros:
-  - text: Earn.fm publishes its own Docker image, earnfm/earnfm-client.
+  - text: EarnFM publishes its own Docker image, earnfm/earnfm-client.
     criterion: terms_fit
     kind: terms
     source: https://hub.docker.com/r/earnfm/earnfm-client
     checked_on: "2026-11-04"
-  - text: Several Earn.fm users report receiving their payouts, including two who reported their first
-      withdrawal in 2026.
+  - text: Several EarnFM users report receiving their payouts, including two who reported their
+      first withdrawal in 2026.
     criterion: payout_record
     kind: user_reports
     source: https://www.trustpilot.com/review/earn.fm
     checked_on: "2026-12-03"
-  - text: TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023.
+  - text: TeraShift GmbH is the listed seller. EarnFM’s App Store release history goes back to 2023.
     criterion: longevity
     kind: terms
     source: https://apps.apple.com/us/app/earnfm/id6459364793

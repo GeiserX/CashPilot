@@ -4,11 +4,11 @@ category: compute
 status: active
 website: https://vast.ai
 description: >
-  Vast.ai is a GPU cloud marketplace where you rent out your NVIDIA GPU to
-  AI/ML researchers and developers. Docker-native platform where you set your
-  own hourly prices. An RTX 3090 typically earns $0.20-0.40/hr when rented.
-  Requires an NVIDIA GPU with recent drivers and a stable internet connection.
-  Revenue depends heavily on GPU model, pricing strategy, and market demand.
+  Vast AI is a GPU cloud marketplace where you rent out your NVIDIA GPU to AI/ML researchers
+  and developers. Docker-native platform where you set your own hourly prices. An RTX 3090
+  typically earns $0.20-0.40/hr when rented. Requires an NVIDIA GPU with recent drivers and a
+  stable internet connection. Revenue depends heavily on GPU model, pricing strategy, and
+  market demand.
 short_description: GPU marketplace - set your own prices, RTX 3090 ~$0.20-0.40/hr
 
 referral:
@@ -28,7 +28,7 @@ docker:
       label: "API Key"
       required: true
       secret: true
-      description: "Vast.ai host API key from dashboard"
+      description: "Vast AI host API key from dashboard"
   ports: []
   volumes: []
   command: ""
@@ -58,7 +58,7 @@ cashout:
   dashboard_url: "https://cloud.vast.ai/host/earnings"
   min_amount: 20.0
   currency: USD
-  notes: "Earnings accumulate in Vast.ai balance. Withdraw via Wise, PayPal or Stripe."
+  notes: "Earnings accumulate in Vast AI balance. Withdraw via Wise, PayPal or Stripe."
 
 platforms: [linux]
 
@@ -108,29 +108,29 @@ rating:
     kind: terms
     source: https://vast.ai/article/how-much-money-can-you-earn-renting-out-your-gpu-on-vast-ai
     checked_on: "2026-11-04"
-  - text: Vast.ai describes how customers rent GPUs. Its marketplace guide does not explain how it screens
-      renters.
+  - text: Vast AI describes how customers rent GPUs. Its marketplace guide does not explain how
+      it screens renters.
     criterion: traffic_transparency
     kind: terms
     source: https://docs.vast.ai/guides/concepts
     checked_on: "2026-12-03"
-  - text: Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection.
+  - text: Vast AI’s marketplace privacy policy lists broad contact, demographic, and payment data collection.
     criterion: privacy
     kind: terms
     source: https://vast.ai/privacy
     checked_on: "2026-12-03"
-  - text: Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source
-      code.
+  - text: Vast AI’s publicly filed hosting agreement does not give hosts access to the host
+      software source code.
     criterion: privacy
     kind: terms
     source: https://newsfile.futunn.com/public/NN-PersistNoticeAttachment/7781/20241119/SEDAR_PLUS/CSA_SEDAR_PLUS_NOTICE_RECORD_ID_60110.pdf#page=2
     checked_on: "2026-12-03"
-  - text: Vast.ai requires a verified account with a payout provider that can receive business payments.
+  - text: Vast AI requires a verified account with a payout provider that can receive business payments.
     criterion: identity_checks
     kind: terms
     source: https://docs.vast.ai/host/payment
     checked_on: "2026-12-03"
-  - text: Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting.
+  - text: Vast AI sends hosts to other operators on Discord for machine setup and troubleshooting.
     criterion: support
     kind: terms
     source: https://docs.vast.ai/host/hosting-overview
@@ -147,18 +147,19 @@ rating:
     kind: terms
     source: https://docs.vast.ai/host/payment
     checked_on: "2026-11-06"
-  - text: Vast.ai documents hosting from a Linux server.
+  - text: Vast AI documents hosting from a Linux server.
     criterion: terms_fit
     kind: terms
     source: https://docs.vast.ai/host/hosting-overview
     checked_on: "2026-12-03"
-  - text: Vast.ai incorporated in 2016 and launched the marketplace in 2018.
+  - text: Vast AI incorporated in 2016 and launched the marketplace in 2018.
     criterion: longevity
     kind: terms
     source: https://vast.ai/about
     checked_on: "2026-12-03"
-  - text: Three Trustpilot reviewers who host on Vast.ai report, in July and August 2026, that support
-      answered them about a problem with a hosted machine. One says the first answer took some back and forth.
+  - text: Three Trustpilot reviewers who host on Vast AI report, in July and August 2026, that
+      support answered them about a problem with a hosted machine. One says the first
+      answer took some back and forth.
     criterion: support
     kind: user_reports
     source: https://www.trustpilot.com/review/vast.ai

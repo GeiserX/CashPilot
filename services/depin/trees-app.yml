@@ -91,14 +91,13 @@ cashout:
   min_amount: 5.0
   currency: USD
   notes: >-
-    Request the cash-out in the app or on the Balance page at
-    dashboard.trees.app once the balance reaches $5. Trees App reviews the
-    first one by hand, in 1-3 business days; later ones are usually processed
-    at once or within 24 hours. The payout comes as a Tremendous
-    email from "Trees App via Tremendous". Click Redeem and pick PayPal, Cash
-    App, Venmo, a prepaid card, a gift card or, in some regions, a bank
-    transfer. A processing fee applies; it is not fixed, depends on the method
-    and region, and Tremendous shows it before you confirm.
+    Request the cash-out in the app or on the Balance page at your Trees App dashboard once
+    the balance reaches $5. Trees App reviews the first one by hand, in 1-3 business days;
+    later ones are usually processed at once or within 24 hours. The payout comes as a
+    Tremendous email from "Trees App via Tremendous". Click Redeem and pick PayPal, Cash App,
+    Venmo, a prepaid card, a gift card or, in some regions, a bank transfer. A processing fee
+    applies; it is not fixed, depends on the method and region, and Tremendous shows it before
+    you confirm.
 
 payout:
   model: internal
@@ -248,7 +247,7 @@ rating:
     kind: user_reports
     source: https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US
     checked_on: "2026-12-09"
-  - text: The trees.app domain was registered in March 2025.
+  - text: The Trees App domain was registered in March 2025.
     criterion: longevity
     kind: press
     source: https://pubapi.registry.google/rdap/domain/trees.app
