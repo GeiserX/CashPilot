@@ -58,3 +58,16 @@ A message to the person can say:
 > Honeygain has a CashPilot referral link. It is an affiliate link: if you sign up through it, the CashPilot maintainer gets a reward from Honeygain. The catalog records a bonus for you through this link: "$3 sign-up bonus with this link". Do you want the referral link, or a plain link to honeygain.com?
 
 The bonus sentence quotes `bonus.referee` from `services/bandwidth/honeygain.yml`. Leave it out when an entry has no `bonus.referee`.
+
+## Read the API
+
+To act on a running CashPilotClub server, read its API schema first instead of guessing endpoints. The schema is owner-only. Never ask the person to paste the `CASHPILOT_ADMIN_API_KEY` value into the chat: a hosted agent sends what it reads to its provider, and that key has the owner role: it can do what the owner can, such as deploy and remove containers.
+
+- **To read the schema,** ask the person to sign in as the owner, open `/api/docs`, press **Download openapi.json**, and give you the file.
+- **To call the API,** ask the person to put the key in the environment you run in, through a private env file or a secret store they control (see [Configuration](configuration.md#the-api-schema)). Then use it from that environment, and ask before you call anything that changes the server:
+
+```sh
+curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/openapi.json
+```
+
+The person can read the same schema as a page at `/api/docs` while signed in as the owner.

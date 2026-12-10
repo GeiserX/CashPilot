@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: स्टेक किए गए CLORE रोज़ इनाम कमाते हैं, जिन्हें आप 7 दिन बाद क्लेम करते हैं। हर इनाम उसके 30 दिन बाद एक्सपायर हो जाता है।"
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Proof of Holding पेज खोलें और लगभग हफ़्ते में एक बार Claim दबाएँ।"
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "आपकी मशीन पर GPU कंप्यूट समय।"
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "एक डिवाइस पर शेयरिंग चालू रखें, या भुगतान का अनुरोध करें। JumpTask मोड में बैलेंस का न बदलना सामान्य है, इसलिए इस रिमाइंडर को म्यूट करें।"
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: दिन में एक बार क्रेडिट का एक रैंडम इनाम, उस दिन जब आपने कम से कम 1 MB शेयर किया हो।"
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Honeygain डैशबोर्ड खोलें और Open Lucky Pot दबाएँ।"
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "बैंडविड्थ। Honeygain व्यावसायिक ग्राहकों के लिए वेब इंटेलिजेंस, कंटेंट डिलीवरी और बाज़ार अनुसंधान का ट्रैफ़िक आपके कनेक्शन के ज़रिए भेजता है।"
   source: "471315c8b509"
@@ -2204,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "अपने MystNodes खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> वाले ही)।"
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "हर उस दोस्त पर 5 MYST जिसका नोड 5 MYST कमाए (सिर्फ़ आवासीय IP)"
-  source: "5b851641f2a7"
+  text: "आपके योग्य दोस्तों की मासिक कमाई का 1% से 5%, लेवल के अनुसार (महीने में 14 दिन चालू रहने पर दोस्त योग्य होता है; केवल आवासीय IP)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "आपके नोड के पहले 5 MYST कमाते ही 5 MYST (आवासीय IP, mystnodes.com पर क्लेम किया गया नोड)"
-  source: "0368a5944c49"
+  text: "पहले महीने की आपकी कमाई पर 5% बोनस (केवल आवासीय IP)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "पिछले महीने के MystNodes इनाम क्लेम करें"
   source: "2d467a0c60a5"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Rewards पेज खोलें और अपने पॉइंट MYST से बदलें।"
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: हर महीने आपके पॉइंट एक MYST पूल के हिस्से में बदल जाते हैं, जिसे आप Rewards पेज पर क्लेम करते हैं।"
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Rewards पेज खोलें और मासिक वितरण के 30 दिनों के भीतर Claim Rewards दबाएँ।"
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "बैंडविड्थ। आपका कनेक्शन Mysterium नेटवर्क के लिए एग्ज़िट नोड के रूप में इस्तेमाल होता है, जो VPN, प्रॉक्सी और डेटा-स्क्रैपिंग सेवाएँ बेचता है। आवासीय IP से निकलने वाला स्क्रैपिंग ट्रैफ़िक वह इस्तेमाल है जिस पर शिकायतें आने की सबसे ज़्यादा संभावना है, और आप नहीं चुन सकते कि आपका नोड इन तीनों में से कौन सा ले जाए।"
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Nodepay ऐप में रोज़ाना चेक-इन।"
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Nodepay ऐप खोलें और रोज़ाना चेक-इन पूरा करें।"
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Nodepay के मौजूदा दस्तावेज़ सिग्नल इनाम को सक्रिय योगदान से जोड़ते हैं, जैसे प्रॉम्प्ट के जवाब देना और सिग्नल शेयर करना।"
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "उनकी कमाई का 15% जीवन भर"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "रोज़ाना गिफ़्ट: हर 24 घंटे में गिफ़्ट खोलें और सिक्कों, रेफ़रल या छूट का एक रैंडम इनाम पाएँ।"
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "बोनस पेज खोलें, गिफ़्ट पर दो बार क्लिक करें, फिर Activate दबाएँ।"
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "अगर ProxyLite समझौते या रूसी कानून के उल्लंघन के कारण समझौता खत्म करता है, तो उसका ऐप समझौता उसे डैशबोर्ड में जमा राशि अपने पास रखने देता है।"
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "प्रति इंटरनेट कनेक्शन एक Beacon कमाता है। डेटासेंटर मशीनें सिर्फ़ उन होस्टिंग प्रदाताओं पर कमाती हैं जिन्हें Teneo ने चालू किया है, आधे Fragments के साथ और बिना पॉइंट या रेफ़रल बोनस के। VPN कनेक्शन कभी नहीं कमाते।"
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: हर 8 घंटे में अपने Fragments सुरक्षित करें और मल्टीप्लायर को 3x तक बढ़ाएँ। कोई विंडो छूटने पर यह घट जाता है।"
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Teneo Beacon ऐप खोलें और Claim and Boost पर टैप करें।"
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon के Fragments सिर्फ़ सीज़नल ड्रॉ में इनाम के रूप में USDC देते हैं, इसलिए इसे चलाने से कोई तय राशि नहीं मिलती।"
   source: "aa946d8317c0"
@@ -3853,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "डिवाइस प्रबंधन के लिए डैशबोर्ड में दिखने वाला नाम"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "डेटा फ़ोल्डर"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "वह जगह जहाँ एजेंट अपनी डिवाइस आईडी रखता है, डेटा वॉल्यूम के अंदर। इसे जैसा है वैसा ही रहने दें।"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "US/EU लोकेशन ज़्यादा कमाती हैं। हर घरेलू कनेक्शन अपना आवासीय IP जोड़ता है। शर्तें VPN और प्रॉक्सी मना करती हैं, इसलिए उनसे IP नहीं जोड़े जा सकते।"
   source: "e770f8ea148c"
@@ -3977,8 +4019,8 @@ unmineable.requirements.hosting_note:
   text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable 1% प्लेटफ़ॉर्म शुल्क लेता है। CashPilot हर वर्कर नाम के बाद अपना रेफ़रल कोड (#awk6-j1z0) जोड़ता है, जिससे आपका शुल्क 0.75% हो जाता है। इसके बाद unMineable आपके माइनिंग इनाम का 0.25% CashPilot के मेंटेनर को देता है; आप 99.25% रखते हैं। हर कॉइन की अपनी भुगतान सीमा है, जैसे 0.03 XMR।"
-  source: "009c367f43f9"
+  text: "unMineable 1% प्लेटफ़ॉर्म शुल्क लेता है। CashPilot हर वर्कर नाम के बाद अपना रेफ़रल कोड (#cashpilot-club) जोड़ता है, जिससे आपका शुल्क 0.75% हो जाता है। इसके बाद unMineable आपके माइनिंग इनाम का 0.25% CashPilot के मेंटेनर को देता है; आप 99.25% रखते हैं। हर कॉइन की अपनी भुगतान सीमा है, जैसे 0.03 XMR।"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "कंप्यूट"
   source: "b04a12f6483e"
@@ -4042,6 +4084,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "रोज़ाना चेक-इन: हर डिवाइस पर 24 घंटे में एक बार चेक-इन करें और अतिरिक्त UPT के लिए तीन छोटे विज्ञापन देखें।"
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "हर डिवाइस पर UpRock ऐप खोलें और चेक-इन करें।"
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock सर्वर और वर्चुअल मशीनों को ऐप की आवासीय बेस दर कमाने से रोकता है।"
   source: "73d4e14c0225"
@@ -4309,3 +4357,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "आप अपने नाम से पहचान बताए बिना एक सार्वजनिक Monero पते से माइन कर सकते हैं।"
   source: "752cbb728aac"
+antgain.description:
+  text: "अभी सत्यापित नहीं: हमें कोई स्वतंत्र प्रमाण नहीं मिला है कि AntGain भुगतान करता है, इसकी साइट या शर्तों में कहीं भी किसी कंपनी का नाम नहीं है, और इसका डोमेन सितंबर 2025 का है। AntGain उस खाली बैंडविड्थ के लिए भुगतान करता है जो आपका कनेक्शन उसके नेटवर्क के साथ शेयर करता है। यह कोई दर प्रकाशित नहीं करता: कमाई माँग पर और उसके दर्ज किए गए ट्रैफ़िक पर निर्भर करती है, और कमाई के नियम IP प्रकार (Mobile, Residential या Hosting) के अनुसार अलग हो सकते हैं। आधिकारिक Docker इमेज आपके खाते की API कुंजी से साइन इन करती है और डिवाइस की पहचान एक वॉल्यूम पर रखती है। निकासी $5 से क्रिप्टो में होती है, उन नेटवर्क पर जो आपका Wallet दिखाता है, जैसे Solana।\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "अभी सत्यापित नहीं। बैंडविड्थ शेयरिंग - कोई प्रकाशित दर नहीं, $5 से क्रिप्टो भुगतान"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API कुंजी"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "शुरू होने पर क्लाइंट अपडेट करें"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "<a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> पर साइन इन करें और Account Settings में <b>API Key</b> ढूँढें। अगर अभी कोई कुंजी नहीं है तो <b>Generate API Key</b> पर क्लिक करें, फिर उसे कॉपी करें। इसे पासवर्ड की तरह निजी रखें। अगर आप इसे फिर से बनाते हैं, तो हर AntGain कंटेनर को नई कुंजी के साथ फिर से डिप्लॉय करें और उसका वॉल्यूम रखें। खाता चाहिए? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> से साइन अप करें"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "0 पर ही रहने दें। CashPilotClub में स्टार्ट-अप अपडेट क्लाइंट को लिख नहीं सकता (कंटेनर के पास root के रूप में लिखने की अनुमति नहीं है), इसलिए 1 सिर्फ़ एक असफल अपडेट लॉग करता है। AntGain फिर भी चल रहे क्लाइंट को अपडेट कर सकता है।"
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "AntGain डैशबोर्ड में Account Settings से API कुंजी कॉपी करें। हर मशीन को अपना वॉल्यूम चाहिए: AntGain कहता है कि किसी नोड का डेटा या Docker वॉल्यूम कभी किसी दूसरे सक्रिय डिवाइस पर कॉपी न करें। CashPilotClub ANTGAIN_DOCKER_AUTO_UPDATE को 0 पर सेट करता है, इसलिए कंटेनर शुरू होते समय पिन किए गए क्लाइंट को नहीं बदलता। AntGain फिर भी चल रहे क्लाइंट को अपडेट कर सकता है।"
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain प्रति GB कोई दर और कमाई का कोई आँकड़ा प्रकाशित नहीं करता। वह कहता है कि दिखाया गया ट्रैफ़िक नकद मूल्य नहीं है, कमाई माँग और दर्ज ट्रैफ़िक पर निर्भर करती है, और जुड़े हुए नोड पर ऐसे समय भी आ सकते हैं जब कोई ट्रैफ़िक न हो। $1 की ऊपरी सीमा एक सतर्क अनुमानित मान है, माप नहीं। हमारी अपनी फ़्लीट पर अभी मापा नहीं गया।"
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "AntGain डैशबोर्ड में Wallet खोलें और Review withdrawal options चुनें। न्यूनतम राशि प्रति निकासी $5 है, Solana समेत। Wallet आपके खाते को जो नेटवर्क देता है उनमें से एक चुनें, फिर उस नेटवर्क का वॉलेट पता और राशि डालें। शुल्क और प्रोसेसिंग समय नेटवर्क के अनुसार अलग हो सकते हैं। सबमिट करने से पहले Wallet में दिखाए गए विवरण जाँचें, और अगर कोई विवरण न दिखे तो सपोर्ट से पूछें। दूसरा अनुरोध भेजने से पहले History जाँचें: कोई अनुरोध कुछ समय तक Pending या Processing में रह सकता है।"
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "बैलेंस AntGain के पास रहता है; अनुरोध पर क्रिप्टो में निकाला जाता है। नेटवर्क हर निकासी के लिए Wallet में दिखाए गए नेटवर्क में से चुना जाता है।"
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "एक बार $0.70, Invite Friends शुरुआती टास्क के रूप में, जब कोई आपके लिंक से साइन अप करके क्लाइंट शुरू करता है। AntGain कोई प्रतिशत प्रकाशित नहीं करता; मौजूदा शर्तें आपके खाते में दिखाई जाती हैं"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं; मौजूदा शर्तें खाते में दिखाई जाती हैं"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain होस्टिंग और डेटासेंटर पते स्वीकार करता है। वह उन्हें Hosting के रूप में चिह्नित करता है, और इससे यह बदल सकता है कि कमाई के कौन-से नियम लागू हों। AntGain दरें प्रकाशित नहीं करता।"
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "बैंडविड्थ। माँग होने पर AntGain आपके कनेक्शन की खाली इंटरनेट क्षमता अपने नेटवर्क के ज़रिए शेयर करता है। वह यह नहीं बताता कि इसे कौन ख़रीदता है।"
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "हाँ। माँग होने पर दूसरे पक्षों का ट्रैफ़िक आपके कनेक्शन से गुज़रता है। AntGain अपने ग्राहकों के नाम नहीं बताता और न यह बताता है कि वे ट्रैफ़िक किस लिए इस्तेमाल करते हैं।"
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "आपका खाता (एक ईमेल, या Google या GitHub साइन-इन), दर्ज उपयोग और कमाई, और रेफ़रल एट्रिब्यूशन। सपोर्ट चैट (Chatwoot) को आपकी खाता ID, नाम और ईमेल मिलते हैं। गोपनीयता नीति यह नहीं बताती कि नोड आपके डिवाइस और कनेक्शन के बारे में क्या रिपोर्ट करता है, और कहती है कि फ़ील्ड सेवा के अनुसार बदलते हैं। क्लाइंट क्लोज़्ड सोर्स है।"
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "वास्तविक। दूसरे पक्षों का ट्रैफ़िक आपके IP से बाहर निकलता है, और AntGain कहता है कि शेयरिंग से आपके IP पते की साख पर असर पड़ सकता है। वह आपसे सिर्फ़ वही कनेक्शन शेयर करने को कहता है जिसे शेयर करने की आपको अनुमति है, और अगर आपका ISP संदिग्ध दुरुपयोग की रिपोर्ट करे तो नोड बंद करने को कहता है।"
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "कई खातों पर कोई प्रकाशित नियम नहीं। शर्तें AntGain की सीमाओं, हिसाब-किताब, रेफ़रल या सत्यापन प्रणालियों में हेरफेर की कोशिशों को मना करती हैं, और दुरुपयोग की जाँच के लिए AntGain को भागीदारी सीमित या निलंबित करने देती हैं। आप कई डिवाइस चला सकते हैं, हर एक अपने सेटअप और डेटा वॉल्यूम के साथ; फ़्लीट मालिकों और डिवाइस फ़ार्म को प्रोवाइडर प्रोग्राम में भेजा जाता है। प्रति खाता या प्रति IP डिवाइस की कोई सीमा प्रकाशित नहीं है। कुछ भी क्लेम नहीं करना पड़ता: नोड चलने के दौरान कमाई जुड़ती रहती है, और शर्तें बॉट या ऑटो-क्लेम के बारे में कुछ नहीं कहतीं।"
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain अपनी शर्तों, गोपनीयता नीति, About या Contact पेजों में किसी कंपनी, पते या क्षेत्राधिकार का नाम नहीं देता। संपर्क के एकमात्र साधन एक सपोर्ट फ़ॉर्म और एक ईमेल पता हैं।"
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "antgain.app डोमेन 8 सितंबर 2025 को पंजीकृत हुआ था।"
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "शर्तें एक बैंडविड्थ शेयरिंग सेवा का वर्णन करती हैं जो आपकी इंटरनेट क्षमता उपलब्ध कराती है, लेकिन न वे और न सहायता पेज बताते हैं कि उस क्षमता का इस्तेमाल कौन करता है, किस लिए, या उन ग्राहकों की जाँच कैसे होती है।"
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain सिर्फ़ क्रिप्टो में भुगतान करता है, प्रति निकासी $5 न्यूनतम के साथ। नेटवर्क, शुल्क और प्रोसेसिंग समय सिर्फ़ खाते में दिखते हैं, और FAQ कहता है कि उपलब्धता अलग-अलग हो सकती है।"
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "शर्तें कहती हैं कि दरें, भुगतान के तरीके, निकासी सीमाएँ, प्रोसेसिंग समय और रेफ़रल शर्तें बदल सकती हैं, और मौजूदा विवरण के लिए खाते की ओर इशारा करती हैं।"
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "क्लाइंट सिर्फ़ बाइनरी के रूप में प्रकाशित है, और गोपनीयता नीति यह नहीं बताती कि नोड आपके डिवाइस और कनेक्शन के बारे में क्या रिपोर्ट करता है। वह कहती है कि फ़ील्ड और रखने की अवधि सेवा के अनुसार बदलती हैं।"
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain वर्ज़न टैग वाली अपनी खुद की मल्टी-आर्क Docker इमेज प्रकाशित करता है, साथ में इसे Linux, macOS या NAS होस्ट पर चलाने की गाइड भी।"
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "FAQ कहता है कि होस्टिंग पतों को Hosting के रूप में चिह्नित किया जाता है और इससे यह बदल सकता है कि कमाई के कौन-से नियम लागू हों। उन्हें अस्वीकार नहीं किया जाता।"
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "निकासी के लिए सिर्फ़ एक भुगतान नेटवर्क, एक वॉलेट पता और एक राशि चाहिए। साइन अप के लिए एक ईमेल और एक कोड, या Google या GitHub साइन-इन चाहिए।"
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "कम से कम 5 GB मेमोरी वाले एक NVIDIA GPU पर SRBMiner-Multi से Ethereum Classic (ETC) माइन करें। Kryptex इनाम को Bitcoin में बदलता है और आपके निकासी का अनुरोध करने तक बैलेंस आपके खाते में रखता है। Kryptex कहता है कि ETC माइनिंग के लिए ASIC चाहिए और ETC की GPU माइनिंग को बेकार बताता है। CashPilotClub ने इस पूल पर SRBMiner-Multi के साथ ईमेल लॉगिन अभी तक टेस्ट नहीं किया है।"
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "NVIDIA GPU पर Ethereum Classic माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex खाते का ईमेल"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "आपके Kryptex खाते का सत्यापित ईमेल।"
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को एक अलग नाम दें। अधिकतम 32 लैटिन अक्षर और अंक इस्तेमाल करें, बिना स्पेस या किसी दूसरे वर्ण के।"
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor इसे GPU तक पहुँच नहीं दे सकता।"
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "हमारा अनुमान, Kryptex का आँकड़ा नहीं, बिजली के ख़र्च से पहले। 2026-12-09 को ETC नेटवर्क लगभग 151 TH/s पर चल रहा था, एक ब्लॉक लगभग हर 13.75 सेकंड में 1.6384 ETC देता था, और ETC का भाव लगभग $4.66 था। तब 60 MH/s वाला कार्ड रोज़ लगभग 0.004 ETC कमाता है, यानी लगभग $0.02, या 30 दिनों में लगभग $0.57, 1% पूल शुल्क और 0.65% माइनर शुल्क से पहले। कमाई हैशरेट के अनुपात में बढ़ती है, इसलिए महीने में $1 के लिए लगभग 100 MH/s चाहिए। Kryptex कहता है कि नेटवर्क की ऊँची डिफ़िकल्टी के कारण ETC की GPU माइनिंग बेकार है। बिजली का ख़र्च आम तौर पर कमाए गए सिक्कों से ज़्यादा होगा।"
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (दूसरे तरीकों में अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex Ethereum Classic इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning 2% लेता है और 0.00001 BTC से शुरू होता है; ऑन-चेन Bitcoin में 0.00003 BTC लगता है और यह 0.00025 BTC से शुरू होता है।"
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "आपके निकालने तक Kryptex बदला हुआ Bitcoin आपके खाते में रखता है। जो माइनर इसकी जगह ETC वॉलेट में माइन करता है, उसे हर घंटे ETC मिलता है, जब बैलेंस पूल पेज पर तय सीमा तक पहुँच जाए, और नेटवर्क शुल्क Kryptex देता है।"
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex के पूल शुल्क का 20% तक"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "कोई बोनस नहीं, और रेफ़रल से आपकी कमाई कम नहीं होती"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, कम से कम 5 GB मेमोरी वाला एक NVIDIA GPU (6 GB या ज़्यादा की सलाह दी जाती है) और NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "Kryptex Pool पर SRBMiner-Multi 0.65% माइनर शुल्क लेता है। Kryptex एक अलग 1% Ethereum Classic PPS+ पूल शुल्क बताता है। निकासी शुल्क तरीके के अनुसार बदलता है।"
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "नहीं। SRBMiner-Multi माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex आपके खाते का ईमेल, वर्कर का नाम, हैशरेट और IP पता देखता है।"
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "अपने Kryptex खाते में माइन करने से पहले उसका ईमेल सत्यापित करें। Kryptex की शर्तों में कई खातों, बॉट या ऑटोमेशन पर कोई नियम नहीं है। उसका रेफ़रल FAQ खुद को आमंत्रित करने को धोखाधड़ी कहता है। जिस खाते में छह महीने तक न लॉगिन हो न माइनिंग, उसे निलंबित किया जा सकता है, और एक साल बाद हटाया जा सकता है।"
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex कहता है कि नेटवर्क की ऊँची डिफ़िकल्टी के कारण ग्राफ़िक्स कार्ड पर Ethereum Classic माइन करना बेकार है।"
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex निष्क्रिय खातों को छह महीने पर निलंबित और एक साल पर हटा सकता है।"
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "निकासी की न्यूनतम राशि और शुल्क तरीके के अनुसार बदलते हैं।"
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex पूल शुल्क के रूप में Ethereum Classic इनाम का 1% रखता है।"
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi Ethereum Classic पर हैशिंग समय का 0.65% माइनर शुल्क के रूप में रखता है।"
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "माइनर पूल को काम भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi, Kryptex Pool को Ethereum Classic शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex बिना Kryptex खाते की ज़रूरत के सीधे माइनिंग वॉलेट में भुगतान करता है।"
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex अपने दस्तावेज़ों में बताता है कि ऑटो-कन्वर्ट खाते से निकासी के लिए ईमेल पुष्टि होती है।"
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool ने हमारे सपोर्ट संदेश का जवाब लगभग पाँच घंटे में दिया।"
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ एक अमेरिकी ट्रेडमार्क आवेदन में खुद को Kryptex माइनिंग प्लेटफ़ॉर्म के पीछे की कंपनी बताती है।"
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex ने अगस्त 2022 में अपने माइनिंग पूल सीधे इस्तेमाल के लिए खोले।"
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "अभी साबित नहीं: भुगतान की जो रिपोर्टें हमें मिलीं, वे सिर्फ़ ऐप स्टोर की समीक्षाएँ हैं। Trees App उस इंटरनेट बैंडविड्थ के लिए भुगतान करता है जो आपका डिवाइस इसका ऐप चलते समय शेयर करता है। इसका सहायता केंद्र डेस्कटॉप पर शेयर किए गए हर GB के लिए $0.10 बताता है। Trees Research Inc. यह बैंडविड्थ अपनी सहयोगी कंपनी Proxidize Ltd को बेचती है, जो इसे बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी के लिए आगे बेचती है, और Trees Research Inc. योग्य शेयरिंग से पेड़ लगाने का ख़र्च उठाती है। कोई Docker इमेज और कोई Linux क्लाइंट नहीं है, इसलिए CashPilotClub इसे डिप्लॉय नहीं कर सकता: Windows, macOS या Android ऐप आपको खुद इंस्टॉल करना होगा। हर नेटवर्क (IP पता) पर सिर्फ़ एक डिवाइस कमाता है। भुगतान Tremendous के ज़रिए $5 से होते हैं, PayPal, Cash App, Venmo, प्रीपेड कार्ड, गिफ़्ट कार्ड या, कुछ क्षेत्रों में, बैंक खाते में।\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "अभी साबित नहीं। बैंडविड्थ शेयरिंग ऐप - डेस्कटॉप पर $0.10/GB, Tremendous के ज़रिए न्यूनतम $5"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "सहायता केंद्र डेस्कटॉप पर शेयर किए गए हर GB के लिए $0.10 बताता है, और कहता है कि कमाई इंटरनेट स्पीड और आपके इलाक़े की माँग पर निर्भर करती है। उस दर पर महीने के $3 का मतलब 30 GB है। साइट की llms.txt प्रति डिवाइस महीने में $10-30 का दावा करती है, जिसके लिए प्रकाशित दर पर महीने में 100-300 GB चाहिए। हमारी अपनी फ़्लीट पर मापा नहीं गया। Google Play के कुछ समीक्षक इस ऊपरी सीमा से ज़्यादा बताते हैं, जैसे एक महीने में $7, लेकिन उनके आँकड़ों में $2 का साइन-अप बोनस और रेफ़रल कमाई शामिल हो सकती है।"
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "बैलेंस $5 तक पहुँचने पर ऐप में या dashboard.trees.app के Balance पेज पर कैश-आउट का अनुरोध करें। Trees App पहले कैश-आउट की हाथ से समीक्षा करता है, 1-3 कार्यदिवसों में; बाद वाले आम तौर पर तुरंत या 24 घंटे के भीतर प्रोसेस होते हैं। भुगतान \"Trees App via Tremendous\" की ओर से Tremendous ईमेल के रूप में आता है। Redeem पर क्लिक करें और PayPal, Cash App, Venmo, प्रीपेड कार्ड, गिफ़्ट कार्ड या, कुछ क्षेत्रों में, बैंक ट्रांसफ़र चुनें। एक प्रोसेसिंग शुल्क लगता है; यह तय नहीं है, तरीके और क्षेत्र पर निर्भर करता है, और Tremendous इसे आपकी पुष्टि से पहले दिखाता है।"
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "बैलेंस Trees Research Inc. के पास रहता है और अनुरोध पर Tremendous के ज़रिए USD में दिया जाता है। कोई वॉलेट पता नहीं है, इसलिए दिखाने के लिए कोई ऑन-चेन बैलेंस नहीं है।"
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "रेफ़र किए गए व्यक्ति की कमाई का 10%, जीवन भर, साथ में $2 जब रेफ़र किया गया व्यक्ति पहली बार कैश-आउट करे"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 साइन-अप बोनस"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "बैंडविड्थ। Trees Research Inc. इसे अपनी सहयोगी कंपनी Proxidize Ltd को बेचती है, जो व्यावसायिक ग्राहकों को बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी जैसे कामों के लिए इसकी पहुँच आगे बेचती है।"
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "हाँ। आपका डिवाइस एक प्रॉक्सी नेटवर्क का नोड बन जाता है, और वेबसाइटें Proxidize के ग्राहकों के ट्रैफ़िक को आपके IP पते से आता हुआ देखती हैं।"
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "ईमेल, साइन-इन टोकन, भुगतान का तरीका और रेफ़रल कोड; डिवाइस मॉडल, ऑपरेटिंग सिस्टम, डिवाइस के यूनिक पहचानकर्ता, IP पता, MAC पता और कनेक्शन मेट्रिक्स; सेशन के समय, क्रैश लॉग और डायग्नोस्टिक्स। आपका सार्वजनिक IP और एक छद्मनाम खाता ID (जैसे हैश किया गया ईमेल) Proxidize Ltd को जाते हैं, और गोपनीयता नीति कहती है कि अमेरिकी राज्यों के क़ानून इसे निजी जानकारी की बिक्री मान सकते हैं। क़ानूनी नाम, जन्म तिथि, पता, टैक्स और सरकारी पहचान पत्र के विवरण जहाँ ज़रूरी हो वहाँ इकट्ठा किए जाते हैं।"
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "वास्तविक। ग्राहकों का ट्रैफ़िक आपके IP से बाहर निकलता है, इसलिए वेबसाइटें आपको ब्लॉक कर सकती हैं या सुरक्षा जाँच दिखा सकती हैं, और आपका ISP दुरुपयोग के नोटिस भेज सकता है। शर्तें चेतावनी देती हैं कि कुछ ISP, मकान मालिक और नियोक्ता बैंडविड्थ शेयरिंग या प्रॉक्सी के इस्तेमाल पर रोक लगाते हैं, और उनके नियमों का पालन करने की ज़िम्मेदारी आप पर डालती हैं।"
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "प्रति व्यक्ति एक खाता, 18 वर्ष या उससे अधिक उम्र: किसी दूसरे व्यक्ति के लिए खाता नहीं, डुप्लिकेट खाते नहीं, और खाता शेयर करना या बेचना नहीं। एक खाते के तहत कई डिवाइस चल सकते हैं, लेकिन हर नेटवर्क (IP पता) पर सिर्फ़ एक कमाता है। खुद को रेफ़र करना, बॉट या रेफ़रल के लिए ख़रीदे गए खाते मना हैं। डिवाइस आपके अपने या आपके नियंत्रण में होने चाहिए। शर्तें VPN, वर्चुअल मशीन, एम्युलेटर, डिवाइस फ़ार्म और ऐसे ऑटोमेटेड टूल मना करती हैं जिनसे आपकी लोकेशन, पहचान, डिवाइस या ट्रैफ़िक को ग़लत रूप में दिखाया जाए। ऑटो-क्लेम करने को कुछ नहीं है: हर कैश-आउट का अनुरोध हाथ से किया जाता है।"
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "हर निकासी पर एक प्रोसेसिंग शुल्क लगता है जो तय नहीं है और तरीके व क्षेत्र पर निर्भर करता है।"
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "पहले कैश-आउट की हाथ से समीक्षा होती है और इसमें 1-3 कार्यदिवस लगते हैं।"
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "शर्तें Trees App को ग़लतियों, धोखाधड़ी, अमान्य गतिविधि, हेरफेर या अपनी शर्तों के किसी भी उल्लंघन पर इनाम रोकने, वापस लेने या ज़ब्त करने देती हैं।"
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "शर्तें VPN, वर्चुअल मशीन, एम्युलेटर, डिवाइस फ़ार्म और ऐसे ऑटोमेटेड टूल मना करती हैं जिनसे किसी डिवाइस या लोकेशन को ग़लत रूप में दिखाया जाए।"
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "सहायता केंद्र कहता है कि हर डिवाइस अलग नेटवर्क (IP पता) पर होना चाहिए, इसलिए हर नेटवर्क पर सिर्फ़ एक डिवाइस काम करता है।"
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "शर्तें कहती हैं कि Trees App ग्राहक सत्यापन और अनुरोध लॉगिंग इस्तेमाल करता है, लेकिन यह नहीं बतातीं कि Proxidize के ग्राहकों की जाँच कैसे होती है।"
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "गोपनीयता नीति डिवाइस पहचानकर्ता और MAC पता सूचीबद्ध करती है, आपका IP और एक हैश किया गया खाता ID Proxidize Ltd को भेजती है, और कहती है कि अमेरिकी राज्यों के क़ानून इसे निजी जानकारी की बिक्री मान सकते हैं।"
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "शर्तें भुगतान के लिए उचित रूप से माँगी गई कोई भी पहचान या टैक्स जानकारी देना ज़रूरी बनाती हैं।"
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "गोपनीयता नीति में जहाँ ज़रूरी हो वहाँ सरकारी पहचान पत्र के विवरण और प्रतिबंध सूची जाँच शामिल हैं।"
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "साइट की llms.txt प्रति डिवाइस महीने में $10-30 का दावा करती है। सहायता केंद्र की $0.10/GB दर पर इसके लिए महीने में 100-300 GB शेयर करना होगा।"
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Google Play के कई समीक्षक कहते हैं कि पहले कैश-आउट के बाद या $5 न्यूनतम के पास कमाई बहुत धीमी हो जाती है।"
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "trees.app डोमेन मार्च 2025 में पंजीकृत हुआ था।"
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Google Play के कई समीक्षक कहते हैं कि उन्होंने जुलाई और दिसंबर 2026 के बीच कैश-आउट किया, उदाहरण के लिए \"already cashed out 7 bucks in one month\" (2 नवंबर) और \"made $5 in three days and cashed out\" (18 जुलाई)।"
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "कैश-आउट $5 से शुरू होते हैं और PayPal, बैंक खाते या गिफ़्ट कार्ड में जा सकते हैं।"
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "शर्तें ख़रीदार, Proxidize Ltd, का नाम और उसके ग्राहकों के इस्तेमाल बताती हैं, जैसे बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी।"
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "शर्तें ऑपरेटर का नाम Trees Research Inc. बताती हैं, जो Delaware की एक कॉरपोरेशन है और जिसका पता New York में है।"
+  source: "179bbd1d9e0f"

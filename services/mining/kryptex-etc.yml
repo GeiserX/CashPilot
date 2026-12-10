@@ -1,0 +1,280 @@
+name: Kryptex Pool (Ethereum Classic)
+slug: kryptex-etc
+category: mining
+# beta until the entry has run on our own fleet.
+status: beta
+website: https://pool.kryptex.com/en/etc
+description: >-
+  Mine Ethereum Classic (ETC) with SRBMiner-Multi on one NVIDIA GPU with at
+  least 5 GB of memory. Kryptex converts the rewards to Bitcoin and keeps the
+  balance in your account until you request a withdrawal. Kryptex says ETC
+  mining needs ASICs and calls GPU mining of ETC useless. CashPilotClub has
+  not yet tested the email login with SRBMiner-Multi on this pool.
+short_description: Mine Ethereum Classic on an NVIDIA GPU and get account credit in Bitcoin
+
+# Same code and link as the other kryptex-* entries. The pool FAQ
+# (https://pool.kryptex.com/en/articles/pool-affiliate-en, read 2026-12-09)
+# turns any pool.kryptex.com link into a referral with ?ref=, pays "up to 20%
+# of our fee" on referred mining, and says the invitee loses nothing.
+# CashPilotClub runs this entry in account mode (email/worker). Whether a
+# miner who mines to a bare ETC wallet is credited to the referral is not
+# confirmed: the FAQ only says "We take a list of invited wallets and
+# accounts", and our question to Kryptex is still open. Whether a
+# pool.kryptex.com ?ref= link credits a sign-up on kryptex.com is also
+# unconfirmed, because the FAQ says "no cross-referencing between kryptex.com
+# and pool.kryptex.com". Ask Kryptex in the same question.
+referral:
+  program: true
+  signup_url: "https://pool.kryptex.com/?ref=2444cca8"
+  code: "2444cca8"
+  bonus:
+    referrer: Up to 20% of Kryptex's pool fee from referred users
+    referee: No bonus, and the referral does not reduce your earnings
+
+# The provider's own terms, read by a person. vm is the VM verdict:
+#   refused    the terms ban virtual machines or virtualisation (quote it)
+#   ambiguous  the wording could mean either (quote it, and raise it in the PR)
+#   allowed    no such ban. A residential-IP rule or "no servers, VPNs or
+#              proxies" is NOT a VM ban.
+# The Kryptex terms (12 sections) say nothing about virtual machines,
+# servers, containers, proxies, VPNs, bots or automation. They name no
+# company, only "Kryptex.com".
+terms:
+  url: "https://www.kryptex.com/terms-and-conditions"
+  checked: "2026-12-09"
+  vm: allowed
+
+docker:
+  image: "drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059"
+  platforms: [linux/amd64]
+  runtime: runc
+  runtime_reason: "gVisor cannot pass the GPU through to it."
+  gpu:
+    vendor: nvidia
+    count: 1
+  resources:
+    cpu_shares: 128
+  env:
+    - key: KRYPTEX_EMAIL
+      label: Kryptex account email
+      required: true
+      secret: false
+      description: The verified email on your Kryptex account.
+      pattern: '[A-Za-z0-9_+%.\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}'
+    # Kryptex: "no more than 32 characters, use only Latin letters, numbers
+    # (0-9), and no spaces or special characters"
+    # (https://pool.kryptex.com/en/articles/account-mining-en).
+    - key: WORKER_NAME
+      label: Worker name
+      required: true
+      identifier: true
+      description: >-
+        Give each machine a distinct name in your Kryptex account. Use up to
+        32 Latin letters and digits, with no spaces or other characters.
+      pattern: '[A-Za-z0-9]{1,32}'
+  volumes:
+    - "kryptex-etc-cache:/var/lib/srbminer"
+  # Kryptex reads the login as email/worker, so the worker name goes in
+  # --wallet and SRBMiner-Multi's own --worker stays unset. --log-file sends
+  # the miner's log to the container output, as in the SRBMiner-Multi entry.
+  # Kryptex's own SRBMiner template for ETC uses the same flags (it adds an
+  # optional --gpu-boost 3). Its account-mining table lists ETC with the
+  # mining username, and says not all miners take an email as the login. The
+  # Ergo entry uses the same email/worker login, but it has not been tested
+  # there either.
+  command: >-
+    --disable-cpu --algorithm etchash --pool etc.kryptex.network:8033 --tls true
+    --wallet ${KRYPTEX_EMAIL}/${WORKER_NAME} --log-file /dev/stdout
+
+mining:
+  dev_fee_percent: 0.65
+  dev_fee_source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+  pool_fee_note: >-
+    SRBMiner-Multi charges a 0.65% miner fee on Kryptex Pool. Kryptex lists a
+    separate 1% Ethereum Classic PPS+ pool fee. Withdrawal fees vary by method.
+
+requirements:
+  residential_ip: false
+  vps_ip: true
+  gpu: true
+  # The ETC DAG was 4,472 MB at epoch 431 on 2026-12-09. Kryptex's DAG
+  # calculator (https://pool.kryptex.com/etc/dag-size-calculator) puts the
+  # end of 5 GB cards at about 13 Dec 2028 and of 6 GB cards at about
+  # 12 Feb 2032.
+  note: >-
+    Linux amd64, an NVIDIA GPU with at least 5 GB of memory (6 GB or more
+    recommended) and the NVIDIA Container Toolkit
+  hosting_note: >-
+    This machine reports a hosting connection. Check your provider's terms
+    before mining. Some providers, including Hetzner Cloud, prohibit it.
+    Check your actual power costs before relying on a profit estimate.
+
+payment:
+  methods: [crypto]
+  currency: ETC
+  crypto_token: BTC
+  minimum_payout: 0.00001 BTC via Lightning (other methods vary)
+  frequency: On request
+
+earnings:
+  monthly_low: 0
+  monthly_high: 1
+  currency: USD
+  per: GPU
+  notes: >-
+    Our estimate, not a Kryptex figure, before electricity. On 2026-12-09 the
+    ETC network ran at about 151 TH/s, a block paid 1.6384 ETC about every
+    13.75 seconds, and ETC traded at about $4.66. A 60 MH/s card then earns
+    about 0.004 ETC a day, about $0.02, or about $0.57 in 30 days, before the
+    1% pool fee and the 0.65% miner fee. Earnings scale with hashrate, so $1 a
+    month needs about 100 MH/s. Kryptex says GPU mining of ETC is useless
+    because of the network's high difficulty. Electricity will usually cost
+    more than the coins earned.
+
+cashout:
+  method: redirect
+  dashboard_url: https://www.kryptex.com/login
+  min_amount: 0.00001
+  currency: BTC
+  notes: >-
+    Kryptex converts Ethereum Classic rewards to BTC and holds the balance in
+    your account. Request a withdrawal on Kryptex. Each method has its own
+    minimum and fee. Bitcoin Lightning takes 2% and starts at 0.00001 BTC;
+    on-chain Bitcoin costs 0.00003 BTC and starts at 0.00025 BTC.
+
+payout:
+  model: internal
+  notes: >-
+    Kryptex holds the converted Bitcoin in your account until you withdraw. A
+    miner who mines to an ETC wallet instead is paid ETC every hour once the
+    balance reaches the threshold set on the pool page, and Kryptex pays the
+    network fee.
+
+platforms: [docker, linux, windows]
+
+disclosure:
+  sells: compute
+  third_party_traffic: No. SRBMiner-Multi submits mining work to Kryptex Pool.
+  data_collected: Kryptex sees your account email, worker name, hashrate and IP address.
+  isp_risk: Some networks and DNS resolvers block mining pool connections.
+  account_rules: >-
+    Verify your Kryptex account email before mining to it. Kryptex's terms
+    have no rule on several accounts, bots or automation. Its referral FAQ
+    calls inviting yourself fraud. An account with no login or mining for six
+    months can be suspended, and after one year deleted.
+
+collector:
+  type: manual
+  notes: Check your balance and withdrawals in the Kryptex dashboard.
+
+rating:
+  reviewed_on: "2026-12-09"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: good
+    support: good
+    earnings_realism: fair
+    longevity: good
+  notes:
+    payout_record: >-
+      Kryptex's ETC payout address sent 1.13015325 ETC to a pool miner on 2026-12-07
+      (https://etc.blockscout.com/tx/0x089be5d4a772bdab67d6b1e3e0035c54aae7dd3baf890d23654c5d24e8a11e7d),
+      and that miner's pool page lists confirmed payouts every four hours up to 2026-12-09. That
+      shows wallet payouts in ETC only. We found no verifiable report of a Bitcoin withdrawal from
+      account mining of ETC, the mode CashPilotClub runs, and no payout of our own.
+    payout_terms: Kryptex holds a BTC balance and charges fees that vary by withdrawal method.
+      Kryptex keeps 1% of rewards as its pool fee, and the miner keeps 0.65% of hashing time.
+    account_safety: The terms give six months before Kryptex can suspend an inactive account.
+    terms_fit: The Kryptex terms say nothing about virtual machines, servers or containers.
+      CashPilotClub runs the miner on an owned machine. Check hosting terms before using a VPS.
+    traffic_transparency: Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ethereum
+      Classic shares.
+    privacy: The miner is closed source. Kryptex sees the account email, worker name and IP address.
+    identity_checks: A direct wallet payout does not require a Kryptex account. Account withdrawals use
+      email confirmation.
+    support: Kryptex Pool offers direct support. It answered our message the same day.
+    earnings_realism: Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless.
+      Our estimate from the network hashrate, block reward and price on 2026-12-09 is about $0.02 a day
+      for a 60 MH/s card before electricity, so earnings are small for most.
+    longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
+      Its terms name only Kryptex.com.
+  cons:
+  - text: Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's
+      high difficulty.
+    criterion: earnings_realism
+    kind: terms
+    source: https://pool.kryptex.com/en/articles/how-to-mine-etc-en
+    checked_on: "2026-12-09"
+  - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
+    criterion: account_safety
+    kind: terms
+    source: https://www.kryptex.com/terms-and-conditions
+    checked_on: "2026-12-09"
+  - text: Withdrawal minimums and fees vary by method.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.kryptex.com/en/fees
+    checked_on: "2026-12-09"
+  - text: Kryptex keeps 1% of Ethereum Classic rewards as its pool fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/en/etc
+    checked_on: "2026-12-09"
+  - text: SRBMiner-Multi keeps 0.65% of hashing time on Ethereum Classic as its miner fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+    checked_on: "2026-12-09"
+  - text: The miner is closed source, so nobody outside its developer can audit what it runs.
+    criterion: privacy
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-29"
+  - text: Some hosting providers prohibit cryptocurrency mining.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.hetzner.com/legal/cloud-server/
+    checked_on: "2026-11-29"
+  pros:
+  - text: The miner sends work to the pool and does not relay anyone else's traffic.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-29"
+  - text: SRBMiner-Multi uses a published TLS endpoint to submit Ethereum Classic shares to Kryptex
+      Pool.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://pool.kryptex.com/en/etc
+    checked_on: "2026-12-09"
+  - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/articles/about-pool-en
+    checked_on: "2026-12-03"
+  - text: Kryptex documents email confirmation for withdrawals from an auto-convert account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/en/articles/account-mining-en
+    checked_on: "2026-12-03"
+  - text: Kryptex Pool answered our support message in about five hours.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-09"
+  - text: xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a
+      U.S. trademark filing.
+    criterion: longevity
+    kind: press
+    source: https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3
+    checked_on: "2026-12-03"
+  - text: Kryptex opened its mining pools for direct access in August 2022.
+    criterion: longevity
+    kind: terms
+    source: https://www.kryptex.com/en/news/kryptex-pool-en
+    checked_on: "2026-12-09"

@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: stake edilen CLORE, 7 gün sonra talep ettiğiniz günlük ödüller kazandırır. Her biri bundan 30 gün sonra sona erer."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Proof of Holding sayfasını açın ve yaklaşık haftada bir Claim düğmesine basın."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "Makinenizdeki GPU işlem süresi."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "Bir cihazda paylaşımı sürdürün veya bir ödeme talep edin. JumpTask modunda bakiyenin değişmemesi normaldir, bu yüzden bu hatırlatıcıyı sessize alın."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: en az 1 MB paylaştığınız bir günde, günde bir kez rastgele bir kredi ödülü."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Honeygain panosunu açın ve Open Lucky Pot düğmesine basın."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "Bant genişliği. Honeygain, işletme müşterileri için web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini bağlantınız üzerinden yönlendirir."
   source: "471315c8b509"
@@ -2204,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "MystNodes hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> ile aynı)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "Düğümü 5 MYST kazanan her arkadaş için 5 MYST (yalnızca ev IP'leri)"
-  source: "5b851641f2a7"
+  text: "Nitelikli arkadaşlarınızın aylık kazancının seviyeye göre %1 ile %5'i (bir arkadaş ayda 14 gün çalışınca nitelik kazanır; yalnızca konut IP'leri)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "Düğümünüz ilk 5 MYST'ini kazandığında 5 MYST (ev IP'si, düğüm mystnodes.com'da sahiplenilmiş olmalı)"
-  source: "0368a5944c49"
+  text: "İlk ayınızdaki kazancınıza %5 bonus (yalnızca konut IP'leri)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "Geçen ayın MystNodes ödüllerini talep edin"
   source: "2d467a0c60a5"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Rewards sayfasını açın ve puanlarınızı MYST ile takas edin."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: her ay puanlarınız bir MYST havuzundan paya dönüşür ve bu payı Rewards sayfasında talep edersiniz."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Rewards sayfasını açın ve aylık dağıtımdan sonraki 30 gün içinde Claim Rewards'a basın."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "Bant genişliği. Bağlantınız, VPN, proxy VE veri kazıma hizmetleri satan Mysterium ağı için çıkış düğümü olarak kullanılır. Bir ev IP'sinden çıkan kazıma trafiği, şikâyet çekme olasılığı en yüksek kullanımdır ve düğümünüzün bu üçünden hangisini taşıyacağını seçemezsiniz."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Nodepay uygulamasında günlük check-in."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Nodepay uygulamasını açın ve günlük check-in'i tamamlayın."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Nodepay'in güncel belgeleri, sinyal ödüllerini istemleri yanıtlamak ve sinyal paylaşmak gibi etkin katkılara bağlar."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "Kazançlarının %15'i, ömür boyu"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "Günlük hediye: her 24 saatte bir hediyeyi açın ve rastgele bir ödül kazanın: coin, referans veya indirim."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "Bonus sayfasını açın, hediyeye iki kez tıklayın, ardından Activate düğmesine basın."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "ProxyLite'ın uygulama sözleşmesi, sözleşmeyi sözleşmenin veya Rusya yasalarının ihlali nedeniyle sonlandırırsa panodaki fonları elinde tutmasına izin verir."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "İnternet bağlantısı başına bir Beacon kazanır. Veri merkezi makineleri yalnızca Teneo'nun etkinleştirdiği barındırma sağlayıcılarında, yarı Fragments ile ve puan veya referans bonusu olmadan kazanır. VPN bağlantıları asla kazanmaz."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: her 8 saatte bir Fragments'ınızı güvenceye alın ve çarpanı 3x'e kadar yükseltin. Kaçırılan bir pencere çarpanı düşürür."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Teneo Beacon uygulamasını açın ve Claim and Boost düğmesine dokunun."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon'ın Fragments'ı yalnızca sezonluk çekilişlerde ödül olarak USDC öder, bu yüzden çalıştırmak belirli bir tutar kazandırmaz."
   source: "aa946d8317c0"
@@ -3853,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Cihaz yönetimi için panoda gösterilen ad"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Veri klasörü"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Aracının cihaz kimliğini sakladığı yer, veri biriminin içinde. Olduğu gibi bırakın."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "ABD/AB konumları daha çok kazanır. Her ev bağlantısı kendi ev IP'sini ekler. Koşullar VPN'leri ve proxy'leri yasaklar, bu yüzden bunlar IP eklemenin bir yolu değildir."
   source: "e770f8ea148c"
@@ -3977,8 +4019,8 @@ unmineable.requirements.hosting_note:
   text: "Bu makine bir barındırma bağlantısı bildiriyor. Madencilik yapmadan önce sağlayıcınızın koşullarını kontrol edin. Hetzner Cloud dahil bazı sağlayıcılar bunu yasaklar. Bir kâr tahminine güvenmeden önce gerçek elektrik maliyetlerinizi kontrol edin."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable %1 platform ücreti alır. CashPilot her worker adının sonuna referans kodunu (#awk6-j1z0) ekler; bu da ücretinizi %0.75'e düşürür. Ardından unMineable, madencilik ödüllerinizin %0.25'ini CashPilot'un geliştiricisine öder; %99.25'i sizde kalır. Her coin'in kendi ödeme eşiği vardır, örneğin 0.03 XMR."
-  source: "009c367f43f9"
+  text: "unMineable %1 platform ücreti alır. CashPilot her worker adının sonuna referans kodunu (#cashpilot-club) ekler; bu da ücretinizi %0.75'e düşürür. Ardından unMineable, madencilik ödüllerinizin %0.25'ini CashPilot'un geliştiricisine öder; %99.25'i sizde kalır. Her coin'in kendi ödeme eşiği vardır, örneğin 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "işlem gücü"
   source: "b04a12f6483e"
@@ -4042,6 +4084,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "Günlük check-in: cihaz başına 24 saatte bir check-in yapın ve ekstra UPT için üç kısa reklam izleyin."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "UpRock uygulamasını her cihazda açın ve check-in yapın."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock, sunucuların ve sanal makinelerin uygulamanın ev IP'si için geçerli temel oranını kazanmasını yasaklar."
   source: "73d4e14c0225"
@@ -4309,3 +4357,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Kendinizi adınızla tanıtmadan, herkese açık bir Monero adresiyle madencilik yapabilirsiniz."
   source: "752cbb728aac"
+antgain.description:
+  text: "Henüz doğrulanmadı: AntGain'in ödeme yaptığına dair bağımsız bir kanıt bulamadık, sitesinde veya koşullarında hiçbir şirket adı geçmiyor ve alan adı Eylül 2025 tarihli. AntGain, bağlantınızın ağıyla paylaştığı kullanılmayan bant genişliği için ödeme yapar. Bir ücret yayımlamaz: kazanç talebe ve kaydettiği trafiğe bağlıdır, kazanç kuralları da IP türüne (Mobile, Residential veya Hosting) göre değişebilir. Resmi Docker imajı hesabınızın API anahtarıyla oturum açar ve cihaz kimliğini bir birimde (volume) tutar. Para çekme işlemleri $5'dan itibaren kripto ile, Wallet'ınızda gösterilen ağlarda (örneğin Solana) yapılır.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "Henüz doğrulanmadı. Bant genişliği paylaşımı - yayımlanmış ücret yok, $5'dan itibaren kripto ödemeleri"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API anahtarı"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "Başlangıçta istemciyi güncelle"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "<a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> adresinde oturum açın ve Account Settings içinde <b>API Key</b> alanını bulun. Henüz yoksa <b>Generate API Key</b>'e tıklayın, ardından anahtarı kopyalayın. Bir parola gibi gizli tutun. Anahtarı yeniden oluşturursanız her AntGain konteynerini yeni anahtarla yeniden dağıtın ve birimini koruyun. Hesabınız yok mu? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> üzerinden kaydolun"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "0 olarak bırakın. CashPilotClub'da başlangıç güncellemesi istemciye yazamaz (konteynerde root olarak yazma izni veren bir geçersiz kılma yoktur), bu yüzden 1 yalnızca başarısız bir güncellemeyi günlüğe yazar. AntGain çalışan istemciyi yine de güncelleyebilir."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "API anahtarını AntGain panosundaki Account Settings bölümünden kopyalayın. Her makinenin kendi birimi olmalıdır: AntGain, bir düğümün verilerinin veya Docker biriminin asla başka bir etkin cihaza kopyalanmaması gerektiğini söyler. CashPilotClub ANTGAIN_DOCKER_AUTO_UPDATE değerini 0 yapar, böylece konteyner başlarken sabitlenmiş istemciyi değiştirmez. AntGain çalışan istemciyi yine de güncelleyebilir."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain GB başına ücret veya kazanç rakamı yayımlamaz. Gösterilen trafiğin nakit değeri olmadığını, kazancın talebe ve kaydedilen trafiğe bağlı olduğunu ve bağlı bir düğümün trafiksiz dönemler yaşayabileceğini söyler. $1'lık üst sınır bir ölçüm değil, temkinli bir yer tutucudur. Henüz kendi filomuzda ölçülmedi."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "AntGain panosunda Wallet'ı açın ve Review withdrawal options'ı seçin. Minimum tutar, Solana dahil, para çekme başına $5'dır. Wallet'ın hesabınıza sunduğu ağlardan birini seçin, ardından o ağ için bir cüzdan adresi ve tutarı girin. Ücretler ve işlem süreleri ağa göre değişebilir. Göndermeden önce Wallet'ta gösterilen ayrıntıları kontrol edin; hiçbiri gösterilmiyorsa destek ekibine sorun. İkinci bir talep göndermeden önce History'yi kontrol edin: bir talep bir süre Pending veya Processing durumunda kalabilir."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "Bakiye AntGain'de tutulur; talep üzerine kripto olarak çekilir. Ağ, her para çekme işleminde Wallet'ta gösterilenler arasından seçilir."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "Biri bağlantınızla kaydolup bir istemci başlattığında, Invite Friends başlangıç görevi olarak bir kez $0.70. AntGain bir yüzde yayımlamaz; güncel koşullar hesabınızda gösterilir"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "Yayımlanmış bir şey yok; güncel koşullar hesapta gösterilir"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain barındırma ve veri merkezi adreslerini kabul eder. Bunları Hosting olarak etiketler ve bu etiket hangi kazanç kurallarının geçerli olacağını değiştirebilir. AntGain ücretleri yayımlamaz."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "Bant genişliği. AntGain, talep olduğunda bağlantınızın kullanılmayan internet kapasitesini ağı üzerinden paylaşır. Kimin satın aldığını söylemez."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "Evet. Talep olduğunda başkalarının trafiği bağlantınız üzerinden geçer. AntGain müşterilerinin adını vermez ve trafiği ne için kullandıklarını söylemez."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "Hesabınız (bir e-posta veya Google ya da GitHub ile oturum açma), kaydedilen kullanım ve kazançlar ve referans ilişkilendirmesi. Destek sohbeti (Chatwoot) hesap kimliğinizi, adınızı ve e-posta adresinizi alır. Gizlilik politikası, düğümün cihazınız ve bağlantınız hakkında ne bildirdiğini listelemez ve alanların hizmete göre değiştiğini söyler. İstemci kapalı kaynaktır."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "Gerçek. Başkalarının trafiği sizin IP'niz üzerinden çıkar ve AntGain paylaşımın IP adresinizin itibarını etkileyebileceğini söyler. Yalnızca paylaşma izniniz olan bir bağlantıyı paylaşmanızı ve internet servis sağlayıcınız şüpheli kötüye kullanım bildirirse düğümü durdurmanızı ister."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "Birden fazla hesap hakkında yayımlanmış bir kural yok. Koşullar, AntGain'in limitlerini, hesap kayıtlarını, referans veya doğrulama sistemlerini manipüle etme girişimlerini yasaklar ve AntGain'in kötüye kullanımı araştırmak için katılımı kısıtlamasına veya askıya almasına izin verir. Her birinin kendi kurulumu ve veri birimi olmak üzere birden fazla cihaz çalıştırabilirsiniz; filo sahipleri ve cihaz çiftlikleri sağlayıcı programına yönlendirilir. Hesap veya IP başına yayımlanmış bir cihaz sınırı yoktur. Talep edilecek bir şey yok: kazanç düğüm çalıştığı sürece birikir ve koşullar botlar veya otomatik talep hakkında hiçbir şey söylemez."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain koşullarında, gizlilik politikasında, About veya Contact sayfalarında hiçbir şirket, adres veya yargı yetkisi belirtmez. Tek iletişim yolları bir destek formu ve bir e-posta adresidir."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "antgain.app alan adı 8 Eylül 2025'te kaydedildi."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "Koşullar, internet kapasitenizi kullanıma sunan bir bant genişliği paylaşım hizmetini tanımlar, ancak ne koşullar ne de yardım sayfaları bu kapasiteyi kimin, ne için kullandığını veya bu müşterilerin nasıl kontrol edildiğini söyler."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain yalnızca kripto ile, para çekme başına $5 minimumla öder. Ağlar, ücretler ve işlem süreleri yalnızca hesapta gösterilir ve SSS kullanılabilirliğin değişebileceğini söyler."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "Koşullar ücretlerin, ödeme yöntemlerinin, para çekme eşiklerinin, işlem sürelerinin ve referans koşullarının değişebileceğini söyler ve güncel ayrıntılar için hesaba yönlendirir."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "İstemci yalnızca ikili dosyalar olarak yayımlanır ve gizlilik politikası düğümün cihazınız ve bağlantınız hakkında ne bildirdiğini listelemez. Alanların ve saklama sürelerinin hizmete göre değiştiğini söyler."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain sürüm etiketleriyle kendi çok mimarili Docker imajını yayımlar ve bunu Linux, macOS veya NAS ana makinesinde çalıştırmak için bir kılavuz sunar."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "SSS'ye göre barındırma adresleri Hosting olarak etiketlenir ve bu etiket hangi kazanç kurallarının geçerli olacağını değiştirebilir. Bu adresler reddedilmez."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "Para çekme için yalnızca bir ödeme ağı, bir cüzdan adresi ve bir tutar istenir. Kayıt için bir e-posta ve bir kod ya da Google veya GitHub ile oturum açma yeterlidir."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "En az 5 GB belleğe sahip tek bir NVIDIA GPU üzerinde SRBMiner-Multi ile Ethereum Classic (ETC) kazın. Kryptex ödülleri Bitcoin'e çevirir ve siz para çekme talebinde bulunana kadar bakiyeyi hesabınızda tutar. Kryptex, ETC madenciliğinin ASIC gerektirdiğini söyler ve ETC'nin GPU ile kazılmasını faydasız bulur. CashPilotClub, bu havuzda SRBMiner-Multi ile e-posta ile girişi henüz test etmedi."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "NVIDIA GPU ile Ethereum Classic kazın, hesabınıza Bitcoin olarak bakiye alın"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex hesap e-postası"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "Worker adı"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex hesabınızdaki doğrulanmış e-posta adresi."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Kryptex hesabınızda her makineye farklı bir ad verin. Boşluk veya başka karakter olmadan en fazla 32 Latin harfi ve rakam kullanın."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor GPU'yu ona aktaramaz."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Elektrik hariç, Kryptex'in değil bizim tahminimiz. 2026-12-09 tarihinde ETC ağı yaklaşık 151 TH/s hızındaydı, bir blok yaklaşık her 13.75 saniyede 1.6384 ETC ödüyordu ve ETC yaklaşık $4.66'dan işlem görüyordu. Bu koşullarda 60 MH/s'lik bir kart, %1 havuz ücreti ve %0.65 madenci ücreti düşülmeden önce günde yaklaşık 0.004 ETC, yani yaklaşık $0.02 veya 30 günde yaklaşık $0.57 kazanır. Kazanç hash oranıyla orantılıdır, bu yüzden ayda $1 için yaklaşık 100 MH/s gerekir. Kryptex, ağın yüksek zorluğu nedeniyle ETC'nin GPU ile kazılmasının faydasız olduğunu söyler. Elektrik genellikle kazanılan coinlerden daha pahalıya gelir."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex, Ethereum Classic ödüllerini BTC'ye çevirir ve bakiyeyi hesabınızda tutar. Kryptex üzerinden para çekme talebinde bulunun. Her yöntemin kendi minimum tutarı ve ücreti vardır. Bitcoin Lightning %2 ücret alır ve 0.00001 BTC'den başlar; zincir üstü Bitcoin 0.00003 BTC tutar ve 0.00025 BTC'den başlar."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "Kryptex, çevrilen Bitcoin'i siz çekene kadar hesabınızda tutar. Bunun yerine bir ETC cüzdanına kazan madenciye, bakiye havuz sayfasında belirlenen eşiğe ulaştığında her saat ETC olarak ödeme yapılır ve ağ ücretini Kryptex öder."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "Davet edilen kullanıcılardan Kryptex'in aldığı havuz ücretinin %20'sine kadarı"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "Bonus yok ve davet kazancınızı azaltmaz"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, en az 5 GB belleğe sahip bir NVIDIA GPU (6 GB veya üzeri önerilir) ve NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "Bu makine bir barındırma bağlantısı bildiriyor. Madencilik yapmadan önce sağlayıcınızın koşullarını kontrol edin. Hetzner Cloud dahil bazı sağlayıcılar bunu yasaklar. Bir kâr tahminine güvenmeden önce gerçek elektrik maliyetlerinizi kontrol edin."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi, Kryptex Pool'da %0.65 madenci ücreti alır. Kryptex ayrıca %1'lik bir Ethereum Classic PPS+ havuz ücreti listeler. Para çekme ücretleri yönteme göre değişir."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "işlem gücü"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "Hayır. SRBMiner-Multi madencilik işini Kryptex Pool'a gönderir."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex hesap e-posta adresinizi, worker adınızı, hash oranınızı ve IP adresinizi görür."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "Bazı ağlar ve DNS çözümleyicileri madencilik havuzu bağlantılarını engeller."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "Madencilik yapmadan önce Kryptex hesabınızın e-posta adresini doğrulayın. Kryptex'in koşullarında birden fazla hesap, botlar veya otomasyon hakkında bir kural yoktur. Referans SSS'si kişinin kendi kendini davet etmesini dolandırıcılık olarak tanımlar. Altı ay boyunca oturum açılmayan ve madencilik yapılmayan bir hesap askıya alınabilir, bir yıl sonra da silinebilir."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex, ağın yüksek zorluğu nedeniyle Ethereum Classic'i ekran kartlarıyla kazmanın faydasız olduğunu söyler."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex etkin olmayan hesapları altı ayda askıya alabilir ve bir yılda silebilir."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "Para çekme minimumları ve ücretleri yönteme göre değişir."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex, Ethereum Classic ödüllerinin %1'ini havuz ücreti olarak alır."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi, Ethereum Classic'te hash süresinin %0.65'ini madenci ücreti olarak alır."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "Madenci kapalı kaynaktır, bu yüzden geliştiricisi dışında kimse ne çalıştırdığını denetleyemez."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "Bazı barındırma sağlayıcıları kripto para madenciliğini yasaklar."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "Madenci işi havuza gönderir ve başkasının trafiğini aktarmaz."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi, Ethereum Classic share'lerini Kryptex Pool'a göndermek için yayımlanmış bir TLS uç noktası kullanır."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex, Kryptex hesabı gerektirmeden doğrudan bir madencilik cüzdanına ödeme yapar."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex, otomatik dönüştürme hesabından yapılan para çekme işlemleri için e-posta onayını belgeler."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool, destek mesajımıza yaklaşık beş saat içinde yanıt verdi."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ, bir ABD marka başvurusunda kendisini Kryptex madencilik platformunun arkasındaki şirket olarak tanımlar."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex, madencilik havuzlarını Ağustos 2022'de doğrudan erişime açtı."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "Henüz kanıtlanmadı: bulduğumuz tek ödeme bildirimleri uygulama mağazası yorumları. Trees App, uygulaması çalışırken cihazınızın paylaştığı internet bant genişliği için ödeme yapar. Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir. Trees Research Inc. bu bant genişliğini bağlı şirketi Proxidize Ltd'ye satar; Proxidize de bunu pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme için yeniden satar. Trees Research Inc. ayrıca uygun paylaşımlardan ağaç dikimini finanse eder. Docker imajı ve Linux istemcisi yoktur, bu yüzden CashPilotClub onu dağıtamaz: Windows, macOS veya Android uygulamasını kendiniz kurarsınız. Ağ (IP adresi) başına yalnızca bir cihaz kazanç sağlar. Ödemeler $5'dan itibaren Tremendous üzerinden PayPal, Cash App, Venmo, ön ödemeli kartlar, hediye kartları veya bazı bölgelerde banka hesabına yapılır.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "Henüz kanıtlanmadı. Bant genişliği paylaşım uygulaması - masaüstünde $0.10/GB, Tremendous ile minimum $5"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir ve kazancın internet hızına ve bölgenizdeki talebe bağlı olduğunu söyler. Bu ücretle ayda $3, 30 GB demektir. Sitenin llms.txt dosyası cihaz başına ayda $10-30 iddia eder; bu, yayımlanan ücretle ayda 100-300 GB gerektirir. Kendi filomuzda ölçülmedi. Bazı Google Play yorumcuları bu üst sınırdan fazlasını bildiriyor (örneğin bir ayda $7), ancak bu rakamlar $2 kayıt bonusunu ve referans kazançlarını içeriyor olabilir."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "Bakiye $5'a ulaştığında ödemeyi uygulamada veya dashboard.trees.app adresindeki Balance sayfasında talep edin. Trees App ilk ödemeyi 1-3 iş günü içinde elle inceler; sonrakiler genellikle hemen veya 24 saat içinde işlenir. Ödeme, \"Trees App via Tremendous\" göndericisinden bir Tremendous e-postası olarak gelir. Redeem'e tıklayın ve PayPal, Cash App, Venmo, ön ödemeli kart, hediye kartı veya bazı bölgelerde banka havalesini seçin. Bir işlem ücreti uygulanır; sabit değildir, yönteme ve bölgeye bağlıdır ve Tremendous onaylamadan önce bunu gösterir."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "Bakiye Trees Research Inc. tarafından tutulur ve talep üzerine Tremendous üzerinden USD olarak ödenir. Cüzdan adresi olmadığından gösterilecek zincir üstü bakiye yoktur."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "Davet edilenin kazancının ömür boyu %10'u, ayrıca davet edilen ilk ödemesini çektiğinde $2"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 kayıt bonusu"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "Bant genişliği. Trees Research Inc. bunu bağlı şirketi Proxidize Ltd'ye satar; Proxidize de erişimi pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme gibi kullanımlar için kurumsal müşterilere yeniden satar."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "Evet. Cihazınız bir proxy ağında düğüm olur ve web siteleri Proxidize müşterilerinin trafiğini sizin IP adresinizden geliyor olarak görür."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "E-posta, oturum açma token'ı, ödeme yöntemi ve referans kodları; cihaz modeli, işletim sistemi, benzersiz cihaz tanımlayıcıları, IP adresi, MAC adresi ve bağlantı ölçümleri; oturum zamanları, çökme günlükleri ve tanılama verileri. Herkese açık IP'niz ve takma adlı bir hesap kimliği (örneğin karma değeri alınmış bir e-posta) Proxidize Ltd'ye gider ve gizlilik politikası, ABD eyalet yasalarının bunu kişisel bilgilerin satışı sayabileceğini söyler. Yasal ad, doğum tarihi, adres, vergi ve resmî kimlik bilgileri gerektiğinde toplanır."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "Gerçek. Müşteri trafiği sizin IP'niz üzerinden çıkar; bu nedenle web siteleri sizi engelleyebilir veya güvenlik doğrulamaları gösterebilir, internet servis sağlayıcınız da kötüye kullanım bildirimleri gönderebilir. Koşullar, bazı internet servis sağlayıcılarının, ev sahiplerinin ve işverenlerin bant genişliği paylaşımını veya proxy kullanımını kısıtladığı konusunda uyarır ve onların kurallarına uymayı sizin sorumluluğunuza bırakır."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "Kişi başına bir hesap, 18 yaş ve üzeri: başkası adına hesap yok, yinelenen hesap yok, hesap paylaşmak veya satmak yok. Bir hesap altında birden fazla cihaz çalışabilir, ancak ağ (IP adresi) başına yalnızca biri kazanç sağlar. Kendi kendine referans, bot veya referans için satın alınmış hesap yok. Cihazlar size ait ya da sizin kontrolünüzde olmalıdır. Koşullar; konumunuzu, kimliğinizi, cihazınızı veya trafiğinizi yanlış göstermek için kullanılan VPN'leri, sanal makineleri, emülatörleri, cihaz çiftliklerini ve otomatik araçları yasaklar. Otomatik talep edilecek bir şey yok: her ödeme elle talep edilir."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "Her para çekme işleminde sabit olmayan, yönteme ve bölgeye bağlı bir işlem ücreti ödenir."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "İlk ödeme elle incelenir ve 1-3 iş günü sürer."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "Koşullar; hatalar, dolandırıcılık, geçersiz etkinlik, manipülasyon veya koşulların herhangi bir ihlali durumunda Trees App'in ödülleri alıkoymasına, geri almasına veya iptal etmesine izin verir."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "Koşullar, bir cihazı veya konumu yanlış göstermek için kullanılan VPN'leri, sanal makineleri, emülatörleri, cihaz çiftliklerini ve otomatik araçları yasaklar."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "Yardım merkezine göre her cihaz farklı bir ağda (IP adresi) olmalıdır, bu yüzden ağ başına yalnızca bir cihaz çalışır."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "Koşullar, Trees App'in müşteri doğrulaması ve istek kaydı kullandığını söyler, ancak Proxidize müşterilerinin nasıl kontrol edildiğini söylemez."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "Gizlilik politikası cihaz tanımlayıcılarını ve MAC adresini listeler, IP'nizi ve karma değeri alınmış bir hesap kimliğini Proxidize Ltd'ye gönderir ve ABD eyalet yasalarının bunu kişisel bilgilerin satışı sayabileceğini söyler."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "Koşullar, ödemeler için makul ölçüde istenen her türlü kimlik veya vergi bilgisinin verilmesini zorunlu kılar."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "Gizlilik politikası, gerektiğinde resmî kimlik bilgilerini ve yaptırım taramasını listeler."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "Sitenin llms.txt dosyası cihaz başına ayda $10-30 iddia eder. Yardım merkezinin $0.10/GB ücretiyle bu, ayda 100-300 GB paylaşım gerektirir."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Birkaç Google Play yorumcusu, kazancın ilk ödemeden sonra veya $5 minimuma yaklaşıldığında belirgin şekilde yavaşladığını söylüyor."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "trees.app alan adı Mart 2025'te kaydedildi."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Birkaç Google Play yorumcusu Temmuz ile Aralık 2026 arasında ödeme aldığını söylüyor, örneğin \"already cashed out 7 bucks in one month\" (2 Kasım) ve \"made $5 in three days and cashed out\" (18 Temmuz)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "Ödemeler $5'dan başlar ve PayPal'a, bir banka hesabına veya hediye kartlarına gönderilebilir."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "Koşullar alıcıyı (Proxidize Ltd) ve müşterilerinin pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme gibi kullanımlarını belirtir."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "Koşullar işletmeciyi belirtir: New York'ta adresi olan, Delaware merkezli bir şirket olan Trees Research Inc."
+  source: "179bbd1d9e0f"

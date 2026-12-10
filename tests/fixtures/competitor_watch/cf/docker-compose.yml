@@ -1,0 +1,5 @@
+services:
+  Honeygain:
+    image: honeygain/honeygain
+  Portainer:
+    image: portainer

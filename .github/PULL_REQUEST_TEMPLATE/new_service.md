@@ -11,10 +11,13 @@ The README table and the guide are generated — do not hand-edit them.
 
 ## Checklist
 
+- [ ] Started with `python scripts/new_service.py <category> <slug> --name "Name"`, no `TODO(scaffold)` left
 - [ ] `services/<category>/<slug>.yml` follows `services/_schema.yml`
+- [ ] `terms` block: the provider's terms page, the date read, and the VM verdict (with the clause quoted when it is `refused` or `ambiguous`)
+- [ ] `python scripts/check_catalog_intake.py` passes
 - [ ] Includes a `cashout` section (mandatory — how does a user get paid?)
 - [ ] `referral.signup_url` is set, **with the referral code included**
-- [ ] Guide generated: `python scripts/new_service_stub.py <slug>`
+- [ ] Guide redrawn from the filled entry: `python scripts/new_service_stub.py <slug> --force`
 - [ ] README regenerated: `python scripts/generate_readme_tables.py`
 - [ ] Optional: a collector in `app/collectors/` + a contract fixture in
       `tests/fixtures/collectors/<slug>.json`

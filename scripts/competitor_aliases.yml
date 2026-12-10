@@ -1,0 +1,46 @@
+# What the rival catalogues' labels mean to CashPilot (scripts/competitor_watch.py).
+#
+# Every key is folded to lowercase letters and digits before it is compared, so
+# "EarnFm_Client", "earnfm-client" and "EARNFMCLIENT" are one key.
+# A rival label that matches one of our slugs or names needs no line here.
+
+# A rival's label for a provider we list under another name: label -> our slug,
+# or a list of our slugs when one container runs several providers.
+same_as:
+  mystnode: mysterium
+  pawns: iproyal
+  iproyalspawns: iproyal
+  earnfmclient: earnfm
+  earnfmfleetshare: earnfm
+  packetstreampsclient: packetstream
+  ebesucherchrome: ebesucher
+  # InternetIncome's one container runs both extensions.
+  depinchromeextensions: [grass, gradient]
+  urnetworkmesominer: urnetwork
+  titannetwork: titan
+
+# Providers a rival ships that we decided not to list (yet), with the reason.
+# They show in the table and never raise an issue. Take a line out when the
+# reason no longer holds: the provider can be raised again, but the next run
+# opens an issue only if none was ever opened for it. It does not reopen a
+# closed one or open a second one.
+known:
+  adnade: "refused: an autosurf model next to ad fraud (docs/discontinued-services.md)"
+  netyield: "held: its terms are an unfilled legal template that names no company"
+  bearshare: "dead: bearshare.app serves a registrar page (docs/discontinued-services.md)"
+
+# Containers that are not earning providers: proxies, updaters, dashboards and
+# the claim sidecars that run beside a provider.
+not_providers:
+  - tun
+  - tun2socks
+  - watchtower
+  - watchtower-igm
+  - earnfm-watchtower
+  - packetstream-watchtower
+  - sockguard-igm
+  - portainer
+  - webserver
+  - honeygain-pot
+  - packetshare-pot
+  - bearshare-pot

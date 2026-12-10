@@ -89,6 +89,9 @@ commit_parsers = [
   { message = "^(docs: regenerate CHANGELOG\\.md|chore\\(compose\\): pin the examples to )", skip = true },
   { message = "^feat", group = "Features" },
   { message = "^fix", group = "Fixes" },
+  # The dashboard's update banner depends on this group: app/update_check.py
+  # reads a "### Security" heading in the release body to show that release at
+  # once instead of after its weekly pause. Do not rename or merge the group.
   { message = "^security", group = "Security" },
   { message = "^perf", group = "Performance" },
   { message = "^refactor", group = "Refactoring" },

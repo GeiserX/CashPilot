@@ -1275,7 +1275,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
   async function setLayerRuntime(workerId, slug, service, choice, running) {
     const name = choice === 'gvisor' ? t('layers.runtime.gvisor') : t('layers.runtime.runc');
-    if (running && !confirm(t('layers.earner.confirm', { service, runtime: name }))) return;
+    if (running && !await CP.askConfirm(t('layers.earner.confirm', { service, runtime: name }))) return;
     if (_layerBusy[workerId] && _layerBusy[workerId].busy) return;
     _layerBusy[workerId] = { busy: t('layers.earner.saving', { service }) };
     loadFleet();
@@ -1319,7 +1319,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   async function moveBehindFence(workerId, slug, service) {
-    if (!confirm(t('fleet.unfenced.confirm', { service }))) return;
+    if (!await CP.askConfirm(t('fleet.unfenced.confirm', { service }))) return;
     _fenceSwitch[workerId] = { busy: t('fleet.unfenced.moving', { service }) };
     loadFleet();
     try {
@@ -1334,7 +1334,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   async function enableFence(workerId, name) {
-    if (!confirm(t('fleet.fence.confirm', { name }))) return;
+    if (!await CP.askConfirm(t('fleet.fence.confirm', { name }))) return;
     _fenceSwitch[workerId] = { busy: t('fleet.fence.turning_on') };
     loadFleet();
     let slugs;
@@ -1575,7 +1575,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const after = desktop
       ? t('fleet.remove.after_desktop')
       : t('fleet.remove.after_worker');
-    if (!confirm(`${t('fleet.remove.confirm', { name })}${which}\n\n${after}`)) return;
+    if (!await CP.askConfirm({ text: `${t('fleet.remove.confirm', { name })}${which}\n\n${after}`, ok: t('fleet.row.remove'), danger: true })) return;
     try {
       await CP.api(`/api/workers/${workerId}`, { method: 'DELETE' });
       CP.toast(t('fleet.remove.done', { name }), 'success');
@@ -2740,7 +2740,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         const [pid, wid, slug] = btn.dataset.copy.split(':');
         const base = `/api/proxies/${pid}/copies/${wid}/${encodeURIComponent(slug)}`;
         if (btn.dataset.cmd === 'remove') {
-          if (!confirm(t('fleet.copy.remove_confirm', { slug }))) return;
+          if (!await CP.askConfirm({ text: t('fleet.copy.remove_confirm', { slug }), danger: true })) return;
           const out = await CP.api(base, {method: 'DELETE'});
           // 202: the worker is slow, not failing. The row shows "removing…" until it confirms.
           if (out && out.status === 'removing') CP.toast(t('fleet.copy.removing', { slug }), 'info');
@@ -2760,13 +2760,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
                 const offer = JSON.stringify(Object.entries(expected_containers).sort());
                 if (approved.has(offer)) throw err;
                 const copies = Object.entries(expected_containers).map(([service, id]) => `${service} (${id})`);
-                if (!confirm(t('fleet.copy.replace_many', { box: workerName(Number(wid)), list: copies.join('\n'), slug }))) return;
+                if (!await CP.askConfirm(t('fleet.copy.replace_many', { box: workerName(Number(wid)), list: copies.join('\n'), slug }))) return;
                 approved.add(offer);
                 body = {expected_containers, group_approval};
               } else {
                 const current = err.refusal && err.refusal.current_container;
                 if (err.code !== 'deploy_target_changed' || !/^[a-f0-9]{64}$/.test(current) || approved.has(current)) throw err;
-                if (!confirm(t('fleet.copy.replace_one', { id: current.slice(0, 12), slug, box: workerName(Number(wid)) }))) return;
+                if (!await CP.askConfirm(t('fleet.copy.replace_one', { id: current.slice(0, 12), slug, box: workerName(Number(wid)) }))) return;
                 approved.add(current);
                 body = {expected_container: current};
               }
@@ -2780,7 +2780,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         const p = _proxies.find((x) => String(x.id) === id);
         if (btn.dataset.act === 'edit') { editForm(p); reveal('proxy-form-box'); return; }
         if (btn.dataset.act === 'delete') {
-          if (!confirm(t('fleet.proxy.delete_confirm', { name: p.name }))) return;
+          if (!await CP.askConfirm({ text: t('fleet.proxy.delete_confirm', { name: p.name }), ok: t('fleet.proxy.delete'), danger: true })) return;
           await CP.api(`/api/proxies/${id}`, {method: 'DELETE'});
         } else if (btn.dataset.act === 'reset') {
           await CP.api(`/api/proxies/${id}/reset-usage`, {method: 'POST'});

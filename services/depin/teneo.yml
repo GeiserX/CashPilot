@@ -160,3 +160,19 @@ rating:
     kind: terms
     source: https://teneo-protocol.ai/beacon/cli
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Claim and Boost: every 8 hours, bank your Fragments and raise the multiplier up to 3x. A missed window lowers it."
+  how: "Open the Teneo Beacon app and tap Claim and Boost."
+  window: rolling
+  hours: 8
+  claim: app
+  source: https://teneo-protocol.ai/blog/how-to-run-teneo-beacon-effectively
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: forbidden
+    source: https://legal.teneo.pro/terms
+    clause: "you agree not to modify, copy, frame, scrape, rent, lease, loan, sell, distribute, or create derivative works based on our Services"
+    checked: "2026-12-09"

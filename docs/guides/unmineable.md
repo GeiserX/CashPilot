@@ -2,7 +2,7 @@
 
 > **Category:** Mining | **Status:** Beta
 >
-> **Website:** [unmineable.com](https://unmineable.com/?ref=awk6-j1z0)
+> **Website:** [unmineable.com](https://unmineable.com/?ref=cashpilot-club)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -14,9 +14,10 @@ account. Keep your wallet keys and recovery phrase in your wallet.
 
 ## Our referral code is on every worker
 
-Every worker CashPilot deploys logs in as `COIN:ADDRESS.WORKER#awk6-j1z0`. The
+Every worker CashPilot deploys logs in as `COIN:ADDRESS.WORKER#cashpilot-club`. The
 part after the `#` is CashPilot's unMineable referral code. You cannot remove
-it from the catalog entry.
+it from the catalog entry. A worker deployed with an earlier CashPilot release
+keeps its old referral code until you redeploy it.
 
 - With the code, unMineable lowers your platform fee from 1% to 0.75%. You keep
   99.25% of your mining rewards.

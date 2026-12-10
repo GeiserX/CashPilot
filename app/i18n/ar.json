@@ -1875,6 +1875,50 @@
     "text": "عنوان URL للعامل يشير إلى عنوان loopback أو link-local أو غير محدد",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "نص الطلب",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, zero {لا عمليات.} one {عملية واحدة.} two {عمليتان.} few {# عمليات.} many {# عملية.} other {# عملية.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "تنزيل openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "تجلب السكربتات والوكلاء المخطط نفسه باستخدام مفتاح API الخاص بالمسؤول:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "الصفحات وتسجيل الدخول",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "مرجع API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "مجموعات نقاط النهاية",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "كل نقطة نهاية يجيب عنها خادم CashPilotClub هذا، مقروءة من مخطط OpenAPI الخاص به. لا يمكن فتح هذه الصفحة والمخطط إلا للمالك ولمفتاح API الخاص بالمسؤول.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "المعلمات",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "مطلوب",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "مرجع API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "النشر على أي حال؟",
     "source": "816a7b90cc85"
@@ -1886,6 +1930,18 @@
   "app.api.network_error": {
     "text": "خطأ في الشبكة — هل الخادم يعمل؟",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "حذف",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "موافق",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "للتأكيد، اكتب {name}",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "الآلات",
@@ -2110,6 +2166,10 @@
   "app.banner.update": {
     "text": "الإصدار CashPilot {latest} متاح — أنت تشغّل الإصدار {current}.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "يُصلح CashPilotClub {version} مشكلة أمنية. أنت تستخدم {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "إضافة إلى الحساب",
@@ -7651,6 +7711,10 @@
     "text": "app/themes.json: يجب أن تكون السمة الافتراضية واحدة من السمات، ويجب أن تكون المعرّفات فريدة",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "لا توجد قائمة إصدارات في الرد",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "لا يوجد وسم إصدار في الرد",
     "source": "ad97e8480d94"
@@ -11958,6 +12022,14 @@
   "service_detail.plain_link_title": {
     "text": "افتح موقع المزود بدون رمز إحالة",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "مرجع API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "كل نقاط النهاية، ومخطط OpenAPI الذي تجلبه السكربتات باستخدام مفتاح API الخاص بالمسؤول.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "اعرف المزيد: ما الذي يفعله زر التحديث",

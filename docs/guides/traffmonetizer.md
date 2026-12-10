@@ -78,3 +78,10 @@ Choose a worker with a residential IP. In the CashPilot web UI, open **Catalog**
 |----------|-------|:--------:|:------:|-------------|
 | `TRAFFMONETIZER_TOKEN` | Token | Yes | Yes | The `authToken` value in your browser's Local Storage at app.traffmonetizer.io |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | No | No | Name displayed in dashboard for device management (default: `cashpilot-{hostname}`) |
+| `HOME` | Data folder | No | No | Where the agent keeps its device id, inside the data volume. Leave it as it is (default: `/var/lib/tm`) |
+
+### Device id
+
+The agent keeps its device id in `$HOME/.config/traffmonetizer/cli_device_ids.json`. CashPilot sets `HOME=/var/lib/tm` and mounts the `traffmonetizer-data` volume there, as Traffmonetizer's own [Docker Hub page](https://hub.docker.com/r/traffmonetizer/cli_v2) does, so the device keeps its id across image updates and redeploys. Each extra copy on a worker gets its own volume (`traffmonetizer-data-2`, `-3`, ...) and its own device id. Removing a copy removes its volume.
+
+Copies deployed before the volume existed kept the id in the container itself, so every update registered a new device. The first redeploy after the upgrade creates the volumes, and each copy registers as a new device once. After that it keeps its id. Remove the old offline devices in the Traffmonetizer dashboard if you want a tidy list.

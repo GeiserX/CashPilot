@@ -1875,6 +1875,50 @@
     "text": "L'URL del worker punta a un indirizzo loopback/link-local/non specificato",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Corpo della richiesta",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# operazione.} other {# operazioni.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Scarica openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Script e agenti ottengono lo stesso schema con la chiave API di amministrazione:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Pagine e accesso",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Riferimento API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Gruppi di endpoint",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Tutti gli endpoint a cui risponde questo server CashPilotClub, letti dal suo schema OpenAPI. Solo il proprietario e la chiave API di amministrazione possono aprire questa pagina e lo schema.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parametri",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "obbligatorio",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Riferimento API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Distribuire comunque?",
     "source": "816a7b90cc85"
@@ -1886,6 +1930,18 @@
   "app.api.network_error": {
     "text": "Errore di rete — il server è in esecuzione?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "Elimina",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Per confermare, digita {name}",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "Macchine",
@@ -2110,6 +2166,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest} è disponibile — stai usando la versione {current}.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} corregge un problema di sicurezza. Stai usando {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "Aggiungi all'account",
@@ -7651,6 +7711,10 @@
     "text": "app/themes.json: il valore predefinito deve essere uno dei temi e gli id devono essere unici",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "nessun elenco di release nella risposta",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "nessun tag di rilascio nella risposta",
     "source": "ad97e8480d94"
@@ -11958,6 +12022,14 @@
   "service_detail.plain_link_title": {
     "text": "Apri il sito del provider senza codice referral",
     "source": "799ad0268d41"
+  },
+  "settings.about.api_link": {
+    "text": "Riferimento API",
+    "source": "484ee9bb6e51"
+  },
+  "settings.about.api_note": {
+    "text": "Tutti gli endpoint, e lo schema OpenAPI che gli script ottengono con la chiave API di amministrazione.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Scopri di più: cosa fa il pulsante di aggiornamento",

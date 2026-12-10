@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: ステーキングした CLORE が毎日報酬を生み、7 日後に受け取れます。各報酬はその 30 日後に失効します。"
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Proof of Holding ページを開き、週に 1 回ほど Claim を押してください。"
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "あなたのマシンの GPU 計算時間です。"
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "デバイスで共有を続けるか、支払いを申請してください。JumpTask モードでは残高が変わらないのは正常なので、このリマインダーをミュートしてください。"
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: 1 日 1 回のランダムなクレジット賞品です。その日に 1 MB 以上共有している必要があります。"
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Honeygain のダッシュボードを開き、Open Lucky Pot を押してください。"
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "帯域。Honeygain は、ビジネス顧客向けの Web インテリジェンス、コンテンツ配信、市場調査のトラフィックをあなたの回線経由で流します。"
   source: "471315c8b509"
@@ -2204,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "MystNodes アカウントのメールアドレスとパスワードを使用してください(<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> と同じです)。"
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "ノードが 5 MYST を稼いだ友だち 1 人につき 5 MYST(住宅用 IP のみ)"
-  source: "5b851641f2a7"
+  text: "条件を満たした友達の月間収益の1%〜5%（レベルによる。その月に14日間稼働すると条件を満たします。住宅用IPのみ）"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "あなたのノードが最初の 5 MYST を稼いだ時点で 5 MYST(住宅用 IP、mystnodes.com でノードを登録済み)"
-  source: "0368a5944c49"
+  text: "最初の1か月の収益に5%のボーナス（住宅用IPのみ）"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "先月の MystNodes 報酬を受け取ってください"
   source: "2d467a0c60a5"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Rewards ページを開き、ポイントを MYST に交換してください。"
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: 毎月ポイントが MYST プールの分配分に変わり、Rewards ページで受け取ります。"
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Rewards ページを開き、毎月の配布から 30 日以内に Claim Rewards を押してください。"
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "帯域です。あなたの回線は Mysterium ネットワークの出口ノードとして使われ、このネットワークは VPN、プロキシ、そしてデータスクレイピングのサービスを販売しています。住宅用 IP から出ていくスクレイピングのトラフィックは最も苦情を招きやすい用途で、ノードがこの 3 つのどれを運ぶかは選べません。"
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Nodepay アプリでの毎日のチェックインです。"
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Nodepay アプリを開き、毎日のチェックインを完了してください。"
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "Nodepay の現在のドキュメントでは、シグナル報酬は、プロンプトへの回答やシグナルの共有といった能動的な貢献に結び付けられています。"
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "紹介した人の収益の 15% を生涯にわたって"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "デイリーギフト: 24 時間ごとにギフトを開くと、コイン、紹介、割引のいずれかがランダムで当たります。"
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "ボーナスページを開き、ギフトを 2 回クリックしてから Activate を押してください。"
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "ProxyLite のアプリ契約では、契約またはロシアの法律への違反を理由に契約を終了した場合、ProxyLite がダッシュボードの資金を保持できるとされています。"
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "収益を得られる Beacon は、インターネット回線 1 つにつき 1 台です。データセンターのマシンは、Teneo が有効にしたホスティングプロバイダーでのみ収益を得られ、Fragments は半分で、ポイントや紹介ボーナスはありません。VPN 接続では一切収益を得られません。"
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: 8 時間ごとに Fragments を確保し、倍率を最大 3x まで上げます。受け取りの時間枠を逃すと倍率が下がります。"
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Teneo Beacon アプリを開き、Claim and Boost をタップしてください。"
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon の Fragments が USDC になるのはシーズンごとの抽選の賞金としてだけなので、動かしていても決まった額は得られません。"
   source: "aa946d8317c0"
@@ -3853,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "デバイス管理のためにダッシュボードに表示される名前"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "データフォルダー"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "エージェントがデバイス ID を保存する場所で、データボリューム内にあります。変更せずにそのままにしてください。"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "米国/EU の所在地のほうが多く稼ぎます。家庭用回線ごとに、それぞれの住宅用 IP が加わります。利用規約で VPN とプロキシは禁止されているため、それらで IP を増やすことはできません。"
   source: "e770f8ea148c"
@@ -3977,8 +4019,8 @@ unmineable.requirements.hosting_note:
   text: "このマシンはホスティング回線と報告されています。マイニングを始める前に、プロバイダーの利用規約を確認してください。Hetzner Cloud など、マイニングを禁止しているプロバイダーもあります。利益の見積もりを当てにする前に、実際の電気代を確認してください。"
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable は 1% のプラットフォーム手数料を取ります。CashPilot はすべてのワーカー名の後ろに紹介コード(#awk6-j1z0)を付けるため、手数料は 0.75% に下がります。その後、unMineable はあなたのマイニング報酬の 0.25% を CashPilot のメンテナーに支払い、あなたは 99.25% を受け取ります。コインごとに支払いしきい値があり、たとえば 0.03 XMR です。"
-  source: "009c367f43f9"
+  text: "unMineable は 1% のプラットフォーム手数料を取ります。CashPilot はすべてのワーカー名の後ろに紹介コード(#cashpilot-club)を付けるため、手数料は 0.75% に下がります。その後、unMineable はあなたのマイニング報酬の 0.25% を CashPilot のメンテナーに支払い、あなたは 99.25% を受け取ります。コインごとに支払いしきい値があり、たとえば 0.03 XMR です。"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "コンピュート"
   source: "b04a12f6483e"
@@ -4042,6 +4084,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "デイリーチェックイン: デバイスごとに 24 時間に 1 回チェックインし、短い広告を 3 本見ると UPT が追加でもらえます。"
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "各デバイスで UpRock アプリを開き、チェックインしてください。"
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "UpRock は、サーバーと仮想マシンがアプリの住宅用基本レートで報酬を得ることを禁止しています。"
   source: "73d4e14c0225"
@@ -4309,3 +4357,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "名前で身元を明かさずに、公開 Monero アドレスでマイニングできます。"
   source: "752cbb728aac"
+antgain.description:
+  text: "未検証です: AntGain が支払いを行うという独立した証拠は見つかっておらず、サイトにも利用規約にも会社名が一切記載されておらず、ドメインは 2025 年 9 月からです。AntGain は、あなたの回線がそのネットワークと共有する余った帯域に対して支払います。レートは公開されていません: 収益は需要と記録されたトラフィックによって決まり、収益のルールは IP の種類(Mobile、Residential、Hosting)によって異なることがあります。公式の Docker イメージはアカウントの API キーでサインインし、デバイスの識別情報をボリュームに保持します。出金は暗号資産で $5 からで、Solana など、Wallet に表示されるネットワークで行います。\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "未検証です。帯域共有 - レートは非公開、暗号資産で $5 から支払い"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API キー"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "起動時にクライアントを更新"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "<a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> にサインインし、Account Settings で <b>API Key</b> を探します。まだない場合は <b>Generate API Key</b> をクリックしてから、コピーしてください。パスワードと同じように、他人には教えないでください。再生成した場合は、すべての AntGain コンテナを新しいキーで再デプロイし、ボリュームはそのまま残してください。アカウントをお持ちでない場合は、<a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> から登録してください"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "0 のままにしてください。CashPilotClub では、起動時の更新はクライアントに書き込めません(コンテナには root としての書き込みの上書き設定がありません)。そのため 1 にしても、更新の失敗がログに記録されるだけです。AntGain は実行中のクライアントを引き続き更新できます。"
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "AntGain のダッシュボードの Account Settings から API キーをコピーします。マシンごとに専用のボリュームが必要です: AntGain は、ノードのデータや Docker ボリュームを、稼働中の別のデバイスに決してコピーしないよう求めています。CashPilotClub は ANTGAIN_DOCKER_AUTO_UPDATE を 0 に設定するため、コンテナは起動時に固定されたクライアントを置き換えません。AntGain は実行中のクライアントを引き続き更新できます。"
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain は GB あたりのレートも収益の数字も公開していません。表示されるトラフィックは現金価値ではなく、収益は需要と記録されたトラフィックによって決まり、接続中のノードでもトラフィックがない期間があり得るとしています。$1 の上限は慎重に置いた仮の値で、測定値ではありません。まだ私たち自身のフリートでは測定していません。"
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "AntGain のダッシュボードで Wallet を開き、Review withdrawal options を選びます。最低額は出金ごとに $5 で、Solana も同じです。Wallet があなたのアカウントに提示するネットワークから一つを選び、そのネットワークのウォレットアドレスと金額を入力します。手数料と処理時間はネットワークによって異なることがあります。送信する前に Wallet に表示される詳細を確認し、何も表示されない場合はサポートに問い合わせてください。二度目の申請を送る前に History を確認してください: 申請はしばらく Pending や Processing のままになることがあります。"
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "残高は AntGain が保管し、申請時に暗号資産で出金されます。ネットワークは、Wallet に表示されるものから出金ごとに選びます。"
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "誰かがあなたのリンクから登録してクライアントを起動すると、Invite Friends の入門タスクとして $0.70 が一度だけ支払われます。AntGain は割合を公開していません。現在の条件はアカウント内に表示されます"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "公開されていません。現在の条件はアカウント内に表示されます"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain はホスティングとデータセンターのアドレスを受け付けます。これらには Hosting のラベルが付き、そのラベルによって適用される収益のルールが変わることがあります。AntGain はレートを公開していません。"
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "帯域。AntGain は需要があるときに、あなたの回線の余ったインターネット容量を自社のネットワークを通じて共有します。誰が購入しているかは明らかにしていません。"
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "はい。需要があるときは、他者のトラフィックがあなたの回線を通ります。AntGain は顧客の名前も、そのトラフィックを何に使うかも明らかにしていません。"
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "あなたのアカウント(メールアドレス、または Google か GitHub でのサインイン)、記録された使用量と収益、紹介の帰属情報。サポートチャット(Chatwoot)には、アカウント ID、名前、メールアドレスが渡ります。プライバシーポリシーには、ノードがあなたのデバイスと回線について何を報告するかが記載されておらず、項目はサービスによって異なるとされています。クライアントはクローズドソースです。"
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "あります。他者のトラフィックがあなたの IP から出ていき、AntGain も、共有によって IP アドレスの評判に影響が出る可能性があるとしています。共有を許可されている回線だけを共有し、インターネットプロバイダーから不正利用の疑いを報告されたらノードを停止するよう求めています。"
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "複数アカウントについての公開されたルールはありません。利用規約では、AntGain の制限、集計、紹介、検証の仕組みを操作しようとすることを禁じており、不正利用を調査するために AntGain が参加を制限または停止できるとしています。デバイスごとに専用のセットアップとデータボリュームを用意すれば、複数のデバイスを動かせます。フリートの所有者やデバイスファームはプロバイダープログラムに案内されます。アカウントごとや IP ごとのデバイス数の上限は公開されていません。受け取り操作は不要です: ノードが動いている間に収益が貯まり、利用規約にはボットや自動受け取りについての記載はありません。"
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain は、利用規約、プライバシーポリシー、About や Contact のページのどこにも、会社名、住所、管轄を記載していません。連絡先はサポートフォームとメールアドレスだけです。"
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "antgain.app のドメインは 2025 年 9 月 8 日に登録されました。"
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "利用規約は、あなたのインターネット容量を提供する帯域共有サービスについて説明していますが、利用規約にもヘルプページにも、誰がその容量を使うのか、何のためか、そうした顧客をどう審査するのかは書かれていません。"
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain の支払いは暗号資産のみで、出金ごとの最低額は $5 です。ネットワーク、手数料、処理時間はアカウント内でしか表示されず、FAQ では利用できるかどうかは変わることがあるとしています。"
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "利用規約では、レート、支払い方法、出金のしきい値、処理時間、紹介の条件は変更されることがあるとされ、最新の詳細はアカウントで確認するよう案内しています。"
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "クライアントはバイナリでのみ公開されており、プライバシーポリシーには、ノードがあなたのデバイスと回線について何を報告するかが記載されていません。項目と保存期間はサービスによって異なるとしています。"
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain はバージョンタグ付きのマルチアーキテクチャ Docker イメージを独自に公開しており、Linux、macOS、NAS のホストで動かすためのガイドもあります。"
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "FAQ によると、ホスティングのアドレスには Hosting のラベルが付き、そのラベルによって適用される収益のルールが変わることがあります。拒否はされません。"
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "出金で求められるのは、支払いネットワーク、ウォレットアドレス、金額だけです。登録はメールアドレスとコード、または Google か GitHub でのサインインで行えます。"
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "メモリが 5 GB 以上の NVIDIA GPU 1 枚で、SRBMiner-Multi を使って Ethereum Classic (ETC) をマイニングします。Kryptex は報酬を Bitcoin に換え、出金を申請するまで残高をあなたのアカウントで保有します。Kryptex は、ETC のマイニングには ASIC が必要だとし、GPU での ETC マイニングは無意味だとしています。CashPilotClub は、このプールで SRBMiner-Multi を使ったメールアドレスでのログインをまだテストしていません。"
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "NVIDIA GPU で Ethereum Classic をマイニングし、Bitcoin でアカウント残高を受け取る"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex アカウントのメールアドレス"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "ワーカー名"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex アカウントの確認済みメールアドレスです。"
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Kryptex アカウント内で、マシンごとに別の名前を付けてください。ラテン文字と数字で 32 文字まで使えます。スペースやその他の文字は使えません。"
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor では GPU をこのサービスに渡せません。"
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Kryptex の数字ではなく私たちの見積もりで、電気代は含みません。2026-12-09 時点で、ETC ネットワークのハッシュレートは約 151 TH/s、ブロック報酬は約 13.75 秒ごとに 1.6384 ETC、ETC の価格は約 $4.66 でした。この条件で 60 MH/s のカードは一日に約 0.004 ETC、約 $0.02、30 日で約 $0.57 を稼ぎます。これは 1% のプール手数料と 0.65% のマイナー手数料を引く前の額です。収益はハッシュレートに比例するため、月 $1 には約 100 MH/s が必要です。Kryptex は、ネットワークの難易度が高いため GPU での ETC マイニングは無意味だとしています。通常は、電気代が得られるコインの額を上回ります。"
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "Lightning で 0.00001 BTC(他の方法は異なります)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex は Ethereum Classic の報酬を BTC に換え、残高をあなたのアカウントで保有します。出金は Kryptex で申請してください。方法ごとに最低額と手数料が異なります。Bitcoin Lightning は手数料 2% で、最低額は 0.00001 BTC です。オンチェーンの Bitcoin は手数料 0.00003 BTC で、最低額は 0.00025 BTC です。"
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "出金するまで、Kryptex が換算後の Bitcoin をあなたのアカウントで保有します。代わりに ETC ウォレットへマイニングするマイナーには、残高がプールのページで設定したしきい値に達すると毎時 ETC で支払われ、ネットワーク手数料は Kryptex が負担します。"
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "紹介したユーザーから Kryptex が得るプール手数料の最大 20%"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "ボーナスはありません。紹介によってあなたの収益が減ることもありません"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64、メモリ 5 GB 以上の NVIDIA GPU(6 GB 以上を推奨)、NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "このマシンはホスティング回線と報告されています。マイニングを始める前に、プロバイダーの利用規約を確認してください。Hetzner Cloud など、マイニングを禁止しているプロバイダーもあります。利益の見積もりを当てにする前に、実際の電気代を確認してください。"
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "Kryptex Pool では、SRBMiner-Multi のマイナー手数料は 0.65% です。Kryptex は、これとは別に Ethereum Classic PPS+ のプール手数料 1% を掲げています。出金手数料は方法によって異なります。"
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "コンピュート"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "いいえ。SRBMiner-Multi はマイニング作業を Kryptex Pool に送信します。"
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex には、アカウントのメールアドレス、ワーカー名、ハッシュレート、IP アドレスが見えます。"
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "一部のネットワークや DNS リゾルバーは、マイニングプールへの接続をブロックします。"
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "マイニングを始める前に、Kryptex アカウントのメールアドレスを確認してください。Kryptex の利用規約には、複数アカウント、ボット、自動化についてのルールはありません。紹介の FAQ では、自分自身を招待することを不正としています。6 か月間ログインもマイニングもないアカウントは停止されることがあり、1 年後には削除されることがあります。"
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex は、ネットワークの難易度が高いため、グラフィックカードでの Ethereum Classic のマイニングは無意味だとしています。"
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex は、非アクティブなアカウントを 6 か月で停止し、1 年で削除することがあります。"
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "出金の最低額と手数料は方法によって異なります。"
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex は Ethereum Classic の報酬の 1% をプール手数料として受け取ります。"
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi は Ethereum Classic でハッシュ時間の 0.65% をマイナー手数料として取ります。"
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "マイナーはクローズドソースのため、開発者以外は誰も、何を実行しているかを監査できません。"
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "一部のホスティングプロバイダーは、暗号資産のマイニングを禁止しています。"
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "マイナーはプールに作業を送るだけで、他人のトラフィックを中継しません。"
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi は、公開されている TLS エンドポイントを使って Ethereum Classic のシェアを Kryptex Pool に送信します。"
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex は Kryptex のアカウントを必要とせず、マイニング用のウォレットに直接支払います。"
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex は、自動変換アカウントからの出金時にメールで確認する手順をドキュメントに記載しています。"
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool は、私たちのサポートへの問い合わせに約 5 時間で回答しました。"
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ は、米国の商標出願で、Kryptex マイニングプラットフォームの運営会社であると明示しています。"
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex は 2022 年 8 月に、マイニングプールを直接利用できるよう開放しました。"
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "まだ実証されていません: 見つかった支払い報告はアプリストアのレビューだけです。Trees App は、アプリの実行中にあなたのデバイスが共有するインターネット帯域に対して支払います。ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 としています。Trees Research Inc. はその帯域を関連会社の Proxidize Ltd に販売し、Proxidize Ltd はそれを市場調査、価格比較、検索結果のモニタリング向けに再販します。また Trees Research Inc. は、条件を満たす共有から植樹の資金を出しています。Docker イメージも Linux クライアントもないため、CashPilotClub ではデプロイできません: Windows、macOS、Android のアプリをご自身でインストールしてください。収益を得られるのは、ネットワーク(IP アドレス)ごとに一台のデバイスだけです。支払いは $5 から Tremendous 経由で行われ、PayPal、Cash App、Venmo、プリペイドカード、ギフトカード、一部の地域では銀行口座で受け取れます。\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "まだ実証されていません。帯域共有アプリ - デスクトップで $0.10/GB、Tremendous 経由で最低 $5"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 とし、収益はインターネットの速度と地域の需要によって決まるとしています。このレートでは、月 $3 は 30 GB にあたります。サイトの llms.txt はデバイスごとに月 $10-30 とうたっていますが、公開レートではこれに月 100-300 GB が必要です。私たち自身のフリートでは測定していません。Google Play のレビューには、月 $7 など、この上限を超える額を報告する人もいますが、その数字には $2 の登録ボーナスや紹介収益が含まれている可能性があります。"
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "残高が $5 に達したら、アプリ内または dashboard.trees.app の Balance ページで換金を申請します。初回は Trees App が手作業で審査し、1-3 営業日かかります。それ以降は通常、すぐに、または 24 時間以内に処理されます。支払いは \"Trees App via Tremendous\" からの Tremendous のメールで届きます。Redeem をクリックし、PayPal、Cash App、Venmo、プリペイドカード、ギフトカード、一部の地域では銀行振込を選びます。処理手数料がかかります。手数料は固定ではなく、方法と地域によって異なり、確定する前に Tremendous が表示します。"
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "残高は Trees Research Inc. が保管し、申請時に Tremendous 経由で USD で支払われます。ウォレットアドレスがないため、表示できるオンチェーン残高はありません。"
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "紹介した人の収益の 10% を期限なしで、さらに紹介した人が初めて換金したときに $2"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 の登録ボーナス"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "帯域。Trees Research Inc. はこれを関連会社の Proxidize Ltd に販売し、Proxidize Ltd は市場調査、価格比較、検索結果のモニタリングなどの用途で、ビジネス顧客にアクセスを再販します。"
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "はい。あなたのデバイスはプロキシネットワークのノードになり、Web サイトからは Proxidize の顧客のトラフィックがあなたの IP アドレスから来たように見えます。"
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "メールアドレス、サインイントークン、支払い方法、紹介コード。デバイスのモデル、オペレーティングシステム、固有のデバイス識別子、IP アドレス、MAC アドレス、接続の指標。セッションの時刻、クラッシュログ、診断情報。あなたの公開 IP と仮名のアカウント ID(ハッシュ化したメールアドレスなど)は Proxidize Ltd に渡り、プライバシーポリシーでは、米国の州法がこれを個人情報の販売とみなす場合があるとしています。法的な氏名、生年月日、住所、税務情報、政府発行の身分証明書の情報は、必要な場合に収集されます。"
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "あります。顧客のトラフィックがあなたの IP から出ていくため、Web サイトでブロックされたりセキュリティチェックが表示されたりすることがあり、ISP から不正利用の通知が届くこともあります。利用規約では、帯域共有やプロキシの利用を制限している ISP、家主、雇用主があると警告し、そのルールに従う責任はあなたにあるとしています。"
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "一人一アカウントで、18 歳以上が対象です: 他人のためのアカウント、重複アカウント、アカウントの共有や売買は禁止です。一つのアカウントで複数のデバイスを動かせますが、収益を得られるのはネットワーク(IP アドレス)ごとに一台だけです。自分自身の紹介、ボット、紹介のために購入したアカウントは禁止です。デバイスはあなた自身のもの、またはあなたの管理下にあるものでなければなりません。利用規約では、所在地、身元、デバイス、トラフィックを偽るために使う VPN、仮想マシン、エミュレーター、デバイスファーム、自動化ツールを禁止しています。自動受け取りの対象はありません: 換金は毎回手動で申請します。"
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "出金のたびに処理手数料がかかり、その額は固定ではなく、方法と地域によって異なります。"
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "初回の換金は手作業で審査され、1-3 営業日かかります。"
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "利用規約では、エラー、不正、無効な活動、操作、または規約へのあらゆる違反があった場合に、Trees App が報酬を保留、取り消し、または没収できるとされています。"
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "利用規約では、デバイスや所在地を偽るために使う VPN、仮想マシン、エミュレーター、デバイスファーム、自動化ツールを禁止しています。"
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "ヘルプセンターによると、各デバイスは別々のネットワーク(IP アドレス)にある必要があるため、ネットワークごとに使えるデバイスは一台だけです。"
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "利用規約では、Trees App は顧客の確認とリクエストの記録を行っているとしていますが、Proxidize の顧客をどう審査しているかは書かれていません。"
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "プライバシーポリシーには、デバイス識別子と MAC アドレスが記載されており、あなたの IP とハッシュ化したアカウント ID を Proxidize Ltd に送るとし、米国の州法がこれを個人情報の販売とみなす場合があるとしています。"
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "利用規約では、支払いのために合理的に求められる本人確認情報や税務情報の提出が必要とされています。"
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "プライバシーポリシーには、必要な場合に政府発行の身分証明書の情報と制裁リストの照合を行うと記載されています。"
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "サイトの llms.txt は、デバイスごとに月 $10-30 とうたっています。ヘルプセンターの $0.10/GB では、月 100-300 GB の共有が必要です。"
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "Google Play の複数のレビューでは、初回の換金後や最低額の $5 に近づくと、収益の伸びが大きく落ちると書かれています。"
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "trees.app のドメインは 2025 年 3 月に登録されました。"
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "Google Play の複数のレビューで、2026 年 7 月から 12 月の間に換金できたと書かれています。たとえば \"already cashed out 7 bucks in one month\"(11 月 2 日)、\"made $5 in three days and cashed out\"(7 月 18 日)です。"
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "換金は $5 から可能で、PayPal、銀行口座、ギフトカードで受け取れます。"
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "利用規約には、購入者である Proxidize Ltd と、その顧客の用途(市場調査、価格比較、検索結果のモニタリングなど)が明記されています。"
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "利用規約には、運営者がデラウェア州の企業 Trees Research Inc. で、ニューヨークに住所があると明記されています。"
+  source: "179bbd1d9e0f"

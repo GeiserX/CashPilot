@@ -122,3 +122,17 @@ rating:
     kind: terms
     source: https://nodepay.ai/
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Daily check-in in the Nodepay app."
+  how: "Open the Nodepay app and complete the daily check-in."
+  window: day
+  claim: app
+  checked: "2026-12-09"
+  auto_claim:
+    # Cloudflare answered 403 to every terms URL on 2026-12-09: unread is unknown.
+    verdict: unknown
+    source: https://nodepay.ai/terms-and-conditions
+    checked: "2026-12-09"

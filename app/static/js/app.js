@@ -43,11 +43,11 @@ const CP = (() => {
         // the same deploy again, saying the owner saw it.
         if (asked && asked.error === 'identity_in_use' && !opts.sharedOk
             && opts.body && typeof opts.body === 'object'
-            && window.confirm(prompt(`${asked.message}\n\n${t('app.api.deploy_anyway')}`))) {
+            && await askConfirm({ text: prompt(`${asked.message}\n\n${t('app.api.deploy_anyway')}`), danger: true })) {
           return api(path, { ...opts, sharedOk: true, body: { ...opts.body, allow_shared_identity: true } });
         }
         if (asked && asked.error === 'confirm_deploy_targets' && opts.body
-            && !opts.body.expected_containers && window.confirm(prompt(asked.message))) {
+            && !opts.body.expected_containers && await askConfirm(prompt(asked.message))) {
           return api(path, { ...opts, body: { ...opts.body, expected_containers: asked.expected_containers } });
         }
         // detail can be a structured refusal ({error, message, ...}); surface
@@ -111,6 +111,132 @@ const CP = (() => {
       input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(input.value || null); } };
       overlay.classList.add('open');
       setTimeout(() => input.focus(), 50);
+    });
+  }
+
+  // -----------------------------------------------------------
+  // The one yes/no question of the app, in place of the browser's own dialog.
+  //
+  // A native <dialog> opened with showModal(): it sits above every open
+  // .modal-overlay, the page behind it is inert and the focus stays inside.
+  // Resolves true on the OK button and false on Cancel, Escape or close.
+  //   danger: red OK button, and Cancel gets the focus, so a reflex Enter
+  //           answers no.
+  //   typed:  a word (the service's slug) to type before OK unlocks. For a
+  //           delete of data that cannot be made again (a node identity, a
+  //           wallet): Enter in the box does nothing until the word matches.
+  // One question at a time: one asked while another is open waits its turn.
+  // -----------------------------------------------------------
+  let askQueue = Promise.resolve();
+  let _askDialog = null;
+
+  function askConfirm(options) {
+    const opts = typeof options === 'string' ? { text: options } : (options || {});
+    const turn = askQueue.then(() => showAsk(opts));
+    askQueue = turn.catch(() => false);
+    return turn;
+  }
+
+  function _askDialogEl() {
+    if (_askDialog && _askDialog.isConnected) return _askDialog;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'ask-dialog';
+    dlg.id = 'ask-dialog';
+    dlg.setAttribute('aria-labelledby', 'ask-dialog-title');
+    dlg.setAttribute('aria-describedby', 'ask-dialog-text');
+    dlg.innerHTML = `<form method="dialog" class="ask-form">
+        <h2 class="ask-title" id="ask-dialog-title"></h2>
+        <p class="ask-text" id="ask-dialog-text"></p>
+        <div class="ask-typed" hidden>
+          <label class="ask-typed-label" for="ask-dialog-input"></label>
+          <input type="text" class="form-input ask-typed-input" id="ask-dialog-input"
+            autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <div class="ask-actions">
+          <button type="button" class="btn btn-ghost" data-ask="no"></button>
+          <button type="button" class="btn btn-primary" data-ask="yes"></button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+    _askDialog = dlg;
+    return dlg;
+  }
+
+  function showAsk({ text = '', title = '', ok, danger = false, typed = '' }) {
+    const dlg = _askDialogEl();
+    const titleEl = dlg.querySelector('.ask-title');
+    const textEl = dlg.querySelector('.ask-text');
+    const typedBox = dlg.querySelector('.ask-typed');
+    const label = dlg.querySelector('.ask-typed-label');
+    const input = dlg.querySelector('.ask-typed-input');
+    const yes = dlg.querySelector('[data-ask="yes"]');
+    const no = dlg.querySelector('[data-ask="no"]');
+    const word = String(typed || '');
+    // Without a title the question itself names the dialog.
+    titleEl.textContent = title;
+    titleEl.hidden = !title;
+    textEl.textContent = text;
+    dlg.setAttribute('aria-labelledby', title ? 'ask-dialog-title' : 'ask-dialog-text');
+    if (title) dlg.setAttribute('aria-describedby', 'ask-dialog-text');
+    else dlg.removeAttribute('aria-describedby');
+    dlg.setAttribute('role', danger || word ? 'alertdialog' : 'dialog');
+    dlg.classList.toggle('ask-danger', !!(danger || word));
+    no.textContent = t('app.cancel');
+    yes.textContent = ok || (word ? t('app.ask.delete') : t('app.ask.ok'));
+    yes.className = `btn ${danger || word ? 'btn-danger' : 'btn-primary'}`;
+    typedBox.hidden = !word;
+    input.value = '';
+    if (word) {
+      // The word as code, so it reads as the exact text to type.
+      label.innerHTML = escapeHtml(t('app.ask.type_label', { name: '\u0000' }))
+        .replace('\u0000', `<code>${escapeHtml(word)}</code>`);
+    }
+    const matches = () => !word || input.value.trim() === word;
+    yes.disabled = !matches();
+    const opener = document.activeElement;
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (answer) => {
+        if (done) return;
+        done = true;
+        dlg.removeEventListener('keydown', onKey);
+        dlg.removeEventListener('cancel', onCancel);
+        dlg.removeEventListener('close', onClose);
+        input.removeEventListener('input', onInput);
+        yes.onclick = null;
+        no.onclick = null;
+        if (dlg.open) dlg.close();
+        input.value = '';
+        if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+        resolve(answer);
+      };
+      const onInput = () => { yes.disabled = !matches(); };
+      // Every key stays in the dialog: Escape here must not also close the
+      // modal under it (the page's Escape closes every .modal-overlay), and
+      // the page's shortcuts ("/", "r") must not run behind it.
+      const onKey = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); return; }
+        if (e.key === 'Enter' && e.target === input) {
+          // Enter in the box answers yes only when the word matches.
+          e.preventDefault();
+          if (word && matches()) finish(true);
+        }
+      };
+      const onCancel = (e) => { e.preventDefault(); finish(false); };
+      // The close event is queued: the one from the question before this
+      // one can arrive after this one opened. Only a close that left the
+      // dialog shut is this question's.
+      const onClose = () => { if (!dlg.open) finish(false); };
+      dlg.addEventListener('keydown', onKey);
+      dlg.addEventListener('cancel', onCancel);
+      dlg.addEventListener('close', onClose);
+      input.addEventListener('input', onInput);
+      yes.onclick = () => { if (matches()) finish(true); };
+      no.onclick = () => finish(false);
+      dlg.showModal();
+      // A dangerous question starts on Cancel: Enter, Enter by reflex answers no.
+      (danger || word ? no : yes).focus();
     });
   }
 
@@ -1229,7 +1355,7 @@ const CP = (() => {
     }
     card.querySelectorAll('[data-remove-payout]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!window.confirm(t('app.cashout.remove_confirm'))) return;
+        if (!await askConfirm({ text: t('app.cashout.remove_confirm'), ok: t('app.cashout.remove'), danger: true })) return;
         try {
           await api(`/api/earnings/payouts/${encodeURIComponent(btn.dataset.removePayout)}`, { method: 'DELETE' });
           await Promise.all([loadPayoutProgress(), loadDashboardStats()]);
@@ -1330,7 +1456,7 @@ const CP = (() => {
 
   async function rejectPayout(payoutId, platform) {
     // Rejection DELETES the row, and there is no undo, so it asks first.
-    if (!window.confirm(t('app.payq.reject_confirm', { platform: platform || '' }))) return;
+    if (!await askConfirm({ text: t('app.payq.reject_confirm', { platform: platform || '' }), danger: true })) return;
     try {
       await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/reject`, { method: 'POST' });
       toast(t('app.payq.rejected'), 'success');
@@ -2579,7 +2705,10 @@ const CP = (() => {
       if (!deployed || routed) allDeployed = false;
       let instancesBox = '';
       if (maxInstances) {
-        const capable = ((w.system_info || {}).features || []).includes('instances');
+        const features = (w.system_info || {}).features || [];
+        // Copies with a volume each run only on a worker that gives each its own.
+        const capable = features.includes('instances')
+          && (!svc.copies_need_volumes || features.includes('copy_volumes'));
         const locked = maxInstances <= 1 || !capable;
         const why = maxInstances <= 1 ? ''
           : (isDesktopWorker(w) ? ` title="${t('app.dep.desktop_one_copy')}"`
@@ -3565,7 +3694,7 @@ const CP = (() => {
     }
     const copies = svc ? stoppableCopies(svc) : [];
     if (!copies.length) { toast(t('app.svc.not_running', { slug }), 'success'); return; }
-    if (!confirm(t('app.svc.stop_all_confirm', { name: svc.name, n: copies.length }))) return;
+    if (!await askConfirm(t('app.svc.stop_all_confirm', { name: svc.name, n: copies.length }))) return;
     const failed = [];
     const warnings = [];
     for (const inst of copies) {
@@ -3597,7 +3726,7 @@ const CP = (() => {
   }
 
   async function forgetDeployment(slug, workerId) {
-    if (!confirm(workerId != null ? t('app.svc.forget_box_confirm', { slug }) : t('app.svc.forget_confirm', { slug }))) return;
+    if (!await askConfirm(workerId != null ? t('app.svc.forget_box_confirm', { slug }) : t('app.svc.forget_confirm', { slug }))) return;
     const q = workerId != null ? `?worker_id=${encodeURIComponent(workerId)}` : '';
     try {
       await api(`/api/deployments/${encodeURIComponent(slug)}${q}`, { method: 'DELETE' });
@@ -3614,7 +3743,7 @@ const CP = (() => {
   // password. Their yes returns that set as a query parameter, which the
   // approval binds: the box deletes those or nothing, never a volume mounted or
   // made again since. Null when the owner cancels.
-  function confirmCriticalVolumes(slug, place, refusal) {
+  async function confirmCriticalVolumes(slug, place, refusal) {
     const reviewed = String(refusal?.critical_set || '');
     const made = new Map(reviewed.split(',').filter(Boolean).map((entry) => {
       const at = entry.lastIndexOf('@');
@@ -3623,7 +3752,7 @@ const CP = (() => {
     const when = (at) => (at === '' ? t('app.vol.gone') : at === '?' || at == null ? t('app.vol.no_time') : t('app.vol.made', { at }));
     const lines = (Array.isArray(refusal?.blocked) ? refusal.blocked : []).map((b) =>
       t('app.vol.line', { volume: b.volume, when: when(made.get(b.volume)), holds: b.holds }));
-    if (!confirm(t('app.vol.confirm', { slug, place, lines: lines.join('\n') }))) return null;
+    if (!await askConfirm({ text: t('app.vol.confirm', { slug, place, lines: lines.join('\n') }), danger: true })) return null;
     return `critical_set=${encodeURIComponent(reviewed)}`;
   }
 
@@ -3686,7 +3815,7 @@ const CP = (() => {
   async function removeService(slug, workerId, boxName, leftover) {
     const pinned = workerId != null && workerId !== '';
     const fromBox = boxName || t('app.svc.worker_n', { id: workerId });
-    if (!confirm(pinned ? t('app.svc.remove_from_confirm', { slug, box: fromBox }) : t('app.svc.remove_confirm', { slug }))) return;
+    if (!await askConfirm({ text: pinned ? t('app.svc.remove_from_confirm', { slug, box: fromBox }) : t('app.svc.remove_confirm', { slug }), ok: pinned ? t('app.detail.remove_box') : undefined, danger: true })) return;
     const box = (id) => `?worker_id=${encodeURIComponent(id)}`;
     // Its data goes only when the owner says so, never by default: the same
     // owner-only, audited delete a custom service's Remove offers. It is the
@@ -3694,7 +3823,9 @@ const CP = (() => {
     // row: the service page names no box, and the server would pick the one
     // online box, which may not be the one the owner means.
     const params = pinned ? [`worker_id=${encodeURIComponent(workerId)}`] : [];
-    const withData = pinned && _isOwner && confirm(t('app.svc.remove_data_confirm', { slug, box: fromBox }));
+    // Typed: the slug must be typed before the data goes, so Enter, Enter by
+    // reflex removes the container and keeps a node identity or wallet.
+    const withData = pinned && _isOwner && await askConfirm({ text: t('app.svc.remove_data_confirm', { slug, box: fromBox }), typed: slug });
     if (withData) params.push('delete_volumes=true');
     // That row was drawn for a partial restore: a restore that finished since,
     // in another tab, is not what was meant, with its data or without, by the
@@ -3713,7 +3844,7 @@ const CP = (() => {
         // those or nothing, never one mounted since.
         if (withData && err.code === 'critical_volume') {
           if (_desktopKeepsCriticalData(slug, workerId, fromBox, leftover === 'leftover')) return;
-          const reviewed = confirmCriticalVolumes(slug, fromBox, err.refusal);
+          const reviewed = await confirmCriticalVolumes(slug, fromBox, err.refusal);
           if (!reviewed) return;
           return removed(await api(path([...params, 'allow_delete_critical=true', reviewed]), { method: 'DELETE', body: {} }));
         }
@@ -3727,7 +3858,7 @@ const CP = (() => {
         const refused = pinned ? workerId : err.refusal.worker_id;
         if (refused == null) throw err;
         const name = err.refusal.worker_name || boxName || t('app.svc.worker_n', { id: refused });
-        if (!confirm(t('app.svc.partial_confirm', { slug, name }))) return;
+        if (!await askConfirm({ text: t('app.svc.partial_confirm', { slug, name }), typed: slug })) return;
         // Only while that partial restore is still there: one restored since,
         // in another tab, is not what the owner agreed to delete. The box first
         // names the volumes it finds critical (the partial restore's always),
@@ -3738,7 +3869,7 @@ const CP = (() => {
         } catch (again) {
           if (again.code !== 'critical_volume') throw again;
           if (_desktopKeepsCriticalData(slug, refused, name, true)) return;
-          const reviewed = confirmCriticalVolumes(slug, name, again.refusal);
+          const reviewed = await confirmCriticalVolumes(slug, name, again.refusal);
           if (!reviewed) return;
           result = await api(`${retry}&allow_delete_critical=true&${reviewed}`, { method: 'DELETE', body: {} });
         }
@@ -4176,16 +4307,23 @@ const CP = (() => {
       manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
+    // A real checkbox inside the card, as on the categories step: Tab reaches
+    // each card in order, Space ticks it, and a screen reader reads the name
+    // and whether it is picked. The card's own click stays the mouse's way in;
+    // Space on the box clicks it too, so both go through toggleWizardService.
+    const id = `wiz-svc-${escapeHtml(svc.slug)}`;
     return `
-    <div class="${classes.join(' ')}" data-slug="${svc.slug}" data-action="toggleWizardService" data-a1="${svc.slug}">
+    <div class="${classes.join(' ')}" data-slug="${escapeHtml(svc.slug)}" data-action="toggleWizardService" data-a1="${escapeHtml(svc.slug)}">
+      <input type="checkbox" class="wizard-service-cb" value="${escapeHtml(svc.slug)}"${isSelected ? ' checked' : ''}
+        aria-labelledby="${id}-name" aria-describedby="${id}-desc">
       <div class="service-card-header">
-        <div class="service-icon">${(svc.name || '?')[0]}</div>
+        <div class="service-icon" aria-hidden="true">${escapeHtml((svc.name || '?')[0])}</div>
         <div>
-          <div class="service-name">${escapeHtml(svc.name)}</div>
+          <div class="service-name" id="${id}-name">${escapeHtml(svc.name)}</div>
           <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
         </div>
       </div>
-      <div class="service-desc">${escapeHtml(svc.short_description || '')}</div>
+      <div class="service-desc" id="${id}-desc">${escapeHtml(svc.short_description || '')}</div>
       ${manualNotice}
       <div class="service-meta">
         ${svc.requirements && svc.requirements.residential_ip ? `<span class="badge badge-residential">${svc.requirements.vps_ip === true ? t('app.wiz.residential_preferred') : t('app.wiz.residential')}</span>` : ''}
@@ -4216,6 +4354,10 @@ const CP = (() => {
       wizardState.selectedServices.push(slug);
       card?.classList.add('selected');
     }
+    // The card's checkbox says the same, for the keyboard and a screen reader.
+    // Space on it has already flipped it; a click on the card has not.
+    const box = card?.querySelector('.wizard-service-cb');
+    if (box) box.checked = idx < 0;
   }
 
   async function loadWizardSetupForms() {
@@ -4485,9 +4627,7 @@ const CP = (() => {
     if (!serious.length) return true;
 
     const lines = serious.map(s => `• ${s.message}`).join('\n\n');
-    return window.confirm(
-      t('app.dep.preflight_confirm', { slug, lines })
-    );
+    return askConfirm({ text: t('app.dep.preflight_confirm', { slug, lines }), danger: true });
   }
 
   // The device names a deploy of `slug` with `env` would rename, one line per
@@ -4538,7 +4678,7 @@ const CP = (() => {
       return false;
     }
     if (!lines.length) return false;
-    return window.confirm(skipped.length
+    return askConfirm(skipped.length
       ? t('app.dep.rename_confirm_skipped', { slug, lines: lines.join('\n'), skipped: skipped.join('\n') })
       : t('app.dep.rename_confirm', { slug, lines: lines.join('\n') }));
   }
@@ -5246,7 +5386,7 @@ const CP = (() => {
   // For a container changed on purpose. The server ties the mute to the
   // catalog as it is now, so a later catalog fix to this service shows again.
   async function ignoreDrift(slug, workerId) {
-    if (!window.confirm(t('app.drift.ignore_confirm', { slug }))) return;
+    if (!await askConfirm(t('app.drift.ignore_confirm', { slug }))) return;
     try {
       await api(`/api/services/${slug}/drift/ignore?worker_id=${workerId}`, { method: 'POST' });
       toast(t('app.drift.ignored', { slug }), 'success');
@@ -5307,7 +5447,7 @@ const CP = (() => {
       return;
     }
     const base = ids.length && await _confirmDeviceRenames(slug, ids, {});
-    const copies = copyIds.length && window.confirm(t('app.rename.copies_confirm', { slug, lines: copyLines.join('\n') }));
+    const copies = copyIds.length && await askConfirm(t('app.rename.copies_confirm', { slug, lines: copyLines.join('\n') }));
     if (!base && !copies) return;
     let ok = 0;
     // A box with only copies left: rebuild those, never its renamed original.
@@ -5347,7 +5487,7 @@ const CP = (() => {
   }
 
   async function redeployOnWorker(slug, workerId) {
-    if (!window.confirm(t('app.redeploy.confirm', { slug }))) return;
+    if (!await askConfirm(t('app.redeploy.confirm', { slug }))) return;
     const body = { env: {}, replace_existing: true };
     if (await _confirmDeviceRenames(slug, [workerId], {})) body.rename_devices = true;
     try {
@@ -5373,7 +5513,7 @@ const CP = (() => {
     const workers = (await api('/api/workers')).filter(w => w.status === 'online' && runsOn(w, slug));
     if (!workers.length) { toast(t('app.image.none_running'), 'warning'); return; }
     const what = image || t('app.image.catalog');
-    if (!window.confirm(t('app.image.confirm', { slug, boxes: workers.map(w => w.name).join(', '), image: what }))) return;
+    if (!await askConfirm(t('app.image.confirm', { slug, boxes: workers.map(w => w.name).join(', '), image: what }))) return;
     const renameDevices = await _confirmDeviceRenames(slug, workers.map(w => w.id), {});
     if (statusEl) statusEl.textContent = t('app.image.redeploying');
     let ok = 0, fail = 0;
@@ -5795,7 +5935,7 @@ const CP = (() => {
   async function redeployCustomService(slug) {
     const workers = (await api('/api/workers')).filter(w => w.status === 'online' && (w.containers || []).some(c => c.slug === slug));
     if (!workers.length) { toast(t('app.image.none_running'), 'warning'); return; }
-    if (!window.confirm(t('app.custom.redeploy_confirm', { slug, boxes: workers.map(w => w.name).join(', ') }))) return;
+    if (!await askConfirm(t('app.custom.redeploy_confirm', { slug, boxes: workers.map(w => w.name).join(', ') }))) return;
     let ok = 0;
     for (const w of workers) {
       try {
@@ -5811,7 +5951,7 @@ const CP = (() => {
   }
 
   async function deleteCustomService(slug) {
-    if (!window.confirm(t('app.custom.delete_confirm', { slug }))) return;
+    if (!await askConfirm({ text: t('app.custom.delete_confirm', { slug }), ok: t('app.custom.delete'), danger: true })) return;
     try {
       await api(`/api/custom-services/${encodeURIComponent(slug)}`, { method: 'DELETE' });
     } catch (err) {
@@ -5830,9 +5970,9 @@ const CP = (() => {
   // owner-only on the server too and asks for the owner's password (api()
   // shows the prompt) after the owner reviewed that set.
   async function removeCustomFromBox(slug, workerId, boxName) {
-    if (!window.confirm(t('app.custom.remove_confirm', { slug, box: boxName }))) return;
+    if (!await askConfirm({ text: t('app.custom.remove_confirm', { slug, box: boxName }), ok: t('app.detail.remove_box'), danger: true })) return;
     let query = `?worker_id=${encodeURIComponent(workerId)}`;
-    const withData = _isOwner && window.confirm(t('app.custom.remove_data_confirm', { box: boxName }));
+    const withData = _isOwner && await askConfirm({ text: t('app.custom.remove_data_confirm', { box: boxName }), typed: slug });
     if (withData) query += '&delete_volumes=true';
     const path = `/api/services/${encodeURIComponent(slug)}${query}`;
     try {
@@ -5844,7 +5984,7 @@ const CP = (() => {
         // this service): the owner reviews exactly those, then the password.
         if (!withData || err.code !== 'critical_volume') throw err;
         if (_desktopKeepsCriticalData(slug, workerId, boxName)) return;
-        const reviewed = confirmCriticalVolumes(slug, boxName, err.refusal);
+        const reviewed = await confirmCriticalVolumes(slug, boxName, err.refusal);
         if (!reviewed) return;
         result = await api(`${path}&allow_delete_critical=true&${reviewed}`, { method: 'DELETE', body: {} });
       }
@@ -5864,7 +6004,7 @@ const CP = (() => {
     // never through a changed Instances count (route 0 would go with it).
     const switchable = _selectedWorkerIds(`.deploy-worker-cb[data-slug="${slug}"][data-routed]:not(:disabled)`);
     const rescaled = _rescaledWorkerIds(slug).filter((id) => !fresh.includes(id) && !switchable.includes(id));
-    if (rescaled.length && !window.confirm(t('app.dep.rescale_confirm', { slug }))) return;
+    if (rescaled.length && !await askConfirm(t('app.dep.rescale_confirm', { slug }))) return;
     const again = [...switching, ...rescaled];
     // Only nodes that already run the service: their recorded credentials are
     // reused, so the empty credential boxes are not missing.
@@ -6529,7 +6669,7 @@ const CP = (() => {
     const opener = document.activeElement;
     if (_closeInlineConfirm) _closeInlineConfirm(false);
     const at = typeof anchor === 'string' ? document.querySelector(anchor) : anchor;
-    if (!at) return Promise.resolve(window.confirm(text ? `${title}\n\n${text}` : title));
+    if (!at) return askConfirm({ title: text ? title : '', text: text || title, ok, danger: true });
     return new Promise(resolve => {
       const box = document.createElement('div');
       box.className = 'confirm';
@@ -7064,7 +7204,7 @@ const CP = (() => {
     const input = document.getElementById(`identity-change-value-${id}`);
     const value = input ? input.value.trim() : '';
     if (!row || !value) { toast(t('app.ids.type_first'), 'warning'); return; }
-    if (!window.confirm(t('app.ids.change_confirm', { label: row.label, service: row.service, box: row.worker }))) return;
+    if (!await askConfirm({ text: t('app.ids.change_confirm', { label: row.label, service: row.service, box: row.worker }), danger: true })) return;
     try {
       const res = await api(`/api/identities/${encodeURIComponent(id)}/change`, { method: 'POST', body: { value, replace_existing: true } });
       // The notes a redeploy shows: what it kept, a proxied copy left on its old
@@ -7453,10 +7593,12 @@ const CP = (() => {
   const _identityChoice = {};
 
   async function useIdentity(slug, key, id, inUseOn) {
-    if (inUseOn && !window.confirm(t('app.ids.use_confirm', { boxes: inUseOn }))) return;
     const field = `${slug}\n${key}`;
     const turn = (_identityChoice[field] || 0) + 1;
+    // Before the question: the dialog does not block the page, so an earlier
+    // reveal that answers while it is open must already be stale.
     _identityChoice[field] = turn;
+    if (inUseOn && !await askConfirm({ text: t('app.ids.use_confirm', { boxes: inUseOn }), danger: true })) return;
     const inputs = () => [...document.querySelectorAll('input[data-slug][data-key]')]
       .filter(input => input.dataset.slug === slug && input.dataset.key === key);
     // What each field held at the click: one the owner typed into while the
@@ -7833,7 +7975,7 @@ const CP = (() => {
     const question = workerOnly
       ? t('app.update.confirm_worker')
       : t('app.update.confirm');
-    if (!confirm(question)) return;
+    if (!await askConfirm(question)) return;
     const status = document.getElementById('update-run-status');
     if (status) status.textContent = t('app.update.starting');
     try {
@@ -8240,7 +8382,7 @@ const CP = (() => {
     const foot = document.querySelector(`#collector-${CSS.escape(slug)} .coll-foot`);
     const asked = foot
       ? await inlineConfirm(foot, { title: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear') })
-      : confirm(t('app.coll.clear_confirm', { name }));
+      : await askConfirm({ text: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear'), danger: true });
     if (!asked) return;
     const sent = cardSnapshot(slug);
     try {
@@ -8449,13 +8591,25 @@ const CP = (() => {
 
   // A newer release is available (CashPilot-w0ss).
   //
-  // Three rules, and they are what keep this from being unwelcome:
+  // Four rules, and they are what keep this from being unwelcome:
   //   * SILENT when unknown. Offline, disabled, never-run, or a dev build all
   //     produce `known: false`, and an unknown state renders NOTHING -- never a
   //     spinner, an error, or a reassuring "up to date" it has not earned.
   //   * NEVER auto-updates. It tells you; you decide.
-  //   * Dismissible PER VERSION. Dismiss 1.20.1 and it stays gone until 1.20.2
-  //     exists, so it cannot become wallpaper.
+  //   * Paused for a WEEK after a dismissal (issue #715). Releases came up to
+  //     seven a day, and a banner for each teaches the operator to dismiss it
+  //     unread. A dismissal hides it for UPDATE_PAUSE_MS whatever new releases
+  //     come, and a version once dismissed stays dismissed.
+  //   * A SECURITY release shows at once, pause or not, until that release has
+  //     itself been dismissed. The server marks it (state.security_latest) from
+  //     a "### Security" section in the release notes, and only for a release
+  //     build, so it shows even when the newest tag is unknown (a refused
+  //     /releases/latest on a cold start).
+  //   * The two dismissals are kept apart: the ordinary release and the
+  //     security release each have their own key, and a version dismissed
+  //     under either stays dismissed under both. They share one pause.
+  const UPDATE_PAUSE_MS = 7 * 24 * 60 * 60 * 1000;
+
   async function checkForUpdate() {
     const banner = document.getElementById('update-banner');
     if (!banner) return;
@@ -8465,31 +8619,56 @@ const CP = (() => {
     } catch (err) {
       return; // Unknown. Say nothing at all.
     }
-    if (!state || !state.known || !state.behind || !state.latest) return;
+    if (!state) return;
+    const security = state.security && state.security_latest ? state.security_latest : null;
+    const ordinary = Boolean(state.known && state.latest && state.behind);
+    if (!ordinary && !security) return;
 
-    // Per-version dismissal. Keyed on the version so a NEW release re-appears.
     let dismissed = null;
+    let dismissedAt = 0;
+    let dismissedSecurity = null;
     try {
       dismissed = localStorage.getItem('cp-update-dismissed');
+      dismissedAt = Number(localStorage.getItem('cp-update-dismissed-at')) || 0;
+      dismissedSecurity = localStorage.getItem('cp-update-dismissed-security');
     } catch (err) {
-      dismissed = null; // private mode / storage disabled: just show it
+      // private mode / storage disabled: just show it
     }
-    if (dismissed === state.latest) return;
+    // The newest security release only grows while this version runs, so one
+    // that is not the dismissed one is newer than it. A release dismissed as an
+    // ordinary one before the list named it a security fix stays dismissed.
+    const showSecurity = Boolean(security) && security !== dismissedSecurity && security !== dismissed;
+    if (!showSecurity) {
+      if (!ordinary) return; // only a security patch, and it was dismissed
+      if (dismissed === state.latest || dismissedSecurity === state.latest) return;
+      // A stamp in the future (the clock moved back) does not pause anything.
+      const age = Date.now() - dismissedAt;
+      if (dismissedAt && age >= 0 && age < UPDATE_PAUSE_MS) return;
+    }
 
+    const shown = showSecurity ? security : state.latest;
     const text = document.getElementById('update-banner-text');
     const link = document.getElementById('update-banner-link');
     if (text) {
-      text.textContent = t('app.banner.update', { latest: state.latest, current: state.current });
+      text.textContent = showSecurity
+        ? t('app.banner.update_security', { version: security, current: state.current })
+        : t('app.banner.update', { latest: state.latest, current: state.current });
     }
     if (link) {
-      link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(state.latest)}`;
+      link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(shown)}`;
     }
+    banner.classList.toggle('update-banner-security', showSecurity);
     const dismiss = document.getElementById('update-banner-dismiss');
     if (dismiss) {
       dismiss.onclick = () => {
         banner.hidden = true;
         try {
-          localStorage.setItem('cp-update-dismissed', state.latest);
+          // Mark the release the banner named, under its own key: an older
+          // security release dismissed here must not hide the newest plain
+          // release for good, only for the week, and must not replace the
+          // plain release the owner dismissed before.
+          localStorage.setItem(showSecurity ? 'cp-update-dismissed-security' : 'cp-update-dismissed', shown);
+          localStorage.setItem('cp-update-dismissed-at', String(Date.now()));
         } catch (err) {
           /* storage disabled: it will reappear next load, which is acceptable */
         }
@@ -9050,6 +9229,8 @@ const CP = (() => {
     // index, and its Forget asks in place like the other removals there.
     settingsNote,
     inlineConfirm,
+    // The one yes/no dialog, for the templates' own scripts (fleet, activity).
+    askConfirm,
     checkRestoreFile,
     submitRestore,
     pickPreviousIdentity,

@@ -424,6 +424,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: تكسب عملات CLORE المرهونة مكافآت يومية تطالب بها بعد 7 أيام. وتنتهي صلاحية كل مكافأة بعد 30 يومًا من ذلك."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "افتح صفحة Proof of Holding واضغط Claim، مرة في الأسبوع تقريبًا."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "وقت حوسبة GPU على جهازك."
   source: "502ae194879a"
@@ -1093,6 +1099,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "أبقِ جهازًا يشارك، أو اطلب دفعة. في وضع JumpTask يكون ثبات الرصيد أمرًا طبيعيًا، لذا اكتم هذا التذكير."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: جائزة رصيد عشوائية مرة يوميًا، في يوم شاركت فيه 1 MB على الأقل."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "افتح لوحة التحكم في Honeygain واضغط Open Lucky Pot."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "عرض النطاق. تمرّر Honeygain حركة مرور استخبارات الويب وتوصيل المحتوى وأبحاث السوق لعملاء من الشركات عبر اتصالك."
   source: "471315c8b509"
@@ -2204,11 +2216,11 @@ mysterium.collector.credential_hint:
   text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في MystNodes (نفس بيانات <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
   source: "33e956b7b9ad"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST عن كل صديق تكسب عقدته 5 MYST (عناوين IP المنزلية فقط)"
-  source: "5b851641f2a7"
+  text: "من 1% إلى 5% من أرباح أصدقائك المؤهلين الشهرية، حسب المستوى (يتأهل الصديق بعد 14 يومًا من التشغيل في الشهر؛ عناوين IP السكنية فقط)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST بمجرد أن تكسب عقدتك أول 5 MYST (عنوان IP منزلي، وعقدة مُطالَب بها على mystnodes.com)"
-  source: "0368a5944c49"
+  text: "مكافأة 5% على أرباحك في شهرك الأول (عناوين IP السكنية فقط)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "طالب بمكافآت MystNodes للشهر الماضي"
   source: "2d467a0c60a5"
@@ -2218,6 +2230,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "افتح صفحة Rewards واستبدل نقاطك بـ MYST."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: كل شهر تتحول نقاطك إلى حصة من مجمع MYST، وتطالب بها في صفحة Rewards."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "افتح صفحة Rewards واضغط Claim Rewards خلال 30 يومًا من التوزيع الشهري."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "عرض النطاق. يُستخدم اتصالك كعقدة خروج لشبكة Mysterium، التي تبيع خدمات VPN والبروكسي وجمع البيانات أيضًا. حركة مرور جمع البيانات الخارجة من عنوان IP منزلي هي الاستخدام الأكثر ترجيحًا لجلب الشكاوى، ولا يمكنك اختيار أي من الثلاثة تحمله عقدتك."
   source: "004fea96f9af"
@@ -2272,6 +2290,12 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "تسجيل حضور يومي في تطبيق Nodepay."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "افتح تطبيق Nodepay وأكمل تسجيل الحضور اليومي."
+  source: "14b23e661d9d"
 nodepay.rating.cons.0.text:
   text: "تربط وثائق Nodepay الحالية مكافآت الإشارات بالمساهمات النشطة مثل الإجابة عن الأسئلة ومشاركة الإشارات."
   source: "dd770aea7b63"
@@ -2866,6 +2890,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "15% من أرباحهم مدى الحياة"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "هدية يومية: كل 24 ساعة، افتح الهدية لتحصل على جائزة عشوائية من العملات أو الإحالات أو خصم."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "افتح صفحة المكافآت الإضافية، وانقر على الهدية مرتين، ثم اضغط Activate."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "تسمح اتفاقية تطبيق ProxyLite له بالاحتفاظ بالأموال الموجودة في لوحة التحكم إذا أنهى الاتفاقية بسبب مخالفة للاتفاقية أو للقانون الروسي."
   source: "619e1ac2a174"
@@ -3733,6 +3763,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "يكسب Beacon واحد فقط لكل اتصال بالإنترنت. أجهزة مراكز البيانات لا تكسب إلا لدى مزوّدي الاستضافة الذين فعّلتهم Teneo، بنصف Fragments ودون نقاط أو مكافأة إحالة. اتصالات VPN لا تكسب أبدًا."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: كل 8 ساعات، احفظ Fragments الخاصة بك وارفع المضاعف حتى 3x. وتفويت أي نافذة يخفضه."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "افتح تطبيق Teneo Beacon واضغط Claim and Boost."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "لا تدفع Fragments الخاصة بـ Beacon بعملة USDC إلا كجوائز في سحوبات موسمية، لذا لا يكسب تشغيله مبلغًا محددًا."
   source: "aa946d8317c0"
@@ -3853,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "الاسم المعروض في لوحة التحكم لإدارة الأجهزة"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "مجلد البيانات"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "المكان الذي يحفظ فيه البرنامج معرّف جهازه، داخل وحدة تخزين البيانات. اتركه كما هو."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "المواقع في الولايات المتحدة وأوروبا تكسب أكثر. يضيف كل اتصال منزلي عنوان IP منزليًا خاصًا به. تحظر الشروط شبكات VPN والبروكسيات، لذا لا يمكن استخدامها لإضافة عناوين IP."
   source: "e770f8ea148c"
@@ -3977,8 +4019,8 @@ unmineable.requirements.hosting_note:
   text: "يُبلغ هذا الجهاز عن اتصال استضافة. راجع شروط مزوّد الاستضافة قبل التعدين. بعض المزوّدين، ومنهم Hetzner Cloud، يحظرونه. تحقّق من تكاليف الكهرباء الفعلية قبل الاعتماد على أي تقدير للربح."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "تفرض unMineable رسوم منصة بنسبة 1%. يضيف CashPilot رمز الإحالة الخاص به (#awk6-j1z0) بعد كل اسم عامل، ما يخفض رسومك إلى 0.75%. ثم تدفع unMineable لمشرف CashPilot نسبة 0.25% من مكافآت التعدين الخاصة بك؛ وتحتفظ أنت بنسبة 99.25%. لكل عملة حد دفع خاص بها، مثلًا 0.03 XMR."
-  source: "009c367f43f9"
+  text: "تفرض unMineable رسوم منصة بنسبة 1%. يضيف CashPilot رمز الإحالة الخاص به (#cashpilot-club) بعد كل اسم عامل، ما يخفض رسومك إلى 0.75%. ثم تدفع unMineable لمشرف CashPilot نسبة 0.25% من مكافآت التعدين الخاصة بك؛ وتحتفظ أنت بنسبة 99.25%. لكل عملة حد دفع خاص بها، مثلًا 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "الحوسبة"
   source: "b04a12f6483e"
@@ -4042,6 +4084,12 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "تسجيل حضور يومي: مرة كل 24 ساعة لكل جهاز، سجّل حضورك وشاهد ثلاثة إعلانات قصيرة لتحصل على UPT إضافية."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "افتح تطبيق UpRock على كل جهاز وسجّل حضورك."
+  source: "35a38abd3112"
 uprock.rating.cons.0.text:
   text: "تمنع UpRock الخوادم والأجهزة الافتراضية من الحصول على المعدل الأساسي المنزلي للتطبيق."
   source: "73d4e14c0225"
@@ -4309,3 +4357,282 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "يمكنك التعدين بعنوان Monero عام دون الكشف عن اسمك."
   source: "752cbb728aac"
+antgain.description:
+  text: "لم يُتحقَّق منها بعد: لم نجد أي دليل مستقل على أن AntGain تدفع للمستخدمين، ولا يُذكر اسم أي شركة في أي مكان على موقعها أو في شروطها، ويعود نطاقها إلى سبتمبر 2025. تدفع AntGain مقابل عرض النطاق غير المستخدم الذي يشاركه اتصالك مع شبكتها. ولا تنشر أي سعر: تعتمد الأرباح على الطلب وعلى حركة المرور التي تسجّلها، وقد تختلف قواعد الكسب حسب نوع IP (Mobile أو Residential أو Hosting). تسجّل صورة حاوية Docker الرسمية الدخول باستخدام مفتاح API لحسابك، وتحتفظ بهوية الجهاز على وحدة تخزين (volume). يكون السحب بالعملات المشفرة بدءًا من $5، على الشبكات التي تعرضها Wallet لديك، مثل Solana.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "لم يُتحقَّق منها بعد. مشاركة عرض النطاق - لا سعر منشور، دفعات بالعملات المشفرة بدءًا من $5"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "مفتاح API"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "تحديث العميل عند التشغيل"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "سجّل الدخول في <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> وابحث عن <b>API Key</b> في Account Settings. انقر <b>Generate API Key</b> إن لم يكن هناك مفتاح بعد، ثم انسخه. احفظه سرًّا مثل كلمة المرور. إذا أعدت إنشاءه، فأعِد نشر كل حاوية AntGain بالمفتاح الجديد واحتفظ بوحدة التخزين الخاصة بها. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "e7e72c801d3e"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "اتركه على 0. في CashPilotClub لا يستطيع التحديث عند بدء التشغيل الكتابة على العميل (لا تملك الحاوية صلاحية الكتابة بصفة root)، لذا لا تؤدي القيمة 1 إلا إلى تسجيل تحديث فاشل. ولا تزال AntGain قادرة على تحديث العميل أثناء تشغيله."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "انسخ مفتاح API من Account Settings في لوحة تحكم AntGain. تحتاج كل آلة إلى وحدة تخزين (volume) خاصة بها: تقول AntGain إنه لا يجوز أبدًا نسخ بيانات عقدة أو وحدة تخزين Docker الخاصة بها إلى جهاز نشط آخر. يضبط CashPilotClub المتغير ANTGAIN_DOCKER_AUTO_UPDATE على 0، فلا تستبدل الحاوية العميل المثبَّت الإصدار عند بدء تشغيلها. ولا تزال AntGain قادرة على تحديث العميل أثناء تشغيله."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "لا تنشر AntGain أي سعر لكل GB ولا أي رقم للأرباح. وتقول إن حركة المرور المعروضة ليست قيمة نقدية، وإن الأرباح تعتمد على الطلب وحركة المرور المسجّلة، وإن العقدة المتصلة قد تمر بفترات بلا حركة مرور. سقف $1 قيمة مؤقتة حذرة، وليس قياسًا. لم يُقَس بعد على أسطولنا."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "عند الطلب"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "افتح Wallet في لوحة تحكم AntGain واختر Review withdrawal options. الحد الأدنى $5 لكل عملية سحب، بما في ذلك Solana. اختر إحدى الشبكات التي تعرضها Wallet لحسابك، ثم أدخل عنوان محفظة على تلك الشبكة والمبلغ. قد تختلف الرسوم وأوقات المعالجة حسب الشبكة. راجع التفاصيل التي تعرضها Wallet قبل الإرسال، واسأل الدعم إن لم تُعرض أي تفاصيل. راجع History قبل إرسال طلب ثانٍ: قد يبقى الطلب في حالة Pending أو Processing لبعض الوقت."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "الرصيد تحتفظ به AntGain؛ ويُسحب عند الطلب بالعملات المشفرة. تُختار الشبكة لكل عملية سحب من بين الشبكات التي تعرضها Wallet."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "$0.70 مرة واحدة، ضمن مهمة البدء Invite Friends، عندما يسجّل شخص عبر رابطك ويشغّل عميلًا. لا تنشر AntGain أي نسبة مئوية؛ وتُعرض الشروط الحالية في حسابك"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "لا شيء منشور؛ وتُعرض الشروط الحالية في الحساب"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "تقبل AntGain عناوين الاستضافة ومراكز البيانات. وتصنّفها Hosting، وقد يغيّر هذا التصنيف قواعد الكسب التي تنطبق. ولا تنشر AntGain الأسعار."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "عرض النطاق. تشارك AntGain سعة الإنترنت غير المستخدمة في اتصالك عبر شبكتها عند وجود طلب. ولا تذكر من يشتريها."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "نعم. تمر حركة مرور أطراف أخرى عبر اتصالك عند وجود طلب. ولا تسمّي AntGain عملاءها ولا تذكر فيمَ يستخدمون حركة المرور."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "حسابك (بريد إلكتروني، أو تسجيل دخول عبر Google أو GitHub)، والاستخدام والأرباح المسجّلة، وإسناد الإحالات. تحصل دردشة الدعم (Chatwoot) على معرّف حسابك واسمك وبريدك الإلكتروني. لا تسرد سياسة الخصوصية ما تُبلغ عنه العقدة بشأن جهازك واتصالك، وتقول إن الحقول تختلف حسب الخدمة. والعميل مغلق المصدر."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "حقيقي. تخرج حركة مرور أطراف أخرى عبر عنوان IP الخاص بك، وتقول AntGain إن المشاركة قد تؤثر في سمعة عنوان IP الخاص بك. وتطلب منك ألا تشارك إلا اتصالًا يُسمح لك بمشاركته، وأن توقف العقدة إذا أبلغ مزوّد خدمة الإنترنت عن اشتباه في إساءة استخدام."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "لا توجد قاعدة منشورة بشأن الحسابات المتعددة. تحظر الشروط محاولات التلاعب بحدود AntGain أو محاسبتها أو أنظمة الإحالة أو التحقق لديها، وتتيح لـ AntGain تقييد المشاركة أو تعليقها للتحقيق في إساءة الاستخدام. يمكنك تشغيل عدة أجهزة، لكل منها إعداده ووحدة تخزين بياناته الخاصة؛ ويُوجَّه مالكو الأساطيل ومزارع الأجهزة إلى برنامج المزوّدين. لا يوجد حد منشور لعدد الأجهزة لكل حساب أو لكل عنوان IP. لا شيء يحتاج إلى مطالبة: تتراكم الأرباح أثناء تشغيل العقدة، ولا تذكر الشروط شيئًا عن الروبوتات أو المطالبة التلقائية."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "لا تذكر AntGain أي شركة أو عنوان أو ولاية قضائية في شروطها أو سياسة الخصوصية أو صفحتي About وContact. وسائل الاتصال الوحيدة نموذج دعم وعنوان بريد إلكتروني."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "سُجّل نطاق antgain.app في 8 سبتمبر 2025."
+  source: "8b97128fca38"
+antgain.rating.cons.2.text:
+  text: "تصف الشروط خدمة لمشاركة عرض النطاق تتيح سعة الإنترنت لديك، لكن لا هي ولا صفحات المساعدة تذكر من يستخدم هذه السعة، ولأي غرض، وكيف يُتحقَّق من هؤلاء العملاء."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "لا تدفع AntGain إلا بالعملات المشفرة، بحد أدنى $5 لكل عملية سحب. ولا تظهر الشبكات والرسوم وأوقات المعالجة إلا في الحساب، وتقول الأسئلة الشائعة (FAQ) إن التوفر قد يختلف."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "تقول الشروط إن الأسعار وطرق الدفع وحدود السحب وأوقات المعالجة وشروط الإحالة قد تتغير، وتحيل إلى الحساب لمعرفة التفاصيل الحالية."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "يُنشر العميل بصيغة ملفات تنفيذية فقط، ولا تسرد سياسة الخصوصية ما تُبلغ عنه العقدة بشأن جهازك واتصالك. وتقول إن الحقول ومدد الاحتفاظ تختلف حسب الخدمة."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "تنشر AntGain صورة حاوية Docker خاصة بها متعددة المعماريات بوسوم إصدارات، مع دليل لتشغيلها على مضيف Linux أو macOS أو NAS."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "تقول الأسئلة الشائعة (FAQ) إن عناوين الاستضافة تُصنَّف Hosting، وإن هذا التصنيف قد يغيّر قواعد الكسب التي تنطبق. ولا تُرفض هذه العناوين."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "لا يطلب السحب إلا شبكة الدفع وعنوان محفظة ومبلغًا. ويتطلب التسجيل بريدًا إلكترونيًا ورمزًا، أو تسجيل دخول عبر Google أو GitHub."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "عدّن Ethereum Classic (ETC) باستخدام SRBMiner-Multi على NVIDIA GPU واحدة بذاكرة لا تقل عن 5 GB. تحوّل Kryptex المكافآت إلى Bitcoin وتحتفظ بالرصيد في حسابك حتى تطلب السحب. تقول Kryptex إن تعدين ETC يحتاج إلى أجهزة ASIC، وتصف تعدين ETC بوحدات GPU بأنه عديم الجدوى. لم يختبر CashPilotClub بعد تسجيل الدخول بالبريد الإلكتروني مع SRBMiner-Multi على هذا المجمّع."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "عدّن Ethereum Classic على NVIDIA GPU واحصل على رصيد في حسابك بعملة Bitcoin"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "البريد الإلكتروني لحساب Kryptex"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "اسم العامل"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "البريد الإلكتروني الموثَّق في حسابك على Kryptex."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "امنح كل جهاز اسمًا مميزًا في حسابك على Kryptex. استخدم ما يصل إلى 32 حرفًا لاتينيًا ورقمًا، دون مسافات أو رموز أخرى."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "لا يستطيع gVisor تمرير وحدة معالجة الرسومات (GPU) إليه."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "هذا تقديرنا وليس رقمًا من Kryptex، وهو قبل احتساب الكهرباء. في 2026-12-09 كان معدل تجزئة شبكة ETC نحو 151 TH/s، وكانت الكتلة تدفع 1.6384 ETC كل 13.75 ثانية تقريبًا، وكان سعر ETC نحو $4.66. وعندها تكسب بطاقة بقدرة 60 MH/s نحو 0.004 ETC يوميًا، أي نحو $0.02، أو نحو $0.57 خلال 30 يومًا، قبل رسوم المجمّع البالغة 1% ورسوم التعدين البالغة 0.65%. تتناسب الأرباح مع معدل التجزئة، لذا يحتاج $1 شهريًا إلى نحو 100 MH/s. تقول Kryptex إن تعدين ETC بوحدات GPU عديم الجدوى بسبب صعوبة الشبكة العالية. وعادةً ستكلّف الكهرباء أكثر من العملات المكتسبة."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "0.00001 BTC عبر Lightning (تختلف الطرق الأخرى)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "عند الطلب"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "تحوّل Kryptex مكافآت Ethereum Classic إلى BTC وتحتفظ بالرصيد في حسابك. اطلب السحب على Kryptex. لكل طريقة حدها الأدنى ورسومها. يأخذ Bitcoin Lightning نسبة 2% ويبدأ من 0.00001 BTC؛ ويكلّف سحب Bitcoin على السلسلة (on-chain) مبلغ 0.00003 BTC ويبدأ من 0.00025 BTC."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "تحتفظ Kryptex بعملة Bitcoin المحوَّلة في حسابك حتى تسحبها. أما من يعدّن إلى محفظة ETC بدلًا من ذلك فيتلقى ETC كل ساعة بمجرد أن يبلغ الرصيد الحد المحدد في صفحة المجمّع، وتدفع Kryptex رسوم الشبكة."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "حتى 20% من رسوم مجمّع Kryptex من المستخدمين المحالين"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "لا مكافأة، ولا تُنقص الإحالة أرباحك"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64، وNVIDIA GPU بذاكرة لا تقل عن 5 GB (يُوصى بـ 6 GB أو أكثر)، وNVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "يُبلغ هذا الجهاز عن اتصال استضافة. راجع شروط مزوّد الاستضافة قبل التعدين. بعض المزوّدين، ومنهم Hetzner Cloud، يحظرونه. تحقّق من تكاليف الكهرباء الفعلية قبل الاعتماد على أي تقدير للربح."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "يفرض SRBMiner-Multi رسوم تعدين بنسبة 0.65% على Kryptex Pool. وتذكر Kryptex رسوم مجمّع منفصلة بنسبة 1% لـ Ethereum Classic PPS+. تختلف رسوم السحب حسب الطريقة."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "الحوسبة"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "لا. يرسل SRBMiner-Multi أعمال التعدين إلى Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "ترى Kryptex البريد الإلكتروني لحسابك واسم العامل ومعدل التجزئة (hashrate) وعنوان IP."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "بعض الشبكات وخوادم DNS تحظر الاتصالات بمجمّعات التعدين."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "وثّق البريد الإلكتروني لحسابك على Kryptex قبل التعدين إليه. لا تتضمن شروط Kryptex أي قاعدة بشأن الحسابات المتعددة أو الروبوتات أو الأتمتة. وتصف الأسئلة الشائعة الخاصة بالإحالة دعوةَ نفسك بأنها احتيال. يمكن تعليق الحساب الذي لا يُسجَّل الدخول إليه ولا يُعدَّن إليه لمدة ستة أشهر، وحذفه بعد سنة."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "تقول Kryptex إن تعدين Ethereum Classic ببطاقات الرسومات عديم الجدوى بسبب صعوبة الشبكة العالية."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "يمكن لـ Kryptex تعليق الحسابات غير النشطة بعد ستة أشهر وحذفها بعد سنة."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "تختلف الحدود الدنيا للسحب ورسومه حسب الطريقة."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "تحتفظ Kryptex بنسبة 1% من مكافآت Ethereum Classic رسومًا للمجمّع."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "يحتفظ SRBMiner-Multi بنسبة 0.65% من وقت التجزئة على Ethereum Classic رسومًا للتعدين."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "برنامج التعدين مغلق المصدر، لذا لا يستطيع أحد خارج مطوّره تدقيق ما يشغّله."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "بعض مزوّدي الاستضافة يحظرون تعدين العملات المشفرة."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "يرسل برنامج التعدين العمل إلى المجمّع ولا ينقل حركة مرور أي شخص آخر."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "يستخدم SRBMiner-Multi نقطة اتصال TLS منشورة لإرسال حصص Ethereum Classic إلى Kryptex Pool."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "تدفع Kryptex مباشرة إلى محفظة التعدين دون الحاجة إلى حساب Kryptex."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "توثّق Kryptex التأكيد عبر البريد الإلكتروني لعمليات السحب من حساب ذي تحويل تلقائي."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "ردّت Kryptex Pool على رسالتنا إلى الدعم في نحو خمس ساعات."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "تعرّف xBlock Ventures OÜ نفسها بأنها الشركة التي تقف وراء منصة التعدين Kryptex في طلب تسجيل علامة تجارية في الولايات المتحدة."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "أتاحت Kryptex الوصول المباشر إلى مجمّعات التعدين الخاصة بها في أغسطس 2022."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "لم يُثبَت بعد: تقارير الدفع الوحيدة التي وجدناها هي مراجعات في متاجر التطبيقات. تدفع Trees App مقابل عرض نطاق الإنترنت الذي يشاركه جهازك أثناء تشغيل تطبيقها. يذكر مركز المساعدة لديها $0.10 لكل GB تتم مشاركته على كمبيوتر مكتبي. تبيع Trees Research Inc. عرض النطاق هذا لشركتها التابعة Proxidize Ltd، التي تعيد بيعه لأبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث، وتموّل Trees Research Inc. زراعة الأشجار من المشاركة المؤهلة. لا توجد صورة حاوية Docker ولا عميل Linux، لذا لا يستطيع CashPilotClub نشرها: عليك تثبيت تطبيق Windows أو macOS أو Android بنفسك. لا يكسب إلا جهاز واحد لكل شبكة (عنوان IP). تُصرف الدفعات عبر Tremendous بدءًا من $5، إلى PayPal أو Cash App أو Venmo أو بطاقات مسبقة الدفع أو بطاقات هدايا أو، في بعض المناطق، حساب مصرفي.\n"
+  source: "d79490c9e191"
+trees-app.short_description:
+  text: "لم يُثبَت بعد. تطبيق لمشاركة عرض النطاق - $0.10/GB على الكمبيوتر المكتبي، وحد أدنى $5 عبر Tremendous"
+  source: "ee2b4bdf3c23"
+trees-app.earnings.notes:
+  text: "يذكر مركز المساعدة $0.10 لكل GB تتم مشاركته على كمبيوتر مكتبي، ويقول إن الأرباح تعتمد على سرعة الإنترنت والطلب في منطقتك. بهذا السعر، يعني $3 شهريًا مشاركة 30 GB. ويدّعي ملف llms.txt على الموقع $10-30 شهريًا لكل جهاز، وهو ما يتطلب 100-300 GB شهريًا بالسعر المنشور. لم يُقَس على أسطولنا. يذكر بعض المراجعين على Google Play أرباحًا تفوق هذا السقف، مثل $7 في شهر، لكن أرقامهم قد تشمل مكافأة التسجيل البالغة $2 وأرباح الإحالة."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "عند الطلب"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "اطلب الصرف في التطبيق أو في صفحة Balance على dashboard.trees.app بمجرد أن يبلغ الرصيد $5. تراجع Trees App الطلب الأول يدويًا خلال 1-3 أيام عمل؛ وتُعالَج الطلبات اللاحقة عادةً فورًا أو خلال 24 ساعة. تصل الدفعة في رسالة بريد إلكتروني من Tremendous باسم \"Trees App via Tremendous\". انقر Redeem واختر PayPal أو Cash App أو Venmo أو بطاقة مسبقة الدفع أو بطاقة هدايا أو، في بعض المناطق، تحويلًا مصرفيًا. تُطبَّق رسوم معالجة؛ وهي غير ثابتة، وتعتمد على الطريقة والمنطقة، ويعرضها Tremendous قبل أن تؤكّد."
+  source: "69eeb5cf5672"
+trees-app.payout.notes:
+  text: "الرصيد تحتفظ به Trees Research Inc. ويُدفع بالدولار الأمريكي (USD) عبر Tremendous عند الطلب. لا يوجد عنوان محفظة، لذا لا يوجد رصيد على السلسلة لعرضه."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "10% مما يكسبه المُحال، مدى الحياة، إضافةً إلى $2 عندما يصرف المُحال أرباحه لأول مرة"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "مكافأة تسجيل قدرها $2"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "عرض النطاق. تبيعه Trees Research Inc. لشركتها التابعة Proxidize Ltd، التي تعيد بيع الوصول إليه لعملاء من الشركات لاستخدامات مثل أبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "نعم. يصبح جهازك عقدة في شبكة بروكسي، وترى المواقع حركة مرور عملاء Proxidize على أنها صادرة من عنوان IP الخاص بك."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "البريد الإلكتروني، ورمز تسجيل الدخول، وطريقة الدفع، ورموز الإحالة؛ وطراز الجهاز، ونظام التشغيل، والمعرّفات الفريدة للجهاز، وعنوان IP، وعنوان MAC، ومقاييس الاتصال؛ وأوقات الجلسات، وسجلات الأعطال، والتشخيصات. يُرسَل عنوان IP العام الخاص بك ومعرّف حساب مستعار (مثل بريد إلكتروني مُجزّأ) إلى Proxidize Ltd، وتقول سياسة الخصوصية إن قوانين الولايات الأمريكية قد تعدّ ذلك بيعًا للمعلومات الشخصية. ويُجمع الاسم القانوني وتاريخ الميلاد والعنوان والبيانات الضريبية وبيانات الهوية الحكومية حيث يلزم ذلك."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "حقيقي. تخرج حركة مرور العملاء تحت عنوان IP الخاص بك، لذا قد تحظرك المواقع أو تعرض لك اختبارات أمان، وقد يرسل إليك مزوّد خدمة الإنترنت إشعارات إساءة استخدام. وتحذّر الشروط من أن بعض مزوّدي خدمة الإنترنت والمؤجّرين وأصحاب العمل يقيّدون مشاركة عرض النطاق أو استخدام البروكسي، وتحمّلك مسؤولية الالتزام بقواعدهم."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "حساب واحد لكل شخص، بعمر 18 عامًا أو أكثر: لا حسابات لشخص آخر، ولا حسابات مكررة، ولا مشاركة الحساب أو بيعه. يمكن تشغيل عدة أجهزة ضمن حساب واحد، لكن لا يكسب إلا جهاز واحد لكل شبكة (عنوان IP). لا إحالات ذاتية ولا روبوتات ولا حسابات مشتراة للإحالات. يجب أن تكون الأجهزة ملكك أو تحت سيطرتك. تحظر الشروط شبكات VPN والأجهزة الافتراضية والمحاكيات ومزارع الأجهزة والأدوات الآلية المستخدمة لتزييف موقعك أو هويتك أو جهازك أو حركة مرورك. لا شيء للمطالبة التلقائية: يُطلب كل صرف يدويًا."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "تُدفع رسوم معالجة على كل عملية سحب، وهي غير ثابتة وتعتمد على الطريقة والمنطقة."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "يُراجَع أول صرف يدويًا ويستغرق 1-3 أيام عمل."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "تتيح الشروط لـ Trees App حجب المكافآت أو عكسها أو مصادرتها بسبب الأخطاء أو الاحتيال أو النشاط غير الصالح أو التلاعب أو أي مخالفة لشروطها."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "تحظر الشروط شبكات VPN والأجهزة الافتراضية والمحاكيات ومزارع الأجهزة والأدوات الآلية المستخدمة لتزييف الجهاز أو الموقع."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "يقول مركز المساعدة إن كل جهاز يجب أن يكون على شبكة مختلفة (عنوان IP)، لذا لا يعمل إلا جهاز واحد لكل شبكة."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "تقول الشروط إن Trees App تستخدم التحقق من العملاء وتسجيل الطلبات، لكنها لا توضح كيف يُتحقَّق من عملاء Proxidize."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "تسرد سياسة الخصوصية معرّفات الجهاز وعنوان MAC، وترسل عنوان IP الخاص بك ومعرّف حساب مُجزّأ إلى Proxidize Ltd، وتقول إن قوانين الولايات الأمريكية قد تعدّ ذلك بيعًا للمعلومات الشخصية."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "تشترط الشروط تقديم أي معلومات عن الهوية أو الضرائب تُطلب بشكل معقول من أجل الدفعات."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "تسرد سياسة الخصوصية بيانات الهوية الحكومية والفحص مقابل قوائم العقوبات حيث يلزم ذلك."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "يدّعي ملف llms.txt على الموقع $10-30 شهريًا لكل جهاز. وبسعر مركز المساعدة البالغ $0.10/GB يتطلب ذلك مشاركة 100-300 GB شهريًا."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "يقول عدد من المراجعين على Google Play إن الأرباح تتباطأ بشدة بعد أول صرف أو عند الاقتراب من الحد الأدنى البالغ $5."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "سُجّل نطاق trees.app في مارس 2025."
+  source: "f1510b733294"
+trees-app.rating.pros.0.text:
+  text: "يقول عدد من المراجعين على Google Play إنهم صرفوا أرباحهم بين يوليو وديسمبر 2026، مثل \"already cashed out 7 bucks in one month\" (2 نوفمبر) و\"made $5 in three days and cashed out\" (18 يوليو)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "يبدأ الصرف من $5 ويمكن أن يذهب إلى PayPal أو حساب مصرفي أو بطاقات هدايا."
+  source: "d61def561fa0"
+trees-app.rating.pros.2.text:
+  text: "تسمّي الشروط المشتري، Proxidize Ltd، واستخدامات عملائه، مثل أبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "تسمّي الشروط المشغّل، Trees Research Inc.، وهي شركة مسجّلة في Delaware ولها عنوان في New York."
+  source: "179bbd1d9e0f"

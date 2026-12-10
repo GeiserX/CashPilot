@@ -130,3 +130,8 @@ rating:
     kind: terms
     source: https://www.nosana.com/privacy-policy/
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"
