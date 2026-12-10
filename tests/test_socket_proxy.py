@@ -1494,6 +1494,19 @@ class TestARawSocketBesideTheProxy:
             " If your install lets you, remove that path from the worker's container.)"
         )
 
+    def test_the_note_on_a_socket_it_cannot_open_follows_a_policy_fix(self, monkeypatch, raw_socket):
+        """The fix sentence starts with "its policy", which must still follow "socket proxy"."""
+        _proxied_env(monkeypatch)
+        fix = {"kind": "unraid", "release": "v9.9.9", "command": "c", "recreate": "r", "promote": "p", "url": "u"}
+        monkeypatch.setattr(orchestrator, "proxy_policy_fix", lambda: fix)
+        monkeypatch.setattr(orchestrator.os, "access", lambda path, mode: False)
+        fix_text = orchestrator.proxy_policy_fix_text(fix)
+        assert fix_text.startswith("its policy")
+        assert worker_api._docker_access_text() == (
+            f"socket proxy: {fix_text.rstrip('.')}. Also, {raw_socket} is in this container, but the worker's"
+            " user cannot open it. If your install lets you, remove that path from the worker's container."
+        )
+
     @pytest.mark.skipif(os.geteuid() == 0, reason="root opens a socket whatever its mode")
     def test_the_socket_mode_decides_without_mocks(self, monkeypatch, raw_socket):
         _proxied_env(monkeypatch)
