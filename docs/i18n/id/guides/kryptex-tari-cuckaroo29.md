@@ -1,5 +1,5 @@
 ---
-source_hash: a9cc5795c4bd
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Periksa share yang diterima pada halaman pool.
+Periksa share yang diterima di statistik Kryptex Pool untuk nama pengguna penambangan Anda.
 
 - Biaya penambang 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Biaya pool Kryptex 2% (PROP). Pembayaran minimum dalam koin asli 200 XTM.

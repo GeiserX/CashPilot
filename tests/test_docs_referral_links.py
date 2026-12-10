@@ -8,7 +8,8 @@ MARKDOWN_LINK = re.compile(r"\[([^]\n]+)\]\(<?([^>\s)]+)>?")
 ROOT = Path(__file__).resolve().parents[1]
 GRASS_REMINDER = re.compile(rf"\bClaim only on {re.escape(GRASS_CLAIM_HOST)}(?=\.(?:\s|$))")
 
-# These exact pre-existing excerpts are replaced by the separately reviewed PRs.
+# Remove LEGACY_RATINGS, GENERATED_RATINGS, the sha256 import and
+# LEGACY_AGENT_EXAMPLE once #1282 and #1285 are on main.
 # A changed ratings block is scanned in full.
 LEGACY_RATINGS = (
     "c817c207e798c5fc882ecc33830ecc71146e361ebe253c7921df79192cc0dd63"  # #1285 regenerates the ratings citations.

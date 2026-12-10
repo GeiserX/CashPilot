@@ -1,5 +1,5 @@
 ---
-source_hash: a9cc5795c4bd
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-在矿池页面确认已接受的份额。
+在 Kryptex Pool 的统计页面中查找你的挖矿用户名，查看已接受的份额。
 
 - 挖矿软件费 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex 矿池费 2% (PROP). 原币最低支付额 200 XTM.

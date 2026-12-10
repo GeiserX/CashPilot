@@ -1,5 +1,5 @@
 ---
-source_hash: a9cc5795c4bd
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Sprawdź przyjęte udziały na stronie puli.
+Sprawdź zaakceptowane udziały w statystykach Kryptex Pool dla swojej nazwy użytkownika do kopania.
 
 - Opłata programu wydobywczego 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Opłata puli Kryptex 2% (PROP). Minimalna wypłata w wydobywanej monecie 200 XTM.

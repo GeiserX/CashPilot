@@ -1,5 +1,5 @@
 ---
-source_hash: 2410943d0022
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ source_hash: 2410943d0022
 
 В CashPilot откройте каталог, выберите Майнинг, затем Kryptex Pool (Tari RandomX). Введите имя майнера и имя воркера и запустите майнер.
 
-Проверьте принятые шары на странице пула.
+Проверьте принятые шары в статистике Kryptex Pool для своего имени пользователя для майнинга.
 
 - Комиссия майнера 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Комиссия пула Kryptex 2% (PROP). Минимальная выплата в исходной монете 200 XTM.
