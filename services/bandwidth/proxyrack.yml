@@ -272,6 +272,7 @@ rating:
   - text: ProxyRack markets residential connections for web scraping, search analysis and ad verification.
     criterion: traffic_transparency
     kind: terms
+    source: https://www.proxyrack.com/blog/best-residential-proxies/
     checked_on: "2026-12-03"
   - text: ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen
       login details.

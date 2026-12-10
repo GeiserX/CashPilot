@@ -261,7 +261,7 @@ rating:
   - text: Cash-outs start at $5 and can go to PayPal, a bank account or gift cards.
     criterion: payout_terms
     kind: terms
-    source: https://www.trees.app/llms.txt
+    source: https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees
     checked_on: "2026-12-09"
   - text: The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price
       comparison and search-results monitoring.
