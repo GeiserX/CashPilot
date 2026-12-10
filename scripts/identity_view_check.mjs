@@ -247,6 +247,30 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
   check('a reveal into an untouched field fills it', input.value === 'id-of-10', input.value);
 }
 
+// --- a Use that asks first makes the earlier reveal stale before it asks -------
+// askConfirm is an in-app dialog and does not block the page, so an earlier
+// reveal could answer while the second Use's question was open (PR #1253 review).
+{
+  const input = {dataset: {slug: 'earnapp', key: 'EARNAPP_UUID'}, value: ''};
+  const document = {querySelectorAll: (sel) => (sel.startsWith('input') ? [input] : [])};
+  const pending = {};
+  const reveal = (id) => new Promise((resolve, reject) => { pending[id] = {resolve, reject}; });
+  let answer;
+  const ask = () => new Promise(resolve => { answer = resolve; });
+  const useIdentity = new Function('document', 'askConfirm', '_revealIdentity', 'toast', '_identityPicks',
+    `${useFn}; return useIdentity;`)(document, ask, reveal, () => {}, () => []);
+  const first = useIdentity('earnapp', 'EARNAPP_UUID', 7, '');
+  const second = useIdentity('earnapp', 'EARNAPP_UUID', 8, 'box-c');
+  pending[7].resolve('id-of-7');
+  await first;
+  check('an earlier reveal does not fill the field while a later Use asks', input.value === '', input.value);
+  answer(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  pending[8].reject(new Error('502'));
+  await second;
+  check('a later Use whose reveal fails leaves no stale earlier id', input.value === '', input.value);
+}
+
 // --- the Settings list loads even when /api/config fails ----------------------
 // loadIdentities has its own error path; behind the config call it never ran,
 // and the panel said "Loading..." forever.
