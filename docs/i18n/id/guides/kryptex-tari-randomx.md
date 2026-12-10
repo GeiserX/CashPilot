@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 2410943d0022
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ Jalankan XMRig pada CPU Anda untuk menambang Tari RandomX.
 
 Di CashPilot, buka Katalog, pilih Penambangan lalu Kryptex Pool (Tari RandomX). Masukkan nama pengguna penambangan dan nama worker, lalu jalankan penambang.
 
-[Periksa share yang diterima pada halaman pool.](https://pool.kryptex.com/xtm-rx)
+Periksa share yang diterima pada halaman pool.
 
 - Biaya penambang 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Biaya pool Kryptex 2% (PROP). Pembayaran minimum dalam koin asli 200 XTM.

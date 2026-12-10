@@ -1,5 +1,5 @@
 ---
-source_hash: 30ef1bb808ef
+source_hash: a9cc5795c4bd
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[プールのページで受理されたシェアを確認します。](https://pool.kryptex.com/xtm-c29)
+プールのページで受理されたシェアを確認します。
 
 - マイナー手数料 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex Pool の手数料 2% (PROP). 元の通貨での最低支払額 200 XTM.
