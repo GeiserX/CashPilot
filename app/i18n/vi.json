@@ -8943,6 +8943,14 @@
     "text": "không chặn được",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "chưa kiểm tra",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Ứng dụng kiếm tiền không có cách nào gửi gì tới địa chỉ này, ví dụ vì mạng của nó không có IPv6. Dòng này không chứng minh được điều gì, theo chiều nào cũng vậy.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "không có gì",
     "source": "1785cfc3bc6a"
@@ -10206,6 +10214,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Kết nối thử của một ứng dụng kiếm tiền không bị chặn bởi quy tắc riêng của CashPilot cho {ranges}. Có thứ gì đó trên máy chủ này định tuyến lưu lượng đó vòng qua hàng rào.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Một ứng dụng kiếm tiền không gửi được kết nối thử cho {ranges}, nên không có gì cho thấy hàng rào của CashPilotClub chặn lưu lượng đó.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Máy chủ này",

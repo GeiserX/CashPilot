@@ -484,7 +484,13 @@ no firewall rule.
    not stopped. The host's IPv6 link-local address on the bridge joins when
    the table holds its drop. For these targets, a refused connection also
    counts as reaching, since the drop answers nothing. An earner with no IPv6
-   sends nothing to the link-local address, which is not a finding.
+   (Docker 26 and later turn it off on the fenced network) cannot send to the
+   link-local address at all. That row then says "not tested", not "not
+   caught", and it is not a finding. The same goes for any other address the
+   earner has no way to send to: it reads "not tested", never "blocked". One
+   of the fence's IPv4 test addresses that the earner cannot send to still
+   makes the result "Not isolated", with a line that says so: nothing then
+   shows that the fence drops that traffic.
 
 ### Reading the result
 

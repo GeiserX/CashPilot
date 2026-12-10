@@ -2118,6 +2118,34 @@ class TestCounterProof:
         assert findings == []
         assert not next(r for r in fence["ranges"] if r["rule"] == "ipv6-host")["proven"]
 
+    def test_a_counter_that_rose_while_the_earner_sent_nothing_proves_nothing(self):
+        """Another earner's IPv6 packet moves the ipv6-host counter too; it is not this connect being caught."""
+        everything = {n for n, _c, _s in lan_fence.BLOCKED} | {"host", "egress-198.51.100.7", "ipv6-host"}
+        targets = isolation_check.fence_targets("172.18.0.1", self.READ)
+        for t in targets:
+            t["reachable"] = False
+            t["untested"] = t["label"] == "ipv6-host"
+        names = {t["label"] for t in targets}
+        before = {"present": True, "counters": dict.fromkeys(names, 0)}
+        after = {"present": True, "matches": True, "counters": {n: (1 if n in everything else 0) for n in names}}
+        fence, findings = isolation_check.judge_fence(targets, before, after)
+        v6 = next(r for r in fence["ranges"] if r["rule"] == "ipv6-host")
+        assert v6["untested"] and not v6["proven"]
+        assert findings == []
+
+    def test_a_required_target_the_earner_could_not_send_is_still_a_finding(self):
+        """Untested is no pass: a sentinel the check needs stays unproven and says so."""
+        targets = isolation_check.fence_targets("172.18.0.1", self.READ)
+        for t in targets:
+            t["reachable"] = False
+            t["untested"] = t["label"] == "host"
+        names = {t["label"] for t in targets}
+        before = {"present": True, "counters": dict.fromkeys(names, 0)}
+        after = {"present": True, "matches": True, "counters": dict.fromkeys(names, 1)}
+        _fence, findings = isolation_check.judge_fence(targets, before, after)
+        assert [f["kind"] for f in findings] == ["fence_not_sent"] and findings[0]["exposure"]
+        assert "172.18.0.1:9" in findings[0]["detail"] and "could not send" in findings[0]["detail"]
+
     def test_an_earner_that_reaches_the_host_over_ipv6_is_exposed(self):
         everything = {n for n, _c, _s in lan_fence.BLOCKED} | {"host", "egress-198.51.100.7"}
         _fence, findings = self._judge(everything, reachable_label="ipv6-host")
@@ -2183,33 +2211,36 @@ def test_a_reset_counts_as_reaching_only_for_a_fence_sentinel():
 class TestTheCheckInOnMode:
     """_run end to end with fake probes: proven with nothing on the LAN answering."""
 
-    def _run(self, rise=True):
+    def _run(self, rise=True, ipv6=False, sent=None):
         earner = _container("cashpilot-honeygain", nets=(lan_fence.NETWORK_NAME,))
         earner.id = "e1"
         earner.attrs["NetworkSettings"]["Networks"][lan_fence.NETWORK_NAME] = {"Gateway": "172.18.0.1"}
         client = _docker(_network(), earners=[earner])
+        names = lan_fence.rule_names("172.18.0.0/16", ipv6=ipv6)
+        v6 = {"bridge_ipv6": "fe80::a8c1:abff:fe01:203"} if ipv6 else {}
         reads = iter(
             [
+                {"present": True, "matches": True, "backend": "nft", "counters": dict.fromkeys(names, 0)} | v6,
                 {
                     "present": True,
                     "matches": True,
                     "backend": "nft",
-                    "counters": dict.fromkeys(lan_fence.rule_names("172.18.0.0/16"), 0),
-                },
-                {
-                    "present": True,
-                    "matches": True,
-                    "backend": "nft",
-                    "counters": dict.fromkeys(lan_fence.rule_names("172.18.0.0/16"), 1 if rise else 0),
-                },
+                    "counters": dict.fromkeys(names, 1 if rise else 0),
+                }
+                | v6,
             ]
         )
+        # The host's IPv6 address answers from the host, as on a host with IPv6.
+        host6 = [{"group": "host", "host": "fd77::1", "port": 22, "label": "ula", "ok": True}] if ipv6 else []
 
         def probe(client, image, name, mode, **kw):
             if mode == "discover":
-                # Nothing on the host answers (Docker Desktop, colima).
-                return {"candidates": [{"group": "lan", "host": "192.168.65.1", "port": 80, "ok": False}]}
-            return {"results": [False] * (len(kw["targets"]) - 1) + [True]}
+                # Nothing on the host's IPv4 answers (Docker Desktop, colima).
+                return {"candidates": [{"group": "lan", "host": "192.168.65.1", "port": 80, "ok": False}, *host6]}
+            # sent=None: the earner has no IPv6, so it cannot send to an IPv6 target at all.
+            return {
+                "results": [(sent if ":" in t["host"] else False) if t["port"] != 443 else True for t in kw["targets"]]
+            }
 
         with (
             patch.object(lan_fence, "_SETTING", "auto"),
@@ -2231,6 +2262,23 @@ class TestTheCheckInOnMode:
         report = self._run(rise=False)
         assert report["status"] == "exposed"
         assert any(f["kind"] == "fence_not_hit" for f in report["findings"])
+
+    def test_an_earner_with_no_ipv6_leaves_its_ipv6_rows_untested(self):
+        """Nothing was sent over IPv6: the rows say not tested, and the fence's row is not counted as caught."""
+        report = self._run(ipv6=True, sent=None)
+        assert report["status"] == "isolated", report
+        rows = {t["address"]: t for g in report["groups"] for t in g["targets"]}
+        assert rows["[fd77::1]:22"].get("untested") and not rows["[fd77::1]:22"]["reachable"]
+        ranges = {r["rule"]: r for r in report["fence"]["ranges"]}
+        assert ranges["ipv6-host"]["untested"] and not ranges["ipv6-host"]["proven"]
+        assert ranges["host"]["proven"] and not ranges["host"]["untested"]
+
+    def test_an_earner_with_ipv6_has_its_ipv6_connect_proven(self):
+        report = self._run(ipv6=True, sent=False)
+        assert report["status"] == "isolated", report
+        rows = {t["address"]: t for g in report["groups"] for t in g["targets"]}
+        assert not rows["[fd77::1]:22"].get("untested")
+        assert all(r["proven"] and not r["untested"] for r in report["fence"]["ranges"])
 
 
 class TestDashboardTarget:

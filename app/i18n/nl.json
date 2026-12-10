@@ -8943,6 +8943,14 @@
     "text": "niet onderschept",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "niet getest",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "De verdien-app kon niets naar dit adres sturen, bijvoorbeeld omdat zijn netwerk geen IPv6 heeft. Deze regel bewijst niets, in geen enkele richting.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "niets",
     "source": "1785cfc3bc6a"
@@ -10206,6 +10214,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "De testverbinding van een verdien-app werd niet tegengehouden door de eigen regel van CashPilot voor {ranges}. Iets op deze host leidt dat verkeer om de afscherming heen.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Een verdien-app kon zijn testverbinding voor {ranges} niet versturen, dus niets toont aan dat de afscherming van CashPilotClub dat verkeer tegenhoudt.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Deze host",
