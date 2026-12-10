@@ -108,8 +108,10 @@ CashPilotClub to wait, the next try comes after that wait ends. A paused
 service also refuses the **Claim** button until you press **Resume**.
 
 When the provider's terms change, CashPilotClub stops supporting the provider,
-or the saved login is removed, auto-claim turns itself off. The log shows
-"Auto-claim turned off". Turning it on again needs your yes again.
+or the saved login is removed or changed to another account, auto-claim turns
+itself off. A login change takes effect when you save it in Settings, before
+the next try. A new password for the same account keeps auto-claim on. The
+log shows "Auto-claim turned off". Turning it on again needs your yes again.
 
 ### Notifications
 

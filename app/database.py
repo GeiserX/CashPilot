@@ -1161,8 +1161,11 @@ CREATE INDEX IF NOT EXISTS idx_image_updates_target
 -- the provider account is shared, so the switch is the household's. `posts`
 -- counts claim requests in the window named by `posts_window`.
 -- `notify_pending` is the auto-claim event whose push has not gone out yet
--- (no target took it, or quiet hours held it): the job sends it again. No
--- secret and no on-chain id is ever stored here.
+-- (no target took it, or quiet hours held it): the job sends it again.
+-- `login_fp` is a sha256 of the saved login's identity (the email, never a
+-- password or a token) when the owner switched auto-claim on: a login for
+-- another account ends that consent. No secret and no on-chain id is ever
+-- stored here.
 CREATE TABLE IF NOT EXISTS claim_state (
     slug            TEXT    PRIMARY KEY,
     auto_enabled    INTEGER NOT NULL DEFAULT 0,
@@ -1179,6 +1182,7 @@ CREATE TABLE IF NOT EXISTS claim_state (
     status_at       TEXT,
     hold_until      TEXT,
     notify_pending  TEXT,
+    login_fp        TEXT,
     updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -1866,6 +1870,13 @@ async def init_db() -> None:
         if claim_state_cols and "notify_pending" not in claim_state_cols:
             applied.append("claim_state.notify_pending")
             await db.execute("ALTER TABLE claim_state ADD COLUMN notify_pending TEXT")
+        # ...and before the login fingerprint. NULL is the truthful backfill:
+        # nobody knows which login a switch already on was given for, so it
+        # reads as another account and that consent ends
+        # (app/routers/claims.py, _login_changed).
+        if claim_state_cols and "login_fp" not in claim_state_cols:
+            applied.append("claim_state.login_fp")
+            await db.execute("ALTER TABLE claim_state ADD COLUMN login_fp TEXT")
 
         # Migrate users table: add password_changed_at for session invalidation
         cursor = await db.execute("PRAGMA table_info(users)")
@@ -6770,6 +6781,7 @@ _CLAIM_STATE_COLUMNS = frozenset(
         "status_at",
         "hold_until",
         "notify_pending",
+        "login_fp",
     }
 )
 

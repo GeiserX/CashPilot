@@ -6,6 +6,7 @@ to instantiate collectors for all currently deployed services.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any
 
@@ -220,6 +221,31 @@ CLAIM_ADAPTERS: dict[str, type] = {"mysterium": MysteriumClaimAdapter}
 def has_credentials(slug: str, config: dict[str, str]) -> bool:
     """Whether every required credential of ``slug``'s collector is saved."""
     return slug in COLLECTOR_MAP and not _collector_kwargs(slug, config)[1]
+
+
+def login_fingerprint(slug: str, config: dict[str, str]) -> str | None:
+    """A sha256 of who the saved login is, or None without full credentials.
+
+    Built from the collector's required args that are not secret (an email, a
+    username, a payout address), never from a password or a token, so a new
+    password for the same account keeps the fingerprint and another account
+    changes it. Values are compared trimmed and lower-cased, as providers
+    match an email. A collector whose only args are secrets has no identity
+    to compare: every login of it gives the same fingerprint.
+    """
+    if not has_credentials(slug, config):
+        return None
+    # Late: app.database needs aiosqlite, which the catalog scripts that read
+    # COLLECTOR_MAP (scripts/generate_readme_tables.py) run without.
+    from app.database import _is_secret_key
+
+    parts = [slug]
+    for arg in _COLLECTOR_ARGS.get(slug, []):
+        key = f"{slug}_{arg}"
+        if arg.startswith("?") or _is_secret_key(key):
+            continue
+        parts.append(f"{arg}={config.get(key, '').strip().lower()}")
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
 def build_collector(slug: str, config: dict[str, str]) -> BaseCollector | None:

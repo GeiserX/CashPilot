@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import claim_adapters, claims, database
-from app.collectors import CLAIM_ADAPTERS
+from app.collectors import CLAIM_ADAPTERS, login_fingerprint
 from app.collectors.mysterium_claim import MysteriumClaimAdapter
 from app.collectors.mystnodes import MystNodesCollector
 
@@ -537,6 +537,10 @@ def _as(role):
 
 
 CONFIG = {"mysterium_email": "demo@example.invalid", "mysterium_password": "invented"}
+#: Auto-claim switched on for the login in CONFIG, as PUT /auto stores it.
+AUTO_ON = {"auto_enabled": 1, "login_fp": login_fingerprint("mysterium", CONFIG)}
+#: The real reader, before the ``api`` fixture replaces it.
+_REAL_GET_CONFIG = database.get_config
 
 
 @pytest.fixture
@@ -625,7 +629,7 @@ class TestRoutes:
     def test_a_captcha_on_a_manual_claim_pauses_auto_claim(self, api):
         client, adapter = api
         adapter.claim_result = "captcha"
-        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        asyncio.run(database.set_claim_state("mysterium", **AUTO_ON))
         with _as("owner"):
             assert client.post("/api/claims/mysterium/claim").json()["result"] == "captcha"
             row = next(i for i in client.get("/api/claims").json()["items"] if i["slug"] == "mysterium")
@@ -690,7 +694,7 @@ class TestRoutes:
         from app.routers import claims as router
 
         client, adapter = api
-        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        asyncio.run(database.set_claim_state("mysterium", **AUTO_ON))
         original_locked_state = router._locked_state
 
         async def locked_state(slug, *, window):
@@ -712,7 +716,7 @@ class TestRoutes:
 
         client, adapter = api
         adapter.claim_result = "captcha"
-        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        asyncio.run(database.set_claim_state("mysterium", **AUTO_ON))
         seen = []
         real_record, real_pause_on = router.record, router.pause_on
 
@@ -763,7 +767,7 @@ class TestRoutes:
             return claim_adapters.Outcome("due", amount=3.0, currency="MYST")
 
         adapter.status = status
-        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1))
+        asyncio.run(database.set_claim_state("mysterium", **AUTO_ON))
         original_locked_state = router._locked_state
 
         async def locked_state(slug, *, window):
@@ -1211,6 +1215,66 @@ class TestAutoTick:
         _tick()
         assert adapter.claims == 0 and _state()["auto_enabled"] == 0
 
+    def test_a_switch_with_no_login_fingerprint_needs_a_fresh_yes(self, auto):
+        _, adapter, _, _ = auto
+        asyncio.run(database.set_claim_state("mysterium", auto_enabled=1, next_attempt_at=NOW.isoformat()))
+        _tick()
+        assert adapter.claims == 0 and _state()["auto_enabled"] == 0
+        assert _log("mysterium")[0]["detail"] == "login_changed"
+
+    def test_another_login_saved_outside_settings_ends_consent_at_the_next_tick(self, auto):
+        client, adapter, _, _ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        assert _state()["login_fp"] == AUTO_ON["login_fp"]
+        router.database.get_config.return_value = {**CONFIG, "mysterium_email": "other@example.invalid"}
+        _tick()
+        assert adapter.claims == 0 and (_state()["auto_enabled"], _state()["next_attempt_at"]) == (0, None)
+        entry = _log("mysterium")[0]
+        assert (entry["trigger"], entry["result"], entry["detail"]) == ("system", "turned_off", "login_changed")
+        assert _audit().count(("reward_auto_off", "mysterium")) == 1
+
+    def test_the_job_checks_the_login_again_inside_the_lock(self, auto):
+        """Settings may change the login after the tick listed the service."""
+        client, adapter, _, _ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        statuses = []
+        real_status, real_items = adapter.status, router.items
+
+        async def status():
+            statuses.append(1)
+            return await real_status()
+
+        async def items(locale=None):
+            rows = await real_items(locale)
+            router.database.get_config.return_value = {**CONFIG, "mysterium_email": "other@example.invalid"}
+            return rows
+
+        adapter.status = status
+        with patch.object(router, "items", items):
+            _tick()
+        assert statuses == [] and adapter.claims == 0 and _state()["auto_enabled"] == 0
+        assert _log("mysterium")[0]["detail"] == "login_changed"
+
+    def test_a_login_changed_during_the_status_read_sends_no_claim(self, auto):
+        client, adapter, _, _ = auto
+        from app.routers import claims as router
+
+        real_status = adapter.status
+
+        async def status():
+            router.database.get_config.return_value = {**CONFIG, "mysterium_email": "other@example.invalid"}
+            return await real_status()
+
+        adapter.status = status
+        _switch(client, True)
+        _tick()
+        assert adapter.claims == 0 and _state()["auto_enabled"] == 0
+        assert [e["result"] for e in _log("mysterium")] == ["turned_off"]
+
     def test_a_service_no_longer_listed_loses_its_consent_too(self, auto):
         client, *_ = auto
         from app.routers import claims as router
@@ -1247,13 +1311,17 @@ class TestAutoTick:
         rows = asyncio.run(router.items())
         mysterium = next(r for r in rows if r.slug == "mysterium")
         broken = dataclasses.replace(next(r for r in rows if r.slug == "honeygain"), auto={"enabled": True})
-        asyncio.run(database.set_claim_state("honeygain", auto_enabled=1))
+        config = {**CONFIG, "honeygain_email": "demo@example.invalid", "honeygain_password": "invented"}
+        router.database.get_config.return_value = config
+        asyncio.run(
+            database.set_claim_state("honeygain", auto_enabled=1, login_fp=login_fingerprint("honeygain", config))
+        )
         real = router.run_adapter
 
-        async def run_adapter(slug, action):
+        async def run_adapter(slug, action, config=None):
             if slug == "honeygain":
                 raise RuntimeError("secret provider text")
-            return await real(slug, action)
+            return await real(slug, action, config)
 
         async def two_ticks():
             await asyncio.gather(router.claims_tick(rng=random.Random(1)), router.claims_tick(rng=random.Random(2)))
@@ -1267,3 +1335,64 @@ class TestAutoTick:
         # The broken one backs off like a failed call instead of retrying every tick.
         assert _state("honeygain")["failures"] == 1
         assert _at("next_attempt_at", "honeygain") >= NOW + timedelta(minutes=30)
+
+
+class TestConsentFollowsTheLogin:
+    """Settings saves and clears end consent at once when the login is no longer the one agreed to."""
+
+    @pytest.fixture
+    def settings(self, auto):
+        client, adapter, _, _ = auto
+        with patch.object(database, "get_config", _REAL_GET_CONFIG):
+            asyncio.run(database.set_config_bulk(CONFIG))
+            assert _switch(client, True).json()["auto"]["enabled"] is True
+            yield client, adapter
+
+    @staticmethod
+    def _save(client, data):
+        with _as("owner"):
+            res = client.post("/api/config", json={"data": data})
+        assert res.status_code == 200
+
+    def test_clear_then_save_another_account_before_a_tick_claims_nothing(self, settings):
+        client, adapter = settings
+        with _as("owner"):
+            assert client.delete("/api/config/mysterium").status_code == 200
+        assert _state()["auto_enabled"] == 0
+        self._save(client, {"mysterium_email": "other@example.invalid", "mysterium_password": "x"})
+        _tick()
+        assert adapter.claims == 0 and _state()["auto_enabled"] == 0
+        assert [(e["trigger"], e["result"], e["detail"]) for e in _log("mysterium")] == [
+            ("system", "turned_off", "no_credentials")
+        ]
+
+    def test_saving_another_account_ends_consent_on_save(self, settings):
+        client, adapter = settings
+        self._save(client, {"mysterium_email": "Other@example.invalid"})
+        assert (_state()["auto_enabled"], _state()["next_attempt_at"]) == (0, None)
+        assert _log("mysterium")[0]["detail"] == "login_changed"
+        _tick()
+        assert adapter.claims == 0
+
+    def test_a_new_password_for_the_same_account_keeps_it_on(self, settings):
+        client, adapter = settings
+        self._save(client, {"mysterium_email": " Demo@Example.invalid ", "mysterium_password": "changed"})
+        assert _state()["auto_enabled"] == 1 and _log("mysterium") == []
+        _tick()
+        assert adapter.claims == 1
+
+    def test_a_failed_recheck_never_fails_the_save(self, settings):
+        client, _ = settings
+        from app.routers import claims as router
+
+        with patch.object(router, "recheck_consent", AsyncMock(side_effect=RuntimeError("db locked"))):
+            self._save(client, {"mysterium_email": "other@example.invalid"})
+            with _as("owner"):
+                assert client.delete("/api/config/mysterium").status_code == 200
+
+    def test_the_fingerprint_is_the_identity_only(self):
+        fp = login_fingerprint("mysterium", CONFIG)
+        assert fp == login_fingerprint("mysterium", {**CONFIG, "mysterium_password": "other"})
+        assert fp != login_fingerprint("mysterium", {**CONFIG, "mysterium_email": "x@example.invalid"})
+        assert login_fingerprint("mysterium", {"mysterium_email": "a@b.c"}) is None
+        assert CONFIG["mysterium_password"] not in fp and CONFIG["mysterium_email"] not in fp

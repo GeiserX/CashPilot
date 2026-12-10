@@ -14266,7 +14266,20 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
+    await _recheck_claim_consent()
     return response
+
+
+async def _recheck_claim_consent() -> None:
+    """A login removed or changed to another account ends auto-claim consent now, not at the next tick.
+
+    Best effort: the settings are already saved, and the tick and the claims
+    panel check the same again (claims_router.items).
+    """
+    try:
+        await claims_router.recheck_consent()
+    except Exception as exc:  # noqa: BLE001 - never fail a settings save over it
+        logger.warning("Daily rewards: could not recheck auto-claim consent: %s", type(exc).__name__)
 
 
 @app.delete("/api/config/{slug}")
@@ -14294,6 +14307,7 @@ async def api_clear_service_config(request: Request, slug: str) -> dict[str, str
     if existing and (existing.get("status") or "") == "external":
         await database.remove_deployment(slug)
 
+    await _recheck_claim_consent()
     logger.info("Cleared credentials for %s", slug)
     return {"status": "cleared"}
 

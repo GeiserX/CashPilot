@@ -31,7 +31,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, StrictBool
 
 from app import auth, catalog, claim_adapters, claims, database, deps, i18n, obligations
-from app.collectors import has_credentials
+from app.collectors import has_credentials, login_fingerprint
 from app.i18n import t
 
 router = APIRouter()
@@ -96,10 +96,14 @@ async def items(locale: str | None = None) -> list[claims.Item]:
         if slug not in used or svc.get("status") in ("dead", "dropped", "broken") or claims.reward_of(svc) is None:
             continue
         mark = marks.get(slug) or {}
+        state = states.get(slug)
+        if state and state.get("auto_enabled") and _login_changed(slug, state, config):
+            await _consent_lapsed(slug, "login_changed")
+            state = states[slug] = {**state, "auto_enabled": 0, "next_attempt_at": None}
         item = claims.evaluate(
             catalog.localized_service(svc, locale),
             now=now,
-            state=states.get(slug),
+            state=state,
             last_satisfied=claims.parse_time(mark.get("last_satisfied")),
             last_entry=mark.get("last"),
             last_opened=claims.parse_time(mark.get("last_opened")),
@@ -119,8 +123,36 @@ async def items(locale: str | None = None) -> list[claims.Item]:
     return out
 
 
+def _login_changed(slug: str, state: dict[str, Any], config: dict[str, str]) -> bool:
+    """Whether the saved login is now another account than the one auto-claim was switched on for.
+
+    False without a full login: that case lapses as ``no_credentials``. A
+    switch with no fingerprint stored is for an unknown login, so it counts
+    as changed.
+    """
+    current = login_fingerprint(slug, config)
+    return current is not None and current != state.get("login_fp")
+
+
+async def recheck_consent() -> None:
+    """End auto-claim consent at once for a service whose saved login was removed or changed.
+
+    app.main calls this after Settings saves or clears credentials, so the
+    switch is off before the next tick could sign in with a login the owner
+    never agreed to. The other reasons (terms, catalog) lapse in ``items``.
+    """
+    config = await database.get_config()
+    for slug, state in (await database.get_claim_state()).items():
+        if not state.get("auto_enabled"):
+            continue
+        if not has_credentials(slug, config):
+            await _consent_lapsed(slug, "no_credentials")
+        elif _login_changed(slug, state, config):
+            await _consent_lapsed(slug, "login_changed")
+
+
 async def _consent_lapsed(slug: str, reason: str) -> None:
-    """Switch auto-claim off for a service that is no longer offered.
+    """Switch auto-claim off for a service no longer offered, or whose login is another account now.
 
     The owner agreed to it under the terms, the adapter and the login of that
     day. When any of them changes, the agreement ends, so a later change back
@@ -259,9 +291,13 @@ async def store_status(slug: str, outcome: claim_adapters.Outcome) -> None:
         )
 
 
-async def run_adapter(slug: str, action: str) -> claim_adapters.Outcome:
-    """Call the adapter's ``status`` or ``claim`` with the stored login, one at a time."""
-    adapter = claim_adapters.build(slug, await database.get_config())
+async def run_adapter(slug: str, action: str, config: dict[str, str] | None = None) -> claim_adapters.Outcome:
+    """Call the adapter's ``status`` or ``claim`` with the stored login, one at a time.
+
+    ``config``: the settings the caller already checked consent against, so
+    the login used is the one it checked.
+    """
+    adapter = claim_adapters.build(slug, config if config is not None else await database.get_config())
     if adapter is None:
         raise HTTPException(status_code=409, detail=t("claims.api.not_offered"))
     try:
@@ -432,9 +468,11 @@ async def api_claim_auto(slug: str, body: AutoBody, request: Request) -> dict[st
         if not state.get("auto_enabled"):
             now = _now().isoformat()
             # A fresh yes starts clean: no old pause, count or wait carries over.
+            # It is for the login saved now: another account later ends it.
             await database.set_claim_state(
                 slug,
                 auto_enabled=1,
+                login_fp=login_fingerprint(slug, await database.get_config()),
                 enabled_by=_uid(user),
                 enabled_at=now,
                 paused=None,
@@ -555,6 +593,8 @@ async def _attempt(slug: str, reward: dict[str, Any], rng: random.Random) -> str
     now = _now()
     if not _ready(state, now, reward):
         return None
+    if (config := await _consented_config(slug, state)) is None:
+        return None
     marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
     last = claims.parse_time((marks.get(slug) or {}).get("last_satisfied"))
     if claims.satisfied(reward, now, last):
@@ -570,14 +610,14 @@ async def _attempt(slug: str, reward: dict[str, Any], rng: random.Random) -> str
         await database.set_claim_state(slug, paused="failures", next_attempt_at=None, notify_pending="failures")
         event = "failures"
     else:
-        outcome = await run_adapter(slug, "status")
+        outcome = await run_adapter(slug, "status", config)
         if outcome.result == "due":
             # The status read can take a while: read again just before the
             # claim, so a switch turned off, a pause or a claim made meanwhile
             # sends nothing with the owner's login.
-            if not await _may_claim(slug, reward):
+            if (config := await _may_claim(slug, reward)) is None:
                 return None
-            outcome = await run_adapter(slug, "claim")
+            outcome = await run_adapter(slug, "claim", config)
             result = "not_due" if outcome.result == "due" else outcome.result
             if result != "not_due":
                 posts += 1  # a request went out, or may have
@@ -622,14 +662,36 @@ async def _attempt(slug: str, reward: dict[str, Any], rng: random.Random) -> str
     return event
 
 
-async def _may_claim(slug: str, reward: dict[str, Any]) -> bool:
-    """Whether the job may still send the claim: on, not paused, and the window still open."""
+async def _consented_config(slug: str, state: dict[str, Any]) -> dict[str, str] | None:
+    """The settings to act with, or None when the saved login is gone or is another account now.
+
+    Read inside ``claim_lock``: Settings may have changed the login since the
+    tick listed the service. A changed login ends the consent here and now.
+    """
+    config = await database.get_config()
+    if not has_credentials(slug, config):
+        await _consent_lapsed(slug, "no_credentials")
+        return None
+    if _login_changed(slug, state, config):
+        await _consent_lapsed(slug, "login_changed")
+        return None
+    return config
+
+
+async def _may_claim(slug: str, reward: dict[str, Any]) -> dict[str, str] | None:
+    """The settings to claim with, or None when the job may no longer send the claim.
+
+    It may while it is on, not paused, not held, the window is still open
+    and the saved login is still the one the owner agreed to.
+    """
     state = (await database.get_claim_state()).get(slug) or {}
-    if not state.get("auto_enabled") or state.get("paused"):
-        return False
+    if not state.get("auto_enabled") or state.get("paused") or held(state):
+        return None
     now = _now()
     marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
-    return not claims.satisfied(reward, now, claims.parse_time((marks.get(slug) or {}).get("last_satisfied")))
+    if claims.satisfied(reward, now, claims.parse_time((marks.get(slug) or {}).get("last_satisfied"))):
+        return None
+    return await _consented_config(slug, state)
 
 
 async def _auto_claim(item: claims.Item, rng: random.Random) -> None:
