@@ -1,5 +1,5 @@
 ---
-source_hash: 88fb6ecdd8d7
+source_hash: b5f0580df069
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Controleer de geaccepteerde shares op de poolpagina.
+[Controleer de geaccepteerde shares op de poolpagina.](https://pool.kryptex.com/nexa)
 
 - Minerkosten 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex-poolkosten 3% (PPS+). Minimale uitbetaling in de oorspronkelijke munt 20000 NEXA.

@@ -18,7 +18,7 @@ The link above opens the ProxyBase console with referral code `cashpilot`. It is
 - The buyer gets 10% extra on their first deposit.
 - The referrer gets 15% of every deposit that buyer makes, as credit to spend on their own proxy sessions.
 
-Source: ProxyBase's referral program rules.
+Source: [ProxyBase's referral program rules](https://proxybase.xyz/referrals).
 
 ## Earning Estimates
 

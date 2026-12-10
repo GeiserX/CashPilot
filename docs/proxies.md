@@ -627,7 +627,7 @@ rely on the copy.
 
 The worker reads a Mysterium node's balance from the node itself only for the
 service's own containers. A Mysterium copy, or a routed Mysterium, adds no
-balance to the dashboard. Its node shows on mystnodes.com.
+balance to the dashboard. The node appears in your MystNodes dashboard.
 
 ### Copies that need NET_ADMIN or NET_RAW
 

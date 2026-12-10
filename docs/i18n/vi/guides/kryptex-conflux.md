@@ -1,5 +1,5 @@
 ---
-source_hash: be62d8972528
+source_hash: fa55f7b41828
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Kiểm tra phần việc được chấp nhận trên trang nhóm đào.
+[Kiểm tra phần việc được chấp nhận trên trang nhóm đào.](https://pool.kryptex.com/cfx)
 
 - Phí phần mềm đào 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Phí nhóm đào Kryptex 1% (PPS+). Mức trả tối thiểu bằng đồng đã đào 1 CFX.

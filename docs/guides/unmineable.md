@@ -23,7 +23,7 @@ keeps its old referral code until you redeploy it.
   99.25% of your mining rewards.
 - unMineable pays the code's owner, CashPilot's maintainer, 0.25% of your
   mining rewards. That money funds CashPilot.
-- See unMineable's referral program terms for details.
+- See [unMineable's referral terms](https://unmineable.com/referrals) for the fee schedule and how to apply a code.
 
 If you do not want to use the code, run XMRig yourself instead of this entry.
 

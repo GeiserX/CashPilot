@@ -11,7 +11,7 @@ Titan uses idle bandwidth and computing resources for web data and infrastructur
 ## Set up the browser extension
 
 1. Open the [Titan Browser Extension signup page](https://edge.titannet.info/signup?inviteCode=2GKKJ495).
-2. Install the Titan Browser Extension after creating your account, then sign in.
+2. After creating your account, install the Titan Browser Extension from the Chrome Web Store. Sign in with the account you just created.
 3. Check tasks and rewards in the Titan dashboard. CashPilot does not collect them.
 
 Titan also offers apps for Windows, macOS, Linux, and Android. The browser extension invite is the verified referral route. Attribution for native app installs is unverified.

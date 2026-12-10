@@ -1,5 +1,5 @@
 ---
-source_hash: be62d8972528
+source_hash: fa55f7b41828
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Periksa share yang diterima pada halaman pool.
+[Periksa share yang diterima pada halaman pool.](https://pool.kryptex.com/cfx)
 
 - Biaya penambang 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Biaya pool Kryptex 1% (PPS+). Pembayaran minimum dalam koin asli 1 CFX.

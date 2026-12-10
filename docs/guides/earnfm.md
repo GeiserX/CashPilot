@@ -1,14 +1,14 @@
-# EarnFM
+# Earn.fm
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [EarnFM](https://earn.fm/ref/GEISYB91)
+> **Website:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ## Description
 
-EarnFM pays you for sharing your internet bandwidth. Authenticates via a UUID API key from the dashboard. Lightweight Docker image with straightforward deployment.
+Earn.fm pays you for sharing your internet bandwidth. Authenticates via a UUID API key from the dashboard. Lightweight Docker image with straightforward deployment.
 
 ## Earning Estimates
 
@@ -41,23 +41,23 @@ Minimum $15. Methods: USDT on BEP20 or Polygon ($1 fee) or TRC20 ($3 fee), PayPa
 
 ### 1. Create an account
 
-Sign up at [EarnFM](https://earn.fm/ref/GEISYB91).
+Sign up at [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ### 2. Get your API key
 
-After signing up, open **Account Settings** in your EarnFM dashboard and copy your UUID API key.
+After signing up, open **Account Settings** in your Earn.fm dashboard and copy your UUID API key.
 
 ### 3. Deploy with CashPilot
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **EarnFM** row, or click **+ Add service** in the top bar and pick it there. Paste your API key and click **Deploy EarnFM**.
+In the CashPilot web UI, open **Catalog** and click **Add** on the **Earn.fm** row, or click **+ Add service** in the top bar and pick it there. Paste your API key and click **Deploy Earn.fm**.
 
-The API key only runs the client. To see your balance on the CashPilot dashboard, add your EarnFM email and password under **Settings → Earnings collection**.
+The API key only runs the client. To see your balance on the CashPilot dashboard, add your Earn.fm email and password under **Settings → Earnings collection**.
 
 ## Fleet operators (Fleetshare)
 
-EarnFM also offers a supplier tier called **Fleetshare** for larger fleets. Fleetshare is not listed as a CashPilot catalog service: it requires manual team approval, online KYC, and a signed supplier agreement, and its container image uses host networking and pulls Watchtower, which conflicts with CashPilot's network-isolation and pinned-image defaults. See the [Fleetshare prerequisites](https://docs.fleetshare.ch/get-started/prerequisits/) if you operate a qualifying fleet directly.
+Earn.fm also offers a supplier tier called **Fleetshare** for larger fleets. Fleetshare is not listed as a CashPilot catalog service: it requires manual team approval, online KYC, and a signed supplier agreement, and its container image uses host networking and pulls Watchtower, which conflicts with CashPilot's network-isolation and pinned-image defaults. See the [Fleetshare prerequisites](https://docs.fleetshare.ch/get-started/prerequisits/) if you operate a qualifying fleet directly.
 
 ## Docker Configuration
 
@@ -68,4 +68,4 @@ EarnFM also offers a supplier tier called **Fleetshare** for larger fleets. Flee
 
 | Variable | Label | Required | Secret | Description |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Yes | Yes | UUID API key from **Account Settings** in your EarnFM dashboard |
+| `EARNFM_TOKEN` | API Key | Yes | Yes | UUID API key from **Account Settings** in your Earn.fm dashboard |

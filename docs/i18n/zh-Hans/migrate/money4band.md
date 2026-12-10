@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 163a6b8b48f2
 ---
 # 从 money4band 迁移 { #moving-from-money4band }
 
@@ -87,7 +87,7 @@ CashPilot 无法读取加密后的文件。请在 money4band 文件夹中运行�
 
 | money4band 应用 | 原因 |
 |---|---|
-| `proxybase` | money4band 运行的是 ProxyBase 的旧客户端，使用用户 id。CashPilot 运行的是当前客户端，它需要来自 proxybase.org 的 Access Token。 |
+| `proxybase` | money4band 运行的是 ProxyBase 的旧客户端，使用用户 id。CashPilot 运行的是当前客户端，它需要来自 ProxyBase 控制面板 的 Access Token。 |
 | `urnetwork` | money4band 保存的是会话令牌。CashPilot 用你的邮箱和密码登录 URnetwork。 |
 | `grass` | Grass 以浏览器扩展的形式运行。CashPilot 只跟踪它，使用来自 Grass 仪表板的访问令牌。 |
 | `gradient`、`dawn`、`teneo`、`titan`、`spide`、`wipter` | CashPilot 跟踪这些服务，但没有可部署的容器。 |
