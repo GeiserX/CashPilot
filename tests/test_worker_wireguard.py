@@ -279,3 +279,101 @@ class TestOneFileIsOneTunnel:
                 return await main._wireguard_copy_tunnels(7)
 
         assert asyncio.run(go()) == [(1, "plain", False), (1, "alone", True), (1, "routed", True)]
+
+    def test_the_record_decides_isolation_as_the_worker_does(self):
+        from app import proxies
+
+        # The worker isolates by the copy's own spec: an isolated capability or any device.
+        assert proxies.runs_alone({"cap_add": ["CAP_NET_RAW"]}, self.PLAIN)
+        assert proxies.runs_alone({"devices": ["/dev/fuse:/dev/fuse"]}, self.PLAIN)
+        # A catalog that dropped NET_ADMIN since does not change a copy that has it.
+        assert proxies.runs_alone({"cap_add": ["NET_ADMIN"]}, self.PLAIN)
+        # Nor does one that added it change a record without it.
+        assert not proxies.runs_alone({"cap_add": []}, self.ALONE)
+        # With no record yet, the catalog's definition.
+        assert proxies.runs_alone(None, self.ALONE) and not proxies.runs_alone(None, self.PLAIN)
+
+    def test_a_routed_deploy_on_its_way_counts_as_running_alone(self):
+        import asyncio
+
+        from app import catalog, database, main
+
+        async def go():
+            with (
+                patch.object(
+                    database, "list_proxied_copies", AsyncMock(return_value=[{"worker_id": 1, "slug": "plain"}])
+                ),
+                patch.object(catalog, "get_service", return_value=self.PLAIN),
+                patch.object(database, "get_deployment_spec", AsyncMock(return_value=None)),
+            ):
+                before = await main._wireguard_copy_tunnels(7)
+                async with main._routing_now(7, 1, "plain"):
+                    during = await main._wireguard_copy_tunnels(7)
+                after = await main._wireguard_copy_tunnels(7)
+            return before, during, after
+
+        before, during, after = asyncio.run(go())
+        assert before == after == [(1, "plain", False)]
+        assert during == [(1, "plain", True)]
+        assert not main_routing_left()
+
+    def test_a_second_proxy_with_the_same_file_is_refused(self):
+        import asyncio
+
+        from app import database, main
+
+        stored = [
+            {"id": 3, "definition": {"kind": "socks5", "name": "S"}},
+            {"id": 4, "definition": {"kind": "wireguard", "name": "Home VPN", "wg_config": _conf()}},
+        ]
+
+        async def go(definition, proxy_id=None):
+            with patch.object(database, "list_proxies", AsyncMock(return_value=stored)):
+                await main._require_own_wireguard_file(definition, proxy_id)
+
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(go({"kind": "wireguard", "wg_config": _conf(endpoint="other.example.net:51820")}))
+        assert exc.value.status_code == 409 and "Home VPN" in exc.value.detail
+        assert PRIV not in exc.value.detail
+        # Its own record is not another proxy; another key is another file.
+        asyncio.run(go({"kind": "wireguard", "wg_config": _conf()}, 4))
+        other = _conf().replace(PRIV, _key(31))
+        asyncio.run(go({"kind": "wireguard", "wg_config": other}))
+        asyncio.run(go({"kind": "socks5"}))
+
+    def test_only_a_switch_to_wireguard_is_checked_against_the_copies(self):
+        import asyncio
+        from unittest.mock import MagicMock
+
+        from app import database, main
+
+        two = [(1, "a", False), (2, "b", False)]
+
+        async def go(old_kind):
+            current = {"id": 7, "definition": {"kind": old_kind, "name": "P"}, "state": {}}
+            request = MagicMock()
+            request.json = AsyncMock(return_value={"name": "P2"})
+            with (
+                patch.object(main, "_proxy_or_404", AsyncMock(return_value=current)),
+                patch.object(main.proxies, "clean_definition", return_value={"kind": "wireguard", "name": "P2"}),
+                patch.object(main, "_wireguard_copy_tunnels", AsyncMock(return_value=two)),
+                patch.object(main, "_require_own_wireguard_file", AsyncMock()),
+                patch.object(database, "update_proxy_definition", AsyncMock()) as saved,
+                patch.object(main.proxies, "cap_change", return_value=({}, False)),
+                patch.object(main.proxies, "public_view", return_value={}),
+                patch.object(database, "list_proxied_copies", AsyncMock(return_value=[])),
+            ):
+                await main.api_update_proxy(request, 7, {})
+            return saved.await_count
+
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(go("socks5"))
+        assert exc.value.status_code == 409
+        # A rename of a proxy that is WireGuard already goes through.
+        assert asyncio.run(go("wireguard")) == 1
+
+
+def main_routing_left() -> set:
+    from app import main
+
+    return main._ROUTING_NOW

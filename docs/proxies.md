@@ -1027,7 +1027,8 @@ each other off. A WireGuard proxy therefore carries the copies of one tunnel:
 copies that share it on one box, or one copy that runs alone (a copy that
 needs `NET_ADMIN`, `NET_RAW` or the tun device, or a routed service). For
 another box or another copy that runs alone, download a second file from
-your provider and add it as a second proxy. **Test** is refused while the proxy
+your provider and add it as a second proxy. A second proxy with the same file
+is refused. **Test** is refused while the proxy
 has copies, because it would start a second tunnel; each copy's
 row shows the exit it gets. When a copy is replaced (a restart with a new
 file, a move), the new tunnel can overlap the old one for a few seconds,

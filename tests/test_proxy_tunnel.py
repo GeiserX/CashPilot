@@ -1885,6 +1885,8 @@ class TestTheInnerTunnelsResolver:
             "type nat hook output priority -150; policy accept;",
             "ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET",
             "ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET",
+            # Empty unless the gate is WireGuard (tests/test_tunnel_wireguard.py).
+            "$DNS_ALL",
         ]
         assert _inner_chain("out") == ["type filter hook output priority 0; policy accept;", "ip daddr 127.0.0.11 drop"]
         # A raw packet put onto lo skips the output hooks, so input drops it too.

@@ -1747,6 +1747,10 @@
     "text": "Kurtarma ifadesini gören herkes bu cüzdandaki parayı harcayabilir. Görmek için parolanızı girin.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} bu WireGuard dosyasına zaten sahip. Bir dosya bir tüneldir ve bu dosyayla iki proxy birbirinin bağlantısını koparır. Bu proxy için VPN sağlayıcınızdan başka bir dosya indirin.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name}, {proxy} üzerinden çalışamaz: bir WireGuard dosyası bir tüneldir ve bu tünel zaten başka yerde kullanılıyor ya da {name} kendi tünelini istiyor. Bunun için VPN sağlayıcınızdan başka bir dosyayla ikinci bir WireGuard proxy ekleyin.",
     "source": "49e2ef3246a2"

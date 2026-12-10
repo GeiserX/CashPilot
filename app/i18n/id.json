@@ -1747,6 +1747,10 @@
     "text": "Siapa pun yang melihat frasa pemulihan dapat membelanjakan isi dompet ini. Masukkan kata sandi Anda untuk melihatnya.",
     "source": "2361d90be148"
   },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} sudah memakai file WireGuard ini. Satu file adalah satu tunnel, dan dua proxy dengan file itu akan saling memutus. Unduh file lain dari penyedia VPN Anda untuk proxy ini.",
+    "source": "cb677464d5d7"
+  },
   "api.wireguard_one_tunnel": {
     "text": "{name} tidak bisa berjalan lewat {proxy}: satu file WireGuard adalah satu tunnel, dan tunnel itu sudah dipakai di tempat lain, atau {name} butuh tunnel sendiri. Tambahkan proxy WireGuard kedua untuknya, dengan file lain dari penyedia VPN Anda.",
     "source": "49e2ef3246a2"

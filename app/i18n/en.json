@@ -436,6 +436,7 @@
   "api.uses_host_s_network_cannot": "{name} uses the host's own network, and a proxied copy has a network of its own, so it cannot run behind a proxy. Run it directly on the box instead.",
   "api.uses_machine_s_gpu_which": "{name} uses this machine's GPU, which two copies would share.",
   "api.whoever_sees_seed_phrase_can": "Whoever sees the seed phrase can spend this wallet. Enter your password to see it.",
+  "api.wireguard_file_in_use": "{proxy} already has this WireGuard file. One file is one tunnel, and two proxies with it would knock each other off. Download another file from your VPN provider for this proxy.",
   "api.wireguard_one_tunnel": "{name} cannot run through {proxy}: one WireGuard file is one tunnel, and that tunnel is already in use elsewhere, or {name} needs a tunnel of its own. Add a second WireGuard proxy for it, with another file from your VPN provider.",
   "api.wireguard_one_tunnel_edit": "This proxy cannot become a WireGuard VPN: its copies run in more than one tunnel, and one WireGuard file is one tunnel. Remove copies until they share one box and none runs alone, or add a new WireGuard proxy.",
   "api.wireguard_test_in_use": "This VPN has copies, so a test would start a second tunnel with the same WireGuard file, and the VPN server keeps only one: the copies would lose their connection. Each copy's row shows the exit it gets.",
