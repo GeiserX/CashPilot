@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "बैलेंस IdlePay के पास रहता है; अनुरोध पर USDT में निकाला जाता है। चेन हर निकासी के लिए चुनी जाती है।"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "अपने IdlePay खाते का ईमेल और पासवर्ड इस्तेमाल करें (वही जो <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> पर है)। कलेक्टर दो-चरणीय साइन-इन का समर्थन नहीं करता। खाता चाहिए? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> से साइन अप करें।"
-  source: "7a7e5ea1777b"
+  text: "अपने IdlePay खाते का ईमेल और पासवर्ड इस्तेमाल करें (वही जो <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> पर है)। कलेक्टर दो-चरणीय साइन-इन का समर्थन नहीं करता।"
+  source: "0ef07b797c83"
 idlepay.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति की कमाई का 10%, IdlePay द्वारा अलग से दिया जाता है, बिना किसी समाप्ति तिथि के, जब 3 रेफ़र किए गए लोगों में से हर एक $1 कमा ले"
   source: "ce4b3b8da36e"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "बैलेंस ProxyRack के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें। खाता चाहिए? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> से साइन अप करें।"
-  source: "8f7aa2aa70be"
+  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें।"
+  source: "9cde1b608918"
 proxyrack.requirements.note:
   text: "Proxyrack प्रति खाता 500 डिवाइस की सीमा बताता है और कोई प्रति-IP सीमा नहीं। डेटासेंटर IP स्वीकार किए जाते हैं पर उन्हें कम दर वाली श्रेणी में रखा जाता है।"
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "बैलेंस Repocket के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)। खाता चाहिए? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> से साइन अप करें।"
-  source: "a2beef19fce1"
+  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)।"
+  source: "3f68808f6d02"
 repocket.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति के $7 कमाने पर $2, फिर उनकी कमाई का 5% जीवन भर"
   source: "cac3b7365190"

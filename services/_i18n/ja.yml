@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "残高は IdlePay が保管し、申請時に USDT で出金されます。チェーンは出金ごとに選びます。"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay アカウントのメールアドレスとパスワードを使ってください(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> と同じものです)。コレクターは 2 段階認証のサインインに対応していません。アカウントをお持ちでない場合は、<a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> から登録してください。"
-  source: "7a7e5ea1777b"
+  text: "IdlePay アカウントのメールアドレスとパスワードを使ってください(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> と同じものです)。コレクターは 2 段階認証のサインインに対応していません。"
+  source: "0ef07b797c83"
 idlepay.referral.bonus.referrer:
   text: "紹介した 3 人がそれぞれ $1 を稼いだ後、紹介した人の収益の 10% が IdlePay から上乗せで、期限なしで支払われます"
   source: "ce4b3b8da36e"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "残高は ProxyRack が保有し、申請時に出金されます。"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> にログインし、F12 → Network を開いて、任意の API リクエストの <b>Api-Key</b> ヘッダーの値をコピーしてください。アカウントをお持ちでない場合は、<a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> から登録してください。"
-  source: "8f7aa2aa70be"
+  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> にログインし、F12 → Network を開いて、任意の API リクエストの <b>Api-Key</b> ヘッダーの値をコピーしてください。"
+  source: "9cde1b608918"
 proxyrack.requirements.note:
   text: "Proxyrack は、アカウントごとに 500 デバイスの上限があり、IP ごとの上限はないと文書化しています。データセンターの IP も受け付けられますが、低い料率に再分類されます。"
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "残高は Repocket が保有し、申請時に出金されます。"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
-  source: "a2beef19fce1"
+  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。"
+  source: "3f68808f6d02"
 repocket.referral.bonus.referrer:
   text: "紹介された人が $7 稼いだ時点で $2、その後はその人の収益の 5% を生涯にわたって"
   source: "cac3b7365190"

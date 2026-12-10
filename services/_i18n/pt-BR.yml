@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Saldo mantido pelo IdlePay; sacado sob solicitação em USDT. A rede é escolhida a cada saque."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use o e-mail e a senha da sua conta IdlePay (os mesmos de <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). O login com dois fatores não é suportado pelo coletor. Precisa de uma conta? Cadastre-se em <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Use o e-mail e a senha da sua conta IdlePay (os mesmos de <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). O login com dois fatores não é suportado pelo coletor."
+  source: "0ef07b797c83"
 idlepay.referral.bonus.referrer:
   text: "10% do que o indicado ganha, pagos pelo IdlePay como adicional, sem data de término, assim que 3 indicados tiverem ganhado $1 cada"
   source: "ce4b3b8da36e"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Saldo mantido pela ProxyRack; sacado sob solicitação."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Faça login em <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, pressione F12 → Network, encontre qualquer requisição de API e copie o valor do cabeçalho <b>Api-Key</b>. Precisa de uma conta? Cadastre-se em <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Faça login em <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, pressione F12 → Network, encontre qualquer requisição de API e copie o valor do cabeçalho <b>Api-Key</b>."
+  source: "9cde1b608918"
 proxyrack.requirements.note:
   text: "A Proxyrack documenta um limite de 500 dispositivos por CONTA e nenhum limite por IP. IPs de data center são aceitos, mas reclassificados para uma taxa mais baixa."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Saldo mantido pelo Repocket; sacado sob solicitação."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Use o e-mail e a senha da sua conta Repocket (os mesmos de <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Precisa de uma conta? Cadastre-se em <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Use o e-mail e a senha da sua conta Repocket (os mesmos de <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>)."
+  source: "3f68808f6d02"
 repocket.referral.bonus.referrer:
   text: "$2 quando o indicado tiver ganhado $7, depois 5% dos ganhos dele para sempre"
   source: "cac3b7365190"

@@ -114,6 +114,7 @@ def test_standalone_detail_has_one_signup_link_per_provider():
     template = deps.templates.env.get_template("service_detail.html")
     request = Request({"type": "http", "headers": []})
     services = [service for service in catalog.get_services() if _signup(service)]
+    assert {bool((service.get("referral") or {}).get("code")) for service in services} == {True, False}
     _check_links(
         (
             service["slug"],
@@ -135,6 +136,7 @@ def js_pages():
         for service in catalog.get_services()
         if _signup(service)
     ]
+    assert {bool((service.get("referral") or {}).get("code")) for service in services} == {True, False}
     result = subprocess.run(
         [node, "-e", JS_RENDER, json.dumps(list(RENDERERS.values()))],
         cwd=ROOT,
@@ -159,3 +161,37 @@ def test_javascript_surfaces_have_one_signup_link_per_provider(js_pages, surface
         state = "deployed" if service["deployed"] else "undeployed"
         cases.append((f"{service['slug']} ({state})", expected, _provider_links(html, service)))
     _check_links(cases)
+
+
+def test_credential_hints_never_pair_a_referral_link_with_another_link():
+    # The credential modal and Settings > Earnings collection render
+    # collector.credential_hint as HTML (sanitizeHint keeps its <a> tags), so a
+    # hint holding the referral link beside a login or dashboard link offers two
+    # ways to sign up. Check the English and every stored translation, stale or not.
+    referral = {
+        service["slug"]: service["referral"]
+        for service in catalog.get_services()
+        if (service.get("referral") or {}).get("code")
+    }
+    hints = [
+        (service["slug"], "en", service["collector"]["credential_hint"])
+        for service in catalog.get_services()
+        if service["slug"] in referral and (service.get("collector") or {}).get("credential_hint")
+    ]
+    assert hints
+    for locale in catalog.LOCALES:
+        if locale == catalog.SOURCE_LOCALE:
+            continue
+        for slug in referral:
+            entry = catalog._i18n_table(locale).get(f"{slug}.collector.credential_hint")
+            if entry:
+                hints.append((slug, locale, entry[0]))
+    assert {locale for _, locale, _ in hints} == set(catalog.LOCALES)
+    failures = []
+    for slug, locale, hint in hints:
+        links = [href for hrefs in Links(hint).by_provider.values() for href in hrefs]
+        code, signup = str(referral[slug]["code"]), referral[slug].get("signup_url") or ""
+        paid = [href for href in links if code in href or (signup and href.rstrip("/") == signup.rstrip("/"))]
+        if paid and len(links) > len(paid):
+            failures.append(f"{slug} ({locale}): {links}")
+    assert not failures, f"{len(failures)} hints pair a referral link with another link:\n" + "\n".join(failures[:5])

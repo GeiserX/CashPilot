@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Bakiye IdlePay'de tutulur; talep üzerine USDT olarak çekilir. Zincir her para çekme işleminde ayrıca seçilir."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın (<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> ile aynı). İki faktörlü oturum açma toplayıcı tarafından desteklenmez. Hesabınız yok mu? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> üzerinden kaydolun."
-  source: "7a7e5ea1777b"
+  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın (<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> ile aynı). İki faktörlü oturum açma toplayıcı tarafından desteklenmez."
+  source: "0ef07b797c83"
 idlepay.referral.bonus.referrer:
   text: "Davet edilenin kazandığının %10'u; IdlePay tarafından ayrıca ve süre sınırı olmadan ödenir, davet edilen 3 kişinin her biri $1 kazandıktan sonra başlar"
   source: "ce4b3b8da36e"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Bakiye ProxyRack'te tutulur; talep üzerine çekilir."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> adresinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın. Hesabınız yok mu? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> ile kaydolun."
-  source: "8f7aa2aa70be"
+  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> adresinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın."
+  source: "9cde1b608918"
 proxyrack.requirements.note:
   text: "Proxyrack, HESAP başına 500 cihaz sınırı belgeler ve IP başına bir sınır belirtmez. Veri merkezi IP'leri kabul edilir ancak daha düşük bir ücret sınıfına alınır."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Bakiye Repocket'te tutulur; talep üzerine çekilir."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
-  source: "a2beef19fce1"
+  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı)."
+  source: "3f68808f6d02"
 repocket.referral.bonus.referrer:
   text: "Davet edilen kişi $7 kazandığında $2, ardından ömür boyu kazancının %5'i"
   source: "cac3b7365190"

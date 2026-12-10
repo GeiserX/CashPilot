@@ -122,7 +122,7 @@ payout:
 collector:
   type: api
   notes: "Signs in like the dashboard: GET /auth/login sets the ipaycsrf cookie, POST /api/auth/login with {email, password} and the X-CSRF-Token header, then GET /api/overview (amounts in millionths of a dollar). No captcha on the login."
-  credential_hint: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
+  credential_hint: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
