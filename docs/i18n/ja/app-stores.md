@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # アプリストア { #app-stores }
 
@@ -117,6 +117,17 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot
 で管理されており、正確なイメージダイジェストを固定しています。新しいリリースへの更新は TrueNAS 自身のボットが行うので、
 最新の CashPilot から数リリース遅れていることがあります。
 
+### Umbrel { #umbrel }
+
+umbrelOS で GeiserX のコミュニティアプリストアを追加します。App Store を開き、
+**⋯** メニューをクリックして **Community App Stores** を選び、次の URL を貼り付けてください。
+https://github.com/GeiserX/umbrel-app-store
+
+次に、そのストアから CashPilot をインストールします。インストールされるのはダッシュボードのみで、
+Umbrel のアプリゲートウェイ経由でインストールされます。初回起動時は Umbrel が表示するパスワードを
+CashPilot のセットアップトークンとして使います。その後、CashPilot のオーナーパスワードを自分で設定します。
+収益アプリを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
+
 ## レビュー待ち { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -138,12 +149,6 @@ CasaOS 0.4.5 以降が必要です。このリリースから、アプリマネ�
 https://github.com/GeiserX/CashPilot/releases
 ファイル内のプロキシのポリシーは `main` に従います。ワーカーの状態ページにポリシーが
 古いと表示されたら、ファイルをもう一度インポートしてください。
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Umbrel 向けの CashPilot パッケージは、Umbrel のアプリゲートウェイ経由でダッシュボードをインストールします。初回起動時は Umbrel が表示するパスワードを CashPilot のセットアップトークンとして使います。その後、CashPilot の所有者パスワードを設定します。サービスを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
 
 ## 準備済み、未提出 { #prepared-not-yet-submitted }
 

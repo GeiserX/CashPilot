@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -120,6 +120,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot và ghim
 một digest image chính xác. Các bot của chính TrueNAS chuyển nó sang các bản phát hành mới, nên nó có thể
 chậm vài bản so với CashPilot mới nhất.
 
+### Umbrel { #umbrel }
+
+Thêm kho ứng dụng cộng đồng GeiserX trong umbrelOS: mở App Store, nhấp vào
+menu **⋯**, chọn **Community App Stores**, và dán
+https://github.com/GeiserX/umbrel-app-store
+
+Sau đó cài CashPilot từ kho đó. Nó chỉ cài bảng điều khiển,
+qua cổng ứng dụng của Umbrel. Khi mở lần đầu, hãy dùng mật khẩu mà
+Umbrel hiển thị làm mã thiết lập CashPilot. Sau đó chọn mật khẩu chủ sở hữu
+CashPilot của riêng bạn. Để chạy các ứng dụng kiếm tiền, hãy kết nối một worker trên một máy Linux
+hoặc máy ảo riêng từ trang Đội máy.
+
 ## Đang chờ duyệt { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -140,12 +152,6 @@ File đó ghim một bản phát hành chính xác. Trước khi nhập nó, hã
 mới nhất từ https://github.com/GeiserX/CashPilot/releases. Chính sách proxy
 trong file theo `main`; nếu trang trạng thái của worker báo chính sách của nó
 đã lỗi thời, hãy nhập lại file.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Gói CashPilot cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilot. Chọn mật khẩu chủ sở hữu CashPilot của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
 
 ## Đã chuẩn bị, chưa gửi { #prepared-not-yet-submitted }
 

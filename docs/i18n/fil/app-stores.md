@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Mga app store { #app-stores }
 
@@ -120,6 +120,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot at nagpi-
 ng eksaktong image digest. Ang sariling mga bot ng TrueNAS ang naglilipat dito sa mga bagong release, kaya maaaring
 ilang release itong nahuhuli sa pinakabagong CashPilot.
 
+### Umbrel { #umbrel }
+
+Idagdag ang GeiserX community app store sa umbrelOS: buksan ang App Store, i-click
+ang **⋯** menu, piliin ang **Community App Stores**, at i-paste ang
+https://github.com/GeiserX/umbrel-app-store
+
+Pagkatapos, i-install ang CashPilot mula sa store na iyon. Dashboard lang ang ini-install nito,
+sa pamamagitan ng app gateway ng Umbrel. Sa unang pagbukas, gamitin ang password na
+ipinapakita ng Umbrel bilang setup token ng CashPilot. Pagkatapos, pumili ng sarili mong password
+bilang may-ari ng CashPilot. Para magpatakbo ng mga earner app, magkonekta ng worker na nasa hiwalay na Linux machine
+o virtual machine mula sa Fleet page.
+
 ## Naghihintay ng review { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -140,12 +152,6 @@ Nagpi-pin ang file na iyon ng eksaktong release. Bago mo ito i-import, itakda an
 release mula sa https://github.com/GeiserX/CashPilot/releases. Sinusundan ng policy ng proxy
 sa file ang `main`; kung sinasabi ng status page ng worker na luma na ang policy nito,
 i-import muli ang file.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Ini-install ng CashPilot package para sa Umbrel ang dashboard sa pamamagitan ng app gateway ng Umbrel. Sa unang pagbukas, gamitin ang password na ipinapakita ng Umbrel bilang setup token ng CashPilot. Pumili ng sariling password para sa CashPilot owner. Para magpatakbo ng mga serbisyo, kumonekta sa worker na nasa hiwalay na Linux machine o virtual machine mula sa Fleet page.
 
 ## Handa na, hindi pa naisusumite { #prepared-not-yet-submitted }
 

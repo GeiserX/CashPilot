@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Boutiques d'applications { #app-stores }
 
@@ -120,6 +120,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot et éping
 un digest d'image exact. Les bots de TrueNAS la font passer aux nouvelles versions, elle peut donc avoir
 quelques versions de retard sur le CashPilot le plus récent.
 
+### Umbrel { #umbrel }
+
+Ajoutez la boutique d'applications communautaire GeiserX dans umbrelOS : ouvrez l'App Store, cliquez sur
+le menu **⋯**, sélectionnez **Community App Stores**, et collez
+https://github.com/GeiserX/umbrel-app-store
+
+Installez ensuite CashPilot depuis cette boutique. Il installe uniquement le tableau de bord,
+via la passerelle d’applications d’Umbrel. Au premier lancement, utilisez le mot de passe
+qu'Umbrel affiche comme jeton de configuration de CashPilot. Choisissez ensuite votre propre mot de passe
+propriétaire CashPilot. Pour exécuter des apps de gains, connectez depuis la page Parc un worker hébergé
+sur une autre machine Linux ou une machine virtuelle.
+
 ## En attente de validation { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -140,12 +152,6 @@ Ce fichier épingle une version exacte. Avant de l'importer, réglez les deux ta
 de https://github.com/GeiserX/CashPilot/releases. La politique du proxy
 dans le fichier suit `main` ; si la page d'état du worker indique que sa politique n'est
 plus à jour, importez à nouveau le fichier.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Le paquet CashPilot pour Umbrel installe le tableau de bord via la passerelle d’applications d’Umbrel. Au premier lancement, utilisez le mot de passe affiché par Umbrel comme jeton de configuration de CashPilot. Choisissez votre propre mot de passe propriétaire. Pour exécuter des services, connectez depuis la page Parc un worker hébergé sur une autre machine Linux ou une machine virtuelle.
 
 ## Préparé, pas encore soumis { #prepared-not-yet-submitted }
 

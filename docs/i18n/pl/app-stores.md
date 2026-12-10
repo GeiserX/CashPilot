@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Sklepy z aplikacjami { #app-stores }
 
@@ -119,6 +119,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot i przypin
 dokładny digest obrazu. Własne boty TrueNAS przenoszą ją na nowe wydania, więc może
 być kilka wydań za najnowszym CashPilot.
 
+### Umbrel { #umbrel }
+
+Dodaj społecznościowy sklep z aplikacjami GeiserX w umbrelOS: otwórz App Store, kliknij
+menu **⋯**, wybierz **Community App Stores** i wklej
+https://github.com/GeiserX/umbrel-app-store
+
+Następnie zainstaluj CashPilot z tego sklepu. Ta aplikacja instaluje tylko panel,
+przez bramę aplikacji Umbrel. Przy pierwszym uruchomieniu użyj hasła, które
+Umbrel pokazuje jako token konfiguracji CashPilot. Następnie wybierz własne hasło
+właściciela CashPilot. Aby uruchomić aplikacje zarobkowe, połącz na stronie Flota workera z osobnej maszyny z Linuksem
+lub maszyny wirtualnej.
+
 ## Czeka na przegląd { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -139,12 +151,6 @@ Ten plik przypina dokładne wydanie. Zanim go zaimportujesz, ustaw oba tagi obra
 wydanie z https://github.com/GeiserX/CashPilot/releases. Polityka proxy
 w pliku śledzi `main`; jeśli strona stanu workera mówi, że jego polityka jest
 nieaktualna, zaimportuj plik ponownie.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Pakiet CashPilot dla Umbrel instaluje panel przez bramę aplikacji Umbrel. Przy pierwszym uruchomieniu użyj hasła pokazanego przez Umbrel jako tokena konfiguracji CashPilot. Wybierz własne hasło właściciela CashPilot. Aby uruchomić usługi, połącz na stronie Flota workera z osobnego komputera z Linuksem lub maszyny wirtualnej.
 
 ## Przygotowane, jeszcze niezgłoszone { #prepared-not-yet-submitted }
 

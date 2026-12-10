@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 
 # ร้านแอป { #app-stores }
@@ -121,6 +121,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot และ
 digest ของอิมเมจที่แน่นอน บอตของ TrueNAS เองจะย้ายไปรุ่นใหม่ จึงอาจ
 ตามหลัง CashPilot รุ่นล่าสุดอยู่สองสามรุ่น
 
+### Umbrel { #umbrel }
+
+เพิ่มร้านแอปชุมชน GeiserX ใน umbrelOS: เปิด App Store คลิกเมนู
+**⋯** เลือก **Community App Stores** แล้ววาง
+https://github.com/GeiserX/umbrel-app-store
+
+จากนั้นติดตั้ง CashPilot จากร้านแอปนั้น แพ็กเกจนี้ติดตั้งเฉพาะแดชบอร์ด
+ผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่
+Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilot แล้วเลือกรหัสผ่านเจ้าของ CashPilot
+ของตนเอง หากต้องการเรียกใช้แอปหารายได้ ให้เชื่อมต่อเวิร์กเกอร์บนเครื่อง Linux
+หรือเครื่องเสมือนแยกต่างหากจากหน้ากลุ่มเครื่อง
+
 ## รอการตรวจสอบ { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -141,12 +153,6 @@ Docker Compose 2.23 ซึ่งอ่านนโยบายของ socket p
 จาก https://github.com/GeiserX/CashPilot/releases นโยบายของ proxy
 ในไฟล์ตาม `main` หากหน้าสถานะของเวิร์กเกอร์แจ้งว่านโยบาย
 ล้าสมัย ให้ import ไฟล์อีกครั้ง
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-แพ็กเกจ CashPilot สำหรับ Umbrel ติดตั้งแดชบอร์ดผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่ Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilot แล้วเลือกรหัสผ่านเจ้าของ CashPilot ของคุณเอง หากต้องการเรียกใช้บริการ ให้เชื่อมต่อ worker บนเครื่อง Linux หรือเครื่องเสมือนแยกต่างหากจากหน้าฟลีต
 
 ## เตรียมไว้แล้ว ยังไม่ได้ส่ง { #prepared-not-yet-submitted }
 
