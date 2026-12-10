@@ -136,10 +136,11 @@ jobs:
       # install must not stop the docs from deploying: the stamp then says
       # passed: false, or is missing, and the pages show "not yet verified".
       # security-verify-stamp.yml and the test workflow are the checks that go red.
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
       - name: Generate security verification stamp
         continue-on-error: true
         run: |
-          pip install uv --quiet
           uv sync --frozen --extra dev
           uv run python scripts/verify_security_controls.py --output site/verified.json
 
