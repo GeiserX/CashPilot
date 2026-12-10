@@ -43,42 +43,51 @@ CashPilot runs closed-source apps from third parties on your machines, so it sta
 
 ## Quick Start
 
-Use a Linux, macOS, or Windows host (amd64 or arm64) with Docker and the Compose v2 plugin, version 2.23.1 or newer. Run this command in Bash from a local folder that supports hard links, such as your home folder. On Windows, use your WSL home folder with Docker integration. It installs into a `cashpilot` folder in the current directory. Run one CashPilot per Docker host.
+Use a Linux, macOS, or Windows host (amd64 or arm64) with Docker and the Compose v2 plugin, version 2.20.1 or newer (a release whose `docker-compose.yml` carries the socket proxy's policy inline needs 2.23.1 or newer). Run this command in Bash from a local folder that supports hard links, such as your home folder. On Windows, use your WSL home folder with Docker integration. It installs into a `cashpilot` folder in the current directory. Run one CashPilot per Docker host.
 
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
 release=v3.6.0
 checksum=5707166ed0d3c92de1e0c0c1c94c8365dfb753c52a7109324dd19617d87481ad
-url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
+policy_checksum=
+base="https://github.com/GeiserX/CashPilot/releases/download/$release"
 
-check_compose() {
+check_file() {
     if command -v sha256sum >/dev/null 2>&1; then
-        printf '%s  %s\n' "$checksum" "$1" | sha256sum -c -
+        printf '%s  %s\n' "$1" "$2" | sha256sum -c -
     else
-        printf '%s  %s\n' "$checksum" "$1" | shasum -a 256 -c -
+        printf '%s  %s\n' "$1" "$2" | shasum -a 256 -c -
+    fi
+}
+
+fetch() {
+    if [[ ! -e "$1" && ! -L "$1" ]]; then
+        tmp=$(mktemp -d .install.XXXXXX)
+        trap 'rm -rf "$tmp"' EXIT
+        curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+            --location --retry 3 "$base/$1" --output "$tmp/$1"
+        check_file "$2" "$tmp/$1"
+        ln "$tmp/$1" . || [[ -f "$1" ]]
+        rm -rf "$tmp"
+    fi
+    if [[ ! -f "$1" || -L "$1" ]] || ! check_file "$2" "$1"; then
+        echo "Existing $1 differs from the release asset. Use your existing install directory to manage updates." >&2
+        exit 1
     fi
 }
 
 mkdir -p cashpilot
 cd cashpilot
-if [[ ! -e docker-compose.yml && ! -L docker-compose.yml ]]; then
-    tmp=$(mktemp -d .install.XXXXXX)
-    trap 'rm -rf "$tmp"' EXIT
-    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
-        --location --retry 3 "$url" --output "$tmp/docker-compose.yml"
-    check_compose "$tmp/docker-compose.yml"
-    ln "$tmp/docker-compose.yml" . || [[ -f docker-compose.yml ]]
-fi
-if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml; then
-    echo "Existing docker-compose.yml differs from the release asset. Use your existing install directory to manage updates." >&2
-    exit 1
+fetch docker-compose.yml "$checksum"
+if [[ -n "$policy_checksum" ]]; then
+    fetch cashpilot-socket-policy.yaml "$policy_checksum"
 fi
 docker compose -f docker-compose.yml up -d --pull missing
 CASHPILOT_INSTALL
 ```
 
-The command checks the released Compose file against its published SHA-256 before Docker reads it. The file follows the release’s major and minor image series. To review the configuration first, open the version shown in the command on the [releases page](https://github.com/GeiserX/CashPilot/releases) and download its Compose asset. You can inspect the downloaded file with `docker compose config` and verify its provenance with `gh attestation verify docker-compose.yml -R GeiserX/CashPilot`.
+The command checks the released Compose file, and the socket proxy policy file it reads, against their published SHA-256 before Docker reads them. The file follows the release’s major and minor image series. To review the configuration first, open the version shown in the command on the [releases page](https://github.com/GeiserX/CashPilot/releases) and download its Compose asset. You can inspect the downloaded file with `docker compose config` and verify its provenance with `gh attestation verify docker-compose.yml -R GeiserX/CashPilot`.
 
 Open [http://localhost:8080](http://localhost:8080). Get the one-time token from `cd cashpilot && docker compose logs cashpilot-ui` and enter it on the welcome page to create your owner account. If port 8080 is already in use, add `CASHPILOT_UI_PORT=8088` to `cashpilot/.env` and rerun the command. The dashboard listens on loopback and the worker port is private. See [Getting started](https://geiserx.github.io/CashPilot/getting-started/) for Compose setup, remote access and updates.
 

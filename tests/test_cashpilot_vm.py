@@ -86,6 +86,17 @@ def test_compose_pin_matches_the_worker_compose_file():
     )
 
 
+def test_policy_pin_matches_the_policy_file():
+    # docker-compose.worker.yml reads the socket proxy's policy from this file,
+    # so the guest downloads it from the release tag too and refuses it unless
+    # it hashes to this pin. scripts/socket_proxy_policy.py rewrites the file
+    # when the catalog changes the policy: move the pin with it.
+    actual = hashlib.sha256((ROOT / "cashpilot-socket-policy.yaml").read_bytes()).hexdigest()
+    assert _pin("POLICY_SHA256") == actual, (
+        "cashpilot-socket-policy.yaml changed: set POLICY_SHA256 in scripts/cashpilot-vm to " + actual
+    )
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the release runs GNU sed")
 def test_the_release_moves_the_compose_pin_with_the_image_pins(tmp_path):
     # The release bumps the image pins in docker-compose.worker.yml on main
@@ -1301,7 +1312,10 @@ def test_server_mode_seeds_the_guest_as_before(pin, tmp_path):
         )
     golden = (GOLDEN / "server_seed.golden").read_text()
     assert golden.count("@COMPOSE_SHA256@") == 2
-    assert _bash(_SEED_BODY, script) == golden.replace("@COMPOSE_SHA256@", _pin("COMPOSE_SHA256", script))
+    assert golden.count("@POLICY_SHA256@") == 2
+    assert _bash(_SEED_BODY, script) == golden.replace("@COMPOSE_SHA256@", _pin("COMPOSE_SHA256", script)).replace(
+        "@POLICY_SHA256@", _pin("POLICY_SHA256", script)
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,7 @@
 # Usage: OLD_ROOT=/path/to/previous-release-checkout scripts/owner_migration_live_test.sh
 #   WORK_DIR        a folder the daemon can bind (default: ./.owner-migration-live)
 #   COMPOSE_PLUGIN  a docker-compose plugin binary to run instead of the host's
-#                   (the floor, 2.23.1, for example), in the docker CLI image
+#                   (the floor, 2.20.1, for example), in the docker CLI image
 #   KEEP=1          leave everything for a look afterwards; CLEANUP_ONLY=1 removes it
 set -euo pipefail
 
@@ -158,6 +158,13 @@ use_compose() {
     sed -e "s#image: drumsergio/cashpilot-worker:[0-9.]*#image: $REG/cashpilot-worker:$2#" \
         -e "s#image: drumsergio/cashpilot:[0-9.]*#image: $REG/cashpilot:live#" \
         "$1/docker-compose.yml" >"$WORK_DIR/project/docker-compose.yml"
+    # A release whose compose file reads the proxy's policy from the file next
+    # to it ships that file; an older one carries the policy inline.
+    if [ -f "$1/cashpilot-socket-policy.yaml" ]; then
+        cp "$1/cashpilot-socket-policy.yaml" "$WORK_DIR/project/"
+    else
+        rm -f "$WORK_DIR/project/cashpilot-socket-policy.yaml"
+    fi
 }
 wait_healthy() {
     for _ in $(seq 1 60); do

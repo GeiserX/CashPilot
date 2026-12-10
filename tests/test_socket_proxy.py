@@ -45,7 +45,11 @@ def _compose(name: str) -> dict:
 
 
 def _policy_of(compose: dict) -> dict:
-    content = compose["configs"]["cashpilot_socket_policy"]["content"]
+    config = compose["configs"]["cashpilot_socket_policy"]
+    if "file" in config:
+        # A file config is copied into the proxy as it is: no interpolation.
+        return yaml.safe_load((ROOT / config["file"]).read_text())
+    content = config["content"]
     # Compose turns `$$` into `$`; nothing else in the block is interpolated.
     assert re.search(r"(?<!\$)\$(?!\$)", content.replace("$$", "")) is None, "an unescaped $ in the policy"
     return yaml.safe_load(content.replace("$$", "$"))
@@ -422,14 +426,108 @@ def test_a_catalog_reader_the_policy_lacks_fails_the_check(tmp_path):
     assert ["cat", "/x"] not in _policy_of(_compose("docker-compose.yml"))["request_body"]["exec"]["allowed_commands"]
 
 
-def test_the_policy_check_catches_a_hand_edited_compose_file(tmp_path, monkeypatch):
-    for name in (*COMPOSE_FILES, *spp.TWICE_INTERPOLATED, spp.UNRAID_WORKER):
+def _copy_policy_files(tmp_path: Path) -> None:
+    for name in (spp.POLICY_FILE, *COMPOSE_FILES, *spp.TWICE_INTERPOLATED, spp.UNRAID_WORKER):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text((ROOT / name).read_text())
-    edited = tmp_path / COMPOSE_FILES[0]
+
+
+def test_the_policy_check_catches_a_hand_edited_compose_file(tmp_path, monkeypatch):
+    _copy_policy_files(tmp_path)
+    monkeypatch.setattr(spp, "ROOT", tmp_path)
+    assert spp.main(["--check"]) == 0
+    edited = tmp_path / "contrib/app-stores/runtipi/cashpilot/docker-compose.yml"
     edited.write_text(edited.read_text().replace("allow_privileged: false", "allow_privileged: true", 1))
+    assert spp.main(["--check"]) == 1
+
+
+@pytest.mark.parametrize(
+    "edit",
+    (
+        lambda t: t.replace("allow_privileged: false", "allow_privileged: true", 1),
+        lambda t: t + "  - {match: {method: POST, path: /swarm/init}, action: allow}\n",
+        lambda t: t.replace("do not edit by hand", "edited by hand", 1),
+    ),
+    ids=("loosened", "rule-added", "header"),
+)
+def test_the_policy_check_catches_a_hand_edited_policy_file(tmp_path, monkeypatch, edit):
+    """The compose files read the policy from cashpilot-socket-policy.yaml, so
+    that file is generated output too: an edit by hand is drift, and --check
+    says so, as it does for an inline block."""
+    _copy_policy_files(tmp_path)
+    monkeypatch.setattr(spp, "ROOT", tmp_path)
+    assert spp.main(["--check"]) == 0
+    policy = tmp_path / spp.POLICY_FILE
+    policy.write_text(edit(policy.read_text()))
+    assert spp.main(["--check"]) == 1
+    # Without --check it writes the generated file back.
+    assert spp.main([]) == 0
+    assert policy.read_text() == (ROOT / spp.POLICY_FILE).read_text()
+
+
+def test_the_policy_check_catches_a_missing_policy_file(tmp_path, monkeypatch):
+    _copy_policy_files(tmp_path)
+    (tmp_path / spp.POLICY_FILE).unlink()
     monkeypatch.setattr(spp, "ROOT", tmp_path)
     assert spp.main(["--check"]) == 1
+
+
+def test_the_policy_check_refuses_a_shipped_compose_file_back_on_inline_content(tmp_path, monkeypatch):
+    """Inline `content:` needs Compose 2.23.1; the shipped files must keep the file form."""
+    from app import socket_policy
+
+    _copy_policy_files(tmp_path)
+    name = spp.READS_POLICY_FILE[0]
+    text = (tmp_path / name).read_text()
+    inline = text.replace(
+        "    file: ./cashpilot-socket-policy.yaml\n", "    content: |\n" + socket_policy.compose_block()
+    )
+    assert inline != text
+    (tmp_path / name).write_text(inline)
+    monkeypatch.setattr(spp, "ROOT", tmp_path)
+    with pytest.raises(SystemExit, match="must read the policy from"):
+        spp.main(["--check"])
+
+
+@pytest.mark.parametrize("name", spp.READS_POLICY_FILE)
+def test_the_shipped_compose_files_read_the_policy_from_the_file_next_to_them(name):
+    """Compose before 2.23.1 refuses `configs.content` (Synology Container
+    Manager ships 2.20.1); a `file:` config it reads."""
+    compose = _compose(name)
+    assert compose["configs"] == {"cashpilot_socket_policy": {"file": f"./{spp.POLICY_FILE}"}}
+    text = (ROOT / name).read_text()
+    assert "content:" not in text and spp.BEGIN not in text
+
+
+def test_the_policy_file_is_the_generated_policy_with_its_fingerprint():
+    from app import socket_policy
+
+    shipped = (ROOT / spp.POLICY_FILE).read_text()
+    assert shipped == socket_policy.policy_file()
+    assert yaml.safe_load(shipped) == yaml.safe_load(socket_policy.policy())
+    # A file config is not interpolated, so a `$` stays single.
+    assert "$$" not in shipped and "$id" in shipped
+    header = re.search(r"^# Fingerprint ([0-9a-f]{16}):", shipped, re.M)
+    assert header and header.group(1) == socket_policy.digest()
+    for name in spp.READS_POLICY_FILE:
+        env = _compose(name)["services"]["cashpilot-socket-proxy"]["environment"]
+        assert f"CASHPILOT_PROXY_POLICY={header.group(1)}" in env, name
+
+
+def test_the_image_writes_the_policy_file(monkeypatch, capsys):
+    """The stale-policy fix's second command: the worker image prints the
+    policy file of its release, reading nothing."""
+    code, out, _ = _filter("", monkeypatch, capsys, ["--policy-file"])
+    assert (code, out) == (0, (ROOT / spp.POLICY_FILE).read_text())
+
+
+def test_the_image_refuses_a_compose_file_that_reads_another_policy_file(monkeypatch, capsys):
+    shipped = (ROOT / "docker-compose.worker.yml").read_text()
+    other = shipped.replace("file: ./cashpilot-socket-policy.yaml", "file: ./my-policy.yaml")
+    assert other != shipped
+    code, out, err = _filter(other, monkeypatch, capsys)
+    assert (code, out) == (1, "")
+    assert spp.POLICY_FILE in err
 
 
 def test_the_policy_quotes_shell_dollars_for_compose():
@@ -1342,12 +1440,16 @@ def test_the_stale_policy_fix_names_this_release(monkeypatch):
     assert fix["release"] == "v2.1.9"
     assert fix["command"] == (
         "docker run --rm -i --network none drumsergio/cashpilot-worker:2.1.9 "
-        "python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml"
+        "python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml && "
+        "docker run --rm --network none drumsergio/cashpilot-worker:2.1.9 "
+        "python -m app.socket_policy --policy-file > cashpilot-socket-policy.new.yaml"
     )
     assert fix["url"] == "https://github.com/GeiserX/CashPilot/blob/v2.1.9/docker-compose.worker.yml"
     assert fix["recreate"] == "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker"
     text = orchestrator.proxy_policy_fix_text(fix)
     assert fix["command"] in text and fix["url"] in text and fix["recreate"] in text
+    # A compose file that reads the policy file needs that file renewed too.
+    assert "cashpilot-socket-policy.yaml" in text and "cashpilot-socket-policy.new.yaml" in text
     # A build with no release number points at main and the latest image.
     for unreleased in ("dev", "latest", "2.2.0-mybuild", "mybuild"):
         monkeypatch.setenv("CASHPILOT_VERSION", unreleased)

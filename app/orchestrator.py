@@ -261,7 +261,8 @@ def _docker_unreachable_text() -> str:
 # the named volume below; DOCKER_HOST points every docker.from_env() at it.
 # The proxy reads request bodies, so it refuses a privileged container, a bind
 # of / or of the socket, an added capability outside the catalog's, and exec
-# of anything but the catalog's readers. The policy is in the compose file.
+# of anything but the catalog's readers. The policy comes with the compose
+# file: inline, or in cashpilot-socket-policy.yaml next to it.
 # ---------------------------------------------------------------------------
 
 #: Where the proxy's socket is mounted, in the worker and in the update helper.
@@ -319,11 +320,12 @@ _policy_digest: str | None = None
 def proxy_policy_current() -> bool | None:
     """Whether the proxy's policy is the one this worker image was built for.
 
-    The policy sits in the operator's compose file, which an image update never
-    rewrites, while the catalog in the image can need new exec readers,
-    capabilities or Docker calls. The compose file gives the worker the policy's
-    fingerprint (CASHPILOT_PROXY_POLICY); a different one means the proxy runs
-    an older (or newer) policy than the image expects. None when not proxied.
+    The policy sits with the operator's compose file (inline, or in the policy
+    file next to it), which an image update never rewrites, while the catalog
+    in the image can need new exec readers, capabilities or Docker calls. The
+    compose file gives the worker the policy's fingerprint
+    (CASHPILOT_PROXY_POLICY); a different one means the proxy runs an older
+    (or newer) policy than the image expects. None when not proxied.
     """
     global _policy_digest
     if not proxied():
@@ -385,6 +387,10 @@ def _worker_compose_managed() -> bool:
     return _compose_managed
 
 
+#: Where the stale-policy fix writes the new policy file, next to the live one.
+_NEW_POLICY_FILE = "cashpilot-socket-policy.new.yaml"
+
+
 def proxy_policy_fix() -> dict[str, str] | None:
     """How to bring the proxy's policy up to this image's, or None when it is.
 
@@ -414,12 +420,18 @@ def proxy_policy_fix() -> dict[str, str] | None:
             ),
             "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docs/app-stores.md#unraid-community-applications",
         }
+    image = f"drumsergio/cashpilot-worker:{tag}"
     return {
         "kind": "compose",
         "release": version.display(),
+        # Two filters, one line: the compose file's fingerprints (and an older
+        # file's inline policy), then the policy file a newer compose file
+        # reads (socket_policy.POLICY_FILE). Neither touches the live files.
         "command": (
-            f"docker run --rm -i --network none drumsergio/cashpilot-worker:{tag} "
-            "python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml"
+            f"docker run --rm -i --network none {image} "
+            "python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml && "
+            f"docker run --rm --network none {image} "
+            f"python -m app.socket_policy --policy-file > {_NEW_POLICY_FILE}"
         ),
         "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docker-compose.worker.yml",
         "recreate": PROXY_RECREATE,
@@ -439,11 +451,13 @@ def proxy_policy_fix_text(fix: dict[str, str]) -> str:
         )
     return (
         f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
-        "refused. An image update never changes the policy: it lives in your compose file. Update it with "
-        f"`{fix['command']}`, check the diff, use the new file in place of yours, then run "
+        "refused. An image update never changes the policy: it lives with your compose file, inline or in "
+        f"{socket_policy.POLICY_FILE} next to it. Update it with `{fix['command']}`, check the diffs, use "
+        f"docker-compose.new.yml in place of your compose file and, if your compose file reads "
+        f"{socket_policy.POLICY_FILE}, {_NEW_POLICY_FILE} in place of that file, then run "
         f"`{PROXY_RECREATE}` (with your -f if you use one). "
-        "Or copy the lines from '# BEGIN socket proxy policy' to '# END socket proxy policy', and the "
-        f"CASHPILOT_PROXY_POLICY line, from {fix['url']} (the same in every compose file of the release)."
+        f"Or take the CASHPILOT_PROXY_POLICY lines from {fix['url']} and {socket_policy.POLICY_FILE} from the "
+        "same release (the same in every compose file of the release)."
     )
 
 
