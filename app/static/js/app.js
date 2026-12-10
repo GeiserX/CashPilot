@@ -7587,10 +7587,12 @@ const CP = (() => {
   const _identityChoice = {};
 
   async function useIdentity(slug, key, id, inUseOn) {
-    if (inUseOn && !await askConfirm({ text: t('app.ids.use_confirm', { boxes: inUseOn }), danger: true })) return;
     const field = `${slug}\n${key}`;
     const turn = (_identityChoice[field] || 0) + 1;
+    // Before the question: the dialog does not block the page, so an earlier
+    // reveal that answers while it is open must already be stale.
     _identityChoice[field] = turn;
+    if (inUseOn && !await askConfirm({ text: t('app.ids.use_confirm', { boxes: inUseOn }), danger: true })) return;
     const inputs = () => [...document.querySelectorAll('input[data-slug][data-key]')]
       .filter(input => input.dataset.slug === slug && input.dataset.key === key);
     // What each field held at the click: one the owner typed into while the
