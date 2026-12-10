@@ -104,6 +104,22 @@ class TestVerify:
         private, keys = _pair()
         assert supporter_key.verify(_signed(private, payload), keys) is None
 
+    def test_control_and_bidi_characters_are_dropped_from_the_name(self):
+        private, keys = _pair()
+        key = _signed(private, {"v": 1, "kid": "t1", "iat": "2026-12-09", "name": "Ada\u202e\x00\x1b Bob\u2066"})
+        assert supporter_key.verify(key, keys).name == "Ada Bob"
+
+    @pytest.mark.parametrize("version", [True, 1.0, "1"])
+    def test_the_version_must_be_the_integer_1(self, version):
+        private, keys = _pair()
+        assert supporter_key.verify(_signed(private, {"v": version, "kid": "t1", "iat": "2026-12-09"}), keys) is None
+
+    def test_a_payload_with_a_duplicate_field_is_refused(self):
+        private, keys = _pair()
+        raw = b'{"v":1,"kid":"t1","iat":"2026-12-09","name":"A","name":"B"}'
+        key = "CPC1" + base64.b32encode(raw + private.sign(raw)).decode().rstrip("=")
+        assert supporter_key.verify(key, keys) is None
+
     def test_a_long_or_odd_name_is_tidied_not_refused(self):
         private, keys = _pair()
         key = _signed(private, {"v": 1, "kid": "t1", "iat": "2026-12-09", "name": "  A\n" + "b" * 100})
@@ -150,6 +166,13 @@ class TestScript:
         with pytest.raises(SystemExit):
             issue.main([])
 
+    def test_refuses_a_name_with_control_or_bidi_characters(self, tmp_path):
+        private, _ = _pair()
+        path = tmp_path / "k.pem"
+        path.write_bytes(self._pem(private))
+        with pytest.raises(SystemExit):
+            issue.main(["--key-file", str(path), "--name", "Ada\u202eBob"])
+
     def test_refuses_a_name_the_app_would_cut(self, tmp_path):
         private, _ = _pair()
         path = tmp_path / "k.pem"
@@ -166,7 +189,9 @@ def test_nothing_in_the_app_reads_the_key_but_the_settings_routes():
         for p in (ROOT / "app").rglob("*.py")
         if p.name != "supporter_key.py" and pattern.search(p.read_text(encoding="utf-8"))
     )
-    assert readers == ["app/routers/supporter.py"]
+    # database.py names it only to mark it a secret, so GET /api/config masks it.
+    assert readers == ["app/database.py", "app/routers/supporter.py"]
+    assert database._is_secret_key(supporter_key.CONFIG_KEY)
 
 
 @pytest.fixture
@@ -202,7 +227,29 @@ class TestRoutes:
     def test_owner_only(self, role, code):
         with _as(role):
             assert self._client().get("/api/supporter-key").status_code == code
+            assert self._client().put("/api/supporter-key", json={"key": "CPC1-X"}).status_code in (
+                (400,) if code == 200 else (code,)
+            )
             assert self._client().delete("/api/supporter-key").status_code == code
+
+    def test_the_stored_key_is_encrypted_and_never_in_the_config_api(self, private):
+        key = issue.sign(private, "t1", DAY, "Ada")
+        with _as("owner"):
+            self._client().put("/api/supporter-key", json={"key": key})
+            config = self._client().get("/api/config").json()
+        flat = key.replace("-", "")
+        assert flat not in json.dumps(config)
+        assert config["_secrets"][supporter_key.CONFIG_KEY] is True
+
+        async def raw():
+            db = await database._get_db()
+            try:
+                cur = await db.execute("SELECT value FROM config WHERE key = ?", (supporter_key.CONFIG_KEY,))
+                return (await cur.fetchone())["value"]
+            finally:
+                await db.close()
+
+        assert asyncio.run(raw()) != flat
 
     def test_no_key_shows_no_mark(self):
         with _as("owner"):
