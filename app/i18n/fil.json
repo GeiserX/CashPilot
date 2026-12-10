@@ -9607,6 +9607,14 @@
     "text": "hindi nahuli",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "hindi nasubukan",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Walang paraan ang earner app para magpadala sa address na ito, halimbawa dahil walang IPv6 ang network nito. Walang pinapatunayan ang row na ito, alinmang direksyon.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "wala",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Hindi napigilan ng sariling rule ng CashPilot para sa {ranges} ang test connection ng isang earner app. May bagay sa host na ito na nagpapadaan sa traffic na iyon nang palusot sa bakod.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Hindi naipadala ng isang earner app ang test connection nito para sa {ranges}, kaya walang nagpapakita na hinaharang ng bakod ng CashPilotClub ang trapikong iyon.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Ang host na ito",

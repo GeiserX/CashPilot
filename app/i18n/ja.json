@@ -9607,6 +9607,14 @@
     "text": "捕捉されず",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "未テスト",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "収益アプリはこのアドレスに何も送れませんでした。たとえば、そのネットワークに IPv6 がないためです。この行はどちらの結論も証明しません。",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "なし",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "収益アプリのテスト接続が、{ranges} に対する CashPilot 自身のルールで止められませんでした。このホスト上の何かが、そのトラフィックをフェンスを迂回してルーティングしています。",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "収益アプリは {ranges} へのテスト接続を送れませんでした。そのため、CashPilotClub のフェンスがその通信を破棄することを示すものはありません。",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "このホスト",

@@ -9607,6 +9607,14 @@
     "text": "no detectado",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "sin probar",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "La app de ingresos no tenía forma de enviar nada a esta dirección, por ejemplo porque su red no tiene IPv6. Esta fila no demuestra nada en ningún sentido.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "nada",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "La propia regla de CashPilot para {ranges} no detuvo la conexión de prueba de una app de ingresos. Algo en este host desvía ese tráfico de forma que esquiva la barrera.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Una app de ingresos no pudo enviar su conexión de prueba para {ranges}, así que nada demuestra que la barrera de CashPilotClub descarte ese tráfico.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Este host",

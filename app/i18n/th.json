@@ -9607,6 +9607,14 @@
     "text": "ไม่ถูกดักไว้",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "ไม่ได้ทดสอบ",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "แอปหารายได้ไม่มีทางส่งอะไรไปยังที่อยู่นี้ได้ เช่น เพราะเครือข่ายของแอปไม่มี IPv6 แถวนี้จึงไม่ได้พิสูจน์อะไรเลยไม่ว่าทางใด",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "ไม่มี",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "กฎของ CashPilot เองสำหรับ {ranges} ไม่ได้หยุดการเชื่อมต่อทดสอบของแอปหารายได้ มีบางอย่างบนโฮสต์นี้ส่งทราฟฟิกนั้นอ้อมรั้วกั้น",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "แอปหารายได้ส่งการเชื่อมต่อทดสอบสำหรับ {ranges} ไม่ได้ จึงไม่มีอะไรแสดงว่ารั้วกั้นของ CashPilotClub ทิ้งทราฟฟิกนั้น",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "โฮสต์นี้",

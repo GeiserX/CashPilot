@@ -9607,6 +9607,14 @@
     "text": "nie przechwycono",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "nie testowano",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Aplikacja zarobkowa nie mogła nic wysłać pod ten adres, na przykład dlatego, że jej sieć nie ma IPv6. Ten wiersz niczego nie dowodzi, ani w jedną, ani w drugą stronę.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "nic",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Testowe połączenie aplikacji zarobkowej nie zostało zatrzymane przez własną regułę CashPilot dla {ranges}. Coś na tym hoście kieruje ten ruch z pominięciem bariery.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Aplikacja zarobkowa nie mogła wysłać połączenia testowego dla {ranges}, więc nic nie pokazuje, że bariera CashPilotClub odrzuca ten ruch.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Ten host",

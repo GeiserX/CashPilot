@@ -9607,6 +9607,14 @@
     "text": "पकड़ा नहीं गया",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "जाँचा नहीं गया",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "कमाई ऐप के पास इस पते पर कुछ भी भेजने का कोई तरीका नहीं था, उदाहरण के लिए क्योंकि उसके नेटवर्क में IPv6 नहीं है। यह पंक्ति किसी भी तरफ़ कुछ साबित नहीं करती।",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "कुछ नहीं",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "एक कमाई ऐप के परीक्षण कनेक्शन को {ranges} के लिए CashPilot के अपने नियम ने नहीं रोका। इस होस्ट पर कोई चीज़ उस ट्रैफ़िक को सुरक्षा घेरे से बचाकर भेज देती है।",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "एक कमाई ऐप {ranges} के लिए अपना टेस्ट कनेक्शन नहीं भेज सका, इसलिए कुछ भी यह नहीं दिखाता कि CashPilotClub का सुरक्षा घेरा उस ट्रैफ़िक को रोकता है।",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "यह होस्ट",

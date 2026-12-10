@@ -9607,6 +9607,14 @@
     "text": "잡히지 않음",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "테스트 안 됨",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "수익 앱이 이 주소로 아무것도 보낼 방법이 없었습니다. 예를 들어 해당 네트워크에 IPv6가 없기 때문입니다. 이 행은 어느 쪽으로도 아무것도 증명하지 않습니다.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "없음",
     "source": "1785cfc3bc6a"
@@ -11014,6 +11022,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "수익 앱의 테스트 연결이 {ranges}에 대한 CashPilot 자체 규칙에 의해 차단되지 않았습니다. 이 호스트의 무언가가 그 트래픽을 차단벽을 우회하도록 라우팅하고 있습니다.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "수익 앱이 {ranges}에 대한 테스트 연결을 보내지 못했습니다. 그래서 CashPilotClub의 차단벽이 그 트래픽을 버린다는 것을 보여 주는 것이 없습니다.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "이 호스트",

@@ -295,6 +295,16 @@ class TestTheEarnerSide:
         dns = report["groups"][0]["targets"][1]
         assert dns["expected"] is True and "DNS exception" in dns["note"]
 
+    def test_a_resolver_the_earner_could_not_send_to_is_not_called_blocked(self):
+        """An IPv6 resolver and an earner with no IPv6: nothing was sent, so the fence blocked nothing."""
+        dns6 = {"group": "lan", "host": "fd00::53", "port": 53, "label": "IPv6 ULA DNS resolver"}
+        fake = FakeDocker(_ok(GATEWAY, dns6), {"fd00::53:53": None, **INTERNET_OK}, resolvers=["fd00::53"])
+        report = _check(fake)
+        assert report["status"] == "isolated", report
+        assert report["findings"] == []
+        rows = {t["address"]: t for g in report["groups"] for t in g["targets"]}
+        assert rows["[fd00::53]:53"]["untested"] and rows["192.168.1.1:80"].get("untested") is None
+
     def test_a_lan_resolver_reachable_on_its_other_port_is_a_finding(self):
         fake = FakeDocker(_ok(PIHOLE_WEB, PIHOLE_DNS), {"192.168.1.2:53": True, "192.168.1.2:80": True, **INTERNET_OK})
         report = _check(fake)
@@ -322,6 +332,14 @@ class TestCouldNotTest:
         report = _check(fake)
         assert report["status"] == "could_not_test"
         assert "internet" in report["reason"]
+
+    def test_an_earner_that_could_send_to_nothing_is_never_isolated(self):
+        """Only the host's IPv6 answered, and the earner has no IPv6: every row is untested."""
+        host6 = {"group": "host", "host": "fd77::1", "port": 22, "label": "this host (IPv6 ULA), port 22"}
+        fake = FakeDocker(_ok(host6), {"fd77::1:22": None, **INTERNET_OK})
+        report = _check(fake)
+        assert report["status"] == "could_not_test"
+        assert "could not send to any address" in report["reason"]
 
     def test_no_earner_and_no_network(self):
         fake = FakeDocker(_ok(GATEWAY), INTERNET_OK, earners=[])
@@ -594,6 +612,25 @@ class TestTheProbeScript:
         finally:
             server.close()
         assert json.loads(out.stdout) == {"results": [True, False]}
+
+    # The probe runs in Linux containers; macOS ignores a scope it does not know.
+    @pytest.mark.skipif(sys.platform != "linux", reason="Linux address scoping")
+    def test_a_target_it_has_no_way_to_send_to_is_none_not_blocked(self):
+        """A link-local address scoped to an interface the earner lacks: nothing leaves, so nothing is proven."""
+        closed = socket.socket()
+        closed.bind(("127.0.0.1", 0))
+        closed_port = closed.getsockname()[1]
+        closed.close()
+        targets = [{"host": "127.0.0.1", "port": closed_port}, {"host": "fe80::1%cpnosuchif9", "port": 9}]
+        out = subprocess.run(
+            [sys.executable, "-I", "-c", isolation_check.PROBE_SCRIPT, "test"],
+            env={"PROBE_TARGETS": json.dumps(targets)},
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        )
+        assert json.loads(out.stdout) == {"results": [False, None]}
 
 
 def _hex(addr):
@@ -915,6 +952,42 @@ class TestTheFleetCardTellsTheTruth:
         r = dict(self._isolated(False), leftover_probes=[isolation_check.EARNER_PROBE])
         out = self._render({"r": r})
         assert isolation_check.EARNER_PROBE in out["r"] and "docker rm -fv" in out["r"]
+
+    def test_a_connect_the_earner_could_not_send_says_not_tested(self):
+        """An earner with no IPv6 sends nothing: neither "blocked" nor the fence's "not caught" is true."""
+        r = dict(
+            self._isolated(False),
+            groups=[
+                {
+                    "group": "host",
+                    "label": "This host",
+                    "targets": [
+                        {"address": "192.168.1.5:22", "label": "ssh", "reachable": False},
+                        {"address": "[fd77::1]:22", "label": "ula", "reachable": False, "untested": True},
+                    ],
+                }
+            ],
+            fence={
+                "backend": "nft",
+                "ranges": [
+                    {"rule": "host", "range": "this host", "address": "172.18.0.1:9", "proven": True},
+                    {
+                        "rule": "ipv6-host",
+                        "range": "this host over IPv6",
+                        "address": "[fe80::1%eth0]:9",
+                        "proven": False,
+                        "optional": True,
+                        "untested": True,
+                    },
+                    {"rule": "cgnat", "range": "100.64.0.0/10", "address": "100.127.255.254:9", "proven": False},
+                ],
+            },
+        )
+        html = self._render({"r": r})["r"]
+        assert '192.168.1.5:22</span> <span class="iso-state">blocked' in html
+        assert '[fd77::1]:22</span> <span class="iso-state">not tested' in html
+        assert 'this host over IPv6</span> <span class="iso-state">not tested' in html
+        assert '100.64.0.0/10</span> <span class="iso-state">not caught' in html, "a sent connect still says it"
 
     def test_the_browser_gives_up_a_little_after_the_proxy(self):
         out = self._render({})
