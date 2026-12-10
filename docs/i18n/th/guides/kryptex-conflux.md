@@ -1,5 +1,5 @@
 ---
-source_hash: fa55f7b41828
+source_hash: 750fb3d0ee9e
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[ตรวจสอบส่วนแบ่งที่พูลยอมรับบนหน้าพูล](https://pool.kryptex.com/cfx)
+ตรวจสอบแชร์ที่ยอมรับแล้วในสถิติ Kryptex Pool ของชื่อผู้ใช้สำหรับการขุดของคุณ
 
 - ค่าธรรมเนียมโปรแกรมขุด 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - ค่าธรรมเนียมพูล Kryptex 1% (PPS+). ยอดจ่ายขั้นต่ำในเหรียญที่ขุด 1 CFX.
