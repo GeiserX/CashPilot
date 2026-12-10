@@ -58,6 +58,15 @@ CASES = [
     ),
     # The fuzzer's second crash: urlsplit raises on a bracket it cannot close.
     (("website",), "https://[", None),
+    # The third: unknown keys of two types cannot be sorted together.
+    (("obligations",), [{"id": "a", None: 1, "extra": 2}], None),
+    # A whole number past a float's range, and a timeout past int()'s digit limit.
+    (("docker", "traffic_stall"), {"share": 10**400}, "docker.traffic_stall"),
+    (
+        ("docker", "health_probe"),
+        {"command": ["timeout", "9" * 5000, "true"], "checks": []},
+        "docker.health_probe",
+    ),
     (
         ("obligations",),
         [{"id": "a", "action": "claim", "title": "t", "loss": "l", "url": "https://[x", "when": {"every": "month"}}],
