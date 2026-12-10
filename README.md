@@ -16,7 +16,7 @@
 
 CashPilot is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the <!-- n:docker -->30<!-- /n --> earners that run in Docker. CashPilot can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard also tracks the <!-- n:tracked -->30<!-- /n --> that run as a browser extension, a desktop app, a self-managed node, a GPU node, or a mining pool. It shows every box (servers, desktops and Android phones) and the balances of <!-- n:collectors -->21<!-- /n --> providers in one earnings history.
 
-![The CashPilot dashboard: the balance first, a short list of what needs attention (an offline box, a stopped container, a balance it could not read, a payout to confirm), which service runs on which box, earnings per day, and the deployed services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
+![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
 
 ## Security
 
