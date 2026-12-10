@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Saldo disimpan oleh IdlePay; ditarik sesuai permintaan dalam USDT. Jaringan dipilih untuk setiap penarikan."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun IdlePay Anda (sama seperti di <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Masuk dengan autentikasi dua faktor tidak didukung oleh kolektor. Perlu akun? Daftar melalui <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Gunakan email dan kata sandi akun IdlePay Anda (sama seperti di <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Masuk dengan autentikasi dua faktor tidak didukung oleh kolektor."
+  source: "0ef07b797c83"
 idlepay.referral.bonus.referrer:
   text: "10% dari penghasilan orang yang direferensikan, dibayar tambahan oleh IdlePay, tanpa batas waktu, setelah 3 orang yang direferensikan masing-masing menghasilkan $1"
   source: "ce4b3b8da36e"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Saldo disimpan oleh ProxyRack; ditarik sesuai permintaan."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Masuk di <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, tekan F12 → Network, cari permintaan API mana pun dan salin nilai header <b>Api-Key</b>. Belum punya akun? Daftar dengan <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Masuk di <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, tekan F12 → Network, cari permintaan API mana pun dan salin nilai header <b>Api-Key</b>."
+  source: "9cde1b608918"
 proxyrack.requirements.note:
   text: "Proxyrack mendokumentasikan batas 500 perangkat per AKUN dan tanpa batas per IP. IP pusat data diterima tetapi diklasifikasikan ulang ke tarif lebih rendah."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Saldo disimpan oleh Repocket; ditarik sesuai permintaan."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>)."
+  source: "3f68808f6d02"
 repocket.referral.bonus.referrer:
   text: "$2 begitu orang yang diajak menghasilkan $7, lalu 5% dari penghasilan mereka seumur hidup"
   source: "cac3b7365190"

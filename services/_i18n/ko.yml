@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "잔액은 IdlePay가 보관하며, 요청 시 USDT로 출금합니다. 체인은 출금할 때마다 선택합니다."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay 계정 이메일과 비밀번호(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>와 동일)를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다. 계정이 필요하십니까? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>에서 가입하십시오."
-  source: "7a7e5ea1777b"
+  text: "IdlePay 계정 이메일과 비밀번호(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>와 동일)를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다."
+  source: "0ef07b797c83"
 idlepay.referral.bonus.referrer:
   text: "추천받은 사용자가 버는 금액의 10%를 IdlePay가 별도로 기한 없이 지급합니다. 추천받은 사용자 3명이 각각 $1을 번 후부터 적용됩니다"
   source: "ce4b3b8da36e"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "잔액은 ProxyRack이 보유하며, 요청 시 출금합니다."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오. 계정이 없습니까? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>에서 가입하십시오."
-  source: "8f7aa2aa70be"
+  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오."
+  source: "9cde1b608918"
 proxyrack.requirements.note:
   text: "Proxyrack은 계정당 기기 500대 제한을 명시하며 IP당 제한은 없습니다. 데이터 센터 IP는 허용되지만 더 낮은 요율로 재분류됩니다."
   source: "7825f1f0ee9e"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "잔액은 Repocket이 보유하며, 요청 시 출금합니다."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
-  source: "a2beef19fce1"
+  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일)."
+  source: "3f68808f6d02"
 repocket.referral.bonus.referrer:
   text: "추천한 사용자가 $7을 벌면 $2, 이후 그 사용자 수익의 5%, 평생"
   source: "cac3b7365190"
