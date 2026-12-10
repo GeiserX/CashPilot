@@ -1068,8 +1068,9 @@ def validate_obligations(data: dict[str, Any]) -> tuple[list[dict[str, Any]], li
             label = f"obligations[{rid}]"
         problem = None
         warn = rule.get("warn_days", list(DEFAULT_WARN_DAYS))
-        if extra := sorted(set(rule) - OBLIGATION_KEYS):
-            problem = f"unknown keys {', '.join(map(str, extra))}"
+        # str first: a YAML key can be null or a number, which sorts with no string.
+        if extra := sorted(map(str, set(rule) - OBLIGATION_KEYS)):
+            problem = f"unknown keys {', '.join(extra)}"
         elif not isinstance(rid, str) or not _OBLIGATION_ID_RE.match(rid):
             problem = "id must be kebab-case"
         elif rid in seen:

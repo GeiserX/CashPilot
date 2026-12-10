@@ -106,6 +106,8 @@ def spec_errors(spec: Any) -> list[str]:
         and command[0] == "timeout"
         and command[1].isascii()
         and command[1].isdigit()
+        # int() refuses a string past 4300 digits; no timeout here needs 6.
+        and len(command[1]) < 6
         and 0 < int(command[1]) < READ_TIMEOUT
     ):
         errors.append(f"command must start with timeout <seconds>, under {READ_TIMEOUT}")
