@@ -571,6 +571,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                 seen.setdefault(key, i)
         if "serial_devices" in docker and not isinstance(docker["serial_devices"], bool):
             errors.append(f"{path.name}: docker.serial_devices must be a boolean")
+        errors.extend(validate_volume_per_copy(data, path.name))
         errors.extend(_validate_network_shape(docker, path.name))
         # The GPU grant (app/gpu.py): only through docker.gpu, never a raw
         # /dev/dri or /dev/kfd device, never an NVIDIA_ variable of the entry's own.
@@ -711,6 +712,53 @@ def validate_payout_verified(value: object, name: str) -> list[str]:
 #: ``payout.address_file`` closed sets: narrow minted-wallet address reader.
 ADDRESS_FILE_KEYS = frozenset({"path", "format", "field"})
 ADDRESS_FILE_FORMATS = frozenset({"json"})
+
+
+def _named_source(mapping: Any) -> str | None:
+    """The volume name of a "name:/target" mapping, or None for a host folder."""
+    source = str(mapping).split(":", 1)[0]
+    return None if not source or source.startswith(("/", ".", "~", "$")) else source
+
+
+def validate_volume_per_copy(data: dict[str, Any], name: str) -> list[str]:
+    """docker.volume_per_copy: each copy of the service mounts its own named volumes.
+
+    Copy N mounts ``<volume>-N`` (copy_volume_name). Only named volumes qualify:
+    a host folder cannot be split per copy. Critical volumes are left out, so the
+    delete guards keep reading one volume per target.
+    """
+    docker = data.get("docker") or {}
+    if "volume_per_copy" not in docker:
+        return []
+    if not isinstance(docker["volume_per_copy"], bool):
+        return [f"{name}: docker.volume_per_copy must be a boolean"]
+    if not docker["volume_per_copy"]:
+        return []
+    volumes = docker.get("volumes") or []
+    if not volumes:
+        return [f"{name}: docker.volume_per_copy needs docker.volumes"]
+    if any(_named_source(m) is None for m in volumes):
+        return [f"{name}: docker.volume_per_copy works only with a named volume, not a host folder"]
+    if docker.get("critical_volumes"):
+        return [f"{name}: docker.volume_per_copy cannot be combined with docker.critical_volumes"]
+    return []
+
+
+def copy_volume_name(source: str, instance: int) -> str:
+    """The named volume copy ``instance`` mounts in place of ``source``. Copy 1 keeps ``source``."""
+    return source if instance <= 1 else f"{source}-{instance}"
+
+
+def copy_volumes(volumes: dict[str, Any], instance: int) -> dict[str, Any]:
+    """A deploy spec's volumes, renamed for copy ``instance`` (named volumes only)."""
+    return {
+        (copy_volume_name(src, instance) if _named_source(src) else src): bind for src, bind in (volumes or {}).items()
+    }
+
+
+def volume_per_copy(service: dict[str, Any] | None) -> bool:
+    docker = (service or {}).get("docker") or {}
+    return docker.get("volume_per_copy") is True and not validate_volume_per_copy(service or {}, "")
 
 
 def path_inside_critical_volume(path: str, critical_volumes: list[Any]) -> bool:

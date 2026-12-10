@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Назва, що відображається на панелі для керування пристроями"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Папка даних"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Тут агент зберігає ідентифікатор пристрою, усередині тому даних. Залиште як є."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Розташування в США та ЄС заробляють більше. Кожне домашнє підключення додає власну домашню IP. Умови забороняють VPN і проксі, тож додати IP через них не можна."
   source: "e770f8ea148c"

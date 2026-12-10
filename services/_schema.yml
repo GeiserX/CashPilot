@@ -136,6 +136,11 @@
 #         address_pattern: ''    regex with one group: the wallet address there
 #   ports: ["port:port"]
 #   volumes: ["host:container"]
+#   volume_per_copy: false (optional) each copy of the service gets its own named
+#     volumes: copy N mounts "<name>-N" (app/catalog.py copy_volume_name), so
+#     copies can run on one worker and each keeps its own state. Named volumes
+#     only, and never with critical_volumes. Without it, any volume caps the
+#     service at one copy per worker.
 #   critical_volumes:          (optional) mounts holding state that CANNOT be recovered
 #     - target: "/container/path"   must match the container-side path in `volumes`
 #       holds: "what is lost, in one or two sentences shown to the operator"

@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "在仪表板中显示、用于管理设备的名称"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "数据文件夹"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "代理在数据卷中保存其设备 ID 的位置。请保持不变。"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "美国/欧盟地区收益更高。每个家庭网络连接都会增加一个自己的住宅 IP。条款禁止 VPN 和代理，因此不能用它们来增加 IP。"
   source: "e770f8ea148c"

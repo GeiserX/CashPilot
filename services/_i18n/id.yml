@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nama yang ditampilkan di dasbor untuk pengelolaan perangkat"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Folder data"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Tempat agen menyimpan ID perangkatnya, di dalam volume data. Biarkan apa adanya."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Lokasi AS/UE menghasilkan lebih banyak. Setiap koneksi rumah menambahkan IP residensialnya sendiri. Ketentuan melarang VPN dan proxy, jadi keduanya bukan cara untuk menambah IP."
   source: "e770f8ea148c"

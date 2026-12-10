@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Cihaz yönetimi için panoda gösterilen ad"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Veri klasörü"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Aracının cihaz kimliğini sakladığı yer, veri biriminin içinde. Olduğu gibi bırakın."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "ABD/AB konumları daha çok kazanır. Her ev bağlantısı kendi ev IP'sini ekler. Koşullar VPN'leri ve proxy'leri yasaklar, bu yüzden bunlar IP eklemenin bir yolu değildir."
   source: "e770f8ea148c"

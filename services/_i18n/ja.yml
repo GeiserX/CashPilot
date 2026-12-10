@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "デバイス管理のためにダッシュボードに表示される名前"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "データフォルダー"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "エージェントがデバイス ID を保存する場所で、データボリューム内にあります。変更せずにそのままにしてください。"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "米国/EU の所在地のほうが多く稼ぎます。家庭用回線ごとに、それぞれの住宅用 IP が加わります。利用規約で VPN とプロキシは禁止されているため、それらで IP を増やすことはできません。"
   source: "e770f8ea148c"

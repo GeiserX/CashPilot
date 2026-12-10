@@ -3889,6 +3889,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Tên hiển thị trên bảng điều khiển để quản lý thiết bị"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Thư mục dữ liệu"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Nơi agent lưu ID thiết bị của nó, bên trong volume dữ liệu. Hãy để nguyên giá trị này."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Vị trí ở Mỹ/EU kiếm nhiều hơn. Mỗi kết nối gia đình thêm một IP dân cư riêng. Điều khoản cấm VPN và proxy, nên không thể dùng chúng để thêm IP."
   source: "e770f8ea148c"
