@@ -1123,3 +1123,83 @@ class TestPanel:
             page = client.get("/fleet")
         assert page.status_code == 200
         assert ('id="enroll-form"' in page.text) is shown
+
+
+# ---------------------------------------------------------------------------
+# The pasted block, run: the worker compose file reads the socket proxy's
+# policy from the file next to it, so the block downloads both.
+# ---------------------------------------------------------------------------
+
+
+class TestTheCommandFetchesThePolicyFile:
+    TOKEN = "cpe_" + "a" * 40
+
+    def _run(self, tmp_path: Path, compose: str, policy_fails: bool = False):
+        import subprocess
+
+        tools = tmp_path / "bin"
+        tools.mkdir()
+        # curl -fsSL -o FILE URL: write a fixture per URL, or fail like a 404.
+        (tools / "curl").write_text(
+            "#!/usr/bin/env bash\n"
+            'out=$3; url=$4; echo "$url" >> "$LOG"\n'
+            'case "$url" in\n'
+            '  */docker-compose.worker.yml) printf "%s" "$COMPOSE" > "$out";;\n'
+            '  */cashpilot-socket-policy.yaml) [ -z "$POLICY_FAILS" ] || exit 22; printf "policy\\n" > "$out";;\n'
+            "  *) exit 22;;\n"
+            "esac\n"
+        )
+        (tools / "docker").write_text(
+            '#!/usr/bin/env bash\n[ "$1" = container ] && exit 1\necho "docker $*" >> "$LOG"\n'
+        )
+        for tool in tools.iterdir():
+            tool.chmod(0o755)
+        command = enrollment.build_command(
+            token=self.TOKEN,
+            name="server-b",
+            ui_url="http://192.168.1.10:8080",
+            bind_ip="192.168.1.20",
+            worker_host="192.168.1.20",
+            managed=False,
+            ref="v9.9.9",
+        )
+        work = tmp_path / "work"
+        work.mkdir()
+        log = tmp_path / "log"
+        env = {
+            **os.environ,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "COMPOSE": compose,
+            "LOG": str(log),
+            "POLICY_FAILS": "1" if policy_fails else "",
+        }
+        done = subprocess.run(["bash", "-c", command], cwd=work, env=env, capture_output=True, text=True)
+        return done, work / "cashpilot-worker", (log.read_text().splitlines() if log.exists() else [])
+
+    def test_a_compose_file_that_reads_the_policy_file_gets_it_from_the_same_ref(self, tmp_path):
+        compose = "configs:\n  cashpilot_socket_policy:\n    file: ./cashpilot-socket-policy.yaml\n"
+        done, folder, log = self._run(tmp_path, compose)
+        assert done.returncode == 0, done.stderr
+        assert (folder / "docker-compose.worker.yml").read_text() == compose
+        assert (folder / "cashpilot-socket-policy.yaml").read_text() == "policy\n"
+        assert f"{enrollment.RAW_BASE}/v9.9.9/cashpilot-socket-policy.yaml" in log
+        assert log[-1] == "docker compose -f docker-compose.worker.yml up -d"
+
+    def test_an_older_compose_file_with_the_policy_inline_gets_no_policy_file(self, tmp_path):
+        compose = "configs:\n  cashpilot_socket_policy:\n    content: |\n      listen: {}\n"
+        done, folder, log = self._run(tmp_path, compose)
+        assert done.returncode == 0, done.stderr
+        assert sorted(p.name for p in folder.iterdir()) == [".env", "docker-compose.worker.yml"]
+        assert not any("cashpilot-socket-policy.yaml" in line for line in log)
+
+    def test_a_failed_policy_download_leaves_nothing_and_starts_nothing(self, tmp_path):
+        compose = "configs:\n  cashpilot_socket_policy:\n    file: ./cashpilot-socket-policy.yaml\n"
+        done, folder, log = self._run(tmp_path, compose, policy_fails=True)
+        assert done.returncode != 0
+        assert not folder.exists()
+        assert not any(line.startswith("docker compose") for line in log)
+
+    def test_the_policy_file_name_is_the_one_the_compose_files_read(self):
+        from app import socket_policy
+
+        assert enrollment.POLICY_FILE == socket_policy.POLICY_FILE

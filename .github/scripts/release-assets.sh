@@ -3,7 +3,8 @@
 #
 #   release-assets.sh render <tag> <dir>   write the three compose files, pinned
 #                                          to the tag's MAJOR.MINOR series as main
-#                                          pins them after the release, and SHA256SUMS
+#                                          pins them after the release, the socket
+#                                          proxy policy file they read, and SHA256SUMS
 #   release-assets.sh check <dir>          SHA256SUMS must match every file, and a
 #                                          tampered copy must not
 #   release-assets.sh find <tag>                   find the single release for a tag
@@ -18,7 +19,9 @@
 # releases/latest, then `sha256sum --ignore-missing -c SHA256SUMS`.
 set -euo pipefail
 
-FILES=(docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml)
+# The compose files read the socket proxy's policy from the file next to them,
+# so it ships with them, in the same SHA256SUMS and attestation.
+FILES=(docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml cashpilot-socket-policy.yaml)
 
 render() {
 	local tag=$1 dir=$2 series

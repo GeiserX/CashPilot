@@ -58,7 +58,10 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # docker-compose.worker.yml of the same release as this script. The guest
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
-readonly COMPOSE_SHA256=fef7f99d3c79190749fd73c8d4555bd92eff71b99459ea8fc073b6328e837901
+readonly COMPOSE_SHA256=61c7d5ee9eb584c1556991e9536b09dc482e8e52a36cbb7ca536c361f42fb8ba
+# cashpilot-socket-policy.yaml of the same release, which that compose file
+# reads for the socket proxy's policy. Fetched and checked the same way.
+readonly POLICY_SHA256=719f13ef56b39ced87106a65c078f6b35c2c55852a436a1767d1fec3b5be8902
 
 # Desktop mode's guest runs this worker image for both the migrate and the
 # worker service, pinned by digest (the multi-arch index of the tag). Server
@@ -3134,6 +3137,8 @@ $tmpfiles_cmd
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/$REF/docker-compose.worker.yml
       echo "$COMPOSE_SHA256  docker-compose.worker.yml" | sha256sum -c --quiet -
+      retry curl -fsSL -o cashpilot-socket-policy.yaml https://raw.githubusercontent.com/GeiserX/CashPilot/$REF/cashpilot-socket-policy.yaml
+      echo "$POLICY_SHA256  cashpilot-socket-policy.yaml" | sha256sum -c --quiet -
 $mkdir_run
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry \$dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q

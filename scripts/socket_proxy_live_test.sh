@@ -175,6 +175,8 @@ echo "== bring up the shipped compose file (UI, worker, proxy) through the raw s
 sed -e "s#image: drumsergio/cashpilot-worker:[0-9.]*#image: $WORKER_IMAGE#" \
     -e "s#image: drumsergio/cashpilot:[0-9.]*#image: $UI_IMAGE#" \
     "$ROOT/docker-compose.yml" >"$WORK_DIR/project/docker-compose.yml"
+# The compose file reads the proxy's policy from the file next to it.
+cp "$ROOT/cashpilot-socket-policy.yaml" "$WORK_DIR/project/"
 # The UI stand-in has no web server; its healthcheck is not what is tested.
 cat >"$WORK_DIR/project/.env" <<EOF
 CASHPILOT_COMPOSE_DIR=$WORK_DIR/project

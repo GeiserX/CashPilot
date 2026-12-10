@@ -15,7 +15,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
-SUBJECTS = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml", "SHA256SUMS")
+SUBJECTS = (
+    "docker-compose.yml",
+    "docker-compose.fleet.yml",
+    "docker-compose.worker.yml",
+    # The compose files read the socket proxy's policy from this file.
+    "cashpilot-socket-policy.yaml",
+    "SHA256SUMS",
+)
 BUNDLE = "attestation.sigstore.json"
 PROVENANCE = "cashpilot-99.1.0.intoto.jsonl"
 
@@ -645,7 +652,9 @@ def test_a_draft_marked_as_a_prerelease_is_published_without_latest(tagged_relea
     assert patches and "make_latest=false" in patches[-1]
 
 
-@pytest.mark.parametrize("dropped", ["docker-compose.fleet.yml", "docker-compose.worker.yml"])
+@pytest.mark.parametrize(
+    "dropped", ["docker-compose.fleet.yml", "docker-compose.worker.yml", "cashpilot-socket-policy.yaml"]
+)
 def test_a_manifest_that_skips_a_compose_file_is_refused(tmp_path, dropped):
     assets = tmp_path / "assets"
     subprocess.run(
@@ -762,3 +771,19 @@ def test_the_provenance_command_refuses_a_bundle_without_slsa_provenance(tmp_pat
     bad = subprocess.run([*run, str(tmp_path / "bad.jsonl")], cwd=ROOT, capture_output=True, text=True)
     assert bad.returncode != 0
     assert error in bad.stdout + bad.stderr
+
+
+def test_the_policy_asset_is_the_policy_file_unchanged(tmp_path):
+    """The series pin rewrite touches the compose files only: the policy file
+    ships byte for byte, so its SHA-256 is the one the compose file's
+    fingerprint and the installer expect."""
+    assets = tmp_path / "assets"
+    subprocess.run(
+        ["bash", ".github/scripts/release-assets.sh", "render", "v99.1.0", str(assets)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    name = "cashpilot-socket-policy.yaml"
+    assert (assets / name).read_bytes() == (ROOT / name).read_bytes()
+    assert f"  {name}\n" in (assets / "SHA256SUMS").read_text()
