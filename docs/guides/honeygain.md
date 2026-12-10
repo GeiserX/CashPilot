@@ -18,7 +18,7 @@ Share your unused internet bandwidth and earn passive income. Honeygain routes w
 | Per | device |
 | Minimum payout | $20 |
 | Payout frequency | On request |
-| Payment methods | Paypal, Crypto |
+| Payment methods | Paypal, Giftcard |
 
 > Varies by location. US/EU IPs earn more. Max 10 devices per account.
 
