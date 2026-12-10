@@ -51,7 +51,7 @@ Three long-running containers in `docker-compose.yml`: `cashpilot-ui` (port 8080
 
 1. Run `python scripts/new_service.py {category} {slug} --name "Name" [--image name:semver@sha256:digest]`. It writes the entry with every required field marked `TODO(scaffold)`, a guide stub and a test stub. Fill every marker, then `python scripts/check_catalog_intake.py`: CI fails a new entry with a floating or `:latest` image, a referral programme but no code, or no `terms` block with its VM verdict
 2. **Include a `cashout` section** in the YAML — every service must define how users can cash out (API endpoint, redirect URL, or manual instructions). This is mandatory.
-3. Write `docs/guides/{slug}.md` (the scaffold drew a stub; `scripts/new_service_stub.py {slug} --force` redraws it from the filled entry), then run `scripts/generate_readme_tables.py` and `scripts/sync_docs_nav.py`: they regenerate the README lists, every service count in the docs, and the guide nav
+3. Redraw the guide stub from the filled entry with `scripts/new_service_stub.py {slug} --force` first (it replaces the whole file), then write `docs/guides/{slug}.md` on top of it, then run `scripts/generate_readme_tables.py` and `scripts/sync_docs_nav.py`: they regenerate the README lists, every service count in the docs, and the guide nav
 4. Add a collector in `app/collectors/{slug}.py` and register it in `__init__.py`
 5. Submit a PR (one service per PR)
 
