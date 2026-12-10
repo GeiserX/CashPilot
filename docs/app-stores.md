@@ -136,7 +136,7 @@ setup token. Then choose your own CashPilot owner password.
 Before you uninstall the app, remove each earner from the dashboard.
 umbrelOS uninstalls an app without a step that could remove the earners, so
 they would keep running without the worker that keeps their fence in place.
-[Removing CashPilot completely](uninstall.md) removes any that are left.
+[Removing CashPilot completely](uninstall.md#umbrel) removes any that are left.
 
 ## Waiting for review
 
