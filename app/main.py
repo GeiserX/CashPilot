@@ -6210,6 +6210,7 @@ async def _check_route(
         )
     _require_kind_feature((proxy.get("definition") or {}).get("kind"), features)
     await _require_isolation_feature(svc, features)
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=True)
 
 
 def _acknowledge_refusal(name: str, missing: list[str], *, kept: bool = False) -> HTTPException:
@@ -9345,6 +9346,40 @@ async def _require_proxy_feature(worker_id: int, kind: str | None = None) -> Non
     _require_kind_feature(kind, features)
 
 
+async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
+    """Each recorded copy through ``proxy_id`` as (worker id, slug, runs alone),
+    for proxies.wireguard_tunnels."""
+    out = []
+    for c in await database.list_proxied_copies(proxy_id):
+        svc = catalog.get_service(c["slug"]) or await _custom_service(c["slug"], reveal=False) or {}
+        recorded = await database.get_deployment_spec(c["slug"], worker_id=c["worker_id"])
+        alone = proxies.runs_alone(svc) or proxies.route_of(recorded) == proxy_id
+        out.append((c["worker_id"], c["slug"], alone))
+    return out
+
+
+async def _require_one_wireguard_tunnel(
+    proxy: dict[str, Any], worker_id: int, slug: str, svc: dict[str, Any], *, routed: bool
+) -> None:
+    """One WireGuard file is one peer on the VPN server. Two tunnels with its
+    key knock each other off: the server answers only the last one it heard.
+    So a WireGuard proxy carries the copies of one tunnel: those that share
+    it on one box, or one copy that runs alone."""
+    if (proxy.get("definition") or {}).get("kind") != "wireguard":
+        return
+    copies = [c for c in await _wireguard_copy_tunnels(proxy["id"]) if (c[0], c[1]) != (worker_id, slug)]
+    copies.append((worker_id, slug, routed or proxies.runs_alone(svc)))
+    if len(proxies.wireguard_tunnels(copies)) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail=t(
+                "api.wireguard_one_tunnel",
+                name=svc.get("name") or slug,
+                proxy=(proxy.get("definition") or {}).get("name") or f"#{proxy['id']}",
+            ),
+        )
+
+
 def _require_kind_feature(kind: str | None, features: list[str] | set[str]) -> None:
     """A worker older than a proxy kind refuses it only as an unknown type: say why instead."""
     if kind == "wireguard" and "proxy_wireguard" not in features:
@@ -9477,6 +9512,13 @@ async def api_update_proxy(
             definition = proxies.clean_definition(body if isinstance(body, dict) else {}, current["definition"])
         except proxies.ProxyInputError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+        # A proxy made WireGuard keeps its copies: they must already fit in one
+        # tunnel (_require_one_wireguard_tunnel).
+        if (
+            definition.get("kind") == "wireguard"
+            and len(proxies.wireguard_tunnels(await _wireguard_copy_tunnels(proxy_id))) > 1
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_one_tunnel_edit"))
         await database.update_proxy_definition(proxy_id, definition)
         # A cap turned on starts a fresh period; one turned off or raised above
         # this period's use lifts the stop and starts the copies it stopped.
@@ -9518,6 +9560,10 @@ async def api_test_proxy(
     worker_id = await _resolve_worker_id(worker_id)
     definition = proxy["definition"]
     await _require_proxy_feature(worker_id, definition.get("kind"))
+    # A test is a second tunnel with the same WireGuard key. The VPN server
+    # answers only the last peer it heard, so the copies would lose theirs.
+    if definition.get("kind") == "wireguard" and await database.list_proxied_copies(proxy_id):
+        raise HTTPException(status_code=409, detail=t("api.wireguard_test_in_use"))
     worker = await database.get_worker(worker_id) or {}
     box = str(worker.get("name") or f"worker {worker_id}")
     try:
@@ -9717,8 +9763,13 @@ async def _refresh_proxied_copies(
                 raise ValueError(
                     f"it now needs an acknowledgement it does not have ({', '.join(missing)}); add it again"
                 )
-            if "proxied_if_running" not in await _worker_features(worker_id):
+            features = await _worker_features(worker_id)
+            if "proxied_if_running" not in features:
                 raise ValueError(t("api.worker_too_old_rebuild_without"))
+            try:
+                _require_kind_feature(((await _proxy_or_404(pid))["definition"] or {}).get("kind"), features)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from None
             earner = await _proxied_earner(recorded, docker_conf, worker_id, pid)
             # Its new ids are held from the shared-id check until the ledger row is
             # written, and taken before the copy lock, as a deploy takes them.
@@ -9878,6 +9929,7 @@ async def api_add_proxied_copy(
     worker_id = await _resolve_worker_id(body.worker_id)
     await _require_proxy_feature(worker_id, definition.get("kind"))
     await _require_isolation_feature(svc, await _worker_features(worker_id))
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False)
     recorded = await database.get_deployment_spec(slug, worker_id=worker_id)
     if not recorded:
         raise HTTPException(
@@ -10375,6 +10427,9 @@ async def _start_proxied_copy(
     pid = proxy["id"]
     if expected is not None and expected != "none" and not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise HTTPException(status_code=422, detail=t("api.expected_full_docker_container_id"))
+    # Start, a cap reset and a release all come here: a proxy edited to
+    # WireGuard after its copies were added must not reach an older worker.
+    _require_kind_feature(proxy["definition"].get("kind"), await _worker_features(worker_id))
     body: dict[str, Any] = {"proxy": proxies.worker_proxy_spec(proxy["definition"]), "expected_container": expected}
     if expected_containers is not None:
         body["expected_containers"] = expected_containers

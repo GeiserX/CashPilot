@@ -1747,6 +1747,18 @@
     "text": "Ai thấy cụm từ khôi phục đều có thể tiêu tiền trong ví này. Hãy nhập mật khẩu để xem nó.",
     "source": "2361d90be148"
   },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} không thể chạy qua {proxy}: một tệp WireGuard là một đường hầm, và đường hầm đó đã được dùng ở nơi khác, hoặc {name} cần một đường hầm riêng. Hãy thêm một proxy WireGuard thứ hai cho nó, với một tệp khác từ nhà cung cấp VPN của bạn.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Proxy này không thể trở thành VPN WireGuard: các bản sao của nó chạy trong nhiều hơn một đường hầm, và một tệp WireGuard là một đường hầm. Hãy gỡ bản sao cho đến khi chúng dùng chung một máy và không bản nào chạy riêng, hoặc thêm một proxy WireGuard mới.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "VPN này có bản sao, nên một lần kiểm tra sẽ mở đường hầm thứ hai với cùng tệp WireGuard, và máy chủ VPN chỉ giữ một: các bản sao sẽ mất kết nối. Hàng của mỗi bản sao cho thấy lối ra mà nó nhận được.",
+    "source": "1f6ec5e29ffb"
+  },
   "api.worker_answered_without_backup": {
     "text": "Worker đã trả lời mà không kèm bản sao lưu.",
     "source": "c8db7983c5f3"
@@ -7304,8 +7316,8 @@
     "source": "5c52f7db4992"
   },
   "err.proxies.wireguard_needs_file": {
-    "text": "Hãy dán tệp WireGuard mà nhà cung cấp VPN đã đưa cho bạn, hoặc chọn nó bằng \"Chọn tệp\".",
-    "source": "754acdc1bf5c"
+    "text": "Hãy dán tệp WireGuard mà nhà cung cấp VPN đưa cho bạn, hoặc chọn nó ở \"Hoặc chọn tệp .conf\".",
+    "source": "00378ac02ee8"
   },
   "err.proxy_import.ambiguous_shape": {
     "text": "CashPilotClub không phân biệt được máy chủ với tên người dùng trên dòng này. Hãy viết dưới dạng URL: socks5://user:password@host:port.",
@@ -7744,8 +7756,8 @@
     "source": "8574f0327393"
   },
   "err.vpn_config.empty": {
-    "text": "Hãy dán tệp WireGuard hoặc chọn nó bằng \"Chọn tệp\".",
-    "source": "6b4146f87a4a"
+    "text": "Hãy dán tệp WireGuard, hoặc chọn nó ở \"Hoặc chọn tệp .conf\".",
+    "source": "f857dc8ede59"
   },
   "err.vpn_config.endpoint_ipv6": {
     "text": "Endpoint là địa chỉ IPv6. Đường hầm chạy trên IPv4: hãy xin nhà cung cấp VPN một tệp có endpoint là IPv4 hoặc tên máy chủ.",

@@ -54,6 +54,28 @@ class TestTheTunnelFiles:
             assert gone not in conf
         assert set(files) <= set(proxy_tunnel.SECRET_KEYS) | {"kind", "own_ip"}
 
+    def test_the_keys_go_in_files_never_in_what_docker_records(self):
+        """vpn_leak_test.sh checks the running tunnel; this checks the worker's
+        own create call, which the lab does not run."""
+        from unittest.mock import MagicMock
+
+        client, container = MagicMock(), MagicMock()
+        client.containers.create.return_value = container
+        container.put_archive.return_value = True
+        with (
+            patch.object(proxy_tunnel, "resolve_proxy_ip", return_value="203.0.113.9"),
+            patch.object(proxy_tunnel.orchestrator, "container_network", return_value="bridge"),
+            patch.object(proxy_tunnel, "tunnel_image", return_value="cashpilot-tunnel:test"),
+            patch.object(proxy_tunnel, "_gate_up"),
+            patch.object(proxy_tunnel, "_ready_with_gate", return_value={"ip": "203.0.113.9"}),
+            patch.object(proxy_tunnel, "_secret_tar", side_effect=lambda files: repr(files).encode()) as tar,
+        ):
+            proxy_tunnel.start_sidecar(client, "t", "svc", 7, {"kind": "wireguard", "wg_config": _conf()}, None)
+        created = repr(client.containers.create.call_args)
+        for key in (PRIV, PSK):
+            assert key not in created
+        assert PRIV in repr(tar.call_args)
+
     def test_a_bad_file_is_refused_without_its_values(self):
         with pytest.raises(proxy_tunnel.ProxyTunnelError) as exc:
             proxy_tunnel._secret_files({"kind": "wireguard", "wg_config": _conf(extra="PostUp = id")}, None, "x")
@@ -133,3 +155,127 @@ class TestTheUiAsksAnOldWorkerFirst:
             asyncio.run(go({"proxy_tunnel"}))
         assert exc.value.status_code == 409
         asyncio.run(go({"proxy_tunnel", "proxy_wireguard"}))
+
+
+class TestTheStaleFlag:
+    def test_an_isolated_copy_reads_its_gates_flag(self):
+        sidecar, gate = object(), object()
+        with (
+            patch.object(proxy_tunnel, "is_isolated", return_value=True),
+            patch.object(proxy_tunnel.orchestrator, "_get_client", return_value=None),
+            patch.object(proxy_tunnel, "_gate_of", return_value=gate),
+            patch.object(proxy_tunnel, "_read_exit", return_value={"ip": "203.0.113.9", "stale": True}) as read,
+        ):
+            assert proxy_tunnel._gate_stale(sidecar) is True
+        read.assert_called_once_with(gate, check_gate=False)
+
+    def test_a_shared_tunnel_or_a_missing_gate_is_not_stale(self):
+        with patch.object(proxy_tunnel, "is_isolated", return_value=False):
+            assert proxy_tunnel._gate_stale(object()) is False
+        assert proxy_tunnel._gate_stale(None) is False
+        with (
+            patch.object(proxy_tunnel, "is_isolated", return_value=True),
+            patch.object(proxy_tunnel.orchestrator, "_get_client", return_value=None),
+            patch.object(proxy_tunnel, "_gate_of", return_value=None),
+        ):
+            assert proxy_tunnel._gate_stale(object()) is False
+
+
+class TestOneFileIsOneTunnel:
+    """The VPN server keeps one peer per key: two tunnels with one file knock
+    each other off. So a WireGuard proxy carries the copies of one tunnel."""
+
+    WG = {"id": 7, "definition": {"kind": "wireguard", "name": "Home VPN"}, "state": {}}
+    PLAIN = {"name": "Plain earner", "slug": "plain"}
+    ALONE = {"name": "Needs its own", "slug": "alone", "docker": {"cap_add": ["NET_ADMIN"]}}
+
+    def _check(self, copies, worker_id, svc, *, routed=False, proxy=None):
+        import asyncio
+
+        from app import main
+
+        async def go():
+            with patch.object(main, "_wireguard_copy_tunnels", AsyncMock(return_value=copies)):
+                await main._require_one_wireguard_tunnel(proxy or self.WG, worker_id, svc["slug"], svc, routed=routed)
+
+        asyncio.run(go())
+
+    def test_the_tunnel_count(self):
+        from app import proxies
+
+        assert proxies.wireguard_tunnels([]) == set()
+        assert len(proxies.wireguard_tunnels([(1, "a", False), (1, "b", False)])) == 1
+        assert len(proxies.wireguard_tunnels([(1, "a", False), (2, "b", False)])) == 2
+        assert len(proxies.wireguard_tunnels([(1, "a", False), (1, "b", True)])) == 2
+        assert len(proxies.wireguard_tunnels([(1, "a", True)])) == 1
+
+    def test_copies_that_share_one_box_fit(self):
+        self._check([(1, "other", False)], 1, self.PLAIN)
+        self._check([], 1, self.ALONE)
+        self._check([], 1, self.PLAIN, routed=True)
+        # Its own record is the copy being replaced, not a second tunnel.
+        self._check([(1, "alone", True)], 1, self.ALONE)
+
+    @pytest.mark.parametrize(
+        ("copies", "worker_id", "svc", "routed"),
+        [
+            ([(1, "other", False)], 2, PLAIN, False),  # another box
+            ([(1, "other", False)], 1, ALONE, False),  # needs a tunnel of its own
+            ([(1, "other", False)], 1, PLAIN, True),  # a routed service
+            ([(1, "other", True)], 1, PLAIN, False),  # joins one that runs alone
+        ],
+    )
+    def test_a_second_tunnel_is_refused(self, copies, worker_id, svc, routed):
+        with pytest.raises(HTTPException) as exc:
+            self._check(copies, worker_id, svc, routed=routed)
+        assert exc.value.status_code == 409
+        assert "Home VPN" in exc.value.detail and svc["name"] in exc.value.detail
+
+    def test_other_kinds_are_not_counted(self):
+        socks = {"id": 8, "definition": {"kind": "socks5", "name": "S"}, "state": {}}
+        self._check([(1, "other", False)], 2, self.PLAIN, proxy=socks)
+
+    def test_a_test_is_refused_while_copies_run(self):
+        import asyncio
+
+        from app import database, main
+
+        async def go(copies):
+            with (
+                patch.object(main, "_proxy_or_404", AsyncMock(return_value=self.WG)),
+                patch.object(main, "_resolve_worker_id", AsyncMock(return_value=1)),
+                patch.object(main, "_require_proxy_feature", AsyncMock()),
+                patch.object(database, "list_proxied_copies", AsyncMock(return_value=copies)),
+                patch.object(database, "get_worker", AsyncMock(side_effect=RuntimeError("reached the worker"))),
+            ):
+                await main.api_test_proxy(7, 1, {})
+
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(go([{"worker_id": 1, "slug": "plain"}]))
+        assert exc.value.status_code == 409
+        with pytest.raises(RuntimeError, match="reached the worker"):
+            asyncio.run(go([]))
+
+    def test_the_record_says_which_copies_run_alone(self):
+        import asyncio
+
+        from app import catalog, database, main
+
+        svcs = {"plain": self.PLAIN, "alone": self.ALONE, "routed": {"name": "Routed", "slug": "routed"}}
+        specs = {"routed": {"route": 7}}
+
+        async def go():
+            with (
+                patch.object(
+                    database,
+                    "list_proxied_copies",
+                    AsyncMock(return_value=[{"worker_id": 1, "slug": s} for s in ("plain", "alone", "routed")]),
+                ),
+                patch.object(catalog, "get_service", side_effect=svcs.get),
+                patch.object(main, "_custom_service", AsyncMock(return_value=None)),
+                patch.object(database, "get_deployment_spec", AsyncMock(side_effect=lambda s, worker_id: specs.get(s))),
+                patch.object(main.proxies, "route_of", side_effect=lambda spec: (spec or {}).get("route")),
+            ):
+                return await main._wireguard_copy_tunnels(7)
+
+        assert asyncio.run(go()) == [(1, "plain", False), (1, "alone", True), (1, "routed", True)]

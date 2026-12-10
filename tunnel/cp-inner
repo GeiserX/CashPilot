@@ -69,6 +69,11 @@ if [ -n "$DNS" ]; then
     unicast_v4 "$DNS" || die "wg_dns is not a unicast IPv4 address"
     DNS_TARGET=$DNS
 fi
+# Behind a WireGuard gate, every lookup goes to that resolver, as in the
+# gate itself (cp-tunnel): on the default bridge this container's resolver
+# is the host's, often on the LAN, which the gate drops.
+DNS_ALL=
+[ "$(read_key kind)" != wireguard ] || DNS_ALL="meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET"
 case "$GATE_IP" in *[!0-9.]* | "") die "gate_ip is not an IPv4 address" ;; esac
 DEV=$(ip -4 -o addr show scope global | awk '{print $2; exit}')
 [ -n "$DEV" ] || die "no interface on the gate's network"
@@ -86,6 +91,7 @@ table inet cashpilot {
         type nat hook output priority -150; policy accept;
         ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET
         ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET
+        $DNS_ALL
     }
     chain dns_src {
         type nat hook postrouting priority 100; policy accept;
