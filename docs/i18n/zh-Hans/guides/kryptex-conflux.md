@@ -1,5 +1,5 @@
 ---
-source_hash: fa55f7b41828
+source_hash: be62d8972528
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[在矿池页面确认已接受的份额。](https://pool.kryptex.com/cfx)
+在矿池页面确认已接受的份额。
 
 - 挖矿软件费 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex 矿池费 1% (PPS+). 原币最低支付额 1 CFX.

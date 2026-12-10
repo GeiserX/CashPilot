@@ -1,5 +1,5 @@
 ---
-source_hash: b5f0580df069
+source_hash: 88fb6ecdd8d7
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[ตรวจสอบส่วนแบ่งที่พูลยอมรับบนหน้าพูล](https://pool.kryptex.com/nexa)
+ตรวจสอบส่วนแบ่งที่พูลยอมรับบนหน้าพูล
 
 - ค่าธรรมเนียมโปรแกรมขุด 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - ค่าธรรมเนียมพูล Kryptex 3% (PPS+). ยอดจ่ายขั้นต่ำในเหรียญที่ขุด 20000 NEXA.

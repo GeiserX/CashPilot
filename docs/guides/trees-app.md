@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Beta
 >
-> **Website:** [trees.app](https://api.trees.app/invite/?invite_code=Q73XKFB3)
+> **Website:** [Trees App](https://api.trees.app/invite/?invite_code=Q73XKFB3)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -33,11 +33,11 @@ Not proven yet: the only payout reports we found are app-store reviews. Trees Ap
 
     <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
-2. Install the Trees App app on a device you own: Windows or macOS (Apple Silicon or Intel) from [trees.app](https://www.trees.app), or Android from [Google Play](https://play.google.com/store/apps/details?id=com.trees.treesapp). An iOS app is listed on the [App Store](https://apps.apple.com/app/id6758212191), but it was last updated in July 2026 and the website still marks iOS as coming soon.
+2. Install Trees App on a device you own. Trees App offers Windows and macOS downloads (Apple Silicon and Intel), and Google Play lists the Android app. The App Store lists an iOS app, but it was last updated in July 2026 and the website still marks iOS as coming soon.
 3. Sign in with an emailed one-time code, Google, or Apple on iOS. If the app asks for an invite code, enter `Q73XKFB3`.
 4. Turn on bandwidth sharing in the app. Sharing starts only after you turn it on, and you can turn it off or uninstall at any time.
 
-There is no Docker image and no Linux client, so CashPilotClub cannot deploy Trees App and has no earnings collector for it. Check your balance in the app or at [dashboard.trees.app](https://dashboard.trees.app/).
+There is no Docker image and no Linux client, so CashPilotClub cannot deploy Trees App and has no earnings collector for it. Check your balance in the app or in your Trees App dashboard.
 
 <!-- Everything above is derived from services/depin/trees-app.yml.
      Add anything a user genuinely needs a human to explain BELOW this line:
@@ -51,7 +51,7 @@ You can run Trees App on several devices under one account, but each device must
 
 ## Cash out
 
-1. Once your balance reaches $5, request a cash-out in the app or at [dashboard.trees.app](https://dashboard.trees.app/).
+1. Once your balance reaches $5, request a cash-out in the app or in your Trees App dashboard.
 2. Trees App reviews your first cash-out by hand, in 1-3 business days. Later ones are usually processed at once or within 24 hours.
 3. Look for an email from "Trees App via Tremendous". Click **Redeem** and pick PayPal, Cash App, Venmo, a prepaid card, a gift card or, in some regions, a bank transfer. The choice depends on your country.
 

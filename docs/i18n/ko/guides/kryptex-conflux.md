@@ -1,5 +1,5 @@
 ---
-source_hash: fa55f7b41828
+source_hash: be62d8972528
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[풀 페이지에서 승인된 작업을 확인하세요.](https://pool.kryptex.com/cfx)
+풀 페이지에서 승인된 작업을 확인하세요.
 
 - 채굴기 수수료 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex Pool 수수료 1% (PPS+). 채굴한 코인의 최소 지급액 1 CFX.
