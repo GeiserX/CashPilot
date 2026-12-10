@@ -1,5 +1,5 @@
 ---
-source_hash: b5f0580df069
+source_hash: 81a67329abcc
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/nexa)
+अपने माइनिंग उपयोगकर्ता नाम के लिए Kryptex Pool के आँकड़ों में स्वीकार किए गए शेयर देखें।
 
 - माइनर शुल्क 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex पूल शुल्क 3% (PPS+). मूल कॉइन में न्यूनतम भुगतान 20000 NEXA.
