@@ -23,7 +23,7 @@ class CashPilot extends \App\SupportedApps implements \App\EnhancedApps
         if ($details) {
             $status = 'active';
 
-            // CashPilot distinguishes "nothing has been read yet" from "read,
+            // CashPilotClub distinguishes "nothing has been read yet" from "read,
             // and it is zero". has_readings is false on a fresh install and on
             // one whose collection has silently stopped -- an expired cookie,
             // deleted credentials, a wedged scheduler. Printing $0.00 in that
