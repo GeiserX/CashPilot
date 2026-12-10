@@ -52,6 +52,22 @@ dev = [
     "tzdata>=2026.3",
 ]
 
+# Tool environments CI installs on their own, from this lock, with every hash
+# checked: `uv sync --frozen --only-group <name>` or a `uv export` of the group.
+# Neither image installs them (`uv sync --frozen` takes only the default group).
+[dependency-groups]
+# ClusterFuzzLite's build (.clusterfuzzlite/build.sh). Atheris ships wheels for
+# Linux x86_64 only, which is where the fuzzers are built.
+fuzz = [
+    "atheris==3.1.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "pyinstaller==6.22.3",
+]
+# The weekly earner image scan (.github/scripts/earner-image-scan.py). The same
+# PyYAML the app locks.
+scan = [
+    "pyyaml>=6.0.3",
+]
+
 [project.urls]
 Homepage = "https://github.com/GeiserX/CashPilot"
 Repository = "https://github.com/GeiserX/CashPilot"
