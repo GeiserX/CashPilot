@@ -1,5 +1,5 @@
 ---
-source_hash: 2410943d0022
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ Execute XMRig na sua CPU para minerar Tari RandomX.
 
 No CashPilot, abra o catálogo, selecione Mineração e escolha Kryptex Pool (Tari RandomX). Informe o usuário de mineração e o nome do worker e inicie o minerador.
 
-Confira as contribuições aceitas na página do pool.
+Confira as participações aceitas nas estatísticas do Kryptex Pool para seu nome de usuário de mineração.
 
 - Taxa do minerador 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Taxa do pool Kryptex 2% (PROP). Pagamento mínimo na moeda nativa 200 XTM.

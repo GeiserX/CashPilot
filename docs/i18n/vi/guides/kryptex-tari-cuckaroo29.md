@@ -1,5 +1,5 @@
 ---
-source_hash: a9cc5795c4bd
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Kiểm tra phần việc được chấp nhận trên trang nhóm đào.
+Kiểm tra số share đã được chấp nhận trong thống kê Kryptex Pool theo tên người dùng đào của bạn.
 
 - Phí phần mềm đào 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Phí nhóm đào Kryptex 2% (PROP). Mức trả tối thiểu bằng đồng đã đào 200 XTM.

@@ -1,5 +1,5 @@
 ---
-source_hash: 2410943d0022
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ CPU에서 XMRig를 실행해 Tari RandomX을 채굴하세요.
 
 CashPilot 카탈로그에서 채굴을 선택한 후 Kryptex Pool (Tari RandomX)을 선택하세요. 채굴 사용자 이름과 워커 이름을 입력하고 배포하세요.
 
-풀 페이지에서 승인된 작업을 확인하세요.
+Kryptex Pool 통계에서 채굴 사용자 이름을 검색해 승인된 셰어를 확인하세요.
 
 - 채굴기 수수료 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex Pool 수수료 2% (PROP). 채굴한 코인의 최소 지급액 200 XTM.

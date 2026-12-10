@@ -20,7 +20,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Check the pool page for accepted shares.
+Check accepted shares in Kryptex Pool’s stats for your mining username.
 
 - Miner fee 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex Pool fee 2% (PROP). Native coin payout minimum 200 XTM.

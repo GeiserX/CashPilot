@@ -1,5 +1,5 @@
 ---
-source_hash: a9cc5795c4bd
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-Controleer de geaccepteerde shares op de poolpagina.
+Bekijk de geaccepteerde shares in de statistieken van Kryptex Pool voor je mininggebruikersnaam.
 
 - Minerkosten 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex-poolkosten 2% (PROP). Minimale uitbetaling in de oorspronkelijke munt 200 XTM.

@@ -1,5 +1,5 @@
 ---
-source_hash: 2410943d0022
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ source_hash: 2410943d0022
 
 在 CashPilot 中打开目录，选择挖矿，然后选择 Kryptex Pool (Tari RandomX)。输入挖矿用户名和工作进程名称，然后部署。
 
-在矿池页面确认已接受的份额。
+在 Kryptex Pool 的统计页面中查找你的挖矿用户名，查看已接受的份额。
 
 - 挖矿软件费 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex 矿池费 2% (PROP). 原币最低支付额 200 XTM.
