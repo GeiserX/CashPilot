@@ -291,8 +291,8 @@ compares each spelling the proxy could read differently: a trailing slash,
 upper and lower case, `/var/run` as `/run`, and the links it can see. It also
 refuses an entry that is `/`, holds the Docker socket or Docker's data folder,
 is or sits under a system folder (`/etc`, `/usr`, `/proc` and the like), is or
-holds `/root` or `/home`, sits inside or holds a folder the worker mounts
-itself (its `/data`), or is empty (`/a,,/b`). A worker on the raw socket is not
+holds `/root` or `/home`, is, sits inside or holds a folder the worker
+mounts itself (its `/data` and the proxy's socket folder), or is empty (`/a,,/b`). A worker on the raw socket is not
 checked: it is root on its host already.
 
 What the worker itself enforces on top, for deploys sent through its API:
