@@ -106,7 +106,7 @@ class BytelixirCollector(BaseCollector):
             balance=0.0,
             error=(
                 f"Could not read the total from the ByteLixir dashboard page. {why}. "
-                "That is not your total, so CashPilot stored nothing and tries again on the next collection."
+                "That is not your total, so CashPilotClub stored nothing and tries again on the next collection."
             ),
             # The session worked (the API answered); only the figure is missing.
             error_kind=base.KIND_UNREAD,

@@ -2221,7 +2221,7 @@ def _aside_taken(client: Any, old: Any, name: str, slug: str) -> str | None:
         return None
     return (
         f"{name} was not replaced: {aside}, the name it is moved aside to while its replacement starts, belongs to "
-        f"{labels.get(LABEL_SERVICE) or 'a container CashPilot did not deploy'}. The running container was not "
+        f"{labels.get(LABEL_SERVICE) or 'a container CashPilotClub did not deploy'}. The running container was not "
         "touched; remove or rename that container, then redeploy."
     )
 
@@ -2706,7 +2706,7 @@ def _remove_old_image(client: Any, image_id: str) -> str | None:
         return None
     except APIError as exc:
         if proxy_refusal(exc) or getattr(exc, "status_code", None) == 403:
-            return "the Docker socket proxy does not let CashPilot delete images"
+            return "the Docker socket proxy does not let CashPilotClub delete images"
         # A 409 is a container that still uses it, or another tag that names it:
         # Docker's own reason says which.
         return " ".join(str(exc.explanation or exc).split())[:200]
