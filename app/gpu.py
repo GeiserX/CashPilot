@@ -91,12 +91,14 @@ def spec_errors(data: dict[str, Any]) -> list[str]:
     """What is wrong with a catalog entry's ``docker.gpu`` and the keys around it."""
     docker = data.get("docker") if isinstance(data.get("docker"), dict) else {}
     errors: list[str] = []
-    for item in docker.get("env") or []:
+    env, devices = docker.get("env"), docker.get("devices")
+    # catalog._validate reports a docker.env or docker.devices that is not a list.
+    for item in env if isinstance(env, list) else []:
         key = item.get("key") if isinstance(item, dict) else None
         if isinstance(key, str) and key.upper().startswith(ENV_PREFIX):
             errors.append(f"docker.env key {key}: CashPilot sets the {ENV_PREFIX} variables itself")
-    for dev in docker.get("devices") or []:
-        path = str(dev).split(":")[0].rstrip("/")
+    for dev in devices if isinstance(devices, list) else []:
+        path = str(dev).split(":")[0].strip().rstrip("/")
         if path == KFD or path == "/dev/dri" or path.startswith("/dev/dri/"):
             errors.append(f"docker.devices {path}: a GPU comes only through docker.gpu")
     if "gpu" not in docker:
