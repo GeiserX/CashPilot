@@ -2,7 +2,9 @@
 
 > **Category:** DePIN | **Status:** Beta (self-managed, BEACON only)
 >
-> **Website:** [blockcast.network](https://blockcast.network)
+> **Website:** [blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)
+>
+> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -70,9 +72,9 @@ file.
 
 - **Third-party traffic:** No in BEACON-only mode (outbound-only telemetry and
   reachability checks). Do not enable RELAY mode.
-- **Referral programme:** The Blockcast signup form accepts a referral code.
-  The current programme terms are unverified. CashPilot links to
-  `https://app.blockcast.network` without a code.
+- **Referral programme:** The Blockcast sign-up form accepts a referral code,
+  and CashPilotClub's sign-up link carries one. Blockcast publishes no referral
+  bonus, and the programme terms are unverified.
 
 ## Sources
 

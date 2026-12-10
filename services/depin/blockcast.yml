@@ -15,12 +15,11 @@ description: >-
 short_description: Outbound-only DePIN beacon node (points only, self-managed; no RELAY)
 
 referral:
-  signup_url: "https://app.blockcast.network"
-  # Checked 2026-12-03: the programme exists. The portal reads ?referral-code=<code> and
-  # each account has a code to copy. Once an account exists, make three changes together:
-  # set code: "<code>", change signup_url to https://app.blockcast.network/?referral-code=<code>,
-  # and set program: true. Strict mode fails on a programme without a code, so program stays
-  # unset until then. Terms are unverified.
+  # The portal reads ?referral-code=<code>; the account's code is under Profile >
+  # "Copy Referral Code" (2026-12-10). No referral bonus is published. Terms are unverified.
+  program: true
+  signup_url: "https://app.blockcast.network/?referral-code=GQ5pYd"
+  code: "GQ5pYd"
 
 docker:
   image: ""
