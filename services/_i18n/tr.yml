@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "Listelenen satıcı TeraShift GmbH'dir. Earn.fm'in App Store sürüm geçmişi 2023'e kadar uzanır."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google, EarnFM'in Fleet SDK'sını XCPE TV kutusu botnetinde tespit etti"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Google'ın tehdit istihbaratı ekibi, EarnFM'in Fleet SDK'sının virüslü Android TV kutularında başka bir proxy SDK'sı tarafından yüklendiğini ve kutuları proxy çıkış düğümlerine dönüştürdüğünü buldu. Rapor, kutu üreticisi Videostrong'u operatör olarak gösteriyor; botneti EarnFM'in işlettiğini söylemiyor."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher, otomatik bir surfbar aracılığıyla web sitelerini ziyaret ederek kredi kazandığınız bir trafik değişim platformudur. Tarayıcı eklentisi olarak çalışır. Geleneksel bir bant genişliği paylaşım hizmeti değildir; web sitelerinde otomatik olarak gezinerek trafik oluşturur.\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain, erişim vermeden önce işletmelere trafiği nasıl kullanacaklarını sorduğunu söylüyor. Yasal kullanım şartı arar."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google, Honeygain'in AppSalt SDK'sını XCPE TV kutusu botnetinde tespit etti"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Google'ın tehdit istihbaratı ekibi, Honeygain'in AppSalt proxy SDK'sının virüslü Android TV kutularında onay ekranı olmadan başlatıldığını ve kutuları proxy çıkış düğümlerine dönüştürdüğünü buldu. Rapor, kutu üreticisi Videostrong'u operatör olarak gösteriyor; botneti Honeygain'in işlettiğini söylemiyor."
+  source: "71b5554ea729"
 idlepay.description:
   text: "Henüz doğrulanmadı: IdlePay'in ödeme yaptığına dair bağımsız bir kanıt bulamadık, şirket yeni (alan adı Mayıs 2025 tarihli) ve ayrıca proxy'ler ile bir uygulama SDK'sı satıyor. CashPilot yalnızca bant genişliği istemcisini çalıştırır. IdlePay, bağlantınızın taşıdığı bant genişliği için GB başına sabit bir ücret öder: ev bağlantısında $0.10/GB, veri merkezi veya VPS adresinde $0.05/GB. Resmi Docker imajı bir kayıt anahtarıyla kendini hesabınıza bağlar ve oturum bilgisini bir birimde (volume) tutar. Hesabın tamamında herkese açık IP başına yalnızca bir bağlantı kazanç sağlar. Ödemeler $10'dan itibaren USDT cinsindendir ve her biri elle incelenip gönderilir.\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer'a göre pazarlama ve reklam müşterileri erişim verilmeden önce doğrulanır. Uyum ekibi, trafiği yönlendirmeden önce hedefleri onaylar."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google, Traffmonetizer SDK'sını XCPE TV kutusu botnetinde tespit etti"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Google'ın tehdit istihbaratı ekibi, Traffmonetizer SDK'sının virüslü Android TV kutularında başlatıldığını ve kutuları proxy çıkış düğümlerine dönüştürdüğünü buldu. Rapor, kutu üreticisi Videostrong'u operatör olarak gösteriyor; botneti Traffmonetizer'ın işlettiğini söylemiyor."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "CPU'nuzla madencilik yapın ve seçtiğiniz coin ile, örneğin SHIB, DOGE veya XMR ile ödeme alın. CashPilot, XMRig'i unMineable'ın RandomX havuzuna karşı çalıştırır ve unMineable, CPU'nuzun kazdığı Monero'yu sizin coin'inize çevirir. Bakiyeniz coin'in ödeme eşiğine ulaştığında herkese açık adresinize ödeme yapar. CashPilot'un dağıttığı her worker, CashPilot'un unMineable referans kodunu taşır; bu da platform ücretinizi %1'den %0.75'e düşürür. Elektrik, kazandığınızdan daha pahalıya gelebilir."
   source: "a91a1a6282bd"

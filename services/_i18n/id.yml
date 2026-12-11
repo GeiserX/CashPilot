@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "TeraShift GmbH tercantum sebagai penjual. Riwayat rilis Earn.fm di App Store berawal dari 2023."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google menyebut Fleet SDK milik EarnFM dalam botnet kotak TV XCPE"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Tim intelijen ancaman Google menemukan Fleet SDK milik EarnFM dimuat oleh SDK proxy lain di kotak Android TV yang terinfeksi, sehingga kotak itu menjadi node keluar proxy. Laporan itu menyebut pembuat kotak, Videostrong, sebagai operatornya; laporan itu tidak mengatakan EarnFM menjalankan botnet tersebut."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher adalah platform pertukaran lalu lintas tempat Anda mendapatkan kredit dengan mengunjungi situs web melalui surfbar otomatis. Berjalan sebagai ekstensi/add-on browser. Bukan layanan berbagi bandwidth biasa — layanan ini menghasilkan lalu lintas dengan menjelajahi situs web secara otomatis.\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain menyatakan bahwa mereka menanyakan kepada bisnis bagaimana lalu lintas akan digunakan sebelum memberikan akses. Honeygain mewajibkan penggunaan yang sah."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google menyebut AppSalt SDK milik Honeygain dalam botnet kotak TV XCPE"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Tim intelijen ancaman Google menemukan SDK proxy AppSalt milik Honeygain berjalan tanpa layar persetujuan di kotak Android TV yang terinfeksi, sehingga kotak itu menjadi node keluar proxy. Laporan itu menyebut pembuat kotak, Videostrong, sebagai operatornya; laporan itu tidak mengatakan Honeygain menjalankan botnet tersebut."
+  source: "71b5554ea729"
 idlepay.description:
   text: "Belum terverifikasi: kami belum menemukan bukti independen bahwa IdlePay melakukan pembayaran, perusahaannya masih muda (domainnya berasal dari Mei 2025), dan perusahaan ini juga menjual proxy serta SDK aplikasi. CashPilot hanya menjalankan klien bandwidth. IdlePay membayar tarif tetap per GB untuk bandwidth yang dialirkan koneksi Anda: $0.10/GB di koneksi rumah dan $0.05/GB di alamat pusat data atau VPS. Image Docker resmi menautkan dirinya ke akun Anda dengan kunci pendaftaran dan menyimpan sesi masuknya di volume. Hanya satu koneksi per IP publik yang menghasilkan di seluruh akun. Pembayaran dalam USDT mulai $10, dan setiap pembayaran ditinjau serta dikirim secara manual.\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer menyatakan memverifikasi pelanggan pemasaran dan periklanan sebelum memberikan akses. Tim kepatuhannya menyetujui tujuan sebelum merutekan lalu lintas."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google menyebut SDK Traffmonetizer dalam botnet kotak TV XCPE"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Tim intelijen ancaman Google menemukan SDK Traffmonetizer berjalan di kotak Android TV yang terinfeksi, sehingga kotak itu menjadi node keluar proxy. Laporan itu menyebut pembuat kotak, Videostrong, sebagai operatornya; laporan itu tidak mengatakan Traffmonetizer menjalankan botnet tersebut."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "Menambang dengan CPU Anda dan dibayar dengan koin pilihan Anda, seperti SHIB, DOGE, atau XMR. CashPilot menjalankan XMRig ke pool RandomX milik unMineable, dan unMineable mengonversi Monero yang ditambang CPU Anda menjadi koin Anda. Pembayaran dikirim ke alamat publik Anda begitu saldo mencapai ambang pembayaran koin tersebut. Setiap worker yang diterapkan CashPilot membawa kode referal unMineable milik CashPilot, yang menurunkan biaya platform Anda dari 1% menjadi 0.75%. Listrik bisa lebih mahal daripada yang Anda hasilkan."
   source: "a91a1a6282bd"

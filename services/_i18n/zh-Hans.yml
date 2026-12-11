@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "列出的销售方是 TeraShift GmbH。Earn.fm 在 App Store 的版本历史可追溯到 2023 年。"
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google 在 XCPE 电视盒子僵尸网络中点名 EarnFM 的 Fleet SDK"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Google 威胁情报团队发现，在受感染的 Android TV 盒子上，另一个代理 SDK 加载了 EarnFM 的 Fleet SDK，把盒子变成了代理出口节点。报告指出运营者是盒子制造商 Videostrong，并未说 EarnFM 运营了该僵尸网络。"
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher 是一个流量交换平台，你通过自动冲浪栏（surfbar）访问网站来赚取积分。以浏览器扩展/插件形式运行。它不是传统的带宽共享服务 — 它通过自动浏览网站来产生流量。\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain 称，在授予访问权限前会询问企业将如何使用流量，并要求合法使用。"
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google 在 XCPE 电视盒子僵尸网络中点名 Honeygain 的 AppSalt SDK"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Google 威胁情报团队发现，Honeygain 的代理 SDK AppSalt 在受感染的 Android TV 盒子上未经同意界面就启动，把盒子变成了代理出口节点。报告指出运营者是盒子制造商 Videostrong，并未说 Honeygain 运营了该僵尸网络。"
+  source: "71b5554ea729"
 idlepay.description:
   text: "尚未验证：我们没有找到 IdlePay 会付款的独立证据，该公司成立不久（其域名注册于 2025 年 5 月），而且它还出售代理和应用 SDK。CashPilot 只运行带宽客户端。IdlePay 按你的网络连接承载的带宽，以每 GB 固定费率付费：家庭网络 $0.10/GB，数据中心或 VPS 地址 $0.05/GB。官方 Docker 镜像通过接入密钥把自己关联到你的账户，并把登录信息保存在卷中。整个账户中每个公网 IP 只有一个连接能获得收益。付款以 USDT 支付，$10 起，每笔都经人工审核并手动发送。\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer 说会在授予访问权限前验证营销和广告客户。其合规团队会在转发流量前批准目标地址。"
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google 在 XCPE 电视盒子僵尸网络中点名 Traffmonetizer SDK"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Google 威胁情报团队发现，Traffmonetizer SDK 在受感染的 Android TV 盒子上启动，把盒子变成了代理出口节点。报告指出运营者是盒子制造商 Videostrong，并未说 Traffmonetizer 运营了该僵尸网络。"
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "用你的 CPU 挖矿，并以你选择的币种收款，例如 SHIB、DOGE 或 XMR。CashPilot 运行 XMRig 连接 unMineable 的 RandomX 矿池，unMineable 会把你的 CPU 挖到的门罗币换成你选择的币。余额达到该币的付款门槛后，它会向你的公开地址付款。CashPilot 部署的每个矿工都带有 CashPilot 的 unMineable 推荐码，可将你的平台费从 1% 降至 0.75%。电费可能高于你的收益。"
   source: "a91a1a6282bd"

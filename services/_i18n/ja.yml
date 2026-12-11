@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "販売元として TeraShift GmbH が記載されています。Earn.fm の App Store のリリース履歴は 2023 年までさかのぼります。"
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google、XCPE TVボックス・ボットネットでEarnFMのFleet SDKを指摘"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Googleの脅威インテリジェンスチームは、感染したAndroid TVボックス上で別のプロキシSDKがEarnFMのFleet SDKを読み込み、ボックスをプロキシの出口ノードにしていたことを確認しました。報告書は運営者としてボックスメーカーのVideostrongを挙げており、EarnFMがボットネットを運営していたとは述べていません。"
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher は、自動のサーフバーでウェブサイトを訪問してクレジットを獲得するトラフィック交換プラットフォームです。ブラウザ拡張機能/アドオンとして動作します。一般的な帯域共有サービスではなく、ウェブサイトを自動で閲覧してトラフィックを生み出します。\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain によると、アクセスを許可する前に企業にトラフィックの利用方法を確認しています。合法的な利用を求めています。"
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google、XCPE TVボックス・ボットネットでHoneygainのAppSalt SDKを指摘"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Googleの脅威インテリジェンスチームは、感染したAndroid TVボックス上でHoneygainのプロキシSDK「AppSalt」が同意画面なしに起動し、ボックスをプロキシの出口ノードにしていたことを確認しました。報告書は運営者としてボックスメーカーのVideostrongを挙げており、Honeygainがボットネットを運営していたとは述べていません。"
+  source: "71b5554ea729"
 idlepay.description:
   text: "未検証です: IdlePay が支払いを行うという独立した証拠は見つかっておらず、会社は新しく(ドメインは 2025 年 5 月から)、プロキシとアプリ SDK も販売しています。CashPilot は帯域クライアントのみを実行します。IdlePay は、あなたの回線が運んだ帯域に対して GB あたりの固定レートで支払います: 家庭用回線では $0.10/GB、データセンターまたは VPS のアドレスでは $0.05/GB です。公式の Docker イメージは参加キーで自身をあなたのアカウントにリンクし、サインイン情報をボリュームに保持します。アカウント全体で、公開 IP ごとに収益を得られる接続は 1 つだけです。支払いは $10 から USDT で行われ、1 件ずつ手作業で審査・送金されます。\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer によると、マーケティングと広告の顧客を審査してからアクセスを許可しています。コンプライアンスチームが、トラフィックを転送する前に宛先を承認します。"
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google、XCPE TVボックス・ボットネットでTraffmonetizer SDKを指摘"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Googleの脅威インテリジェンスチームは、感染したAndroid TVボックス上でTraffmonetizer SDKが起動し、ボックスをプロキシの出口ノードにしていたことを確認しました。報告書は運営者としてボックスメーカーのVideostrongを挙げており、Traffmonetizerがボットネットを運営していたとは述べていません。"
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "CPU でマイニングし、SHIB、DOGE、XMR など、選んだコインで支払いを受けられます。CashPilot は unMineable の RandomX プールに向けて XMRig を実行し、unMineable は CPU がマイニングした Monero を選んだコインに換えます。残高がそのコインの支払いしきい値に達すると、あなたの公開アドレスに支払われます。CashPilot がデプロイするすべてのワーカーには CashPilot の unMineable 紹介コードが付いており、プラットフォーム手数料が 1% から 0.75% に下がります。電気代が収益を上回ることがあります。"
   source: "a91a1a6282bd"

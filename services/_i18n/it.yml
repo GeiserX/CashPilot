@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "Il venditore indicato è TeraShift GmbH. La cronologia delle versioni di Earn.fm sull'App Store risale al 2023."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google cita il Fleet SDK di EarnFM nella botnet XCPE di box TV"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Il team di threat intelligence di Google ha trovato il Fleet SDK di EarnFM caricato da un altro SDK proxy su box Android TV infetti, trasformati in nodi di uscita proxy. Il rapporto indica il produttore dei box, Videostrong, come operatore; non dice che EarnFM gestisse la botnet."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher è una piattaforma di scambio di traffico in cui guadagni crediti visitando siti web tramite una surfbar automatica. Funziona come estensione/componente aggiuntivo del browser. Non è un classico servizio di condivisione di banda: genera traffico navigando automaticamente sui siti web.\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain dice di chiedere alle aziende come useranno il traffico prima di concedere l'accesso. Ne richiede un uso lecito."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google cita l'SDK AppSalt di Honeygain nella botnet XCPE di box TV"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Il team di threat intelligence di Google ha trovato l'SDK proxy AppSalt di Honeygain avviato senza schermata di consenso su box Android TV infetti, trasformati in nodi di uscita proxy. Il rapporto indica il produttore dei box, Videostrong, come operatore; non dice che Honeygain gestisse la botnet."
+  source: "71b5554ea729"
 idlepay.description:
   text: "Non ancora verificato: non abbiamo trovato prove indipendenti che IdlePay paghi, l'azienda è giovane (il suo dominio risale a maggio 2025) e vende anche proxy e un SDK per app. CashPilot esegue solo il client di banda. IdlePay paga una tariffa fissa per GB per la banda che passa sulla tua connessione: $0.10/GB su una connessione domestica e $0.05/GB su un indirizzo di data center o VPS. L'immagine Docker ufficiale si collega al tuo account con una chiave di registrazione e conserva l'accesso in un volume. In tutto l'account guadagna una sola connessione per IP pubblico. I pagamenti sono in USDT da $10, e ognuno viene controllato e inviato a mano.\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer dice di verificare i clienti di marketing e pubblicità prima di concedere l'accesso. Il suo team di conformità approva le destinazioni prima di instradare il traffico."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google cita l'SDK di Traffmonetizer nella botnet XCPE di box TV"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Il team di threat intelligence di Google ha trovato l'SDK di Traffmonetizer avviato su box Android TV infetti, trasformati in nodi di uscita proxy. Il rapporto indica il produttore dei box, Videostrong, come operatore; non dice che Traffmonetizer gestisse la botnet."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "Mina con la tua CPU e ricevi il pagamento nella moneta che scegli, come SHIB, DOGE o XMR. CashPilot esegue XMRig verso il pool RandomX di unMineable, e unMineable converte i Monero minati dalla tua CPU nella tua moneta. Paga il tuo indirizzo pubblico quando il saldo raggiunge la soglia di pagamento della moneta. Ogni worker che CashPilot distribuisce porta il codice referral unMineable di CashPilot, che abbassa la tua commissione della piattaforma dall'1% allo 0.75%. L'elettricità può costare più di quanto guadagni."
   source: "a91a1a6282bd"

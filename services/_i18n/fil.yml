@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "Ang TeraShift GmbH ang nakalistang seller. Umaabot hanggang 2023 ang release history ng Earn.fm sa App Store."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Tinukoy ng Google ang Fleet SDK ng EarnFM sa XCPE TV-box botnet"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Natuklasan ng threat intelligence team ng Google na ni-load ng ibang proxy SDK ang Fleet SDK ng EarnFM sa mga na-infect na Android TV box, kaya naging proxy exit node ang mga ito. Tinutukoy ng ulat ang gumawa ng mga box, ang Videostrong, bilang operator; hindi nito sinasabing ang EarnFM ang nagpatakbo ng botnet."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ang Ebesucher ay isang traffic exchange platform kung saan kumikita ka ng credit sa pagbisita sa mga website sa pamamagitan ng awtomatikong surfbar. Tumatakbo ito bilang browser extension/addon. Hindi ito tradisyonal na bandwidth-sharing na serbisyo — gumagawa ito ng traffic sa awtomatikong pag-browse sa mga website.\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Sinasabi ng Honeygain na tinatanong nito ang mga negosyo kung paano nila gagamitin ang traffic bago sila bigyan ng access. Hinihingi nitong legal ang paggamit."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Tinukoy ng Google ang AppSalt SDK ng Honeygain sa XCPE TV-box botnet"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Natuklasan ng threat intelligence team ng Google na tumakbo ang AppSalt proxy SDK ng Honeygain sa mga na-infect na Android TV box nang walang consent screen, kaya naging proxy exit node ang mga ito. Tinutukoy ng ulat ang gumawa ng mga box, ang Videostrong, bilang operator; hindi nito sinasabing ang Honeygain ang nagpatakbo ng botnet."
+  source: "71b5554ea729"
 idlepay.description:
   text: "Hindi pa beripikado: wala pa kaming nakitang independiyenteng patunay na nagbabayad ang IdlePay, bago pa ang kumpanya (Mayo 2025 pa lang ang domain nito), at nagbebenta rin ito ng mga proxy at ng app SDK. Ang bandwidth client lang ang pinapatakbo ng CashPilot. Nagbabayad ang IdlePay ng nakapirming rate kada GB para sa bandwidth na dinadala ng koneksyon mo: $0.10/GB sa koneksyon sa bahay at $0.05/GB sa datacenter o VPS na address. Iniuugnay ng opisyal na Docker image ang sarili nito sa account mo gamit ang enrollment key at itinatago nito ang sign-in sa isang volume. Isang koneksyon lang kada public IP ang kumikita sa buong account. Nasa USDT ang mga payout mula $10, at bawat isa ay sinusuri at ipinapadala nang mano-mano.\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "Sinasabi ng TraffMonetizer na vine-verify nito ang mga marketing at advertising customer bago bigyan ng access. Inaaprubahan ng compliance team nito ang mga destinasyon bago i-route ang traffic."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Tinukoy ng Google ang Traffmonetizer SDK sa XCPE TV-box botnet"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Natuklasan ng threat intelligence team ng Google na tumakbo ang Traffmonetizer SDK sa mga na-infect na Android TV box, kaya naging proxy exit node ang mga ito. Tinutukoy ng ulat ang gumawa ng mga box, ang Videostrong, bilang operator; hindi nito sinasabing ang Traffmonetizer ang nagpatakbo ng botnet."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "Mag-mine gamit ang iyong CPU at mabayaran sa coin na pipiliin mo, gaya ng SHIB, DOGE o XMR. Pinapatakbo ng CashPilot ang XMRig laban sa RandomX pool ng unMineable, at kino-convert ng unMineable ang Monero na mina-mine ng CPU mo sa coin mo. Binabayaran nito ang iyong public address kapag naabot na ng balanse mo ang payment threshold ng coin. Dala ng bawat worker na idine-deploy ng CashPilot ang unMineable referral code ng CashPilot, na nagpapababa sa iyong platform fee mula 1% tungong 0.75%. Puwedeng mas mahal ang kuryente kaysa sa kinikita mo."
   source: "a91a1a6282bd"

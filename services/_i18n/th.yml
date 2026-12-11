@@ -718,6 +718,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "TeraShift GmbH เป็นผู้ขายที่ระบุไว้ ประวัติการเผยแพร่ของ Earn.fm บน App Store ย้อนไปถึงปี 2023"
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google ระบุ Fleet SDK ของ EarnFM ในบอตเน็ต XCPE ที่ใช้กล่องทีวี"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "ทีมข่าวกรองภัยคุกคามของ Google พบว่า SDK พร็อกซีอีกตัวโหลด Fleet SDK ของ EarnFM บนกล่อง Android TV ที่ติดมัลแวร์ ทำให้กล่องกลายเป็นโหนดทางออกของพร็อกซี รายงานระบุว่าผู้ผลิตกล่อง Videostrong เป็นผู้ดำเนินการ และไม่ได้บอกว่า EarnFM เป็นผู้ดำเนินการบอตเน็ต"
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher เป็นแพลตฟอร์มแลกเปลี่ยนทราฟฟิกที่ได้รับเครดิตจากการเข้าชมเว็บไซต์ผ่าน surfbar อัตโนมัติ ทำงานเป็นส่วนขยาย/ส่วนเสริมของเบราว์เซอร์ ไม่ใช่บริการแชร์แบนด์วิดท์แบบทั่วไป — แต่สร้างทราฟฟิกด้วยการท่องเว็บไซต์โดยอัตโนมัติ\n"
   source: "d634f4bfa5b6"
@@ -1162,6 +1168,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain ระบุว่าจะสอบถามธุรกิจว่าจะใช้ทราฟฟิกอย่างไรก่อนให้สิทธิ์เข้าถึง และกำหนดให้ใช้งานอย่างถูกกฎหมาย"
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google ระบุ AppSalt SDK ของ Honeygain ในบอตเน็ต XCPE ที่ใช้กล่องทีวี"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "ทีมข่าวกรองภัยคุกคามของ Google พบว่า AppSalt SDK พร็อกซีของ Honeygain เริ่มทำงานบนกล่อง Android TV ที่ติดมัลแวร์โดยไม่มีหน้าจอขอความยินยอม ทำให้กล่องกลายเป็นโหนดทางออกของพร็อกซี รายงานระบุว่าผู้ผลิตกล่อง Videostrong เป็นผู้ดำเนินการ และไม่ได้บอกว่า Honeygain เป็นผู้ดำเนินการบอตเน็ต"
+  source: "71b5554ea729"
 idlepay.description:
   text: "ยังไม่ได้รับการยืนยัน: เรายังไม่พบหลักฐานอิสระว่า IdlePay จ่ายเงินจริง บริษัทยังใหม่ (โดเมนจดทะเบียนตั้งแต่เดือนพฤษภาคม 2025) และยังขายพร็อกซีและ SDK สำหรับแอปด้วย CashPilot เรียกใช้เฉพาะไคลเอนต์แบนด์วิดท์ IdlePay จ่ายในอัตราคงที่ต่อ GB สำหรับแบนด์วิดท์ที่การเชื่อมต่อรับส่ง: $0.10/GB บนการเชื่อมต่ออินเทอร์เน็ตบ้าน และ $0.05/GB บนที่อยู่ของศูนย์ข้อมูลหรือ VPS อิมเมจ Docker อย่างเป็นทางการจะเชื่อมตัวเองเข้ากับบัญชีด้วยคีย์ลงทะเบียน และเก็บการเข้าสู่ระบบไว้ในวอลุ่ม ทั้งบัญชีมีรายได้เพียงการเชื่อมต่อเดียวต่อ IP สาธารณะ การจ่ายเงินเป็น USDT ตั้งแต่ $10 และแต่ละครั้งจะถูกตรวจสอบและส่งด้วยมือ\n"
   source: "687e81693c85"
@@ -3964,6 +3976,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer ระบุว่าตรวจสอบลูกค้าด้านการตลาดและโฆษณาก่อนให้สิทธิ์เข้าถึง และทีมกำกับการปฏิบัติตามกฎจะอนุมัติปลายทางก่อนส่งทราฟฟิก"
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google ระบุ Traffmonetizer SDK ในบอตเน็ต XCPE ที่ใช้กล่องทีวี"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "ทีมข่าวกรองภัยคุกคามของ Google พบว่า Traffmonetizer SDK เริ่มทำงานบนกล่อง Android TV ที่ติดมัลแวร์ ทำให้กล่องกลายเป็นโหนดทางออกของพร็อกซี รายงานระบุว่าผู้ผลิตกล่อง Videostrong เป็นผู้ดำเนินการ และไม่ได้บอกว่า Traffmonetizer เป็นผู้ดำเนินการบอตเน็ต"
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "ขุดด้วย CPU และรับเงินเป็นเหรียญที่เลือก เช่น SHIB, DOGE หรือ XMR CashPilot เรียกใช้ XMRig กับพูล RandomX ของ unMineable และ unMineable จะแปลง Monero ที่ CPU ขุดได้เป็นเหรียญที่เลือก แล้วจ่ายเข้าที่อยู่สาธารณะเมื่อยอดคงเหลือถึงเกณฑ์การจ่ายเงินของเหรียญนั้น เวิร์กเกอร์ทุกตัวที่ CashPilot ติดตั้งใช้งานจะมีรหัสแนะนำ unMineable ของ CashPilot ซึ่งลดค่าธรรมเนียมแพลตฟอร์มจาก 1% เหลือ 0.75% ค่าไฟอาจสูงกว่ารายได้ที่ได้"
   source: "a91a1a6282bd"
