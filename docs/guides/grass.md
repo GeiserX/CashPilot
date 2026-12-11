@@ -14,8 +14,6 @@ Grass is a decentralized network that lets you sell your unused bandwidth for AI
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $10 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Epoch-based distribution |
 | Payment methods | Crypto (USDC for Stage 2) |

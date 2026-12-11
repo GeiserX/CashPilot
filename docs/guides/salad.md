@@ -12,13 +12,11 @@ Salad.io lets you share your GPU for distributed AI workloads and earn Salad bal
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $100 (estimate) |
-| Per | GPU |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Paypal, Giftcard |
 
-> Earnings depend on GPU model and availability of work. RTX 3060 ~$1-3/day. Windows only. Native app, no Docker support. Redeemable for gift cards, games, or PayPal.
+> Earnings depend on GPU model and availability of work. Windows only. Native app, no Docker support. Redeemable for gift cards, games, or PayPal.
 
 ## Requirements
 

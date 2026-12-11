@@ -14,13 +14,11 @@ Clore.ai is a peer-to-peer GPU marketplace. You list a Linux machine with NVIDIA
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $490 (estimate) |
-| Per | GPU |
 | Minimum payout | 200 CLORE (or 0.0001 BTC, or 10 USDT/USDC) |
 | Payout frequency | On request |
 | Payment methods | Crypto (CLORE, BTC, USDT, USDC) |
 
-> Paid only for rented minutes, at the price you set. $490 is Clore.ai's own ceiling for one RTX 4090 listed by the minute; smaller cards earn less and an idle card earns nothing. Clore.ai keeps 5% (on-demand) or 1.25% (spot) of each rental, plus 15% when the renter pays in BTC, USDT or USDC instead of CLORE.
+> Paid only for rented minutes, at the price you set. An idle card earns nothing. Clore.ai keeps 5% (on-demand) or 1.25% (spot) of each rental, plus 15% when the renter pays in BTC, USDT or USDC instead of CLORE.
 
 ## Requirements
 

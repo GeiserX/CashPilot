@@ -14,8 +14,6 @@ URnetwork is a decentralized VPN and bandwidth-sharing network. You earn by prov
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | None stated |
 | Payout frequency | Per epoch (weekly), claimed |
 | Payment methods | Crypto (SN25α on Bittensor) |

@@ -14,8 +14,6 @@ Ebesucher is a traffic exchange platform where you earn credits by visiting webs
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | 0 - 2 EUR (estimate) |
-| Per | device |
 | Minimum payout | $2 |
 | Payout frequency | On request |
 | Payment methods | Paypal |

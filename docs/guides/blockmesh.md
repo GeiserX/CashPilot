@@ -12,8 +12,6 @@ Formerly BlockMesh, now rebranded as Perceptron Network. A decentralized bandwid
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Token airdrop (TBA) |
 | Payment methods | Crypto |

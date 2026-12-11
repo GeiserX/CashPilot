@@ -12,8 +12,6 @@ Theta Network is an established decentralized video delivery and AI compute netw
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $10 (estimate) |
-| Per | node |
 | Minimum payout |  |
 | Payout frequency | Continuous |
 | Payment methods | Crypto |

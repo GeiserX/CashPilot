@@ -12,8 +12,6 @@ Helium is an established decentralized wireless network. Originally LoRaWAN hots
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $8 (estimate) |
-| Per | hotspot |
 | Minimum payout |  |
 | Payout frequency | Epoch-based |
 | Payment methods | Crypto |

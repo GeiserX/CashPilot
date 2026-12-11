@@ -18,8 +18,6 @@ SpeedShare lets you earn by sharing your unused internet bandwidth. Residential 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Crypto, Paypal |

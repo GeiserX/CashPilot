@@ -32,8 +32,6 @@ EarnApp by Bright Data lets you sell your unused bandwidth for passive income. B
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | $10 |
 | Payout frequency | On request (auto-redeem available: PayPal $10 min, Wise $10 min, Amazon $50 min) |
 | Payment methods | Paypal, Amazon Giftcard, Wise |

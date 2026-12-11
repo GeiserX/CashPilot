@@ -12,8 +12,6 @@ Flux is a globally distributed compute infrastructure. Node operators stake FLUX
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $100 (estimate) |
-| Per | node |
 | Minimum payout |  |
 | Payout frequency | Block rewards |
 | Payment methods | Crypto |

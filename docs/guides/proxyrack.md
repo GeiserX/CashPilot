@@ -14,8 +14,6 @@ ProxyRack's Peer program lets you earn by sharing your bandwidth as part of thei
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $4 (estimate) |
-| Per | device |
 | Minimum payout | $20 |
 | Payout frequency | On request |
 | Payment methods | Paypal, Giftcard, Bank |

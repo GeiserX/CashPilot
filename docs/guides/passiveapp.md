@@ -14,8 +14,6 @@ PassiveApp is a DePIN platform that lets you earn crypto and PayPal rewards by s
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $4 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Crypto, Paypal |

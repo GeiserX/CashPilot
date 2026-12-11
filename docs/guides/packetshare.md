@@ -19,8 +19,6 @@ PacketShare lets you earn passive income by sharing your unused internet bandwid
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $4 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Paypal, Crypto |
