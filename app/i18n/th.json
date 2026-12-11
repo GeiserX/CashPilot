@@ -4391,6 +4391,10 @@
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">แหล่งที่มา</a> ตรวจสอบเมื่อ {date}",
     "source": "5b1efa632ea7"
   },
+  "app.rating.checked": {
+    "text": "ตรวจสอบเมื่อ {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.how": {
     "text": "วิธีที่เราให้เกรด",
     "source": "e27e5d63b374"

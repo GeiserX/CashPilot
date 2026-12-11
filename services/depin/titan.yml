@@ -102,7 +102,6 @@ rating:
   - text: Titan documents withdrawals in TNT to compatible crypto wallets.
     criterion: payout_terms
     kind: terms
-    source: https://www.titannet.io/earn
     checked_on: "2026-12-03"
   - text: Titan can close accounts and keep accrued unpaid or locked rewards.
     criterion: account_safety

@@ -80,7 +80,7 @@ rating:
       about buyers or vetting.
     criterion: traffic_transparency
     kind: terms
-    source: https://pool.kryptex.com/xtm-c29
+    source: https://pool.kryptex.com/en/articles/mining-manual-en
     checked_on: "2026-12-03"
   - text: lolMiner publishes release binaries without source code in its release repository.
     criterion: privacy

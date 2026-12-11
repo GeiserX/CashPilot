@@ -4391,6 +4391,10 @@
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">nguồn</a>, kiểm tra ngày {date}",
     "source": "5b1efa632ea7"
   },
+  "app.rating.checked": {
+    "text": "kiểm tra ngày {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.how": {
     "text": "Cách chúng tôi xếp hạng",
     "source": "e27e5d63b374"
