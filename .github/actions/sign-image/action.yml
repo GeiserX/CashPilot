@@ -28,15 +28,21 @@ runs:
         GH_TOKEN: ${{ github.token }}
       run: .github/scripts/image-signing.sh plan
 
-    - name: Sign the pushed index by digest
+    - id: sign
+      name: Sign the pushed index by digest
       if: ${{ !cancelled() && steps.plan.outputs.sign == 'true' }}
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
         DIGEST: ${{ inputs.digest }}
-      run: cosign sign --yes "$IMAGE@$DIGEST"
+      run: |
+        bundle="$RUNNER_TEMP/cosign-signature-${DIGEST#sha256:}.sigstore.json"
+        rm -f "$bundle"
+        cosign sign --yes --bundle "$bundle" "$IMAGE@$DIGEST"
+        echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
 
-    - name: Attest build provenance in the registry
+    - id: attest
+      name: Attest build provenance in the registry
       if: ${{ !cancelled() && steps.plan.outputs.attest == 'true' }}
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
@@ -53,4 +59,6 @@ runs:
         DIGEST: ${{ inputs.digest }}
         WORKFLOW: ${{ inputs.workflow }}
         GH_TOKEN: ${{ github.token }}
+        SIGNATURE_BUNDLE: ${{ steps.sign.outputs.bundle }}
+        ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
       run: .github/scripts/image-signing.sh verify
