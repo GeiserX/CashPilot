@@ -244,7 +244,8 @@ def _exits(egress: str | list[str] | tuple[str, ...] | None) -> list[str]:
 #: the owner's exits (app/proxy_tunnel.py). One rule per tunnel and address.
 TUNNEL_RULE_PREFIX = "tunnel-"
 
-#: (tunnel's bridge address, exit, "udp" or "tcp", TCP port or None)
+#: (tunnel's bridge address, exit, "udp" or "tcp", port, or None for a
+#: Tailscale tunnel's UDP to any port)
 Allow = tuple[str, str, str, int | None]
 
 
@@ -253,7 +254,8 @@ def tunnel_rule(src: str, dst: str, proto: str, port: int | None) -> str:
 
 
 def parse_tunnels(text: str | None, subnet: str) -> list[tuple[str, str, str | None, int | None]]:
-    """FENCE_TUNNELS: ``src:udp`` for a Tailscale tunnel, ``src:tcp:proxy_ip:port`` for a SOCKS5 or HTTP one.
+    """FENCE_TUNNELS: ``src:udp`` for a Tailscale tunnel, ``src:tcp:proxy_ip:port`` for a SOCKS5 or HTTP one,
+    ``src:udp:server_ip:port`` for a WireGuard one.
 
     Anything else, or a source outside the bridge's subnet, is left out: a
     tunnel the fence does not know keeps no exception, so it falls back to
@@ -269,8 +271,8 @@ def parse_tunnels(text: str | None, subnet: str) -> list[tuple[str, str, str | N
                 continue
             if len(parts) == 2 and parts[1] == "udp":
                 found.append((str(src), "udp", None, None))
-            elif len(parts) == 4 and parts[1] == "tcp" and parts[3].isdigit() and 0 < int(parts[3]) < 65536:
-                found.append((str(src), "tcp", str(ipaddress.IPv4Address(parts[2])), int(parts[3])))
+            elif len(parts) == 4 and parts[1] in ("tcp", "udp") and parts[3].isdigit() and 0 < int(parts[3]) < 65536:
+                found.append((str(src), parts[1], str(ipaddress.IPv4Address(parts[2])), int(parts[3])))
         except ValueError:
             continue
     return found
@@ -281,16 +283,18 @@ def tunnel_allows(tunnels: list[tuple[str, str, str | None, int | None]], exits:
 
     A Tailscale tunnel gets UDP to every exit: the exit node's endpoint is one
     of them, but only tailscaled knows which, and its port moves with NAT.
-    A SOCKS5 or HTTP tunnel gets TCP to its proxy's port, when the proxy sits
-    on one of the exits. Nothing for an exit the fence does not drop.
+    A SOCKS5 or HTTP tunnel gets TCP to its proxy's port, and a WireGuard one
+    UDP to its server's port, when that sits on one of the exits: that one
+    address, protocol and port. Nothing for an exit the fence does not drop.
     """
     dropped = set(exits)
     found: set[Allow] = set()
     for src, proto, dst, port in tunnels:
-        if proto == "udp":
+        # Only a tunnel with no server of its own (Tailscale) gets every exit.
+        if dst is None:
             found |= {(src, ip, "udp", None) for ip in dropped}
         elif dst in dropped:
-            found.add((src, dst, "tcp", port))
+            found.add((src, dst, proto, port))
     return sorted(found, key=lambda a: (a[0], a[1], a[2], a[3] or 0))
 
 
@@ -365,7 +369,7 @@ def render_nft(
         # Before the exits' drops: a tunnel's own way to its proxy or exit node.
         for src, dst, proto, port in allow:
             src, dst = str(ipaddress.IPv4Address(src)), str(ipaddress.IPv4Address(dst))
-            what = f"tcp dport {int(port)}" if proto == "tcp" else "meta l4proto udp"
+            what = f"{proto} dport {int(port)}" if port else "meta l4proto udp"
             lines.append(
                 f"    iifname {q} ip saddr {src} ip daddr {dst} {what} counter accept "
                 f'comment "{tunnel_rule(src, dst, proto, port)}"'
@@ -440,7 +444,7 @@ def render_iptables(
             out.append(f"{ipt} -t mangle -A CP-FWD -d {cidr} {comment(_connected_rule(cidr))} -j DROP")
         for src, dst, proto, port in allow:
             src, dst = str(ipaddress.IPv4Address(src)), str(ipaddress.IPv4Address(dst))
-            what = f"-p tcp --dport {int(port)}" if proto == "tcp" else "-p udp"
+            what = f"-p {proto} --dport {int(port)}" if port else "-p udp"
             name = comment(tunnel_rule(src, dst, proto, port))
             out.append(f"{ipt} -t mangle -A CP-FWD -s {src}/32 -d {dst}/32 {what} {name} -j RETURN")
         for ip in _exits(egress):
@@ -751,8 +755,9 @@ def tunnel_env(client: Any) -> dict[str, str]:
 
     An earner of a proxied copy shares its tunnel's network namespace, where
     the tunnel's own firewall lets only the tunnel's traffic out on the bridge:
-    tailscaled's marked sockets, or the tunnel's own sockets to the proxy's
-    port (tunnel/cp-tunnel). So the tunnel's bridge address, with that protocol
+    tailscaled's marked sockets, the tunnel's own sockets to the proxy's port,
+    or kernel WireGuard's marked packets to its server's port
+    (tunnel/cp-tunnel). So the tunnel's bridge address, with that protocol
     and port, carries only the tunnel's own traffic. A tunnel whose settings
     cannot be read gets no exception and keeps the drops.
     """
@@ -780,6 +785,11 @@ def tunnel_env(client: Any) -> dict[str, str]:
             port = proxy_tunnel._read_secret_file(c, "proxy_port")
             if ip and port:
                 found.append(f"{src}:tcp:{ip}:{port}")
+        elif kind == "wireguard":
+            ip = proxy_tunnel._read_secret_file(c, "proxy_ip")
+            port = proxy_tunnel._read_secret_file(c, "proxy_port")
+            if ip and port:
+                found.append(f"{src}:udp:{ip}:{port}")
     return {"FENCE_TUNNELS": ",".join(sorted(found))}
 
 
@@ -1095,13 +1105,7 @@ def _gateway(net: Any) -> str | None:
 
 
 def _helper_image(client: Any) -> str:
-    me = _orchestrator()._self_container(client)
-    image = ((me.attrs or {}).get("Image") or None) if me is not None else None
-    if image:
-        return image
-    from app import version
-
-    return f"drumsergio/cashpilot-worker:{version.current()}"
+    return _orchestrator().helper_image(client)
 
 
 #: How long a helper that was just created or has just exited still belongs to

@@ -100,7 +100,7 @@ rating:
     kind: terms
     source: https://www.passiveapp.com/terms-of-use
     checked_on: "2026-12-03"
-  - text: The terms name PassiveApp.com as the contracting party and give no legal company name.
+  - text: "The terms identify the operator only by its domain name, with no company name."
     criterion: longevity
     kind: terms
     source: https://www.passiveapp.com/terms-of-use
@@ -115,7 +115,6 @@ rating:
       and gives no details about the checks.
     criterion: traffic_transparency
     kind: terms
-    source: https://www.passiveapp.com/
     checked_on: "2026-12-03"
   - text: PassiveApp collects device details, approximate location, payout information and app analytics.
     criterion: privacy
@@ -137,7 +136,6 @@ rating:
   - text: PassiveApp's site lists PayPal, crypto and gift cards from a $3 minimum.
     criterion: payout_terms
     kind: terms
-    source: https://www.passiveapp.com/
     checked_on: "2026-11-04"
 
 # No recurring reward to claim (services/_schema.yml daily_reward).

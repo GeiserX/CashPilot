@@ -56,7 +56,7 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 
 ![The CashPilot dashboard: the balance first, a short list of what needs attention with a button for each, which service runs on which box, earnings per day, and the deployed services table with status, balance, CPU, memory and payout progress for eight services](images/screenshots/dashboard.png)
 
-![Resource use per server for box-a over 7 days: hourly CPU, memory, and network down and up as three line charts](images/screenshots/resource-use.png)
+![Resource use per server for the desktop box over 7 days: hourly CPU, memory, and network down and up as three line charts](images/screenshots/resource-use.png)
 
 <div class="cp-phone-gallery" markdown>
 <figure markdown>
@@ -75,7 +75,7 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 
 <div class="cp-shot-gallery" markdown>
 <figure markdown>
-![The first-run welcome page that appears after docker compose up, step 1 of 3, saying the owner account needs the setup token from the server logs](images/screenshots/onboarding.png)
+![The first-run welcome page that appears after docker compose up, step 1 of 4, saying the owner account needs the setup token from the server logs](images/screenshots/onboarding.png)
 <figcaption>First run: the welcome page creates the owner account with the setup token from the log</figcaption>
 </figure>
 <figure markdown>

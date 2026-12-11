@@ -296,9 +296,18 @@ def mining_facts(service: dict[str, Any]) -> dict[str, Any] | None:
         return None
     payout = service.get("payout")
     model = payout.get("model") if isinstance(payout, dict) else None
+    facts = dict(mining)
+    referral = service.get("referral") or {}
+    if referral.get("code"):
+        # With a referral code, the referral link is the only link to the
+        # provider we offer. A fee source on the provider's own site would be a
+        # second, plain way to its sign-up, so the deploy card leaves it out.
+        own = {_registrable_domain(referral.get("signup_url")), _registrable_domain(service.get("website"))} - {None}
+        if _registrable_domain(facts.get("dev_fee_source")) in own:
+            facts.pop("dev_fee_source")
     # The deploy card says where rewards wait. Only an external payout reaches
     # the user's wallet; an internal one stays on the pool's account.
-    return {**mining, "payout_model": model} if model else dict(mining)
+    return {**facts, "payout_model": model} if model else facts
 
 
 def _finite_positive(value: Any) -> bool:
@@ -571,6 +580,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                 seen.setdefault(key, i)
         if "serial_devices" in docker and not isinstance(docker["serial_devices"], bool):
             errors.append(f"{path.name}: docker.serial_devices must be a boolean")
+        errors.extend(validate_volume_per_copy(data, path.name))
         errors.extend(_validate_network_shape(docker, path.name))
         # The GPU grant (app/gpu.py): only through docker.gpu, never a raw
         # /dev/dri or /dev/kfd device, never an NVIDIA_ variable of the entry's own.
@@ -711,6 +721,85 @@ def validate_payout_verified(value: object, name: str) -> list[str]:
 #: ``payout.address_file`` closed sets: narrow minted-wallet address reader.
 ADDRESS_FILE_KEYS = frozenset({"path", "format", "field"})
 ADDRESS_FILE_FORMATS = frozenset({"json"})
+
+
+_VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def _named_source(mapping: Any) -> str | None:
+    """The volume name of a "name:/target" mapping, or None for a host folder."""
+    source = str(mapping).split(":", 1)[0]
+    return None if not source or source.startswith(("/", ".", "~", "$")) else source
+
+
+def validate_volume_per_copy(data: dict[str, Any], name: str) -> list[str]:
+    """docker.volume_per_copy: each copy of the service mounts its own named volumes.
+
+    Copy N mounts ``<volume>-N`` (copy_volume_name). Only named volumes qualify:
+    a host folder cannot be split per copy. Critical volumes are left out, so the
+    delete guards keep reading one volume per target.
+    """
+    docker = data.get("docker") or {}
+    if "volume_per_copy" not in docker:
+        return []
+    if not isinstance(docker["volume_per_copy"], bool):
+        return [f"{name}: docker.volume_per_copy must be a boolean"]
+    if not docker["volume_per_copy"]:
+        return []
+    volumes = docker.get("volumes") or []
+    if not isinstance(volumes, list) or not volumes:
+        return [f"{name}: docker.volume_per_copy needs docker.volumes"]
+    if any(_named_source(m) is None for m in volumes):
+        return [f"{name}: docker.volume_per_copy works only with a named volume, not a host folder"]
+    sources: list[str] = []
+    for mapping in volumes:
+        # A literal volume name, an absolute target and at most ro or rw: the
+        # worker compares copy N's mounts with these exactly, so nothing may be
+        # filled in later. As CashPilot-Desktop's volumePerCopyProblem, a
+        # Windows folder such as C:/data:/var/lib/tm never reads as volume "C".
+        parts = str(mapping).split(":")
+        if (
+            len(parts) not in (2, 3)
+            or not _VOLUME_NAME.fullmatch(parts[0])
+            or not parts[1].startswith("/")
+            or (len(parts) == 3 and parts[2] not in ("ro", "rw"))
+            or "\\" in str(mapping)
+        ):
+            return [f"{name}: docker.volume_per_copy needs each volume as name:/absolute/target, got {mapping!r}"]
+        sources.append(parts[0])
+    # Copy N mounts <volume>-N: a second volume named like that would be another
+    # copy's, and one name twice would be one volume at two targets.
+    for source in sources:
+        taken = [other for other in sources if other == source or re.fullmatch(re.escape(source) + r"-\d+", other)]
+        if len(taken) > 1:
+            return [f"{name}: docker.volume_per_copy volumes collide across copies: {', '.join(taken)}"]
+    if docker.get("critical_volumes"):
+        return [f"{name}: docker.volume_per_copy cannot be combined with docker.critical_volumes"]
+    return []
+
+
+def copy_volume_name(source: str, instance: int) -> str:
+    """The named volume copy ``instance`` mounts in place of ``source``. Copy 1 keeps ``source``."""
+    return source if instance <= 1 else f"{source}-{instance}"
+
+
+def per_copy_volumes(docker_conf: dict[str, Any], instance: int) -> dict[str, dict[str, str]]:
+    """The volumes copy ``instance`` of a docker.volume_per_copy service mounts.
+
+    Always from the catalogue's own names, never from a deploy record: a record
+    can be copy N's (a raw deploy names ``instance``), and a name derived from
+    it would put copy 1 on copy N's volume, or copy N on ``<volume>-N-N``.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for mapping in docker_conf.get("volumes") or []:
+        parts = str(mapping).split(":")
+        out[copy_volume_name(parts[0], instance)] = {"bind": parts[1], "mode": parts[2] if len(parts) > 2 else "rw"}
+    return out
+
+
+def volume_per_copy(service: dict[str, Any] | None) -> bool:
+    docker = (service or {}).get("docker") or {}
+    return docker.get("volume_per_copy") is True and not validate_volume_per_copy(service or {}, "")
 
 
 def path_inside_critical_volume(path: str, critical_volumes: list[Any]) -> bool:

@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 # Pindah dari money4band { #moving-from-money4band }
 
@@ -88,7 +88,7 @@ Aplikasi berikut tercantum tetapi tidak dibawa:
 
 | Aplikasi money4band | Alasan |
 |---|---|
-| `proxybase` | money4band menjalankan klien lama ProxyBase dengan id pengguna. CashPilot menjalankan klien terbaru, yang memerlukan Access Token dari proxybase.org. |
+| `proxybase` | money4band menjalankan klien lama ProxyBase dengan id pengguna. CashPilot menjalankan klien terbaru, yang memerlukan Access Token dari dasbor ProxyBase. |
 | `urnetwork` | money4band menyimpan token sesi. CashPilot memasukkan URnetwork dengan email dan kata sandi Anda. |
 | `grass` | Grass berjalan sebagai ekstensi browser. CashPilot hanya melacaknya, dengan access token dari dasbor Grass. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot melacak aplikasi ini, tetapi tidak ada kontainer untuk diterapkan. |

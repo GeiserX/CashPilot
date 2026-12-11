@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Beta
 >
-> **Website:** [nodepay.ai](https://nodepay.ai/ref/0wzzyznen64j9zx)
+> **Website:** [Nodepay](https://nodepay.ai/ref/0wzzyznen64j9zx)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

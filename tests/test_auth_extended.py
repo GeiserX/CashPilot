@@ -100,7 +100,7 @@ class TestClearSessionCookie:
     def test_clears_cookie(self):
         resp = MagicMock()
         result = auth.clear_session_cookie(resp)
-        resp.delete_cookie.assert_called_once_with(auth.SESSION_COOKIE)
+        resp.delete_cookie.assert_called_once_with(auth.SESSION_COOKIE, path="/")
         assert result is resp
 
 

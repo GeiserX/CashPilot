@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 # Chuyển từ money4band { #moving-from-money4band }
 
@@ -88,7 +88,7 @@ Các ứng dụng sau được liệt kê nhưng không được chuyển sang:
 
 | Ứng dụng money4band | Lý do |
 |---|---|
-| `proxybase` | money4band chạy client cũ của ProxyBase với một id người dùng. CashPilot chạy client hiện tại, client này cần Access Token từ proxybase.org. |
+| `proxybase` | money4band chạy client cũ của ProxyBase với một id người dùng. CashPilot chạy client hiện tại, client này cần Access Token từ bảng điều khiển ProxyBase. |
 | `urnetwork` | money4band giữ một token phiên. CashPilot đăng nhập URnetwork bằng email và mật khẩu của bạn. |
 | `grass` | Grass chạy dưới dạng tiện ích trình duyệt. CashPilot chỉ theo dõi nó, bằng access token từ bảng điều khiển Grass. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot theo dõi các ứng dụng này, nhưng không có container nào để triển khai. |

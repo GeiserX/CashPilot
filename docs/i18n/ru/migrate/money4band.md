@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 # Переход с money4band { #moving-from-money4band }
 
@@ -88,7 +88,7 @@ money4band и из имён `.env`, которые записывает его
 
 | Приложение money4band | Почему |
 |---|---|
-| `proxybase` | money4band запускает старый клиент ProxyBase с id пользователя. CashPilot запускает текущий, которому нужен Access Token с proxybase.org. |
+| `proxybase` | money4band запускает старый клиент ProxyBase с id пользователя. CashPilot запускает текущий, которому нужен Access Token с панели управления ProxyBase. |
 | `urnetwork` | money4band хранит токен сессии. CashPilot входит в URnetwork по вашему email и паролю. |
 | `grass` | Grass работает как расширение браузера. CashPilot только отслеживает его, с токеном доступа из панели Grass. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot отслеживает их, но контейнера для развёртывания нет. |

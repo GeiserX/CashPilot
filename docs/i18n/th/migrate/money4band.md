@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 
 # ย้ายมาจาก money4band { #moving-from-money4band }
@@ -89,7 +89,7 @@ CashPilot อ่านไฟล์ที่เข้ารหัสไม่ไ�
 
 | แอปของ money4band | เหตุผล |
 |---|---|
-| `proxybase` | money4band รันไคลเอนต์เก่าของ ProxyBase ด้วย user id ส่วน CashPilot รันไคลเอนต์ปัจจุบัน ซึ่งต้องใช้ Access Token จาก proxybase.org |
+| `proxybase` | money4band รันไคลเอนต์เก่าของ ProxyBase ด้วย user id ส่วน CashPilot รันไคลเอนต์ปัจจุบัน ซึ่งต้องใช้ Access Token จาก แดชบอร์ด ProxyBase |
 | `urnetwork` | money4band เก็บโทเค็นเซสชันไว้ ส่วน CashPilot เข้าสู่ระบบ URnetwork ด้วยอีเมลและรหัสผ่าน |
 | `grass` | Grass รันเป็นส่วนขยายเบราว์เซอร์ CashPilot เพียงติดตามด้วย access token จากแดชบอร์ดของ Grass |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot ติดตามบริการเหล่านี้ แต่ไม่มีคอนเทนเนอร์ให้ติดตั้งใช้งาน |

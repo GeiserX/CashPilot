@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 # money4band से आना { #moving-from-money4band }
 
@@ -88,7 +88,7 @@ expand करता है, इसलिए जिस पासवर्ड म�
 
 | money4band ऐप | क्यों |
 |---|---|
-| `proxybase` | money4band ProxyBase का पुराना client user id के साथ चलाता है। CashPilot मौजूदा client चलाता है, जिसके लिए proxybase.org का Access Token चाहिए। |
+| `proxybase` | money4band ProxyBase का पुराना client user id के साथ चलाता है। CashPilot मौजूदा client चलाता है, जिसके लिए ProxyBase डैशबोर्ड का Access Token चाहिए। |
 | `urnetwork` | money4band एक session टोकन रखता है। CashPilot URnetwork में आपके ईमेल और पासवर्ड से साइन इन करता है। |
 | `grass` | Grass एक browser extension के रूप में चलता है। CashPilot केवल उस पर नज़र रखता है, Grass डैशबोर्ड के access token से। |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot इन पर नज़र रखता है, पर डिप्लॉय करने के लिए कोई कंटेनर नहीं है। |

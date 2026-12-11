@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Sebelum menghapus baris yang cocok dari CSV, beri tag pada setoran hasil sinkron
 
 Koinly mungkin menolak tag pada setoran fiat, seperti pembayaran USD ke PayPal. Koinly lalu tidak menghitung baris itu sebagai penghasilan. Periksa laporan penghasilan Koinly, dan ambil penghasilan fiat dari CSV CashPilot jika Koinly tidak menyertakannya.
 
-Impor file ke dompet Koinly sebagai file CSV kustom. Belum punya akun Koinly? Anda bisa mendaftar melalui [tautan referal](https://koinly.io/?via=FFF185D5) CashPilot (tidak membebani Anda biaya apa pun; Koinly membayar komisi kepada proyek ini untuk paket berbayar) atau langsung ke [koinly.io](https://koinly.io).
+Impor file ke dompet Koinly sebagai file CSV kustom. Belum punya akun Koinly? Anda bisa mendaftar melalui [tautan referal](https://koinly.io/?via=FFF185D5) CashPilot (tidak membebani Anda biaya apa pun; Koinly membayar komisi kepada proyek ini untuk paket berbayar).
 
 ## Impor ke alat lain { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Format Date sebagai YYYY-MM-DD HH:mm:ss dalam UTC. Isi Received Amount dari amount dan Received Currency dari coin. Biarkan kedua kolom Sent kosong. Untuk nilai yang diketahui, petakan local_value dan local_currency ke kolom opsional Net Worth Amount dan Net Worth Currency. Gunakan kolom Tag untuk mining atau reward jika sesuai. Description dan TxHash bersifat opsional. [Template Universal Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Belum punya akun Koinly? Anda bisa mendaftar melalui [tautan referal](https://koinly.io/?via=FFF185D5) CashPilot (tidak membebani Anda biaya apa pun; Koinly membayar komisi kepada proyek ini untuk paket berbayar) atau langsung ke [koinly.io](https://koinly.io).
+Belum punya akun Koinly? Anda bisa mendaftar melalui [tautan referal](https://koinly.io/?via=FFF185D5) CashPilot (tidak membebani Anda biaya apa pun; Koinly membayar komisi kepada proyek ini untuk paket berbayar).
 
 ### CoinTracking { #cointracking }
 

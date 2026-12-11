@@ -2,7 +2,7 @@
 
 > **Category:** Mining | **Status:** Beta
 >
-> **Website:** [unmineable.com](https://unmineable.com/?ref=cashpilot-club)
+> **Website:** [unMineable](https://unmineable.com/?ref=cashpilot-club)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -23,7 +23,7 @@ keeps its old referral code until you redeploy it.
   99.25% of your mining rewards.
 - unMineable pays the code's owner, CashPilot's maintainer, 0.25% of your
   mining rewards. That money funds CashPilot.
-- The terms are on unMineable's [referral page](https://unmineable.com/referrals).
+- See [unMineable's referral terms](https://unmineable.com/referrals) for the fee schedule and how to apply a code.
 
 If you do not want to use the code, run XMRig yourself instead of this entry.
 

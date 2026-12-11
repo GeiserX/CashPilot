@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('apidocs.title') }}{% endblock %}
+{% block page %}api-docs{% endblock %}
+{#- Reached from Settings and owner-only like it, so the Settings nav item is the active one. -#}
+{% set nav_page = 'settings' %}
+{% block topbar_title %}{{ t('apidocs.heading') }}{% endblock %}
+{% block page_actions %}<a class="btn btn-secondary btn-sm" href="{{ base }}/api/openapi.json" download="cashpilot-openapi.json">{{ t('apidocs.download') }}</a>{% endblock %}
+
+{% block content %}
+{#- Owner-only (app/routers/api_docs.py). Plain HTML from the schema: no Swagger
+    or ReDoc bundle, no script and no inline style, so the page fits the CSP
+    every other page has. Each operation is a <details>, which opens without JS. -#}
+<p class="page-lede">{{ t('apidocs.lede') }} {{ t('apidocs.count', count=op_count) }}</p>
+<p class="sub-h">{{ t('apidocs.fetch') }}</p>
+<div class="codebox"><pre>curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" {{ base_url }}/api/openapi.json</pre></div>
+
+<nav class="api-index" aria-label="{{ t('apidocs.index_aria') }}">
+  {%- for group in groups %}
+  <a href="#api-{{ group.key or 'pages' }}">{% if group.key %}{{ group.key }}{% else %}{{ t('apidocs.group.pages') }}{% endif %} <span class="muted">{{ group.ops | length }}</span></a>
+  {%- endfor %}
+</nav>
+
+{% for group in groups %}
+<section class="s-card api-group" id="api-{{ group.key or 'pages' }}" aria-labelledby="h-api-{{ group.key or 'pages' }}">
+  <h2 class="s-title" id="h-api-{{ group.key or 'pages' }}">{% if group.key %}/api/{{ group.key }}{% else %}{{ t('apidocs.group.pages') }}{% endif %}</h2>
+  <div class="api-ops">
+  {%- for op in group.ops %}
+  {%- set has_more = op.description or op.params or op.body %}
+  {%- if has_more %}
+  <details class="api-op">
+    <summary><span class="api-method api-m-{{ op.method | lower }}">{{ op.method }}</span><code class="api-path">{{ op.path }}</code><span class="api-sum">{{ op.summary }}</span></summary>
+    <div class="api-op-body">
+      {%- if op.description %}
+      <p class="api-desc">{{ op.description }}</p>
+      {%- endif %}
+      {%- if op.params %}
+      <p class="sub-h">{{ t('apidocs.params') }}</p>
+      <ul class="api-fields">
+        {%- for p in op.params %}
+        <li><code>{{ p.name }}</code> <span class="muted">{{ p.in }}{% if p.type %} · {{ p.type }}{% endif %}</span>{% if p.required %} <span class="api-req">{{ t('apidocs.required') }}</span>{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+      {%- if op.body %}
+      <p class="sub-h">{{ t('apidocs.body') }}</p>
+      <p class="api-body-name"><code>{{ op.body.name or op.body.media }}</code> <span class="muted">{{ op.body.media }}</span></p>
+      {%- if op.body.fields %}
+      <ul class="api-fields">
+        {%- for f in op.body.fields %}
+        <li><code>{{ f.name }}</code>{% if f.type %} <span class="muted">{{ f.type }}</span>{% endif %}{% if f.required %} <span class="api-req">{{ t('apidocs.required') }}</span>{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+      {%- endif %}
+    </div>
+  </details>
+  {%- else %}
+  <div class="api-op api-op-plain"><span class="api-method api-m-{{ op.method | lower }}">{{ op.method }}</span><code class="api-path">{{ op.path }}</code><span class="api-sum">{{ op.summary }}</span></div>
+  {%- endif %}
+  {%- endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

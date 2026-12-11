@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 # Overstappen van money4band { #moving-from-money4band }
 
@@ -87,7 +87,7 @@ Deze apps worden getoond maar niet overgenomen:
 
 | App in money4band | Waarom |
 |---|---|
-| `proxybase` | money4band draait de oude client van ProxyBase met een gebruikers-id. CashPilot draait de huidige, die het Access Token van proxybase.org nodig heeft. |
+| `proxybase` | money4band draait de oude client van ProxyBase met een gebruikers-id. CashPilot draait de huidige, die het Access Token van je ProxyBase-dashboard nodig heeft. |
 | `urnetwork` | money4band bewaart een sessietoken. CashPilot meldt URnetwork aan met je e-mail en wachtwoord. |
 | `grass` | Grass draait als browserextensie. CashPilot volgt het alleen, met het toegangstoken uit het dashboard van Grass. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot volgt deze, maar er is geen container om uit te rollen. |

@@ -1,5 +1,5 @@
 ---
-source_hash: 51f17f1d563f
+source_hash: 703a791cba96
 ---
 # money4band'den geçiş { #moving-from-money4band }
 
@@ -89,7 +89,7 @@ dışarıda bırakılır, bu yüzden hiç dokunulmamış bir `user-config.json` 
 
 | money4band uygulaması | Neden |
 |---|---|
-| `proxybase` | money4band, ProxyBase'in eski istemcisini bir kullanıcı ID'siyle çalıştırır. CashPilot ise proxybase.org'dan alınan Access Token gerektiren güncel istemciyi çalıştırır. |
+| `proxybase` | money4band, ProxyBase'in eski istemcisini bir kullanıcı ID'siyle çalıştırır. CashPilot ise ProxyBase panelinden alınan Access Token gerektiren güncel istemciyi çalıştırır. |
 | `urnetwork` | money4band bir oturum belirteci tutar. CashPilot, URnetwork'te e-postanız ve parolanızla oturum açar. |
 | `grass` | Grass bir tarayıcı eklentisi olarak çalışır. CashPilot onu yalnızca Grass panosundaki erişim belirteciyle izler. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot bunları izler, ancak dağıtılacak bir konteyner yoktur. |

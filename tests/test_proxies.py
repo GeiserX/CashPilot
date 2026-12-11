@@ -160,7 +160,7 @@ class TestDefinition:
         view = proxies.public_view({"id": 1, "definition": d, "state": {}})
         text = json.dumps(view)
         assert PASSWORD not in text and USERNAME not in text
-        assert view["secrets"] == {"username": True, "password": True, "auth_key": False}
+        assert view["secrets"] == {"username": True, "password": True, "auth_key": False, "wg_config": False}
 
 
 # ---------------------------------------------------------------------------
@@ -1255,6 +1255,7 @@ class TestStorageAndRoutes:
                 "removing_since": None,
                 "rename_pending": 0,
                 "acknowledged": [],
+                "runs_alone": 0,
                 "created_at": copies[0]["created_at"],
             }
         ]
@@ -1750,8 +1751,8 @@ class TestStorageAndRoutes:
             saved = asyncio.Event()
             real_save = database.save_proxied_copy
 
-            async def save(*args):
-                await real_save(*args)
+            async def save(*args, **kwargs):
+                await real_save(*args, **kwargs)
                 saved.set()  # the add goes on to queue on the copy's lock without yielding
 
             async def worker_call(worker_id, method, path, definition, *, json=None, timeout=30):
@@ -1817,8 +1818,8 @@ class TestStorageAndRoutes:
             saved = asyncio.Event()
             real_save = database.save_proxied_copy
 
-            async def save(*args):
-                await real_save(*args)
+            async def save(*args, **kwargs):
+                await real_save(*args, **kwargs)
                 saved.set()
 
             async def worker_call(worker_id, method, path, definition, *, json=None, timeout=30):
@@ -2914,7 +2915,7 @@ class TestWorkerChecksTheAcknowledgements:
                 kind=kind,
             ),
         )
-        assert refused.status_code == 400 and "Use a Tailscale exit node instead" in refused.detail
+        assert refused.status_code == 400 and "Use a Tailscale exit node or a WireGuard VPN instead" in refused.detail
 
     @pytest.mark.parametrize("cap", ["SYS_ADMIN", "ALL"])
     def test_sys_admin_and_all_are_never_taken_even_ticked(self, cap):

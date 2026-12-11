@@ -206,8 +206,7 @@ def _run(client: Any) -> dict[str, Any]:
             else "Docker on this host has no gVisor runtime registered."
         )
         return {**base, "state": "not_installed", "message": why}
-    image = orchestrator._self_container(client)
-    image = ((image.attrs or {}).get("Image") or None) if image is not None else None
+    image = orchestrator.helper_image(client, fallback=False)
     if not image:
         return {**base, "state": "red", "message": "The worker could not find its own image to run the probe from."}
     try:

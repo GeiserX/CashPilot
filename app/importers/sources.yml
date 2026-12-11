@@ -99,19 +99,19 @@ tools:
         # Not MYSTNODE_DASHBOARD_PORT: the 3.x .env.template always holds it. The 4.x
         # generator writes the ports only for an enabled app.
         on_env: {MYSTNODE_PORT: "*", MYSTNODE_PORT_1: "*"}
-        note: "CashPilot starts a new Mysterium node with a new identity. Settle the old node's earnings or copy its keystore first; the Mysterium guide shows how."
+        note: "CashPilotClub starts a new Mysterium node with a new identity. Settle the old node's earnings or copy its keystore first; the Mysterium guide shows how."
       proxybase:
         slug: proxybase
         other_env: [PROXYBASE_USERID]
-        unusable: "money4band runs ProxyBase's retired client with a user id; CashPilot runs the current one, which needs the Access Token from proxybase.org."
+        unusable: "money4band runs ProxyBase's retired client with a user id; CashPilotClub runs the current one, which needs the Access Token from proxybase.org."
       urnetwork:
         slug: urnetwork
         other_env: [URNETWORK_AUTH_TOKEN]
-        unusable: "CashPilot signs URnetwork in with your email and password; money4band keeps a session token instead."
+        unusable: "CashPilotClub signs URnetwork in with your email and password; money4band keeps a session token instead."
       grass:
         slug: grass
         other_env: [GRASS_EMAIL, GRASS_PASSWORD, GRASS_PASSWD, GRASS_USERID]
-        unusable: "Grass runs as a browser extension; CashPilot only tracks it, with the access token from the Grass dashboard."
+        unusable: "Grass runs as a browser extension; CashPilotClub only tracks it, with the access token from the Grass dashboard."
       gradient: {slug: gradient, other_env: [GRADIENT_EMAIL, GRADIENT_PASSWORD]}
       dawn: {slug: dawn, other_env: [DAWN_EMAIL, DAWN_PASSWORD]}
       teneo: {slug: teneo, other_env: [TENEO_EMAIL, TENEO_PASSWORD]}
@@ -128,15 +128,15 @@ tools:
                  STACK_PROXY_URL_EXAMPLE]
     ignore_json: [user, compose_config_common, resource_limits]
     not_carried:
-      DEVICE_NAME: "CashPilot names each device after the worker it runs on."
-      device_info: "CashPilot names each device after the worker it runs on."
-      STACK_PROXY*: "Proxies are not imported. CashPilot deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
-      proxies: "Proxies are not imported. CashPilot deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
+      DEVICE_NAME: "CashPilotClub names each device after the worker it runs on."
+      device_info: "CashPilotClub names each device after the worker it runs on."
+      STACK_PROXY*: "Proxies are not imported. CashPilotClub deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
+      proxies: "Proxies are not imported. CashPilotClub deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
       SHOUTRRR_URL: "Update notifications are not imported."
       WATCHTOWER_NOTIFICATION_*: "Update notifications are not imported."
       notifications: "Update notifications are not imported."
-      watchtower: "CashPilot updates its own containers; money4band's Watchtower is not needed."
-      m4b_dashboard: "money4band's dashboard is not needed; CashPilot has its own."
+      watchtower: "CashPilotClub updates its own containers; money4band's Watchtower is not needed."
+      m4b_dashboard: "money4band's dashboard is not needed; CashPilotClub has its own."
 
   cashfactory:
     name: CashFactory
@@ -189,7 +189,7 @@ tools:
     ignore_env: [_COMPOSE_PROJECT_NAME, _COMPOSE_PROJECT_STACK_ID]
     ignore_json: []
     not_carried:
-      DEVICE_NAME: "CashPilot names each device after the worker it runs on."
+      DEVICE_NAME: "CashPilotClub names each device after the worker it runs on."
 
   internetincome:
     name: InternetIncome
@@ -252,15 +252,15 @@ tools:
       mysterium:
         slug: mysterium
         on_env: {MYSTERIUM: "true"}
-        note: "CashPilot starts a new Mysterium node with a new identity. Settle the old node's earnings or copy its keystore first; the Mysterium guide shows how."
+        note: "CashPilotClub starts a new Mysterium node with a new identity. Settle the old node's earnings or copy its keystore first; the Mysterium guide shows how."
       urnetwork:
         slug: urnetwork
         other_env: [UR_AUTH_TOKEN]
-        unusable: "CashPilot signs URnetwork in with your email and password; InternetIncome uses a session token instead."
+        unusable: "CashPilotClub signs URnetwork in with your email and password; InternetIncome uses a session token instead."
       grass:
         slug: grass
         other_env: [GRASS_EMAIL, GRASS_PASSWORD]
-        unusable: "Grass runs as a browser extension; CashPilot only tracks it, with the access token from the Grass dashboard."
+        unusable: "Grass runs as a browser extension; CashPilotClub only tracks it, with the access token from the Grass dashboard."
       titan: {slug: titan, other_env: [TITAN_HASH]}
       wipter: {slug: wipter, other_env: [WIPTER_EMAIL, WIPTER_PASSWORD]}
       peer2profit: {slug: peer2profit, other_env: [PEER2PROFIT_EMAIL]}
@@ -269,8 +269,8 @@ tools:
                  UR_NETWORK_PROXY_MODE, EBESUCHER_USE_CHROME, USE_EARN_FM_FLEETSHARE, EARNAPP, MYSTERIUM]
     ignore_json: []
     not_carried:
-      DEVICE_NAME: "CashPilot names each device after the worker it runs on."
-      USE_PROXIES: "Proxies are not imported. CashPilot deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
-      proxies.txt: "Proxies are not imported. CashPilot deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
-      BROWSER_USERNAME: "This is InternetIncome's own browser login, which CashPilot does not need."
-      BROWSER_PASSWORD: "This is InternetIncome's own browser login, which CashPilot does not need."
+      DEVICE_NAME: "CashPilotClub names each device after the worker it runs on."
+      USE_PROXIES: "Proxies are not imported. CashPilotClub deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
+      proxies.txt: "Proxies are not imported. CashPilotClub deploys each service on the worker's own connection first; a proxied copy then runs beside it, and you can stop the original if you want the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run copies of your services through it."
+      BROWSER_USERNAME: "This is InternetIncome's own browser login, which CashPilotClub does not need."
+      BROWSER_PASSWORD: "This is InternetIncome's own browser login, which CashPilotClub does not need."
