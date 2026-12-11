@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [repocket.com](https://link.repocket.com/b1zM)
+> **Situs web:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -48,7 +48,7 @@ Daftar di [Repocket](https://link.repocket.com/b1zM).
 
 ### 2. Dapatkan kunci API Anda { #2-get-your-api-key }
 
-Login dan buka [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). Salin **API key** (Kunci API) yang ditampilkan di bawah **Use this API key with Docker** (Gunakan kunci API ini dengan Docker). Kunci API ini, bukan kata sandi akun Anda, yang digunakan kontainer Docker untuk mengautentikasi.
+Login ke Repocket dan buka **Bandwidth sharing**. Salin **API key** (Kunci API) yang ditampilkan di bawah **Use this API key with Docker** (Gunakan kunci API ini dengan Docker). Kunci API ini, bukan kata sandi akun Anda, yang digunakan kontainer Docker untuk mengautentikasi.
 
 ### 3. Terapkan dengan CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ Di UI web CashPilotClub, buka **Catalog** (Katalog) dan klik **Add** (Tambah) pa
 Kontainer Repocket yang dijalankan dengan kata sandi, atau nilai lain yang salah, di `RP_API_KEY` mencatat galat 403 `Access denined.` (ejaan itu memang dari Repocket), keluar, lalu Docker me-restart-nya. Mengganti image CashPilotClub atau me-restart kontainer tidak mengubah lingkungannya, jadi satu-satunya jalan keluar adalah kontainer baru:
 
 1. Buka Repocket di dasbor dan klik **Remove** (Hapus). Tidak ada yang hilang: Repocket menyimpan saldo dan perangkat Anda di sisinya.
-2. Terapkan Repocket lagi dan masukkan kunci API dari [halaman Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). CashPilotClub kini menolak nilai lama yang tercatat, sehingga penerapan ulang tidak dapat memulihkannya.
+2. Terapkan Repocket lagi dan masukkan kunci API dari halaman **Bandwidth sharing** di dasbor Repocket Anda. CashPilotClub kini menolak nilai lama yang tercatat, sehingga penerapan ulang tidak dapat memulihkannya.
 3. Periksa log kontainer dan jumlah restart setelah satu menit untuk memastikan kontainer terhubung.
 
 ## Konfigurasi Docker { #docker-configuration }

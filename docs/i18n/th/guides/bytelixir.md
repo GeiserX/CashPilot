@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **หมวดหมู่:** การแบ่งปันแบนด์วิดท์ | **สถานะ:** ใช้งานอยู่
 >
-> **เว็บไซต์:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **เว็บไซต์:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>ลิงก์แนะนำ: ผู้ดูแล CashPilotClub อาจได้รับค่าคอมมิชชันจากลิงก์นี้</small>
 
 ## คำอธิบาย { #description }
 
-Bytelixir ให้คุณสร้างรายได้แบบพาสซีฟโดยแบ่งปันแบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ รองรับเฉพาะ Windows และ Android: คำถามที่พบบ่อยอย่างเป็นทางการระบุว่าไม่มีแผนพัฒนาไคลเอนต์ Linux หรือ Docker ไม่รองรับ iOS และไม่มีเวอร์ชัน macOS รายได้ขึ้นอยู่กับตำแหน่งเป็นอย่างมาก มีเว็บแดชบอร์ดที่ dash.bytelixir.com สำหรับติดตาม ไม่มีอิมเมจ Docker ให้ใช้
+Bytelixir ให้คุณสร้างรายได้แบบพาสซีฟโดยแบ่งปันแบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ รองรับเฉพาะ Windows และ Android: คำถามที่พบบ่อยอย่างเป็นทางการระบุว่าไม่มีแผนพัฒนาไคลเอนต์ Linux หรือ Docker ไม่รองรับ iOS และไม่มีเวอร์ชัน macOS รายได้ขึ้นอยู่กับตำแหน่งเป็นอย่างมาก ติดตามรายได้ได้ในแดชบอร์ด Bytelixir ของคุณ ไม่มีอิมเมจ Docker ให้ใช้
 
 ## ประมาณการรายได้ { #earning-estimates }
 
@@ -47,14 +47,13 @@ Bytelixir ให้คุณสร้างรายได้แบบพาส�
 
 ### 2. ติดตั้งแอป { #2-install-the-app }
 
-ดาวน์โหลดแอป Windows หรือ Android จากส่วน **Download** ของแดชบอร์ดที่
-[dash.bytelixir.com](https://dash.bytelixir.com) ซึ่งเป็นแพลตฟอร์มเดียวที่รองรับ
-และคำถามที่พบบ่อยอย่างเป็นทางการระบุว่าไม่มีแผนพัฒนาไคลเอนต์ Linux หรือ Docker
+เปิด **Download** ในแดชบอร์ด Bytelixir ของคุณเพื่อดาวน์โหลดแอป Windows หรือ Android
+คำถามที่พบบ่อยอย่างเป็นทางการระบุว่า Bytelixir ไม่มีแผนทำไคลเอนต์ Linux หรือ Docker
 
 ### 3. ติดตามรายได้ใน CashPilotClub { #3-track-earnings-in-cashpilot }
 
 ไม่มีคอนเทนเนอร์ให้ติดตั้งใช้งาน CashPilotClub ติดตามรายได้ของ Bytelixir ผ่าน
-เซสชันแดชบอร์ดของคุณ เข้าสู่ระบบที่ dash.bytelixir.com โดยเลือก **Remember Me** กด F12 →
+เซสชันแดชบอร์ดของคุณ เข้าสู่ระบบ Bytelixir โดยเลือก **Remember Me** กด F12 →
 Application → Cookies แล้ววางค่าสามค่าใน **Settings → Earnings collection**:
 `bytelixir_session`, `remember_web_…` และ `XSRF-TOKEN` คุกกี้เซสชันเพียงอย่างเดียวจะหมดอายุ
 ประมาณสองชั่วโมงหลังจากที่คุณคัดลอก ส่วนคุกกี้ `remember_web` มีอายุประมาณหนึ่งปีและเป็นสิ่งที่

@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **网站：** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -43,7 +43,7 @@ ProxyLite 通过与经过验证的组织共享带宽，将你的互联网流量�
 
 ### 2. 获取凭据 { #2-get-your-credentials }
 
-完成第 1 步的注册后，你的 User ID 会显示在 `lk.proxylite.ru` 的仪表板中。它是一个数字 ID（例如 `521465`）。
+完成第 1 步的注册后，你的 User ID 会显示在你的 ProxyLite 仪表板中。它是一个数字 ID（例如 `521465`）。
 
 ### 3. 使用 CashPilotClub 部署 { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ ProxyLite 通过与经过验证的组织共享带宽，将你的互联网流量�
 
 | 变量 | 标签 | 必填 | 机密 | 说明 |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | 是 | 否 | 你的 ProxyLite 账户 ID（注册后在 lk.proxylite.ru 的仪表板中查找） |
+| `USER_ID` | User ID | 是 | 否 | 你的 ProxyLite 账户 ID（注册后显示在你的 ProxyLite 仪表板中） |

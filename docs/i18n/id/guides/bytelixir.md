@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Situs web:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
 ## Deskripsi { #description }
 
-Bytelixir memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. Hanya mendukung Windows dan Android: FAQ resminya menyatakan bahwa klien Linux atau Docker tidak direncanakan, iOS tidak didukung, dan macOS tidak ditawarkan. Penghasilan sangat bergantung pada lokasi. Dasbor web tersedia di dash.bytelixir.com untuk pemantauan. Tidak ada image Docker yang tersedia.
+Bytelixir memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. Hanya mendukung Windows dan Android: FAQ resminya menyatakan bahwa klien Linux atau Docker tidak direncanakan, iOS tidak didukung, dan macOS tidak ditawarkan. Penghasilan sangat bergantung pada lokasi. Pantau penghasilan Anda di dasbor Bytelixir Anda. Tidak ada image Docker yang tersedia.
 
 ## Perkiraan penghasilan { #earning-estimates }
 
@@ -47,14 +47,13 @@ Daftar di [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ).
 
 ### 2. Pasang aplikasi { #2-install-the-app }
 
-Unduh aplikasi Windows atau Android dari bagian **Download** (Unduh) pada dasbor Anda di
-[dash.bytelixir.com](https://dash.bytelixir.com); hanya kedua platform itu yang didukung,
-dan FAQ resminya menyatakan bahwa klien Linux atau Docker tidak direncanakan.
+Buka **Download** (Unduh) di dasbor Bytelixir Anda untuk mendapatkan aplikasi Windows atau Android.
+FAQ resminya menyatakan bahwa Bytelixir tidak berencana membuat klien Linux atau Docker.
 
 ### 3. Lacak penghasilan di CashPilotClub { #3-track-earnings-in-cashpilot }
 
 Tidak ada kontainer untuk diterapkan; CashPilotClub melacak penghasilan Bytelixir melalui
-sesi dasbor Anda. Login di dash.bytelixir.com dengan **Remember Me** (Ingat saya) dicentang, tekan F12 →
+sesi dasbor Anda. Login ke Bytelixir dengan **Remember Me** (Ingat saya) dicentang, tekan F12 →
 Application → Cookies, lalu tempel tiga nilai di **Settings → Earnings collection**:
 `bytelixir_session`, `remember_web_…` dan `XSRF-TOKEN`. Cookie sesi saja kedaluwarsa
 sekitar dua jam setelah Anda menyalinnya; cookie `remember_web` bertahan sekitar satu tahun dan merupakan bagian yang

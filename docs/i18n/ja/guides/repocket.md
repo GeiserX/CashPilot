@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [repocket.com](https://link.repocket.com/b1zM)
+> **ウェブサイト:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -48,7 +48,7 @@ Repocket はアカウントごとに最低額を設定します。2026 年 10 �
 
 ### 2. API キーを取得する { #2-get-your-api-key }
 
-サインインして [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet)を開きます。**Use this API key with Docker** の下に表示される **API key** をコピーしてください。Docker コンテナの認証に使うのは、アカウントのパスワードではなく、この API キーです。
+Repocket にサインインして **Bandwidth sharing** を開きます。**Use this API key with Docker** の下に表示される **API key** をコピーしてください。Docker コンテナの認証に使うのは、アカウントのパスワードではなく、この API キーです。
 
 ### 3. CashPilotClub でデプロイする { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ CashPilotClub の Web UI で **Catalog**(カタログ)を開き、**Repocket** �
 `RP_API_KEY` にパスワードやその他の誤った値を指定して起動した Repocket コンテナは、403 の `Access denined.` エラー(この綴りは Repocket のものです)を記録して終了し、Docker が再起動します。CashPilotClub のイメージを変更したりコンテナを再起動したりしても環境は変わらないため、唯一の解決策は新しいコンテナです。
 
 1. ダッシュボードで Repocket を開き、**Remove**(削除)をクリックします。何も失われません。Repocket は残高とデバイスを自社側に保持しています。
-2. Repocket を再デプロイし、[Bandwidth sharing ページ](https://app.repocket.com/dashboard/share-internet)の API キーを入力します。CashPilotClub は古い記録済みの値を拒否するようになったため、再デプロイでそれが復活することはありません。
+2. Repocket を再デプロイし、Repocket のダッシュボードの **Bandwidth sharing** ページにある API キーを入力します。CashPilotClub は古い記録済みの値を拒否するようになったため、再デプロイでそれが復活することはありません。
 3. 1 分後にコンテナのログと再起動回数を確認し、接続できていることを確かめます。
 
 ## Docker 設定 { #docker-configuration }

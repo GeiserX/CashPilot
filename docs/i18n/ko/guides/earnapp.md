@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **웹사이트:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
@@ -72,13 +72,14 @@ CashPilotClub 웹 UI에서 **Catalog** (카탈로그)를 열고 **EarnApp** 행�
 
 이 단계는 놓치기 쉽고, 놓치면 수익을 잃습니다. 연결하지 않은 노드도 실행되고 트래픽도 전송하지만, EarnApp은 그 수익을 사용자가 아니라 기기에 적립합니다. 잔액이 변하지 않으므로 노드가 아무것도 벌지 못하는 것처럼 보입니다.
 
-브라우저에서 EarnApp에 로그인한 상태로 각 기기마다 다음 주소를 한 번씩 여세요:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-페이지에 "Device successfully linked"(기기가 성공적으로 연결됨)라고 표시되어야 합니다. 컨테이너 로그도 시작할 때마다 같은 주소를 출력합니다(`docker logs cashpilot-earnapp`).
+배포한 후 CashPilotClub은 배포 결과에 기기 링크를 표시합니다.
+컨테이너 로그에서도 찾을 수 있습니다(`docker logs cashpilot-earnapp`).
+프록시를 거치는 복사본은 자체 UUID를 가지며 `cashpilot-earnapp-p<proxy id>`로 실행되므로
+그 링크는 해당 컨테이너의 로그에 있습니다(`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker는 컨테이너가 시작된 때부터 각 로그를 보관하므로 배포 결과가 사라진 뒤에도
+링크는 그대로 남아 있습니다.
+EarnApp에 로그인한 상태로 각 기기마다 링크를 한 번씩 여세요. 페이지에
+"Device successfully linked"(기기가 성공적으로 연결됨)라고 표시되어야 합니다.
 
 확인하려면 EarnApp 대시보드에서 **Passive income** (패시브 인컴)을 여세요. 실행 중인 모든 기기가 목록에 있어야 합니다. 하나라도 없다면 아직 연결되지 않은 것입니다. 나중에 연결해도 괜찮습니다. 연결되지 않은 동안 번 수익은 연결할 때 잔액으로 옮겨집니다. 저희 노드 중 하나는 95일 동안 연결되지 않은 채 실행되었는데, 연결하자 그 전체 기간의 수익이 한 번에 추가되었습니다.
 

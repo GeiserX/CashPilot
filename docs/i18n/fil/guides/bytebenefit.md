@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Website:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
 ## Paglalarawan { #description }
 
-Isang bandwidth-sharing service ang Bytebenefit na nagbabayad sa pamamagitan ng PayPal at cryptocurrency. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client. Nasa bytebenefit.io ang serbisyo. Iniwan na ang lumang bytebenefit.com domain at naka-park na ito ngayon sa isang marketplace, kaya minsang inilista ng gabay na ito ang serbisyo bilang itinigil na.
+Isang bandwidth-sharing service ang Bytebenefit na nagbabayad sa pamamagitan ng PayPal at cryptocurrency. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client.
 
 ## Mga tantya ng kita { #earning-estimates }
 
@@ -19,9 +19,9 @@ Isang bandwidth-sharing service ang Bytebenefit na nagbabayad sa pamamagitan ng 
 |--------|-------|
 | Pinakamababang payout | $3, depende sa mga opsyon sa iyong account |
 | Dalas ng payout | Kapag hiniling |
-| Mga paraan ng pagbabayad | [PayPal, cryptocurrency](https://bytebenefit.io/paid-surveys) |
+| Mga paraan ng pagbabayad | PayPal, cryptocurrency |
 
-Itinuturo ka ng [impormasyon sa payout ng Bytebenefit](https://bytebenefit.io/payouts) sa dashboard para sa kasalukuyang mga opsyon at threshold.
+Tingnan ang [gabay sa payout ng Bytebenefit](https://bytebenefit.io/payouts) para malaman kung paano gumagana ang mga payout. Tingnan ang iyong dashboard para sa kasalukuyang mga opsyon at threshold.
 
 > Walang available na Docker image. Windows desktop at Android app lang.
 

@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Website:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
@@ -49,7 +49,7 @@ Mag-sign up sa [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Kunin ang iyong mga credential { #2-get-your-credentials }
 
-Nagla-log in ang container gamit ang email at password na ginagamit mo sa dashboard.honeygain.com. Ginagamit ng earnings collector ng CashPilotClub ang parehong dalawa, sa **Settings → Earnings collection**.
+Nagla-log in ang container gamit ang email at password ng iyong Honeygain account. Ginagamit ng earnings collector ng CashPilotClub ang parehong dalawa, sa **Settings → Earnings collection**.
 
 ### 3. I-deploy gamit ang CashPilotClub { #3-deploy-with-cashpilot }
 

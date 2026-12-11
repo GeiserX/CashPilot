@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [repocket.com](https://link.repocket.com/b1zM)
+> **网站：** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -48,7 +48,7 @@ Repocket 按账户设置最低金额：2026 年 10 月，首次付款前为 $4�
 
 ### 2. 获取 API 密钥 { #2-get-your-api-key }
 
-登录并打开 [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet)。复制 **Use this API key with Docker** 下显示的 **API key**。Docker 容器使用这个 API 密钥进行身份验证，而不是你的账户密码。
+登录 Repocket 并打开 **Bandwidth sharing**。复制 **Use this API key with Docker** 下显示的 **API key**。Docker 容器使用这个 API 密钥进行身份验证，而不是你的账户密码。
 
 ### 3. 使用 CashPilotClub 部署 { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ Repocket 按账户设置最低金额：2026 年 10 月，首次付款前为 $4�
 在 `RP_API_KEY` 中填入密码或任何其他错误值而启动的 Repocket 容器，会记录 403 `Access denined.` 错误（这个拼写来自 Repocket），然后退出，Docker 会将其重启。更改 CashPilotClub 镜像或重启容器都不会改变其环境，因此唯一的解决办法是新建容器：
 
 1. 在仪表板上打开 Repocket，点击 **Remove**。不会丢失任何东西：Repocket 会在其服务端保留你的余额和设备。
-2. 再次部署 Repocket，并输入 [Bandwidth sharing 页面](https://app.repocket.com/dashboard/share-internet)中的 API 密钥。CashPilotClub 现在会拒绝旧的记录值，因此重新部署不会将其带回来。
+2. 再次部署 Repocket，并输入你的 Repocket 仪表板中 **Bandwidth sharing** 页面上的 API 密钥。CashPilotClub 现在会拒绝旧的记录值，因此重新部署不会将其带回来。
 3. 一分钟后检查容器日志和重启次数，确认它已连接。
 
 ## Docker 配置 { #docker-configuration }

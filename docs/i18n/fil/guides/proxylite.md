@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Website:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
@@ -43,7 +43,7 @@ Mag-sign up sa [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Buksan ang link, p
 
 ### 2. Kunin ang iyong mga credential { #2-get-your-credentials }
 
-Pagkatapos mag-sign up sa hakbang 1, makikita ang iyong User ID sa dashboard sa `lk.proxylite.ru`. Isang numeric ID ito (hal. `521465`).
+Pagkatapos mag-sign up sa hakbang 1, makikita ang iyong User ID sa iyong ProxyLite dashboard. Isang numeric ID ito (hal. `521465`).
 
 ### 3. I-deploy gamit ang CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ Sa web UI ng CashPilotClub, buksan ang **Catalog** at i-click ang **Add** sa row
 
 | Variable | Label | Kailangan | Secret | Paglalarawan |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | Oo | Hindi | Ang ID ng ProxyLite account mo (makikita sa dashboard sa lk.proxylite.ru pagkatapos ng pagpaparehistro) |
+| `USER_ID` | User ID | Oo | Hindi | Ang ID ng ProxyLite account mo (ipinapakita sa iyong ProxyLite dashboard pagkatapos ng pagpaparehistro) |

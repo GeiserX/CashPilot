@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Website:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
@@ -83,14 +83,14 @@ Madaling palampasin ang hakbang na ito, at kawalan ng pera sa iyo kung palalampa
 ay tumatakbo pa rin at nagdadala pa rin ng traffic, pero iniikredito ng EarnApp ang kinikita nito sa device, hindi sa
 iyo. Hindi gumagalaw ang balanse mo, kaya parang walang kinikita ang node.
 
-Habang naka-sign in ka sa EarnApp sa iyong browser, buksan ito nang isang beses para sa bawat device:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Dapat sabihin ng pahina ang "Device successfully linked". Ipi-print ng container log ang parehong address
-sa bawat pagsisimula (`docker logs cashpilot-earnapp`).
+Pagkatapos mong mag-deploy, ipinapakita ng CashPilotClub ang device link sa resulta ng deployment.
+Makikita mo rin ito sa container log (`docker logs cashpilot-earnapp`).
+May sariling UUID ang kopyang dumadaan sa proxy at tumatakbo ito bilang `cashpilot-earnapp-p<proxy id>`, kaya
+nasa log ng container na iyon ang link nito (`docker logs cashpilot-earnapp-p<proxy id>`).
+Itinatabi ng Docker ang bawat log mula sa pagsisimula ng container, kaya nandoon pa rin ang link
+kahit wala na ang resulta ng deployment.
+Buksan ang link nang isang beses para sa bawat device habang naka-sign in ka sa EarnApp. Dapat sabihin ng
+pahina ang "Device successfully linked".
 
 Para tingnan, buksan ang **Passive income** sa EarnApp dashboard. Dapat nasa
 listahan ang bawat device na pinapatakbo mo. Kung may nawawala, hindi pa ito naka-link. Ayos lang ang huling pag-link: lilipat sa

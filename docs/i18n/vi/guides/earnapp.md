@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Trang web:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -84,14 +84,14 @@ Bước này dễ bị bỏ sót và bạn sẽ mất tiền nếu bỏ sót nó
 vẫn chạy và vẫn truyền lưu lượng, nhưng EarnApp ghi nhận thu nhập của nó cho thiết bị chứ không phải cho
 bạn. Số dư của bạn không thay đổi, nên có vẻ như nút không kiếm được gì.
 
-Trong khi đang đăng nhập EarnApp trên trình duyệt, hãy mở địa chỉ này một lần cho mỗi thiết bị:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Trang sẽ hiển thị "Device successfully linked" (Liên kết thiết bị thành công). Nhật ký container cũng in địa chỉ đó
-ở mỗi lần khởi động (`docker logs cashpilot-earnapp`).
+Sau khi triển khai, CashPilotClub hiển thị liên kết thiết bị trong kết quả triển khai.
+Bạn cũng tìm thấy nó trong nhật ký container (`docker logs cashpilot-earnapp`).
+Một bản sao chạy qua proxy có UUID riêng và chạy dưới tên `cashpilot-earnapp-p<proxy id>`, nên
+liên kết của nó nằm trong nhật ký của container đó (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker giữ mỗi nhật ký từ lúc container khởi động, nên liên kết vẫn còn đó
+sau khi kết quả triển khai không còn hiển thị.
+Mở liên kết một lần cho mỗi thiết bị khi đang đăng nhập EarnApp. Trang sẽ
+hiển thị "Device successfully linked" (Liên kết thiết bị thành công).
 
 Để kiểm tra, hãy mở **Passive income** (Thu nhập thụ động) trong bảng điều khiển EarnApp. Mọi thiết bị bạn chạy đều phải có trong
 danh sách. Nếu thiếu một thiết bị, thiết bị đó chưa được liên kết. Liên kết muộn vẫn được: thu nhập trong thời gian

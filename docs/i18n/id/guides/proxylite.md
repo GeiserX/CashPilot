@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Situs web:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -43,7 +43,7 @@ Daftar di [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Buka tautannya, lalu lo
 
 ### 2. Dapatkan kredensial Anda { #2-get-your-credentials }
 
-Setelah mendaftar pada langkah 1, User ID (ID pengguna) Anda terlihat di dasbor pada `lk.proxylite.ru`. ID itu berupa angka (mis. `521465`).
+Setelah mendaftar pada langkah 1, User ID (ID pengguna) Anda terlihat di dasbor ProxyLite Anda. ID itu berupa angka (mis. `521465`).
 
 ### 3. Terapkan dengan CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ Di UI web CashPilotClub, buka **Catalog** (Katalog) dan klik **Add** (Tambah) pa
 
 | Variabel | Label | Wajib | Rahasia | Deskripsi |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID (ID pengguna) | Ya | Tidak | ID akun ProxyLite Anda (terdapat di dasbor pada lk.proxylite.ru setelah pendaftaran) |
+| `USER_ID` | User ID (ID pengguna) | Ya | Tidak | ID akun ProxyLite Anda (ditampilkan di dasbor ProxyLite Anda setelah pendaftaran) |

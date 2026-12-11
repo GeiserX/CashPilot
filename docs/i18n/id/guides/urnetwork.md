@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Situs web:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -43,7 +43,7 @@ Daftar di [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Dapatkan kredensial Anda { #2-get-your-credentials }
 
-Penyedia login dengan akun URnetwork normal Anda: email dan kata sandi yang Anda gunakan di [ur.io](https://ur.io). Belum punya akun? Daftar melalui [ur.io](https://ur.io/c?bonus=1Q3G19). Jika Anda membuat akun dengan login Google atau Apple, tetapkan kata sandi pada akun itu terlebih dahulu: penyedia headless tidak memiliki browser untuk menjalankan alur SSO.
+Penyedia login dengan email dan kata sandi akun URnetwork Anda. Belum punya akun? Daftar melalui [URnetwork](https://ur.io/c?bonus=1Q3G19). Jika Anda membuat akun dengan login Google atau Apple, tetapkan kata sandi pada akun itu terlebih dahulu: penyedia headless tidak memiliki browser untuk menjalankan alur SSO.
 
 ### 3. Terapkan dengan CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ Di UI web CashPilotClub, buka **Catalog** (Katalog) dan klik **Add** (Tambah) pa
 
 URnetwork membayar penyedia dalam SN25α, token Bittensor subnet 25. Kredit Settlement v2 terakumulasi tanpa kedaluwarsa.
 
-1. Login di [ur.io/app/account/earnings](https://ur.io/app/account/earnings). Portal pay.ur.io adalah untuk langganan, bukan pembayaran.
+1. Login ke akun URnetwork Anda dan buka **Earnings** (Penghasilan). Portal langganan menangani pembayaran langganan.
 2. Tautkan coldkey Bittensor Anda dan berikan persetujuan pembayaran.
 3. Tunggu pembayaran otomatis atau gunakan **Claim now** (Klaim sekarang) saat halaman menunjukkan bahwa Anda memenuhi syarat. URnetwork menanggung biaya jaringan untuk kedua pilihan.
 
@@ -70,5 +70,5 @@ Untuk mengklaim secara langsung, gunakan kunci gas EVM yang telah diisi TAO. SN2
 
 | Variabel | Label | Wajib | Rahasia | Deskripsi |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Ya | Tidak | Email akun URnetwork Anda (login ur.io) |
+| `UR_USER_AUTH` | Email | Ya | Tidak | Email akun URnetwork Anda |
 | `UR_PASSWORD` | Password (Kata sandi) | Ya | Ya | Kata sandi akun URnetwork Anda (tanpa spasi); digunakan oleh `auth-provide`, sesi tersimpan di volume |

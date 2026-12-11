@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **网站：** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
 ## 说明 { #description }
 
-Bytebenefit 是一项通过 PayPal 和加密货币付款的带宽共享服务。没有官方 Docker 镜像；客户端是 Windows 桌面应用和 Android 应用。该服务位于 bytebenefit.io。旧的 bytebenefit.com 域名已被弃用，目前停放于一个域名交易市场，这就是本指南曾将该服务列为已停运的原因。
+Bytebenefit 是一项通过 PayPal 和加密货币付款的带宽共享服务。没有官方 Docker 镜像；客户端是 Windows 桌面应用和 Android 应用。
 
 ## 收益估算 { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit 是一项通过 PayPal 和加密货币付款的带宽共享服务。
 |--------|-------|
 | 最低付款额 | $3，具体取决于你账户中的选项 |
 | 付款频率 | 按需申请 |
-| 付款方式 | [PayPal、加密货币](https://bytebenefit.io/paid-surveys) |
+| 付款方式 | PayPal、加密货币 |
 
-[Bytebenefit 的付款信息](https://bytebenefit.io/payouts)会引导你到仪表板查看当前选项和门槛。
+付款如何运作，请参阅 [Bytebenefit 的付款指南](https://bytebenefit.io/payouts)。当前选项和门槛请在你的仪表板中查看。
 
 > 没有可用的 Docker 镜像。仅支持 Windows 桌面应用和 Android 应用。
 

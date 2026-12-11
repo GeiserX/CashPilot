@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **웹사이트:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
@@ -43,7 +43,7 @@ URnetwork는 탈중앙화 VPN 및 대역폭 공유 네트워크입니다. 커뮤
 
 ### 2. 자격 증명 얻기 { #2-get-your-credentials }
 
-제공자는 [ur.io](https://ur.io)에서 사용하는 일반 URnetwork 계정의 이메일과 비밀번호로 로그인합니다. 계정이 없습니까? [ur.io](https://ur.io/c?bonus=1Q3G19)에서 가입하세요. Google 또는 Apple 로그인으로 계정을 만들었다면 먼저 계정에 비밀번호를 설정하세요. 헤드리스 제공자에는 SSO 흐름을 실행할 브라우저가 없습니다.
+제공자는 URnetwork 계정의 이메일과 비밀번호로 로그인합니다. 계정이 없습니까? [URnetwork](https://ur.io/c?bonus=1Q3G19)에서 가입하세요. Google 또는 Apple 로그인으로 계정을 만들었다면 먼저 계정에 비밀번호를 설정하세요. 헤드리스 제공자에는 SSO 흐름을 실행할 브라우저가 없습니다.
 
 ### 3. CashPilotClub으로 배포하기 { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ CashPilotClub 웹 UI에서 **Catalog** (카탈로그)를 열고 **URnetwork** �
 
 URnetwork는 Bittensor 서브넷 25의 토큰인 SN25α로 제공자에게 지급합니다. Settlement v2 크레딧은 만료 없이 누적됩니다.
 
-1. [ur.io/app/account/earnings](https://ur.io/app/account/earnings)에 로그인하세요. pay.ur.io 포털은 지급이 아니라 구독용입니다.
+1. URnetwork 계정에 로그인하고 **Earnings** (수익)를 여세요. 구독 포털은 구독 결제를 처리합니다.
 2. Bittensor coldkey를 연결하고 지급에 동의하세요.
 3. 자동 지급을 기다리거나 페이지에 지급 자격이 있다고 표시되면 **Claim now** (지금 청구)를 사용하세요. 두 방식 모두 네트워크 수수료는 URnetwork가 부담합니다.
 
@@ -70,5 +70,5 @@ URnetwork는 Bittensor 서브넷 25의 토큰인 SN25α로 제공자에게 지�
 
 | 변수 | 레이블 | 필수 | 비밀 값 | 설명 |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | 예 | 아니요 | URnetwork 계정 이메일(ur.io 로그인) |
+| `UR_USER_AUTH` | Email | 예 | 아니요 | URnetwork 계정 이메일 |
 | `UR_PASSWORD` | Password | 예 | 예 | URnetwork 계정 비밀번호(공백 없음). `auth-provide`가 사용하며 세션은 볼륨에 유지됨 |

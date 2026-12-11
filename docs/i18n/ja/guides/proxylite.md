@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **ウェブサイト:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -43,7 +43,7 @@ ProxyLite は、認証済みの組織と帯域を共有することで、イン�
 
 ### 2. 認証情報を取得する { #2-get-your-credentials }
 
-ステップ 1 で登録すると、`lk.proxylite.ru` のダッシュボードにユーザー ID が表示されます。これは数値の ID です(例: `521465`)。
+ステップ 1 で登録すると、ProxyLite のダッシュボードにユーザー ID が表示されます。これは数値の ID です(例: `521465`)。
 
 ### 3. CashPilotClub でデプロイする { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ CashPilotClub の Web UI で **Catalog**(カタログ)を開き、**ProxyLite** 
 
 | 変数 | ラベル | 必須 | シークレット | 説明 |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | はい | いいえ | ProxyLite アカウントの ID(登録後に lk.proxylite.ru のダッシュボードで確認できます) |
+| `USER_ID` | User ID | はい | いいえ | ProxyLite アカウントの ID(登録後に ProxyLite のダッシュボードに表示されます) |

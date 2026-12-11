@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **ウェブサイト:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -48,7 +48,7 @@ Earn.fm は、インターネット帯域の共有に対して支払うサービ
 
 ### 2. API キーを取得する { #2-get-your-api-key }
 
-登録後、[app.earn.fm](https://app.earn.fm) > Account Settings に移動し、UUID API キーをコピーします。
+登録後、Earn.fm のダッシュボードで **Account Settings** を開き、UUID API キーをコピーします。
 
 ### 3. CashPilotClub でデプロイする { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm は、より大規模なフリート向けに **Fleetshare** という�
 
 | 変数 | ラベル | 必須 | シークレット | 説明 |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | はい | はい | app.earn.fm > Account Settings の UUID API キー |
+| `EARNFM_TOKEN` | API Key | はい | はい | Earn.fm のダッシュボードの **Account Settings** にある UUID API キー |

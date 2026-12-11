@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Website:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
@@ -43,7 +43,7 @@ Mag-sign up sa [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Kunin ang iyong mga credential { #2-get-your-credentials }
 
-Nagla-log in ang provider gamit ang karaniwang URnetwork account mo: ang email at password na ginagamit mo sa [ur.io](https://ur.io). Kailangan ng account? Mag-sign up gamit ang [ur.io](https://ur.io/c?bonus=1Q3G19). Kung ginawa mo ang account gamit ang Google o Apple sign-in, magtakda muna ng password dito: walang browser ang headless provider na magagamit para sa SSO flow.
+Nagsa-sign in ang provider gamit ang email at password ng iyong URnetwork account. Kailangan ng account? Mag-sign up gamit ang [URnetwork](https://ur.io/c?bonus=1Q3G19). Kung ginawa mo ang account gamit ang Google o Apple sign-in, magtakda muna ng password dito: walang browser ang headless provider na magagamit para sa SSO flow.
 
 ### 3. I-deploy gamit ang CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ Sa web UI ng CashPilotClub, buksan ang **Catalog** at i-click ang **Add** sa row
 
 Binabayaran ng URnetwork ang mga provider sa SN25α, ang token ng Bittensor subnet 25. Naiipon nang walang expiration ang Settlement v2 credit.
 
-1. Mag-sign in sa [ur.io/app/account/earnings](https://ur.io/app/account/earnings). Para sa subscription ang pay.ur.io portal, hindi para sa payout.
+1. Mag-sign in sa iyong URnetwork account at buksan ang **Earnings** (Kita). Ang subscription portal ang humahawak sa mga bayad para sa subscription.
 2. I-link ang iyong Bittensor coldkey at magbigay ng pahintulot sa payout.
 3. Maghintay ng awtomatikong payout o gamitin ang **Claim now** kapag ipinapakita ng pahina na kwalipikado ka na. Sasagutin ng URnetwork ang network fee sa dalawang opsyon.
 
@@ -70,5 +70,5 @@ Para direktang mag-claim, gumamit ng EVM gas key na may pondong TAO. Mapupunta a
 
 | Variable | Label | Kailangan | Secret | Paglalarawan |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Oo | Hindi | Ang email ng URnetwork account mo (login sa ur.io) |
+| `UR_USER_AUTH` | Email | Oo | Hindi | Ang email ng URnetwork account mo |
 | `UR_PASSWORD` | Password | Oo | Oo | Ang password ng URnetwork account mo (walang space); ginagamit ng `auth-provide`, nananatili ang session sa volume |

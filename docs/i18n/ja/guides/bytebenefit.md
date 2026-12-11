@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **ウェブサイト:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
 ## 説明 { #description }
 
-Bytebenefit は、PayPal と暗号資産で支払う帯域共有サービスです。公式の Docker イメージはなく、Windows デスクトップアプリと Android アプリがクライアントです。サービスは bytebenefit.io にあります。旧ドメインの bytebenefit.com は放棄され、現在はマーケットプレイスにパーキングされているため、このガイドでは以前、このサービスを提供終了としていました。
+Bytebenefit は、PayPal と暗号資産で支払う帯域共有サービスです。公式の Docker イメージはなく、Windows デスクトップアプリと Android アプリがクライアントです。
 
 ## 収益の目安 { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit は、PayPal と暗号資産で支払う帯域共有サービスで�
 |--------|-------|
 | 最低支払額 | $3。アカウントで利用できるオプションによって異なります |
 | 支払い頻度 | リクエスト時 |
-| 支払い方法 | [PayPal、暗号資産](https://bytebenefit.io/paid-surveys) |
+| 支払い方法 | PayPal、暗号資産 |
 
-[Bytebenefit の支払い情報](https://bytebenefit.io/payouts)では、現在のオプションとしきい値についてダッシュボードを確認するよう案内しています。
+支払いの仕組みは [Bytebenefit の支払いガイド](https://bytebenefit.io/payouts)を参照してください。現在のオプションとしきい値はダッシュボードで確認してください。
 
 > Docker イメージはありません。Windows デスクトップアプリと Android アプリのみです。
 

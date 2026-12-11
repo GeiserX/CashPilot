@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **웹사이트:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. 자격 증명 얻기 { #2-get-your-credentials }
 
-컨테이너는 dashboard.honeygain.com에서 사용하는 이메일과 비밀번호로 로그인합니다. CashPilotClub의 수익 수집기도 **Settings → Earnings collection** (설정 → 수익 수집)에서 같은 두 값을 사용합니다.
+컨테이너는 Honeygain 계정의 이메일과 비밀번호로 로그인합니다. CashPilotClub의 수익 수집기도 **Settings → Earnings collection** (설정 → 수익 수집)에서 같은 두 값을 사용합니다.
 
 ### 3. CashPilotClub으로 배포하기 { #3-deploy-with-cashpilot }
 

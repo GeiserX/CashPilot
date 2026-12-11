@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **หมวดหมู่:** การแบ่งปันแบนด์วิดท์ | **สถานะ:** ใช้งานอยู่
 >
-> **เว็บไซต์:** [repocket.com](https://link.repocket.com/b1zM)
+> **เว็บไซต์:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>ลิงก์แนะนำ: ผู้ดูแล CashPilotClub อาจได้รับค่าคอมมิชชันจากลิงก์นี้</small>
 
@@ -48,7 +48,7 @@ Repocket กำหนดยอดขั้นต่ำแยกตามบั�
 
 ### 2. รับคีย์ API { #2-get-your-api-key }
 
-เข้าสู่ระบบแล้วเปิด [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) คัดลอก **API key** ที่แสดงใต้ **Use this API key with Docker** คีย์ API นี้ ไม่ใช่รหัสผ่านบัญชี คือสิ่งที่คอนเทนเนอร์ Docker ใช้ยืนยันตัวตน
+เข้าสู่ระบบ Repocket แล้วเปิด **Bandwidth sharing** คัดลอก **API key** ที่แสดงใต้ **Use this API key with Docker** คีย์ API นี้ ไม่ใช่รหัสผ่านบัญชี คือสิ่งที่คอนเทนเนอร์ Docker ใช้ยืนยันตัวตน
 
 ### 3. ติดตั้งใช้งานด้วย CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ Repocket กำหนดยอดขั้นต่ำแยกตามบั�
 คอนเทนเนอร์ Repocket ที่เริ่มด้วยรหัสผ่านหรือค่าผิดอื่นใดใน `RP_API_KEY` จะบันทึกข้อผิดพลาด 403 `Access denined.` (การสะกดนั้นเป็นของ Repocket) แล้วจบการทำงาน และ Docker จะรีสตาร์ต การเปลี่ยนอิมเมจ CashPilotClub หรือรีสตาร์ตคอนเทนเนอร์ไม่เปลี่ยนสภาพแวดล้อมของคอนเทนเนอร์ วิธีแก้จึงต้องสร้างคอนเทนเนอร์ใหม่เท่านั้น:
 
 1. เปิด Repocket บนแดชบอร์ดแล้วคลิก **Remove** ไม่มีอะไรสูญหาย: Repocket เก็บยอดคงเหลือและอุปกรณ์ของคุณไว้ฝั่งบริการ
-2. ติดตั้งใช้งาน Repocket อีกครั้งและป้อนคีย์ API จาก [หน้า Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) ตอนนี้ CashPilotClub ปฏิเสธค่าเดิมที่บันทึกไว้ การติดตั้งใช้งานใหม่จึงไม่สามารถนำค่านั้นกลับมาได้
+2. ติดตั้งใช้งาน Repocket อีกครั้งและป้อนคีย์ API จากหน้า **Bandwidth sharing** ในแดชบอร์ด Repocket ของคุณ ตอนนี้ CashPilotClub ปฏิเสธค่าเดิมที่บันทึกไว้ การติดตั้งใช้งานใหม่จึงไม่สามารถนำค่านั้นกลับมาได้
 3. ตรวจสอบบันทึกและจำนวนครั้งที่รีสตาร์ตของคอนเทนเนอร์หลังผ่านไปหนึ่งนาที เพื่อยืนยันว่าเชื่อมต่อได้
 
 ## การกำหนดค่า Docker { #docker-configuration }

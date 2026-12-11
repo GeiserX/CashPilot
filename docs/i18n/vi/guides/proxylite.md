@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Trang web:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -43,7 +43,7 @@ ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chi
 
 ### 2. Lấy thông tin đăng nhập { #2-get-your-credentials }
 
-Sau khi đăng ký ở bước 1, User ID của bạn hiển thị trong bảng điều khiển tại `lk.proxylite.ru`. Đây là ID dạng số (ví dụ `521465`).
+Sau khi đăng ký ở bước 1, User ID của bạn hiển thị trong bảng điều khiển ProxyLite của bạn. Đây là ID dạng số (ví dụ `521465`).
 
 ### 3. Triển khai bằng CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ Trong giao diện web CashPilotClub, mở **Catalog** (Danh mục) và nhấn **
 
 | Biến | Nhãn | Bắt buộc | Bí mật | Mô tả |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | Có | Không | ID tài khoản ProxyLite của bạn (xem trong bảng điều khiển tại lk.proxylite.ru sau khi đăng ký) |
+| `USER_ID` | User ID | Có | Không | ID tài khoản ProxyLite của bạn (hiển thị trong bảng điều khiển ProxyLite của bạn sau khi đăng ký) |

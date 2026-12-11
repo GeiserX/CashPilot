@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **网站：** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -43,7 +43,7 @@ URnetwork 是一个去中心化的 VPN 和带宽共享网络。你可以作为�
 
 ### 2. 获取凭据 { #2-get-your-credentials }
 
-提供商使用你的普通 URnetwork 账户登录，即你在 [ur.io](https://ur.io) 使用的邮箱和密码。还没有账户？通过 [ur.io](https://ur.io/c?bonus=1Q3G19) 注册。如果你使用 Google 或 Apple 登录创建了账户，请先为其设置密码：无头提供商没有浏览器，无法完成 SSO 流程。
+提供商使用你的 URnetwork 账户邮箱和密码登录。还没有账户？通过 [URnetwork](https://ur.io/c?bonus=1Q3G19) 注册。如果你使用 Google 或 Apple 登录创建了账户，请先为其设置密码：无头提供商没有浏览器，无法完成 SSO 流程。
 
 ### 3. 使用 CashPilotClub 部署 { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ URnetwork 是一个去中心化的 VPN 和带宽共享网络。你可以作为�
 
 URnetwork 以 Bittensor 子网 25 的代币 SN25α 向提供商付款。Settlement v2 积分会不断累积，不会过期。
 
-1. 登录 [ur.io/app/account/earnings](https://ur.io/app/account/earnings)。pay.ur.io 门户用于订阅，不用于付款。
+1. 登录你的 URnetwork 账户并打开 **Earnings**（收益）。订阅门户处理订阅的付款。
 2. 绑定你的 Bittensor coldkey，并授权接收付款。
 3. 等待自动付款，或在页面显示你符合条件时使用 **Claim now**。两种方式的网络手续费均由 URnetwork 承担。
 
@@ -70,5 +70,5 @@ URnetwork 以 Bittensor 子网 25 的代币 SN25α 向提供商付款。Settleme
 
 | 变量 | 标签 | 必填 | 机密 | 说明 |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | 是 | 否 | 你的 URnetwork 账户邮箱（ur.io 登录邮箱） |
+| `UR_USER_AUTH` | Email | 是 | 否 | 你的 URnetwork 账户邮箱 |
 | `UR_PASSWORD` | Password | 是 | 是 | 你的 URnetwork 账户密码（不含空格）；供 `auth-provide` 使用，会话会持久保存在卷中 |

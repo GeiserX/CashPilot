@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **웹사이트:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
@@ -43,7 +43,7 @@ ProxyLite는 검증된 조직과 대역폭을 공유해 인터넷 트래픽으�
 
 ### 2. 자격 증명 얻기 { #2-get-your-credentials }
 
-1단계에서 가입한 후 `lk.proxylite.ru` 대시보드에서 User ID를 확인할 수 있습니다. 숫자로 된 ID입니다(예: `521465`).
+1단계에서 가입한 후 ProxyLite 대시보드에서 User ID를 확인할 수 있습니다. 숫자로 된 ID입니다(예: `521465`).
 
 ### 3. CashPilotClub으로 배포하기 { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ CashPilotClub 웹 UI에서 **Catalog** (카탈로그)를 열고 **ProxyLite** �
 
 | 변수 | 레이블 | 필수 | 비밀 값 | 설명 |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | 예 | 아니요 | ProxyLite 계정 ID(가입 후 lk.proxylite.ru 대시보드에서 확인) |
+| `USER_ID` | User ID | 예 | 아니요 | ProxyLite 계정 ID(가입 후 ProxyLite 대시보드에 표시) |

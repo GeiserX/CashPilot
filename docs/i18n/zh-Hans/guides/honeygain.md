@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **网站：** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. 获取凭据 { #2-get-your-credentials }
 
-容器使用你在 dashboard.honeygain.com 使用的邮箱和密码登录。CashPilotClub 的收益采集器在 **Settings → Earnings collection** 下使用相同的邮箱和密码。
+容器使用你的 Honeygain 账户邮箱和密码登录。CashPilotClub 的收益采集器在 **Settings → Earnings collection** 下使用相同的邮箱和密码。
 
 ### 3. 使用 CashPilotClub 部署 { #3-deploy-with-cashpilot }
 

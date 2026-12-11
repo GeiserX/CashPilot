@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Situs web:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
 ## Deskripsi { #description }
 
-Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan mata uang kripto. Tidak ada image Docker resmi; aplikasi desktop Windows dan aplikasi Android adalah kliennya. Layanan ini berada di bytebenefit.io. Domain lama bytebenefit.com telah dilepas dan kini diparkir di sebuah marketplace, sebab itulah panduan ini pernah mencantumkan layanan tersebut sebagai layanan yang sudah mati.
+Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan mata uang kripto. Tidak ada image Docker resmi; aplikasi desktop Windows dan aplikasi Android adalah kliennya.
 
 ## Perkiraan penghasilan { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan ma
 |--------|-------|
 | Pembayaran minimum | $3, tergantung pilihan di akun Anda |
 | Frekuensi pembayaran | Atas permintaan |
-| Metode pembayaran | [PayPal, mata uang kripto](https://bytebenefit.io/paid-surveys) |
+| Metode pembayaran | PayPal, mata uang kripto |
 
-[Informasi pembayaran Bytebenefit](https://bytebenefit.io/payouts) mengarahkan Anda ke dasbor untuk mengetahui pilihan dan ambang batas saat ini.
+Lihat [panduan pembayaran Bytebenefit](https://bytebenefit.io/payouts) untuk mengetahui cara kerja pembayaran. Periksa dasbor Anda untuk pilihan dan ambang batas saat ini.
 
 > Tidak ada image Docker yang tersedia. Hanya aplikasi desktop Windows dan Android.
 

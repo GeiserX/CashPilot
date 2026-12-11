@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Situs web:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -49,7 +49,7 @@ Daftar di [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Dapatkan kredensial Anda { #2-get-your-credentials }
 
-Kontainer login dengan email dan kata sandi yang Anda gunakan di dashboard.honeygain.com. Kolektor penghasilan CashPilotClub menggunakan keduanya di **Settings → Earnings collection**.
+Kontainer login dengan email dan kata sandi akun Honeygain Anda. Kolektor penghasilan CashPilotClub menggunakan keduanya di **Settings → Earnings collection**.
 
 ### 3. Terapkan dengan CashPilotClub { #3-deploy-with-cashpilot }
 

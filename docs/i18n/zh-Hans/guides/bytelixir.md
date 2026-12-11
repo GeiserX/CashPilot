@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **网站：** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
 ## 说明 { #description }
 
-Bytelixir 让你通过共享未使用的互联网带宽赚取被动收入。仅支持 Windows 和 Android：官方常见问题明确指出，没有推出 Linux 或 Docker 客户端的计划，不支持 iOS，也不提供 macOS 版本。收益在很大程度上取决于地点。可通过 dash.bytelixir.com 的 Web 仪表板进行跟踪。没有可用的 Docker 镜像。
+Bytelixir 让你通过共享未使用的互联网带宽赚取被动收入。仅支持 Windows 和 Android：官方常见问题明确指出，没有推出 Linux 或 Docker 客户端的计划，不支持 iOS，也不提供 macOS 版本。收益在很大程度上取决于地点。在你的 Bytelixir 仪表板中跟踪收益。没有可用的 Docker 镜像。
 
 ## 收益估算 { #earning-estimates }
 
@@ -47,14 +47,13 @@ Bytelixir 让你通过共享未使用的互联网带宽赚取被动收入。仅�
 
 ### 2. 安装应用 { #2-install-the-app }
 
-从 [dash.bytelixir.com](https://dash.bytelixir.com) 仪表板的 **Download** 部分下载
-Windows 或 Android 应用；只有这两个平台受支持，
-官方常见问题也明确指出，没有推出 Linux 或 Docker 客户端的计划。
+在你的 Bytelixir 仪表板中打开 **Download**，获取 Windows 或 Android 应用。
+官方常见问题说明，Bytelixir 没有推出 Linux 或 Docker 客户端的计划。
 
 ### 3. 在 CashPilotClub 中跟踪收益 { #3-track-earnings-in-cashpilot }
 
 没有可部署的容器；CashPilotClub 通过你的仪表板会话跟踪
-Bytelixir 的收益。登录 dash.bytelixir.com 时勾选 **Remember Me**，按 F12 →
+Bytelixir 的收益。登录 Bytelixir 时勾选 **Remember Me**，按 F12 →
 Application → Cookies，然后将三个值粘贴到 **Settings → Earnings collection** 下：
 `bytelixir_session`、`remember_web_…` 和 `XSRF-TOKEN`。仅复制会话 cookie 时，它会在
 大约两小时后过期；`remember_web` cookie 的有效期约为一年，正是它让

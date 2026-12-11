@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **웹사이트:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
 ## 설명 { #description }
 
-Bytebenefit은 PayPal과 암호화폐로 지급하는 대역폭 공유 서비스입니다. 공식 Docker 이미지는 없으며 Windows 데스크톱 앱과 Android 앱이 클라이언트입니다. 서비스는 bytebenefit.io에서 운영됩니다. 이전 bytebenefit.com 도메인은 버려져 현재 마켓플레이스에 파킹되어 있으며, 그래서 이 가이드에도 한때 서비스가 중단된 것으로 표시되어 있었습니다.
+Bytebenefit은 PayPal과 암호화폐로 지급하는 대역폭 공유 서비스입니다. 공식 Docker 이미지는 없으며 Windows 데스크톱 앱과 Android 앱이 클라이언트입니다.
 
 ## 수익 추정 { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit은 PayPal과 암호화폐로 지급하는 대역폭 공유 서비스
 |--------|-------|
 | 최소 지급액 | $3, 계정의 옵션에 따라 다름 |
 | 지급 주기 | 요청 시 |
-| 지급 방법 | [PayPal, 암호화폐](https://bytebenefit.io/paid-surveys) |
+| 지급 방법 | PayPal, 암호화폐 |
 
-[Bytebenefit의 지급 정보](https://bytebenefit.io/payouts)는 현재 옵션과 기준 금액을 대시보드에서 확인하도록 안내합니다.
+지급 방식은 [Bytebenefit의 지급 가이드](https://bytebenefit.io/payouts)를 참고하세요. 현재 옵션과 기준 금액은 대시보드에서 확인하세요.
 
 > Docker 이미지는 제공되지 않습니다. Windows 데스크톱 앱과 Android 앱만 사용할 수 있습니다.
 

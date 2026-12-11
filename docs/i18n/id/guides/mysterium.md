@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Situs web:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) adalah jaringan VPN dan proxy terdesentralisasi ya
 | Frekuensi pembayaran | Settlement on-chain otomatis setiap kali node memiliki 5 MYST yang belum di-settle |
 | Metode pembayaran | Kripto |
 
-> Penghasilan dalam token MYST. IP residensial menghasilkan jauh lebih banyak. WebUI node tersedia di port 4449 untuk pengelolaan, hanya dipublikasikan pada mesin tempatnya berjalan (127.0.0.1); dari mesin lain, buka terowongan SSH terlebih dahulu (`ssh -L 4449:127.0.0.1:4449 <host>`, lalu buka `http://127.0.0.1:4449`), atau pasang reverse proxy di depannya (lihat **Alamat WebUI** di bawah). VPS diterima. Penting: setelah dijalankan pertama kali, tetapkan dompet penerima (settlement) Anda melalui WebUI atau CLI node agar cocok dengan akun mystnodes.com Anda -- ini menautkan penghasilan on-chain ke dasbor cloud Anda.
+> Penghasilan dalam token MYST. IP residensial menghasilkan jauh lebih banyak. WebUI node tersedia di port 4449 untuk pengelolaan, hanya dipublikasikan pada mesin tempatnya berjalan (127.0.0.1); dari mesin lain, buka terowongan SSH terlebih dahulu (`ssh -L 4449:127.0.0.1:4449 <host>`, lalu buka `http://127.0.0.1:4449`), atau pasang reverse proxy di depannya (lihat **Alamat WebUI** di bawah). VPS diterima. Penting: setelah dijalankan pertama kali, tetapkan dompet penerima (settlement) Anda melalui WebUI atau CLI node agar cocok dengan akun MystNodes Anda -- ini menautkan penghasilan on-chain ke dasbor cloud Anda.
 
 > **Satu node per IP publik.** Mysterium secara ketat memberlakukan satu node aktif per alamat IP publik. Node tambahan pada IP yang sama tampak offline dan tidak menghasilkan apa pun. Jangan menjalankannya di ponsel jika node Docker sudah berjalan pada jaringan yang sama. Gunakan IP publik terpisah (mis. dual WAN, lokasi berbeda) untuk node tambahan. Fleet memperingatkan sebelum node kedua diterapkan di balik alamat yang sudah memiliki satu node.
 
@@ -465,7 +465,7 @@ dipublikasikan di sana, firewall pada jalur masih memutusnya: izinkan dalam chai
 (`ssh -L 4449:127.0.0.1:4449 <host>`, lalu buka `http://127.0.0.1:4449`)
 menghindari keduanya.
 
-Tombol **Node settings** (Pengaturan node) pada my.mystnodes.com menautkan ke IP lokal yang dilaporkan
+Tombol **Node settings** (Pengaturan node) di dasbor MystNodes menautkan ke IP lokal yang dilaporkan
 node. Untuk node pada bridge CashPilotClub, biasanya itu adalah alamat internal
 kontainer, sehingga tombol tidak dapat membuka WebUI. Gunakan terowongan SSH
 sebagai gantinya ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

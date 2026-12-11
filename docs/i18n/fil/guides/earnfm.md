@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Website:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
@@ -48,7 +48,7 @@ Mag-sign up sa [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 ### 2. Kunin ang iyong API key { #2-get-your-api-key }
 
-Pagkatapos mag-sign up, pumunta sa [app.earn.fm](https://app.earn.fm) > Account Settings at kopyahin ang iyong UUID API key.
+Pagkatapos mag-sign up, buksan ang **Account Settings** sa iyong Earn.fm dashboard at kopyahin ang iyong UUID API key.
 
 ### 3. I-deploy gamit ang CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Nag-aalok din ang Earn.fm ng supplier tier na tinatawag na **Fleetshare** para s
 
 | Variable | Label | Kailangan | Secret | Paglalarawan |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Oo | Oo | UUID API key mula sa app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Oo | Oo | UUID API key mula sa **Account Settings** sa iyong Earn.fm dashboard |

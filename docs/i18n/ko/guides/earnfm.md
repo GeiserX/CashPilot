@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **웹사이트:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
@@ -48,7 +48,7 @@ Earn.fm은 인터넷 대역폭을 공유하면 지급하는 서비스입니다. 
 
 ### 2. API 키 얻기 { #2-get-your-api-key }
 
-가입한 후 [app.earn.fm](https://app.earn.fm) > Account Settings로 이동해 UUID API 키를 복사하세요.
+가입한 후 Earn.fm 대시보드에서 **Account Settings**를 열어 UUID API 키를 복사하세요.
 
 ### 3. CashPilotClub으로 배포하기 { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm은 더 큰 규모의 플릿을 위해 **Fleetshare**라는 공급자 등
 
 | 변수 | 레이블 | 필수 | 비밀 값 | 설명 |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | 예 | 예 | app.earn.fm > Account Settings의 UUID API 키 |
+| `EARNFM_TOKEN` | API Key | 예 | 예 | Earn.fm 대시보드의 **Account Settings**에 있는 UUID API 키 |

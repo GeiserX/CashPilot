@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **카테고리:** 대역폭 공유 | **상태:** 활성
 >
-> **웹사이트:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **웹사이트:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>추천 링크: CashPilotClub 관리자가 이 링크로 수수료를 받을 수 있습니다.</small>
 
@@ -21,7 +21,7 @@ MystNodes(Mysterium Network)는 블록체인 기술로 구축된 탈중앙화 VP
 | 지급 주기 | 노드에 미정산 MYST가 5 MYST 있을 때마다 자동 온체인 정산 |
 | 지급 방법 | 암호화폐 |
 
-> 수익은 MYST 토큰으로 지급됩니다. 가정용 IP에서 훨씬 더 많이 벌 수 있습니다. 관리용 노드 WebUI는 포트 4449를 사용하며 실행 중인 머신(127.0.0.1)에만 게시됩니다. 다른 머신에서 접근하려면 먼저 SSH 터널을 열고(`ssh -L 4449:127.0.0.1:4449 <host>` 다음 `http://127.0.0.1:4449`로 이동), 리버스 프록시를 앞에 두는 방법도 있습니다(아래 **WebUI 주소** 참고). VPS도 허용됩니다. 중요: 처음 실행한 후 노드 WebUI나 CLI에서 수취(정산) 지갑을 mystnodes.com 계정과 일치하도록 설정하세요. 그래야 온체인 수익이 클라우드 대시보드에 연결됩니다.
+> 수익은 MYST 토큰으로 지급됩니다. 가정용 IP에서 훨씬 더 많이 벌 수 있습니다. 관리용 노드 WebUI는 포트 4449를 사용하며 실행 중인 머신(127.0.0.1)에만 게시됩니다. 다른 머신에서 접근하려면 먼저 SSH 터널을 열고(`ssh -L 4449:127.0.0.1:4449 <host>` 다음 `http://127.0.0.1:4449`로 이동), 리버스 프록시를 앞에 두는 방법도 있습니다(아래 **WebUI 주소** 참고). VPS도 허용됩니다. 중요: 처음 실행한 후 노드 WebUI나 CLI에서 수취(정산) 지갑을 MystNodes 계정과 일치하도록 설정하세요. 그래야 온체인 수익이 클라우드 대시보드에 연결됩니다.
 
 > **공인 IP당 노드 하나.** Mysterium은 공인 IP 주소당 활성 노드 하나를 엄격히 적용합니다. 같은 IP의 추가 노드는 오프라인으로 표시되고 아무것도 벌지 못합니다. 같은 네트워크에서 Docker 노드가 이미 실행 중이라면 휴대전화에서 실행하지 마세요. 추가 노드에는 별도의 공인 IP(예: 듀얼 WAN, 다른 위치)를 사용하세요. 이미 노드가 있는 주소 뒤에 두 번째 노드를 배포하기 전에 플릿이 경고합니다.
 
@@ -242,7 +242,7 @@ conntrack -L -p udp --orig-port-src 34100
 
 다른 머신에서 WebUI 페이지가 계속 로딩만 된다면 경로상의 무언가가 요청을 조용히 버리는 것입니다. NAT, 포트 포워딩이 없는 하이퍼바이저 또는 방화벽일 수 있습니다. 브라우저는 시간이 초과될 때까지 기다립니다. 두 가지를 확인하세요. 첫째, 4449가 연 주소에 게시되어 있습니까(`docker ps`에 바인딩이 표시됨)? 게시되어 있지 않으면 일반 LAN에서는 즉시 "connection refused"가 나타나지만, 사이에 NAT이나 방화벽이 있으면 끝없는 대기로 바뀝니다. 둘째, 그 주소에 4449가 게시되어 있는데도 경로상의 방화벽이 버리는 것일 수 있습니다. `DOCKER-USER` 체인에서 허용하거나 하이퍼바이저에서 포워딩하세요. SSH 터널(`ssh -L 4449:127.0.0.1:4449 <host>` 다음 `http://127.0.0.1:4449`로 이동)은 두 문제를 모두 피합니다.
 
-my.mystnodes.com의 **Node settings** (노드 설정) 버튼은 노드가 보고하는 로컬 IP로 연결됩니다. CashPilotClub 브리지의 노드에서는 보통 컨테이너 내부 주소이므로 버튼으로 WebUI를 열 수 없습니다. 대신 SSH 터널을 사용하세요([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).
+MystNodes 대시보드의 **Node settings** (노드 설정) 버튼은 노드가 보고하는 로컬 IP로 연결됩니다. CashPilotClub 브리지의 노드에서는 보통 컨테이너 내부 주소이므로 버튼으로 WebUI를 열 수 없습니다. 대신 SSH 터널을 사용하세요([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).
 
 배포 양식에서 설정하고 해당 머신의 노드를 재배포하세요. 각 워커는 자체 값을 유지합니다. 루프백만으로 되돌리려면 `localhost`를 입력하세요. 미리 채워진 `127.0.0.1`은 변경하지 않은 것으로 처리되어 그 머신에 기록된 주소가 유지됩니다.
 

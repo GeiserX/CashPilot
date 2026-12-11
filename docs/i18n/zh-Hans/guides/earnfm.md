@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **网站：** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -48,7 +48,7 @@ Earn.fm 为共享互联网带宽向你付款。使用仪表板中的 UUID API �
 
 ### 2. 获取 API 密钥 { #2-get-your-api-key }
 
-注册后，前往 [app.earn.fm](https://app.earn.fm) > Account Settings，复制你的 UUID API 密钥。
+注册后，在你的 Earn.fm 仪表板中打开 **Account Settings**，复制你的 UUID API 密钥。
 
 ### 3. 使用 CashPilotClub 部署 { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm 还为大型机群提供名为 **Fleetshare** 的供应商层级。Fleet
 
 | 变量 | 标签 | 必填 | 机密 | 说明 |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | 是 | 是 | 来自 app.earn.fm > Account Settings 的 UUID API 密钥 |
+| `EARNFM_TOKEN` | API Key | 是 | 是 | 来自你的 Earn.fm 仪表板中 **Account Settings** 的 UUID API 密钥 |

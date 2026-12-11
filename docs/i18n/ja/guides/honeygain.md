@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **ウェブサイト:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. 認証情報を取得する { #2-get-your-credentials }
 
-コンテナは dashboard.honeygain.com で使うメールアドレスとパスワードでログインします。CashPilotClub の収益コレクターは、**Settings → Earnings collection**(設定 → 収益の収集)で同じ 2 つを使います。
+コンテナは Honeygain アカウントのメールアドレスとパスワードでログインします。CashPilotClub の収益コレクターは、**Settings → Earnings collection**(設定 → 収益の収集)で同じ 2 つを使います。
 
 ### 3. CashPilotClub でデプロイする { #3-deploy-with-cashpilot }
 

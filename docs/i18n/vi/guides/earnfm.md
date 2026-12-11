@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Trang web:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -48,7 +48,7 @@ Tối thiểu $15. Các phương thức: USDT trên BEP20 hoặc Polygon (phí $
 
 ### 2. Lấy khóa API { #2-get-your-api-key }
 
-Sau khi đăng ký, vào [app.earn.fm](https://app.earn.fm) > Account Settings (Cài đặt tài khoản) và sao chép khóa API dạng UUID của bạn.
+Sau khi đăng ký, mở **Account Settings** (Cài đặt tài khoản) trong bảng điều khiển Earn.fm của bạn và sao chép khóa API dạng UUID của bạn.
 
 ### 3. Triển khai bằng CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm cũng cung cấp cấp nhà cung cấp tên **Fleetshare** cho các đ�
 
 | Biến | Nhãn | Bắt buộc | Bí mật | Mô tả |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Có | Có | Khóa API dạng UUID từ app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Có | Có | Khóa API dạng UUID từ **Account Settings** trong bảng điều khiển Earn.fm của bạn |

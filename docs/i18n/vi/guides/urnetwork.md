@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Trang web:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -43,7 +43,7 @@ URnetwork là một mạng VPN phi tập trung và chia sẻ băng thông. Bạn
 
 ### 2. Lấy thông tin đăng nhập { #2-get-your-credentials }
 
-Nhà cung cấp đăng nhập bằng tài khoản URnetwork thông thường của bạn: email và mật khẩu bạn dùng tại [ur.io](https://ur.io). Cần tài khoản? Hãy đăng ký qua [ur.io](https://ur.io/c?bonus=1Q3G19). Nếu bạn tạo tài khoản bằng đăng nhập Google hoặc Apple, trước tiên hãy đặt mật khẩu cho tài khoản: nhà cung cấp chạy không giao diện nên không có trình duyệt để thực hiện quy trình SSO.
+Nhà cung cấp đăng nhập bằng email và mật khẩu tài khoản URnetwork của bạn. Cần tài khoản? Hãy đăng ký qua [URnetwork](https://ur.io/c?bonus=1Q3G19). Nếu bạn tạo tài khoản bằng đăng nhập Google hoặc Apple, trước tiên hãy đặt mật khẩu cho tài khoản: nhà cung cấp chạy không giao diện nên không có trình duyệt để thực hiện quy trình SSO.
 
 ### 3. Triển khai bằng CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ Trong giao diện web CashPilotClub, mở **Catalog** (Danh mục) và nhấn **
 
 URnetwork trả cho nhà cung cấp bằng SN25α, token của subnet 25 Bittensor. Số dư tín dụng Settlement v2 được tích lũy và không hết hạn.
 
-1. Đăng nhập tại [ur.io/app/account/earnings](https://ur.io/app/account/earnings). Cổng pay.ur.io dành cho gói thuê bao, không phải để rút tiền.
+1. Đăng nhập tài khoản URnetwork của bạn và mở **Earnings** (Thu nhập). Cổng thuê bao xử lý các khoản thanh toán cho gói thuê bao.
 2. Liên kết coldkey Bittensor của bạn và đồng ý cho phép nhận thanh toán.
 3. Chờ khoản thanh toán tự động hoặc dùng **Claim now** (Nhận ngay) khi trang cho biết bạn đủ điều kiện. URnetwork chịu phí mạng cho cả hai lựa chọn.
 
@@ -70,5 +70,5 @@ URnetwork trả cho nhà cung cấp bằng SN25α, token của subnet 25 Bittens
 
 | Biến | Nhãn | Bắt buộc | Bí mật | Mô tả |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Có | Không | Email tài khoản URnetwork của bạn (đăng nhập ur.io) |
+| `UR_USER_AUTH` | Email | Có | Không | Email tài khoản URnetwork của bạn |
 | `UR_PASSWORD` | Password | Có | Có | Mật khẩu tài khoản URnetwork của bạn (không có dấu cách); được `auth-provide` sử dụng, phiên được giữ trong volume |

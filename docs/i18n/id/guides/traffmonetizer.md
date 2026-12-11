@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **Situs web:** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -29,17 +29,17 @@ Traffmonetizer memungkinkan Anda memonetisasi lalu lintas internet dengan berbag
 
 Minimum $10. PayPal tidak lagi ditawarkan. Simpan satu metode pembayaran di profil terlebih dahulu: USDT di jaringan Solana atau TON (biaya terendah), Arbitrum (biaya rendah) atau Tron TRC20 (biaya jaringan tinggi), atau transfer bank mulai dari $1.000. Alamat pertama yang Anda simpan langsung berlaku; mengubahnya kemudian memerlukan konfirmasi email. Dasbor mungkin meminta kontak messenger (WhatsApp, Telegram, atau Skype) sebelum penarikan pertama. Permintaan penarikan hanya membayar dolar dalam jumlah bulat dan sennya tetap berada di saldo.
 
-## Pemindahan domain ke traffmonetizer.io (November 2026) { #domain-move-to-traffmonetizerio-november-2026 }
+## Perpindahan domain (November 2026) { #domain-move-to-traffmonetizerio-november-2026 }
 
-Pada 2 November 2026, traffmonetizer.com berhenti resolve: registrar menahan domain tersebut. Traffmonetizer memindahkan situs web, dasbor, dan API ke traffmonetizer.io, mengumumkannya melalui email pada 3 November, dan menerbitkan image `traffmonetizer/cli_v2` baru pada hari yang sama. Kontainer dengan image lama terus mencatat `Status: [any ip] - disconnected` dan tidak menghasilkan apa pun.
+Pada 2 November 2026 domain lama berhenti di-resolve: registrar menahan domain itu. Traffmonetizer memindahkan situs web, dasbor, dan API ke domain baru, mengumumkannya lewat email pada 3 November, dan menerbitkan image `traffmonetizer/cli_v2` baru pada hari yang sama. Kontainer dengan image lama terus mencatat `Status: [any ip] - disconnected` dan tidak menghasilkan apa pun.
 
 Jika Anda menjalankan Traffmonetizer sebelum pemindahan itu:
 
 1. **Hapus kontainer dari VPS dan server.** Jangan jalankan Traffmonetizer di VPS atau server. Jika sudah berjalan di sana, hapus kontainernya di CashPilotClub.
 2. **Terapkan ulang hanya pada worker residensial.** Pada setiap worker dengan IP residensial, buka baris Traffmonetizer di CashPilotClub dan terapkan lagi tanpa mengubah apa pun. Penerapan itu menarik image baru dan mempertahankan token serta nama perangkat Anda. `docker logs cashpilot-traffmonetizer` kemudian seharusnya menampilkan `connected`. Token Anda saat ini tetap berfungsi untuk kontainer itu.
-3. **Ganti token kolektor penghasilan jika ditolak.** Token yang telah kami salin dari app.traffmonetizer.com mendapat `401 Unauthorized` dari API baru, sedangkan token baru dari dasbor baru langsung berfungsi. Jika CashPilotClub melaporkan bahwa token Traffmonetizer Anda ditolak, login di [app.traffmonetizer.io](https://app.traffmonetizer.io), salin `authToken` seperti pada langkah 2 penyiapan, lalu tempel di **Settings → Earnings collection**.
+3. **Ganti token kolektor penghasilan jika ditolak.** Token yang kami salin dari dasbor lama mendapat `401 Unauthorized` dari API baru, sedangkan token baru dari dasbor baru langsung berfungsi. Jika CashPilotClub melaporkan token Traffmonetizer Anda ditolak, login ke dasbor Traffmonetizer Anda, salin `authToken` seperti pada langkah 2 penyiapan, lalu tempelkan di **Settings → Earnings collection**.
 
-Akun, saldo, dan perangkat beralih tanpa perubahan. Tautan referal lama Anda berhenti berfungsi bersama domain lama; `https://traffmonetizer.io/?aff=<your code>` berfungsi dengan cara yang sama.
+Akun, saldo, dan perangkat dipindahkan tanpa perubahan. Tautan referral pada domain lama tidak lagi berfungsi. Jika Anda membagikan tautan referral Traffmonetizer Anda sendiri, pertahankan bagian `?aff=<your code>` Anda dan ganti hanya domainnya dengan domain saat ini, domain yang sama dengan tautan pendaftaran di bawah.
 
 ## Persyaratan { #requirements }
 
@@ -62,7 +62,7 @@ Daftar di [Traffmonetizer](https://traffmonetizer.io/?aff=2111758).
 
 ### 2. Dapatkan kredensial Anda { #2-get-your-credentials }
 
-Login di [app.traffmonetizer.io](https://app.traffmonetizer.io), tekan F12, buka **Application → Local Storage → https://app.traffmonetizer.io**, lalu salin nilai `authToken`. Kolektor penghasilan CashPilotClub menggunakan token yang sama di **Settings → Earnings collection**.
+Login ke dasbor Traffmonetizer Anda, tekan F12, buka **Application → Local Storage → entri dasbor Traffmonetizer** dan salin nilai `authToken`. Kolektor penghasilan CashPilotClub menggunakan token yang sama di **Settings → Earnings collection**.
 
 ### 3. Terapkan dengan CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Pilih worker dengan IP residensial. Di UI web CashPilotClub, buka **Catalog** (K
 
 | Variabel | Label | Wajib | Rahasia | Deskripsi |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | Ya | Ya | Nilai `authToken` di Local Storage browser Anda pada app.traffmonetizer.io |
+| `TRAFFMONETIZER_TOKEN` | Token | Ya | Ya | Nilai `authToken` di Local Storage browser Anda pada dasbor saat ini |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name (Nama perangkat) | Tidak | Tidak | Nama yang ditampilkan di dasbor untuk pengelolaan perangkat (bawaan: `cashpilot-{hostname}`) |
+| `HOME` | Data folder (Folder data) | Tidak | Tidak | Tempat agen menyimpan ID perangkatnya, di dalam volume data. Biarkan apa adanya (bawaan: `/var/lib/tm`) |
+
+### ID perangkat { #device-id }
+
+Agen menyimpan ID perangkatnya di `$HOME/.config/traffmonetizer/cli_device_ids.json`. CashPilotClub menetapkan `HOME=/var/lib/tm` dan memasang volume `traffmonetizer-data` di sana, seperti yang dilakukan [halaman Docker Hub](https://hub.docker.com/r/traffmonetizer/cli_v2) milik Traffmonetizer sendiri, sehingga perangkat mempertahankan ID-nya saat pembaruan image dan penerapan ulang. Setiap salinan tambahan pada worker mendapat volume sendiri (`traffmonetizer-data-2`, `-3`, ...) dan ID perangkat sendiri. Menghapus salinan akan menghapus volumenya.
+
+Salinan yang diterapkan sebelum volume ada menyimpan ID di dalam kontainer itu sendiri, sehingga setiap pembaruan mendaftarkan perangkat baru. Penerapan ulang pertama setelah peningkatan membuat volume, dan setiap salinan mendaftar sebagai perangkat baru sekali. Setelah itu salinan mempertahankan ID-nya. Hapus perangkat lama yang offline di dasbor Traffmonetizer jika Anda ingin daftar yang rapi.

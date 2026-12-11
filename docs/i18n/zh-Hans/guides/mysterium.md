@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **网站：** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -21,7 +21,7 @@ MystNodes（Mysterium Network）是一个基于区块链技术构建的去中心
 | 付款频率 | 每当节点持有 5 MYST 未结算余额时，自动进行链上结算 |
 | 付款方式 | 加密货币 |
 
-> 收益以 MYST 代币支付。住宅 IP 的收益明显更高。用于管理的节点 WebUI 使用 4449 端口，仅发布到它所在机器的本机地址（127.0.0.1）；从另一台机器访问时，请先建立 SSH 隧道（`ssh -L 4449:127.0.0.1:4449 <host>`，然后浏览 `http://127.0.0.1:4449`），或者在前面放置反向代理（见下面的 **WebUI address**）。接受 VPS。重要：首次运行后，请通过节点 WebUI 或 CLI 设置你的受益人（结算）钱包，使其与你的 mystnodes.com 账户一致——这会将链上收益关联到你的云端仪表板。
+> 收益以 MYST 代币支付。住宅 IP 的收益明显更高。用于管理的节点 WebUI 使用 4449 端口，仅发布到它所在机器的本机地址（127.0.0.1）；从另一台机器访问时，请先建立 SSH 隧道（`ssh -L 4449:127.0.0.1:4449 <host>`，然后浏览 `http://127.0.0.1:4449`），或者在前面放置反向代理（见下面的 **WebUI address**）。接受 VPS。重要：首次运行后，请通过节点 WebUI 或 CLI 设置你的受益人（结算）钱包，使其与你的 MystNodes 账户一致——这会将链上收益关联到你的云端仪表板。
 
 > **每个公网 IP 一个节点。** Mysterium 严格执行每个公网 IP 地址只能有一个活跃节点。同一 IP 上的其他节点会显示为离线，且没有收益。如果同一网络上已经有 Docker 节点在运行，请不要在手机上运行。其他节点请使用不同的公网 IP（例如双 WAN、不同地点）。在一个已有节点的地址后部署第二个节点之前，Fleet 会发出警告。
 
@@ -444,7 +444,7 @@ Tequila API（4050）从不发布；WebUI 从节点内部访问它。
 （`ssh -L 4449:127.0.0.1:4449 <host>`，然后浏览 `http://127.0.0.1:4449`）
 可以同时避开这两个问题。
 
-my.mystnodes.com 上的 **Node settings** 按钮链接到节点报告的本地 IP。
+MystNodes 仪表板中的 **Node settings** 按钮链接到节点报告的本地 IP。
 对于 CashPilotClub 网桥上的节点，这通常是容器的内部地址，
 因此该按钮无法打开 WebUI。请改用 SSH 隧道
 （[mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)）。

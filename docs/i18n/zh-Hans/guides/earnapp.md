@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **网站：** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -84,14 +84,14 @@ echo sdk-node-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 仍会运行并传输流量，但 EarnApp 会把它赚到的收益记到设备上，而不是记到
 你名下。你的余额不会变化，所以看起来就像节点没有赚到钱。
 
-在浏览器中登录 EarnApp 后，为每台设备打开一次以下地址：
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-页面应显示“Device successfully linked”。容器日志会在每次启动时打印同一个地址
-（`docker logs cashpilot-earnapp`）。
+部署后，CashPilotClub 会在部署结果中显示设备链接。
+你也可以在容器日志中找到它（`docker logs cashpilot-earnapp`）。
+通过代理运行的副本有自己的 UUID，并以 `cashpilot-earnapp-p<proxy id>` 运行，因此
+它的链接在该容器的日志中（`docker logs cashpilot-earnapp-p<proxy id>`）。
+Docker 会保留容器启动以来的每条日志，因此部署结果消失后
+链接仍然在那里。
+登录 EarnApp 后，为每台设备打开一次该链接。页面应显示
+“Device successfully linked”。
 
 要检查关联情况，请打开 EarnApp 仪表板中的 **Passive income**。你运行的每台设备都应
 出现在列表中。如果缺少某台设备，说明它尚未关联。晚些再关联也没有问题：它在未关联期间

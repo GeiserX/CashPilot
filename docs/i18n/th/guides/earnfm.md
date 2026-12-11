@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **หมวดหมู่:** การแบ่งปันแบนด์วิดท์ | **สถานะ:** ใช้งานอยู่
 >
-> **เว็บไซต์:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **เว็บไซต์:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>ลิงก์แนะนำ: ผู้ดูแล CashPilotClub อาจได้รับค่าคอมมิชชันจากลิงก์นี้</small>
 
@@ -48,7 +48,7 @@ Earn.fm จ่ายเงินให้คุณสำหรับการแ
 
 ### 2. รับคีย์ API { #2-get-your-api-key }
 
-หลังสมัคร ให้ไปที่ [app.earn.fm](https://app.earn.fm) > Account Settings แล้วคัดลอกคีย์ API แบบ UUID ของคุณ
+หลังสมัคร ให้เปิด **Account Settings** ในแดชบอร์ด Earn.fm ของคุณ แล้วคัดลอกคีย์ API แบบ UUID ของคุณ
 
 ### 3. ติดตั้งใช้งานด้วย CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm ยังมีระดับซัพพลายเออร์ชื
 
 | ตัวแปร | ป้ายชื่อ | จำเป็น | ข้อมูลลับ | คำอธิบาย |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | ใช่ | ใช่ | คีย์ API แบบ UUID จาก app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | ใช่ | ใช่ | คีย์ API แบบ UUID จาก **Account Settings** ในแดชบอร์ด Earn.fm ของคุณ |

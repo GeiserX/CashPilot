@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **ウェブサイト:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -21,7 +21,7 @@ MystNodes(Mysterium Network)は、ブロックチェーン技術で構築され�
 | 支払い頻度 | ノードの未決済残高が 5 MYST に達するたびにオンチェーンで自動決済 |
 | 支払い方法 | 暗号資産 |
 
-> 収益は MYST トークンです。住宅用 IP は収益が大幅に高くなります。管理用のノード WebUI はポート 4449 で、実行しているマシン上(127.0.0.1)にだけ公開されます。別のマシンからは、先に SSH トンネルを開いてから(`ssh -L 4449:127.0.0.1:4449 <host>` を実行し、`http://127.0.0.1:4449` を開きます)、またはリバースプロキシを前に置いてください(下の **WebUI address** を参照)。VPS も利用できます。重要: 初回実行後、ノードの WebUI または CLI で beneficiary(決済)ウォレットを mystnodes.com アカウントと一致するように設定してください。これによりオンチェーン収益がクラウドダッシュボードにリンクされます。
+> 収益は MYST トークンです。住宅用 IP は収益が大幅に高くなります。管理用のノード WebUI はポート 4449 で、実行しているマシン上(127.0.0.1)にだけ公開されます。別のマシンからは、先に SSH トンネルを開いてから(`ssh -L 4449:127.0.0.1:4449 <host>` を実行し、`http://127.0.0.1:4449` を開きます)、またはリバースプロキシを前に置いてください(下の **WebUI address** を参照)。VPS も利用できます。重要: 初回実行後、ノードの WebUI または CLI で beneficiary(決済)ウォレットを MystNodes アカウントと一致するように設定してください。これによりオンチェーン収益がクラウドダッシュボードにリンクされます。
 
 > **パブリック IP ごとに 1 つのノード。** Mysterium はパブリック IP アドレスごとにアクティブなノードを 1 つに厳しく制限しています。同じ IP 上の追加ノードはオフラインと表示され、収益は発生しません。同じネットワークで Docker ノードがすでに実行されている場合は、携帯電話で実行しないでください。追加ノードには別々のパブリック IP(デュアル WAN、別の場所など)を使ってください。フリートは、すでにノードがあるアドレスの背後に 2 つ目のノードがデプロイされる前に警告します。
 
@@ -432,7 +432,7 @@ Tequila API(4050)が公開されることはありません。WebUI はノード
 SSH トンネル(`ssh -L 4449:127.0.0.1:4449 <host>` を実行してから `http://127.0.0.1:4449` を開く)なら、
 どちらも回避できます。
 
-my.mystnodes.com の **Node settings**(ノード設定)ボタンは、ノードが報告するローカル IP にリンクします。
+MystNodes ダッシュボードの **Node settings**(ノード設定)ボタンは、ノードが報告するローカル IP にリンクします。
 CashPilotClub のブリッジ上のノードでは、それは通常コンテナの内部アドレスなので、このボタンでは
 WebUI を開けません。代わりに SSH トンネルを使ってください
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535))。

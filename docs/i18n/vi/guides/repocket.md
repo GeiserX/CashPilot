@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [repocket.com](https://link.repocket.com/b1zM)
+> **Trang web:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -48,7 +48,7 @@ Repocket đặt mức tối thiểu theo từng tài khoản: $4 trước lần 
 
 ### 2. Lấy khóa API { #2-get-your-api-key }
 
-Đăng nhập và mở [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) (Chia sẻ băng thông). Sao chép **API key** (Khóa API) hiển thị dưới **Use this API key with Docker** (Dùng khóa API này với Docker). Chính khóa API này, chứ không phải mật khẩu tài khoản, là thứ container Docker dùng để xác thực.
+Đăng nhập Repocket và mở **Bandwidth sharing** (Chia sẻ băng thông). Sao chép **API key** (Khóa API) hiển thị dưới **Use this API key with Docker** (Dùng khóa API này với Docker). Chính khóa API này, chứ không phải mật khẩu tài khoản, là thứ container Docker dùng để xác thực.
 
 ### 3. Triển khai bằng CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ Trong giao diện web CashPilotClub, mở **Catalog** (Danh mục) và nhấn **
 Container Repocket được khởi động với mật khẩu hoặc bất kỳ giá trị sai nào khác trong `RP_API_KEY` sẽ ghi lỗi 403 `Access denined.` vào nhật ký (chính tả đó là của Repocket), thoát, rồi Docker khởi động lại nó. Thay đổi image CashPilotClub hoặc khởi động lại container không làm thay đổi môi trường của nó, nên cách duy nhất để thoát là tạo container mới:
 
 1. Mở Repocket trên bảng điều khiển và nhấn **Remove** (Xóa). Không có gì bị mất: Repocket giữ số dư và thiết bị của bạn ở phía dịch vụ.
-2. Triển khai lại Repocket và nhập khóa API từ [trang Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). CashPilotClub hiện từ chối giá trị cũ đã ghi, nên việc triển khai lại không thể khôi phục giá trị đó.
+2. Triển khai lại Repocket và nhập khóa API từ trang **Bandwidth sharing** trong bảng điều khiển Repocket của bạn. CashPilotClub hiện từ chối giá trị cũ đã ghi, nên việc triển khai lại không thể khôi phục giá trị đó.
 3. Kiểm tra nhật ký và số lần khởi động lại của container sau một phút để xác nhận nó kết nối được.
 
 ## Cấu hình Docker { #docker-configuration }

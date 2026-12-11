@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **类别：** 带宽共享 | **状态：** 活跃
 >
-> **网站：** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **网站：** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>推荐链接：CashPilotClub 维护者可能会从中获得佣金。</small>
 
@@ -29,17 +29,17 @@ Traffmonetizer 让你通过与经过验证的企业共享带宽，将自己的�
 
 最低 $10。不再提供 PayPal。请先在个人资料中保存一种付款方式：Solana 或 TON 上的 USDT（手续费最低）、Arbitrum（手续费较低）或 Tron TRC20（网络手续费较高），或者 $1,000 起的银行转账。首次保存的地址会立即生效；之后更改地址需要通过电子邮件确认。首次提现前，仪表板可能会要求提供即时通讯联系方式（WhatsApp、Telegram 或 Skype）。每次申请只支付整数美元，美分部分会留在余额中。
 
-## 域名迁移至 traffmonetizer.io（2026 年 11 月） { #domain-move-to-traffmonetizerio-november-2026 }
+## 域名迁移（2026 年 11 月） { #domain-move-to-traffmonetizerio-november-2026 }
 
-2026 年 11 月 2 日，traffmonetizer.com 停止解析：注册商暂停了该域名。Traffmonetizer 将网站、仪表板和 API 迁至 traffmonetizer.io，于 11 月 3 日通过电子邮件宣布此事，并在同一天发布了新的 `traffmonetizer/cli_v2` 镜像。使用旧镜像的容器会不断记录 `Status: [any ip] - disconnected`，且没有任何收益。
+2026 年 11 月 2 日，旧域名停止解析：注册商冻结了该域名。Traffmonetizer 将网站、仪表板和 API 迁移到一个新域名，于 11 月 3 日通过电子邮件宣布，并在同一天发布了新的 `traffmonetizer/cli_v2` 镜像。使用旧镜像的容器会持续记录 `Status: [any ip] - disconnected`，不会产生任何收益。
 
 如果你在迁移前运行过 Traffmonetizer：
 
 1. **从 VPS 和服务器上删除容器。** 不要在 VPS 或服务器上运行 Traffmonetizer。如果它已经在那里运行，请在 CashPilotClub 中删除该容器。
 2. **仅在住宅工作节点上重新部署。** 在每个具有住宅 IP 的工作节点上，打开 CashPilotClub 中的 Traffmonetizer 行，不做任何更改，直接重新部署。部署会拉取新镜像，并保留你的令牌和设备名称。随后，`docker logs cashpilot-traffmonetizer` 应显示 `connected`。你当前的令牌仍可继续供容器使用。
-3. **如果收益采集器令牌被拒绝，请更换它。** 我们从 app.traffmonetizer.com 复制的令牌在新 API 上收到了 `401 Unauthorized`，而从新仪表板获取的新令牌立即生效。如果 CashPilotClub 报告你的 Traffmonetizer 令牌被拒绝，请登录 [app.traffmonetizer.io](https://app.traffmonetizer.io)，按照设置步骤第 2 步复制 `authToken`，然后粘贴到 **Settings → Earnings collection** 下。
+3. **如果收益采集器的令牌被拒绝，请更换它。** 我们从旧仪表板复制的令牌从新 API 收到 `401 Unauthorized`，而从新仪表板获取的新令牌立即可用。如果 CashPilotClub 报告你的 Traffmonetizer 令牌被拒绝，请登录你的 Traffmonetizer 仪表板，按设置第 2 步复制 `authToken`，然后粘贴到 **Settings → Earnings collection** 下。
 
-账户、余额和设备均原样迁移。你的旧推荐链接会随旧域名一起失效；`https://traffmonetizer.io/?aff=<your code>` 的工作方式相同。
+账户、余额和设备都已原样迁移。旧域名上的推荐链接已失效。如果你分享自己的 Traffmonetizer 推荐链接，请保留你的 `?aff=<your code>` 部分，只把域名改为当前域名，也就是下方注册链接使用的域名。
 
 ## 要求 { #requirements }
 
@@ -62,7 +62,7 @@ Traffmonetizer 让你通过与经过验证的企业共享带宽，将自己的�
 
 ### 2. 获取凭据 { #2-get-your-credentials }
 
-登录 [app.traffmonetizer.io](https://app.traffmonetizer.io)，按 F12，打开 **Application → Local Storage → https://app.traffmonetizer.io**，复制 `authToken` 的值。CashPilotClub 的收益采集器在 **Settings → Earnings collection** 下使用同一个令牌。
+登录你的 Traffmonetizer 仪表板，按 F12，打开 **Application → Local Storage → Traffmonetizer 仪表板的条目**，复制 `authToken` 的值。CashPilotClub 的收益采集器在 **Settings → Earnings collection** 下使用同一个令牌。
 
 ### 3. 使用 CashPilotClub 部署 { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Traffmonetizer 让你通过与经过验证的企业共享带宽，将自己的�
 
 | 变量 | 标签 | 必填 | 机密 | 说明 |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | 是 | 是 | 浏览器中 app.traffmonetizer.io 的 Local Storage 里的 `authToken` 值 |
+| `TRAFFMONETIZER_TOKEN` | Token | 是 | 是 | 当前仪表板在你浏览器 Local Storage 中的 `authToken` 值 |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | 否 | 否 | 仪表板中显示的设备管理名称（默认：`cashpilot-{hostname}`） |
+| `HOME` | Data folder | 否 | 否 | 代理在数据卷中保存设备 ID 的位置。保持不变（默认：`/var/lib/tm`） |
+
+### 设备 ID { #device-id }
+
+代理把设备 ID 保存在 `$HOME/.config/traffmonetizer/cli_device_ids.json` 中。CashPilotClub 设置 `HOME=/var/lib/tm` 并在那里挂载 `traffmonetizer-data` 卷，与 Traffmonetizer 自己的 [Docker Hub 页面](https://hub.docker.com/r/traffmonetizer/cli_v2)的做法相同，因此设备在镜像更新和重新部署后仍保留其 ID。工作节点上的每个额外副本都有自己的卷（`traffmonetizer-data-2`、`-3`、...）和自己的设备 ID。移除副本会同时移除它的卷。
+
+在该卷出现之前部署的副本把 ID 保存在容器本身中，因此每次更新都会注册一台新设备。升级后的第一次重新部署会创建这些卷，每个副本会作为新设备注册一次。之后它会保留自己的 ID。如果你想让列表保持整洁，请在 Traffmonetizer 仪表板中移除旧的离线设备。

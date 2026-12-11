@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **ウェブサイト:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -43,7 +43,7 @@ URnetwork は、分散型の VPN・帯域共有ネットワークです。コミ
 
 ### 2. 認証情報を取得する { #2-get-your-credentials }
 
-プロバイダーは、通常の URnetwork アカウント、つまり [ur.io](https://ur.io)で使うメールアドレスとパスワードでログインします。アカウントが必要ですか? [ur.io](https://ur.io/c?bonus=1Q3G19)で登録してください。Google または Apple のサインインでアカウントを作成した場合は、先にパスワードを設定してください。ヘッドレスのプロバイダーには SSO フローを実行するブラウザーがありません。
+プロバイダーは、URnetwork アカウントのメールアドレスとパスワードでサインインします。アカウントが必要ですか? [URnetwork](https://ur.io/c?bonus=1Q3G19)で登録してください。Google または Apple のサインインでアカウントを作成した場合は、先にパスワードを設定してください。ヘッドレスのプロバイダーには SSO フローを実行するブラウザーがありません。
 
 ### 3. CashPilotClub でデプロイする { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ CashPilotClub の Web UI で **Catalog**(カタログ)を開き、**URnetwork** 
 
 URnetwork はプロバイダーに Bittensor サブネット 25 のトークンである SN25α で支払います。Settlement v2 のクレジットは有効期限なく蓄積されます。
 
-1. [ur.io/app/account/earnings](https://ur.io/app/account/earnings)にサインインします。pay.ur.io ポータルは支払いではなくサブスクリプション用です。
+1. URnetwork アカウントにサインインし、**Earnings**(収益)を開きます。サブスクリプションポータルはサブスクリプションの支払いを扱います。
 2. Bittensor coldkey をリンクし、支払いへの同意を行います。
 3. 自動支払いを待つか、ページで受け取り資格があると表示されたら **Claim now**(今すぐ受け取る)を使います。どちらの場合もネットワーク手数料は URnetwork が負担します。
 
@@ -70,5 +70,5 @@ URnetwork はプロバイダーに Bittensor サブネット 25 のトークン�
 
 | 変数 | ラベル | 必須 | シークレット | 説明 |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | はい | いいえ | URnetwork アカウントのメールアドレス(ur.io のログイン) |
+| `UR_USER_AUTH` | Email | はい | いいえ | URnetwork アカウントのメールアドレス |
 | `UR_PASSWORD` | Password | はい | はい | URnetwork アカウントのパスワード(スペースなし)。`auth-provide` が使用し、セッションはボリュームに保持されます |

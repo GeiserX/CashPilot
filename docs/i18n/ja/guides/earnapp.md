@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **ウェブサイト:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -84,14 +84,14 @@ CashPilotClub の Web UI で **Catalog**(カタログ)を開き、**EarnApp** �
 実行されてトラフィックも流しますが、EarnApp はその収益をあなたではなくデバイスに
 計上します。残高が変わらないため、ノードが何も稼いでいないように見えます。
 
-ブラウザーで EarnApp にサインインした状態で、デバイスごとに次のアドレスを 1 回開きます。
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-ページに "Device successfully linked" と表示されるはずです。コンテナのログにも、起動のたびに
-同じアドレスが出力されます(`docker logs cashpilot-earnapp`)。
+デプロイ後、CashPilotClub はデプロイ結果にデバイスのリンクを表示します。
+コンテナのログでも確認できます(`docker logs cashpilot-earnapp`)。
+プロキシ経由のコピーは独自の UUID を持ち、`cashpilot-earnapp-p<proxy id>` として動くため、
+そのリンクはそのコンテナのログにあります(`docker logs cashpilot-earnapp-p<proxy id>`)。
+Docker はコンテナの起動時からの各ログを保持するため、デプロイ結果が消えた後も
+リンクはそこに残ります。
+EarnApp にサインインした状態で、デバイスごとにリンクを 1 回開きます。ページに
+"Device successfully linked" と表示されるはずです。
 
 確認するには、EarnApp ダッシュボードで **Passive income**(不労所得)を開きます。実行している
 すべてのデバイスが一覧にあるはずです。1 つでも欠けていれば、まだリンクされていません。

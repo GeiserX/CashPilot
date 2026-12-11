@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Website:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
 ## Paglalarawan { #description }
 
-Binibigyan ka ng Bytelixir ng paraan para kumita nang passive sa pamamagitan ng pagbabahagi ng hindi ginagamit na internet bandwidth. Windows at Android lang ang suportado: sinasabi ng opisyal na FAQ na walang planong Linux o Docker client, hindi suportado ang iOS, at hindi iniaalok ang macOS. Malaki ang pagkakaiba-iba ng kita ayon sa lokasyon. May web dashboard sa dash.bytelixir.com para sa pagsubaybay. Walang available na Docker image.
+Binibigyan ka ng Bytelixir ng paraan para kumita nang passive sa pamamagitan ng pagbabahagi ng hindi ginagamit na internet bandwidth. Windows at Android lang ang suportado: sinasabi ng opisyal na FAQ na walang planong Linux o Docker client, hindi suportado ang iOS, at hindi iniaalok ang macOS. Malaki ang pagkakaiba-iba ng kita ayon sa lokasyon. Subaybayan ang kita mo sa iyong Bytelixir dashboard. Walang available na Docker image.
 
 ## Mga tantya ng kita { #earning-estimates }
 
@@ -47,14 +47,13 @@ Mag-sign up sa [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ).
 
 ### 2. I-install ang app { #2-install-the-app }
 
-I-download ang Windows o Android app mula sa seksyong **Download** ng iyong dashboard sa
-[dash.bytelixir.com](https://dash.bytelixir.com); iyon lang ang mga suportadong platform,
-at sinasabi ng opisyal na FAQ na walang planong Linux o Docker client.
+Buksan ang **Download** sa iyong Bytelixir dashboard para makuha ang Windows o Android app.
+Sinasabi ng opisyal na FAQ na walang plano ang Bytelixir para sa Linux o Docker client.
 
 ### 3. Subaybayan ang kita sa CashPilotClub { #3-track-earnings-in-cashpilot }
 
 Walang container na ide-deploy; sinusubaybayan ng CashPilotClub ang kita ng Bytelixir sa pamamagitan ng iyong
-dashboard session. Mag-log in sa dash.bytelixir.com nang naka-tick ang **Remember Me**, pindutin ang F12 →
+dashboard session. Mag-log in sa Bytelixir nang naka-tick ang **Remember Me**, pindutin ang F12 →
 Application → Cookies, at i-paste ang tatlong value sa **Settings → Earnings collection**:
 `bytelixir_session`, `remember_web_…` at `XSRF-TOKEN`. Nag-e-expire ang session cookie lang nang mga dalawang oras
 pagkatapos mo itong kopyahin; tumatagal ng mga isang taon ang `remember_web` cookie at ito ang

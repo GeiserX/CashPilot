@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Trang web:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
 ## Mô tả { #description }
 
-Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và tiền mã hóa. Không có image Docker chính thức; ứng dụng máy tính Windows và ứng dụng Android là các ứng dụng khách. Dịch vụ hoạt động tại bytebenefit.io. Tên miền bytebenefit.com cũ đã bị bỏ và hiện được đăng bán trên một sàn giao dịch tên miền, đó là lý do hướng dẫn này từng liệt kê dịch vụ là đã ngừng hoạt động.
+Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và tiền mã hóa. Không có image Docker chính thức; ứng dụng máy tính Windows và ứng dụng Android là các ứng dụng khách.
 
 ## Ước tính thu nhập { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và t
 |--------|-------|
 | Mức rút tối thiểu | $3, tùy các lựa chọn trong tài khoản của bạn |
 | Tần suất rút tiền | Khi có yêu cầu |
-| Phương thức thanh toán | [PayPal, tiền mã hóa](https://bytebenefit.io/paid-surveys) |
+| Phương thức thanh toán | PayPal, tiền mã hóa |
 
-[Thông tin rút tiền của Bytebenefit](https://bytebenefit.io/payouts) hướng bạn đến bảng điều khiển để xem các lựa chọn và ngưỡng hiện tại.
+Xem [hướng dẫn rút tiền của Bytebenefit](https://bytebenefit.io/payouts) để biết cách rút tiền hoạt động. Kiểm tra bảng điều khiển của bạn để xem các lựa chọn và ngưỡng hiện tại.
 
 > Không có image Docker. Chỉ có ứng dụng máy tính Windows và ứng dụng Android.
 

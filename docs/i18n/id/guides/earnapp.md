@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Situs web:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -86,14 +86,14 @@ Langkah ini mudah terlewat, dan Anda kehilangan uang jika melewatkannya. Node ya
 tetap berjalan dan membawa lalu lintas, tetapi EarnApp mencatat penghasilannya untuk perangkat, bukan untuk
 Anda. Saldo Anda tidak bergerak, sehingga seolah-olah node itu tidak menghasilkan apa pun.
 
-Saat masih login ke EarnApp di browser Anda, buka alamat ini sekali untuk setiap perangkat:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Halaman itu seharusnya menampilkan "Device successfully linked" (Perangkat berhasil ditautkan). Log kontainer mencetak alamat yang sama
-pada setiap start (`docker logs cashpilot-earnapp`).
+Setelah Anda melakukan deploy, CashPilotClub menampilkan tautan perangkat di hasil deploy.
+Anda juga dapat menemukannya di log kontainer (`docker logs cashpilot-earnapp`).
+Salinan yang berjalan lewat proxy punya UUID sendiri dan berjalan sebagai `cashpilot-earnapp-p<proxy id>`, jadi
+tautannya ada di log kontainer itu (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker menyimpan setiap log sejak kontainer dimulai, jadi tautan itu masih ada
+setelah hasil deploy hilang.
+Buka tautan itu sekali untuk setiap perangkat saat masih login ke EarnApp. Halaman itu seharusnya
+menampilkan "Device successfully linked" (Perangkat berhasil ditautkan).
 
 Untuk memeriksa, buka **Passive income** (Penghasilan pasif) di dasbor EarnApp. Setiap perangkat yang Anda jalankan seharusnya ada dalam
 daftar. Jika satu perangkat tidak ada, perangkat itu belum ditautkan. Menautkannya belakangan tidak masalah: penghasilan yang diperoleh

@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Trang web:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) là một mạng VPN và proxy phi tập trung xâ
 | Tần suất rút tiền | Tự động quyết toán on-chain mỗi khi nút có 5 MYST chưa quyết toán |
 | Phương thức thanh toán | Tiền mã hóa |
 
-> Thu nhập bằng token MYST. IP dân cư kiếm được nhiều hơn đáng kể. WebUI của nút ở cổng 4449 để quản lý, chỉ được công bố trên máy chạy nút (127.0.0.1); từ máy khác, trước tiên hãy mở một đường hầm SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, rồi truy cập `http://127.0.0.1:4449`), hoặc đặt một reverse proxy phía trước (xem **Địa chỉ WebUI** bên dưới). Chấp nhận VPS. Quan trọng: sau lần chạy đầu, hãy đặt ví thụ hưởng (quyết toán) qua WebUI hoặc CLI của nút sao cho khớp với tài khoản mystnodes.com của bạn -- việc này liên kết thu nhập on-chain với bảng điều khiển đám mây.
+> Thu nhập bằng token MYST. IP dân cư kiếm được nhiều hơn đáng kể. WebUI của nút ở cổng 4449 để quản lý, chỉ được công bố trên máy chạy nút (127.0.0.1); từ máy khác, trước tiên hãy mở một đường hầm SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, rồi truy cập `http://127.0.0.1:4449`), hoặc đặt một reverse proxy phía trước (xem **Địa chỉ WebUI** bên dưới). Chấp nhận VPS. Quan trọng: sau lần chạy đầu, hãy đặt ví thụ hưởng (quyết toán) qua WebUI hoặc CLI của nút sao cho khớp với tài khoản MystNodes của bạn -- việc này liên kết thu nhập on-chain với bảng điều khiển đám mây.
 
 > **Một nút trên mỗi IP công khai.** Mysterium thực thi nghiêm ngặt giới hạn một nút đang hoạt động trên mỗi địa chỉ IP công khai. Các nút bổ sung trên cùng IP hiển thị là ngoại tuyến và không kiếm được gì. Không chạy trên điện thoại nếu đã có nút Docker chạy trên cùng mạng. Dùng các IP công khai riêng (ví dụ WAN kép, các vị trí khác nhau) cho các nút bổ sung. Fleet cảnh báo trước khi nút thứ hai được triển khai sau một địa chỉ đã có nút.
 
@@ -465,7 +465,7 @@ chain `DOCKER-USER`, hoặc chuyển tiếp nó trên hypervisor. Đường hầ
 (`ssh -L 4449:127.0.0.1:4449 <host>`, rồi truy cập `http://127.0.0.1:4449`)
 tránh được cả hai.
 
-Nút **Node settings** (Cài đặt nút) trên my.mystnodes.com liên kết tới IP cục bộ mà nút
+Nút **Node settings** (Cài đặt nút) trong bảng điều khiển MystNodes liên kết tới IP cục bộ mà nút
 báo cáo. Với nút trên bridge của CashPilotClub, đó thường là địa chỉ
 nội bộ của container, nên nút này không thể mở WebUI. Hãy dùng đường hầm SSH
 thay thế ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

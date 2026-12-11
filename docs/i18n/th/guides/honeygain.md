@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **หมวดหมู่:** การแบ่งปันแบนด์วิดท์ | **สถานะ:** ใช้งานอยู่
 >
-> **เว็บไซต์:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **เว็บไซต์:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>ลิงก์แนะนำ: ผู้ดูแล CashPilotClub อาจได้รับค่าคอมมิชชันจากลิงก์นี้</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. รับข้อมูลรับรอง { #2-get-your-credentials }
 
-คอนเทนเนอร์เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่คุณใช้ที่ dashboard.honeygain.com ตัวเก็บรายได้ของ CashPilotClub ใช้ข้อมูลเดียวกันทั้งสองอย่างใน **Settings → Earnings collection**
+คอนเทนเนอร์เข้าสู่ระบบด้วยอีเมลและรหัสผ่านของบัญชี Honeygain ของคุณ ตัวเก็บรายได้ของ CashPilotClub ใช้ข้อมูลเดียวกันทั้งสองอย่างใน **Settings → Earnings collection**
 
 ### 3. ติดตั้งใช้งานด้วย CashPilotClub { #3-deploy-with-cashpilot }
 

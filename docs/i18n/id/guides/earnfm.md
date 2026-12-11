@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Kategori:** Berbagi bandwidth | **Status:** Aktif
 >
-> **Situs web:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Situs web:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
@@ -48,7 +48,7 @@ Daftar di [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 ### 2. Dapatkan kunci API Anda { #2-get-your-api-key }
 
-Setelah mendaftar, buka [app.earn.fm](https://app.earn.fm) > Account Settings dan salin kunci API UUID Anda.
+Setelah mendaftar, buka **Account Settings** di dasbor Earn.fm Anda dan salin kunci API UUID Anda.
 
 ### 3. Terapkan dengan CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm juga menawarkan tingkat pemasok bernama **Fleetshare** untuk armada yang
 
 | Variabel | Label | Wajib | Rahasia | Deskripsi |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key (Kunci API) | Ya | Ya | Kunci API UUID dari app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key (Kunci API) | Ya | Ya | Kunci API UUID dari **Account Settings** di dasbor Earn.fm Anda |

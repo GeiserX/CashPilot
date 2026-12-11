@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **カテゴリー:** 帯域共有 | **ステータス:** 提供中
 >
-> **ウェブサイト:** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **ウェブサイト:** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
@@ -29,17 +29,17 @@ Traffmonetizer は、認証済みの企業と帯域を共有することで、�
 
 最低 $10 です。PayPal は現在提供されていません。最初にプロフィールで支払い方法を 1 つ保存してください: Solana または TON 上の USDT(手数料が最安)、Arbitrum(手数料が安い)もしくは Tron TRC20(ネットワーク手数料が高い)、または $1,000 からの銀行振込です。最初に保存したアドレスはすぐに適用されます。後で変更するにはメールでの確認が必要です。初回の出金前に、ダッシュボードでメッセンジャーの連絡先(WhatsApp、Telegram、Skype)を求められる場合があります。リクエストでは整数ドルが支払われ、セントは残高に残ります。
 
-## traffmonetizer.io へのドメイン移行(2026 年 11 月) { #domain-move-to-traffmonetizerio-november-2026 }
+## ドメインの移行(2026 年 11 月) { #domain-move-to-traffmonetizerio-november-2026 }
 
-2026 年 11 月 2 日に traffmonetizer.com の名前解決が停止しました。レジストラーがドメインを保留にしたためです。Traffmonetizer はウェブサイト、ダッシュボード、API を traffmonetizer.io に移行し、11 月 3 日にメールで発表するとともに、同日に新しい `traffmonetizer/cli_v2` イメージを公開しました。古いイメージのコンテナは `Status: [any ip] - disconnected` を記録し続け、収益は発生しません。
+2026 年 11 月 2 日、旧ドメインが名前解決できなくなりました。レジストラがドメインを保留にしたためです。Traffmonetizer は Web サイト、ダッシュボード、API を新しいドメインに移し、11 月 3 日にメールで告知し、同じ日に新しい `traffmonetizer/cli_v2` イメージを公開しました。古いイメージのコンテナは `Status: [any ip] - disconnected` を記録し続け、何も稼ぎません。
 
 移行前から Traffmonetizer を実行していた場合:
 
 1. **VPS とサーバーからコンテナを削除してください。** Traffmonetizer を VPS やサーバーで実行しないでください。すでにそこで実行している場合は、CashPilotClub でコンテナを削除します。
 2. **住宅用 IP のワーカーでのみ再デプロイしてください。** 住宅用 IP を持つ各ワーカーで CashPilotClub の Traffmonetizer の行を開き、何も変更せずに再デプロイします。デプロイにより新しいイメージが取得され、トークンとデバイス名は保持されます。その後、`docker logs cashpilot-traffmonetizer` に `connected` と表示されるはずです。現在のトークンはそのコンテナで引き続き使えます。
-3. **収益コレクターのトークンが拒否される場合は置き換えてください。** app.traffmonetizer.com からコピーしていたトークンは新しい API から `401 Unauthorized` を受け取りましたが、新しいダッシュボードで取得した新しいトークンはすぐに機能しました。CashPilotClub が Traffmonetizer トークンを拒否したと報告する場合は、[app.traffmonetizer.io](https://app.traffmonetizer.io)にログインし、セットアップのステップ 2 と同じように `authToken` をコピーして、**Settings → Earnings collection**(設定 → 収益の収集)に貼り付けてください。
+3. **収益コレクターのトークンが拒否されたら置き換えます。** 旧ダッシュボードからコピーしたトークンは新しい API から `401 Unauthorized` を受け取りましたが、新しいダッシュボードから取得した新しいトークンはすぐに機能しました。CashPilotClub が Traffmonetizer のトークンが拒否されたと報告したら、Traffmonetizer のダッシュボードにサインインし、セットアップのステップ 2 と同じように `authToken` をコピーして、**Settings → Earnings collection**(設定 → 収益の収集)に貼り付けてください。
 
-アカウント、残高、デバイスは変更なく引き継がれました。古い紹介リンクは古いドメインとともに使えなくなります。`https://traffmonetizer.io/?aff=<your code>` は同じように機能します。
+アカウント、残高、デバイスはそのまま引き継がれました。旧ドメインの紹介リンクは機能しなくなりました。自分の Traffmonetizer 紹介リンクを共有している場合は、`?aff=<your code>` の部分はそのままにして、ドメインだけを現在のもの、つまり下の登録リンクと同じドメインに変えてください。
 
 ## 要件 { #requirements }
 
@@ -62,7 +62,7 @@ Traffmonetizer は、認証済みの企業と帯域を共有することで、�
 
 ### 2. 認証情報を取得する { #2-get-your-credentials }
 
-[app.traffmonetizer.io](https://app.traffmonetizer.io)にログインし、F12 を押して **Application → Local Storage → https://app.traffmonetizer.io** を開き、`authToken` の値をコピーします。CashPilotClub の収益コレクターは、**Settings → Earnings collection**(設定 → 収益の収集)で同じトークンを使います。
+Traffmonetizer のダッシュボードにサインインし、F12 を押して **Application → Local Storage → Traffmonetizer ダッシュボードの項目** を開き、`authToken` の値をコピーします。CashPilotClub の収益コレクターは、**Settings → Earnings collection**(設定 → 収益の収集)で同じトークンを使います。
 
 ### 3. CashPilotClub でデプロイする { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Traffmonetizer は、認証済みの企業と帯域を共有することで、�
 
 | 変数 | ラベル | 必須 | シークレット | 説明 |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | はい | はい | ブラウザーの app.traffmonetizer.io の Local Storage にある `authToken` の値 |
+| `TRAFFMONETIZER_TOKEN` | Token | はい | はい | 現在のダッシュボードについて、ブラウザーの Local Storage にある `authToken` の値 |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | いいえ | いいえ | デバイス管理用にダッシュボードに表示される名前(既定: `cashpilot-{hostname}`) |
+| `HOME` | Data folder | いいえ | いいえ | エージェントがデータボリューム内でデバイス ID を保存する場所。変更しないでください(既定: `/var/lib/tm`) |
+
+### デバイス ID { #device-id }
+
+エージェントはデバイス ID を `$HOME/.config/traffmonetizer/cli_device_ids.json` に保存します。CashPilotClub は Traffmonetizer 自身の [Docker Hub ページ](https://hub.docker.com/r/traffmonetizer/cli_v2)と同じように `HOME=/var/lib/tm` を設定し、そこに `traffmonetizer-data` ボリュームをマウントします。そのため、デバイスはイメージの更新や再デプロイの後も ID を保ちます。ワーカー上の追加コピーはそれぞれ専用のボリューム(`traffmonetizer-data-2`、`-3`、...)と専用のデバイス ID を持ちます。コピーを削除すると、そのボリュームも削除されます。
+
+ボリュームができる前にデプロイされたコピーは ID をコンテナ自体に保存していたため、更新のたびに新しいデバイスが登録されていました。アップグレード後の最初の再デプロイでボリュームが作られ、各コピーは一度だけ新しいデバイスとして登録されます。その後は ID を保ちます。一覧を整理したい場合は、Traffmonetizer のダッシュボードで古いオフラインのデバイスを削除してください。

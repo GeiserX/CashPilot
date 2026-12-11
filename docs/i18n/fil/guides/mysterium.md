@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Kategorya:** Pagbabahagi ng bandwidth | **Status:** Aktibo
 >
-> **Website:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Website:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
@@ -21,7 +21,7 @@ Ang MystNodes (Mysterium Network) ay isang decentralized VPN at proxy network na
 | Dalas ng payout | Awtomatikong on-chain settlement tuwing may 5 MYST na hindi pa nase-settle ang isang node |
 | Mga paraan ng pagbabayad | Crypto |
 
-> Kita sa MYST token. Mas malaki nang malaki ang kita ng mga residential IP. Node WebUI sa port 4449 para sa pamamahala, inilalathala lang sa makinang pinagtakbuhan nito (127.0.0.1); mula sa ibang makina, magbukas muna ng SSH tunnel (`ssh -L 4449:127.0.0.1:4449 <host>`, pagkatapos mag-browse sa `http://127.0.0.1:4449`), o maglagay ng reverse proxy sa harap (tingnan ang **WebUI address** sa ibaba). Tinatanggap ang VPS. Mahalaga: pagkatapos ng unang takbo, itakda ang iyong beneficiary (settlement) wallet sa pamamagitan ng node WebUI o CLI para tumugma sa iyong mystnodes.com account -- nagli-link nito ng on-chain na kita sa iyong cloud dashboard.
+> Kita sa MYST token. Mas malaki nang malaki ang kita ng mga residential IP. Node WebUI sa port 4449 para sa pamamahala, inilalathala lang sa makinang pinagtakbuhan nito (127.0.0.1); mula sa ibang makina, magbukas muna ng SSH tunnel (`ssh -L 4449:127.0.0.1:4449 <host>`, pagkatapos mag-browse sa `http://127.0.0.1:4449`), o maglagay ng reverse proxy sa harap (tingnan ang **WebUI address** sa ibaba). Tinatanggap ang VPS. Mahalaga: pagkatapos ng unang takbo, itakda ang iyong beneficiary (settlement) wallet sa pamamagitan ng node WebUI o CLI para tumugma sa iyong MystNodes account -- nagli-link nito ng on-chain na kita sa iyong cloud dashboard.
 
 > **Isang node bawat pampublikong IP.** Mahigpit na ipinapatupad ng Mysterium ang isang aktibong node bawat pampublikong IP address. Ipapakitang offline ang mga karagdagang node sa parehong IP at walang kinikita ang mga ito. Huwag magpatakbo sa phone kung may Docker node nang tumatakbo sa parehong network. Gumamit ng magkahiwalay na pampublikong IP (hal. dual WAN, magkaibang lokasyon) para sa mga karagdagang node. Nagbabala ang Fleet bago ma-deploy ang pangalawang node sa likod ng address na mayroon nang isa.
 
@@ -463,7 +463,7 @@ nakalathala roon ang 4449, may firewall pa rin sa path na nagda-drop dito: payag
 (`ssh -L 4449:127.0.0.1:4449 <host>`, pagkatapos mag-browse sa `http://127.0.0.1:4449`)
 ang dalawa.
 
-Nagli-link ang button na **Node settings** sa my.mystnodes.com sa lokal na IP na iniulat ng node.
+Nagli-link ang button na **Node settings** sa MystNodes dashboard sa lokal na IP na iniulat ng node.
 Para sa node sa bridge ng CashPilotClub, karaniwang panloob na address ng container iyon,
 kaya hindi mabuksan ng button ang WebUI. Gumamit na lang ng SSH tunnel
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Danh mục:** Chia sẻ băng thông | **Trạng thái:** Đang hoạt động
 >
-> **Trang web:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Trang web:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
@@ -49,7 +49,7 @@ Tối thiểu $20 (20.000 credit). Có hai lựa chọn: PayPal qua Tipalti, ph�
 
 ### 2. Lấy thông tin đăng nhập { #2-get-your-credentials }
 
-Container đăng nhập bằng email và mật khẩu bạn dùng tại dashboard.honeygain.com. Bộ thu thập thu nhập của CashPilotClub dùng cùng hai thông tin này, trong **Settings → Earnings collection** (Cài đặt → Thu thập thu nhập).
+Container đăng nhập bằng email và mật khẩu tài khoản Honeygain của bạn. Bộ thu thập thu nhập của CashPilotClub dùng cùng hai thông tin này, trong **Settings → Earnings collection** (Cài đặt → Thu thập thu nhập).
 
 ### 3. Triển khai bằng CashPilotClub { #3-deploy-with-cashpilot }
 
