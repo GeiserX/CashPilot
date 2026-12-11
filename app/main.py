@@ -14493,9 +14493,18 @@ async def api_collectors_meta(request: Request) -> list[dict[str, Any]]:
     # app/'. Kept in app/ they also drifted out of reach of anyone editing
     # the service they describe.
     meta = []
+    saved: dict[str, str] | None = None
     for slug in sorted(COLLECTOR_MAP.keys()):
         args = _COLLECTOR_ARGS.get(slug, [])
         svc = catalog.get_service(slug)
+        if svc and svc.get("status") in _UNDEPLOYABLE_STATUSES:
+            # A dead or dropped provider stays only for someone who already
+            # saved its login, so they can still read what is left to cash out.
+            # Nobody new is asked to set it up.
+            if saved is None:
+                saved = await database.get_config() or {}
+            if not any(saved.get(f"{slug}_{arg.lstrip('?')}") for arg in args):
+                continue
         name = svc.get("name", slug) if svc else slug
         fields = []
         for arg in args:
