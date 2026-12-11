@@ -87,7 +87,7 @@ The example uses invented amounts.
 | Fee Amount, Fee Currency | Blank. CashPilotClub does not record fees. |
 | Net Worth Amount, Net Worth Currency | The value in the currency you selected. If that rate is missing, the value is in USD. Both are blank when the coin had no price, and Koinly then uses its own price. A monthly row has a value only when every reading in it has a value in the same currency. |
 | Tag | mining for mining services, reward for DePIN services, and other income for bandwidth, storage and compute services. Koinly counts all three as income. |
-| Description | CashPilotClub, the service ID, and the payout method or the month that the row covers, from its first to its last day. |
+| Description | `CashPilot:`, the service ID, and the payout method or the month that the row covers, from its first to its last day. |
 | TxHash | Blank. CashPilotClub does not record transaction hashes. |
 
 Koinly prices a tax report by the number of transactions in a tax year: up to 100, 1,000, 3,000 or 10,000. [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) Earnings readings arrive about once a day for each service, so one row per reading puts 10 services at about 3,650 rows a year. For this reason, the accrual file has one row for each month, service, coin and kind: about 120 rows a year for 10 services. Each reading gets the value of its own day before CashPilotClub adds it to the month. When every reading has a value, the month's total value is therefore the same as in the CashPilotClub CSV. The cost is the date: Koinly sees the coins arrive on the last day of the month. Use the CashPilotClub CSV if you must report each receipt on its own day.
