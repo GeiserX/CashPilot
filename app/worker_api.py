@@ -66,6 +66,7 @@ from app import (
     state_backup,
     step_up,
     version,
+    vpn_config,
     wallet_seed,
 )
 from app.constants import (
@@ -78,9 +79,11 @@ from app.constants import (
 from app.i18n import LocaleMiddleware, t
 
 try:
+    from app import catalog as _catalog
     from app.catalog import get_services as _catalog_get_services
 except ImportError:
     # Worker image may not include the catalog module in some builds.
+    _catalog = None  # type: ignore[assignment]
     _catalog_get_services = None  # type: ignore[assignment]
 
 logging.basicConfig(
@@ -873,10 +876,15 @@ async def _send_heartbeat() -> None:
     # Every deploy this worker runs ends by DEPLOY_DEADLINE_SECONDS, so the UI
     # may let go of the ids of one it got no answer for (main._settle_pending_identities).
     features.extend(("deploy_deadline", "expected_container"))
+    # Takes copy N of a docker.volume_per_copy service on its own <volume>-N
+    # (catalog.copy_volume_name); an older worker refuses any copy with volumes.
+    features.append("copy_volumes")
     if docker_ok:
         # Takes POST /api/containers/{slug}/image-check and settle_seconds on a
         # deploy, so the UI can update an earner's image (app/image_updates.py).
         features.append("image_updates")
+        # Takes a proxy of kind wireguard (app/vpn_config.py, tunnel/cp-tunnel).
+        features.append("proxy_wireguard")
     # Keeps a catalog seed_file wallet in the node's own volume, never in its
     # env, and makes or takes one on deploy (app/wallet_seed.py). The UI sends
     # a new seed-file deploy to no other worker.
@@ -1609,15 +1617,25 @@ def jsonable_errors(errors: Any) -> Any:
 def _docker_access_text() -> str:
     if not orchestrator.proxied():
         return "direct socket (root on this host)"
-    mixed = orchestrator.raw_socket_mounted()
-    text = (
-        f"socket proxy, but {orchestrator.RAW_SOCKET} is also mounted: remove that path from the worker"
-        if mixed
-        else "socket proxy"
-    )
+    mixed = orchestrator.raw_socket_usable()
+    # A socket the worker's user cannot open: worth a note, but the proxy is
+    # still what protects, so the note goes after the proxy's own sentence.
+    note = ""
+    if mixed:
+        text = f"socket proxy, but {orchestrator.RAW_SOCKET} is also mounted: remove that path from the worker"
+    else:
+        text = "socket proxy"
+        if orchestrator.raw_socket_mounted():
+            note = (
+                f"{orchestrator.RAW_SOCKET} is in this container, but the worker's user cannot open it."
+                " If your install lets you, remove that path from the worker's container."
+            )
     if fix := orchestrator.proxy_policy_fix():
-        return f"{text}{'. And' if mixed else ':'} {orchestrator.proxy_policy_fix_text(fix)}"
-    return text
+        fix_text = orchestrator.proxy_policy_fix_text(fix)
+        if note:
+            return f"{text}: {fix_text.rstrip('.')}. Also, {note}"
+        return f"{text}{'. And' if mixed else ':'} {fix_text}"
+    return f"{text} ({note})" if note else text
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -2246,6 +2264,24 @@ def _validate_gpu(slug: str | None, spec: DeploySpec) -> None:
         raise HTTPException(status_code=409, detail=t("worker.nothing_deployed", problem=problem))
 
 
+def _own_copy_volumes(spec: DeploySpec, slug: str | None) -> bool:
+    """True when copy N of a docker.volume_per_copy service mounts exactly its own volumes.
+
+    Each catalog mapping "name:/target" must arrive as "name-N" at the same
+    target, and nothing else: never copy 1's volume, another copy's, or a host
+    folder, so two copies can never share state.
+    """
+    svc = _catalog_service(slug)
+    if _catalog is None or svc is None or not _catalog.volume_per_copy(svc):
+        return False
+    want: dict[str, str] = {}
+    for mapping in (svc.get("docker") or {}).get("volumes") or []:
+        source, target = str(mapping).split(":")[:2]
+        want[_catalog.copy_volume_name(source, spec.instance)] = target.rstrip("/")
+    got = {src: str((bind or {}).get("bind") or "").rstrip("/") for src, bind in spec.volumes.items()}
+    return got == want
+
+
 def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
     _validate_runtime(spec.runtime)
     _validate_runtime_choice(spec.runtime_choice)
@@ -2265,7 +2301,7 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
         raise HTTPException(
             status_code=400, detail=t("worker.most_ports_can_published", max_published_ports=MAX_PUBLISHED_PORTS)
         )
-    if spec.instance > 1 and (spec.volumes or spec.ports):
+    if spec.instance > 1 and (spec.ports or (spec.volumes and not _own_copy_volumes(spec, slug))):
         # Two copies would share the same host directories and fight over the
         # same host ports. The UI refuses this first; this is the backstop.
         raise HTTPException(status_code=400, detail=t("worker.only_services_without_volumes_published"))
@@ -2418,6 +2454,8 @@ class ProxySpec(BaseModel):
     auth_key: SecretStr | None = None
     exit_node: str = ""
     login_server: str = ""
+    #: A WireGuard .conf (app/vpn_config.py), read again by the worker.
+    wg_config: SecretStr | None = None
 
     def plain(self) -> dict[str, Any]:
         def reveal(value: SecretStr | None) -> str:
@@ -2432,6 +2470,7 @@ class ProxySpec(BaseModel):
             "auth_key": reveal(self.auth_key),
             "exit_node": self.exit_node,
             "login_server": self.login_server,
+            "wg_config": reveal(self.wg_config),
         }
 
 
@@ -2494,6 +2533,13 @@ def _validate_proxy(proxy: ProxySpec) -> None:
             raise HTTPException(status_code=400, detail=t("worker.tailscale_proxy_needs_auth_key"))
         if proxy.login_server and not _LOGIN_SERVER_RE.match(proxy.login_server):
             raise HTTPException(status_code=400, detail=t("worker.tailscale_login_server_must_https"))
+        return
+    if proxy.kind == "wireguard":
+        try:
+            vpn_config.parse_wireguard(proxy.wg_config.get_secret_value() if proxy.wg_config else "")
+        except vpn_config.VpnConfigError as exc:
+            # Ours, and it names a key or a line, never a value.
+            raise HTTPException(status_code=400, detail=str(exc)) from None
         return
     if not re.match(r"^[A-Za-z0-9.-]{1,253}$", proxy.host or "") or not 1 <= proxy.port <= 65535:
         raise HTTPException(status_code=400, detail=t("worker.proxy_needs_host_name_ipv4"))
@@ -2566,7 +2612,7 @@ def _validate_proxied(slug: str, spec: ProxiedDeploySpec, proxy_id: int | None =
     if _catalog_wants_udp(slug):
         # Its traffic is UDP (Mysterium's VPN range): a SOCKS5 or HTTP proxy does
         # not carry it, and behind any proxy nobody reaches its inbound ports.
-        if spec.proxy.kind != "tailscale":
+        if spec.proxy.kind not in ("tailscale", "wireguard"):
             raise HTTPException(status_code=400, detail=t("worker.proxied_copy_udp_needs_tailscale"))
         if "no_inbound" not in acked:
             raise HTTPException(
@@ -3499,7 +3545,7 @@ async def api_remove_container(
             digests = {}
         if digests:
             result["identity_digests"] = digests
-        extras = await asyncio.to_thread(orchestrator.remove_extra_instances, slug)
+        extras = await asyncio.to_thread(orchestrator.remove_extra_instances, slug, delete_volumes, result)
         if extras:
             result["extra_instances"] = extras
         # Proxied copies go with the service, earners before their tunnels, so

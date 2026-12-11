@@ -81,6 +81,9 @@ SECRET_CONFIG_KEYS = {
     "private_key",
     "keyfile",
     "refresh_token",
+    # The optional supporter key (app/supporter_key.py): masked in GET /api/config
+    # like every other secret, so it never crosses the wire after it is saved.
+    "supporter_key",
 }
 
 
@@ -492,7 +495,7 @@ def remove_data_folder_key() -> None:
     """
     if not encryption_key_status()["removable"]:
         raise ValueError(
-            "The key file in the data folder is the only copy of a key CashPilot needs, so it was not deleted."
+            "The key file in the data folder is the only copy of a key CashPilotClub needs, so it was not deleted."
         )
     _FERNET_KEY_FILE.unlink()
 
@@ -938,6 +941,7 @@ CREATE TABLE IF NOT EXISTS proxied_copies (
     removing_since TEXT,
     rename_pending INTEGER NOT NULL DEFAULT 0,
     acknowledged   TEXT    NOT NULL DEFAULT '[]',
+    runs_alone     INTEGER,
     created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (proxy_id, worker_id, slug)
 );
@@ -1154,6 +1158,60 @@ CREATE TABLE IF NOT EXISTS image_updates (
 
 CREATE INDEX IF NOT EXISTS idx_image_updates_target
     ON image_updates (worker_id, slug, new_image);
+
+-- Daily rewards (app/claims.py, docs/daily-rewards.md): per service, whether
+-- the owner switched auto-claim on, why it is paused, when the job may try
+-- next, and the provider's last status read. One row per service per install:
+-- the provider account is shared, so the switch is the household's. `posts`
+-- counts claim requests in the window named by `posts_window`.
+-- `notify_pending` is the auto-claim event whose push has not gone out yet
+-- (no target took it, or quiet hours held it): the job sends it again.
+-- `login_fp` is a sha256 of the saved login's identity (the email, never a
+-- password or a token) when the owner switched auto-claim on: a login for
+-- another account ends that consent. `status_fp` is the same fingerprint for
+-- the login the last status read used: another account's status is never
+-- shown as this one's. No secret and no on-chain id is ever stored here.
+CREATE TABLE IF NOT EXISTS claim_state (
+    slug            TEXT    PRIMARY KEY,
+    auto_enabled    INTEGER NOT NULL DEFAULT 0,
+    enabled_by      INTEGER,
+    enabled_at      TEXT,
+    paused          TEXT,
+    failures        INTEGER NOT NULL DEFAULT 0,
+    posts           INTEGER NOT NULL DEFAULT 0,
+    posts_window    TEXT,
+    next_attempt_at TEXT,
+    status_due      INTEGER,
+    status_amount   REAL,
+    status_currency TEXT,
+    status_at       TEXT,
+    hold_until      TEXT,
+    notify_pending  TEXT,
+    login_fp        TEXT,
+    status_fp       TEXT,
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- What each claim did: one row per claim, open, skip and failed attempt.
+-- `detail` is a short code CashPilotClub wrote (app/claim_adapters.py), never
+-- a provider's answer. `actor` is users.id, NULL for the job. `login_fp` is
+-- the saved login's fingerprint when the row was written (claim_state above),
+-- NULL without a login: a claim made for one account never closes the window
+-- of another.
+CREATE TABLE IF NOT EXISTS claim_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug        TEXT    NOT NULL,
+    at          TEXT    NOT NULL,
+    trigger     TEXT    NOT NULL,
+    result      TEXT    NOT NULL,
+    amount      REAL,
+    currency    TEXT,
+    detail      TEXT    NOT NULL DEFAULT '',
+    actor       INTEGER,
+    login_fp    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_claim_log_slug_at ON claim_log (slug, at);
 """
 
 
@@ -1689,6 +1747,10 @@ async def init_db() -> None:
         if copy_cols and "acknowledged" not in copy_cols:
             applied.append("proxied_copies.acknowledged")
             await db.execute("ALTER TABLE proxied_copies ADD COLUMN acknowledged TEXT NOT NULL DEFAULT '[]'")
+        # NULL is the truthful backfill: unknown, so the deployment record decides.
+        if copy_cols and "runs_alone" not in copy_cols:
+            applied.append("proxied_copies.runs_alone")
+            await db.execute("ALTER TABLE proxied_copies ADD COLUMN runs_alone INTEGER")
 
         # The appearance choice, per user. NULL means "never chosen".
         cursor = await db.execute("PRAGMA table_info(user_preferences)")
@@ -1814,6 +1876,33 @@ async def init_db() -> None:
         if identity_cols and "holders" not in identity_cols:
             applied.append("device_identities.holders")
             await db.execute("ALTER TABLE device_identities ADD COLUMN holders INTEGER NOT NULL DEFAULT 1")
+
+        # claim_state (daily rewards) shipped before the auto-claim job's
+        # pending push. NULL is the truthful backfill: nothing waits to go out.
+        cursor = await db.execute("PRAGMA table_info(claim_state)")
+        claim_state_cols = {row["name"] for row in await cursor.fetchall()}
+        if claim_state_cols and "notify_pending" not in claim_state_cols:
+            applied.append("claim_state.notify_pending")
+            await db.execute("ALTER TABLE claim_state ADD COLUMN notify_pending TEXT")
+        # ...and before the login fingerprint. NULL is the truthful backfill:
+        # nobody knows which login a switch already on was given for, so it
+        # reads as another account and that consent ends
+        # (app/routers/claims.py, _login_changed).
+        if claim_state_cols and "login_fp" not in claim_state_cols:
+            applied.append("claim_state.login_fp")
+            await db.execute("ALTER TABLE claim_state ADD COLUMN login_fp TEXT")
+        # ...and before the status read's login. NULL reads as another
+        # account's status: the next read replaces it.
+        if claim_state_cols and "status_fp" not in claim_state_cols:
+            applied.append("claim_state.status_fp")
+            await db.execute("ALTER TABLE claim_state ADD COLUMN status_fp TEXT")
+        # claim_log rows from before the login fingerprint keep NULL: no
+        # account is known for them, so they count for whichever is saved.
+        cursor = await db.execute("PRAGMA table_info(claim_log)")
+        claim_log_cols = {row["name"] for row in await cursor.fetchall()}
+        if claim_log_cols and "login_fp" not in claim_log_cols:
+            applied.append("claim_log.login_fp")
+            await db.execute("ALTER TABLE claim_log ADD COLUMN login_fp TEXT")
 
         # Migrate users table: add password_changed_at for session invalidation
         cursor = await db.execute("PRAGMA table_info(users)")
@@ -3381,6 +3470,35 @@ async def create_proxy(definition: dict[str, Any]) -> int:
         await db.close()
 
 
+async def create_proxies(items: list[tuple[dict[str, Any], dict[str, Any]]]) -> list[int]:
+    """Add several proxies, each a (definition, state) pair, in one transaction.
+
+    A paste of many proxies (app/proxy_import.py) is added whole or not at all,
+    so a failure part way never leaves half a list to find and remove."""
+    rows = [
+        (encrypt_value(json.dumps(definition, sort_keys=True)), json.dumps(state, sort_keys=True))
+        for definition, state in items
+    ]
+    # Its own connection: on the shared one, another task's commit would also
+    # commit the rows written so far, and this rollback would drop that task's
+    # pending write. Closing it ends a transaction a cancel left open.
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        ids = []
+        try:
+            for blob, state in rows:
+                cursor = await db.execute(
+                    "INSERT INTO proxies (definition_encrypted, state) VALUES (?, ?)", (blob, state)
+                )
+                ids.append(int(cursor.lastrowid))
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
+        return ids
+
+
 async def update_proxy_definition(proxy_id: int, definition: dict[str, Any]) -> bool:
     blob = encrypt_value(json.dumps(definition, sort_keys=True))
     db = await _get_db()
@@ -3448,23 +3566,50 @@ async def delete_proxy(proxy_id: int) -> bool:
         await db.close()
 
 
-async def save_proxied_copy(proxy_id: int, worker_id: int, slug: str, acknowledged: list[str] | None = None) -> None:
+async def save_proxied_copy(
+    proxy_id: int,
+    worker_id: int,
+    slug: str,
+    acknowledged: list[str] | None = None,
+    runs_alone: bool | None = None,
+) -> None:
     """Record a proxied copy, or clear a re-added one's stop and removal marks.
 
     ``rename_pending`` is kept: this runs before the worker is asked, so the
     caller clears it only once the rebuild is confirmed. ``acknowledged``
-    replaces what was acknowledged for the copy before.
+    replaces what was acknowledged for the copy before. ``runs_alone`` (the
+    copy gets a tunnel of its own) only ever goes from unknown or 0 to 1 while
+    the record lives: a deploy that fails leaves the old container, which may
+    run alone, so the mark stays until the copy is removed.
     """
     acks = json.dumps(sorted(set(acknowledged or [])))
+    alone = None if runs_alone is None else int(bool(runs_alone))
     db = await _get_db()
     try:
         await db.execute(
             """
-            INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged) VALUES (?, ?, ?, ?)
+            INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged, runs_alone) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(proxy_id, worker_id, slug) DO UPDATE SET stopped_by_cap = 0, removing_since = NULL,
-                acknowledged = excluded.acknowledged
+                acknowledged = excluded.acknowledged,
+                runs_alone = CASE
+                    WHEN excluded.runs_alone IS NULL THEN runs_alone
+                    ELSE MAX(COALESCE(runs_alone, 0), excluded.runs_alone)
+                END
             """,
-            (proxy_id, worker_id, slug, acks),
+            (proxy_id, worker_id, slug, acks, alone),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def mark_proxied_copy_alone(proxy_id: int, worker_id: int, slug: str) -> None:
+    """Note that a rebuild gave a copy a tunnel of its own (save_proxied_copy)."""
+    db = await _get_db()
+    try:
+        await db.execute(
+            "UPDATE proxied_copies SET runs_alone = 1 WHERE proxy_id = ? AND worker_id = ? AND slug = ?",
+            (proxy_id, worker_id, slug),
         )
         await db.commit()
     finally:
@@ -5097,6 +5242,14 @@ async def get_flatlined_services(
     return flat
 
 
+#: Alert kinds whose row carries ``push_pending`` until the caller acknowledges
+#: the push (acknowledge_alert_push): while a row of one is in its cooldown, a
+#: retry gets its id back instead of a dedupe. "claim": the auto-claim job
+#: (app/routers/claims.py, _notify) acknowledges once a push went out, so a row
+#: a failed push could not delete never silences the retry.
+PUSH_PENDING_KINDS = frozenset({"account_disabled", "claim"})
+
+
 async def record_alert(
     kind: str,
     subject: str,
@@ -5114,7 +5267,8 @@ async def record_alert(
     fresh failure can insert a newer row while the push was in flight —
     clearing by (kind, subject) would take the newer row's dedupe with it.
     Deduped calls return None. Account-disabled evidence survives failed
-    delivery and returns the same id for retry until acknowledged. The last
+    delivery and returns the same id for retry until acknowledged; so does a
+    claim push whose row a failed delivery could not delete (PUSH_PENDING_KINDS). The last
     known log refusal time belongs to the alert row so clearing the alert
     also clears its evidence.
 
@@ -5172,7 +5326,7 @@ async def record_alert(
             VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'account_disabled'
                 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)
             """,
-            (kind, subject, message, category, int(kind == "account_disabled"), log_refusal, evidence, kind),
+            (kind, subject, message, category, int(kind in PUSH_PENDING_KINDS), log_refusal, evidence, kind),
         )
         await db.commit()
         return cursor.lastrowid
@@ -5913,8 +6067,12 @@ async def purge_old_data() -> int:
         c7 = await db.execute("DELETE FROM activity_samples WHERE window_end < ?", (activity_cutoff,))
         c8 = await db.execute("DELETE FROM activity_hourly WHERE hour < ?", (activity_cutoff,))
         c9 = await db.execute("DELETE FROM audit_events WHERE created_at < datetime('now', ?)", (cutoff,))
+        c10 = await db.execute(
+            "DELETE FROM claim_log WHERE at < ?",
+            ((datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat(),),
+        )
         await db.commit()
-        return sum((c.rowcount or 0) for c in (c1, c1b, c2, c3, c4, c5, c6, c7, c8, c9))
+        return sum((c.rowcount or 0) for c in (c1, c1b, c2, c3, c4, c5, c6, c7, c8, c9, c10))
     finally:
         _forget_health_scores()
         await db.close()
@@ -6692,6 +6850,171 @@ async def set_obligation_action(
             (*params, slug, rule),
         )
         await db.commit()
+    finally:
+        await db.close()
+
+
+# --- Daily rewards (app/claims.py; tables claim_state and claim_log above) ---
+
+_CLAIM_STATE_COLUMNS = frozenset(
+    {
+        "auto_enabled",
+        "enabled_by",
+        "enabled_at",
+        "paused",
+        "failures",
+        "posts",
+        "posts_window",
+        "next_attempt_at",
+        "status_due",
+        "status_amount",
+        "status_currency",
+        "status_at",
+        "hold_until",
+        "notify_pending",
+        "login_fp",
+        "status_fp",
+    }
+)
+
+
+async def get_claim_state() -> dict[str, dict[str, Any]]:
+    """Every claim_state row, keyed by slug."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT * FROM claim_state")
+        return {r["slug"]: dict(r) for r in await cursor.fetchall()}
+    finally:
+        await db.close()
+
+
+async def set_claim_state(slug: str, **values: Any) -> None:
+    """Set some columns of one service's claim_state row. Unnamed columns keep their value."""
+    unknown = set(values) - _CLAIM_STATE_COLUMNS
+    if unknown:
+        raise ValueError(f"claim_state has no column {', '.join(sorted(unknown))}")
+    db = await _get_db()
+    try:
+        await db.execute("INSERT INTO claim_state (slug) VALUES (?) ON CONFLICT (slug) DO NOTHING", (slug,))
+        if values:
+            sets = ", ".join(f"{column} = ?" for column in values)
+            await db.execute(
+                f"UPDATE claim_state SET {sets}, updated_at = datetime('now') WHERE slug = ?",  # noqa: S608 - names checked above
+                (*values.values(), slug),
+            )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def turn_off_claim_auto(slug: str, enabled_at: str | None) -> bool:
+    """Switch off the auto-claim consent given at ``enabled_at``. True only for the call that switched it.
+
+    One conditional UPDATE, so two readers that find the same stale switch at
+    once write one audit row between them, not two. ``enabled_at`` is the
+    consent the caller found stale: a newer yes given meanwhile (another
+    ``enabled_at``) is not the one it checked, and stays on.
+    """
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "UPDATE claim_state SET auto_enabled = 0, next_attempt_at = NULL, updated_at = datetime('now') "
+            "WHERE slug = ? AND auto_enabled = 1 AND enabled_at IS ?",
+            (slug, enabled_at),
+        )
+        await db.commit()
+        return cursor.rowcount > 0
+    finally:
+        await db.close()
+
+
+async def add_claim_log(
+    slug: str,
+    *,
+    at: str,
+    trigger: str,
+    result: str,
+    amount: float | None = None,
+    currency: str | None = None,
+    detail: str = "",
+    actor: int | None = None,
+    login_fp: str | None = None,
+) -> None:
+    db = await _get_db()
+    try:
+        await db.execute(
+            "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, actor, login_fp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, at, trigger, result, amount, currency, detail, actor, login_fp),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def get_claim_log(slug: str, limit: int = 50) -> list[dict[str, Any]]:
+    """The newest claim_log rows of one service, newest first."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "SELECT at, trigger, result, amount, currency, detail FROM claim_log WHERE slug = ? "
+            "ORDER BY at DESC, id DESC LIMIT ?",
+            (slug, max(1, min(int(limit), 500))),
+        )
+        return [dict(r) for r in await cursor.fetchall()]
+    finally:
+        await db.close()
+
+
+async def get_claim_marks(before: str | None = None, logins: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+    """Per slug: the newest row, the newest claimed/skipped time and the newest opened time.
+
+    ``before`` (an ISO time) leaves out rows written later: a row from a clock
+    that ran ahead must not hide the real claims before it. ``logins`` maps a
+    slug to the saved login's fingerprint: a claim or skip written for another
+    account does not close this one's window. A row with no fingerprint (no
+    login then, or written before they were kept) counts for any account.
+
+    One statement, so the newest row and the marks come from one snapshot: a
+    claim written between two reads cannot show as the newest row while the
+    window still reads open.
+    """
+    cutoff = before or "9999"
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            """
+            WITH ranked AS (
+                SELECT l.*, ROW_NUMBER() OVER (PARTITION BY l.slug ORDER BY l.at DESC, l.id DESC) AS newest
+                FROM claim_log l WHERE l.at <= ?
+            )
+            SELECT r.slug,
+                   MAX(CASE WHEN r.result IN ('claimed', 'skipped')
+                             AND (r.login_fp IS NULL OR c.value IS NULL OR r.login_fp = c.value)
+                            THEN r.at END) AS last_satisfied,
+                   MAX(CASE WHEN r.result = 'opened' THEN r.at END) AS last_opened,
+                   MAX(CASE WHEN r.newest = 1 THEN r.at END) AS last_at,
+                   MAX(CASE WHEN r.newest = 1 THEN r.trigger END) AS last_trigger,
+                   MAX(CASE WHEN r.newest = 1 THEN r.result END) AS last_result,
+                   MAX(CASE WHEN r.newest = 1 THEN r.amount END) AS last_amount,
+                   MAX(CASE WHEN r.newest = 1 THEN r.currency END) AS last_currency,
+                   MAX(CASE WHEN r.newest = 1 THEN r.detail END) AS last_detail
+            FROM ranked r LEFT JOIN json_each(?) c ON c.key = r.slug
+            GROUP BY r.slug
+            """,
+            (cutoff, json.dumps(logins or {})),
+        )
+        marks = {}
+        for r in await cursor.fetchall():
+            row = dict(r)
+            marks[row["slug"]] = {
+                "last_satisfied": row["last_satisfied"],
+                "last_opened": row["last_opened"],
+                "last": {
+                    key: row[f"last_{key}"] for key in ("at", "trigger", "result", "amount", "currency", "detail")
+                },
+            }
+        return marks
     finally:
         await db.close()
 

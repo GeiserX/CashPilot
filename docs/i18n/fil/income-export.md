@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Bago alisin ang katugmang row sa CSV, lagyan ng tag ang na-sync na deposito sa K
 
 Maaaring tanggihan ng Koinly ang tag sa fiat na deposito, gaya ng USD payout sa PayPal. Hindi na nito bibilangin ang row na iyon bilang kita. Tingnan ang income report ng Koinly, at kunin ang fiat na kita mula sa CashPilot CSV kung hindi ito isinama ng Koinly.
 
-I-import ang file sa isang Koinly wallet bilang custom CSV file. Wala ka pang Koinly account? Maaari kang mag-sign up sa pamamagitan ng [referral link](https://koinly.io/?via=FFF185D5) ng CashPilot (wala itong gastos sa iyo; binabayaran ng Koinly ang proyekto ng komisyon sa mga bayad na plan) o dumiretso sa [koinly.io](https://koinly.io).
+I-import ang file sa isang Koinly wallet bilang custom CSV file. Wala ka pang Koinly account? Maaari kang mag-sign up sa pamamagitan ng [referral link](https://koinly.io/?via=FFF185D5) ng CashPilot (wala itong gastos sa iyo; binabayaran ng Koinly ang proyekto ng komisyon sa mga bayad na plan).
 
 ## Pag-import sa ibang tool { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 I-format ang Date bilang YYYY-MM-DD HH:mm:ss sa UTC. Itakda ang Received Amount mula sa amount at ang Received Currency mula sa coin. Iwanang blangko ang dalawang field na Sent. Para sa mga alam na value, i-map ang local_value at local_currency sa opsyonal na Net Worth Amount at Net Worth Currency. Gamitin ang column na Tag para sa mining o reward kung saan angkop. Opsyonal ang Description at TxHash. [Universal template ng Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Wala ka pang Koinly account? Maaari kang mag-sign up sa pamamagitan ng [referral link](https://koinly.io/?via=FFF185D5) ng CashPilot (wala itong gastos sa iyo; binabayaran ng Koinly ang proyekto ng komisyon sa mga bayad na plan) o dumiretso sa [koinly.io](https://koinly.io).
+Wala ka pang Koinly account? Maaari kang mag-sign up sa pamamagitan ng [referral link](https://koinly.io/?via=FFF185D5) ng CashPilot (wala itong gastos sa iyo; binabayaran ng Koinly ang proyekto ng komisyon sa mga bayad na plan).
 
 ### CoinTracking { #cointracking }
 

@@ -24,7 +24,7 @@ import socket
 import time
 import urllib.parse
 import weakref
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -47,6 +47,7 @@ from app import (
     activity_ui,
     arch,
     auth,
+    base_path,
     captcha,
     catalog,
     compose_generator,
@@ -92,6 +93,7 @@ from app import (
     preflight,
     producer_state,
     proxies,
+    proxy_import,
     ratings,
     setup_token,
     state_backup,
@@ -100,6 +102,7 @@ from app import (
     update_check,
     usage,
     version,
+    vpn_config,
     wallet_seed,
 )
 from app.collectors.base import REGISTER_PENDING
@@ -1765,7 +1768,10 @@ async def _push_alert(
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
-        if undeduped:
+        # A row that carries push_pending (database.PUSH_PENDING_KINDS) and
+        # survived still retries: record_alert hands its id back.
+        retries = undeduped or kind in database.PUSH_PENDING_KINDS
+        if retries:
             logger.warning(
                 "No notification target accepted the %s alert for %s — will retry on the next cycle",
                 kind,
@@ -1779,7 +1785,7 @@ async def _push_alert(
                 kind,
                 subject,
             )
-        return not undeduped
+        return not retries
     return True
 
 
@@ -3112,7 +3118,7 @@ _probe_hints: dict[tuple[str, int, int], list[str]] = {}
 _probe_state: dict[tuple[str, int, int], tuple[str, dict[int, tuple[bool, float]]]] = {}
 PROBE_STALE_SECONDS = 24 * 3600
 # Why a probe went unread when the worker's catalog differs from this one.
-PROBE_OTHER_VERSION = "the worker runs another version of CashPilot"
+PROBE_OTHER_VERSION = "the worker runs another version of CashPilotClub"
 
 
 _DOCKER_POOLS = ipaddress.ip_network("172.16.0.0/12")
@@ -3372,11 +3378,11 @@ async def _sweep_windowed_signals() -> None:
                     if "socket proxy" in unreadable:
                         advice = ""
                     elif unreadable.startswith(PROBE_OTHER_VERSION):
-                        advice = f" Update CashPilot on {worker_name} and here to the same version."
+                        advice = f" Update CashPilotClub on {worker_name} and here to the same version."
                     else:
                         advice = " Check that the node runs normally and look at its logs."
                     probed.append(
-                        f"CashPilot has not been able to read this node's own API on {worker_name} "
+                        f"CashPilotClub has not been able to read this node's own API on {worker_name} "
                         f"({unreadable}), so part of what it checks on the node is unchecked.{advice}"
                     )
                 if state:
@@ -3876,6 +3882,18 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Which recent releases fix a security problem, so the banner can show one
+    # at once instead of after its weekly pause (issue #715). Its own job so a
+    # failure reading the list cannot touch the newest-release tag above.
+    scheduler.add_job(
+        update_check.refresh_security,
+        "interval",
+        seconds=update_check.SCHEDULER_TICK_SECONDS,
+        id="update_check_security",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # Proxy traffic caps that reset on a day of the month (app/proxies.py).
     scheduler.add_job(
         _run_proxy_cap_resets,
@@ -3917,6 +3935,21 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Daily rewards auto-claim (app/routers/claims.py, docs/daily-rewards.md).
+    # The tick only compares each service's next_attempt_at, where the jitter
+    # lives, and acts for none until the owner switches one on. Two minutes and
+    # 45 seconds out of step with the whole-minute jobs, as the health check is,
+    # so its writes never meet theirs. Not run at startup.
+    scheduler.add_job(
+        claims_router.claims_tick,
+        "interval",
+        minutes=30,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=45),
+        id="claims_tick",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # A backup file uploaded for a restore and then left goes at
     # RESTORE_UPLOAD_TTL on its own timer (_restore_expire); this sweep also
     # deletes a file in the folder no upload of this process knows.
@@ -3930,7 +3963,7 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=300,
     )
     scheduler.start()
-    # Kick both release checks NOW rather than waiting out the first 24-hour
+    # Kick the release checks NOW rather than waiting out the first 24-hour
     # interval. APScheduler's interval trigger does not fire on start, and this
     # container is recreated on every deploy -- so on an install that ships more
     # often than daily the check would never run at all, and the update banner
@@ -3939,6 +3972,7 @@ async def lifespan(app: FastAPI):
     # already lands on UNKNOWN.
     _spawn(update_check.refresh())
     _spawn(update_check.refresh_android())
+    _spawn(update_check.refresh_security())
     # Retention too, for the same reason: its 24-hour interval counts from
     # process start, so an install that restarts more than once a day (every
     # release recreates this container) never purged anything at all.
@@ -3998,8 +4032,8 @@ app = FastAPI(
     lifespan=lifespan,
     # Off by default. FastAPI serves these unauthenticated, and this app's
     # schema is a map of its own admin surface — every route, parameter and
-    # body shape, including the worker and payout endpoints. Nothing here
-    # needs them in a self-hosted deployment.
+    # body shape, including the worker and payout endpoints. The owner gets
+    # the schema at /api/openapi.json and /api/docs (app/routers/api_docs.py).
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -4065,7 +4099,7 @@ class _SameOriginMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if (
             request.method in _UNSAFE_METHODS
-            and auth.SESSION_COOKIE in request.cookies
+            and auth.session_cookie_name(request) in request.cookies
             and not _is_same_origin(request)
         ):
             return JSONResponse(
@@ -4082,12 +4116,16 @@ app.add_middleware(_SameOriginMiddleware)
 
 
 # Security headers middleware
-def _content_security_policy(nonce: str, extra: dict[str, tuple[str, ...]] | None = None) -> str:
+def _content_security_policy(
+    nonce: str, extra: dict[str, tuple[str, ...]] | None = None, framed_by_self: bool = False
+) -> str:
     """The CSP for one response. ``extra`` adds origins per directive.
 
     Without ``extra`` there is no frame-src, so frames fall back to
     default-src 'self'. With a frame-src origin, 'self' stays in it, so adding
-    an origin never takes that fallback away.
+    an origin never takes that fallback away. ``framed_by_self`` lets a page of
+    the same origin frame this one: Home Assistant shows an add-on's dashboard
+    in a frame on its own page (app/base_path.py), and only such a request gets it.
     """
     extra = extra or {}
 
@@ -4106,7 +4144,7 @@ def _content_security_policy(nonce: str, extra: dict[str, tuple[str, ...]] | Non
         "img-src 'self' data:; "
         f"connect-src 'self'{more('connect-src')}; "
         f"{frame_src}"
-        "frame-ancestors 'none'; "
+        f"frame-ancestors {"'self'" if framed_by_self else "'none'"}; "
         "base-uri 'none'; "
         "object-src 'none'; "
         "form-action 'self'"
@@ -4123,7 +4161,11 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         request.state.csp_nonce = nonce
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        # A request that came through a trusted prefix proxy (Home Assistant's
+        # ingress, app/base_path.py) is shown in a frame on that proxy's page,
+        # which has the same origin. Every other request may not be framed.
+        framed = bool(base_path.of(request))
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if framed else "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         # script-src no longer allows 'unsafe-inline' (bead guw). Inline event
@@ -4147,7 +4189,7 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # login page with the CAPTCHA off, gets the policy unchanged.
         captcha_cfg = getattr(request.state, "captcha", None)
         response.headers["Content-Security-Policy"] = _content_security_policy(
-            nonce, captcha_cfg.provider.csp if captcha_cfg is not None else None
+            nonce, captcha_cfg.provider.csp if captcha_cfg is not None else None, framed_by_self=framed
         )
         # HSTS only when the request is actually HTTPS, so plain-HTTP local dev is never
         # pinned to https (which would hard-break it). Behind a trusted proxy that
@@ -4161,6 +4203,9 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app.add_middleware(_SecurityHeadersMiddleware)
 # Outermost, so every request, its error pages included, knows its language.
 app.add_middleware(i18n.LocaleMiddleware)
+# Outside even that: the prefix a trusted proxy names (Home Assistant's ingress)
+# must be in the scope before anything routes, redirects or renders a link.
+app.add_middleware(base_path.BasePathMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -4186,12 +4231,15 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
     # serialisable either. Encoding then sanitising fixes both without changing
     # the body for any error that was already fine.
     errors = exc.errors()
-    if request.url.path.startswith(("/api/proxies", "/api/deploy/", "/api/workers/", "/api/services/")):
+    # The route path, not the browser's: under a proxy's prefix (Home
+    # Assistant's ingress) the browser's path starts with that prefix.
+    path = base_path.route_path(request)
+    if path.startswith(("/api/proxies", "/api/deploy/", "/api/workers/", "/api/services/")):
         # A proxy body carries its password or auth key, a deploy its env and
         # a wallet seed phrase, a reveal the password, and the default 422
         # echoes the rejected input.
         errors = [{k: v for k, v in err.items() if k not in ("input", "ctx")} for err in errors]
-        if request.url.path.startswith("/api/deploy/"):
+        if path.startswith("/api/deploy/"):
             for error in errors:
                 loc = error.get("loc", ())
                 if len(loc) > 2 and loc[:2] == ("body", "env"):
@@ -4910,6 +4958,8 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
     svc["has_collector"] = slug in COLLECTOR_MAP
     # The deploy form's Instances box: its ceiling, and why it is 1 when it is.
     svc["max_instances"], svc["max_instances_reason"] = scaling_limit(svc)
+    # Its copies each mount their own volume, which only a copy_volumes worker takes.
+    svc["copies_need_volumes"] = catalog.volume_per_copy(svc)
     # Worker id -> the image chosen instead of the catalog's, for the deploy
     # form's Image box and the custom-image badge. Absent workers use the catalog.
     svc["custom_images"] = {str(wid): image for wid, image in (await database.get_custom_images(slug)).items()}
@@ -5196,7 +5246,9 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
     if docker_conf.get("serial_devices") is True:
         # One receiver: two copies would split its byte stream between them.
         return 1, t("api.reads_machine_s_receiver_which", name=name)
-    if docker_conf.get("volumes"):
+    # docker.volume_per_copy gives each copy its own named volume, so the
+    # copies share nothing (catalog.copy_volume_name).
+    if docker_conf.get("volumes") and not catalog.volume_per_copy(svc):
         return 1, t("api.keeps_data_volume_host_directory", name=name)
     if docker_conf.get("ports"):
         return 1, t("api.publishes_port_host_which_two", name=name)
@@ -5331,6 +5383,11 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     rename = proxies.device_id_renamer(env, docker_conf, str(instance))
     env = {key: rename(value) for key, value in env.items()}
     copy = {**spec, "env": env, "instance": instance, "moved_mounts": []}
+    if catalog.volume_per_copy({"docker": docker_conf}):
+        # Each copy keeps its own state: copy N mounts <volume>-N, the same
+        # name on every redeploy, so its device id survives recreates. Named
+        # from the catalogue, never from ``spec``, which may be copy N's record.
+        copy["volumes"] = catalog.per_copy_volumes(docker_conf, instance)
     copy["hostname"] = f"{spec['hostname']}-{instance}" if spec.get("hostname") else None
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
@@ -5548,7 +5605,10 @@ async def _deploy(
         limit, why = scaling_limit(svc)
         if instances > limit:
             raise HTTPException(status_code=400, detail=why)
-        if "instances" not in await _worker_features(worker_id):
+        features = await _worker_features(worker_id)
+        # A worker without copy_volumes refuses a copy with volumes; it would
+        # never run copies on one shared volume, but say so before deploying.
+        if "instances" not in features or (catalog.volume_per_copy(svc) and "copy_volumes" not in features):
             raise HTTPException(
                 status_code=409,
                 detail=t("api.worker_too_old_run_service"),
@@ -5630,7 +5690,13 @@ async def _deploy(
     # Not for a custom service: its definition is the only source, so an edit
     # to it always reaches the redeploy instead of losing to the record.
     if recorded and not is_custom:
-        spec, divergence = _merge_recorded_spec(spec, recorded, typed_env, keys_by_target)
+        merge_from = recorded
+        if catalog.volume_per_copy(svc):
+            # Copy 1 mounts the catalogue's volumes, whatever the record holds:
+            # a raw deploy of copy N saves copy N's <volume>-N as the record,
+            # and copy 1 must never start on another copy's device id.
+            merge_from = {**recorded, "volumes": catalog.per_copy_volumes(docker_conf, 1)}
+        spec, divergence = _merge_recorded_spec(spec, merge_from, typed_env, keys_by_target)
         # Old or imported records may have a blank port range. Use the default
         # for both the command and the published ports in that case.
         for var in docker_conf.get("env", []):
@@ -5967,6 +6033,9 @@ async def _deploy(
             await _record_deploy_identities(slug, worker_id, spec, [n], docker_conf, scope="given")
             await _release_pending_identities(slug, worker_id, held)
     deleted: set[int] = set()
+    # A copy's own volume Docker kept when the copy went (docker.volume_per_copy):
+    # the copy is gone, so this answer is the last thing that names it.
+    stayed: list[str] = []
     for n in sorted(c for c in running_copies if c > instances):
         try:
             removed = await _proxy_to_worker(worker_id, "DELETE", f"/api/containers/{slug}/instances/{n}")
@@ -5981,6 +6050,8 @@ async def _deploy(
                 raise
             removed = None
         deleted.add(n)
+        if isinstance(removed, dict) and isinstance(removed.get("failed_volumes"), list):
+            stayed.extend(str(v) for v in removed["failed_volumes"])
         # Confirmed gone: keep the id it ran with, even if its row was never
         # written, when the worker's digest proves which one that was.
         digest = removed.get("identity_digest") if isinstance(removed, dict) else None
@@ -6015,6 +6086,9 @@ async def _deploy(
         link["registered"] = registered is True
         link["retrying"] = registered is None
         response["device_link"] = _device_link_for(auth.get_current_user(request) if request else None, link)
+    if stayed:
+        response["failed_volumes"] = stayed
+        divergence.append(f"volumes: Docker kept {', '.join(stayed)} of the copies removed; delete it by hand")
     if divergence:
         response["kept_from_previous_deployment"] = divergence
     if settle_seconds and isinstance(result.get("image_update"), dict):
@@ -6301,7 +6375,9 @@ async def _check_route(
             status_code=409,
             detail=t("api.worker_too_old_deploy_service"),
         )
+    _require_kind_feature((proxy.get("definition") or {}).get("kind"), features)
     await _require_isolation_feature(svc, features)
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=True)
 
 
 def _acknowledge_refusal(name: str, missing: list[str], *, kept: bool = False) -> HTTPException:
@@ -6373,18 +6449,20 @@ async def _deploy_routed(
     # All under the copy's lock, which a removal takes too (_remove_copy): one
     # that starts meanwhile waits, so it can never finish first and leave the
     # earner this deploy makes running without its record.
-    async with _proxy_copy_lock(proxy_id, worker_id, slug):
+    async with _proxy_copy_lock(proxy_id, worker_id, slug), _routing_now(proxy_id, worker_id, slug):
         async with _proxy_state_lock(proxy_id):
             fresh = await _proxy_or_404(proxy_id)
             if fresh["state"].get("capped_at"):
                 raise HTTPException(
                     status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
                 )
+            # Again under the lock the adds save under (_check_route ran before it).
+            await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=True)
             definition = fresh["definition"]
             had_record = any(
                 c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
             )
-            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged, runs_alone=True)
         # As on the direct path: the ids are held before the worker can start
         # anything, and a hold that cannot be written sends nothing.
         try:
@@ -9161,7 +9239,7 @@ async def _send_worker_deploy(
             key = str(instance) if proxy_id is None else f"p{proxy_id}"
             if current != "none" and expected == "none":
                 await _ask_deploy_confirmation(worker_id, slug, {key: current}, old=True)
-            product = "CashPilot-Desktop" if await _worker_is_desktop(worker_id) else "the worker"
+            product = "CashPilotClub Desktop" if await _worker_is_desktop(worker_id) else "the worker"
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -9427,12 +9505,135 @@ async def _proxy_worker_call(
         raise HTTPException(status_code=exc.status_code, detail=_mask(exc.detail, proxies.secret_values(definition)))
 
 
-async def _require_proxy_feature(worker_id: int) -> None:
-    if "proxy_tunnel" not in await _worker_features(worker_id):
+async def _require_proxy_feature(worker_id: int, kind: str | None = None) -> None:
+    features = await _worker_features(worker_id)
+    if "proxy_tunnel" not in features:
         raise HTTPException(
             status_code=409,
             detail=t("api.worker_too_old_run_copies"),
         )
+    _require_kind_feature(kind, features)
+
+
+#: Routed deploys on their way (proxy id, worker id, slug). Their copy record
+#: goes in before the worker is asked, and the route in the deployment record
+#: only once it answered: meanwhile the copy runs alone all the same.
+_ROUTING_NOW: set[tuple[int, int, str]] = set()
+
+
+@contextlib.asynccontextmanager
+async def _routing_now(proxy_id: int, worker_id: int, slug: str) -> AsyncIterator[None]:
+    key = (int(proxy_id), int(worker_id), slug)
+    _ROUTING_NOW.add(key)
+    try:
+        yield
+    finally:
+        _ROUTING_NOW.discard(key)
+
+
+async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
+    """Each recorded copy through ``proxy_id`` as (worker id, slug, runs alone),
+    for proxies.wireguard_tunnels."""
+    out = []
+    for c in await database.list_proxied_copies(proxy_id):
+        svc = catalog.get_service(c["slug"]) or await _custom_service(c["slug"], reveal=False) or {}
+        recorded = await database.get_deployment_spec(c["slug"], worker_id=c["worker_id"])
+        # What the copy was built as (save_proxied_copy), and what its record
+        # says now: a direct redeploy changes the record, not the copy.
+        alone = (
+            bool(c.get("runs_alone"))
+            or proxies.runs_alone(recorded, svc)
+            or proxies.route_of(recorded) == proxy_id
+            or (int(proxy_id), int(c["worker_id"]), c["slug"]) in _ROUTING_NOW
+        )
+        out.append((c["worker_id"], c["slug"], alone))
+    return out
+
+
+#: WireGuard proxies a Test runs for now (api_test_proxy): its throwaway tunnel
+#: holds the key, so no copy starts meanwhile.
+_WG_TESTING: set[int] = set()
+#: After a Test that got no answer, how long the key stays held: the worker
+#: removes its throwaway tunnel when its own wait ends (proxy_tunnel.test).
+_WG_TEST_GRACE = 30.0
+
+
+def _release_wireguard_test(proxy_id: int, after: float) -> None:
+    if after <= 0:
+        _WG_TESTING.discard(proxy_id)
+        return
+    asyncio.get_running_loop().call_later(after, _WG_TESTING.discard, proxy_id)
+
+
+#: Orders the WireGuard file checks of creates and edits (_require_own_wireguard_file).
+_WG_FILE_LOCK = asyncio.Lock()
+
+
+def _wireguard_key(definition: dict[str, Any] | None) -> str:
+    """The private key of a WireGuard definition, or "" for any other kind."""
+    if (definition or {}).get("kind") != "wireguard":
+        return ""
+    try:
+        return vpn_config.parse_wireguard(str((definition or {}).get("wg_config") or "")).private_key
+    except vpn_config.VpnConfigError:
+        return ""
+
+
+async def _require_own_wireguard_file(definition: dict[str, Any], proxy_id: int | None = None) -> None:
+    """One file is one tunnel, across proxies too: a second proxy with the same
+    private key would run a second tunnel with it. Run under _WG_FILE_LOCK."""
+    if definition.get("kind") != "wireguard":
+        return
+    mine = vpn_config.parse_wireguard(str(definition.get("wg_config") or "")).private_key
+    for other in await database.list_proxies():
+        theirs = other.get("definition") or {}
+        if other["id"] == proxy_id or theirs.get("kind") != "wireguard":
+            continue
+        try:
+            key = vpn_config.parse_wireguard(str(theirs.get("wg_config") or "")).private_key
+        except vpn_config.VpnConfigError:
+            continue
+        if hmac.compare_digest(key.encode(), mine.encode()):
+            raise HTTPException(
+                status_code=409,
+                detail=t("api.wireguard_file_in_use", proxy=theirs.get("name") or f"#{other['id']}"),
+            )
+
+
+async def _require_one_wireguard_tunnel(
+    proxy: dict[str, Any],
+    worker_id: int,
+    slug: str,
+    svc: dict[str, Any],
+    *,
+    routed: bool,
+    recorded: dict[str, Any] | None = None,
+) -> None:
+    """One WireGuard file is one peer on the VPN server. Two tunnels with its
+    key knock each other off: the server answers only the last one it heard.
+    So a WireGuard proxy carries the copies of one tunnel: those that share
+    it on one box, or one copy that runs alone."""
+    if (proxy.get("definition") or {}).get("kind") != "wireguard":
+        return
+    if int(proxy["id"]) in _WG_TESTING:
+        raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+    copies = [c for c in await _wireguard_copy_tunnels(proxy["id"]) if (c[0], c[1]) != (worker_id, slug)]
+    copies.append((worker_id, slug, routed or proxies.runs_alone(recorded, svc)))
+    if len(proxies.wireguard_tunnels(copies)) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail=t(
+                "api.wireguard_one_tunnel",
+                name=svc.get("name") or slug,
+                proxy=(proxy.get("definition") or {}).get("name") or f"#{proxy['id']}",
+            ),
+        )
+
+
+def _require_kind_feature(kind: str | None, features: list[str] | set[str]) -> None:
+    """A worker older than a proxy kind refuses it only as an unknown type: say why instead."""
+    if kind == "wireguard" and "proxy_wireguard" not in features:
+        raise HTTPException(status_code=409, detail=t("api.worker_too_old_wireguard"))
 
 
 @app.get("/api/proxies")
@@ -9498,12 +9699,80 @@ async def api_create_proxy(request: Request, _auth: dict[str, Any] = Depends(_re
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError:
         raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
-    proxy_id = await database.create_proxy(definition)
+    async with _WG_FILE_LOCK:
+        await _require_own_wireguard_file(definition)
+        proxy_id = await database.create_proxy(definition)
     if definition.get("reset_day"):
         # The first period starts now; with no start the first hourly sweep
         # would take it for a missed reset and zero what was counted so far.
         await database.update_proxy_state(proxy_id, proxies.reset_state({}, datetime.now(UTC).date()))
     return proxies.public_view(await _proxy_or_404(proxy_id))
+
+
+#: Settings one paste shares across its proxies; the rest come from each line.
+_IMPORT_SHARED = ("rotating", "cap_gb", "cap_threshold_pct", "reset_day")
+_IMPORT_LOCK = asyncio.Lock()
+
+
+@app.post("/api/proxies/import")
+async def api_import_proxies(request: Request, _auth: dict[str, Any] = Depends(_require_owner)) -> dict[str, Any]:
+    """Read a pasted list of proxies (app/proxy_import.py) and, unless it is a
+    dry run, add every line that is ready in one transaction.
+
+    A dry run is the default, so a client that leaves ``dry_run`` out gets the
+    preview, never a list of proxies it did not confirm. The answer never holds
+    a user, a password or a line's text: only what the preview table shows."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
+    if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+        raise HTTPException(status_code=400, detail=t("api.proxy_import.send_text"))
+    try:
+        lines = proxy_import.parse(body["text"], str(body.get("default_kind") or "socks5"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    shared = {k: body[k] for k in _IMPORT_SHARED if k in body}
+    # The shared settings are checked once, on a stand-in, so a bad cap is one
+    # error for the request rather than the same error on every line.
+    try:
+        proxies.clean_definition({**shared, "name": "x", "kind": "socks5", "host": "example.net", "port": 1})
+    except proxies.ProxyInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    # One import at a time: two Adds that overlapped would each read the stored
+    # list before the other wrote it, and both would add every line.
+    async with _IMPORT_LOCK:
+        stored = {p["id"]: p["definition"] for p in await database.list_proxies()}
+        proxy_import.mark_stored(lines, proxy_import.existing_keys(stored))
+        taken = {str(d.get("name") or "") for d in stored.values()}
+        names = proxy_import.names(lines, str(body.get("name_prefix") or ""), taken)
+        ready: list[tuple[proxy_import.Line, dict[str, Any]]] = []
+        for line in lines:
+            if not line.ok:
+                continue
+            try:
+                ready.append(
+                    (line, proxies.clean_definition(proxy_import.definition(line, names[line.number], shared)))
+                )
+            except proxies.ProxyInputError as exc:
+                line.error = str(exc)
+        added: list[dict[str, int]] = []
+        if body.get("dry_run", True) is False and ready:
+            today = datetime.now(UTC).date()
+            # As for one proxy: a reset day starts its first period now.
+            items = [(d, proxies.reset_state({}, today) if d.get("reset_day") else {}) for _, d in ready]
+            ids = await database.create_proxies(items)
+            added = [{"line": line.number, "id": pid} for (line, _), pid in zip(ready, ids, strict=True)]
+    return {
+        "lines": [line.view() for line in lines],
+        "added": added,
+        "counts": {
+            "ok": len(ready),
+            "duplicate": sum(1 for x in lines if x.duplicate_of_line or x.duplicate_of_proxy),
+            "error": sum(1 for x in lines if x.error),
+            "added": len(added),
+        },
+    }
 
 
 @app.patch("/api/proxies/{proxy_id}")
@@ -9523,7 +9792,26 @@ async def api_update_proxy(
             definition = proxies.clean_definition(body if isinstance(body, dict) else {}, current["definition"])
         except proxies.ProxyInputError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
-        await database.update_proxy_definition(proxy_id, definition)
+        # The copies' tunnels run the old key until each is started again, so
+        # the key stays this proxy's while it has copies: no new key, and no
+        # other kind, which would free the old one for another proxy.
+        if (
+            _wireguard_key(current["definition"])
+            and _wireguard_key(current["definition"]) != _wireguard_key(definition)
+            and await database.list_proxied_copies(proxy_id)
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_key_in_use"))
+        # A proxy made WireGuard keeps its copies: they must already fit in one
+        # tunnel (_require_one_wireguard_tunnel).
+        if (
+            definition.get("kind") == "wireguard"
+            and (current["definition"] or {}).get("kind") != "wireguard"
+            and len(proxies.wireguard_tunnels(await _wireguard_copy_tunnels(proxy_id))) > 1
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_one_tunnel_edit"))
+        async with _WG_FILE_LOCK:
+            await _require_own_wireguard_file(definition, proxy_id)
+            await database.update_proxy_definition(proxy_id, definition)
         # A cap turned on starts a fresh period; one turned off or raised above
         # this period's use lifts the stop and starts the copies it stopped.
         state, release = proxies.cap_change(
@@ -9562,10 +9850,23 @@ async def api_test_proxy(
     """Bring up a throwaway tunnel on a worker and report the exit IP and country it gets."""
     proxy = await _proxy_or_404(proxy_id)
     worker_id = await _resolve_worker_id(worker_id)
-    await _require_proxy_feature(worker_id)
     definition = proxy["definition"]
+    await _require_proxy_feature(worker_id, definition.get("kind"))
+    # A test is a second tunnel with the same WireGuard key. The VPN server
+    # answers only the last peer it heard, so the copies would lose theirs.
+    # Checked and reserved under the lock the adds check under, so no copy
+    # starts while the test runs, and no second test either.
     worker = await database.get_worker(worker_id) or {}
     box = str(worker.get("name") or f"worker {worker_id}")
+    wireguard = definition.get("kind") == "wireguard"
+    if wireguard:
+        async with _proxy_state_lock(proxy_id):
+            if await database.list_proxied_copies(proxy_id):
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_in_use"))
+            if proxy_id in _WG_TESTING:
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+            _WG_TESTING.add(proxy_id)
+    settled = False
     try:
         result = await _proxy_worker_call(
             worker_id,
@@ -9575,7 +9876,12 @@ async def api_test_proxy(
             json={"proxy": proxies.worker_proxy_spec(definition)},
             timeout=90,
         )
+        # The worker answered, so its throwaway tunnel is gone (proxy_tunnel.test).
+        settled = True
     except HTTPException as exc:
+        # The worker said why, so it removed its tunnel too. A timeout or no
+        # answer may leave it running for a while yet.
+        settled = exc.status_code < 500
         # Kept on the proxy, so the reason outlives the toast that showed it.
         await _patch_proxy_state(
             proxy_id,
@@ -9589,6 +9895,9 @@ async def api_test_proxy(
             },
         )
         raise
+    finally:
+        if wireguard:
+            _release_wireguard_test(proxy_id, 0 if settled else _WG_TEST_GRACE)
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
     exit_ip = egress.public_ip(result.get("exit_ip"))
     country = str(result.get("country") or "") or None
@@ -9766,8 +10075,13 @@ async def _refresh_proxied_copies(
                 raise ValueError(
                     f"it now needs an acknowledgement it does not have ({', '.join(missing)}); add it again"
                 )
-            if "proxied_if_running" not in await _worker_features(worker_id):
+            features = await _worker_features(worker_id)
+            if "proxied_if_running" not in features:
                 raise ValueError(t("api.worker_too_old_rebuild_without"))
+            try:
+                _require_kind_feature(((await _proxy_or_404(pid))["definition"] or {}).get("kind"), features)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from None
             earner = await _proxied_earner(recorded, docker_conf, worker_id, pid)
             # Its new ids are held from the shared-id check until the ledger row is
             # written, and taken before the copy lock, as a deploy takes them.
@@ -9805,6 +10119,8 @@ async def _refresh_proxied_copies(
                 approved = (expected or {}).get(f"p{pid}", "none")
                 if approved == "none":
                     raise ValueError(t("api.current_container_needs_replacement_approval"))
+                # Built from the new record, the copy may need a tunnel of its own now.
+                await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
                 await _send_worker_deploy(
                     worker_id,
                     slug,
@@ -9826,6 +10142,8 @@ async def _refresh_proxied_copies(
                 # is still the record; a newer one means this rebuild left
                 # the copy on the old name, and it is marked.
                 await database.settle_proxied_copy_rename_pending(pid, worker_id, slug, recorded)
+                if proxies.runs_alone(recorded, svc):
+                    await database.mark_proxied_copy_alone(pid, worker_id, slug)
                 # The copy runs its new device name now: the ledger retires the old
                 # one. Under the lock, so a later deploy of this copy writes after it.
                 try:
@@ -9925,7 +10243,7 @@ async def api_add_proxied_copy(
     # Only what this service needs is kept: a stale tick from another service never travels.
     acknowledged = [key for key in proxies.acknowledgements(svc) if key in set(body.acknowledged)]
     worker_id = await _resolve_worker_id(body.worker_id)
-    await _require_proxy_feature(worker_id)
+    await _require_proxy_feature(worker_id, definition.get("kind"))
     await _require_isolation_feature(svc, await _worker_features(worker_id))
     recorded = await database.get_deployment_spec(slug, worker_id=worker_id)
     if not recorded:
@@ -9933,6 +10251,7 @@ async def api_add_proxied_copy(
             status_code=409,
             detail=t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug),
         )
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
     if proxies.route_of(recorded) == proxy_id:
         raise HTTPException(
             status_code=409, detail=t("api.already_runs_through_proxy_worker", name=svc.get("name") or slug)
@@ -9969,10 +10288,15 @@ async def api_add_proxied_copy(
                 status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
             )
         definition = fresh["definition"]
+        # Again under the lock the other adds and routed deploys save under, so
+        # two at once cannot both pass on the same list.
+        await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=False, recorded=recorded)
         had_record = any(
             c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
         )
-        await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+        await database.save_proxied_copy(
+            proxy_id, worker_id, slug, acknowledged, runs_alone=proxies.runs_alone(recorded, svc)
+        )
     # Under the copy's lock, as a rename's rebuild of it: whichever deploy
     # reaches the worker last also sets the mark last. Built from the record
     # read above, so a copy a rename left on the old device name is on the new
@@ -10424,6 +10748,9 @@ async def _start_proxied_copy(
     pid = proxy["id"]
     if expected is not None and expected != "none" and not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise HTTPException(status_code=422, detail=t("api.expected_full_docker_container_id"))
+    # Start, a cap reset and a release all come here: a proxy edited to
+    # WireGuard after its copies were added must not reach an older worker.
+    _require_kind_feature(proxy["definition"].get("kind"), await _worker_features(worker_id))
     body: dict[str, Any] = {"proxy": proxies.worker_proxy_spec(proxy["definition"]), "expected_container": expected}
     if expected_containers is not None:
         body["expected_containers"] = expected_containers
@@ -11398,6 +11725,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     passes. Every role sees it, as on Money waiting, and Done there or here
     hides it for the household. ``tax_export``: the yearly income-export
     reminder, to the owner only, because only the owner can download it.
+    ``claim``: an auto-claim that stopped and needs the owner
+    (claims_router.bell), to the owner only, because only the owner can
+    press Resume.
     """
     now = await _obligations_now()
     today = now.date()
@@ -11429,6 +11759,13 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
                     "can_done": item.can_done,
                 }
             )
+    if owner:
+        # Auto-claim stopped and waits for Resume: listed here even when the
+        # push failed, waits for quiet hours or is switched off.
+        try:
+            entries.extend(await claims_router.bell(locale))
+        except Exception as exc:  # noqa: BLE001 - the other reminders still show
+            logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
         entries.append(
             {
@@ -13355,6 +13692,8 @@ async def api_update_status(request: Request) -> dict[str, Any]:
 
     ``known`` is the honest field. False means we do not know, which is NOT the
     same as up to date, and the UI must not render it as reassurance.
+    ``security`` says a newer release fixes a security problem; the banner shows
+    that one at once rather than after its weekly pause (issue #715).
     """
     _require_auth_api(request)
     return update_check.state()
@@ -14317,7 +14656,20 @@ async def api_set_config(
 
     if any(k == ip_quality.CONFIG_KEY or k in ip_quality.KEY_CONFIG.values() for k in sanitized):
         ip_quality.note_config(stored, is_save=True)
+    await _recheck_claim_consent()
     return response
+
+
+async def _recheck_claim_consent() -> None:
+    """A login removed or changed to another account ends auto-claim consent now, not at the next tick.
+
+    Best effort: the settings are already saved, and the tick and the claims
+    panel check the same again (claims_router.items).
+    """
+    try:
+        await claims_router.recheck_consent()
+    except Exception as exc:  # noqa: BLE001 - never fail a settings save over it
+        logger.warning("Daily rewards: could not recheck auto-claim consent: %s", type(exc).__name__)
 
 
 @app.delete("/api/config/{slug}")
@@ -14345,6 +14697,7 @@ async def api_clear_service_config(request: Request, slug: str) -> dict[str, str
     if existing and (existing.get("status") or "") == "external":
         await database.remove_deployment(slug)
 
+    await _recheck_claim_consent()
     logger.info("Cleared credentials for %s", slug)
     return {"status": "cleared"}
 
@@ -17617,7 +17970,9 @@ async def _restore_upload(
 # splitting the low-regression route groups into app.routers.
 # ---------------------------------------------------------------------------
 from app.routers import activity as activity_router  # noqa: E402
+from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
+from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
 from app.routers import ip_checks as ip_checks_router  # noqa: E402
@@ -17626,6 +17981,7 @@ from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
 app.include_router(activity_router.router)
@@ -17637,13 +17993,28 @@ app.include_router(users_router.router)
 app.include_router(importers_router.router)
 app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
+app.include_router(claims_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
+app.include_router(api_docs_router.router)
+app.include_router(supporter_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
 obligations_router.evaluate = lambda: _evaluate_obligations()
 notifications_router.now = lambda: _obligations_now()
+claims_router.local_now = lambda: _obligations_now()
+# Alert kind "claim" (notify_prefs "reminders"): a claim the job made, or a
+# pause that needs the owner. Looked up at call time, as the lines above.
+claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
+
+
+async def _claims_in_use() -> set[str]:
+    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
+    return await _services_in_use(summary)
+
+
+claims_router.in_use = lambda: _claims_in_use()
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic

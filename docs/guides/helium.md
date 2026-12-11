@@ -6,7 +6,7 @@
 
 ## Description
 
-Helium is an established decentralized wireless network. Originally LoRaWAN hotspots, now expanded to 5G. Requires dedicated hardware ($500+). Earns HNT/MOBILE tokens. ROI has dropped significantly - typical $4-8/month.
+Helium is an established decentralized wireless network. Originally LoRaWAN hotspots, now expanded to 5G. Requires dedicated hardware ($500+). Earns HNT/MOBILE tokens. ROI has dropped significantly.
 
 ## Earning Estimates
 

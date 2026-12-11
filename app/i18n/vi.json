@@ -1439,6 +1439,10 @@
     "text": "Bản sao qua proxy đang dừng.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Gửi danh sách dưới dạng JSON với trường \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Proxy này đã đạt giới hạn",
     "source": "7196fa5008fe"
@@ -1643,6 +1647,10 @@
     "text": "{slug} vẫn chạy trên {names}. Hãy gỡ nó ở đó.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Đây không phải là khóa người ủng hộ hợp lệ. Hãy dán toàn bộ khóa bạn nhận được.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilot không chạy dịch vụ này qua proxy.",
     "source": "bb4eaad9630d"
@@ -1684,8 +1692,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} truyền lưu lượng qua UDP, loại mà proxy SOCKS5 hoặc HTTP không cho đi qua. Thay vào đó, hãy dùng một exit node Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} truyền lưu lượng qua UDP, loại mà proxy SOCKS5 hoặc HTTP không cho đi qua. Thay vào đó, hãy dùng một exit node Tailscale hoặc một VPN WireGuard.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Kiến trúc không xác định “{value}”: hãy dùng một trong {families}",
@@ -1750,6 +1758,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Ai thấy cụm từ khôi phục đều có thể tiêu tiền trong ví này. Hãy nhập mật khẩu để xem nó.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} đã có tệp WireGuard này. Một tệp là một đường hầm, và hai proxy dùng cùng tệp sẽ làm mất kết nối của nhau. Hãy tải một tệp khác từ nhà cung cấp VPN cho proxy này.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "Proxy này có bản sao, và đường hầm của chúng dùng tệp WireGuard hiện tại cho đến khi mỗi bản sao khởi động lại. Hãy gỡ các bản sao trước khi đặt tệp mới hoặc loại khác, hoặc thêm tệp mới thành một proxy mới. Tên mới hoặc cài đặt khác có thể lưu ngay.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} không thể chạy qua {proxy}: một tệp WireGuard là một đường hầm, và đường hầm đó đã được dùng ở nơi khác, hoặc {name} cần một đường hầm riêng. Hãy thêm một proxy WireGuard thứ hai cho nó, với một tệp khác từ nhà cung cấp VPN của bạn.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Proxy này không thể trở thành VPN WireGuard: các bản sao của nó chạy trong nhiều hơn một đường hầm, và một tệp WireGuard là một đường hầm. Hãy gỡ bản sao cho đến khi chúng dùng chung một máy và không bản nào chạy riêng, hoặc thêm một proxy WireGuard mới.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "VPN này có bản sao, nên một lần kiểm tra sẽ mở đường hầm thứ hai với cùng tệp WireGuard, và máy chủ VPN chỉ giữ một: các bản sao sẽ mất kết nối. Hàng của mỗi bản sao cho thấy lối ra mà nó nhận được.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Một lần kiểm tra VPN này đang chạy. Hãy thử lại khi nó xong: một đường hầm khác lúc này sẽ dùng cùng tệp WireGuard, và máy chủ VPN chỉ giữ một.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Worker đã trả lời mà không kèm bản sao lưu.",
@@ -1859,6 +1891,10 @@
     "text": "Worker này quá cũ để chạy một dịch vụ nhiều hơn một lần. Hãy cập nhật worker trước.",
     "source": "b9fabe787de5"
   },
+  "api.worker_too_old_wireguard": {
+    "text": "Worker này quá cũ để dùng VPN WireGuard. Hãy cập nhật nó lên phiên bản mới nhất trước.",
+    "source": "ba80e9654e49"
+  },
   "api.worker_url_has_no_host": {
     "text": "URL worker không có máy chủ",
     "source": "5363fd27a9e2"
@@ -1883,6 +1919,50 @@
     "text": "URL worker trỏ tới địa chỉ loopback/link-local/không xác định",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Nội dung yêu cầu",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {# thao tác.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Tải xuống openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Script và agent lấy cùng lược đồ này bằng khóa API quản trị:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Trang và đăng nhập",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Tài liệu tham khảo API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Nhóm endpoint",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Mọi endpoint mà máy chủ CashPilotClub này phản hồi, đọc từ lược đồ OpenAPI của nó. Chỉ chủ sở hữu và khóa API quản trị mới mở được trang này và lược đồ.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Tham số",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "bắt buộc",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Tài liệu tham khảo API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Vẫn triển khai?",
     "source": "816a7b90cc85"
@@ -1894,6 +1974,18 @@
   "app.api.network_error": {
     "text": "Lỗi mạng — máy chủ có đang chạy không?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "Xóa",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Để xác nhận, hãy nhập {name}",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "Máy",
@@ -2118,6 +2210,10 @@
   "app.banner.update": {
     "text": "Đã có CashPilot {latest} — bạn đang chạy {current}.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} sửa một lỗi bảo mật. Bạn đang chạy {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "Thêm vào tài khoản",
@@ -3158,10 +3254,6 @@
   "app.detail.payout_value": {
     "text": "{methods} (tối thiểu {min})",
     "source": "d4f887d9d0c7"
-  },
-  "app.detail.provider_dashboard": {
-    "text": "Bảng điều khiển của nhà cung cấp",
-    "source": "42638bec8a54"
   },
   "app.detail.remove_box": {
     "text": "Gỡ khỏi máy này",
@@ -4307,6 +4399,10 @@
     "text": "Đang dùng tỷ giá {currency} đã lưu tạm — lần làm mới gần nhất thất bại, nên các con số quy đổi có thể đã cũ.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "kiểm tra ngày {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">nguồn</a>, kiểm tra ngày {date}",
     "source": "5b1efa632ea7"
@@ -4580,8 +4676,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Dịch vụ cần UDP, nên chỉ exit node Tailscale mới truyền được. Proxy SOCKS5 hoặc HTTP thì không.",
-    "source": "104b6eac7d93"
+    "text": "Dịch vụ cần UDP, nên chỉ exit node Tailscale hoặc VPN WireGuard mới truyền được. Proxy SOCKS5 hoặc HTTP thì không.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "qua proxy",
@@ -5243,6 +5339,30 @@
     "text": "Hãy nhập mật khẩu để tiếp tục.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Không đọc được khóa người ủng hộ: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Người ủng hộ — cảm ơn bạn!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Người ủng hộ — cảm ơn {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Đã gỡ khóa.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Đã lưu khóa. Cảm ơn bạn đã ủng hộ.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Khóa đã lưu không hợp lệ. Hãy dán lại hoặc gỡ nó.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {khởi động lại thất bại: {error}} stop {dừng thất bại: {error}} start {khởi động thất bại: {error}} other {{action} thất bại: {error}}}",
     "source": "721ae9495264"
@@ -5683,10 +5803,6 @@
     "text": "Thông tin đăng nhập ở trên dùng để chạy dịch vụ. Để cũng thấy <strong>số dư</strong> của nó trên bảng điều khiển, hãy thêm thông tin đăng nhập dùng để theo dõi thu nhập trong <a {attrs}>Cài đặt → Thu thập thu nhập</a> sau khi triển khai. Việc này không bắt buộc — dịch vụ vẫn kiếm tiền dù có hay không.",
     "source": "f8762bd4a0c2"
   },
-  "app.wiz.dashboard": {
-    "text": "Bảng điều khiển",
-    "source": "67b696468610"
-  },
   "app.wiz.deploy_name": {
     "text": "Triển khai {name}",
     "source": "a004503a50fe"
@@ -5888,8 +6004,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Đã có tài khoản? <a href=\"/login\">Đăng nhập</a>",
-    "source": "e625f802c68e"
+    "text": "Đã có tài khoản? <a href=\"{base}/login\">Đăng nhập</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Đăng nhập vào bản cài đặt CashPilot của bạn",
@@ -6170,6 +6286,366 @@
   "catalog.title": {
     "text": "Danh mục dịch vụ - CashPilot",
     "source": "653e1ee431c2"
+  },
+  "claims.api.bad_mark": {
+    "text": "Hãy đánh dấu là đã nhận hoặc đã bỏ qua.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "Một lần nhận thưởng khác đang chạy. Hãy thử lại sau một phút.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Dịch vụ này không có phần thưởng hằng ngày nào đang dùng ở đây.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Hiện chưa có gì để nhận.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub không thể nhận phần thưởng này. Hãy mở trang của nhà cung cấp.",
+    "source": "f001541b579c"
+  },
+  "claims.api.not_paused": {
+    "text": "Tự động nhận cho dịch vụ này không bị tạm dừng.",
+    "source": "5e767d1cbacf"
+  },
+  "claims.api.owner_only": {
+    "text": "Chỉ chủ sở hữu mới có thể cho phép CashPilotClub nhận thưởng bằng thông tin đăng nhập đã lưu.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Việc nhận thưởng cho dịch vụ này đang tạm dừng. Hãy nhận thưởng trên trang của nhà cung cấp trước.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "Lần thử gần nhất thất bại, nên CashPilotClub đợi vài phút rồi mới hỏi lại nhà cung cấp.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub sẽ đăng nhập vào {name} bằng thông tin đăng nhập bạn đã lưu và nhận thưởng khi đến hạn, tối đa một lần mỗi {window}. Điều khoản của {name} không cấm việc này, nhưng cũng không nhắc đến. Bạn có thể tắt bất cứ lúc nào.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Bật",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Để CashPilotClub nhận thưởng {name} giúp bạn?",
+    "source": "4bd1ca519dc1"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub không nhận thưởng thay bạn: điều khoản của {name} cấm mọi cách truy cập ngoài trang web hoặc ứng dụng của chính họ.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Lần thử tiếp theo: trong vòng 30 phút",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Lần thử tiếp theo: {time}",
+    "source": "f727a76df760"
+  },
+  "claims.auto.no_adapter": {
+    "text": "Điều khoản của {name} cho phép, nhưng CashPilotClub chưa thể nhận phần thưởng này.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "Hãy lưu thông tin đăng nhập {name} trong Cài đặt để CashPilotClub có thể nhận thưởng.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "Điều khoản của {name} không cấm việc này, nên CashPilotClub có thể nhận thưởng bằng thông tin đăng nhập bạn đã lưu.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.on": {
+    "text": "Đang bật tự động nhận",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "ngày",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "tháng",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {giờ} one {# giờ} other {# giờ}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Tự động nhận giúp tôi",
+    "source": "4e9edecd712b"
+  },
+  "claims.auto.terms": {
+    "text": "Điều khoản trên {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "Điều khoản trên {host}, đã kiểm tra {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub không nhận thưởng thay bạn: điều khoản của {name} không cho phép rõ ràng.",
+    "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — cần bạn",
+    "source": "63196ee37ef6"
+  },
+  "claims.check": {
+    "text": "Kiểm tra ngay",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Không thể kiểm tra phần thưởng hằng ngày. Điều này không có nghĩa là mọi thứ đều ổn.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "Nhận thưởng",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Phần thưởng hằng ngày",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "Hãy nhận thưởng trong ứng dụng {name}.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "Hãy nhận thưởng trong tiện ích trình duyệt {name}.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Lần cuối: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Số tiền",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Bởi",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Chưa có lần nhận thưởng nào được ghi lại.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Kết quả",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Thời gian",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Nhật ký nhận thưởng",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Tôi đã nhận",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Hôm nay thì không",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub đã ngừng nhận phần thưởng này. Nhà cung cấp đã hiện captcha hoặc từ chối thông tin đăng nhập đã lưu. Hãy nhận thưởng trên trang của nhà cung cấp.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Lần tới từ {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "Mở {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "Đã mở {time}. Bạn đã nhận được chưa?",
+    "source": "63c667174808"
+  },
+  "claims.paused.auth": {
+    "text": "Đã dừng tự động nhận: {name} đã từ chối thông tin đăng nhập đã lưu. Hãy sửa thông tin đăng nhập trong Cài đặt, rồi nhấn Tiếp tục.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Đã dừng tự động nhận: {name} đã hiện captcha. Hãy tự nhận thưởng trên trang {name}, rồi nhấn Tiếp tục.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Đã dừng tự động nhận: các lần nhận gần đây đều thất bại. Hãy tự nhận thưởng trên trang {name}, rồi nhấn Tiếp tục.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Đã dừng tự động nhận. Chỉ chủ sở hữu mới có thể tiếp tục.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} đã từ chối thông tin đăng nhập đã lưu, nên tự động nhận đã dừng. Hãy sửa thông tin đăng nhập {name} trong Cài đặt, rồi nhấn Tiếp tục trong CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} đã hiện captcha, nên tự động nhận đã dừng. Hãy tự nhận thưởng trên trang {name}, rồi nhấn Tiếp tục trong CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub đã nhận thưởng {name} giúp bạn.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub đã nhận thưởng {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Các lần nhận gần đây của {name} đều thất bại, nên tự động nhận đã dừng. Hãy tự nhận thưởng trên trang {name}, rồi nhấn Tiếp tục trong CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub cần bạn: {name}",
+    "source": "eee604d8ecb8"
+  },
+  "claims.result.auth": {
+    "text": "Đăng nhập bị từ chối",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Captcha, cần bạn",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Đã nhận",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Lỗi",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Không có gì để nhận",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Đã mở trang",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Quá nhiều yêu cầu",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Đã bỏ qua",
+    "source": "12698ce1ea5c"
+  },
+  "claims.result.turned_off": {
+    "text": "Đã tắt tự động nhận",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Tiếp tục",
+    "source": "d640c7421da0"
+  },
+  "claims.tag.done": {
+    "text": "Đã nhận",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "Nhận ngay",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Cần bạn",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Không xác định",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Chưa có gì",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Phần thưởng hằng ngày",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.auto_off": {
+    "text": "Tự động nhận đang tắt.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "Tự động nhận đang bật.",
+    "source": "660f7639af5d"
+  },
+  "claims.toast.claimed": {
+    "text": "Đã nhận.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "Đã nhận {amount}.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Chưa nhận được: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Đã đánh dấu là đã nhận.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Đã bỏ qua lần này.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Hiện chưa có gì để nhận.",
+    "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "Tự động nhận sẽ thử lại trong vòng 30 phút.",
+    "source": "a4e54ab7181f"
+  },
+  "claims.trigger.auto": {
+    "text": "Tự động nhận",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Nút Nhận thưởng",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Bạn",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Chưa kiểm tra trong 6 giờ qua",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} đang chờ",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Mỗi ngày một lần (đặt lại lúc 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Mỗi tháng một lần",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Mỗi giờ} one {Mỗi # giờ} other {Mỗi # giờ}}",
+    "source": "8d3355c6f918"
   },
   "cleartext.private_hosts": {
     "text": "localhost, một IP LAN, link-local hoặc Tailscale (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, hoặc IPv6 fc00::/7 hoặc fe80::/10), một tên chỉ có một nhãn như cashpilot-ui, hoặc một tên thuộc .local, .lan, .home.arpa, .internal hoặc .ts.net",
@@ -7300,8 +7776,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Loại phải là socks5, http hoặc tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Loại phải là socks5, http, tailscale hoặc wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Hãy dán tệp WireGuard mà nhà cung cấp VPN đưa cho bạn, hoặc chọn nó ở \"Hoặc chọn tệp .conf\".",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub không phân biệt được máy chủ với tên người dùng trên dòng này. Hãy viết dưới dạng URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Máy chủ không phải tên máy chủ hay địa chỉ IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Hãy chọn SOCKS5 hoặc HTTP làm loại cho các dòng không ghi loại.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Không hỗ trợ proxy https://. Hãy dùng địa chỉ SOCKS5 hoặc HTTP của nhà cung cấp.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Không hỗ trợ địa chỉ IPv6, vì đường hầm chạy trên IPv4. Hãy dùng địa chỉ IPv4 hoặc tên máy chủ của nhà cung cấp.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Không tìm thấy cổng. Hãy viết dòng dưới dạng host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Dòng này có mật khẩu nhưng không có tên người dùng.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Địa chỉ proxy kết thúc ở cổng: không có đường dẫn, truy vấn hay phân đoạn phía sau.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "Không hỗ trợ SOCKS4. Hãy dùng địa chỉ SOCKS5 của nhà cung cấp.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Danh sách quá dài. Mỗi lần chỉ dán tối đa {n} ký tự.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Danh sách có hơn {n} proxy. Mỗi lần chỉ thêm tối đa {n}.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Loại proxy không xác định. Hãy dùng socks5://, socks5h:// hoặc http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub không đọc được dòng này. Hãy dùng host:port, host:port:user:password, user:password@host:port hoặc một URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Một thay đổi khác đối với đường hầm của proxy này đã bắt đầu {leftover} s trước và có thể vẫn đang chạy. Hãy thử lại sau vài phút.",
@@ -7659,9 +8191,81 @@
     "text": "app/themes.json: giao diện mặc định phải là một trong các giao diện, và các id phải là duy nhất",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "không có danh sách bản phát hành trong phản hồi",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "không có tag phát hành trong phản hồi",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Dòng Address chứa một địa chỉ không dùng được (loopback, link-local, multicast hoặc broadcast). Hãy dùng tệp mà nhà cung cấp VPN đã đưa cho bạn.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Dòng Endpoint phải là tên máy chủ hoặc địa chỉ IPv4, tiếp theo là dấu hai chấm và một cổng từ 1 đến 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive phải là off hoặc số giây từ 0 đến 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} không phải khóa WireGuard. Một khóa gồm 44 ký tự base64, kết thúc bằng =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Dòng {line} không phải tên mục hay dòng dạng Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU phải là số từ 1280 đến 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Hãy dán tệp WireGuard, hoặc chọn nó ở \"Hoặc chọn tệp .conf\".",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint là địa chỉ IPv6. Đường hầm chạy trên IPv4: hãy xin nhà cung cấp VPN một tệp có endpoint là IPv4 hoặc tên máy chủ.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Dòng Address không có địa chỉ IPv4. Đường hầm chạy trên IPv4: hãy xin nhà cung cấp VPN một tệp có địa chỉ đó.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs phải gửi toàn bộ lưu lượng qua đường hầm (0.0.0.0/0). Tệp này chỉ gửi một phần, nên một ứng dụng kiếm tiền có thể đi ra qua đường truyền riêng của bạn.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Tệp phải có đúng một mục [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Tệp phải có đúng một mục [Peer]. Hãy chọn một máy chủ trong ứng dụng của nhà cung cấp VPN và tải tệp của máy chủ đó.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} chạy một lệnh trên worker. CashPilotClub không chạy lệnh từ tệp VPN: hãy xóa dòng {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub tự đặt {key}: hãy xóa dòng {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Tệp dài hơn {n} byte. Một tệp WireGuard nhỏ hơn 1 KB rất nhiều: hãy kiểm tra xem bạn đã chọn đúng tệp chưa.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "Dòng {line} có một khóa mà CashPilotClub không biết, nên nó không đoán khóa đó làm gì. Hãy xóa dòng này hoặc xin nhà cung cấp VPN một tệp WireGuard thông thường.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Dòng {line} ghi một mục mà WireGuard không có. Chỉ cho phép [Interface] và [Peer].",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Lần triển khai này không gắn gì tại {folder}, nơi nút lưu ví của nó. Chưa triển khai gì.",
@@ -7798,6 +8402,10 @@
   "fleet.add.title": {
     "text": "Thêm máy",
     "source": "a4ebd0524e22"
+  },
+  "fleet.add.via_prefix_html": {
+    "text": "Trang này đang mở dưới tiền tố đường dẫn của một proxy, chẳng hạn thanh bên của Home Assistant, và worker không thể dùng địa chỉ đó. Hãy đặt địa chỉ LAN hoặc Tailscale của máy chủ này và cổng riêng của bảng điều khiển vào <code>CASHPILOT_UI_URL</code>, rồi bảo đảm có thể truy cập cổng đó. Trong Home Assistant, hãy mở cổng ở thẻ Cấu hình của add-on. Bản cài đặt Docker Compose mặc định chỉ lắng nghe trên 127.0.0.1, nên hãy đặt <code>CASHPILOT_BIND_ADDR</code> trước (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">cách làm</a>).",
+    "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
     "text": "Máy tính có CashPilot Desktop",
@@ -9387,6 +9995,14 @@
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Một proxy là một máy chủ VPN. CashPilotClub tự đọc tệp và không bao giờ chạy các lệnh trong đó: tệp có PostUp hoặc hook khác sẽ bị từ chối, tệp chỉ gửi một phần lưu lượng qua VPN cũng vậy.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Máy chủ",
     "source": "4a823118b9ba"
@@ -9398,6 +10014,10 @@
   "fleet.proxy.kept_login": {
     "text": "giữ nguyên nếu để trống, trừ khi máy chủ đăng nhập thay đổi",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "giữ nguyên nếu để trống; tệp mới sẽ thay thế",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Loại",
@@ -9411,9 +10031,17 @@
     "text": "Truyền TCP và UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Truyền TCP và UDP, được mã hóa đến máy chủ VPN.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Máy chủ đăng nhập",
@@ -9546,6 +10174,130 @@
   "fleet.proxy.user_stored": {
     "text": "Đã lưu một người dùng.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 qua VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Đã lưu: máy chủ {endpoint}, địa chỉ đường hầm {address}, trình phân giải {dns}, MTU {mtu}, khóa máy chủ {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "Tệp WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Hãy dán tệp .conf mà nhà cung cấp VPN đưa cho bạn cho một máy chủ, hoặc chọn nó bên dưới. Tệp được lưu ở dạng mã hóa và không bao giờ hiển thị lại.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Đã lưu một tệp WireGuard.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Hoặc chọn tệp .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {Thêm # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {Đã thêm # proxy}}. Hãy kiểm tra từng proxy trước khi chạy bản sao qua đó.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Dán danh sách",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Kiểm tra danh sách",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Kiểm tra",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Loại",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Loại cho dòng không ghi loại",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Trùng với dòng {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Đã được thêm với tên {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Hoặc đọc từ tệp",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Mỗi dòng một proxy: URL socks5://, socks5h:// hoặc http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, hoặc máy chủ, cổng, người dùng và mật khẩu cách nhau bằng dấu phẩy hoặc tab. Các dòng bắt đầu bằng # sẽ bị bỏ qua.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Dán danh sách mà người bán proxy đưa cho bạn, hoặc tệp proxies.txt của một công cụ khác. CashPilotClub kiểm tra từng dòng trước và không thêm gì cho đến khi bạn xác nhận.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "không có",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Không có gì để thêm",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Tên",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Mỗi proxy được đặt tên theo tên này kèm một số: isp 1, isp 2. Nếu để trống, mỗi proxy được đặt tên theo máy chủ và cổng của nó.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Sẵn sàng",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Người dùng và mật khẩu được lưu ở dạng mã hóa và không bao giờ hiển thị lại.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "đã đặt",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Cho mọi proxy trong danh sách",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} sẵn sàng, {dup} đã có, {bad} cần sửa.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Một số dịch vụ cấm proxy và VPN trong điều khoản. CashPilotClub từ chối bản sao của các dịch vụ đó, và yêu cầu bạn chấp nhận rủi ro tài khoản với những dịch vụ có thể đình chỉ tài khoản của bạn.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Thêm nhiều proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilot của tôi.",
@@ -11101,8 +11853,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilot mà không tốn thêm chi phí nào cho bạn. Mọi nhà cung cấp có liên kết giới thiệu đều có liên kết thường bên cạnh.",
-    "source": "c3767ade47c9"
+    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilot mà không tốn thêm chi phí nào cho bạn.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Hạng {grade}",
@@ -11349,8 +12101,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Các dịch vụ này lưu danh tính nút, keystore hoặc ví trên đĩa, và không nơi nào khác giữ bản sao. CashPilot từ chối xóa các volume này, nhưng không thể bảo vệ chúng khỏi một ổ đĩa bị xóa sạch, một máy được dựng lại hay <code>docker volume rm</code>. Hãy giữ một bản sao ở nơi khác, rồi đánh dấu từng máy là đã sao lưu. Trang này sẽ hỏi lại khi volume thay đổi, và sau sáu tháng. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cách khôi phục</a>, hoặc <a href=\"/settings#set-restore\">khôi phục từ Cài đặt</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Các dịch vụ này lưu danh tính nút, keystore hoặc ví trên đĩa, và không nơi nào khác giữ bản sao. CashPilot từ chối xóa các volume này, nhưng không thể bảo vệ chúng khỏi một ổ đĩa bị xóa sạch, một máy được dựng lại hay <code>docker volume rm</code>. Hãy giữ một bản sao ở nơi khác, rồi đánh dấu từng máy là đã sao lưu. Trang này sẽ hỏi lại khi volume thay đổi, và sau sáu tháng. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cách khôi phục</a>, hoặc <a href=\"{base}/settings#set-restore\">khôi phục từ Cài đặt</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Hãy sao lưu những thứ này",
@@ -11517,8 +12269,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Công cụ thuế tiền mã hóa cho các file này, một số có giảm giá: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Công cụ và ưu đãi</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Công cụ thuế tiền mã hóa cho file này: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (giảm 10% với mã <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (giảm 10% với mã <code>G962413</code>) và <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">công cụ khác</a>. Liên kết giới thiệu: CashPilotClub nhận hoa hồng trên các gói trả phí, bạn không mất thêm chi phí nào.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Mọi dịch vụ trong danh mục, các máy chạy nó và địa chỉ mà nó thanh toán vào. <em>Chạy trên</em> lấy từ báo cáo riêng của từng máy, không phải từ những gì CashPilot từng triển khai. Địa chỉ được đọc từ cấu hình mà từng máy <em>thực sự được triển khai</em> với, hoặc từ container đang chạy khi địa chỉ được đặt bên trong nó, nên những gì bạn thấy ở đây là những gì các máy của bạn thực sự đang dùng. Các dịch vụ bạn chưa triển khai được thu gọn ở dưới cùng: thời điểm để biết một dịch vụ cần ví là <em>trước khi</em> bạn triển khai nó.",
@@ -11832,6 +12584,10 @@
     "text": "người dùng",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "Tệp WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "hàng rào LAN chưa hoàn chỉnh trên máy chủ này, nên nút vẫn dừng cho đến khi worker dựng lại nó",
     "source": "c1feb875836a"
@@ -12016,6 +12772,10 @@
     "text": "Có hai worker cùng tên {name}. Hãy đổi tên một trong hai, để Secure VM có thể biết máy tính nào là máy chủ của nó.",
     "source": "34e8f02bdb7d"
   },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM không thể kết nối tới UI qua Home Assistant. Hãy mở CashPilotClub tại địa chỉ riêng của nó (mặc định là cổng 8080) để lấy lệnh cài đặt.",
+    "source": "f24202e6b001"
+  },
   "secure_vm.docs": {
     "text": "Cách Secure VM hoạt động",
     "source": "32dc3fc87f22"
@@ -12108,13 +12868,13 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Dùng liên kết thường",
-    "source": "c2c166d3b1f9"
+  "settings.about.api_link": {
+    "text": "Tài liệu tham khảo API",
+    "source": "484ee9bb6e51"
   },
-  "service_detail.plain_link_title": {
-    "text": "Mở trang web nhà cung cấp không kèm mã giới thiệu",
-    "source": "799ad0268d41"
+  "settings.about.api_note": {
+    "text": "Mọi endpoint, và lược đồ OpenAPI mà script lấy bằng khóa API quản trị.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Tìm hiểu thêm: nút cập nhật làm gì",
@@ -12127,6 +12887,30 @@
   "settings.about.sum": {
     "text": "Phiên bản mà mỗi máy chủ đang chạy, và một nút cập nhật nó giúp bạn.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Bạn thích CashPilotClub? Hãy ủng hộ qua <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> hoặc <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Nếu bạn ủng hộ CashPilotClub, hãy dán khóa bạn nhận được vào đây. Khóa chỉ thêm một dấu cảm ơn vào trang này. Không có gì trong CashPilotClub bị khóa nếu thiếu nó, và máy chủ này kiểm tra khóa ngoại tuyến.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Khóa của bạn",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Gỡ khóa",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Lưu khóa",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Khóa người ủng hộ",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Giới thiệu và cập nhật",
@@ -12845,8 +13629,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Bạn chuyển từ money4band, CashFactory hoặc InternetIncome sang? <a href=\"/import\">Chuyển thiết lập của bạn sang</a> thay vì nhập lại chúng.",
-    "source": "88f175d3c7cf"
+    "text": "Bạn chuyển từ money4band, CashFactory hoặc InternetIncome sang? <a href=\"{base}/import\">Chuyển thiết lập của bạn sang</a> thay vì nhập lại chúng.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Chọn một hoặc nhiều hạng mục. Bước tiếp theo liệt kê các dịch vụ phù hợp.",
@@ -13277,8 +14061,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Dịch vụ này truyền lưu lượng qua UDP, loại mà proxy SOCKS5 hoặc HTTP không cho đi qua. Thay vào đó, hãy dùng một exit node Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Dịch vụ này truyền lưu lượng qua UDP, loại mà proxy SOCKS5 hoặc HTTP không cho đi qua. Thay vào đó, hãy dùng một exit node Tailscale hoặc một VPN WireGuard.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Volume của bản sao qua proxy phải là của riêng nó (tên …-p{proxy_id}), không bao giờ là của dịch vụ chạy trực tiếp",

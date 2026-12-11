@@ -2,7 +2,7 @@
 # new-repo/templates/zensical.toml. Edit this file, not mkdocs.yml, which is gone.
 
 [project]
-site_name = "CashPilot"
+site_name = "CashPilotClub"
 site_url = "https://geiserx.github.io/CashPilot/"
 site_description = "Every earner, every box, one view. Self-hosted dashboard for bandwidth sharing, DePIN, mining, GPU compute and storage earners. It can fence these apps off from your home network, so they reach the internet and nothing else."
 site_author = "Sergio Fernandez"
@@ -54,10 +54,11 @@ nav = [
       { "App stores" = "app-stores.md" },
       { "How it works" = "how-it-works.md" },
       { "Money waiting: reminders" = "reminders.md" },
+      { "Daily rewards" = "daily-rewards.md" },
       { "On-chain payout balances" = "onchain.md" },
       { "Income export for taxes" = "income-export.md" },
       { FAQ = "faq.md" },
-      { "How CashPilot compares" = "comparison.md" },
+      { "How CashPilotClub compares" = "comparison.md" },
       { "Moving from another tool" = [
           { money4band = "migrate/money4band.md" },
           { CashFactory = "migrate/cashfactory.md" },
@@ -190,7 +191,7 @@ nav = [
       { "Backing up node identities" = "backup.md" },
       { "Prometheus metrics" = "guides/prometheus-metrics.md" },
       { Upgrading = "https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md" },
-      { "Removing CashPilot completely" = "uninstall.md" },
+      { "Removing CashPilotClub completely" = "uninstall.md" },
     ] },
   { Reference = [
       { "Provider ratings" = "ratings.md" },

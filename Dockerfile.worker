@@ -90,6 +90,8 @@ COPY app/worker_api.py ./app/
 COPY app/worker_retire.py ./app/
 COPY app/miner_read.py ./app/
 COPY app/orchestrator.py ./app/
+# orchestrator.helper_image() checks CASHPILOT_HELPER_IMAGE with its image-reference grammar.
+COPY app/custom_services.py ./app/
 COPY app/isolation_check.py ./app/
 # The security layers this worker can give an earner (system_info.layers, runtime_choice).
 COPY app/layers.py ./app/
@@ -101,6 +103,8 @@ COPY app/owner_migrate.py ./app/
 COPY app/lan_fence.py ./app/
 # Proxied copies: the tunnel sidecar and the earner inside it (docs/proxies.md).
 COPY app/proxy_tunnel.py ./app/
+# A WireGuard proxy's file, read again here: the worker trusts no shape from the UI.
+COPY app/vpn_config.py ./app/
 # Activity: per-container socket tables and counters, read by a short-lived
 # probe in each earner's network namespace (docs/activity.md).
 COPY app/activity.py ./app/

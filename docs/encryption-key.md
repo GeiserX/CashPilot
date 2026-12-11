@@ -1,6 +1,6 @@
 # Keeping the encryption key out of the data folder
 
-CashPilot encrypts every credential it stores (provider passwords, API keys,
+CashPilotClub encrypts every credential it stores (provider passwords, API keys,
 session cookies) with one key. On a default install that key is the file
 `/data/.fernet_key`, in the same folder as the database it decrypts. So a copy
 of the data folder holds both the locked box and its key. A backup of the
@@ -19,13 +19,13 @@ notes for Vault, 1Password and Bitwarden.
     your password manager. Without it, the database cannot be decrypted, and
     nobody can recover it for you.
 
-## Where CashPilot reads the key
+## Where CashPilotClub reads the key { #where-cashpilot-reads-the-key }
 
 The first source that is set wins:
 
 | Order | Source | Notes |
 |---|---|---|
-| 1 | `CASHPILOT_ENCRYPTION_KEY_FILE` | A path to a file that holds the key. A Docker secret (`/run/secrets/...`), or a file a secret manager writes. If the variable is set and the file is missing, empty or holds no valid key, CashPilot does not start. It never falls back to another source and never makes a new key. |
+| 1 | `CASHPILOT_ENCRYPTION_KEY_FILE` | A path to a file that holds the key. A Docker secret (`/run/secrets/...`), or a file a secret manager writes. If the variable is set and the file is missing, empty or holds no valid key, CashPilotClub does not start. It never falls back to another source and never makes a new key. |
 | 2 | `/data/.fernet_key` | The default. Made on the first start. |
 | 3 | `CASHPILOT_ENCRYPTION_KEY` | The key itself in an environment variable. Read on every start and never written to the data folder. |
 | 4 | A new key | Made only when none of the above exists, and written to `/data/.fernet_key`. |
@@ -37,11 +37,11 @@ does this for you, below).
 
 This key is not `CASHPILOT_SECRET_KEY`. That one only signs login sessions.
 
-## CashPilot refuses a key that reads nothing
+## CashPilotClub refuses a key that reads nothing { #cashpilot-refuses-a-key-that-reads-nothing }
 
-At every start, CashPilot tries the key on the credentials already stored. If
+At every start, CashPilotClub tries the key on the credentials already stored. If
 the database holds encrypted credentials and the key decrypts none of them,
-CashPilot stops with a message that says where the key came from. This
+CashPilotClub stops with a message that says where the key came from. This
 catches the common mistakes:
 
 - a restore that brought back `cashpilot.db` without its key;
@@ -50,11 +50,11 @@ catches the common mistakes:
 
 Before this check, a missing key meant a new key, and every stored credential
 failed later with a provider login error that pointed nowhere near the cause.
-A key that CashPilot made on that start is deleted again, so the data folder
+A key that CashPilotClub made on that start is deleted again, so the data folder
 stays as it was.
 
 If the key is really lost, set `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true`,
-start CashPilot, enter your credentials again, then remove the variable.
+start CashPilotClub, enter your credentials again, then remove the variable.
 
 ## Move the key in the dashboard
 
@@ -62,9 +62,9 @@ Open **Settings > Credential encryption key**. The card says where the key
 comes from now. Then:
 
 1. Select **Move the key out of the data folder**, then **Show the key**.
-   CashPilot asks for your password, writes the reveal to the audit log, and
+   CashPilotClub asks for your password, writes the reveal to the audit log, and
    shows the key once. Copy it into your secret store.
-2. Give the key to CashPilot from outside the data folder: a Docker secret
+2. Give the key to CashPilotClub from outside the data folder: a Docker secret
    (next section) or a secret manager.
 3. Recreate the UI container, so it reads the new setting.
 4. Open the card again. It shows that the key now comes from the file and that
@@ -72,7 +72,7 @@ comes from now. Then:
    folder** and enter your password. The card then says the data folder holds
    no copy of the key.
 
-CashPilot deletes the copy only when the key from outside is exactly the same
+CashPilotClub deletes the copy only when the key from outside is exactly the same
 key. If the data folder holds a different key, the card says so and leaves it.
 
 Without the dashboard, read the key with
@@ -125,12 +125,12 @@ again.
 ## Recipe: Infisical
 
 Store the key as a secret, for example `CASHPILOT_ENCRYPTION_KEY` in your
-CashPilot project. Then pick one of two ways.
+CashPilotClub project. Then pick one of two ways.
 
 ### The Infisical Agent writes the file
 
 The agent signs in with a machine identity (Universal Auth) and renders the
-secret into a file. CashPilot reads that file.
+secret into a file. CashPilotClub reads that file.
 
 `agent.yaml`:
 
@@ -160,7 +160,7 @@ templates:
 {{- with secret "<project id>" "prod" "/" }}{{- range . }}{{- if eq .Key "CASHPILOT_ENCRYPTION_KEY" }}{{ .Value }}{{- end }}{{- end }}{{- end }}
 ```
 
-Run the agent beside CashPilot and share the folder with the UI:
+Run the agent beside CashPilotClub and share the folder with the UI:
 
 ```yaml
 volumes:

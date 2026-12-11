@@ -194,13 +194,13 @@ class TestRejectionAsksFirst:
     def test_rejecting_requires_a_confirmation(self):
         """Reject is a hard DELETE with no undo."""
         reject = js_function("rejectPayout")
-        assert "window.confirm" in reject
+        assert "askConfirm({" in reject and "danger: true" in reject
         assert "cannot be undone" in reject
 
     def test_confirming_does_not_ask(self):
         """Confirming is reversible in effect and is the common case."""
         confirm = js_function("confirmPayout")
-        assert "window.confirm" not in confirm
+        assert "askConfirm" not in confirm and "window.confirm" not in confirm
 
 
 class TestAFailedLookupDoesNotHideThePrompt:
@@ -593,7 +593,7 @@ class TestTheDeployStepWarnsBeforeItActs:
     def test_it_warns_rather_than_blocks(self):
         """The assessment itself reports blocking=false and says so."""
         source = js_function("_confirmPreflight")
-        assert "window.confirm" in source
+        assert "askConfirm(" in source
         assert "Deploy anyway?" in source
 
 

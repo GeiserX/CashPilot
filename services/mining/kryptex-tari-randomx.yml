@@ -139,7 +139,7 @@ rating:
       about buyers or vetting.
     criterion: traffic_transparency
     kind: terms
-    source: https://pool.kryptex.com/xtm-rx
+    source: https://pool.kryptex.com/en/articles/mining-manual-en
     checked_on: "2026-12-03"
   - text: Kryptex’s terms give no guidance on running a miner on a server or in a container.
     criterion: terms_fit

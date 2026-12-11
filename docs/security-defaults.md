@@ -1,6 +1,6 @@
 # Security defaults
 
-CashPilot runs unattended, holds credentials for services that pay you real money, and talks to a worker that drives Docker on that host. The shipped compose files put a [Docker socket proxy](#docker-socket-proxy) between the worker and the socket; without it the worker holds the socket itself, which is equivalent to root on that host. So it needs a stated position on what you may switch off, what you may not, and above all **what happens when you just follow the quickstart**.
+CashPilotClub runs unattended, holds credentials for services that pay you real money, and talks to a worker that drives Docker on that host. The shipped compose files put a [Docker socket proxy](#docker-socket-proxy) between the worker and the socket; without it the worker holds the socket itself, which is equivalent to root on that host. So it needs a stated position on what you may switch off, what you may not, and above all **what happens when you just follow the quickstart**.
 
 The governing principle:
 
@@ -14,7 +14,7 @@ A fresh install with no configuration at all is secure. You should not have to r
 
 ## Tier 1: always on, not configurable
 
-These have no off switch. If you need one of them disabled, CashPilot is the wrong tool for that job, and we would rather say so than ship a flag that quietly makes everyone less safe.
+These have no off switch. If you need one of them disabled, CashPilotClub is the wrong tool for that job, and we would rather say so than ship a flag that quietly makes everyone less safe.
 
 | Behaviour | Why there is no toggle |
 |---|---|
@@ -23,7 +23,7 @@ These have no off switch. If you need one of them disabled, CashPilot is the wro
 | **Privileged containers are refused** | A privileged container is not isolated in any meaningful sense. No service in the catalog needs one. |
 | **System volume roots are blocked** | A container that can mount `/etc` or `/var/run` owns the host. Specific paths can be opted in (tier 2), but the blanket block cannot be removed. |
 | **Host devices are allowlisted, and per-service** | Passing a host device into a container widens what that container can touch, so it is not something to enable casually. A deploy may request a device only if **its own** catalog entry declares it *and* the device is on a fixed ceiling. Today that ceiling is `/dev/net/tun`, for [Mysterium](guides/mysterium.md). A sensor service whose entry sets `docker.serial_devices`, today [onocoy](guides/onocoy.md), may also map one USB receiver: an exact `/dev/ttyUSB<0-9>` or `/dev/ttyACM<0-9>`, at the same path inside, with explicit `r`/`w` permissions and never `mknod`. One service declaring a device does not let any other request it, and anything outside the ceiling is refused rather than quietly dropped. A GPU comes only through the [GPU grant](gpu.md): the worker gives it to a catalog service whose entry declares `docker.gpu`, never to a custom service or a proxied copy, and never on a request's say-so. Every other container gets `NVIDIA_VISIBLE_DEVICES=void`, so a CUDA image cannot take the GPU through a host whose default runtime is `nvidia`. |
-| **No usage telemetry** | CashPilot sends no usage reports to its maintainers. The daily release check, a worker's public-IP lookup and exchange rate requests carry no identifier. You can switch off release checks and IP lookups (tier 2). A worker reads only the miners listed in `CASHPILOT_MINERS` and sends the readings to its own UI. See [LAN miner readings](mining-devices.md). |
+| **No usage telemetry** | CashPilotClub sends no usage reports to its maintainers. The daily release check, a worker's public-IP lookup and exchange rate requests carry no identifier. You can switch off release checks and IP lookups (tier 2). A worker reads only the miners listed in `CASHPILOT_MINERS` and sends the readings to its own UI. See [LAN miner readings](mining-devices.md). |
 | **Custom services get the catalog hardening and nothing a catalog entry can grant** | An image you add yourself has not been reviewed. It runs with every rule above, no published ports, no host directories and a memory limit, and the worker refuses it any capability, device or host networking. See [custom services](custom-services.md#what-it-is-allowed-to-do). |
 | **Volumes holding irreplaceable state are protected from deletion** | Node identities and generated wallets have no server-side copy. See [what counts as irreplaceable](#irreplaceable-state). |
 
@@ -39,13 +39,13 @@ You can change all of these. None of them require changing for a normal install.
 | `CASHPILOT_PROXY_BIND_MOUNTS` | empty | Host paths the [Docker socket proxy](#docker-socket-proxy) lets containers bind, comma-separated. The worker binds only a path listed here exactly, never a folder under one, so list each path a service binds (for Storj, both `/mnt/user/storj/identity` and `/mnt/user/storj/data`, and not `/mnt/user/storj` beside them: two entries where one is inside the other bind neither). Each entry also counts as a `CASHPILOT_ALLOWED_VOLUME_ROOTS` entry and must pass the same checks (a service folder, never a whole root). Any container the worker creates may then mount it. |
 | `CASHPILOT_COMPOSE_DIR` | empty | Your compose folder, which the proxy then lets the in-app update bind. Opt-in: it also lets containers bind that folder, which weakens the proxy (see below). Unset, update with `docker compose pull && docker compose up -d`; the **Update** button tells you the line to add if you want it. |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | empty | Opts specific host paths past the volume block. Each entry is a deliberate widening; system paths are still refused. |
-| `CASHPILOT_ALLOW_EPHEMERAL_KEY` | off | Lets CashPilot start when the encryption key cannot be persisted. Every credential then dies on the next restart. |
+| `CASHPILOT_ALLOW_EPHEMERAL_KEY` | off | Lets CashPilotClub start when the encryption key cannot be persisted. Every credential then dies on the next restart. |
 | `CASHPILOT_CAPTCHA_PROVIDER` | off | Adds a CAPTCHA to the sign-in page. Sign-in then needs JavaScript, and both the browser and the server must reach the provider. See [Protect the sign-in page with a CAPTCHA](#protect-the-sign-in-page-with-a-captcha). |
 | `allow_delete_critical` (per request) | refuses | Permits deleting a volume that holds irreplaceable state. There is no undo. It needs the owner's password, and the worker deletes only with the approval the UI signs after that check, so the fleet API key alone cannot do it. The approval names the critical volumes the owner reviewed in the worker's refusal, each with the time Docker made it. The worker deletes nothing when the critical volumes at the delete differ, when Docker does not say when it made one or made one in the last 2 seconds (it gives the time only to the second, so a volume made again in that second reads the same), or when the approval names no set. Right before each delete it reads the volume again and keeps one whose time (or restore label) changed. Docker deletes a volume by name with no compare-and-delete, so another client with Docker socket access that replaces the volume in the instant between that read and the delete loses its volume; keeping every volume instead would make every approved delete impossible. |
 | Alert delivery (ntfy / webhook / Telegram) | inert | Nothing is sent anywhere until you configure a target. |
-| `CASHPILOT_UPDATE_CHECK` | on | One unauthenticated request a day to GitHub's public releases endpoint, to tell you a newer CashPilot exists. `off` stops it and the banner never appears. |
+| `CASHPILOT_UPDATE_CHECK` | on | A few unauthenticated requests a day to GitHub's public releases endpoints, to tell you a newer CashPilotClub exists and whether one fixes a security problem. `off` stops it and the banner never appears. |
 | `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. `off` stops it; `CASHPILOT_EGRESS_IP` states the address instead. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
-| Image tags | mostly unpinned | Only some service images in this catalog carry a version tag; the rest follow the image's default tag, so an upstream push changes what runs on your next deploy. The desktop app pins every service image by digest. In the web app you can pin one yourself under the service's **Advanced** box ([Configuration](configuration.md#a-services-image)). CashPilot's own images are pinned to a release series in both compose files. |
+| Image tags | mostly unpinned | Only some service images in this catalog carry a version tag; the rest follow the image's default tag, so an upstream push changes what runs on your next deploy. The desktop app pins every service image by digest. In the web app you can pin one yourself under the service's **Advanced** box ([Configuration](configuration.md#a-services-image)). CashPilotClub's own images are pinned to a release series in both compose files. |
 
 ## Tier 3: preference, no security dimension
 
@@ -63,7 +63,7 @@ Some services keep state that cannot be recovered if it is destroyed: there is n
 - **ProxyBase Markets**: the wallet is generated inside the volume. That volume is the money.
 - **Sia (hostd)**: the wallet database and contract state, plus the stored renter data whose loss forfeits the locked collateral.
 
-These are declared as `critical_volumes` in the service catalog. CashPilot refuses to delete them, and tells you what would have been lost rather than just saying no.
+These are declared as `critical_volumes` in the service catalog. CashPilotClub refuses to delete them, and tells you what would have been lost rather than just saying no.
 
 The same declaration keeps each of them with its own service. The worker checks every deploy, whichever way it arrives (the dashboard, the raw `/api/workers/{id}/command` route, a redeploy that keeps the old container's mounts):
 
@@ -98,9 +98,9 @@ Note this is a **different key** from `CASHPILOT_SECRET_KEY`, which only signs l
 
 The sign-in page can show a CAPTCHA. It stops bots that guess passwords. It is off by default.
 
-Turn it on when people on the internet can reach your CashPilot UI, for example through a reverse proxy or a tunnel. A UI that only your LAN or your VPN can reach does not need it. The rate limit on sign-in is always on, with or without a CAPTCHA.
+Turn it on when people on the internet can reach your CashPilotClub UI, for example through a reverse proxy or a tunnel. A UI that only your LAN or your VPN can reach does not need it. The rate limit on sign-in is always on, with or without a CAPTCHA.
 
-CashPilot supports three providers:
+CashPilotClub supports three providers:
 
 | Provider | `CASHPILOT_CAPTCHA_PROVIDER` |
 |---|---|
@@ -114,7 +114,7 @@ reCAPTCHA v3 is not supported. It gives a score instead of a pass or a fail.
 
 Each provider gives you two keys: a site key, which is public, and a secret key.
 
-- **Cloudflare Turnstile:** in the Cloudflare dashboard, open **Turnstile** and select **Add widget**. Add the host name you open CashPilot at, for example `cashpilot.example.com`. Choose the **Managed** mode. Copy the site key and the secret key. You do not need to host your domain on Cloudflare.
+- **Cloudflare Turnstile:** in the Cloudflare dashboard, open **Turnstile** and select **Add widget**. Add the host name you open CashPilotClub at, for example `cashpilot.example.com`. Choose the **Managed** mode. Copy the site key and the secret key. You do not need to host your domain on Cloudflare.
 - **hCaptcha:** sign in at https://dashboard.hcaptcha.com, add a site, and add the same host name. The secret key is in your account settings.
 - **Google reCAPTCHA:** open https://www.google.com/recaptcha/admin/create, choose **reCAPTCHA v2** and then **"I'm not a robot" Checkbox**, and add the same host name.
 
@@ -130,19 +130,19 @@ CASHPILOT_CAPTCHA_SECRET_KEY=<your secret key>
 
 Then recreate the UI container: `docker compose up -d cashpilot-ui`. The log shows one line that names the provider.
 
-On Unraid, the three fields are under **Show more settings** in the CashPilot template. Apply the template to recreate the container.
+On Unraid, the three fields are under **Show more settings** in the CashPilotClub template. Apply the template to recreate the container.
 
-If the provider name is unknown, or a key is missing, the UI refuses to start. The error names the variable to fix. CashPilot never runs without the CAPTCHA after you asked for one.
+If the provider name is unknown, or a key is missing, the UI refuses to start. The error names the variable to fix. CashPilotClub never runs without the CAPTCHA after you asked for one.
 
 ### What changes
 
 - The sign-in page shows the provider's widget above the **Sign In** button.
-- CashPilot asks the provider to check the answer before it checks the password. A failed check counts as a failed sign-in attempt, the same as a wrong password.
-- If CashPilot cannot reach the provider, sign-in fails with a message that says so. It does not let you in without the check.
+- CashPilotClub asks the provider to check the answer before it checks the password. A failed check counts as a failed sign-in attempt, the same as a wrong password.
+- If CashPilotClub cannot reach the provider, sign-in fails with a message that says so. It does not let you in without the check.
 - Only the sign-in page lets the browser load the provider's script and frame. Every other page keeps the normal security policy.
 - Workers, the Android app and API keys do not use the sign-in page. The CAPTCHA does not affect them.
 
-The sign-in page now needs JavaScript. Your browser must also reach the provider. A LAN-only install still works, as long as the browser can reach the internet. The CashPilot server must reach the provider too, to check each answer.
+The sign-in page now needs JavaScript. Your browser must also reach the provider. A LAN-only install still works, as long as the browser can reach the internet. The CashPilotClub server must reach the provider too, to check each answer.
 
 ### If you are locked out
 
@@ -255,7 +255,7 @@ reach. The worker also lists only its own containers, so it no longer sees
 those. Images carry no owner label, so they are not scoped: a custom service can
 still pull any image, and the worker can read one by name. The proxy refuses
 the worker an image delete and gives it no list of the host's images, so
-CashPilot cannot remove old images for you
+CashPilotClub cannot remove old images for you
 ([cleaning up old images](getting-started.md#cleaning-up-old-images)).
 
 **Not yet a root boundary.** The proxy closes the one-call ways to root: a
@@ -302,7 +302,7 @@ What the worker itself enforces on top, for deploys sent through its API:
   system folder (`/mnt`, `/home` and the rest), as long as it passes the
   `CASHPILOT_ALLOWED_VOLUME_ROOTS` checks.
 
-CashPilot's own rule is exact since the release after 3.0.1. An install that
+CashPilotClub's own rule is exact since the release after 3.0.1. An install that
 keeps both variables unset is the one where the proxy stands between the
 worker and root. That is the default: the in-app update is opt-in for this
 reason.
@@ -350,7 +350,7 @@ reason.
 **What that means for the default install.** `docker-compose.yml` runs the UI
 and a worker on the same host. Owner isolation keeps a compromised worker out
 of the UI: it cannot read the UI's `/data` (`.fernet_key`, the key that
-decrypts every service login CashPilot stores), mount `cashpilot_data` into a
+decrypts every service login CashPilotClub stores), mount `cashpilot_data` into a
 container, or read `CASHPILOT_SECRET_KEY`, `CASHPILOT_API_KEY` and
 `CASHPILOT_ADMIN_API_KEY` from the UI container's environment. Two ways in are
 left. With `CASHPILOT_COMPOSE_DIR` set, it can read the `.env` in your compose
@@ -378,7 +378,7 @@ side sends the key over plain HTTP to a public address
 **What owner isolation costs.** On the UI's host, the in-app update updates
 the worker only: the UI is not the worker's to recreate, so the dashboard is
 updated with `docker compose pull && docker compose up -d`, and the update card
-says so. And an earner you started by hand, or from a compose file CashPilot
+says so. And an earner you started by hand, or from a compose file CashPilotClub
 exported, is invisible to the worker, so the dashboard no longer shows it as an
 external service.
 
@@ -426,7 +426,7 @@ other people's traffic to your IP address, and containers reaching your LAN.
 Measured on a standard Linux host, it cost about a fifth of peak throughput and
 six to nine times the CPU per byte moved. That is minutes of CPU a month for a
 typical bandwidth-sharing service, and more for a busy storage node. Plain
-`runsc` cannot resolve names on a Docker network you created, so on CashPilot's
+`runsc` cannot resolve names on a Docker network you created, so on CashPilotClub's
 networks it needs its network passthrough mode. It turns off raw sockets unless
 registered with `--net-raw`, gains little for services on host networking, and
 cannot run at all on stock Unraid, where a VM is the better boundary. The figures, the install steps and the details are in

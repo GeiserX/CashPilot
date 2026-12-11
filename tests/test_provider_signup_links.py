@@ -1,0 +1,222 @@
+"""Keep one outbound signup link per provider on every signup surface."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from collections import defaultdict
+from html.parser import HTMLParser
+from pathlib import Path
+from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
+
+import pytest
+from fastapi import Request
+from fastapi.testclient import TestClient
+
+from app import catalog, deps
+from app.main import app
+from app.routers.auth import onboarding_signup_providers
+
+ROOT = Path(__file__).resolve().parents[1]
+RENDERERS = {
+    "catalog": "renderCatalogCard",
+    "setup wizard": "renderServiceSetupForm",
+    "service detail modal": "renderServiceDetail",
+}
+# Execute the full frontend script and expose the production renderers in this
+# VM only. The DOM stubs keep unrelated startup handlers from running.
+JS_RENDER = r"""
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
+const services = JSON.parse(readFileSync(0, 'utf8'));
+const names = JSON.parse(process.argv[1]);
+const source = readFileSync('app/static/js/app.js', 'utf8');
+const publicAPI = source.lastIndexOf('  return {');
+const code = source.slice(0, publicAPI) + 'return {' + names.join(',') + '};\n})();\nCP;';
+const messages = JSON.parse(readFileSync('app/i18n/en.json', 'utf8'));
+const browser = {
+  window: { _userRole: 'owner', CP_I18N: { lang: 'en', messages } },
+  navigator: { language: 'en' },
+  document: { readyState: 'loading', addEventListener() {} },
+  MutationObserver: class { observe() {} },
+};
+runInNewContext(readFileSync('app/static/js/i18n.js', 'utf8'), browser);
+browser.t = browser.window.t;
+const renderers = runInNewContext(code, browser);
+console.log(JSON.stringify(Object.fromEntries(names.map(name => [
+  name,
+  services.map(service => renderers[name](service, [])),
+]))));
+"""
+
+
+class Links(HTMLParser):
+    def __init__(self, html: str):
+        super().__init__()
+        self.by_provider: dict[str | None, list[str]] = defaultdict(list)
+        self.divs: list[str | None] = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        slug = self.divs[-1] if self.divs else None
+        if tag == "div":
+            if "onboarding-provider-row" in attrs.get("class", "").split():
+                slug = attrs["data-slug"]
+            self.divs.append(slug)
+        if tag == "a" and "href" in attrs:
+            self.by_provider[slug].append(attrs["href"])
+
+    def handle_endtag(self, tag):
+        if tag == "div":
+            self.divs.pop()
+
+
+def _signup(service):
+    return (service.get("referral") or {}).get("signup_url") or service.get("website")
+
+
+def _check_links(cases):
+    failures = [
+        f"{slug} expected {expected!r}, rendered {actual!r}" for slug, expected, actual in cases if actual != expected
+    ]
+    assert not failures, f"{len(failures)} providers have incorrect signup links:\n" + "\n".join(failures[:3])
+
+
+def _provider_links(html, service):
+    # CashPilot's own guides and rating links, and incident citations, are
+    # informational links. Any other outbound anchor is a provider action.
+    sources = {incident.get("source_url") for incident in service.get("incidents") or []}
+    return [
+        href
+        for href in Links(html).by_provider[None]
+        if urlsplit(href).netloc
+        and not href.startswith(("https://geiserx.github.io/CashPilot/", "https://github.com/GeiserX/CashPilot"))
+        and href not in sources
+    ]
+
+
+def test_onboarding_has_one_signup_link_per_provider(monkeypatch):
+    monkeypatch.setattr("app.database.has_any_users", AsyncMock(return_value=False))
+    response = TestClient(app).get("/onboarding", follow_redirects=False)
+    assert response.status_code == 200
+    rendered = Links(response.text).by_provider
+    services = {service["slug"]: service for service in catalog.get_services()}
+    slugs = {provider["slug"] for provider in onboarding_signup_providers()}
+    assert slugs == rendered.keys() - {None}
+    assert {bool((services[slug].get("referral") or {}).get("code")) for slug in slugs} == {True, False}
+    _check_links((slug, [_signup(services[slug])], rendered[slug]) for slug in sorted(slugs))
+
+
+def test_standalone_detail_has_one_signup_link_per_provider():
+    template = deps.templates.env.get_template("service_detail.html")
+    request = Request({"type": "http", "headers": []})
+    services = [service for service in catalog.get_services() if _signup(service)]
+    assert {bool((service.get("referral") or {}).get("code")) for service in services} == {True, False}
+    _check_links(
+        (
+            service["slug"],
+            [_signup(service)],
+            _provider_links(template.render(request=request, service=service), service),
+        )
+        for service in services
+    )
+
+
+@pytest.fixture(scope="module")
+def js_pages():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    services = [
+        dict(service, deployed=deployed, manual_only=not (service.get("docker") or {}).get("image"))
+        for deployed in (False, True)
+        for service in catalog.get_services()
+        if _signup(service)
+    ]
+    assert {bool((service.get("referral") or {}).get("code")) for service in services} == {True, False}
+    result = subprocess.run(
+        [node, "-e", JS_RENDER, json.dumps(list(RENDERERS.values()))],
+        cwd=ROOT,
+        input=json.dumps(services),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    return services, json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("surface", RENDERERS)
+def test_javascript_surfaces_have_one_signup_link_per_provider(js_pages, surface):
+    services, pages = js_pages
+    cases = []
+    for service, html in zip(services, pages[RENDERERS[surface]], strict=True):
+        expected = [_signup(service)]
+        if surface == "catalog" and (service["deployed"] or not service["manual_only"]):
+            # Manage and Add are internal actions in those catalog rows.
+            expected = []
+        state = "deployed" if service["deployed"] else "undeployed"
+        cases.append((f"{service['slug']} ({state})", expected, _provider_links(html, service)))
+    _check_links(cases)
+
+
+def test_credential_hints_never_pair_a_referral_link_with_another_link():
+    # The credential modal and Settings > Earnings collection render
+    # collector.credential_hint as HTML (sanitizeHint keeps its <a> tags), so a
+    # hint holding the referral link beside a login or dashboard link offers two
+    # ways to sign up. Check the English and every stored translation, stale or not.
+    referral = {
+        service["slug"]: service["referral"]
+        for service in catalog.get_services()
+        if (service.get("referral") or {}).get("code")
+    }
+    hints = [
+        (service["slug"], "en", service["collector"]["credential_hint"])
+        for service in catalog.get_services()
+        if service["slug"] in referral and (service.get("collector") or {}).get("credential_hint")
+    ]
+    assert hints
+    for locale in catalog.LOCALES:
+        if locale == catalog.SOURCE_LOCALE:
+            continue
+        for slug in referral:
+            entry = catalog._i18n_table(locale).get(f"{slug}.collector.credential_hint")
+            if entry:
+                hints.append((slug, locale, entry[0]))
+    assert {locale for _, locale, _ in hints} == set(catalog.LOCALES)
+    failures = []
+    for slug, locale, hint in hints:
+        links = [href for hrefs in Links(hint).by_provider.values() for href in hrefs]
+        code, signup = str(referral[slug]["code"]), referral[slug].get("signup_url") or ""
+        paid = [href for href in links if code in href or (signup and href.rstrip("/") == signup.rstrip("/"))]
+        if paid and len(links) > len(paid):
+            failures.append(f"{slug} ({locale}): {links}")
+    assert not failures, f"{len(failures)} hints pair a referral link with another link:\n" + "\n".join(failures[:5])
+
+
+def test_deploy_card_fee_source_is_never_a_plain_link_to_a_referral_provider():
+    # The deploy risk card links mining.dev_fee_source. For Kryptex Pearl and
+    # Quantus that source is a pool.kryptex.com page, a second way to sign up
+    # beside the referral link, so mining_facts must leave it out there.
+    checked = []
+    for service in catalog.get_services():
+        referral = service.get("referral") or {}
+        source = (service.get("mining") or {}).get("dev_fee_source")
+        if not (referral.get("code") and source):
+            continue
+        own = {
+            catalog._registrable_domain(referral.get("signup_url")),
+            catalog._registrable_domain(service.get("website")),
+        }
+        own_source = catalog._registrable_domain(source) in own - {None}
+        checked.append((service["slug"], own_source))
+        facts = catalog.mining_facts(service)
+        assert facts is not None
+        if own_source:
+            assert "dev_fee_source" not in facts, service["slug"]
+        else:
+            assert facts["dev_fee_source"] == source, service["slug"]
+    assert {own for _, own in checked} == {True, False}

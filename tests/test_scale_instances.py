@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from docker.errors import NotFound
@@ -117,7 +117,9 @@ class TestTheCopySpec:
         from app import catalog
 
         svc = catalog.get_service("traffmonetizer")
-        deploys, _, _ = _deploy(2, svc={**svc, "slug": "demo"}, env={"TRAFFMONETIZER_TOKEN": "t"})
+        # Its copies keep their own volumes, which only a copy_volumes worker takes.
+        worker = _worker(features=("instances", "copy_volumes"))
+        deploys, _, _ = _deploy(2, svc={**svc, "slug": "demo"}, worker=worker, env={"TRAFFMONETIZER_TOKEN": "t"})
         names = [d["command"].split("--device-name ")[1] for d in deploys]
         assert names[1] == names[0] + "-2"
 
@@ -134,7 +136,7 @@ def _worker(features=("instances",), copies=(1,)):
     }
 
 
-def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, env=None):
+def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, env=None, removed=None, response=None):
     deploys, deletes = [], []
 
     async def _deploy_hop(worker_id, slug, spec):
@@ -143,7 +145,7 @@ def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, 
 
     async def _hop(worker_id, method, path, **kwargs):
         deletes.append((method, path))
-        return {"status": "removed"}
+        return {"status": "removed", **(removed or {})}
 
     body = MagicMock()
     body.env = env or {"TOKEN": "t"}
@@ -171,7 +173,9 @@ def _deploy(instances, *, svc=SCALABLE, recorded=None, worker=None, image=None, 
             patch.object(main, "_spawn", lambda coro: coro.close()),
             patch.object(main.metrics, "record_container_lifecycle", lambda *a: None),
         ):
-            await main.api_deploy(MagicMock(), "demo", body)
+            answer = await main.api_deploy(MagicMock(), "demo", body)
+        if response is not None:
+            response.update(answer)
 
     asyncio.run(run())
     return deploys, deletes, saved.call_args.kwargs["spec"] if saved.call_args else None
@@ -524,7 +528,23 @@ class TestTheWorkerRoutes:
         ):
             resp = client.delete("/api/containers/demo", headers=auth)
         assert resp.json()["extra_instances"] == ["cashpilot-demo-2"]
-        extra.assert_called_once_with("demo")
+        extra.assert_called_once_with("demo", False, ANY)
+
+    def test_deleting_the_service_data_deletes_the_copies_volumes_and_reports_a_failure(self):
+        client, auth = self._client()
+        removal = {"container": "cashpilot-demo", "deleted_volumes": ["demo-data"], "failed_volumes": []}
+
+        def extras(slug, delete_volumes, report):
+            assert delete_volumes is True
+            report["failed_volumes"].append("demo-data-2")
+            return ["cashpilot-demo-2"]
+
+        with (
+            patch("app.worker_api.orchestrator.remove_service", return_value=removal),
+            patch("app.worker_api.orchestrator.remove_extra_instances", side_effect=extras),
+        ):
+            resp = client.delete("/api/containers/demo?delete_volumes=true", headers=auth)
+        assert resp.json()["failed_volumes"] == ["demo-data-2"]
 
 
 class TestTheUiPassthrough:

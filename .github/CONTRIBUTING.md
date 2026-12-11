@@ -1,4 +1,4 @@
-# Contributing to CashPilot
+# Contributing to CashPilotClub
 
 Contributions are welcome! Here's how to get started.
 
@@ -67,7 +67,9 @@ Use conventional commits: `type(scope): description`
 
 The release builds CHANGELOG.md from commit subjects with git-cliff (`cliff.toml`), so the commit title is the changelog entry. The changelog drops the `(scope)`, so name the component in the description itself (`fix(collector): handle missing fields in the Bitping collector`, not just `handle missing fields`). Do not edit CHANGELOG.md by hand, and do not add changelog fragment files: nothing reads them.
 
-Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
+Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `security`
+
+Type a fix for a security problem `security:` or `security(scope):`, not `fix(security):`. Its release notes then get a "Security" section, and the dashboard shows that release's update banner at once. Any other release shows the banner at most once a week after the user dismisses it.
 
 Examples:
 - `feat(collector): add Bitping earnings collector`

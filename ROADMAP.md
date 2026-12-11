@@ -1,4 +1,4 @@
-# CashPilot Roadmap
+# CashPilotClub Roadmap
 
 > Living document. Updated as priorities shift. Contributions welcome for any item marked **Help Wanted**.
 
@@ -6,7 +6,7 @@
 
 ## Principles
 
-- **Minimal footprint**: CashPilot itself should be as slim as possible. The managed services already consume resources; the orchestrator should not add significant overhead.
+- **Minimal footprint**: CashPilotClub itself should be as slim as possible. The managed services already consume resources; the orchestrator should not add significant overhead.
 - **The UI never holds the Docker socket.** Workers hold it, one per machine, and manage containers there. Without a worker the UI still tracks earnings and exports compose files.
 - **YAML is truth**: every service is defined in `services/{category}/{slug}.yml`. UI, deployment, docs, and compose export all derive from these files.
 
@@ -29,13 +29,13 @@ The MVP: deploy, monitor, and manage passive income containers from a single web
 - [x] 49 services across 4 categories (bandwidth: 22, DePIN: 20, compute: 6, storage: 1)
 - [x] Compose file export (per-service and bulk) for users without Docker socket access
 - [x] Monitor-only mode when Docker socket is not mounted
-- [x] CashPilot labels on all managed containers (`cashpilot.managed`, `cashpilot.service`)
+- [x] CashPilotClub labels on all managed containers (`cashpilot.managed`, `cashpilot.service`)
 - [x] CI/CD pipeline: linting (ruff), CodeQL scanning, auto-releases with version bumping, Docker Hub sync, Dependabot
 - [x] Unraid Community Applications template
 
 ## v1.1: Earnings Intelligence ✅
 
-Turn CashPilot from a deployment tool into an earnings optimization platform. All core features complete.
+Turn CashPilotClub from a deployment tool into an earnings optimization platform. All core features complete.
 
 - [x] **Earnings collectors**: 13 services with automated balance tracking at v1.1, <!-- n:collectors -->21<!-- /n --> today
   - [x] Honeygain (JWT auth + /v2/earnings)
@@ -72,15 +72,15 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Health score displayed on service cards (color-coded badge)
   - [x] GET /api/health/scores endpoint
 - [x] **Notifications**: collector alerts persist and go out by ntfy, webhook or Telegram (`CASHPILOT_NTFY_URL`, `CASHPILOT_WEBHOOK_URL`, `CASHPILOT_TELEGRAM_*`, since v1.4.0). Email is not built.
-- [ ] **Auto-claim daily rewards**: CashPilot claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned, with a switch per service. The default is not decided yet
+- [ ] **Auto-claim daily rewards**: CashPilotClub claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned, with a switch per service. The default is not decided yet
 
 ## v1.2: Multi-Node Fleet Management ✅
 
-For power users running CashPilot on multiple servers. Core federation, worker architecture, and security hardening are complete. Remaining items are quality-of-life improvements.
+For power users running CashPilotClub on multiple servers. Core federation, worker architecture, and security hardening are complete. Remaining items are quality-of-life improvements.
 
 ### Architecture: one UI, one worker per machine
 
-The first design (full CashPilot instances, a master and children joined over WebSocket, join tokens, a `nodes` table) was replaced in v0.1.0 by what ships today: one **UI** that never holds the Docker socket, and one **worker** per machine that holds it. Workers send a REST heartbeat to the UI every 60 seconds (`POST /api/workers/heartbeat`), and the UI sends commands to the worker's HTTP API on port 8081. Since v1.0.0 each worker authenticates with its own key. See [docs/fleet.md](docs/fleet.md).
+The first design (full CashPilotClub instances, a master and children joined over WebSocket, join tokens, a `nodes` table) was replaced in v0.1.0 by what ships today: one **UI** that never holds the Docker socket, and one **worker** per machine that holds it. Workers send a REST heartbeat to the UI every 60 seconds (`POST /api/workers/heartbeat`), and the UI sends commands to the worker's HTTP API on port 8081. Since v1.0.0 each worker authenticates with its own key. See [docs/fleet.md](docs/fleet.md).
 
 ```
 CashPilot UI (fleet view, earnings, no Docker socket)
@@ -120,7 +120,7 @@ CashPilot UI (fleet view, earnings, no Docker socket)
 
 ## v1.3: Smart Optimization
 
-Let CashPilot make intelligent recommendations.
+Let CashPilotClub make intelligent recommendations.
 
 - [ ] **IP type detection**: automatically detect residential vs. datacenter and warn about incompatible services. Each worker guesses `residential` or `hosting` from its hardware since v1.9.0 (`CASHPILOT_WORKER_NETWORK` overrides it)
 - [ ] **Earnings estimator**: based on your location, ISP, and hardware, predict which services will earn the most
@@ -137,11 +137,11 @@ Broaden beyond bandwidth sharing.
 - [ ] **Storage sharing**: guided Storj setup with disk allocation UI
 - [ ] **VPN relay nodes**: Sentinel dVPN, Mysterium (already supported), Orchid
 - [ ] **CDN/edge nodes**: Flux, Theta Edge Node
-- [ ] **New service YAML contributions**: community-submitted services via PR (12+ services found in competitors not yet in CashPilot)
+- [ ] **New service YAML contributions**: community-submitted services via PR (12+ services found in competitors not yet in CashPilotClub)
 
 ## v1.5: Multi-Platform Agents
 
-Extend CashPilot beyond Docker to monitor passive income apps on any device. Each agent is a lightweight, platform-native app that speaks the existing worker heartbeat protocol.
+Extend CashPilotClub beyond Docker to monitor passive income apps on any device. Each agent is a lightweight, platform-native app that speaks the existing worker heartbeat protocol.
 
 ### Architecture: One protocol, many platforms
 
@@ -191,10 +191,10 @@ User grants 3 one-time toggles: Notification Access, Usage Access, Battery Optim
 - [ ] **NotificationListenerService**: detect running/stopped state of monitored apps
 - [ ] **NetworkStatsManager**: per-app bandwidth as earning health proxy
 - [ ] **UsageStatsManager**: detect apps killed by battery optimizer
-- [ ] **Config UI**: CashPilot server URL, monitored apps, heartbeat interval
+- [ ] **Config UI**: CashPilotClub server URL, monitored apps, heartbeat interval
 - [ ] **Distribution**: F-Droid or direct APK (NotificationListener permission triggers extra Play Store scrutiny)
 
-Windows and macOS are covered today by CashPilot Desktop, a paired client that heartbeats with `device_type: desktop` and can hand over the history it collected before pairing (`POST /api/workers/earnings-import`). The two sections below are the original plan.
+Windows and macOS are covered today by CashPilotClub Desktop, a paired client that heartbeats with `device_type: desktop` and can hand over the history it collected before pairing (`POST /api/workers/earnings-import`). The two sections below are the original plan.
 
 ### Windows agent (future)
 
@@ -206,11 +206,11 @@ Similar to Windows: process list via `sysctl`/`proc`, network stats via `nettop`
 
 ## v2.0: Platform
 
-Transform CashPilot into a passive income operating system.
+Transform CashPilotClub into a passive income operating system.
 
 - [ ] **Plugin system**: custom collectors, deployers, and UI widgets without forking
 - [ ] **Full REST API**: documented OpenAPI schema for external integrations and automation
-- [ ] **Helm chart**: deploy CashPilot on Kubernetes clusters
+- [ ] **Helm chart**: deploy CashPilotClub on Kubernetes clusters
 - [ ] **Service marketplace**: community-curated service definitions with ratings and reviews
 - [ ] **Earnings export**: CSV/JSON export for tax reporting and accounting
 - [x] **Multi-currency support**: track crypto earnings (MYST, ATH, GRASS tokens) alongside USD. Each reading stores its currency and FX rate (v1.3.11), converted through CoinGecko and Frankfurter
@@ -219,15 +219,15 @@ Transform CashPilot into a passive income operating system.
 ## Future Ideas (unscheduled)
 
 - **Portainer integration**: import/export from existing Portainer stacks
-- **Terraform provider**: infrastructure-as-code for CashPilot deployments
+- **Terraform provider**: infrastructure-as-code for CashPilotClub deployments
 - **Earning benchmarks**: anonymous, opt-in community benchmarks by region/ISP
 - **Referral code manager**: track which referral codes are active and their conversion rates
 - **Uptime SLA tracking**: per-service uptime guarantees vs. actual
 - **Localization**: i18n for non-English users
-- **Backup/restore**: export and import CashPilot configuration + credentials
-- **Home Assistant add-on**: deploy CashPilot as an HA Supervisor add-on
+- **Backup/restore**: export and import CashPilotClub configuration + credentials
+- **Home Assistant add-on**: deploy CashPilotClub as an HA Supervisor add-on
 - **P2P fleet management**: one image runs on every box, and control is distributed across the fleet, so managing it does not depend on one central UI
-- **Supporter key**: an optional key for people who want to fund the project. Nothing in CashPilot is locked behind it. The price is not set
+- **Supporter key** (built; how supporters get one is not set yet): an optional key for people who want to fund the project. Pasted in Settings > About, it shows a thank-you mark and nothing else, and CashPilotClub checks it offline. Nothing in CashPilotClub is locked behind it
 
 ---
 
