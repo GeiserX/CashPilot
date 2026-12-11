@@ -371,6 +371,18 @@ def test_verify_waits_for_a_listing_eight_minutes_late(tmp_path):
     assert _verify(tmp_path, signature_after=80, attestation_after=85) == 0
 
 
+def test_every_signing_job_outlasts_the_verify_wait():
+    """verify can wait 20 min for the signature, then 20 min for the provenance: a 10-minute job dies first."""
+    seen = 0
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text()) or {}).get("jobs", {}).items():
+            if any("sign-image" in str(step.get("uses", "")) for step in job.get("steps") or []):
+                seen += 1
+                timeout = job.get("timeout-minutes")
+                assert timeout is None or timeout >= 45, f"{path.name} {name}: timeout-minutes {timeout}"
+    assert seen >= 5, seen
+
+
 def test_verify_still_fails_when_a_bundle_never_appears(tmp_path):
     assert _verify(tmp_path, signature_after=999, attestation_after=1) == 1
     for f in tmp_path.glob("*.reads"):

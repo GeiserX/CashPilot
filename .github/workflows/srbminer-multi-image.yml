@@ -96,7 +96,8 @@ jobs:
     needs: image
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # image-signing.sh verify can wait 20 min for each bundle (40 min worst case).
+    timeout-minutes: 50
     permissions:
       actions: read
       contents: read
