@@ -131,9 +131,7 @@ def test_every_job_that_runs_uv_installs_it_first():
 # (3.15, for which uv.lock has no MarkupSafe, PyYAML or pydantic-core wheel).
 # Each entry here is a job that still builds from source on purpose.
 SOURCE_BUILD_ALLOWED = {
-    ("build.yml", "lint"),
     ("collector-live-check.yml", "live"),
-    ("lint.yml", "ruff"),
     ("release.yml", "ci"),
     ("test.yml", "test"),
 }
@@ -156,13 +154,19 @@ def _locked_packages_without_a_wheel(minor: int) -> list[str]:
 
 
 def _wheel_fits(name: str, minor: int) -> bool:
-    py_tags, abi = name.split("-")[-3], name.split("-")[-2]
+    """Whether uv can install this wheel on CPython 3.<minor> on the runner (x86_64 glibc Linux)."""
+    py_tags, abi, platform = name.split("-")[-3:]
+    if not any(
+        p == "any" or (p.endswith("_x86_64") and (p.startswith("manylinux") or p == "linux_x86_64"))
+        for p in platform.split(".")
+    ):
+        return False
     for tag in py_tags.split("."):
-        if tag.startswith("py3"):
+        if tag.startswith("py3") and abi == "none":
             return True
         if tag == f"cp3{minor}" and abi == f"cp3{minor}":
             return True
-        if tag.startswith("cp3") and abi == "abi3" and int(tag[3:]) <= minor:
+        if tag.startswith("cp3") and tag[3:].isdigit() and abi == "abi3" and int(tag[3:]) <= minor:
             return True
     return False
 
@@ -223,6 +227,24 @@ def test_the_guard_catches_a_source_build(tmp_path, python, command):
     workflow = tmp_path / "x.yml"
     workflow.write_text(yaml.safe_dump({"jobs": {"j": {"steps": [setup, {"run": command}]}}}))
     assert source_builds([workflow])
+
+
+@pytest.mark.parametrize(
+    ("wheel", "fits"),
+    [
+        ("markupsafe-3.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64", True),
+        ("idna-3.10-py3-none-any", True),
+        ("cryptography-46.0.0-cp311-abi3-manylinux_2_34_x86_64", True),
+        ("markupsafe-3.0.3-cp314-cp314-macosx_11_0_arm64", False),  # not the runner's platform
+        ("markupsafe-3.0.3-cp314-cp314-win_amd64", False),
+        ("markupsafe-3.0.3-cp314-cp314-manylinux_2_17_aarch64", False),
+        ("markupsafe-3.0.3-cp314-cp314-musllinux_1_2_x86_64", False),  # musl, the runner is glibc
+        ("markupsafe-3.0.3-cp313-cp313-manylinux_2_17_x86_64", False),  # another Python
+        ("pkg-1.0-cp314t-abi3-manylinux_2_17_x86_64", False),  # free-threaded tag must not crash it
+    ],
+)
+def test_a_wheel_fits_only_the_runner(wheel, fits):
+    assert _wheel_fits(wheel, 14) is fits
 
 
 # --- the installer itself, against a stand-in docker -------------------------
