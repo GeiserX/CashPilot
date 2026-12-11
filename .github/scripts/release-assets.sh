@@ -9,6 +9,9 @@
 #   release-assets.sh find <tag>                   find the single release for a tag
 #   release-assets.sh remote-tag <tag>             resolve the tag to a commit on origin
 #   release-assets.sh latest <tag>                 true when the tag is the highest published stable release
+#   release-assets.sh provenance <bundle> <dir> <out> write the bundle's SLSA provenance
+#                                          as in-toto JSON Lines, after checking it
+#                                          covers every file in <dir>
 #   release-assets.sh ship <tag> <id> <dir> <bundle> verify uploads and publish the draft
 #
 # A user installs with the same check: download a file and SHA256SUMS from
@@ -55,6 +58,31 @@ check() {
 	echo "SHA256SUMS matches every file and refuses a tampered one"
 }
 
+# The attestation bundle holds a signed DSSE envelope whose payload is an
+# in-toto statement with SLSA provenance for the release files. The same
+# envelope, one JSON object per line, is the .intoto.jsonl asset that
+# provenance tools (slsa-verifier, OpenSSF Scorecard) look for on a release.
+provenance() {
+	local bundle=$1 dir=$2 out=$3 statement f want got
+	if ! statement=$(jq -er '.dsseEnvelope | select(.payloadType == "application/vnd.in-toto+json") | .payload | @base64d' "$bundle"); then
+		echo "::error::$bundle holds no in-toto DSSE envelope"
+		return 1
+	fi
+	if ! jq -e '._type == "https://in-toto.io/Statement/v1" and .predicateType == "https://slsa.dev/provenance/v1"' <<< "$statement" > /dev/null; then
+		echo "::error::The statement in $bundle is not SLSA provenance"
+		return 1
+	fi
+	for f in "${FILES[@]}" SHA256SUMS; do
+		want=$(sha256sum "$dir/$f" | cut -d ' ' -f 1)
+		got=$(jq -r --arg name "$f" '[.subject[] | select(.name == $name) | .digest.sha256] | if length == 1 then .[0] else "" end' <<< "$statement")
+		if [[ "$got" != "$want" ]]; then
+			echo "::error::The provenance does not cover $f as released (sha256 ${got:-missing}, file $want)"
+			return 1
+		fi
+	done
+	jq -c '.dsseEnvelope' "$bundle" > "$out"
+}
+
 release_list() {
 	gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
 		--jq '.[] | {id, tag_name, draft, prerelease}'
@@ -93,6 +121,7 @@ ship() {
 	local release draft upload_url listing got f entry asset_id state expected
 	local subjects=("${FILES[@]}" SHA256SUMS)
 	local bundle_name=attestation.sigstore.json
+	local provenance_name="cashpilot-${tag#v}.intoto.jsonl"
 	[[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Missing release ID for $tag"; return 1; }
 	local api="repos/$GITHUB_REPOSITORY/releases"
 	local endpoint="$api/$id"
@@ -105,11 +134,18 @@ ship() {
 	upload_url=$(jq -r '.upload_url | split("{")[0]' <<< "$release")
 	listing=$(release_assets "$endpoint")
 
-	for f in "${subjects[@]}" "$bundle_name"; do
+	for f in "${subjects[@]}" "$bundle_name" "$provenance_name"; do
 		entry=$(jq -r --arg name "$f" '.[] | select(.name == $name) | [.id, .state] | @tsv' <<< "$listing")
 		IFS=$'\t' read -r asset_id state <<< "$entry"
 		case "$state" in
-			uploaded) continue ;;
+			uploaded)
+				# A retry keeps the bundle already on the release. Its own new bundle
+				# differs (the run attempt is signed into it), so missing provenance
+				# must come from the retained one.
+				if [[ "$f" == "$bundle_name" ]]; then
+					gh api "$api/assets/$asset_id" -H 'Accept: application/octet-stream' > "$assets/$f"
+				fi
+				continue ;;
 			starter|"") ;;
 			*) echo "::error::Unexpected asset state for $f: $state"; return 1 ;;
 		esac
@@ -124,23 +160,33 @@ ship() {
 		if [[ "$f" == "$bundle_name" ]]; then
 			cp "$bundle" "$assets/$f"
 		fi
+		if [[ "$f" == "$provenance_name" ]]; then
+			provenance "$assets/$bundle_name" "$assets" "$assets/$f"
+		fi
 		gh api -X POST "$upload_url?name=$f" -H 'Content-Type: application/octet-stream' \
 			--input "$assets/$f" --silent
 	done
 
 	listing=$(release_assets "$endpoint")
-	expected=$(printf '%s\n' "${subjects[@]}" "$bundle_name" | jq -Rsc 'split("\n")[:-1] | sort')
+	expected=$(printf '%s\n' "${subjects[@]}" "$bundle_name" "$provenance_name" | jq -Rsc 'split("\n")[:-1] | sort')
 	if ! jq -e --argjson expected "$expected" \
 		'map(.name) == $expected and all(.[]; .state == "uploaded")' <<< "$listing" >/dev/null; then
 		echo "::error::Unexpected assets on release $id ($tag); expected exactly $expected"
 		return 1
 	fi
 	got=$(mktemp -d "$RUNNER_TEMP/downloaded.XXXXXX")
-	for f in "${subjects[@]}" "$bundle_name"; do
+	for f in "${subjects[@]}" "$bundle_name" "$provenance_name"; do
 		asset_id=$(jq -r --arg name "$f" '.[] | select(.name == $name) | .id' <<< "$listing")
 		gh api "$api/assets/$asset_id" -H 'Accept: application/octet-stream' > "$got/$f"
 	done
 	check "$got"
+	# The provenance asset must be the uploaded bundle's own envelope, and must
+	# cover the files as they were downloaded.
+	provenance "$got/$bundle_name" "$got" "$got/expected.intoto.jsonl"
+	if ! cmp -s "$got/expected.intoto.jsonl" "$got/$provenance_name"; then
+		echo "::error::$provenance_name is not the provenance in $bundle_name"
+		return 1
+	fi
 	local verify=(gh attestation verify)
 	local policy=(-R "$GITHUB_REPOSITORY" --bundle "$got/$bundle_name"
 		--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
@@ -193,9 +239,10 @@ ship() {
 case "${1:-}" in
 render) render "$2" "$3" ;;
 check) check "$2" ;;
+provenance) provenance "$2" "$3" "$4" ;;
 find) release_list | matching_release "$2" ;;
 remote-tag) remote_tag_commit "$2" ;;
 latest) release_list | is_latest "$2" ;;
 ship) ship "$2" "$3" "$4" "$5" ;;
-*) echo "usage: $0 render <tag> <dir> | check <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
+*) echo "usage: $0 render <tag> <dir> | check <dir> | find <tag> | remote-tag <tag> | latest <tag> | provenance <bundle> <dir> <out> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
 esac

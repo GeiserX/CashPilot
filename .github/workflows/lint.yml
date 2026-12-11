@@ -20,15 +20,15 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: "3.14"
 
       # The lockfile's ruff, so this gate and release.yml's cannot reach
       # different verdicts about the same commit.
       - name: Install uv
-        run: pip install uv
+        uses: ./.github/actions/setup-uv
 
       - name: Sync from the lockfile
-        run: uv sync --frozen --extra dev
+        run: uv sync --frozen --extra dev --no-build
 
       - name: Ruff check
         run: uv run ruff check .

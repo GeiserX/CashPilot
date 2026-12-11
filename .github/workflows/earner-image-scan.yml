@@ -1,0 +1,74 @@
+name: Earner image scan
+
+# Scans every earner image the catalog pins by digest for known CVEs, once a
+# week, and publishes the counts per image as information.
+#
+# The images come from the services, not from us, so a finding never fails
+# this run: the summary is what the docs site and cashpilot.club show. A scan
+# that breaks does fail it (an image Trivy could not read, or a summary whose
+# image list is not the catalog's pinned images), because an empty summary
+# would read as "no known CVEs".
+#
+# The summary is the `earner-image-scan` artifact of the latest successful run
+# on main. The docs build (docs.yml) copies it into the site as
+# /earner-image-scan.json.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays, 05:23 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/earner-image-scan.yml"
+      - ".github/scripts/earner-image-scan.py"
+      - ".github/trivy/install.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earner-image-scan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    # Public repo: GitHub-hosted runners are free and ephemeral.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      # uv from the image Dockerfile pins by digest; the script's one
+      # dependency from uv.lock's `scan` group, every hash checked, wheels
+      # only so no build backend comes from PyPI without a hash.
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Install the scan script's dependency
+        run: uv sync --frozen --only-group scan --no-build --python "$(command -v python)"
+
+      # The same pinned, checksum-verified Trivy the image gate uses (trivy.yml).
+      - name: Install Trivy
+        run: .github/trivy/install.sh
+
+      - name: Scan every pinned earner image
+        run: .venv/bin/python -I .github/scripts/earner-image-scan.py scan --out earner-image-scan.json
+
+      # A second, separate read of the file that will be published: the count
+      # of images must equal the catalog's pinned images, each with a result.
+      - name: Check the summary covers the catalog
+        run: .venv/bin/python -I .github/scripts/earner-image-scan.py verify earner-image-scan.json
+
+      - name: Upload the summary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: earner-image-scan
+          path: earner-image-scan.json
+          retention-days: 90
+          if-no-files-found: error

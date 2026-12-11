@@ -56,13 +56,19 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install the minimum needed to read the catalog
-        # httpx: the docs state how many collectors exist, and counting
-        # COLLECTOR_MAP imports the collector modules. markupsafe: the catalog
-        # imports app.gpu, which words its refusals through app.i18n. docker:
-        # the README counts ask app.proxies which images refuse a proxy, and
-        # app.proxies imports app.orchestrator, which imports the Docker SDK.
-        run: pip install pyyaml httpx markupsafe docker==7.2.0
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      # The catalog checks import app modules: httpx (COLLECTOR_MAP imports the
+      # collectors), markupsafe (app.gpu words its refusals through app.i18n)
+      # and the Docker SDK (app.proxies imports app.orchestrator). Installed
+      # from uv.lock, which pins every package by hash, and put on PATH so the
+      # steps below run plain `python`. --no-build: wheels only, so no build
+      # backend is fetched from PyPI without a hash.
+      - name: Install the runtime dependencies from the lockfile
+        run: |
+          uv sync --frozen --no-dev --no-build
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Every service entry loads under the strict validator
         run: |
