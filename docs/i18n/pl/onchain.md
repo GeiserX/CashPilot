@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Salda wypłat on-chain { #on-chain-payout-balances }
 
 Otwórz **Payouts** (Wypłaty), aby zobaczyć saldo publicznego adresu wypłat. Bitcoin korzysta z
 [mempool.space](https://mempool.space/docs/api/rest), a Kaspa z
 [api.kaspa.org](https://api.kaspa.org/docs). Ethereum, Polygon i Solana korzystają z
-publicznych węzłów RPC. CashPilot może odczytać te adresy bez klucza.
+publicznych węzłów RPC. CashPilotClub może odczytać te adresy bez klucza.
 
 | Co widzisz | Co to oznacza |
 |---|---|
 | Kwota | Eksplorator zgłosił saldo. Zgłoszone zero pojawia się jako zero. Najedź kursorem na kwotę, aby zobaczyć źródło. |
 | **Pending** (Oczekujące) | W Bitcoinie eksplorator widzi niepotwierdzoną zmianę. Plus oznacza, że środki napływają. Minus oznacza, że środki są wydawane. Potwierdzona kwota jest pokazana osobno. |
-| **Could not check** (Nie udało się sprawdzić) | Eksplorator nie odpowiedział albo wysłał dane, których CashPilot nie potrafił odczytać. |
-| **Address not valid** (Nieprawidłowy adres) | Adres nie przeszedł kontroli formatu. CashPilot pominął zapytanie. |
-| **Private chain** (Prywatny łańcuch) | Odczyt salda Monero wymaga twojego prywatnego klucza podglądu (view key). Sprawdź saldo w swoim portfelu. CashPilot nigdy nie prosi cię o ten klucz. |
+| **Could not check** (Nie udało się sprawdzić) | Eksplorator nie odpowiedział albo wysłał dane, których CashPilotClub nie potrafił odczytać. |
+| **Address not valid** (Nieprawidłowy adres) | Adres nie przeszedł kontroli formatu. CashPilotClub pominął zapytanie. |
+| **Private chain** (Prywatny łańcuch) | Odczyt salda Monero wymaga twojego prywatnego klucza podglądu (view key). Sprawdź saldo w swoim portfelu. CashPilotClub nigdy nie prosi cię o ten klucz. |
 | Kreska | Dla tego wiersza nie ma adresu ani czytnika albo sprawdzanie jest wyłączone. Gdy wyłącza je jakieś ustawienie, najedź kursorem na kreskę, aby zobaczyć które. |
 
 Publiczny punkt końcowy Kaspy zgłasza jedno saldo. Nie podaje osobnej kwoty
@@ -30,7 +30,7 @@ twojej puli.
 
 Pod saldem każdy wiersz mówi też, czy na adres kiedykolwiek cokolwiek dotarło.
 Niskie saldo niczego nie dowodzi: tak właśnie wygląda przenoszenie twoich pieniędzy.
-Dlatego CashPilot zamiast tego odczytuje przychodzące przelewy. To opisuje adres.
+Dlatego CashPilotClub zamiast tego odczytuje przychodzące przelewy. To opisuje adres.
 Tylko w jednym przypadku strona idzie dalej i mówi, że wypłata wygląda na zaległą
 (zobacz niżej).
 
@@ -42,10 +42,10 @@ Tylko w jednym przypadku strona idzie dalej i mówi, że wypłata wygląda na za
 
 Bitcoin odpowiada bez klucza. Ethereum i Polygon wymagają twojego własnego
 [klucza API Etherscan](https://etherscan.io/apis) w `CASHPILOT_ETHERSCAN_API_KEY`,
-ponieważ publiczne węzły RPC nie potrafią wylistować przelewów. CashPilot nie dostarcza wspólnego klucza.
+ponieważ publiczne węzły RPC nie potrafią wylistować przelewów. CashPilotClub nie dostarcza wspólnego klucza.
 Etherscan widzi wtedy, które adresy sprawdzasz, w powiązaniu z twoim kontem.
 
-W Ethereum i Polygonie CashPilot odczytuje każdą listę, którą Etherscan prowadzi dla
+W Ethereum i Polygonie CashPilotClub odczytuje każdą listę, którą Etherscan prowadzi dla
 adresu: transfery tokenów (ERC-20, ERC-721 i ERC-1155), zwykłe i wewnętrzne
 transakcje, nagrody za blok oraz, w Ethereum, nagrody za bloki wujków (uncle) i wypłaty
 środków walidatorów. Przelew z adresu na ten sam adres się nie liczy. Jednego uznania
@@ -62,7 +62,7 @@ Pusta zmienna `CASHPILOT_ONCHAIN_URL_<CHAIN>` wyłącza też to sprawdzanie dla 
 
 ### Gdy wypłata wygląda na zaległą { #when-a-payout-looks-overdue }
 
-Wiersz może też pokazać **payout looks overdue** (wypłata wygląda na zaległą). CashPilot pokazuje to tylko wtedy,
+Wiersz może też pokazać **payout looks overdue** (wypłata wygląda na zaległą). CashPilotClub pokazuje to tylko wtedy,
 gdy spełnione są wszystkie cztery poniższe warunki:
 
 - Usługa płaci sama, gdy twoje saldo przekroczy minimum, i nie możesz
@@ -72,26 +72,26 @@ gdy spełnione są wszystkie cztery poniższe warunki:
 - Na adres wypłat nigdy nic nie dotarło, a eksplorator wylistował całą
   jego historię.
 - Przez co najmniej 7 dni kalendarzowych (UTC), aż do najnowszego odczytu, najniższe saldo,
-  jakie CashPilot odczytał każdego dnia, było powyżej tego minimum. To 8 dziennych odczytów
+  jakie CashPilotClub odczytał każdego dnia, było powyżej tego minimum. To 8 dziennych odczytów
   z rzędu: pierwszy rozpoczyna liczenie. Dzień dokładnie na poziomie minimum się nie
   liczy. Najnowszy odczyt musi pochodzić z dzisiaj lub z wczoraj.
 - Saldo rosło w tych dniach. Saldo, które tylko stoi w miejscu,
-  nie pokazuje nowych zarobków, więc CashPilot nie może ocenić, czy wypłata jest należna.
+  nie pokazuje nowych zarobków, więc CashPilotClub nie może ocenić, czy wypłata jest należna.
 
-CashPilot liczy wstecz od najnowszego odczytu. Dzień bez odczytu, odczyt
+CashPilotClub liczy wstecz od najnowszego odczytu. Dzień bez odczytu, odczyt
 dla innego adresu, odczyt w innej walucie albo spadek salda
 kończy liczenie i nic sprzed tego momentu nie ma znaczenia. Saldo tylko rośnie,
 dopóki pieniądze nie odpłyną, więc po spadku tydzień zaczyna się od nowa. Liczą się tylko własne odczyty tego serwera:
-salda zaimportowane z workerów się nie liczą. Odczyty sprzed chwili, gdy CashPilot zaczął zapisywać
+salda zaimportowane z workerów się nie liczą. Odczyty sprzed chwili, gdy CashPilotClub zaczął zapisywać
 adres i najniższe saldo dnia, też się nie liczą, więc ostrzeżenie
 może się pojawić dopiero po tygodniu nowych odczytów. To samo dotyczy sytuacji, gdy uruchomisz
-starszy CashPilot na tych samych danych, a potem znów zaktualizujesz: starsza wersja
-nie przechowuje tych zapisów, więc CashPilot o nich zapomina i zaczyna tydzień od nowa.
+starszy CashPilotClub na tych samych danych, a potem znów zaktualizujesz: starsza wersja
+nie przechowuje tych zapisów, więc CashPilotClub o nich zapomina i zaczyna tydzień od nowa.
 
-Tuż przed pokazaniem ostrzeżenia CashPilot ponownie pyta eksplorator i pomija
+Tuż przed pokazaniem ostrzeżenia CashPilotClub ponownie pyta eksplorator i pomija
 swoją pamięć podręczną. Wypłata, która dotarła kilka minut temu, od razu usuwa ostrzeżenie,
 a wiersz pokazuje tę nowszą odpowiedź. Jeśli nowy odczyt pojawi się, gdy eksplorator
-odpowiada, CashPilot wycofuje ostrzeżenie do następnego sprawdzenia. Jeśli strona nie może
+odpowiada, CashPilotClub wycofuje ostrzeżenie do następnego sprawdzenia. Jeśli strona nie może
 odświeżyć wpływów, zdejmuje każde ostrzeżenie, dopóki sprawdzenie się nie powiedzie.
 
 Ostrzeżenie nie ma zastosowania, jeśli masz z usługą indywidualną umowę o wypłatach

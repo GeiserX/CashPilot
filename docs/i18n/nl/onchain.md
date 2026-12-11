@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # On-chain saldi van uitbetalingen { #on-chain-payout-balances }
 
 Open **Payouts** (Uitbetalingen) om het saldo op een openbaar uitbetalingsadres te zien. Bitcoin gebruikt
 [mempool.space](https://mempool.space/docs/api/rest) en Kaspa gebruikt
 [api.kaspa.org](https://api.kaspa.org/docs). Ethereum, Polygon en Solana gebruiken
-openbare RPC-nodes. CashPilot kan deze adressen zonder sleutel lezen.
+openbare RPC-nodes. CashPilotClub kan deze adressen zonder sleutel lezen.
 
 | Wat je ziet | Wat het betekent |
 |---|---|
 | Een bedrag | De explorer meldde een saldo. Een gemeld nul verschijnt als nul. Beweeg de muis over het bedrag om de bron te zien. |
 | **Pending** (In behandeling) | Op Bitcoin ziet de explorer een onbevestigde wijziging. Een plus betekent dat er geld binnenkomt. Een min betekent dat er geld wordt uitgegeven. Het bevestigde bedrag staat er apart bij. |
-| **Could not check** (Kon niet controleren) | De explorer antwoordde niet of stuurde gegevens die CashPilot niet kon lezen. |
-| **Address not valid** (Adres niet geldig) | Het adres slaagde niet voor een formaatcontrole. CashPilot sloeg het verzoek over. |
-| **Private chain** (Privéchain) | Om een Monero-saldo te lezen is je privé-view key nodig. Controleer het saldo in je wallet. CashPilot vraagt je nooit om deze sleutel. |
+| **Could not check** (Kon niet controleren) | De explorer antwoordde niet of stuurde gegevens die CashPilotClub niet kon lezen. |
+| **Address not valid** (Adres niet geldig) | Het adres slaagde niet voor een formaatcontrole. CashPilotClub sloeg het verzoek over. |
+| **Private chain** (Privéchain) | Om een Monero-saldo te lezen is je privé-view key nodig. Controleer het saldo in je wallet. CashPilotClub vraagt je nooit om deze sleutel. |
 | Een streepje | Er is geen adres of lezer voor deze rij, of het opzoeken staat uit. Als een instelling het opzoeken uitzet, beweeg dan de muis over het streepje om te zien welke. |
 
 Het openbare endpoint van Kaspa meldt één saldo. Het geeft geen apart bedrag
@@ -30,7 +30,7 @@ je pool kwamen.
 
 Onder het saldo staat bij elke rij ook of er ooit iets op het adres is
 binnengekomen. Een laag saldo bewijst niets: zo ziet het eruit als je je geld verplaatst.
-Daarom leest CashPilot in plaats daarvan de inkomende overboekingen. Dit beschrijft het adres.
+Daarom leest CashPilotClub in plaats daarvan de inkomende overboekingen. Dit beschrijft het adres.
 Alleen in één geval gaat de pagina verder en zegt ze dat een uitbetaling achterstallig lijkt (zie
 hieronder).
 
@@ -42,10 +42,10 @@ hieronder).
 
 Bitcoin antwoordt zonder sleutel. Ethereum en Polygon hebben je eigen
 [Etherscan-API-sleutel](https://etherscan.io/apis) nodig in `CASHPILOT_ETHERSCAN_API_KEY`,
-omdat openbare RPC-nodes geen overboekingen kunnen opsommen. CashPilot levert geen gedeelde sleutel mee.
+omdat openbare RPC-nodes geen overboekingen kunnen opsommen. CashPilotClub levert geen gedeelde sleutel mee.
 Etherscan ziet dan welke adressen je controleert, gekoppeld aan je account.
 
-Op Ethereum en Polygon leest CashPilot elke lijst die Etherscan voor het
+Op Ethereum en Polygon leest CashPilotClub elke lijst die Etherscan voor het
 adres bijhoudt: tokenoverboekingen (ERC-20, ERC-721 en ERC-1155), gewone en interne
 transacties, blokbeloningen en, op Ethereum, uncle-beloningen en validator-opnames.
 Een overboeking van het adres naar zichzelf telt niet. Eén bijschrijving staat in
@@ -62,7 +62,7 @@ ook uit.
 
 ### Wanneer een uitbetaling achterstallig lijkt { #when-a-payout-looks-overdue }
 
-Een rij kan ook **payout looks overdue** (uitbetaling lijkt achterstallig) melden. CashPilot toont dit alleen als
+Een rij kan ook **payout looks overdue** (uitbetaling lijkt achterstallig) melden. CashPilotClub toont dit alleen als
 aan alle vier deze voorwaarden is voldaan:
 
 - De dienst betaalt vanzelf uit zodra je saldo een minimum overschrijdt, en je kunt dat minimum
@@ -72,26 +72,26 @@ aan alle vier deze voorwaarden is voldaan:
 - Er is nooit iets op het uitbetalingsadres binnengekomen, en de explorer gaf de hele
   geschiedenis ervan weer.
 - Gedurende minstens 7 kalenderdagen (UTC), tot en met de nieuwste meting, lag het laagste saldo
-  dat CashPilot elke dag las boven dat minimum. Dat zijn 8 dagelijkse metingen op
+  dat CashPilotClub elke dag las boven dat minimum. Dat zijn 8 dagelijkse metingen op
   rij: de eerste start de telling. Een dag precies op het minimum telt
   niet mee. De nieuwste meting moet van vandaag of gisteren zijn.
 - Het saldo groeide in die dagen. Een saldo dat alleen gelijk blijft, toont
-  geen nieuwe inkomsten, dus CashPilot kan niet zeggen of een uitbetaling verschuldigd is.
+  geen nieuwe inkomsten, dus CashPilotClub kan niet zeggen of een uitbetaling verschuldigd is.
 
-CashPilot telt terug vanaf de nieuwste meting. Een dag zonder meting, een meting
+CashPilotClub telt terug vanaf de nieuwste meting. Een dag zonder meting, een meting
 voor een ander adres, een meting in een andere valuta of een daling van het saldo
 beëindigt de telling, en niets vóór dat punt telt mee. Het saldo groeit alleen
 tot er geld vertrekt, dus na een daling begint de week opnieuw. Alleen de eigen metingen van deze server tellen:
-saldi die van workers zijn geïmporteerd niet. Metingen van voordat CashPilot het adres
+saldi die van workers zijn geïmporteerd niet. Metingen van voordat CashPilotClub het adres
 en het laagste saldo van de dag vastlegde, tellen ook niet, dus de waarschuwing
 kan pas verschijnen na een week nieuwe metingen. Hetzelfde geldt als je een
-oudere CashPilot op dezelfde gegevens draait en daarna weer upgradet: de oudere versie
-bewaart deze records niet, dus CashPilot vergeet ze en begint de week opnieuw.
+oudere CashPilotClub op dezelfde gegevens draait en daarna weer upgradet: de oudere versie
+bewaart deze records niet, dus CashPilotClub vergeet ze en begint de week opnieuw.
 
-Vlak voordat CashPilot de waarschuwing toont, vraagt het de explorer opnieuw en slaat het
+Vlak voordat CashPilotClub de waarschuwing toont, vraagt het de explorer opnieuw en slaat het
 zijn cache over. Een uitbetaling die een paar minuten geleden binnenkwam, haalt de waarschuwing meteen weg,
 en de rij toont dat nieuwere antwoord. Als er een nieuwe meting binnenkomt terwijl de explorer
-antwoordt, laat CashPilot de waarschuwing vallen tot de volgende controle. Als de pagina de
+antwoordt, laat CashPilotClub de waarschuwing vallen tot de volgende controle. Als de pagina de
 ontvangsten niet kan vernieuwen, haalt ze elke waarschuwing weg tot een controle slaagt.
 
 De waarschuwing geldt niet als je een aangepaste uitbetalingsafspraak met de

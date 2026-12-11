@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Saldos de pagamento on-chain { #on-chain-payout-balances }
 
 Abra **Payouts** (Pagamentos) para ver o saldo de um endereço de pagamento público. O Bitcoin usa
 [mempool.space](https://mempool.space/docs/api/rest) e o Kaspa usa
 [api.kaspa.org](https://api.kaspa.org/docs). Ethereum, Polygon e Solana usam
-nós RPC públicos. O CashPilot consegue ler esses endereços sem chave.
+nós RPC públicos. O CashPilotClub consegue ler esses endereços sem chave.
 
 | O que você vê | O que significa |
 |---|---|
 | Um valor | O explorador informou um saldo. Um zero informado aparece como zero. Passe o mouse sobre o valor para ver a fonte. |
 | **Pending** (Pendente) | No Bitcoin, o explorador vê uma alteração não confirmada. Um sinal de mais significa que há fundos chegando. Um sinal de menos significa que fundos estão sendo gastos. O valor confirmado aparece separado. |
-| **Could not check** (Não foi possível verificar) | O explorador não respondeu ou enviou dados que o CashPilot não conseguiu ler. |
-| **Address not valid** (Endereço inválido) | O endereço não passou na verificação de formato. O CashPilot pulou a consulta. |
-| **Private chain** (Blockchain privada) | Ler um saldo de Monero exige a sua chave de visualização privada. Verifique o saldo na sua carteira. O CashPilot nunca pede essa chave a você. |
+| **Could not check** (Não foi possível verificar) | O explorador não respondeu ou enviou dados que o CashPilotClub não conseguiu ler. |
+| **Address not valid** (Endereço inválido) | O endereço não passou na verificação de formato. O CashPilotClub pulou a consulta. |
+| **Private chain** (Blockchain privada) | Ler um saldo de Monero exige a sua chave de visualização privada. Verifique o saldo na sua carteira. O CashPilotClub nunca pede essa chave a você. |
 | Um traço | Não há endereço nem leitor para esta linha, ou a consulta está desativada. Quando uma configuração desativa a consulta, passe o mouse sobre o traço para ver qual. |
 
 O endpoint público do Kaspa informa um único saldo. Ele não fornece um valor
@@ -30,7 +30,7 @@ seu pool.
 
 Abaixo do saldo, cada linha também informa se algo já chegou ao endereço.
 Um saldo baixo não prova nada: é exatamente assim que fica quando você movimenta o seu dinheiro.
-Por isso, o CashPilot lê as transferências recebidas. Isso descreve o endereço.
+Por isso, o CashPilotClub lê as transferências recebidas. Isso descreve o endereço.
 Só em um caso a página vai além e diz que um pagamento parece atrasado (veja
 abaixo).
 
@@ -42,10 +42,10 @@ abaixo).
 
 O Bitcoin responde sem chave. Ethereum e Polygon precisam da sua própria
 [chave de API do Etherscan](https://etherscan.io/apis) em `CASHPILOT_ETHERSCAN_API_KEY`,
-porque nós RPC públicos não conseguem listar transferências. O CashPilot não inclui nenhuma chave compartilhada.
+porque nós RPC públicos não conseguem listar transferências. O CashPilotClub não inclui nenhuma chave compartilhada.
 O Etherscan passa então a ver quais endereços você consulta, vinculados à sua conta.
 
-No Ethereum e no Polygon, o CashPilot lê todas as listas que o Etherscan mantém para o
+No Ethereum e no Polygon, o CashPilotClub lê todas as listas que o Etherscan mantém para o
 endereço: transferências de tokens (ERC-20, ERC-721 e ERC-1155), transações comuns e
 internas, recompensas de bloco e, no Ethereum, recompensas de uncle e saques de
 validadores. Uma transferência do endereço para ele mesmo não conta. Há um crédito
@@ -62,7 +62,7 @@ blockchain.
 
 ### Quando um pagamento parece atrasado { #when-a-payout-looks-overdue }
 
-Uma linha também pode dizer **payout looks overdue** (pagamento parece atrasado). O CashPilot só mostra isso quando
+Uma linha também pode dizer **payout looks overdue** (pagamento parece atrasado). O CashPilotClub só mostra isso quando
 estas quatro condições são verdadeiras:
 
 - O serviço paga por conta própria quando o seu saldo passa de um mínimo, e você não pode
@@ -72,26 +72,26 @@ estas quatro condições são verdadeiras:
 - Nada jamais chegou ao endereço de pagamento, e o explorador listou todo o
   histórico dele.
 - Por pelo menos 7 dias corridos no calendário UTC, até a leitura mais recente, o menor saldo que
-  o CashPilot leu em cada dia ficou acima desse mínimo. São 8 leituras diárias
+  o CashPilotClub leu em cada dia ficou acima desse mínimo. São 8 leituras diárias
   seguidas: a primeira inicia a contagem. Um dia exatamente no mínimo não
   conta. A leitura mais recente precisa ser de hoje ou de ontem.
 - O saldo cresceu durante esses dias. Um saldo que apenas fica parado
-  não mostra novos ganhos, então o CashPilot não consegue dizer se um pagamento é devido.
+  não mostra novos ganhos, então o CashPilotClub não consegue dizer se um pagamento é devido.
 
-O CashPilot conta para trás a partir da leitura mais recente. Um dia sem leitura, uma leitura
+O CashPilotClub conta para trás a partir da leitura mais recente. Um dia sem leitura, uma leitura
 de outro endereço, uma leitura em outra moeda ou uma queda no saldo
 encerra a contagem, e nada antes desse ponto importa. O saldo só cresce
 até o dinheiro sair, então, depois de uma queda, a semana recomeça. Só contam as leituras deste próprio servidor:
-saldos importados de workers não contam. Leituras de antes de o CashPilot registrar
+saldos importados de workers não contam. Leituras de antes de o CashPilotClub registrar
 o endereço e o menor saldo do dia também não contam, então o aviso
 só pode aparecer depois de uma semana de leituras novas. O mesmo vale depois que você roda uma
-versão mais antiga do CashPilot com os mesmos dados e depois atualiza de novo: a versão mais antiga
-não guarda esses registros, então o CashPilot os esquece e recomeça a semana.
+versão mais antiga do CashPilotClub com os mesmos dados e depois atualiza de novo: a versão mais antiga
+não guarda esses registros, então o CashPilotClub os esquece e recomeça a semana.
 
-Logo antes de mostrar o aviso, o CashPilot consulta o explorador de novo e ignora
+Logo antes de mostrar o aviso, o CashPilotClub consulta o explorador de novo e ignora
 o cache dele. Um pagamento que chegou há poucos minutos remove o aviso na hora,
 e a linha mostra essa resposta mais recente. Se uma nova leitura chegar enquanto o explorador
-responde, o CashPilot retira o aviso até a próxima verificação. Se a página não conseguir
+responde, o CashPilotClub retira o aviso até a próxima verificação. Se a página não conseguir
 atualizar os recebimentos, ela retira qualquer aviso até que uma verificação dê certo.
 
 O aviso não se aplica se você tem um acordo de pagamento personalizado com o

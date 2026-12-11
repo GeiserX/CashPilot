@@ -1,19 +1,19 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 
 # ย้ายมาจาก InternetIncome { #moving-from-internetincome }
 
-CashPilot อ่าน `properties.conf` ของ InternetIncome และไฟล์ที่
+CashPilotClub อ่าน `properties.conf` ของ InternetIncome และไฟล์ที่
 InternetIncome เก็บ id อุปกรณ์ของ EarnApp และ ProxyRack ไว้ แล้วนำข้อมูลเหล่านั้นมาได้ คุณตรวจสอบ
-ทุกอย่างก่อนที่ CashPilot จะบันทึก
+ทุกอย่างก่อนที่ CashPilotClub จะบันทึก
 
 ## ก่อนเริ่ม { #before-you-start }
 
-ต้องมีบัญชีเจ้าของของ CashPilot และเวิร์กเกอร์ของ CashPilot อย่างน้อยหนึ่งตัว
+ต้องมีบัญชีเจ้าของของ CashPilotClub และเวิร์กเกอร์ของ CashPilotClub อย่างน้อยหนึ่งตัว
 
 หยุด InternetIncome บนเครื่องนั้นก่อนติดตั้งใช้งานบริการเดียวกันที่นั่นจาก
-CashPilot สองสำเนาที่อยู่หลังการเชื่อมต่อเดียวกันหารายได้ได้เท่ากับสำเนาเดียว และ id อุปกรณ์เดียวกัน
+CashPilotClub สองสำเนาที่อยู่หลังการเชื่อมต่อเดียวกันหารายได้ได้เท่ากับสำเนาเดียว และ id อุปกรณ์เดียวกัน
 ต้องไม่รันสองครั้ง ในโฟลเดอร์ InternetIncome ให้รัน:
 
 ```bash
@@ -36,7 +36,7 @@ sudo bash internetIncome.sh --delete
 - `proxyrack.txt` หากเคยรัน ProxyRack UUID ของอุปกรณ์หนึ่งรายการต่อบรรทัด
   ([บรรทัด 817 ถึง 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827))
 
-CashPilot ใช้อุปกรณ์แรกในแต่ละไฟล์ ซึ่งเป็นอุปกรณ์ที่คอนเทนเนอร์หลัก
+CashPilotClub ใช้อุปกรณ์แรกในแต่ละไฟล์ ซึ่งเป็นอุปกรณ์ที่คอนเทนเนอร์หลัก
 ใช้และเป็นอุปกรณ์ที่ลิงก์กับบัญชีไว้ บรรทัดอื่นเป็นของสำเนาที่ผ่าน
 พร็อกซี และหน้านั้นจะบอกว่าข้ามไปกี่รายการ
 
@@ -46,7 +46,7 @@ InternetIncome ส่งทุกค่าผ่าน shell
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 แนะนำ ค่าที่อยู่นอกเครื่องหมายคำพูดเดี่ยวและมี `$` backtick ช่องว่าง หรือ
 อักขระอื่นที่ shell จะเปลี่ยน ไม่ใช่สิ่งที่ไฟล์แสดง
-CashPilot จึงขอให้พิมพ์ใหม่แทนที่จะรัน shell เพื่อหาค่า
+CashPilotClub จึงขอให้พิมพ์ใหม่แทนที่จะรัน shell เพื่อหาค่า
 
 ## วิธีนำเข้า { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot จึงขอให้พิมพ์ใหม่แทนที่�
 
 ## สิ่งที่นำมาได้ { #what-comes-over }
 
-| แอปของ InternetIncome | คีย์ที่อ่าน | บริการของ CashPilot | สิ่งที่นำมาได้ |
+| แอปของ InternetIncome | คีย์ที่อ่าน | บริการของ CashPilotClub | สิ่งที่นำมาได้ |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | คีย์ API (เพิ่มอีเมลของคุณ) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | โทเค็น |
@@ -81,17 +81,17 @@ CashPilot จึงขอให้พิมพ์ใหม่แทนที่�
 
 | แอปของ InternetIncome | เหตุผล |
 |---|---|
-| `urnetwork` | InternetIncome ใช้โทเค็นเซสชัน ส่วน CashPilot เข้าสู่ระบบ URnetwork ด้วยอีเมลและรหัสผ่าน |
-| `grass` | Grass รันเป็นส่วนขยายเบราว์เซอร์ CashPilot เพียงติดตามด้วย access token จากแดชบอร์ดของ Grass |
-| `titan`, `ebesucher`, `wipter` | CashPilot ติดตามบริการเหล่านี้ แต่ไม่มีคอนเทนเนอร์ให้ติดตั้งใช้งาน |
+| `urnetwork` | InternetIncome ใช้โทเค็นเซสชัน ส่วน CashPilotClub เข้าสู่ระบบ URnetwork ด้วยอีเมลและรหัสผ่าน |
+| `grass` | Grass รันเป็นส่วนขยายเบราว์เซอร์ CashPilotClub เพียงติดตามด้วย access token จากแดชบอร์ดของ Grass |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub ติดตามบริการเหล่านี้ แต่ไม่มีคอนเทนเนอร์ให้ติดตั้งใช้งาน |
 | `peer2profit` | ไม่มีให้บริการแล้ว |
 
-การตั้งค่าของแอปที่ CashPilot ไม่มี (antGain, Adnade และอื่น ๆ) จะ
+การตั้งค่าของแอปที่ CashPilotClub ไม่มี (antGain, Adnade และอื่น ๆ) จะ
 แสดงตามชื่อว่าไม่ได้อ่าน
 
 ## สิ่งที่ไม่เคยนำมา { #what-never-comes-over }
 
-- **`DEVICE_NAME`** CashPilot ตั้งชื่ออุปกรณ์แต่ละตัวตามเวิร์กเกอร์ที่รันอยู่
+- **`DEVICE_NAME`** CashPilotClub ตั้งชื่ออุปกรณ์แต่ละตัวตามเวิร์กเกอร์ที่รันอยู่
   เวิร์กเกอร์สองตัวจึงไม่รายงานชื่อเดียวกัน อุปกรณ์เก่าจะยังแสดงเป็น
   ออฟไลน์ในแดชบอร์ดของผู้ให้บริการแต่ละรายจนกว่าจะลบออกที่นั่น
 - **พร็อกซี** (`USE_PROXIES`, `proxies.txt`) เพิ่มพร็อกซีแต่ละตัวในส่วน **Proxies** (พร็อกซี)
@@ -108,13 +108,13 @@ CashPilot จึงขอให้พิมพ์ใหม่แทนที่�
 ## การติดตามรายได้ { #earnings-tracking }
 
 สำหรับ Honeygain, IPRoyal Pawns และ Bitping ข้อมูลเข้าสู่ระบบของคอนเทนเนอร์เป็น
-ข้อมูลเข้าสู่ระบบของบัญชีด้วย CashPilot จึงกรอกข้อมูลรับรองสำหรับรายได้ให้ด้วย เว้นแต่
+ข้อมูลเข้าสู่ระบบของบัญชีด้วย CashPilotClub จึงกรอกข้อมูลรับรองสำหรับรายได้ให้ด้วย เว้นแต่
 จะตั้งไว้แล้วใน **Settings** (การตั้งค่า) สำหรับบริการอื่นทั้งหมด ให้เพิ่มข้อมูลเข้าสู่ระบบสำหรับรายได้
 ใน **Settings > Earnings collection** (การตั้งค่า > การเก็บรายได้)
 
 ## Mysterium { #mysterium }
 
-การนำเข้าจะเปิดใช้ Mysterium แต่ CashPilot จะเริ่มโหนดใหม่พร้อม
+การนำเข้าจะเปิดใช้ Mysterium แต่ CashPilotClub จะเริ่มโหนดใหม่พร้อม
 ข้อมูลระบุตัวตนใหม่ keystore ของโหนดเก่าและรายได้ที่ยังไม่ได้ชำระบัญชียังอยู่ใน
 โฟลเดอร์ `mysterium-data` ของ InternetIncome ให้ชำระบัญชีก่อน หรือทำตาม
 [คู่มือ Mysterium](../guides/mysterium.md) เพื่อย้ายข้อมูลระบุตัวตนมา
@@ -123,7 +123,7 @@ CashPilot จึงขอให้พิมพ์ใหม่แทนที่�
 
 - ไม่มีสิ่งใดในไฟล์ถูกรันหรือขยาย และไม่มีที่อยู่ใดในไฟล์ถูกดึงข้อมูล
 - ไฟล์ถูกอ่านครั้งเดียวและไม่ถูกเก็บไว้ สิ่งที่บันทึกจะจัดเก็บแบบเข้ารหัส เช่นเดียวกับ
-  ข้อมูลรับรองอื่นทั้งหมดใน CashPilot
+  ข้อมูลรับรองอื่นทั้งหมดใน CashPilotClub
 - ความลับแสดงบนหน้าเพียงว่า **set** (ตั้งค่าแล้ว)
 - การนำเข้าที่บันทึกไว้จะอยู่ในหน้านำเข้าจนกว่าจะกด **Forget** (ลืม) จึงติดตั้งใช้งาน
   ไปยังเวิร์กเกอร์เพิ่มได้ภายหลัง

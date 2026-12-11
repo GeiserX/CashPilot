@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Czekające pieniądze: przypomnienia, zanim stracisz zarobki { #money-waiting-reminders-before-you-lose-earnings }
 
 Niektórzy dostawcy odbierają pieniądze, które leżą zbyt długo. Saldo może wygasnąć po
 miesiącach bez aktywności. Okno na odebranie środków może się zamknąć. Dostawca może zablokować
 konto, przestać płacić albo zamknąć działalność, gdy twoje saldo wciąż u niego leży.
-CashPilot już odczytuje większość tego, czego potrzebuje, żeby to przewidzieć.
+CashPilotClub już odczytuje większość tego, czego potrzebuje, żeby to przewidzieć.
 Panel **Money waiting** (Czekające pieniądze) na stronie głównej pokazuje, co zrobić i do kiedy, a
 twoje kanały powiadomień dostają push przed każdym terminem. Przypomnienie ze stałą
 datą, takie jak okno na odebranie środków, pojawia się też w dzwonku panelu.
 
-CashPilot nigdy niczego za ciebie nie odbiera ani nie wypłaca. Każde przypomnienie prowadzi
+CashPilotClub nigdy niczego za ciebie nie odbiera ani nie wypłaca. Każde przypomnienie prowadzi
 do własnej strony dostawcy i tam działasz.
 
 ## O czym przypomina { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ w menu **More** (Więcej) danego wiersza.
 | Bitping | Wypłać saldo | 12 miesięcy po ostatniej wypłacie |
 | Salad | Zdobądź trochę Reward Points albo wydaj saldo | 12 miesięcy po tym, jak saldo ostatnio wzrosło. Wydanie jego części tego nie resetuje. |
 
-**Wypłata.** CashPilot informuje cię, gdy saldo osiągnie minimum dostawcy.
+**Wypłata.** CashPilotClub informuje cię, gdy saldo osiągnie minimum dostawcy.
 Dotyczy to każdej usługi, z której zbiera dane, poza usługami, które
 wypłacają same. Saldo musi być też warte co najmniej $5, żeby dostawca
 z minimum 5 centów nie nękał cię od pierwszego centa. Gdy minimum dostawcy
-jest wyższe, obowiązuje minimum dostawcy. Gdy CashPilot nie potrafi
+jest wyższe, obowiązuje minimum dostawcy. Gdy CashPilotClub nie potrafi
 przeliczyć minimum lub salda, nic nie pokazuje. Nigdy nie zgaduje, że
 możesz wypłacić.
 
 **Wygasanie danych logowania.** Dostajesz push, zanim zapisany token lub ciasteczko wygaśnie.
-CashPilot używa daty wygaśnięcia, którą podaje sam token lub ciasteczko. Gdy żadnej
-nie podaje, CashPilot przyjmuje typowy czas życia tego rodzaju danych logowania, liczony
+CashPilotClub używa daty wygaśnięcia, którą podaje sam token lub ciasteczko. Gdy żadnej
+nie podaje, CashPilotClub przyjmuje typowy czas życia tego rodzaju danych logowania, liczony
 od dnia, w którym je zapisałeś. Właściciele widzą to już w **Needs attention** (Wymaga uwagi),
 z przyciskiem **Renew** (Odnów), więc panel tego nie powtarza. Przypomnienia o danych logowania
 z API dostają tylko właściciele, tak samo jak przy kontroli kondycji danych logowania.
 Dane logowania odrzucone przez dostawcę są już w dzwonku i już wysłane jako push,
 więc nie są wysyłane ponownie.
 
-**Twój roczny eksport dochodów.** Od 1 do 31 stycznia właściciele otrzymują przypomnienie o pobraniu eksportu dochodów za poprzedni rok kalendarzowy, jeśli CashPilot zarejestrował dochód za ten rok.
+**Twój roczny eksport dochodów.** Od 1 do 31 stycznia właściciele otrzymują przypomnienie o pobraniu eksportu dochodów za poprzedni rok kalendarzowy, jeśli CashPilotClub zarejestrował dochód za ten rok.
 [Eksport dochodów do podatków](income-export.md#the-yearly-reminder) wyjaśnia, kiedy go pobrać.
 
 ## Których usług dotyczy { #which-services-it-covers }
@@ -75,18 +75,18 @@ dzwonek.
 
 ## Daty i „lub wcześniej” { #dates-and-or-earlier }
 
-Zegary aktywności liczą od tego, co zarejestrował CashPilot:
+Zegary aktywności liczą od tego, co zarejestrował CashPilotClub:
 
 - ostatniego wzrostu salda,
 - ostatniej wypłaty,
 - albo pierwszego odczytu równego minimum lub wyższego.
 
-Czasem zegar zaczął biec przed pierwszym odczytem CashPilot. Wtedy prawdziwy
-termin może być wcześniejszy, niż CashPilot widzi, a wiersz mówi
+Czasem zegar zaczął biec przed pierwszym odczytem CashPilotClub. Wtedy prawdziwy
+termin może być wcześniejszy, niż CashPilotClub widzi, a wiersz mówi
 „do 3 października 2027 lub wcześniej”.
 
-CashPilot usuwa historię zarobków po 400 dniach, a zegar Honeygain
-biegnie przez 730 dni. Dlatego CashPilot zapisuje początek każdego zegara, gdy pierwszy raz
+CashPilotClub usuwa historię zarobków po 400 dniach, a zegar Honeygain
+biegnie przez 730 dni. Dlatego CashPilotClub zapisuje początek każdego zegara, gdy pierwszy raz
 go zobaczy, i trzyma go, nawet gdy historia, z której wynika, już zniknie. Wypłata resetuje
 zegar, z wyjątkiem dostawców, którzy liczą tylko zarabianie. Salad jest jednym z nich:
 wypłata, która zostawia saldo, nie resetuje jego 12 miesięcy.
@@ -138,9 +138,9 @@ miejscem, w którym się pojawiają.
   Przypomnienie zobaczone pierwszy raz 5 dni przed dniem terminu wysyła jeden push, gdy zostało 5 dni.
 - Pushe czekają na koniec godzin ciszy, które trwają od 21:00 do 09:00, chyba że
   zmienisz je w **Settings** (Ustawienia) > **Notifications** (Powiadomienia)
-  ([co robi każda opcja](configuration.md#notifications)). CashPilot używa strefy czasowej
+  ([co robi każda opcja](configuration.md#notifications)). CashPilotClub używa strefy czasowej
   pierwszego właściciela z **Settings** (Ustawienia), potem `TZ` kontenera, potem UTC.
-  Podczas pierwszego sprawdzenia po zakończeniu godzin ciszy CashPilot wysyła aktualne ostrzeżenie, jeśli przypomnienie jest nadal aktywne. Jeśli godziny ciszy kończą się po upływie terminu o ustalonej dacie, CashPilot usuwa przypomnienie bez wysłania oczekującego powiadomienia push.
+  Podczas pierwszego sprawdzenia po zakończeniu godzin ciszy CashPilotClub wysyła aktualne ostrzeżenie, jeśli przypomnienie jest nadal aktywne. Jeśli godziny ciszy kończą się po upływie terminu o ustalonej dacie, CashPilotClub usuwa przypomnienie bez wysłania oczekującego powiadomienia push.
 - Gdy naraz należy się więcej niż 3 pushe, dostajesz zamiast nich jedno podsumowanie. Dzieje się
   tak w dniu aktualizacji, gdy wszystkie salda powyżej minimum pojawiają się
   jednocześnie.
@@ -155,7 +155,7 @@ miejscem, w którym się pojawiają.
 
 Zasady żyją w pliku YAML każdej usługi, pod `obligations:`.
 `services/_schema.yml` dokumentuje pola. Dodawaj zasadę tylko wtedy, gdy
-własne warunki lub dokumentacja dostawcy ją podają i gdy CashPilot widzi sygnał, od którego
+własne warunki lub dokumentacja dostawcy ją podają i gdy CashPilotClub widzi sygnał, od którego
 zależy. Link zasady musi być we własnej domenie usługi, ponieważ fałszywe
 strony do odbierania środków istnieją właśnie dla tych usług. CI kończy się błędem przy nieprawidłowej zasadzie
 oraz przy zasadzie z datą, która minęła ponad 30 dni temu.

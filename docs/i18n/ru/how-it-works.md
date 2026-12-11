@@ -1,18 +1,18 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Как это работает { #how-it-works }
 
-CashPilot построен на разделении на **UI и воркер**. UI никогда не обращается к Docker: все операции с контейнерами проходят через воркеры. Это разделение — основной принцип устройства, и именно оно позволяет управлять парком из нескольких серверов.
+CashPilotClub построен на разделении на **UI и воркер**. UI никогда не обращается к Docker: все операции с контейнерами проходят через воркеры. Это разделение — основной принцип устройства, и именно оно позволяет управлять парком из нескольких серверов.
 
 ## Компоненты { #components }
 
 | Компонент | Образ | Порт | Доступ к Docker | Назначение |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Нет | Веб-панель, сбор заработка, каталог сервисов, хранение учётных данных, расписание |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Через `cashpilot-socket-proxy` | Жизненный цикл контейнеров Docker, отчёты о работоспособности, сигналы активности для UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Нет | Веб-панель, сбор заработка, каталог сервисов, хранение учётных данных, расписание |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Через `cashpilot-socket-proxy` | Жизненный цикл контейнеров Docker, отчёты о работоспособности, сигналы активности для UI |
 
-В CashPilot **нет автономного режима**. Каждому серверу, на котором работают контейнеры Docker, нужен воркер. UI — это только панель и планировщик: он может работать на любой машине, в том числе на машине без Docker.
+В CashPilotClub **нет автономного режима**. Каждому серверу, на котором работают контейнеры Docker, нужен воркер. UI — это только панель и планировщик: он может работать на любой машине, в том числе на машине без Docker.
 
 ## Принципы устройства { #design-principles }
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

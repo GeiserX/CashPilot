@@ -1,18 +1,18 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 90e711d76603
 ---
 # Overstappen van money4band { #moving-from-money4band }
 
-CashPilot kan de configuratie van money4band lezen en je logins voor diensten overnemen, zodat
-je ze niet opnieuw hoeft in te typen. Je controleert alles voordat CashPilot het opslaat.
+CashPilotClub kan de configuratie van money4band lezen en je logins voor diensten overnemen, zodat
+je ze niet opnieuw hoeft in te typen. Je controleert alles voordat CashPilotClub het opslaat.
 
 ## Voordat je begint { #before-you-start }
 
-Je hebt het eigenaarsaccount van CashPilot nodig en minstens één CashPilot-worker op de
+Je hebt het eigenaarsaccount van CashPilotClub nodig en minstens één CashPilotClub-worker op de
 machine waar money4band nu draait, of op een andere machine.
 
 Stop money4band op een machine voordat je daar dezelfde diensten vanuit
-CashPilot uitrolt. Twee kopieën achter één verbinding verdienen als één, en hetzelfde apparaat-id van EarnApp
+CashPilotClub uitrolt. Twee kopieën achter één verbinding verdienen als één, en hetzelfde apparaat-id van EarnApp
 of ProxyRack mag niet twee keer draaien. Gebruik **Stop apps stack** in
 het menu van money4band
 ([m4b-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/m4b-config.json)),
@@ -22,7 +22,7 @@ ingesteld, stop die dan ook allemaal.
 ## Welk bestand je gebruikt { #which-file-to-use }
 
 Gebruik `config/user-config.json` in je money4band-map. Hoe je het naar
-CashPilot brengt, hangt af van je versie van money4band.
+CashPilotClub brengt, hangt af van je versie van money4band.
 
 In money4band 4.x schrijft money4band het bestand wanneer je **Setup Apps** uitvoert, en
 het bevat precies wat je hebt ingetypt. De `.env`
@@ -35,7 +35,7 @@ money4band 5.0 versleutelt `config/user-config.json` op de schijf
 ([beveiligingsnotities](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/docs/security.md#credential-encryption)),
 en het verwijdert zijn `.env` na elke start
 ([env-builder](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/docker/env_builder.py#L5-L11)).
-CashPilot kan het versleutelde bestand niet lezen. Voer in je money4band-map het
+CashPilotClub kan het versleutelde bestand niet lezen. Voer in je money4band-map het
 commando `config edit` uit. Gebruik voor de release-binary het bestand voor je systeem, bijvoorbeeld `./Money4Band-linux-amd64 config edit`, of `.\Money4Band-windows-amd64.exe config edit` op Windows.
 Voer vanuit de broncode `python run.py config edit` uit.
 Dat start money4band via uv, of via een pip-omgeving als uv ontbreekt ([run.py](https://github.com/MRColorR/money4band/blob/eebbdd410131e4b0fd4c9f9d49f84dc60e6a0e3d/run.py#L48-L69)).
@@ -43,7 +43,7 @@ Het commando opent het ontsleutelde bestand in je editor ([CLI-referentie](https
 Kopieer al de tekst ervan, plak die op de pagina **Import from another tool** (Importeren uit een andere tool) en sluit daarna de editor.
 
 Kies bij voorkeur het JSON-bestand. In een `.env` vult Docker Compose `$` in waarden zonder aanhalingstekens in,
-dus een wachtwoord met `$` erin is niet wat het bestand toont. CashPilot gokt
+dus een wachtwoord met `$` erin is niet wat het bestand toont. CashPilotClub gokt
 niet: het vraagt je die waarde opnieuw in te typen.
 
 ## Zo importeer je { #how-to-import }
@@ -65,7 +65,7 @@ schrijft (`<APP>_<FLAG>`, bijvoorbeeld `REPOCKET_APIKEY`). money4band 5.0 houdt
 dezelfde veldnamen aan in zijn
 [app-catalogus](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/config/catalog/supported).
 
-| App in money4band | Dienst in CashPilot | Wat er meekomt |
+| App in money4band | Dienst in CashPilotClub | Wat er meekomt |
 |---|---|---|
 | `earnapp` | EarnApp | apparaat-id (`uuid`), zodat je gekoppelde apparaat blijft verdienen |
 | `honeygain` | Honeygain | e-mail, wachtwoord |
@@ -87,17 +87,17 @@ Deze apps worden getoond maar niet overgenomen:
 
 | App in money4band | Waarom |
 |---|---|
-| `proxybase` | money4band draait de oude client van ProxyBase met een gebruikers-id. CashPilot draait de huidige, die het Access Token van proxybase.org nodig heeft. |
-| `urnetwork` | money4band bewaart een sessietoken. CashPilot meldt URnetwork aan met je e-mail en wachtwoord. |
-| `grass` | Grass draait als browserextensie. CashPilot volgt het alleen, met het toegangstoken uit het dashboard van Grass. |
-| `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot volgt deze, maar er is geen container om uit te rollen. |
+| `proxybase` | money4band draait de oude client van ProxyBase met een gebruikers-id. CashPilotClub draait de huidige, die het Access Token van proxybase.org nodig heeft. |
+| `urnetwork` | money4band bewaart een sessietoken. CashPilotClub meldt URnetwork aan met je e-mail en wachtwoord. |
+| `grass` | Grass draait als browserextensie. CashPilotClub volgt het alleen, met het toegangstoken uit het dashboard van Grass. |
+| `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilotClub volgt deze, maar er is geen container om uit te rollen. |
 | `packetshare`, `peer2profit`, `speedshare` | Niet meer beschikbaar. |
 
-Elke andere app wordt getoond als **CashPilot has no such service** (CashPilot heeft zo'n dienst niet).
+Elke andere app wordt getoond als **CashPilotClub has no such service** (CashPilotClub heeft zo'n dienst niet).
 
 ## Wat nooit meekomt { #what-never-comes-over }
 
-- **Apparaatnaam.** CashPilot noemt elk apparaat naar de worker waarop het draait, zodat
+- **Apparaatnaam.** CashPilotClub noemt elk apparaat naar de worker waarop het draait, zodat
   twee workers nooit dezelfde naam melden. Je oude apparaten blijven als
   offline vermeld in het dashboard van elke aanbieder tot je ze daar verwijdert.
 - **Proxy's.** Voeg ze een voor een toe in het onderdeel **Proxies** (Proxy's) van de pagina **Fleet** (Vloot), en draai daarna
@@ -106,19 +106,19 @@ Elke andere app wordt getoond als **CashPilot has no such service** (CashPilot h
   nodig, uitgerold op de worker, en die uitrollen laat hem draaien op de eigen verbinding van de worker,
   dus een dienst die die verbinding nooit mag gebruiken, laat je beter zonder vinkje.
   Zie [Proxy-kopieën](../proxies.md).
-- **Watchtower en meldingen.** CashPilot werkt zijn eigen containers bij.
+- **Watchtower en meldingen.** CashPilotClub werkt zijn eigen containers bij.
 - **Het dashboard van money4band en zijn poorten.**
 
 ## Inkomsten volgen { #earnings-tracking }
 
 Voor Honeygain, IPRoyal Pawns en Bitping is de login van de container ook de
-login van het account, dus CashPilot vult ook hun inloggegevens voor de inkomsten in, tenzij je
+login van het account, dus CashPilotClub vult ook hun inloggegevens voor de inkomsten in, tenzij je
 die al in **Settings** (Instellingen) hebt ingesteld. Voeg voor elke andere dienst de login voor de inkomsten toe
 in **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen).
 
 ## Mysterium { #mysterium }
 
-Importeren zet Mysterium aan, maar CashPilot start een nieuwe node met een nieuwe
+Importeren zet Mysterium aan, maar CashPilotClub start een nieuwe node met een nieuwe
 identiteit. De keystore van de oude node en eventuele niet-afgerekende inkomsten blijven in
 de map `.data/mysterium-node` van money4band
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)). Reken ze eerst af, of volg de
@@ -132,7 +132,7 @@ het toe vanuit de catalogus als je het draaide.
 
 - Niets in het bestand wordt uitgevoerd of ingevuld, en geen enkel adres erin wordt opgehaald.
 - Het bestand wordt één keer gelezen en niet bewaard. Wat je opslaat, wordt versleuteld bewaard, net als
-  alle andere inloggegevens in CashPilot.
+  alle andere inloggegevens in CashPilotClub.
 - Geheimen worden op de pagina alleen als **set** (ingesteld) getoond.
 - Opgeslagen imports blijven op de importpagina staan tot je op **Forget** (Vergeten) drukt, zodat je
   ze later naar meer workers kunt uitrollen.

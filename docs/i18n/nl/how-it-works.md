@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Hoe het werkt { #how-it-works }
 
-CashPilot gebruikt een gesplitste architectuur van **UI + worker**. De UI raakt Docker nooit aan -- alle containerbewerkingen lopen via workers. Deze scheiding is een kernprincipe van het ontwerp en maakt vlootbeheer over meerdere servers mogelijk.
+CashPilotClub gebruikt een gesplitste architectuur van **UI + worker**. De UI raakt Docker nooit aan -- alle containerbewerkingen lopen via workers. Deze scheiding is een kernprincipe van het ontwerp en maakt vlootbeheer over meerdere servers mogelijk.
 
 ## Onderdelen { #components }
 
 | Onderdeel | Image | Poort | Toegang tot Docker | Doel |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Nee | Webdashboard, verzamelen van inkomsten, dienstencatalogus, opslag van inloggegevens, planning |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Via `cashpilot-socket-proxy` | Levenscyclus van Docker-containers, gezondheidsrapportage, levenssignalen naar de UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Nee | Webdashboard, verzamelen van inkomsten, dienstencatalogus, opslag van inloggegevens, planning |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Via `cashpilot-socket-proxy` | Levenscyclus van Docker-containers, gezondheidsrapportage, levenssignalen naar de UI |
 
 Er is **geen zelfstandige modus**. Elke server die Docker-containers draait, heeft een worker nodig. De UI is puur een dashboard en planner -- hij kan op elke machine draaien, ook op een zonder Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

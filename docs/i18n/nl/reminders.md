@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Geld dat wacht: herinneringen voordat je inkomsten verliest { #money-waiting-reminders-before-you-lose-earnings }
 
 Sommige aanbieders nemen geld terug dat te lang blijft staan. Een saldo kan verlopen na
 maanden zonder activiteit. Een claimperiode kan sluiten. Een aanbieder kan een
 account blokkeren, stoppen met betalen of ophouden te bestaan terwijl je saldo er nog staat.
-CashPilot leest het meeste wat het nodig heeft om dit te zien aankomen al. Het
+CashPilotClub leest het meeste wat het nodig heeft om dit te zien aankomen al. Het
 paneel **Money waiting** (Geld dat wacht) op het dashboard toont wat je moet doen en wanneer, en
 je meldingskanalen krijgen vóór elke deadline een pushbericht. Een herinnering met een
 vaste datum, zoals een claimperiode, verschijnt ook bij de bel op het dashboard.
 
-CashPilot claimt of neemt nooit iets voor je op. Elke herinnering linkt naar
+CashPilotClub claimt of neemt nooit iets voor je op. Elke herinnering linkt naar
 de eigen pagina van de aanbieder, en daar onderneem je actie.
 
 ## Waarvoor het je herinnert { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu **More** (Meer) van de rij opent die.
 | Bitping | Neem je saldo op | 12 maanden na de laatste opname |
 | Salad | Verdien wat Reward Points, of besteed je saldo | 12 maanden nadat het saldo voor het laatst groeide. Een deel ervan uitgeven zet dit niet terug. |
 
-**Cash-out.** CashPilot meldt je wanneer een saldo de minimale uitbetaling van de aanbieder
+**Cash-out.** CashPilotClub meldt je wanneer een saldo de minimale uitbetaling van de aanbieder
 bereikt. Dit geldt voor elke dienst waarvan het verzamelt, behalve diensten die
 vanzelf uitbetalen. Een saldo moet ook minstens $5 waard zijn, zodat een aanbieder
 met een minimum van 5 cent niet bij de eerste cent zeurt. Ligt het minimum van de
-aanbieder hoger, dan geldt het minimum van de aanbieder. Kan CashPilot het minimum of het saldo niet
+aanbieder hoger, dan geldt het minimum van de aanbieder. Kan CashPilotClub het minimum of het saldo niet
 omrekenen, dan toont het niets. Het gokt nooit dat
 je kunt opnemen.
 
 **Verlopen van inloggegevens.** Je krijgt een pushbericht voordat een opgeslagen token of cookie verloopt.
-CashPilot gebruikt de vervaldatum die het inloggegeven zelf vermeldt. Vermeldt het
-er geen, dan gebruikt CashPilot de gebruikelijke levensduur van dat soort inloggegevens, gerekend
+CashPilotClub gebruikt de vervaldatum die het inloggegeven zelf vermeldt. Vermeldt het
+er geen, dan gebruikt CashPilotClub de gebruikelijke levensduur van dat soort inloggegevens, gerekend
 vanaf de dag waarop je het opsloeg. Eigenaren zien het al onder **Needs attention** (Aandacht nodig),
 met een knop **Renew** (Vernieuwen), dus het paneel herhaalt het niet. Alleen eigenaren krijgen
 herinneringen over inloggegevens van de API, net als bij de gezondheidscontrole van inloggegevens.
 Een inloggegeven dat de aanbieder heeft geweigerd, staat al bij de bel en is al gepusht,
 dus het wordt niet opnieuw gepusht.
 
-**Je jaarlijkse export van inkomsten.** Van 1 tot en met 31 januari krijgen eigenaren een herinnering om de export van inkomsten voor het vorige kalenderjaar te downloaden als CashPilot voor dat jaar inkomsten heeft vastgelegd.
+**Je jaarlijkse export van inkomsten.** Van 1 tot en met 31 januari krijgen eigenaren een herinnering om de export van inkomsten voor het vorige kalenderjaar te downloaden als CashPilotClub voor dat jaar inkomsten heeft vastgelegd.
 [Export van inkomsten voor de belasting](income-export.md#the-yearly-reminder) legt uit wanneer je de export kunt downloaden.
 
 ## Welke diensten het dekt { #which-services-it-covers }
@@ -75,18 +75,18 @@ bel vullen.
 
 ## Data en "of eerder" { #dates-and-or-earlier }
 
-De klokken voor activiteit tellen vanaf wat CashPilot vastlegde:
+De klokken voor activiteit tellen vanaf wat CashPilotClub vastlegde:
 
 - de laatste keer dat het saldo groeide,
 - de laatste uitbetaling,
 - of de eerste meting op of boven het minimum.
 
-Soms begon de klok vóór de eerste meting van CashPilot. Dan kan de echte
-deadline eerder liggen dan CashPilot kan zien, en zegt de rij
+Soms begon de klok vóór de eerste meting van CashPilotClub. Dan kan de echte
+deadline eerder liggen dan CashPilotClub kan zien, en zegt de rij
 "uiterlijk 3 okt 2027 of eerder".
 
-CashPilot verwijdert de geschiedenis van inkomsten na 400 dagen, en de klok van Honeygain
-loopt 730 dagen. Daarom slaat CashPilot elk beginpunt van een klok op de eerste keer dat het er
+CashPilotClub verwijdert de geschiedenis van inkomsten na 400 dagen, en de klok van Honeygain
+loopt 730 dagen. Daarom slaat CashPilotClub elk beginpunt van een klok op de eerste keer dat het er
 een ziet, en houdt het vast nadat de geschiedenis erachter weg is. Een uitbetaling zet
 de klok terug, behalve waar de aanbieder alleen verdienen meetelt. Salad is er zo een: een
 uitbetaling die een saldo laat staan, zet de 12 maanden niet terug.
@@ -138,9 +138,9 @@ plek waar ze verschijnen.
   herinnering die voor het eerst 5 dagen vóór zijn vervaldag verschijnt, pusht één keer, met nog 5 dagen te gaan.
 - Pushberichten wachten tot het einde van de stille uren, die lopen van 21:00 tot 09:00 tenzij
   je ze wijzigt in **Settings** (Instellingen) > **Notifications** (Meldingen)
-  ([wat elke keuze doet](configuration.md#notifications)). CashPilot gebruikt de tijdzone van de eerste eigenaar
+  ([wat elke keuze doet](configuration.md#notifications)). CashPilotClub gebruikt de tijdzone van de eerste eigenaar
   uit **Settings** (Instellingen), daarna de `TZ` van de container, daarna UTC.
-  Bij de eerste controle na de stille uren verstuurt CashPilot de actuele waarschuwing als de herinnering nog actief is. Als de stille uren pas na een vaste deadline eindigen, verwijdert CashPilot de herinnering zonder het uitgestelde pushbericht te versturen.
+  Bij de eerste controle na de stille uren verstuurt CashPilotClub de actuele waarschuwing als de herinnering nog actief is. Als de stille uren pas na een vaste deadline eindigen, verwijdert CashPilotClub de herinnering zonder het uitgestelde pushbericht te versturen.
 - Zijn er meer dan 3 pushberichten tegelijk aan de beurt, dan krijg je in plaats daarvan één samenvatting. Dit
   gebeurt op de dag dat je bijwerkt, wanneer elk saldo boven zijn minimum
   tegelijk verschijnt.
@@ -155,7 +155,7 @@ plek waar ze verschijnen.
 
 Regels staan in het YAML-bestand van elke dienst, onder `obligations:`.
 `services/_schema.yml` beschrijft de velden. Voeg alleen een regel toe als de
-eigen voorwaarden of documentatie van de aanbieder hem vermelden, en als CashPilot het signaal kan zien
+eigen voorwaarden of documentatie van de aanbieder hem vermelden, en als CashPilotClub het signaal kan zien
 waarvan hij afhangt. De link van een regel moet op het eigen domein van de dienst staan, omdat er nep-
 claimsites bestaan voor juist deze diensten. CI faalt op een ongeldige regel, en
 op een regel met een datum die meer dan 30 dagen verstreken is.

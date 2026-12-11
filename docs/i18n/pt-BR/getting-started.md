@@ -1,5 +1,5 @@
 ---
-source_hash: 394dce27a20d
+source_hash: bcbdbb904f57
 ---
 # Primeiros passos { #getting-started }
 
@@ -19,16 +19,16 @@ source_hash: 394dce27a20d
     ```
 
 - Um host Linux, macOS ou Windows (amd64 ou arm64)
-- Pelo menos 1 GB de RAM livre para o CashPilot e os serviços que ele gerencia
-- **Um CashPilot por host Docker.** Veja o aviso abaixo.
+- Pelo menos 1 GB de RAM livre para o CashPilotClub e os serviços que ele gerencia
+- **Um CashPilotClub por host Docker.** Veja o aviso abaixo.
 
-!!! warning "Um CashPilot por host Docker"
-    Não execute duas instalações do CashPilot no mesmo host Docker. Os arquivos compose
+!!! warning "Um CashPilotClub por host Docker"
+    Não execute duas instalações do CashPilotClub no mesmo host Docker. Os arquivos compose
     usam nomes de contêiner fixos (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), então uma segunda cópia do arquivo falha por um
     conflito de nomes. Se você renomeá-los para contornar isso, as duas instalações continuam
     compartilhando o host. Cada worker gerencia todos os contêineres que têm
-    os rótulos do CashPilot, não importa qual instalação os criou. Assim, cada painel lista,
+    os rótulos do CashPilotClub, não importa qual instalação os criou. Assim, cada painel lista,
     para e substitui os apps de renda da outra. As duas também compartilham a
     rede `cashpilot-isolated`, os nomes dos apps de renda (`cashpilot-<service>`),
     as portas do host e volumes como `mysterium-data`. Para uma segunda
@@ -75,7 +75,7 @@ Acesse [http://localhost:8080](http://localhost:8080) no seu navegador. Como ain
     mantenha o seu próprio mapeamento de porta editado: a atualização pelo app também o aceita.
 
 !!! warning "Token de configuração inicial obrigatório"
-    Na primeira inicialização, o CashPilot gera um token de configuração de uso único e o imprime nos logs do contêiner **cashpilot-ui**:
+    Na primeira inicialização, o CashPilotClub gera um token de configuração de uso único e o imprime nos logs do contêiner **cashpilot-ui**:
 
     ```bash
     docker compose logs cashpilot-ui
@@ -98,7 +98,7 @@ Dois tipos de serviço merecem um olhar mais atento antes: os que só pagam depo
 
 ### 4. Adicione serviços com o assistente { #4-add-services-with-the-wizard }
 
-Depois que a conta do proprietário existe, **Add services** (Adicionar serviços) abre o assistente de configuração; mais tarde, o botão **+ Add service** (+ Adicionar serviço) na barra superior o abre de novo. Escolha as categorias e depois os serviços. Para cada serviço, o assistente mostra um link **Sign Up** (Cadastrar-se), pede apenas as credenciais de que esse serviço precisa (e-mail e senha, token de API etc.) e deixa você escolher os workers em que ele vai rodar. Clique em **Deploy** (Implantar) e o CashPilot baixa a imagem, cria o contêiner e passa a monitorá-lo.
+Depois que a conta do proprietário existe, **Add services** (Adicionar serviços) abre o assistente de configuração; mais tarde, o botão **+ Add service** (+ Adicionar serviço) na barra superior o abre de novo. Escolha as categorias e depois os serviços. Para cada serviço, o assistente mostra um link **Sign Up** (Cadastrar-se), pede apenas as credenciais de que esse serviço precisa (e-mail e senha, token de API etc.) e deixa você escolher os workers em que ele vai rodar. Clique em **Deploy** (Implantar) e o CashPilotClub baixa a imagem, cria o contêiner e passa a monitorá-lo.
 
 ### 5. Acompanhe no painel { #5-watch-it-on-the-dashboard }
 
@@ -108,8 +108,8 @@ O painel mostra cada serviço implantado com seu status e saldo, e a página **F
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilot UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilot Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -167,7 +167,7 @@ A porta web da UI dentro do contêiner é fixa em `8080` (definida pelo `CMD` do
     [padrões de segurança](security-defaults.md) diz para você não fazer.
 
 !!! warning "Acesso ao socket do Docker"
-    O worker gerencia os contêineres dos serviços pelo Docker, mas não monta `/var/run/docker.sock`. O contêiner `cashpilot-socket-proxy` mantém o socket e repassa ao worker apenas as chamadas que ele faz, recusando contêineres privilegiados e binds de pastas do host que você não listou ([o que ele recusa](security-defaults.md#docker-socket-proxy)). A atualização pelo app é opcional: só roda com `CASHPILOT_COMPOSE_DIR=<this folder>` no `.env` ao lado do arquivo compose, e essa configuração deixa os contêineres fazerem bind da pasta, o que enfraquece o proxy ([o que isso custa](security-defaults.md#docker-socket-proxy)). Deixe-a sem definir e atualize com `docker compose pull && docker compose up -d`. O worker ainda controla todos os contêineres do host, então execute o CashPilot em uma máquina ou VLAN dedicada para ter a melhor segurança.
+    O worker gerencia os contêineres dos serviços pelo Docker, mas não monta `/var/run/docker.sock`. O contêiner `cashpilot-socket-proxy` mantém o socket e repassa ao worker apenas as chamadas que ele faz, recusando contêineres privilegiados e binds de pastas do host que você não listou ([o que ele recusa](security-defaults.md#docker-socket-proxy)). A atualização pelo app é opcional: só roda com `CASHPILOT_COMPOSE_DIR=<this folder>` no `.env` ao lado do arquivo compose, e essa configuração deixa os contêineres fazerem bind da pasta, o que enfraquece o proxy ([o que isso custa](security-defaults.md#docker-socket-proxy)). Deixe-a sem definir e atualize com `docker compose pull && docker compose up -d`. O worker ainda controla todos os contêineres do host, então execute o CashPilotClub em uma máquina ou VLAN dedicada para ter a melhor segurança.
 
 !!! tip "Persistência da chave secreta"
     As credenciais são criptografadas com `CASHPILOT_ENCRYPTION_KEY`, **não** com `CASHPILOT_SECRET_KEY`, que apenas assina as sessões de login. A chave de criptografia é gerada automaticamente na primeira execução e armazenada em `/data/.fernet_key`. **Faça backup desse arquivo.** Se o volume for recriado sem ele, uma chave nova é gerada e todas as credenciais armazenadas ficam ilegíveis para sempre. Definir `CASHPILOT_ENCRYPTION_KEY` serve para restaurar esse backup; o arquivo de chave sempre prevalece, então defini-la em uma instância saudável não muda nada.
@@ -175,7 +175,7 @@ A porta web da UI dentro do contêiner é fixa em `8080` (definida pelo `CMD` do
 !!! tip "Senhas e segredos na UI"
     Altere a sua própria senha a qualquer momento pelo menu do avatar -> **Change password** (Alterar senha) (disponível para todos os papéis); isso encerra as suas outras sessões. Em **Settings** (Configurações), os segredos armazenados são somente de escrita: digite um valor para alterá-lo ou deixe o campo em branco para manter o existente. As credenciais salvas nunca são enviadas de volta ao navegador.
 
-## Atualizar o CashPilot { #updating-cashpilot }
+## Atualizar o CashPilotClub { #updating-cashpilot }
 
 O arquivo compose fixa uma série major.minor, como `drumsergio/cashpilot:X.Y`, então o `pull` baixa o patch mais recente dessa série:
 
@@ -192,14 +192,14 @@ imagem mais recente primeiro.
 **Pelo painel.** **Settings** (Configurações), **About and updates** (Sobre e atualizações) executa os mesmos dois
 comandos para você a partir de um contêiner auxiliar de vida curta. O auxiliar lê os seus
 arquivos compose e o `.env` ao lado deles (ou os arquivos que você passou com
-`--env-file`), nunca o shell a partir do qual você iniciou o CashPilot. Suponha que você o iniciou com `CASHPILOT_UI_PORT=8088 docker compose up -d`.
+`--env-file`), nunca o shell a partir do qual você iniciou o CashPilotClub. Suponha que você o iniciou com `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 A atualização colocaria o painel de volta na 8080, então ela para e explica o motivo
 em vez disso. Coloque esse valor no `.env` e o botão funciona.
 
-Cada servidor começa em **Announce only** (Só anunciar): o CashPilot mostra as novas versões dele e nunca o atualiza. Defina **Updates from CashPilot** (Atualizações pelo CashPilot) como **Allowed** (Permitidas) para esse servidor no mesmo cartão para ter o botão.
+Cada servidor começa em **Announce only** (Só anunciar): o CashPilotClub mostra as novas versões dele e nunca o atualiza. Defina **Updates from CashPilotClub** (Atualizações pelo CashPilotClub) como **Allowed** (Permitidas) para esse servidor no mesmo cartão para ter o botão.
 
 !!! note "Você **não** precisa recompilar"
-    O CashPilot distribui imagens multi-arquitetura pré-compiladas no Docker Hub
+    O CashPilotClub distribui imagens multi-arquitetura pré-compiladas no Docker Hub
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` só importa se você compilar de propósito
@@ -229,15 +229,15 @@ por exemplo com uma entrada diária no cron:
 ```
 
 Ou rode um atualizador automático como o [Watchtower](https://containrrr.dev/watchtower/)
-ou o [Diun](https://crazymax.dev/diun/) sobre os contêineres do CashPilot. Eles
-são opcionais. O CashPilot não inclui um atualizador.
+ou o [Diun](https://crazymax.dev/diun/) sobre os contêineres do CashPilotClub. Eles
+são opcionais. O CashPilotClub não inclui um atualizador.
 
 ### Limpar imagens antigas { #cleaning-up-old-images }
 
-O CashPilot apaga uma imagem somente depois que uma [atualização de imagem de app](image-updates.md)
+O CashPilotClub apaga uma imagem somente depois que uma [atualização de imagem de app](image-updates.md)
 a substituiu, e somente em um worker com acesso direto ao socket do Docker. Fora isso, cada
 atualização e cada reimplantação pode deixar a imagem anterior no disco. Em uma frota de teste com três servidores, as imagens antigas
-do CashPilot e dos apps de renda somaram cerca de 3 GB no total. Isso é pouco perto
+do CashPilotClub e dos apps de renda somaram cerca de 3 GB no total. Isso é pouco perto
 do que outros programas no mesmo host costumam deixar para trás, então olhe o
 host inteiro:
 
@@ -247,7 +247,7 @@ docker system df
 
 O valor `RECLAIMABLE` na linha `Images` é o que o Docker poderia liberar.
 
-**Por que o CashPilot não faz isso por você.** O worker alcança o Docker pelo
+**Por que o CashPilotClub não faz isso por você.** O worker alcança o Docker pelo
 socket proxy. Para imagens, o proxy deixa que ele baixe uma e leia uma pelo nome,
 e nada mais. Ele não consegue listar as imagens do host nem apagar nenhuma. Um worker que
 conseguisse também veria e apagaria as imagens de todos os outros programas do host.
@@ -280,7 +280,7 @@ No cron, `--force` pula a confirmação.
     propósito e imagens que você compilou localmente e não consegue baixar de novo.
 
 **Passo 2: remova as tags fixadas antigas.** Uma imagem fixada em uma versão mantém a tag
-depois que você passa para uma mais nova, então o `prune` a ignora. Estas imagens do CashPilot são
+depois que você passa para uma mais nova, então o `prune` a ignora. Estas imagens do CashPilotClub são
 fixadas:
 
 | Repositório | O que a fixa |
@@ -330,7 +330,7 @@ Verifique o espaço livre no sistema de arquivos que contém o diretório aplic�
 
 ## Serviços compatíveis { #supported-services }
 
-O CashPilot oferece suporte a **<!-- n:live -->66<!-- /n --> serviços** ativos ou em beta, em seis categorias:
+O CashPilotClub oferece suporte a **<!-- n:live -->66<!-- /n --> serviços** ativos ou em beta, em seis categorias:
 
 - **Compartilhamento de largura de banda** (<!-- n:bandwidth -->19<!-- /n -->): compartilhe a sua largura de banda de internet para obter renda passiva
 - **DePIN** (<!-- n:depin -->17<!-- /n -->): redes descentralizadas de infraestrutura física
@@ -339,7 +339,7 @@ O CashPilot oferece suporte a **<!-- n:live -->66<!-- /n --> serviços** ativos 
 - **Mineração** (<!-- n:mining -->19<!-- /n -->): implante um minerador ou acompanhe um pool pelo endereço de pagamento ([Mineração](mining.md))
 - **Sensores**: transmita dados de correção GNSS a partir de uma [estação onocoy](guides/onocoy.md)
 
-Desses, **<!-- n:docker -->32<!-- /n -->** podem ser implantados e gerenciados automaticamente pelo Docker. O catálogo também acompanha <!-- n:tracked -->31<!-- /n --> (<!-- n:extension -->20<!-- /n --> extensões de navegador, apps ou nós autogerenciados, <!-- n:gpu -->7<!-- /n --> nós de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de mineração). O CashPilot lê os saldos deles onde existe um coletor. Outras <!-- n:manual_miners -->3<!-- /n --> entradas de mineração encaminham para guias de configuração externa e painéis dos provedores.
+Desses, **<!-- n:docker -->32<!-- /n -->** podem ser implantados e gerenciados automaticamente pelo Docker. O catálogo também acompanha <!-- n:tracked -->31<!-- /n --> (<!-- n:extension -->20<!-- /n --> extensões de navegador, apps ou nós autogerenciados, <!-- n:gpu -->7<!-- /n --> nós de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de mineração). O CashPilotClub lê os saldos deles onde existe um coletor. Outras <!-- n:manual_miners -->3<!-- /n --> entradas de mineração encaminham para guias de configuração externa e painéis dos provedores.
 
 Veja o catálogo completo na seção [Guias de serviços](guides/index.md).
 
@@ -349,4 +349,4 @@ Veja o catálogo completo na seção [Guias de serviços](guides/index.md).
 - [Gerenciamento da frota](fleet.md) -- Implante em vários servidores
 - [Proteger a sua rede doméstica](home-network-security.md) -- Mantenha os contêineres fora da sua LAN, e quando o gVisor ajuda
 - [Guias de serviços](guides/index.md) -- Instruções detalhadas de configuração para cada serviço
-- [Remover o CashPilot por completo](uninstall.md) -- Remova tudo o que ele criou, para recomeçar ou para sair
+- [Remover o CashPilotClub por completo](uninstall.md) -- Remova tudo o que ele criou, para recomeçar ou para sair

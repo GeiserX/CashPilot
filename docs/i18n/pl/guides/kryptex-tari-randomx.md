@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Uruchom XMRig na swoim CPU, aby wydobywać Tari RandomX.
 
-W CashPilot otwórz katalog, wybierz Wydobycie, a następnie Kryptex Pool (Tari RandomX). Wpisz nazwę użytkownika wydobycia i nazwę workera, a potem uruchom program.
+W CashPilotClub otwórz katalog, wybierz Wydobycie, a następnie Kryptex Pool (Tari RandomX). Wpisz nazwę użytkownika wydobycia i nazwę workera, a potem uruchom program.
 
 [Sprawdź przyjęte udziały na stronie puli.](https://pool.kryptex.com/xtm-rx)
 
