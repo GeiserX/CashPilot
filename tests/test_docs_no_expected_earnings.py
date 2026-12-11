@@ -68,9 +68,7 @@ _CUR = r"(?:US\$|[$€£]|\bUSD\b|\bEUR\b)"
 # normalised first, so full-width digits, brackets and signs read as ASCII. The
 # connector is "to" or a dash in any of the docs' 20 languages, and a currency
 # must stand on one side or the other: "0 to 600 seconds" is not money.
-_CONNECTOR = (
-    r"(?:-|–|—|~|〜|to|bis|à|a|tot|do|до|ile|hingga|sampai|ถึง|hanggang|إلى|से|đến|到|至)"
-)
+_CONNECTOR = r"(?:-|–|—|~|〜|to|bis|à|a|tot|do|до|ile|hingga|sampai|ถึง|hanggang|إلى|से|đến|到|至)"
 RANGE_CELL = re.compile(
     rf"^\s*(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?\s?{_CONNECTOR}\s?(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?(?=\s|$|\(|,|،|arası)",
     re.IGNORECASE,
