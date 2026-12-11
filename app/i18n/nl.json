@@ -6299,6 +6299,10 @@
     "text": "CashPilotClub kan deze beloning niet claimen. Open in plaats daarvan de pagina van de aanbieder.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "Auto-claim is niet gepauzeerd voor deze dienst.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Alleen de eigenaar kan CashPilotClub laten claimen met de opgeslagen login.",
     "source": "26b798516d29"
@@ -6311,9 +6315,29 @@
     "text": "De laatste poging is mislukt, dus CashPilotClub wacht een paar minuten voordat het de provider opnieuw vraagt.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub logt met je opgeslagen login in bij {name} en claimt de beloning zodra die klaarstaat, hooguit één keer per {window}. De voorwaarden van {name} verbieden dit niet, maar noemen het ook niet. Je kunt het altijd weer uitzetten.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Aanzetten",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "CashPilotClub {name} voor je laten claimen?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub claimt deze beloning niet voor je: de voorwaarden van {name} verbieden elke toegang buiten hun eigen site of app.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Volgende poging: binnen 30 minuten",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Volgende poging: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "De voorwaarden van {name} staan het toe, maar CashPilotClub kan deze beloning nog niet claimen.",
@@ -6327,6 +6351,26 @@
     "text": "De voorwaarden van {name} verbieden het niet, dus CashPilotClub kan deze beloning claimen met je opgeslagen login.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Auto-claim aan",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "dag",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "maand",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {uur} one {# uur} other {# uur}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Automatisch voor mij claimen",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Voorwaarden op {host}",
     "source": "6e976bbc6267"
@@ -6338,6 +6382,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub claimt deze beloning niet voor je: de voorwaarden van {name} staan het niet duidelijk toe.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — actie nodig",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Nu controleren",
@@ -6415,6 +6463,46 @@
     "text": "Geopend {time}. Heb je hem gekregen?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Auto-claim gestopt: {name} weigerde de opgeslagen login. Herstel de login in Instellingen en druk dan op Hervatten.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Auto-claim gestopt: {name} toonde een captcha. Claim hem zelf op de pagina van {name} en druk dan op Hervatten.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Auto-claim gestopt: de laatste claims zijn mislukt. Claim hem zelf op de pagina van {name} en druk dan op Hervatten.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Auto-claim gestopt. Alleen de eigenaar kan het hervatten.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} weigerde de opgeslagen login, dus auto-claim is gestopt. Herstel de login van {name} in Instellingen en druk dan op Hervatten in CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} toonde een captcha, dus auto-claim is gestopt. Claim hem zelf op de pagina van {name} en druk dan op Hervatten in CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub heeft de beloning van {name} voor je geclaimd.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub heeft {name} geclaimd",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "De laatste claims voor {name} zijn mislukt, dus auto-claim is gestopt. Claim hem zelf op de pagina van {name} en druk dan op Hervatten in CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub heeft je nodig: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Login geweigerd",
     "source": "e9058a737ec5"
@@ -6447,6 +6535,14 @@
     "text": "Overgeslagen",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Auto-claim uitgezet",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Hervatten",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Geclaimd",
     "source": "ddcd2779294a"
@@ -6471,6 +6567,14 @@
     "text": "Dagelijkse beloningen",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "Auto-claim staat uit.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "Auto-claim staat aan.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Geclaimd.",
     "source": "d3cb6a6ed572"
@@ -6494,6 +6598,10 @@
   "claims.toast.not_due": {
     "text": "Nu niets te claimen.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "Auto-claim probeert het binnen 30 minuten opnieuw.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Auto-claim",

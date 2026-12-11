@@ -6299,6 +6299,10 @@
     "text": "CashPilotClub เคลมรางวัลนี้ไม่ได้ โปรดเปิดหน้าของผู้ให้บริการแทน",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "การเคลมอัตโนมัติของบริการนี้ไม่ได้หยุดชั่วคราว",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "มีเพียงเจ้าของเท่านั้นที่อนุญาตให้ CashPilotClub เคลมด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้ได้",
     "source": "26b798516d29"
@@ -6311,9 +6315,29 @@
     "text": "การลองครั้งล่าสุดล้มเหลว CashPilotClub จึงรอสักครู่ก่อนถามผู้ให้บริการอีกครั้ง",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub จะเข้าสู่ระบบ {name} ด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้ และเคลมรางวัลเมื่อถึงเวลา ไม่เกินหนึ่งครั้งต่อ {window} เงื่อนไขของ {name} ไม่ได้ห้ามไว้ แต่ก็ไม่ได้กล่าวถึงเช่นกัน คุณปิดได้ทุกเมื่อ",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "เปิด",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "ให้ CashPilotClub เคลม {name} แทนคุณไหม?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub ไม่เคลมรางวัลนี้แทน เพราะเงื่อนไขของ {name} ห้ามการเข้าถึงใดๆ นอกจากผ่านเว็บไซต์หรือแอปของตนเอง",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "ลองครั้งถัดไป: ภายใน 30 นาที",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "ลองครั้งถัดไป: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "เงื่อนไขของ {name} อนุญาต แต่ CashPilotClub ยังเคลมรางวัลนี้ไม่ได้",
@@ -6327,6 +6351,26 @@
     "text": "เงื่อนไขของ {name} ไม่ได้ห้ามไว้ CashPilotClub จึงเคลมรางวัลนี้ได้ด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "เปิดเคลมอัตโนมัติอยู่",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "วัน",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "เดือน",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {ชั่วโมง} other {# ชั่วโมง}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "เคลมให้ฉันโดยอัตโนมัติ",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "เงื่อนไขบน {host}",
     "source": "6e976bbc6267"
@@ -6338,6 +6382,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub ไม่เคลมรางวัลนี้แทน เพราะเงื่อนไขของ {name} ไม่ได้อนุญาตไว้อย่างชัดเจน",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — ต้องดำเนินการ",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "ตรวจสอบตอนนี้",
@@ -6415,6 +6463,46 @@
     "text": "เปิดเมื่อ {time} ได้รับแล้วหรือยัง?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว: {name} ปฏิเสธข้อมูลเข้าสู่ระบบที่บันทึกไว้ โปรดแก้ไขข้อมูลเข้าสู่ระบบในการตั้งค่า แล้วกด ดำเนินการต่อ",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว: {name} แสดง CAPTCHA โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว: การเคลมครั้งล่าสุดล้มเหลว โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว มีเพียงเจ้าของเท่านั้นที่ดำเนินการต่อได้",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} ปฏิเสธข้อมูลเข้าสู่ระบบที่บันทึกไว้ เคลมอัตโนมัติจึงหยุด โปรดแก้ไขข้อมูลเข้าสู่ระบบ {name} ในการตั้งค่า แล้วกด ดำเนินการต่อ ใน CashPilotClub",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} แสดง CAPTCHA เคลมอัตโนมัติจึงหยุด โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ ใน CashPilotClub",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub เคลมรางวัลของ {name} ให้คุณแล้ว",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub เคลม {name} แล้ว",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "การเคลมครั้งล่าสุดของ {name} ล้มเหลว เคลมอัตโนมัติจึงหยุด โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ ใน CashPilotClub",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub ต้องให้คุณดำเนินการ: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "ข้อมูลเข้าสู่ระบบถูกปฏิเสธ",
     "source": "e9058a737ec5"
@@ -6447,6 +6535,14 @@
     "text": "ข้ามแล้ว",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "ปิดเคลมอัตโนมัติแล้ว",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "ดำเนินการต่อ",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "เคลมแล้ว",
     "source": "ddcd2779294a"
@@ -6471,6 +6567,14 @@
     "text": "รางวัลรายวัน",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "เคลมอัตโนมัติปิดอยู่",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "เคลมอัตโนมัติเปิดอยู่",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "เคลมแล้ว",
     "source": "d3cb6a6ed572"
@@ -6494,6 +6598,10 @@
   "claims.toast.not_due": {
     "text": "ขณะนี้ไม่มีอะไรให้เคลม",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "เคลมอัตโนมัติจะลองอีกครั้งภายใน 30 นาที",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "เคลมอัตโนมัติ",

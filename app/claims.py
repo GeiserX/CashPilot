@@ -24,6 +24,7 @@ Two rules hold everywhere:
 
 from __future__ import annotations
 
+import math
 import random
 import re
 from dataclasses import dataclass, field
@@ -49,6 +50,13 @@ CLOCK_SKEW = timedelta(minutes=5)
 #: Backoff after a failed attempt: BACKOFF_BASE * 2**failures, at most BACKOFF_MAX.
 BACKOFF_BASE = timedelta(minutes=30)
 BACKOFF_MAX = timedelta(hours=24)
+#: The doubling stops here: BACKOFF_BASE * 2**6 is already past BACKOFF_MAX,
+#: and a larger power overflows timedelta after a long outage.
+_BACKOFF_STEPS = 6
+#: The longest provider wait (Retry-After) honoured. Our own backoff stops at
+#: BACKOFF_MAX, but a provider that asks for two days gets two days; only a
+#: wait past this is cut, so a broken header cannot hold off a monthly pool forever.
+RETRY_AFTER_MAX = timedelta(days=31)
 
 # The jitter windows. Never at the second a window opens: a fleet of installs
 # claiming on the hour is exactly the pattern a provider's abuse check looks for.
@@ -92,6 +100,10 @@ def parse_time(value: Any) -> datetime | None:
         return _utc(datetime.fromisoformat(str(value)))
     except (TypeError, ValueError):
         return None
+
+
+def _iso(at: datetime | None) -> str | None:
+    return at.isoformat() if at else None
 
 
 def window_start(reward: dict[str, Any], now: datetime) -> datetime | None:
@@ -268,7 +280,9 @@ def evaluate(
             "clause": terms.get("clause"),
             "source": terms.get("source"),
             "checked": terms.get("checked"),
-            "next_attempt_at": state.get("next_attempt_at") if offered and state.get("auto_enabled") else None,
+            # The later of the job's own next try and a hold a failed call set,
+            # so the page never promises a try the job will skip.
+            "next_attempt_at": _iso(next_try(reward, state, now)) if offered and state.get("auto_enabled") else None,
         },
     )
 
@@ -278,12 +292,25 @@ def _jitter(rng: random.Random, bounds: tuple[timedelta, timedelta]) -> timedelt
     return low + timedelta(seconds=rng.uniform(0, (high - low).total_seconds()))
 
 
+def provider_wait(retry_after: float | None) -> timedelta:
+    """The provider's Retry-After as a duration: zero when absent or not a finite positive number."""
+    try:
+        seconds = float(retry_after or 0)
+    except (TypeError, ValueError, OverflowError):
+        return timedelta(0)
+    if not math.isfinite(seconds) or seconds <= 0:
+        return timedelta(0)
+    return timedelta(seconds=min(seconds, RETRY_AFTER_MAX.total_seconds()))
+
+
 def backoff(failures: int, retry_after: float | None = None) -> timedelta:
-    """How long to wait after the ``failures``-th failure in a row (1 is the first)."""
-    wait = BACKOFF_BASE * (2 ** max(failures - 1, 0))
-    if retry_after:
-        wait = max(wait, timedelta(seconds=float(retry_after)))
-    return min(wait, BACKOFF_MAX)
+    """How long to wait after the ``failures``-th failure in a row (1 is the first).
+
+    Our own doubling stops at BACKOFF_MAX; a longer wait the provider asked
+    for (up to RETRY_AFTER_MAX) still holds.
+    """
+    wait = min(BACKOFF_BASE * (2 ** min(max(failures - 1, 0), _BACKOFF_STEPS)), BACKOFF_MAX)
+    return max(wait, provider_wait(retry_after))
 
 
 def next_attempt(
@@ -306,6 +333,49 @@ def next_attempt(
         return now + backoff(failures, retry_after) + _jitter(rng, JITTER_BACKOFF)
     # captcha, auth, failures: a person has to look first.
     return None
+
+
+def latest_attempt(reward: dict[str, Any], now: datetime) -> datetime:
+    """The latest time ``next_attempt`` can name when called at ``now``.
+
+    A stored time later than this was written under a clock that ran ahead.
+    """
+    now = _utc(now)
+    after_claim = next_window_at(reward, now, now) or now
+    return max(
+        after_claim + JITTER_AFTER_WINDOW[1],
+        now + STATUS_TTL + JITTER_RECHECK[1],
+        now + RETRY_AFTER_MAX + JITTER_BACKOFF[1],
+    )
+
+
+def hold_until(state: dict[str, Any], now: datetime) -> datetime | None:
+    """When a failed call stops holding off the next one; None when no hold applies.
+
+    A hold is at most ``RETRY_AFTER_MAX`` long, so one further out than that was
+    written under a clock that ran ahead, and is ignored as ``trusted`` ignores
+    a log time from the future.
+    """
+    now = _utc(now)
+    until = parse_time(state.get("hold_until"))
+    if until is None or until <= now or until > now + RETRY_AFTER_MAX + CLOCK_SKEW:
+        return None
+    return until
+
+
+def next_try(reward: dict[str, Any], state: dict[str, Any], now: datetime) -> datetime | None:
+    """When the auto-claim job may act next: the later of ``next_attempt_at`` and a hold.
+
+    None means now. A ``next_attempt_at`` later than ``next_attempt`` could ever
+    name from now was written under a clock that ran ahead: it counts as now,
+    or auto-claim would sit idle until that date.
+    """
+    now = _utc(now)
+    at = parse_time(state.get("next_attempt_at"))
+    if at is not None and at > latest_attempt(reward, now) + CLOCK_SKEW:
+        at = None
+    times = [t for t in (at, hold_until(state, now)) if t is not None and t > now]
+    return max(times) if times else None
 
 
 def window_key(reward: dict[str, Any], now: datetime, last_satisfied: datetime | None) -> str:

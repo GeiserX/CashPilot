@@ -6299,6 +6299,10 @@
     "text": "CashPilotClub no puede reclamar esta. Abre la página del proveedor.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "La reclamación automática no está en pausa para este servicio.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Solo el propietario puede permitir que CashPilotClub reclame con el inicio de sesión guardado.",
     "source": "26b798516d29"
@@ -6311,9 +6315,29 @@
     "text": "El último intento falló, así que CashPilotClub espera unos minutos antes de volver a consultar al proveedor.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub iniciará sesión en {name} con tu inicio de sesión guardado y reclamará la recompensa cuando toque, como máximo una vez cada {window}. Las condiciones de {name} no lo prohíben, pero tampoco lo mencionan. Puedes desactivarla cuando quieras.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Activar",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "¿Dejar que CashPilotClub reclame {name} por ti?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub no la reclama por ti: las condiciones de {name} prohíben cualquier acceso que no sea su propio sitio o app.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Próximo intento: en menos de 30 minutos",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Próximo intento: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "Las condiciones de {name} lo permiten, pero CashPilotClub aún no puede reclamarla.",
@@ -6327,6 +6351,26 @@
     "text": "Las condiciones de {name} no lo prohíben, así que CashPilotClub puede reclamarla con tu inicio de sesión guardado.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Reclamación automática activada",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "día",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "mes",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {hora} one {# hora} many {# horas} other {# horas}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Reclamarla automáticamente por mí",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Condiciones en {host}",
     "source": "6e976bbc6267"
@@ -6338,6 +6382,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub no la reclama por ti: las condiciones de {name} no lo permiten claramente.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — te necesita",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Comprobar ahora",
@@ -6415,6 +6463,46 @@
     "text": "Página abierta {time}. ¿La recibiste?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Reclamación automática detenida: {name} rechazó el inicio de sesión guardado. Corrige el inicio de sesión en Ajustes y luego pulsa Reanudar.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Reclamación automática detenida: {name} mostró un captcha. Reclámala tú en la página de {name} y luego pulsa Reanudar.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Reclamación automática detenida: las últimas reclamaciones fallaron. Reclámala tú en la página de {name} y luego pulsa Reanudar.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Reclamación automática detenida. Solo el propietario puede reanudarla.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} rechazó el inicio de sesión guardado, así que la reclamación automática se detuvo. Corrige el inicio de sesión de {name} en Ajustes y luego pulsa Reanudar en CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} mostró un captcha, así que la reclamación automática se detuvo. Reclámala tú en la página de {name} y luego pulsa Reanudar en CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub reclamó la recompensa de {name} por ti.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub reclamó {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Las últimas reclamaciones de {name} fallaron, así que la reclamación automática se detuvo. Reclámala tú en la página de {name} y luego pulsa Reanudar en CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub te necesita: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Inicio de sesión rechazado",
     "source": "e9058a737ec5"
@@ -6447,6 +6535,14 @@
     "text": "Omitida",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Reclamación automática desactivada",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Reanudar",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Reclamada",
     "source": "ddcd2779294a"
@@ -6471,6 +6567,14 @@
     "text": "Recompensas diarias",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "La reclamación automática está desactivada.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "La reclamación automática está activada.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Reclamada.",
     "source": "d3cb6a6ed572"
@@ -6494,6 +6598,10 @@
   "claims.toast.not_due": {
     "text": "No hay nada que reclamar ahora.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "La reclamación automática lo volverá a intentar en menos de 30 minutos.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Reclamación automática",

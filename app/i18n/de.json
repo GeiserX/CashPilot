@@ -6299,6 +6299,10 @@
     "text": "CashPilotClub kann diese Prämie nicht abholen. Öffne stattdessen die Seite des Anbieters.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "Die Auto-Abholung ist für diesen Dienst nicht pausiert.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Nur der Eigentümer kann CashPilotClub erlauben, mit dem gespeicherten Login abzuholen.",
     "source": "26b798516d29"
@@ -6311,9 +6315,29 @@
     "text": "Der letzte Versuch ist fehlgeschlagen. CashPilotClub wartet deshalb ein paar Minuten, bevor es den Anbieter erneut fragt.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub meldet sich mit deinem gespeicherten Login bei {name} an und holt die Prämie ab, wenn sie fällig ist, höchstens einmal pro {window}. Die Bedingungen von {name} verbieten das nicht, erwähnen es aber auch nicht. Du kannst es jederzeit ausschalten.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Einschalten",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Soll CashPilotClub {name} für dich abholen?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub holt diese Prämie nicht für dich ab: Die Bedingungen von {name} verbieten jeden Zugriff außer über die eigene Website oder App.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Nächster Versuch: innerhalb von 30 Minuten",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Nächster Versuch: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "Die Bedingungen von {name} erlauben es, aber CashPilotClub kann die Prämie noch nicht abholen.",
@@ -6327,6 +6351,26 @@
     "text": "Die Bedingungen von {name} verbieten es nicht, daher kann CashPilotClub die Prämie mit deinem gespeicherten Login abholen.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Auto-Abholung an",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "Tag",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "Monat",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {Stunde} one {# Stunde} other {# Stunden}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Automatisch für mich abholen",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Bedingungen auf {host}",
     "source": "6e976bbc6267"
@@ -6338,6 +6382,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub holt diese Prämie nicht für dich ab: Die Bedingungen von {name} erlauben es nicht eindeutig.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — braucht dich",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Jetzt prüfen",
@@ -6415,6 +6463,46 @@
     "text": "Geöffnet {time}. Hast du sie bekommen?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Auto-Abholung gestoppt: {name} hat den gespeicherten Login abgelehnt. Korrigiere den Login in den Einstellungen und drücke dann auf Fortsetzen.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Auto-Abholung gestoppt: {name} hat ein Captcha gezeigt. Hol die Prämie selbst auf der Seite von {name} ab und drücke dann auf Fortsetzen.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Auto-Abholung gestoppt: Die letzten Abholversuche sind fehlgeschlagen. Hol die Prämie selbst auf der Seite von {name} ab und drücke dann auf Fortsetzen.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Auto-Abholung gestoppt. Nur der Eigentümer kann sie fortsetzen.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} hat den gespeicherten Login abgelehnt, daher wurde die Auto-Abholung gestoppt. Korrigiere den Login für {name} in den Einstellungen und drücke dann in CashPilotClub auf Fortsetzen.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} hat ein Captcha gezeigt, daher wurde die Auto-Abholung gestoppt. Hol die Prämie selbst auf der Seite von {name} ab und drücke dann in CashPilotClub auf Fortsetzen.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub hat die Prämie von {name} für dich abgeholt.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub hat {name} abgeholt",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Die letzten Abholversuche für {name} sind fehlgeschlagen, daher wurde die Auto-Abholung gestoppt. Hol die Prämie selbst auf der Seite von {name} ab und drücke dann in CashPilotClub auf Fortsetzen.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub braucht dich: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Login abgelehnt",
     "source": "e9058a737ec5"
@@ -6447,6 +6535,14 @@
     "text": "Übersprungen",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Auto-Abholung ausgeschaltet",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Fortsetzen",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Abgeholt",
     "source": "ddcd2779294a"
@@ -6471,6 +6567,14 @@
     "text": "Tägliche Prämien",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "Die Auto-Abholung ist aus.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "Die Auto-Abholung ist an.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Abgeholt.",
     "source": "d3cb6a6ed572"
@@ -6494,6 +6598,10 @@
   "claims.toast.not_due": {
     "text": "Gerade nichts abzuholen.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "Die Auto-Abholung versucht es innerhalb von 30 Minuten erneut.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Auto-Abholung",

@@ -19,12 +19,15 @@ Resume.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Protocol
 
 import httpx
+
+from app.claims import RETRY_AFTER_MAX
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,9 @@ class Outcome:
     currency: str | None = None
     detail: str = ""
     retry_after: float | None = None
+    #: Claim requests a ``claim`` call sent, or may have sent, retries
+    #: included. None: the adapter does not count them.
+    posts: int | None = None
 
 
 class ClaimAdapter(Protocol):
@@ -99,7 +105,11 @@ def _retry_after(resp: httpx.Response) -> float | None:
         if at.tzinfo is None:
             at = at.replace(tzinfo=UTC)
         value = (at - datetime.now(UTC)).total_seconds()
-    return value if value > 0 else None
+    # "inf", "nan" and absurd numbers are no wait anyone can honour; a long one
+    # is bounded before it becomes a duration (claims.RETRY_AFTER_MAX).
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return min(value, RETRY_AFTER_MAX.total_seconds())
 
 
 def classify(resp: httpx.Response) -> Outcome | None:

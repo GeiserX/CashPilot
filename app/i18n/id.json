@@ -6299,6 +6299,10 @@
     "text": "CashPilotClub tidak dapat mengklaim hadiah ini. Buka halaman penyedia sebagai gantinya.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "Klaim otomatis tidak sedang dijeda untuk layanan ini.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Hanya pemilik yang dapat mengizinkan CashPilotClub mengklaim dengan login tersimpan.",
     "source": "26b798516d29"
@@ -6311,9 +6315,29 @@
     "text": "Percobaan terakhir gagal, jadi CashPilotClub menunggu beberapa menit sebelum bertanya lagi ke penyedia.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub akan masuk ke {name} dengan login tersimpan Anda dan mengklaim hadiah saat sudah tersedia, paling banyak sekali per {window}. Ketentuan {name} tidak melarangnya, tetapi juga tidak menyebutkannya. Anda dapat mematikannya kapan saja.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "Aktifkan",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Biarkan CashPilotClub mengklaim {name} untuk Anda?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "CashPilotClub tidak mengklaim hadiah ini untuk Anda: ketentuan {name} melarang akses apa pun selain melalui situs atau aplikasi mereka sendiri.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Percobaan berikutnya: dalam 30 menit",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Percobaan berikutnya: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "Ketentuan {name} mengizinkannya, tetapi CashPilotClub belum dapat mengklaimnya.",
@@ -6327,6 +6351,26 @@
     "text": "Ketentuan {name} tidak melarangnya, jadi CashPilotClub dapat mengklaim hadiah ini dengan login tersimpan Anda.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Klaim otomatis aktif",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "hari",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "bulan",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {jam} other {# jam}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Klaim otomatis untuk saya",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Ketentuan di {host}",
     "source": "6e976bbc6267"
@@ -6338,6 +6382,10 @@
   "claims.auto.unknown": {
     "text": "CashPilotClub tidak mengklaim hadiah ini untuk Anda: ketentuan {name} tidak mengizinkannya dengan jelas.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — perlu Anda",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Periksa sekarang",
@@ -6415,6 +6463,46 @@
     "text": "Dibuka {time}. Apakah Anda mendapatkannya?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Klaim otomatis berhenti: {name} menolak login tersimpan. Perbaiki login di Pengaturan, lalu tekan Lanjutkan.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Klaim otomatis berhenti: {name} menampilkan captcha. Klaim sendiri di halaman {name}, lalu tekan Lanjutkan.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Klaim otomatis berhenti: klaim terakhir gagal. Klaim sendiri di halaman {name}, lalu tekan Lanjutkan.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Klaim otomatis berhenti. Hanya pemilik yang dapat melanjutkannya.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} menolak login tersimpan, jadi klaim otomatis berhenti. Perbaiki login {name} di Pengaturan, lalu tekan Lanjutkan di CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} menampilkan captcha, jadi klaim otomatis berhenti. Klaim sendiri di halaman {name}, lalu tekan Lanjutkan di CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub telah mengklaim hadiah {name} untuk Anda.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub telah mengklaim {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Klaim terakhir untuk {name} gagal, jadi klaim otomatis berhenti. Klaim sendiri di halaman {name}, lalu tekan Lanjutkan di CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub perlu Anda: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Login ditolak",
     "source": "e9058a737ec5"
@@ -6447,6 +6535,14 @@
     "text": "Dilewati",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Klaim otomatis dimatikan",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Lanjutkan",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Sudah diklaim",
     "source": "ddcd2779294a"
@@ -6471,6 +6567,14 @@
     "text": "Hadiah harian",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "Klaim otomatis nonaktif.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "Klaim otomatis aktif.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Diklaim.",
     "source": "d3cb6a6ed572"
@@ -6494,6 +6598,10 @@
   "claims.toast.not_due": {
     "text": "Tidak ada yang bisa diklaim saat ini.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "Klaim otomatis akan mencoba lagi dalam 30 menit.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Klaim otomatis",

@@ -9,9 +9,11 @@ your notification channels get a push before each deadline. A reminder with a
 fixed date, such as a claim window, also shows in the dashboard bell.
 
 CashPilot never claims or withdraws anything for you. Each reminder links to
-the provider's own page, and you act there. The one exception is a reward the
-owner claims from the [Daily rewards](daily-rewards.md) panel, where the
-provider's terms allow it.
+the provider's own page, and you act there. There are two exceptions, both
+only where the provider's terms allow it and both described in
+[Daily rewards](daily-rewards.md): a reward the owner claims from the Daily
+rewards panel, and a reward CashPilot claims by itself after the owner turns
+on auto-claim for that service.
 
 ## What it reminds you about
 

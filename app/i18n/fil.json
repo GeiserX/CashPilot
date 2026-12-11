@@ -6299,6 +6299,10 @@
     "text": "Hindi ito kayang i-claim ng CashPilotClub. Buksan na lang ang page ng provider.",
     "source": "f001541b579c"
   },
+  "claims.api.not_paused": {
+    "text": "Hindi naka-pause ang auto-claim para sa serbisyong ito.",
+    "source": "5e767d1cbacf"
+  },
   "claims.api.owner_only": {
     "text": "Ang may-ari lang ang makakapagpahintulot sa CashPilotClub na mag-claim gamit ang naka-save na login.",
     "source": "26b798516d29"
@@ -6311,9 +6315,29 @@
     "text": "Pumalya ang huling subok, kaya maghihintay ang CashPilotClub nang ilang minuto bago muling magtanong sa provider.",
     "source": "f011b8cec01d"
   },
+  "claims.auto.confirm": {
+    "text": "Magsa-sign in ang CashPilotClub sa {name} gamit ang naka-save mong login at iki-claim ang reward kapag puwede na, hindi hihigit sa isang beses bawat {window}. Hindi ito ipinagbabawal ng mga tuntunin ng {name}, pero hindi rin nila ito binabanggit. Maaari mo itong i-off anumang oras.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "I-on",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Hayaan ang CashPilotClub na i-claim ang {name} para sa iyo?",
+    "source": "4bd1ca519dc1"
+  },
   "claims.auto.forbidden": {
     "text": "Hindi ito kine-claim ng CashPilotClub para sa iyo: ipinagbabawal ng mga tuntunin ng {name} ang anumang access maliban sa sarili nilang site o app.",
     "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Susunod na subok: sa loob ng 30 minuto",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Susunod na subok: {time}",
+    "source": "f727a76df760"
   },
   "claims.auto.no_adapter": {
     "text": "Pinapayagan ito ng mga tuntunin ng {name}, pero hindi pa ito kayang i-claim ng CashPilotClub.",
@@ -6327,6 +6351,26 @@
     "text": "Hindi ito ipinagbabawal ng mga tuntunin ng {name}, kaya maaaring i-claim ito ng CashPilotClub gamit ang naka-save mong login.",
     "source": "75cdf6c08d2a"
   },
+  "claims.auto.on": {
+    "text": "Naka-on ang auto-claim",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "araw",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "buwan",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {oras} one {# oras} other {# oras}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Awtomatikong i-claim ito para sa akin",
+    "source": "4e9edecd712b"
+  },
   "claims.auto.terms": {
     "text": "Mga tuntunin sa {host}",
     "source": "6e976bbc6267"
@@ -6338,6 +6382,10 @@
   "claims.auto.unknown": {
     "text": "Hindi ito kine-claim ng CashPilotClub para sa iyo: hindi malinaw na pinapayagan ito ng mga tuntunin ng {name}.",
     "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — kailangan ka",
+    "source": "63196ee37ef6"
   },
   "claims.check": {
     "text": "Suriin ngayon",
@@ -6415,6 +6463,46 @@
     "text": "Binuksan {time}. Nakuha mo ba?",
     "source": "63c667174808"
   },
+  "claims.paused.auth": {
+    "text": "Huminto ang auto-claim: tinanggihan ng {name} ang naka-save na login. Ayusin ang login sa Settings, pagkatapos ay pindutin ang Ituloy.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Huminto ang auto-claim: nagpakita ang {name} ng captcha. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Huminto ang auto-claim: nabigo ang mga huling claim. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Huminto ang auto-claim. Ang may-ari lang ang makakapagtuloy nito.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "Tinanggihan ng {name} ang naka-save na login, kaya huminto ang auto-claim. Ayusin ang login ng {name} sa Settings, pagkatapos ay pindutin ang Ituloy sa CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "Nagpakita ang {name} ng captcha, kaya huminto ang auto-claim. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy sa CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "Na-claim ng CashPilotClub ang reward ng {name} para sa iyo.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "Na-claim ng CashPilotClub ang {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Nabigo ang mga huling claim para sa {name}, kaya huminto ang auto-claim. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy sa CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "Kailangan ka ng CashPilotClub: {name}",
+    "source": "eee604d8ecb8"
+  },
   "claims.result.auth": {
     "text": "Tinanggihan ang login",
     "source": "e9058a737ec5"
@@ -6447,6 +6535,14 @@
     "text": "Nilaktawan",
     "source": "12698ce1ea5c"
   },
+  "claims.result.turned_off": {
+    "text": "Na-off ang auto-claim",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Ituloy",
+    "source": "d640c7421da0"
+  },
   "claims.tag.done": {
     "text": "Na-claim na",
     "source": "ddcd2779294a"
@@ -6471,6 +6567,14 @@
     "text": "Mga daily reward",
     "source": "a7724e65df90"
   },
+  "claims.toast.auto_off": {
+    "text": "Naka-off ang auto-claim.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "Naka-on ang auto-claim.",
+    "source": "660f7639af5d"
+  },
   "claims.toast.claimed": {
     "text": "Na-claim.",
     "source": "d3cb6a6ed572"
@@ -6494,6 +6598,10 @@
   "claims.toast.not_due": {
     "text": "Walang ma-claim sa ngayon.",
     "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "Susubukan ulit ng auto-claim sa loob ng 30 minuto.",
+    "source": "a4e54ab7181f"
   },
   "claims.trigger.auto": {
     "text": "Auto-claim",

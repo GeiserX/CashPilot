@@ -6,6 +6,8 @@ The terms of MystNodes were read on 2026-12-09 and do not forbid other access
 
 from __future__ import annotations
 
+import dataclasses
+import math
 from typing import Any
 
 import httpx
@@ -38,6 +40,8 @@ class MysteriumClaimAdapter:
 
     def __init__(self, collector: Any) -> None:
         self._collector = collector
+        #: Claim POSTs sent so far, the one after a token refresh included.
+        self._posts = 0
 
     async def close(self) -> None:
         await self._collector.close()
@@ -49,12 +53,18 @@ class MysteriumClaimAdapter:
         if watch_for_challenge not in hooks:
             client.event_hooks = {**client.event_hooks, "response": [*hooks, watch_for_challenge]}
         headers = await collector._ensure_token(client)
-        resp = await client.request(method, f"{self.base_url}{path}", headers=headers)
+        resp = await self._send(client, method, path, headers)
         if resp.status_code == 401 and not is_challenge(resp):
             await collector._refresh(client)
             headers = {"Authorization": f"Bearer {collector._access_token}"}
-            resp = await client.request(method, f"{self.base_url}{path}", headers=headers)
+            resp = await self._send(client, method, path, headers)
         return resp
+
+    async def _send(self, client: httpx.AsyncClient, method: str, path: str, headers: Any) -> httpx.Response:
+        if method == "POST":
+            # Counted before it goes: a POST that timed out may still have landed.
+            self._posts += 1
+        return await client.request(method, f"{self.base_url}{path}", headers=headers)
 
     async def status(self) -> Outcome:
         try:
@@ -76,18 +86,29 @@ class MysteriumClaimAdapter:
         status = str(data.get("status") or "").lower()
         if status == "claimed":
             return Outcome("not_due", detail=STATUS_CLAIMED)
-        try:
-            amount = float(data.get("amount") or 0)
-        except (TypeError, ValueError):
-            amount = 0.0
-        if status == "awarded" and amount > 0:
-            return Outcome("due", amount=amount, currency="MYST")
+        if status == "awarded":
+            try:
+                amount = float(data.get("amount") or 0)
+            except (TypeError, ValueError, OverflowError):
+                amount = math.nan
+            if not math.isfinite(amount) or amount < 0:
+                # No amount the claim log could keep: "Infinity", a negative,
+                # a number past a float. Never a reason to press Claim.
+                return Outcome("error", detail="unexpected answer")
+            if amount > 0:
+                return Outcome("due", amount=amount, currency="MYST")
         # Nothing awarded yet, or a status this code does not know: never a
         # reason to press Claim. The detail is a code written here, never the
         # provider's own word: the claim log is read by the whole household.
         return Outcome("not_due", detail=NOT_AWARDED if status in NOT_AWARDED_STATUSES else UNKNOWN_STATUS)
 
     async def claim(self) -> Outcome:
+        outcome = await self._claim()
+        # Every POST counts against the window's limit, the retry after a
+        # refreshed token too (app/routers/claims.py, _attempt).
+        return dataclasses.replace(outcome, posts=self._posts)
+
+    async def _claim(self) -> Outcome:
         before = await self.status()
         if before.result != "due":
             return before
@@ -115,4 +136,8 @@ class MysteriumClaimAdapter:
         after = await self.status()
         if after.result == "not_due" and after.detail == STATUS_CLAIMED:
             return claimed
+        if after.result in ("captcha", "rate_limited", "auth", "error"):
+            # The confirmation read failed: its own outcome, so a captcha
+            # pauses and a 429 keeps its Retry-After.
+            return after
         return Outcome("error", detail="unexpected answer")

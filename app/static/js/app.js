@@ -1219,7 +1219,7 @@ const CP = (() => {
     needs_you: ['fail', 'claims.tag.needs_you'],
     unknown: ['unknown', 'claims.tag.unknown'],
   };
-  const CLAIM_RESULTS = ['claimed', 'skipped', 'opened', 'not_due', 'captcha', 'rate_limited', 'auth', 'error'];
+  const CLAIM_RESULTS = ['claimed', 'skipped', 'opened', 'not_due', 'captcha', 'rate_limited', 'auth', 'error', 'turned_off'];
 
   function claimTime(iso) {
     if (!iso) return '';
@@ -1234,7 +1234,7 @@ const CP = (() => {
   }
 
   function claimResult(result) {
-    return CLAIM_RESULTS.includes(result) ? t(`claims.result.${result}`) : escapeHtml(result || ''); // i18n-keys: claims.result.claimed, claims.result.skipped, claims.result.opened, claims.result.not_due, claims.result.captcha, claims.result.rate_limited, claims.result.auth, claims.result.error
+    return CLAIM_RESULTS.includes(result) ? t(`claims.result.${result}`) : escapeHtml(result || ''); // i18n-keys: claims.result.claimed, claims.result.skipped, claims.result.opened, claims.result.not_due, claims.result.captcha, claims.result.rate_limited, claims.result.auth, claims.result.error, claims.result.turned_off
   }
 
   function claimAmount(amount, currency) {
@@ -1266,6 +1266,28 @@ const CP = (() => {
     return parts.join(' ');
   }
 
+  // Why auto-claim stopped, in plain words, and what the owner does next.
+  // Only the owner can press Resume, so everyone else is told who can.
+  function claimPausedText(item) {
+    if (!_isOwner) return t('claims.paused.other');
+    const name = escapeHtml(item.name);
+    const why = (item.auto || {}).paused;
+    if (why === 'captcha') return t('claims.paused.captcha', { name });
+    if (why === 'auth') return t('claims.paused.auth', { name });
+    if (why === 'failures') return t('claims.paused.failures', { name });
+    return t('claims.needs_you');
+  }
+
+  // "at most once per <window>", for the question asked before auto-claim goes on.
+  function claimPer(item) {
+    if (item.window === 'rolling') return t('claims.auto.per_rolling', { n: Number(item.hours) || 24 });
+    return item.window === 'month' ? t('claims.auto.per_month') : t('claims.auto.per_day');
+  }
+
+  function claimResumeButton(slug) {
+    return `<button class="btn btn-primary btn-sm" data-action="claimRewardResume" data-a1="${slug}" data-a2="event">${t('claims.resume')}</button>`;
+  }
+
   function claimRow(item) {
     let [level, tagKey] = CLAIM_TAGS[item.state] || CLAIM_TAGS.unknown;
     // "Not today" closes the window too, but nothing was claimed: say so.
@@ -1278,8 +1300,9 @@ const CP = (() => {
     if (item.state === 'due' && item.amount != null) facts.push(t('claims.waiting_amount', { amount: escapeHtml(claimAmount(item.amount, item.currency)) }));
     if (item.next_window_at) facts.push(t('claims.next', { time: escapeHtml(claimTime(item.next_window_at)) }));
     if (item.state === 'unknown') facts.push(t('claims.unknown_why'));
+    if (item.auto && item.auto.enabled) facts.push(t('claims.auto.on'));
     parts.push(`<span class="mw-when">${facts.join(' · ')}</span>`);
-    if (item.state === 'needs_you') parts.push(`<span class="mw-loss">${t('claims.needs_you')}</span>`);
+    if (item.state === 'needs_you') parts.push(`<span class="mw-loss">${claimPausedText(item)}</span>`);
     // An open page already asks "Did you get it?" below; saying "Last: Page opened" too repeats it.
     if (item.last && !(item.opened_at && item.last.result === 'opened')) {
       const amount = claimAmount(item.last.amount, item.last.currency);
@@ -1296,6 +1319,15 @@ const CP = (() => {
       }
       if (item.state === 'unknown') {
         bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardCheck" data-a1="${slug}" data-a2="event">${t('claims.check')}</button>`);
+      }
+      if (item.state === 'needs_you') {
+        // The text says to claim on the provider's page first: link it. A
+        // plain link, as on the detail: the Claim route would claim in place.
+        const why = (item.auto || {}).paused;
+        if (item.url && (why === 'captcha' || why === 'failures')) {
+          bar.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name })}</a>`);
+        }
+        bar.push(claimResumeButton(slug));
       }
     } else if (item.url && open) {
       // Opened from the click itself: a tab opened after an await is a popup.
@@ -1399,14 +1431,87 @@ const CP = (() => {
     await Promise.all([loadDailyRewards(), loadMoneyWaiting()]);
   }
 
+  // The owner presses Resume after claiming by hand or fixing the login.
+  async function claimRewardResume(slug, ev) {
+    claimButton(ev);
+    try {
+      const row = await api(`/api/claims/${encodeURIComponent(slug)}/resume`, { method: 'POST' });
+      // A wait the provider asked for still holds after Resume: name the time.
+      const at = row && row.auto && row.auto.next_attempt_at;
+      toast(at ? t('claims.auto.next_try', { time: escapeHtml(claimTime(at)) }) : t('claims.toast.resumed'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await claimRefresh(slug);
+  }
+
+  // The auto-claim switch on the service detail. On asks once, in place;
+  // off needs no question. The box stays off until the owner says yes.
+  async function claimRewardAuto(slug, ev) {
+    const box = ev && ev.target ? ev.target.closest('input') : null;
+    if (!box) return;
+    const on = box.checked;
+    const item = (_dailyReward && _dailyReward.item.slug === slug) ? _dailyReward.item : { name: slug, window: 'day' };
+    box.disabled = true;
+    if (on) {
+      box.checked = false;
+      const yes = await inlineConfirm(box.closest('.claim-switch') || box, {
+        title: t('claims.auto.confirm_title', { name: item.name }),
+        text: t('claims.auto.confirm', { name: item.name, window: claimPer(item) }),
+        ok: t('claims.auto.confirm_ok'),
+      });
+      if (!yes) {
+        box.disabled = false;
+        return;
+      }
+    }
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/auto`, { method: 'PUT', body: { enabled: on } });
+      toast(on ? t('claims.toast.auto_on') : t('claims.toast.auto_off'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await claimRefresh(slug);
+  }
+
+  async function claimRefresh(slug) {
+    const jobs = [loadDailyRewards()];
+    if (_dailyReward && _dailyReward.svc.slug === slug) jobs.push(loadDailyRewardCard(_dailyReward.svc));
+    await Promise.all(jobs);
+  }
+
+  // The switch (owner only). The reason it is or is not offered goes under it.
+  function claimAutoSwitch(item) {
+    const auto = item.auto || {};
+    if (!_isOwner) return '';
+    return `<label class="claim-switch"><input type="checkbox" data-action="claimRewardAuto" data-a1="${escapeHtml(item.slug)}" data-a2="event"${auto.enabled ? ' checked' : ''}${auto.offered || auto.enabled ? '' : ' disabled'}> ${t('claims.auto.switch')}</label>`;
+  }
+
+  // What auto-claim does now: the next try, or why it stopped.
+  // next_attempt_at is already the later of the next try and a provider's wait.
+  function claimAutoState(item) {
+    const auto = item.auto || {};
+    if (!auto.enabled) return '';
+    if (!_isOwner) return `<p class="claim-auto-state">${t('claims.auto.on')}</p>`;
+    if (auto.paused) return `<p class="claim-auto-state">${claimPausedText(item)}</p><p>${claimResumeButton(escapeHtml(item.slug))}</p>`;
+    const at = auto.next_attempt_at ? new Date(auto.next_attempt_at) : null;
+    const soon = !at || Number.isNaN(at.getTime()) || at.getTime() <= Date.now();
+    return `<p class="claim-auto-state">${soon ? t('claims.auto.next_soon') : t('claims.auto.next_try', { time: escapeHtml(claimTime(auto.next_attempt_at)) })}</p>`;
+  }
+
   // The service detail: what the reward is, how to claim it, why
-  // CashPilotClub will or will not claim it by itself, and the claim log.
+  // CashPilotClub will or will not claim it by itself, the auto-claim
+  // switch, and the claim log.
   // Shown for any service the catalog lists a reward for, in use or not.
+  let _dailyReward = null;
+  // Each load's number: a load that a later one overtook draws nothing.
+  let _dailyRewardLoad = 0;
   async function loadDailyRewardCard(svc) {
     const card = document.getElementById('daily-reward-card');
     const body = document.getElementById('daily-reward-body');
     const reward = svc && svc.daily_reward;
     if (!card || !body || !reward || reward.exists !== true) return;
+    const load = ++_dailyRewardLoad;
     const item = {
       slug: svc.slug, name: svc.name, what: reward.what || '', how: reward.how || '',
       window: reward.window, hours: reward.hours, claim: reward.claim, url: reward.url || '',
@@ -1417,18 +1522,23 @@ const CP = (() => {
         clause: (reward.auto_claim || {}).clause, source: (reward.auto_claim || {}).source,
         checked: (reward.auto_claim || {}).checked },
     };
-    let entries = [];
-    try {
-      const [listed, log] = await Promise.all([
-        api('/api/claims').catch(() => null),
-        api(`/api/claims/${encodeURIComponent(svc.slug)}/log?limit=10`),
-      ]);
-      const live = listed && (listed.items || []).find(i => i.slug === svc.slug);
-      if (live) Object.assign(item, { auto: live.auto });
-      entries = (log && log.entries) || [];
-    } catch (err) {
-      console.warn('Could not load the claim log:', err);
+    // Each read on its own: a failed one says so, and never hides the other.
+    const [listed, log] = await Promise.allSettled([
+      api('/api/claims'),
+      api(`/api/claims/${encodeURIComponent(svc.slug)}/log?limit=10`),
+    ]);
+    // Another service's detail opened meanwhile, or this one loaded again.
+    if (load !== _dailyRewardLoad || document.getElementById('daily-reward-body') !== body) return;
+    const failed = res => `<p class="text-fail">${t('app.load_failed', { error: escapeHtml((res.reason && res.reason.message) || res.reason) })}</p>`;
+    if (listed.status === 'fulfilled') {
+      const live = ((listed.value && listed.value.items) || []).find(i => i.slug === svc.slug);
+      if (live) Object.assign(item, { auto: live.auto, state: live.state });
+    } else {
+      console.warn('Could not load the daily rewards:', listed.reason);
     }
+    let entries = [];
+    if (log.status === 'fulfilled') entries = (log.value && log.value.entries) || [];
+    else console.warn('Could not load the claim log:', log.reason);
     const rows = entries.map(e => {
       const amount = claimAmount(e.amount, e.currency);
       const by = t(`claims.trigger.${['auto', 'user', 'system'].includes(e.trigger) ? e.trigger : 'manual'}`); // i18n-keys: claims.trigger.manual, claims.trigger.auto, claims.trigger.user, claims.trigger.system
@@ -1438,11 +1548,17 @@ const CP = (() => {
       <p class="claim-what">${escapeHtml(item.what)} <span class="mw-nb">(${claimWindow(item)})</span></p>
       ${item.how ? `<p class="claim-how">${escapeHtml(item.how)}</p>` : ''}
       ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
+      ${listed.status === 'fulfilled'
+        ? `${claimAutoSwitch(item)}
       <p class="claim-auto">${claimAutoReason(item)}</p>
+      ${claimAutoState(item)}`
+        // Unknown, not off: the catalog alone cannot say whether auto-claim is on.
+        : failed(listed)}
       <h5 class="sd-h claim-log-h">${t('claims.log.title')}</h5>
-      ${rows
+      ${log.status !== 'fulfilled' ? failed(log) : rows
         ? `<table class="claim-log"><thead><tr><th>${t('claims.log.time')}</th><th>${t('claims.log.by')}</th><th>${t('claims.log.result')}</th><th>${t('claims.log.amount')}</th></tr></thead><tbody>${rows}</tbody></table>`
         : `<p class="empty-state-text">${t('claims.log.empty')}</p>`}`;
+    _dailyReward = { svc, item };
     card.style.display = '';
   }
 
@@ -9070,7 +9186,7 @@ const CP = (() => {
       // same red count as a broken one.
       // Reminders are advice too, until a date reaches its last safe day. A stale
       // collection is never advice.
-      if (!stale && counted.length && counted.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'd0' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
+      if (!stale && counted.length && counted.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.category !== 'claim' && a.stage !== 'd0' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
         badge.style.background = 'var(--text-muted)';
       }
       // A payout is a question, not a fault. Rendering it with the warning
@@ -9113,6 +9229,8 @@ const CP = (() => {
         const isReminder = a.kind === 'reminder';
         const isDeadline = isReminder && a.category === 'deadline';
         const isTaxExport = isReminder && a.category === 'tax_export';
+        // Auto-claim stopped and waits for the owner (claims_router.bell): not advice, a stop.
+        const isClaimPause = isReminder && a.category === 'claim';
         const deadlineWarning = isDeadline && (a.stage === 'd0' || a.stage === 'closing' || a.stage === 'overdue');
         // The collector category supplies the message and icon. The shared
         // reduction supplies the action for the winning collector problem.
@@ -9125,6 +9243,7 @@ const CP = (() => {
         const isWaiting = isImageUpdate && category === 'notice';
         const icon = isReminder ? REMINDER_ICON : isPayout ? PAYOUT_ICON : isWaiting ? NOTICE_ICON : (isNotice || isTransient) ? NOTICE_ICON : WARNING_ICON;
         const suffix = isDeadline ? t('app.bell.s.deadline')
+          : isClaimPause ? t('claims.bell.needs_you')
           : isTaxExport ? t('app.bell.s.taxes')
           : isPayout ? t('app.bell.s.payout')
           : isActivity ? (a.kind === 'activity_spike' ? t('app.bell.s.unusual_hour') : t('app.bell.s.network'))
@@ -9143,7 +9262,7 @@ const CP = (() => {
           : isTransient ? t('app.bell.s.transient')
           : isShape ? t('app.bell.s.shape')
           : '';
-        const muted = isNotice || isTransient || isWaiting || (isReminder && !deadlineWarning);
+        const muted = isNotice || isTransient || isWaiting || (isReminder && !deadlineWarning && !isClaimPause);
         // The deadline line reads as on Money waiting: what, by when, and why a day early.
         const msg = isDeadline ? [a.error, obligationWhen(a), obligationCloses(a)].filter(Boolean).join(' · ') : a.error;
         const collectorAction = isCollectorProblem(a) ? attention.get(a.platform)?.action : null;
@@ -9165,6 +9284,7 @@ const CP = (() => {
           </div>
           ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
+           ${isClaimPause ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/#daily-rewards">${t('app.es.open_dashboard')}</a>` : ''}
           ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
           ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
@@ -9543,6 +9663,8 @@ const CP = (() => {
     claimRewardCall,
     claimRewardCheck,
     claimRewardMark,
+    claimRewardResume,
+    claimRewardAuto,
     taxReminderDone,
     saveNotifications,
     notifyPreset,
