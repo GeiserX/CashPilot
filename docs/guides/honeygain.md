@@ -14,8 +14,6 @@ Share your unused internet bandwidth and earn passive income. Honeygain routes w
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | $20 |
 | Payout frequency | On request |
 | Payment methods | Paypal, Crypto |

@@ -14,8 +14,6 @@ Nodle uses smartphone Bluetooth to create IoT infrastructure. The app passively 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Continuous |
 | Payment methods | Crypto |

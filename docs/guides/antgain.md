@@ -17,7 +17,6 @@ Not verified yet: we have found no independent proof that AntGain pays out, no c
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $1 (estimate) |
 | Payout methods | crypto |
 | Minimum payout | $5 |
 

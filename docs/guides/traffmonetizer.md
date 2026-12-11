@@ -14,8 +14,6 @@ Traffmonetizer lets you monetize your internet traffic by sharing bandwidth with
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $4 (estimate) |
-| Per | device |
 | Minimum payout | $10 |
 | Payout frequency | On request |
 | Payment methods | Crypto, Bank |

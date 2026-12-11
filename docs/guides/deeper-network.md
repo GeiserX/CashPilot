@@ -14,8 +14,6 @@ Deeper Network is a decentralized VPN and web3 infrastructure project. Primarily
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $30 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Continuous |
 | Payment methods | Crypto |

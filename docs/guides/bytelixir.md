@@ -14,8 +14,6 @@ Bytelixir lets you earn passive income by sharing unused internet bandwidth. Sup
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Crypto |

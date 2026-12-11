@@ -21,8 +21,6 @@ Anyone Protocol (formerly ATOR) is a decentralized onion-routing privacy network
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $50 (estimate) |
-| Per | relay |
 | Minimum payout |  |
 | Payout frequency | Epoch-based |
 | Payment methods | Crypto |
