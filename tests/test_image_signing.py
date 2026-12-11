@@ -361,6 +361,11 @@ def test_verify_waits_for_bundles_the_registry_shows_late(tmp_path):
     assert _verify(tmp_path, signature_after=3, attestation_after=4) == 0
 
 
+def test_verify_waits_minutes_for_the_referrers_list(tmp_path):
+    """The 2026-12-11 release signed the UI index, but Docker Hub listed the bundles more than a minute later."""
+    assert _verify(tmp_path, signature_after=20, attestation_after=25) == 0
+
+
 def test_verify_still_fails_when_a_bundle_never_appears(tmp_path):
     assert _verify(tmp_path, signature_after=99, attestation_after=1) == 1
     for f in tmp_path.glob("*.reads"):
