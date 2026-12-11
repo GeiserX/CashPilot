@@ -1,4 +1,4 @@
-# Backing up and restoring CashPilot
+# Backing up and restoring CashPilotClub { #backing-up-and-restoring-cashpilot }
 
 Two files decide whether a restore works. If you read nothing else on this page,
 read this box.
@@ -14,7 +14,7 @@ read this box.
 
     Back up **both**, always, together.
 
-This page covers the CashPilot UI's own data. Backing up the *node identities*
+This page covers the CashPilotClub UI's own data. Backing up the *node identities*
 your services generate (the Mysterium keystore and friends) is a separate job
 and lives in [Backing Up Node Identities](backup.md).
 
@@ -151,7 +151,7 @@ and made its own keys: the restore replaces them.
 Compose names the volume after your project (for example
 `cashpilot_cashpilot_data`), not plain `cashpilot_data`. So the restore never
 names the volume. It writes through the UI container's own `/data` mount, with
-the CashPilot image you already have.
+the CashPilotClub image you already have.
 
 If the backup may have leaked, or you rotated the session key after you took it,
 do not let its session key come back: anyone who holds that copy can sign a
@@ -170,7 +170,7 @@ the shell that ran them. A relative or an absolute path both work.
 
 On a new machine, the block first creates the containers with
 `docker compose create`, because the restore needs the UI container to exist.
-Skip that line if CashPilot is already installed. The block then puts the files
+Skip that line if CashPilotClub is already installed. The block then puts the files
 back together, into the volume the UI really mounts. The parentheses keep
 `set -e` and the `trap` out of your shell.
 
@@ -298,7 +298,7 @@ key.
 
 That message means exactly what it says: the database was restored and the key
 was not. Put the original `.fernet_key` back. **The credentials cannot be
-recovered any other way.** The key CashPilot made on that start is deleted
+recovered any other way.** The key CashPilotClub made on that start is deleted
 again, so the next start with the right key works.
 
 ### Restoring the key from a secret instead
@@ -321,7 +321,7 @@ credentials stops the start. The recipes are in
 
 ---
 
-## Things CashPilot refuses to do, and why
+## Things CashPilotClub refuses to do, and why { #things-cashpilot-refuses-to-do-and-why }
 
 Three refusals you may run into. All three are the software declining to destroy
 something.

@@ -27,7 +27,7 @@ three things from the kernel, nothing more:
 It never reads what is inside the traffic: no packet capture, no names looked
 up, no TLS server names, no URLs. It never changes the earner container.
 
-Traffic in and out over time comes from the counters CashPilot already keeps
+Traffic in and out over time comes from the counters CashPilotClub already keeps
 for the dashboard's usage graphs; Activity stores no second byte counter.
 
 ## What the numbers mean
@@ -95,7 +95,7 @@ for the dashboard's usage graphs; Activity stores no second byte counter.
   LAN alerts apply to a matched host row like any other.
 - **Sandboxed runtimes**: gVisor with its own network stack (a `runsc`
   runtime without `--network=host`) keeps the earner's sockets inside the
-  sandbox, and other runtimes CashPilot does not know may too. A helper would
+  sandbox, and other runtimes CashPilotClub does not know may too. A helper would
   read an empty table there, so they show "sandboxed" instead. gVisor with
   `--network=host` (the `runsc-hostnet` runtimes in
   [Protecting your home network](home-network-security.md#7-gvisor-optional))
@@ -168,7 +168,7 @@ the download (see [Configuration](configuration.md)). Without the table every
 network and country reads as unknown. To place it by hand, build
 `/data/ipgeo.sqlite` from the same TSV file on another machine with
 `python -c "import gzip,sys; from app import ipgeo; print(ipgeo.build(gzip.open(sys.argv[1], 'rb')))" ip2asn-combined.tsv.gz`
-run in a CashPilot checkout with `CASHPILOT_DATA_DIR` pointing where it should
+run in a CashPilotClub checkout with `CASHPILOT_DATA_DIR` pointing where it should
 land, then copy the file into the UI's `/data`.
 
 ## Alerts
