@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Website:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -49,7 +49,7 @@ Meld je aan bij [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Haal je inloggegevens op { #2-get-your-credentials }
 
-De container logt in met het e-mailadres en wachtwoord die je op dashboard.honeygain.com gebruikt. De collector voor inkomsten van CashPilotClub gebruikt dezelfde twee gegevens, onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen).
+De container logt in met het e-mailadres en wachtwoord van je Honeygain-account. De collector voor inkomsten van CashPilotClub gebruikt dezelfde twee gegevens, onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen).
 
 ### 3. Rol uit met CashPilotClub { #3-deploy-with-cashpilot }
 

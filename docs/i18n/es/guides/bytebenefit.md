@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Categoría:** Compartir ancho de banda | **Estado:** Activo
 >
-> **Sitio web:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Sitio web:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Enlace de referido: el mantenedor de CashPilotClub puede ganar una comisión con él.</small>
 
 ## Descripción { #description }
 
-Bytebenefit es un servicio para compartir ancho de banda que paga mediante PayPal y criptomonedas. No tiene una imagen oficial de Docker; los clientes son la aplicación de escritorio para Windows y la aplicación para Android. El servicio está en bytebenefit.io. El antiguo dominio bytebenefit.com se abandonó y ahora está aparcado en un mercado de dominios, motivo por el que esta guía llegó a catalogar el servicio como descontinuado.
+Bytebenefit es un servicio para compartir ancho de banda que paga mediante PayPal y criptomonedas. No tiene una imagen oficial de Docker; los clientes son la aplicación de escritorio para Windows y la aplicación para Android.
 
 ## Estimaciones de ganancias { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit es un servicio para compartir ancho de banda que paga mediante PayPa
 |--------|-------|
 | Pago mínimo | $3, sujeto a las opciones de tu cuenta |
 | Frecuencia de pago | A solicitud |
-| Métodos de pago | [PayPal, criptomonedas](https://bytebenefit.io/paid-surveys) |
+| Métodos de pago | PayPal, criptomonedas |
 
-[La información de pagos de Bytebenefit](https://bytebenefit.io/payouts) te remite al panel para consultar las opciones y los umbrales actuales.
+Consulta [la guía de pagos de Bytebenefit](https://bytebenefit.io/payouts) para saber cómo funcionan los pagos. Revisa tu panel para ver las opciones y los umbrales actuales.
 
 > No hay ninguna imagen de Docker disponible. Solo la aplicación de escritorio para Windows y la aplicación para Android.
 

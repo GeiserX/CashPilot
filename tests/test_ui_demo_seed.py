@@ -19,7 +19,7 @@ def test_failed_main_demo_startup_exits_nonzero(monkeypatch, tmp_path):
             (collectors, ["build_one"]),
             (exchange_rates, ["refresh"]),
             (main, ["_run_collection", "_check_stale_workers"]),
-            (update_check, ["refresh", "refresh_android"]),
+            (update_check, ["refresh", "refresh_android", "refresh_security"]),
         ):
             for name in names:
                 isolated.setattr(module, name, getattr(module, name))

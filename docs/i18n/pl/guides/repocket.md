@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **Kategoria:** Udostępnianie przepustowości | **Stan:** Aktywna
 >
-> **Strona internetowa:** [repocket.com](https://link.repocket.com/b1zM)
+> **Strona internetowa:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>Link polecający: opiekun projektu CashPilotClub może otrzymać z niego prowizję.</small>
 
@@ -48,7 +48,7 @@ Zarejestruj się w [Repocket](https://link.repocket.com/b1zM).
 
 ### 2. Uzyskaj klucz API { #2-get-your-api-key }
 
-Zaloguj się i otwórz [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) (Udostępnianie przepustowości). Skopiuj **API key** (Klucz API) widoczny pod **Use this API key with Docker** (Użyj tego klucza API z Dockerem). Kontener Dockera używa do uwierzytelnienia tego klucza API, a nie hasła do twojego konta.
+Zaloguj się do Repocket i otwórz **Bandwidth sharing** (Udostępnianie przepustowości). Skopiuj **API key** (Klucz API) widoczny pod **Use this API key with Docker** (Użyj tego klucza API z Dockerem). Kontener Dockera używa do uwierzytelnienia tego klucza API, a nie hasła do twojego konta.
 
 ### 3. Wdróż za pomocą CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ W interfejsie webowym CashPilotClub otwórz **Catalog** (Katalog) i kliknij **Ad
 Kontener Repocket uruchomiony z hasłem lub inną błędną wartością w `RP_API_KEY` zapisuje w logu błąd 403 `Access denined.` (taką pisownię stosuje Repocket), kończy działanie, a Docker go restartuje. Zmiana obrazu CashPilotClub ani restart kontenera nie zmienia jego środowiska, więc jedynym wyjściem jest nowy kontener:
 
 1. Otwórz Repocket w panelu i kliknij **Remove** (Usuń). Nic nie przepada: Repocket przechowuje twoje saldo i urządzenia po swojej stronie.
-2. Wdróż Repocket ponownie i wpisz klucz API ze [strony Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). CashPilotClub odrzuca teraz starą zapisaną wartość, więc ponowne wdrożenie nie może jej przywrócić.
+2. Wdróż Repocket ponownie i wpisz klucz API ze strony **Bandwidth sharing** w twoim panelu Repocket. CashPilotClub odrzuca teraz starą zapisaną wartość, więc ponowne wdrożenie nie może jej przywrócić.
 3. Po minucie sprawdź logi kontenera i licznik restartów, aby potwierdzić, że się łączy.
 
 ## Konfiguracja Dockera { #docker-configuration }

@@ -119,7 +119,7 @@ rating:
       recovery. It does not say how it checks them.
     criterion: traffic_transparency
     kind: terms
-    source: https://www.nodle.com/
+    source: https://www.nodle.com/post/nodle-and-gozem-bring-a-phone-powered-asset-network-to-west-and-central-africa
     checked_on: "2026-12-03"
   - text: Its privacy policy says the app collects location data with timestamps and your device's IP
       and MAC addresses.
@@ -143,3 +143,8 @@ rating:
     kind: terms
     source: https://docs.nodle.com/nodle-app
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

@@ -40,7 +40,15 @@ if "stop_timeout" not in docker.models.containers.RUN_CREATE_KWARGS:
     docker.models.containers.RUN_CREATE_KWARGS.append("stop_timeout")
 
 try:
-    from app.catalog import critical_volume_targets, get_service, get_services, identity_digest, identity_keys
+    from app.catalog import (
+        copy_volume_name,
+        critical_volume_targets,
+        get_service,
+        get_services,
+        identity_digest,
+        identity_keys,
+        volume_per_copy,
+    )
 except ImportError:
     # Defensive fallback if the catalog module isn't importable in some context.
     # (The worker image does ship catalog.py + services/, so this normally no-ops.)
@@ -49,10 +57,12 @@ except ImportError:
     critical_volume_targets = None  # type: ignore[assignment]
     identity_digest = None  # type: ignore[assignment]
     identity_keys = None  # type: ignore[assignment]
+    copy_volume_name = None  # type: ignore[assignment]
+    volume_per_copy = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
-from app import gpu, layers, route_gate, secret_env, socket_policy, version  # noqa: E402
+from app import custom_services, gpu, layers, route_gate, secret_env, socket_policy, version  # noqa: E402
 from app.constants import (  # noqa: E402
     CASHPILOT_DEPLOYED,
     CONTAINER_PREFIX,
@@ -300,17 +310,33 @@ def raw_socket_mounted() -> bool:
         return False
 
 
+def raw_socket_usable() -> bool:
+    """True when the raw socket is in this container and this process may open it.
+
+    A Unix socket answers connect() to whoever may write to its file, so the
+    file's owner, group and mode decide. A Home Assistant add-on always has the
+    host's socket (root, the docker group, 0660) at this path, while the worker
+    runs as a user outside that group and reaches Docker through the proxy.
+    Only the write bit is tested: a socket the user may write but not read
+    still connects (unix(7)), so asking for read too would call it unusable.
+    """
+    return raw_socket_mounted() and os.access(RAW_SOCKET, os.W_OK)
+
+
 def docker_access() -> str:
     """How the worker reaches Docker, for the status page and the heartbeat.
 
     "proxy" or "socket"; "proxy_and_socket" when DOCKER_HOST points at the proxy
-    but the raw socket is still mounted, as on an Unraid worker edited for the
-    proxy that kept its Docker Socket path. The worker does not use that socket,
-    but anything in the container could, so the proxy protects nothing yet.
+    but the worker's user can still open the raw socket. The worker does not use
+    that socket, but anything running as its user could, so the proxy protects
+    nothing yet. A raw socket the worker's user cannot open is reported as
+    "proxy", and the status page adds a note. That is the case on an Unraid
+    worker edited for the proxy that kept its Docker Socket path (the entrypoint
+    gives the worker's user no group for it) and on the Home Assistant add-on.
     """
     if not proxied():
         return "socket"
-    return "proxy_and_socket" if raw_socket_mounted() else "proxy"
+    return "proxy_and_socket" if raw_socket_usable() else "proxy"
 
 
 _policy_digest: str | None = None
@@ -5069,7 +5095,9 @@ def remove_instance(slug: str, instance: int) -> dict[str, Any]:
     """Remove one extra copy of a service (scaling down). Never the first.
 
     Extra copies are refused for services with volumes (see the deploy route),
-    so there is no data to keep or delete here: the container goes, nothing else.
+    except for a docker.volume_per_copy service, whose copy N has its own
+    ``<volume>-N``: that volume holds only this copy's device id, so it goes
+    with the copy. Copy 1's volume and anything not named for this copy stay.
     """
     if instance <= 1:
         raise ValueError(t("err.orchestrator.first_instance_removed_service_not"))
@@ -5080,26 +5108,73 @@ def remove_instance(slug: str, instance: int) -> dict[str, Any]:
         container.stop(timeout=_get_stop_timeout(slug))
     except APIError as exc:
         logger.warning("Could not stop %s cleanly before removing it: %s", container.name, exc)
+    own = _own_copy_volumes(container, slug, instance)
     _remove_container(container, slug)
     logger.info("Removed container %s", container.name)
-    return {"container": container.name, **identity}
+    report: dict[str, list[str]] = {}
+    for name in own:
+        _remove_copy_volume(_get_client(), name, container.name, report)
+    # The container is gone, so nothing names a volume that stayed but this answer.
+    return {"container": container.name, **identity, **report}
 
 
-def remove_extra_instances(slug: str) -> list[str]:
+def _remove_copy_volume(client: Any, name: str, owner: str, report: dict[str, list[str]]) -> None:
+    """Delete one copy's own volume; add it to ``report["deleted_volumes"]`` or ``["failed_volumes"]``.
+
+    As the primary volumes' removal: a volume already gone counts as deleted,
+    and any other error, Docker's or the transport's, leaves it on disk and
+    says so, without stopping the cleanup that follows.
+    """
+    try:
+        client.volumes.get(name).remove()
+        logger.info("Removed volume %s of %s", name, owner)
+    except NotFound:
+        pass  # already gone: nothing stayed on disk
+    except Exception as exc:  # noqa: BLE001 - an APIError or a transport error: the volume stays
+        logger.warning("Could not remove volume %s of %s: %s", name, owner, exc)
+        report.setdefault("failed_volumes", []).append(name)
+        return
+    report.setdefault("deleted_volumes", []).append(name)
+
+
+def _own_copy_volumes(container: Any, slug: str, instance: int) -> list[str]:
+    """The named volumes of copy ``instance`` that belong to it alone (catalog.copy_volume_name)."""
+    if instance <= 1 or get_service is None or volume_per_copy is None:
+        return []
+    svc = get_service(slug)
+    if not volume_per_copy(svc):
+        return []
+    sources = [str(m).split(":", 1)[0] for m in (svc.get("docker") or {}).get("volumes") or []]
+    own = {copy_volume_name(src, instance) for src in sources}
+    mounts = (getattr(container, "attrs", None) or {}).get("Mounts") or []
+    return [m["Name"] for m in mounts if m.get("Type") == "volume" and m.get("Name") in own]
+
+
+def remove_extra_instances(
+    slug: str, delete_volumes: bool = False, report: dict[str, list[str]] | None = None
+) -> list[str]:
     """Remove every copy of ``slug`` after the first; returns their names.
 
     Called when a service is removed from a worker, or the extra copies would
-    keep running unmanaged once the UI forgets the deployment.
+    keep running unmanaged once the UI forgets the deployment. With
+    ``delete_volumes`` (the owner chose to delete the data), each copy's own
+    docker.volume_per_copy volumes go too; otherwise they stay, as copy 1's do.
+    Each one is added to ``report["deleted_volumes"]`` or, when Docker refuses,
+    ``report["failed_volumes"]``, so the owner is told what stayed on disk.
     """
     removed: list[str] = []
     for extra in service_instances(slug):
-        if _instance_of(extra) > 1:
+        if (n := _instance_of(extra)) > 1:
             # Not _remove_container: this is whole-service removal, where the
             # operator decides about data, and the first copy keeps its volumes.
             # Its credentials volume is no data: it goes with it.
             volume = secret_env.volume_of(extra)
+            own = _own_copy_volumes(extra, slug, n) if delete_volumes else []
+            client = getattr(extra, "client", None) or _get_client()
             extra.remove(force=True)
-            secret_env.remove_volume(getattr(extra, "client", None) or _get_client(), volume)
+            secret_env.remove_volume(client, volume)
+            for name in own:
+                _remove_copy_volume(client, name, extra.name, report if report is not None else {})
             logger.info("Removed container %s", extra.name)
             removed.append(extra.name)
     return removed
@@ -5875,6 +5950,36 @@ def _self_container(client: docker.DockerClient):
         except (NotFound, APIError):
             continue
     return None
+
+
+#: The image to run the fence helper and the probes from when the worker cannot
+#: inspect its own container. The Home Assistant add-on hides its container from
+#: the worker on purpose (it holds the host's raw socket), so it names the worker
+#: image here, pinned by digest.
+HELPER_IMAGE_ENV = "CASHPILOT_HELPER_IMAGE"
+
+
+def helper_image(client: docker.DockerClient, fallback: bool = True) -> str | None:
+    """The image the worker's helpers and probes run from.
+
+    Its own container's image when it can see that container; else the image
+    CASHPILOT_HELPER_IMAGE names; else, with ``fallback``, the published worker
+    image of this version, which the fence helper has always fallen back to.
+    """
+    me = _self_container(client)
+    image = ((me.attrs or {}).get("Image") or None) if me is not None else None
+    if image:
+        return image
+    named = os.getenv("CASHPILOT_HELPER_IMAGE", "").strip()
+    if named:
+        if len(named) <= custom_services.IMAGE_MAX_LEN and custom_services.IMAGE_REF.fullmatch(named):
+            return named
+        logger.warning("%s=%r is not an image reference; ignored", HELPER_IMAGE_ENV, named)
+    if not fallback:
+        return None
+    from app import version
+
+    return f"drumsergio/cashpilot-worker:{version.current()}"
 
 
 def _compose_project(container: Any) -> dict[str, str]:

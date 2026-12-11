@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Website:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -48,7 +48,7 @@ Meld je aan bij [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 ### 2. Haal je API-sleutel op { #2-get-your-api-key }
 
-Ga na het aanmelden naar [app.earn.fm](https://app.earn.fm) > **Account Settings** (Accountinstellingen) en kopieer je UUID-API-sleutel.
+Open na het aanmelden **Account Settings** (Accountinstellingen) in je Earn.fm-dashboard en kopieer je UUID-API-sleutel.
 
 ### 3. Rol uit met CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm biedt voor grotere vloten ook een leveranciersvariant met de naam **Flee
 
 | Variabele | Label | Vereist | Geheim | Beschrijving |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Ja | Ja | UUID-API-sleutel uit app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Ja | Ja | UUID-API-sleutel uit **Account Settings** in je Earn.fm-dashboard |

@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Экспорт доходов для налогов { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Koinly определяет цену налогового отчёта по чи
 
 Koinly может отклонить тег для фиатного поступления, например выплаты в USD на PayPal. Тогда он не учитывает эту строку как доход. Проверьте отчёт о доходах в Koinly и возьмите фиатный доход из CashPilot CSV, если Koinly его не учёл.
 
-Импортируйте файл в кошелёк Koinly как пользовательский CSV-файл. Ещё нет аккаунта Koinly? Вы можете зарегистрироваться по [реферальной ссылке](https://koinly.io/?via=FFF185D5) CashPilot (вам это ничего не стоит; Koinly платит проекту комиссию с платных тарифов) или перейти напрямую на [koinly.io](https://koinly.io).
+Импортируйте файл в кошелёк Koinly как пользовательский CSV-файл. Ещё нет аккаунта Koinly? Вы можете зарегистрироваться по [реферальной ссылке](https://koinly.io/?via=FFF185D5) CashPilot (вам это ничего не стоит; Koinly платит проекту комиссию с платных тарифов).
 
 ## Импорт в другой инструмент { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Записывайте Date в формате YYYY-MM-DD HH:mm:ss в UTC. Заполните Received Amount из amount, а Received Currency из coin. Оставьте оба поля Sent пустыми. Для известных значений сопоставьте local_value и local_currency с необязательными Net Worth Amount и Net Worth Currency. Где уместно, используйте столбец Tag со значением mining или reward. Description и TxHash необязательны. [Шаблон Universal в Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Ещё нет аккаунта Koinly? Вы можете зарегистрироваться по [реферальной ссылке](https://koinly.io/?via=FFF185D5) CashPilot (вам это ничего не стоит; Koinly платит проекту комиссию с платных тарифов) или перейти напрямую на [koinly.io](https://koinly.io).
+Ещё нет аккаунта Koinly? Вы можете зарегистрироваться по [реферальной ссылке](https://koinly.io/?via=FFF185D5) CashPilot (вам это ничего не стоит; Koinly платит проекту комиссию с платных тарифов).
 
 ### CoinTracking { #cointracking }
 

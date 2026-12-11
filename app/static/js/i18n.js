@@ -182,11 +182,21 @@
   // ---- The language picker (avatar menu, sign-in and first-run pages) ----
   const COOKIE = 'cp-lang';
 
+  // The cookie takes the same path the server gives it: a proxy's prefix
+  // (window.CP_BASE, base-path.js), or "/" on the dashboard's own address.
   function remember(code) {
-    const base = '; path=/; samesite=lax';
-    document.cookie = code === 'auto'
-      ? `${COOKIE}=${base}; max-age=0`
-      : `${COOKIE}=${encodeURIComponent(code)}${base}; max-age=${365 * 24 * 3600}`;
+    const path = window.CP_BASE || '/';
+    const attrs = p => `; path=${p}; samesite=lax`;
+    if (code === 'auto') {
+      // Clear the root cookie too: one set at "/" before the prefix came in
+      // would still be sent and keep the old language.
+      for (const p of new Set([path, '/'])) document.cookie = `${COOKIE}=${attrs(p)}; max-age=0`;
+      return;
+    }
+    // Under a prefix, clear a root cookie first: the browser sends both, and
+    // the server keeps the last one, which is the root one.
+    if (path !== '/') document.cookie = `${COOKIE}=${attrs('/')}; max-age=0`;
+    document.cookie = `${COOKIE}=${encodeURIComponent(code)}${attrs(path)}; max-age=${365 * 24 * 3600}`;
   }
 
   async function save(code) {

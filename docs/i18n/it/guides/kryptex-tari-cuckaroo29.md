@@ -1,5 +1,5 @@
 ---
-source_hash: 30ef1bb808ef
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[Controlla le share accettate nella pagina del pool.](https://pool.kryptex.com/xtm-c29)
+Controlla le share accettate nelle statistiche di Kryptex Pool per il tuo nome utente di mining.
 
 - Commissione del miner 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Commissione del pool Kryptex 2% (PROP). Pagamento minimo nella valuta nativa 200 XTM.

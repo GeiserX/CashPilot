@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Website:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -43,7 +43,7 @@ Meld je aan bij [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Haal je inloggegevens op { #2-get-your-credentials }
 
-De provider logt in met je gewone URnetwork-account: het e-mailadres en wachtwoord die je op [ur.io](https://ur.io) gebruikt. Nog geen account? Meld je aan via [ur.io](https://ur.io/c?bonus=1Q3G19). Heb je het account met Google- of Apple-aanmelding gemaakt, stel er dan eerst een wachtwoord op in: de headless provider heeft geen browser om een SSO-stroom in uit te voeren.
+De provider logt in met het e-mailadres en wachtwoord van je URnetwork-account. Nog geen account? Meld je aan via [URnetwork](https://ur.io/c?bonus=1Q3G19). Heb je het account met Google- of Apple-aanmelding gemaakt, stel er dan eerst een wachtwoord op in: de headless provider heeft geen browser om een SSO-stroom in uit te voeren.
 
 ### 3. Rol uit met CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ Open in de web-UI van CashPilotClub **Catalog** (Catalogus) en klik op **Add** (
 
 URnetwork betaalt providers in SN25α, de token van Bittensor-subnet 25. Settlement v2-tegoeden worden opgebouwd en verlopen niet.
 
-1. Log in op [ur.io/app/account/earnings](https://ur.io/app/account/earnings). Het portaal pay.ur.io is voor abonnementen, niet voor uitbetalingen.
+1. Log in op je URnetwork-account en open **Earnings** (Inkomsten). Het abonnementsportaal regelt de betalingen voor abonnementen.
 2. Koppel je Bittensor-coldkey en geef toestemming voor uitbetalingen.
 3. Wacht op een automatische uitbetaling of gebruik **Claim now** (Nu claimen) wanneer de pagina aangeeft dat je daarvoor in aanmerking komt. URnetwork betaalt de netwerkkosten voor beide opties.
 
@@ -70,5 +70,5 @@ Wil je rechtstreeks claimen, gebruik dan een EVM-gassleutel met TAO erop. SN25α
 
 | Variabele | Label | Vereist | Geheim | Beschrijving |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Ja | Nee | Het e-mailadres van je URnetwork-account (aanmelding bij ur.io) |
+| `UR_USER_AUTH` | Email | Ja | Nee | Het e-mailadres van je URnetwork-account |
 | `UR_PASSWORD` | Password | Ja | Ja | Het wachtwoord van je URnetwork-account (zonder spaties); gebruikt door `auth-provide`, de sessie blijft in het volume bewaard |

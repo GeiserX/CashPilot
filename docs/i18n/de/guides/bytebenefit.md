@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Kategorie:** Bandbreite teilen | **Status:** Aktiv
 >
-> **Website:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Website:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Empfehlungslink: Der Maintainer von CashPilotClub kann damit eine Provision verdienen.</small>
 
 ## Beschreibung { #description }
 
-Bytebenefit ist ein Dienst zum Teilen von Bandbreite, der über PayPal und Kryptowährung auszahlt. Es gibt kein offizielles Docker-Image; die Windows-Desktop-App und die Android-App sind die Clients. Der Dienst ist unter bytebenefit.io zu finden. Die alte Domäne bytebenefit.com wurde aufgegeben und ist nun auf einem Marktplatz geparkt. Deshalb wurde der Dienst in dieser Anleitung einst als eingestellt aufgeführt.
+Bytebenefit ist ein Dienst zum Teilen von Bandbreite, der über PayPal und Kryptowährung auszahlt. Es gibt kein offizielles Docker-Image; die Windows-Desktop-App und die Android-App sind die Clients.
 
 ## Einnahmen-Schätzung { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit ist ein Dienst zum Teilen von Bandbreite, der über PayPal und Krypt
 |--------|-------|
 | Mindestauszahlung | $3, abhängig von den Optionen in deinem Konto |
 | Auszahlungshäufigkeit | Auf Anfrage |
-| Zahlungsmethoden | [PayPal, Kryptowährung](https://bytebenefit.io/paid-surveys) |
+| Zahlungsmethoden | PayPal, Kryptowährung |
 
-[Die Auszahlungsinformationen von Bytebenefit](https://bytebenefit.io/payouts) verweisen für aktuelle Optionen und Schwellenwerte auf das Dashboard.
+Wie Auszahlungen funktionieren, steht im [Auszahlungsleitfaden von Bytebenefit](https://bytebenefit.io/payouts). Aktuelle Optionen und Schwellenwerte zeigt dein Dashboard.
 
 > Kein Docker-Image verfügbar. Nur Windows-Desktop- und Android-Apps.
 

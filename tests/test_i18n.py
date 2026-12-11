@@ -361,6 +361,29 @@ def test_the_saved_choice_wins_and_is_mirrored_into_the_cookie(real_db, all_loca
         assert re.search(r'<option value="auto"[^>]*selected', r.text)
 
 
+def test_under_a_prefix_the_mirror_also_clears_a_root_cookie(real_db, all_locales, monkeypatch):
+    """Under Home Assistant's ingress, a cp-lang at "/" from the dashboard's own
+    address is sent too, and the last value wins: the mirror clears it, or the
+    saved language never reaches the cookie and is sent again on every page."""
+    from app import base_path
+
+    prefix = "/api/hassio_ingress/AbC123-_x"
+    monkeypatch.setattr(base_path, "_TRUSTED", base_path._networks("172.30.32.2"))
+    p, _ = _signed_in(real_db)
+    with p, TestClient(app, raise_server_exceptions=False, client=("172.30.32.2", 50000)) as c:
+        assert c.post("/api/preferences", json={"language": "ja"}).status_code == 200
+        c.cookies.clear()
+        r = c.get("/fleet", headers={"X-Ingress-Path": prefix, "Cookie": f"{i18n.COOKIE}=de"})
+        cookies = r.headers.get_list("set-cookie")
+        assert any(h.startswith(f"{i18n.COOKIE}=ja") and f"Path={prefix}" in h for h in cookies), cookies
+        assert any(h.startswith(f'{i18n.COOKIE}=""') and "Path=/;" in h and "Max-Age=0" in h for h in cookies), cookies
+        # On the dashboard's own address the root cookie is the one it sets.
+        r = c.get("/fleet", headers={"Cookie": f"{i18n.COOKIE}=de"})
+        assert [h for h in r.headers.get_list("set-cookie") if h.startswith(f"{i18n.COOKIE}=")] == [
+            next(h for h in r.headers.get_list("set-cookie") if h.startswith(f"{i18n.COOKIE}=ja"))
+        ]
+
+
 def test_other_preferences_keep_the_language(real_db, all_locales):
     p, c = _signed_in(real_db)
     with p, c:

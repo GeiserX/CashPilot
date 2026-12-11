@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 
 # การส่งออกรายได้สำหรับภาษี { #income-export-for-taxes }
@@ -111,7 +111,7 @@ Koinly คิดราคารายงานภาษีตามจำนว�
 
 Koinly อาจปฏิเสธ Tag บนรายการฝากที่เป็นสกุลเงินทั่วไป เช่น การจ่ายเงินเป็น USD ไปยัง PayPal แล้วจะไม่นับแถวนั้นเป็นรายได้ ตรวจสอบรายงานรายได้ของ Koinly และนำรายได้ที่เป็นสกุลเงินทั่วไปจาก CashPilot CSV หาก Koinly ไม่ได้นับรวมไว้
 
-นำเข้าไฟล์ไปยังกระเป๋าเงินใน Koinly เป็นไฟล์ CSV แบบกำหนดเอง ยังไม่มีบัญชี Koinly ใช่ไหม สมัครได้ผ่าน[ลิงก์แนะนำ](https://koinly.io/?via=FFF185D5)ของ CashPilot (ไม่มีค่าใช้จ่ายสำหรับคุณ โดย Koinly จ่ายค่าคอมมิชชันให้โปรเจกต์สำหรับแพ็กเกจแบบชำระเงิน) หรือไปที่ [koinly.io](https://koinly.io) โดยตรง
+นำเข้าไฟล์ไปยังกระเป๋าเงินใน Koinly เป็นไฟล์ CSV แบบกำหนดเอง ยังไม่มีบัญชี Koinly ใช่ไหม สมัครได้ผ่าน[ลิงก์แนะนำ](https://koinly.io/?via=FFF185D5)ของ CashPilot (ไม่มีค่าใช้จ่ายสำหรับคุณ โดย Koinly จ่ายค่าคอมมิชชันให้โปรเจกต์สำหรับแพ็กเกจแบบชำระเงิน)
 
 ## นำเข้าไปยังเครื่องมืออื่น { #import-into-another-tool }
 
@@ -137,7 +137,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 จัดรูปแบบ Date เป็น YYYY-MM-DD HH:mm:ss แบบ UTC ตั้ง Received Amount จาก amount และ Received Currency จาก coin เว้นฟิลด์ Sent ทั้งสองว่างไว้ สำหรับค่าที่ทราบ ให้แมป local_value และ local_currency ไปที่ Net Worth Amount และ Net Worth Currency ซึ่งไม่บังคับ ใช้คอลัมน์ Tag สำหรับ mining หรือ reward ตามความเหมาะสม Description และ TxHash ไม่บังคับ [เทมเพลต Universal ของ Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-ยังไม่มีบัญชี Koinly ใช่ไหม สมัครได้ผ่าน[ลิงก์แนะนำ](https://koinly.io/?via=FFF185D5)ของ CashPilot (ไม่มีค่าใช้จ่ายสำหรับคุณ โดย Koinly จ่ายค่าคอมมิชชันให้โปรเจกต์สำหรับแพ็กเกจแบบชำระเงิน) หรือไปที่ [koinly.io](https://koinly.io) โดยตรง
+ยังไม่มีบัญชี Koinly ใช่ไหม สมัครได้ผ่าน[ลิงก์แนะนำ](https://koinly.io/?via=FFF185D5)ของ CashPilot (ไม่มีค่าใช้จ่ายสำหรับคุณ โดย Koinly จ่ายค่าคอมมิชชันให้โปรเจกต์สำหรับแพ็กเกจแบบชำระเงิน)
 
 ### CoinTracking { #cointracking }
 

@@ -77,7 +77,7 @@ The Payouts page lists every running service with state like this under
   container is paused for the second or two the read takes.
 - **I have a backup** is for state you already copy with your own tools.
 
-![The Back these up card on the Payouts page: one line per box, with a confirmed backup shown quietly with its date, a box whose volume changed asked to back up again, and the I have a backup and Download backup buttons](images/screenshots/payouts-backups.png)
+![The Back these up card on the Payouts page: one line per box, with a confirmed backup shown quietly with its date, a box with no confirmed backup asked to back one up, and the I have a backup and Download backup buttons](images/screenshots/payouts-backups.png)
 
 Either one marks that box as backed up, with the date. Once every box is
 marked, the warning folds into one quiet line.
@@ -306,8 +306,10 @@ owner sees this section. An API key cannot read it.
   settings when it creates it, so CashPilot makes that one container again with
   the new id and keeps every other setting. Nothing else on the box changes.
   The old id stays in the list as removed. The provider sees a new device, so
-  link it to your account if the service asks for that (EarnApp:
-  `earnapp.com/r/<new UUID>`). Extra copies and proxied copies on that box use
+  link it to your account if needed. For EarnApp, sign in and open the device-link
+  address from the new container's log. Docker keeps that log from the container's
+  start, so `docker logs cashpilot-earnapp 2>&1 | grep -i link` finds it even after
+  the log view in CashPilot has scrolled past it. Extra copies and proxied copies on that box use
   ids made from the box's id. The running ones change with it. A stopped
   proxied copy keeps its old id until you add it to its proxy again. A proxied
   copy whose new id already runs on another box keeps its old id too, and

@@ -145,17 +145,15 @@ rating:
   - text: Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.
     criterion: payout_terms
     kind: terms
-    source: https://pool.kryptex.com/en/quai-kawpow
     checked_on: "2026-11-29"
   - text: Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins.
     criterion: payout_terms
     kind: terms
-    source: https://pool.kryptex.com/en/quai-kawpow
+    source: https://pool.kryptex.com/articles/how-pool-works-en
     checked_on: "2026-11-29"
   - text: Kryptex keeps 1% of Quai rewards as its pool fee.
     criterion: payout_terms
     kind: terms
-    source: https://pool.kryptex.com/en/quai-kawpow
     checked_on: "2026-11-29"
   - text: SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee.
     criterion: payout_terms
@@ -181,12 +179,11 @@ rating:
   - text: SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://pool.kryptex.com/en/quai-kawpow
     checked_on: "2026-11-29"
   - text: You can mine Quai on Kryptex Pool with a public address and no account.
     criterion: identity_checks
     kind: terms
-    source: https://pool.kryptex.com/en/quai-kawpow
+    source: https://pool.kryptex.com/en/articles/quai-kawpow-mining-en
     checked_on: "2026-11-29"
   - text: Kryptex Pool answered our support message in about five hours.
     criterion: support

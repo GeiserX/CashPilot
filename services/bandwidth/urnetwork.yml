@@ -40,7 +40,7 @@ docker:
       label: "Email"
       required: true
       secret: false
-      description: "Your URnetwork account email (the login you use at <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). Accounts created via Google/Apple sign-in need a password set first. Need an account? Sign up with <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+      description: "Your URnetwork account email. Accounts created via Google/Apple sign-in need a password set first. Need an account? Sign up with <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
     - key: UR_PASSWORD
       label: "Password"
       required: true
@@ -173,3 +173,8 @@ rating:
     kind: terms
     source: https://ur.io/docs/api/other
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

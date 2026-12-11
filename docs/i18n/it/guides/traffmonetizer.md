@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **Categoria:** Condivisione di banda | **Stato:** Attivo
 >
-> **Sito web:** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **Sito web:** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
 
@@ -29,17 +29,17 @@ Traffmonetizer ti permette di monetizzare il tuo traffico internet condividendo 
 
 Minimo 10 $. PayPal non è più disponibile. Salva prima un metodo di pagamento nel profilo: USDT su Solana o TON (commissioni più basse), Arbitrum (commissioni basse) o Tron TRC20 (commissioni di rete elevate), oppure un bonifico bancario a partire da 1.000 $. Il primo indirizzo che salvi si applica subito; per modificarlo in seguito serve una conferma via email. Prima del primo prelievo, la dashboard può chiedere un contatto di messaggistica (WhatsApp, Telegram o Skype). Una richiesta paga solo i dollari interi e i centesimi restano nel saldo.
 
-## Passaggio del dominio a traffmonetizer.io (novembre 2026) { #domain-move-to-traffmonetizerio-november-2026 }
+## Cambio di dominio (novembre 2026) { #domain-move-to-traffmonetizerio-november-2026 }
 
-Il 2 novembre 2026 traffmonetizer.com ha smesso di risolversi: il registrar ha sospeso il dominio. Traffmonetizer ha spostato il sito web, la dashboard e l’API su traffmonetizer.io, lo ha annunciato via email il 3 novembre e lo stesso giorno ha pubblicato una nuova immagine `traffmonetizer/cli_v2`. I container con l’immagine precedente continuano a registrare `Status: [any ip] - disconnected` e non guadagnano nulla.
+Il 2 novembre 2026 il vecchio dominio ha smesso di risolversi: il registrar ha sospeso il dominio. Traffmonetizer ha spostato il sito web, la dashboard e l’API su un nuovo dominio, lo ha annunciato via email il 3 novembre e lo stesso giorno ha pubblicato una nuova immagine `traffmonetizer/cli_v2`. I container con l’immagine precedente continuano a registrare `Status: [any ip] - disconnected` e non guadagnano nulla.
 
 Se eseguivi Traffmonetizer prima dello spostamento:
 
 1. **Rimuovi il container dai VPS e dai server.** Non eseguire Traffmonetizer su un VPS o un server. Se è già in esecuzione lì, rimuovi il container in CashPilotClub.
 2. **Ridistribuisci solo su worker con IP residenziale.** Su ogni worker con un IP residenziale, apri la riga di Traffmonetizer in CashPilotClub e distribuisci di nuovo senza cambiare nulla. La distribuzione scarica la nuova immagine e conserva il token e il nome del dispositivo. A quel punto `docker logs cashpilot-traffmonetizer` dovrebbe mostrare `connected`. Il token attuale continua a funzionare per il container.
-3. **Sostituisci il token del collettore dei guadagni se viene rifiutato.** Il token che avevamo copiato da app.traffmonetizer.com ha ricevuto `401 Unauthorized` dalla nuova API, mentre uno nuovo dalla nuova dashboard ha funzionato subito. Se CashPilotClub segnala che il tuo token di Traffmonetizer è stato rifiutato, accedi a [app.traffmonetizer.io](https://app.traffmonetizer.io), copia `authToken` come nel passaggio 2 della configurazione e incollalo in **Settings → Earnings collection** (Impostazioni → Raccolta dei guadagni).
+3. **Sostituisci il token del collettore dei guadagni se viene rifiutato.** Il token che avevamo copiato dalla vecchia dashboard ha ricevuto `401 Unauthorized` dalla nuova API, mentre uno nuovo dalla nuova dashboard ha funzionato subito. Se CashPilotClub segnala che il tuo token di Traffmonetizer è stato rifiutato, accedi alla tua dashboard di Traffmonetizer, copia `authToken` come nel passaggio 2 della configurazione e incollalo in **Settings → Earnings collection** (Impostazioni → Raccolta dei guadagni).
 
-Account, saldo e dispositivi sono passati senza modifiche. I vecchi link referral smettono di funzionare con il vecchio dominio; `https://traffmonetizer.io/?aff=<your code>` funziona allo stesso modo.
+Account, saldo e dispositivi sono passati senza modifiche. I link referral sul vecchio dominio hanno smesso di funzionare. Se condividi il tuo link referral di Traffmonetizer, mantieni la tua parte `?aff=<your code>` e cambia solo il dominio con quello attuale, lo stesso dominio del link di registrazione qui sotto.
 
 ## Requisiti { #requirements }
 
@@ -62,7 +62,7 @@ Registrati su [Traffmonetizer](https://traffmonetizer.io/?aff=2111758).
 
 ### 2. Recupera le credenziali { #2-get-your-credentials }
 
-Accedi a [app.traffmonetizer.io](https://app.traffmonetizer.io), premi F12, apri **Application → Local Storage → https://app.traffmonetizer.io** e copia il valore di `authToken`. Il collettore dei guadagni di CashPilotClub usa lo stesso token, in **Settings → Earnings collection** (Impostazioni → Raccolta dei guadagni).
+Accedi alla tua dashboard di Traffmonetizer, premi F12, apri **Application → Local Storage → la voce della dashboard di Traffmonetizer** e copia il valore di `authToken`. Il collettore dei guadagni di CashPilotClub usa lo stesso token, in **Settings → Earnings collection** (Impostazioni → Raccolta dei guadagni).
 
 ### 3. Distribuisci con CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Scegli un worker con un IP residenziale. Nell’interfaccia web di CashPilotClub
 
 | Variabile | Etichetta | Obbligatoria | Segreto | Descrizione |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | Sì | Sì | Il valore di `authToken` nel Local Storage del browser su app.traffmonetizer.io |
+| `TRAFFMONETIZER_TOKEN` | Token | Sì | Sì | Il valore di `authToken` nel Local Storage del browser sulla dashboard attuale |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | No | No | Nome mostrato nella dashboard per la gestione del dispositivo (predefinito: `cashpilot-{hostname}`) |
+| `HOME` | Data folder | No | No | Dove l’agente conserva l’ID del dispositivo, dentro il volume dei dati. Lascialo com’è (predefinito: `/var/lib/tm`) |
+
+### ID del dispositivo { #device-id }
+
+L’agente conserva l’ID del dispositivo in `$HOME/.config/traffmonetizer/cli_device_ids.json`. CashPilotClub imposta `HOME=/var/lib/tm` e vi monta il volume `traffmonetizer-data`, come fa la stessa [pagina Docker Hub](https://hub.docker.com/r/traffmonetizer/cli_v2) di Traffmonetizer, quindi il dispositivo mantiene il suo ID tra aggiornamenti dell’immagine e nuovi deploy. Ogni copia aggiuntiva su un worker riceve il proprio volume (`traffmonetizer-data-2`, `-3`, ...) e il proprio ID del dispositivo. Rimuovere una copia rimuove il suo volume.
+
+Le copie distribuite prima che il volume esistesse tenevano l’ID nel container stesso, quindi ogni aggiornamento registrava un nuovo dispositivo. Il primo nuovo deploy dopo l’aggiornamento crea i volumi, e ogni copia si registra una volta come nuovo dispositivo. Dopo di che mantiene il suo ID. Rimuovi i vecchi dispositivi offline nella dashboard di Traffmonetizer se vuoi un elenco ordinato.

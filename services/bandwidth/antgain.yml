@@ -1,0 +1,248 @@
+name: AntGain
+slug: antgain
+category: bandwidth
+# beta until the entry has run on our own fleet.
+status: beta
+payout_unverified: true
+website: https://antgain.app
+support_url: https://antgain.app/contact
+description: >
+  Not verified yet: we have found no independent proof that AntGain pays out,
+  no company is named anywhere on its site or in its terms, and its domain
+  dates from September 2025. AntGain pays for the spare bandwidth your
+  connection shares with its network. It publishes no rate: earnings depend on
+  demand and on the traffic it records, and the earning rules can differ by IP
+  type (Mobile, Residential or Hosting). The official Docker image signs in
+  with your account API key and keeps the device identity on a volume.
+  Withdrawals are in crypto from $5, on the networks your Wallet shows, such
+  as Solana.
+short_description: "Not verified yet. Bandwidth sharing - no published rate, crypto payouts from $5"
+
+referral:
+  program: true
+  # The link the Referrals page shows. It answers 301 to antgain.app and sets
+  # the invite_code cookie for 24 hours.
+  signup_url: "https://link.antgain.app/L3R06636"
+  code: "L3R06636"
+  bonus:
+    referrer: "$0.70 once, as the Invite Friends getting-started task, when someone signs up with your link and starts a client. AntGain publishes no percentage; the current terms are shown in your account"
+    referee: "Nothing published; the current terms are shown in the account"
+
+# The provider's own terms, read by a person on 2026-12-09. No VM, container,
+# server or datacenter ban: the download page offers the Docker image for a
+# server or NAS, and hosting IPs are only labelled "Hosting".
+terms:
+  url: "https://antgain.app/terms"
+  checked: "2026-12-09"
+  vm: allowed
+
+docker:
+  image: "pinors/antgain-cli:1.1.5@sha256:2d4e6d746693374aa33a8029a91095cf1b96928559953b2315fea24697bf0f50"
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  env:
+    - key: ANTGAIN_API_KEY
+      label: "API key"
+      required: true
+      secret: true
+      description: "Sign in to your AntGain dashboard and find <b>API Key</b> in Account Settings. Click <b>Generate API Key</b> if there is none yet, then copy it. Keep it private, like a password. If you regenerate it, redeploy every AntGain container with the new key and keep its volume. Need an account? Sign up with <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+    - key: ANTGAIN_DOCKER_AUTO_UPDATE
+      label: "Update the client at start"
+      required: false
+      secret: false
+      pattern: "[01]"
+      description: "Leave at 0. In CashPilotClub the start-up update cannot write the client (the container has no write override as root), so 1 only logs a failed update. AntGain can still update the running client."
+      default: "0"
+  ports: []
+  volumes: ["antgain-data:/data/.antgain"]
+  command: ""
+  network_mode: ""
+  # The entrypoint starts as root and drops to the image's antgain user with
+  # `setpriv --reuid=antgain --regid=antgain --init-groups`, which calls
+  # setgroups and setresuid. Every container is deployed with cap_drop ALL, so
+  # without these two setpriv fails and the container never starts the node.
+  # no-new-privileges stays on: setpriv only drops privileges.
+  cap_add: [SETUID, SETGID]
+  # The image's HEALTHCHECK runs `antgain health` as root, which talks to the
+  # node over /data/.antgain/antgain.sock. The node runs as antgain and makes
+  # that socket srwxr-xr-x. Connecting to a socket needs write permission, and
+  # root here has no CAP_DAC_OVERRIDE (the worker allows only NET_ADMIN,
+  # NET_RAW, SETUID and SETGID), so every check failed with "Permission
+  # denied" and Docker marked the container unhealthy. With umask 0000 the
+  # node makes the socket srwxrwxrwx and root's check reaches it. The wrapper
+  # then execs the image's own entrypoint unchanged; the image has no CMD, so
+  # nothing is lost. Files the node makes in the volume are world-writable
+  # too, but only root (without the override) and antgain exist in the
+  # container.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - umask 0000; exec /usr/local/bin/docker-cli-entrypoint.sh "$@"
+    - sh
+  setup: >-
+    Copy the API key from Account Settings in the AntGain dashboard. Each box
+    needs its own volume: AntGain says never to copy a node's data or Docker
+    volume to another active device. CashPilotClub sets
+    ANTGAIN_DOCKER_AUTO_UPDATE to 0, so the container does not replace the
+    pinned client when it starts. AntGain can still update the running client.
+
+requirements:
+  residential_ip: true
+  vps_ip: true
+  hosting_note: "AntGain accepts hosting and datacenter addresses. It labels them Hosting, and the label can change which earning rules apply. AntGain does not publish the rates."
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [crypto]
+  minimum_payout: "$5"
+  currency: USD
+  frequency: "On request"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 1
+  currency: USD
+  per: "device"
+  notes: "AntGain publishes no rate per GB and no earnings figure. It says traffic shown is not a cash value, earnings depend on demand and recorded traffic, and a connected node may have periods without traffic. The $1 ceiling is a cautious placeholder, not a measurement. Not yet measured on our own fleet."
+
+cashout:
+  method: redirect
+  dashboard_url: "https://antgain.app/dashboard/wallet"
+  min_amount: 5.0
+  currency: USD
+  notes: >-
+    Open Wallet in the AntGain dashboard and choose Review withdrawal options.
+    The minimum is $5 per withdrawal, Solana included. Pick one of the networks
+    the Wallet offers your account, then enter a wallet address for that
+    network and the amount. Fees and processing times may differ by network.
+    Check the details the Wallet shows before you submit, and ask support if
+    none are shown. Check History before you send a second request: a
+    request can stay Pending or Processing for a while.
+
+payout:
+  model: internal
+  notes: "Balance held by AntGain; withdrawn on request in crypto. The network is chosen per withdrawal from the ones the Wallet shows."
+
+platforms: [docker, windows, macos, linux, android]
+
+disclosure:
+  sells: >-
+    Bandwidth. AntGain shares your connection's spare internet capacity through
+    its network when there is demand. It does not say who buys it.
+  third_party_traffic: >-
+    Yes. Other parties' traffic goes through your connection when there is
+    demand. AntGain does not name its customers or say what they use the
+    traffic for.
+  data_collected: >-
+    Your account (an email, or a Google or GitHub sign-in), recorded usage and
+    earnings, and referral attribution. The support chat (Chatwoot) gets your
+    account ID, name and email. The privacy policy does not list what the node
+    reports about your device and connection, and says the fields vary by
+    service. The client is closed source.
+  isp_risk: >-
+    Real. Other parties' traffic leaves through your IP, and AntGain says
+    sharing may affect your IP address's reputation. It asks you to share only
+    a connection you are allowed to share, and to stop the node if your
+    internet provider reports suspected abuse.
+  account_rules: >-
+    No published rule on multiple accounts. The terms forbid attempts to
+    manipulate AntGain's limits, accounting, referral or validation systems,
+    and let AntGain restrict or suspend participation to investigate abuse.
+    You may run several devices, each with its own setup and data volume;
+    fleet owners and device farms are sent to the provider program. No device
+    limit per account or per IP is published. Nothing needs claiming: earnings
+    accrue while the node runs, and the terms say nothing about bots or
+    auto-claim.
+
+collector:
+  type: manual
+  notes: "No collector yet. The balance, total rewards and withdrawals show under Wallet in the AntGain dashboard."
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-09"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: unknown
+    terms_fit: good
+    traffic_transparency: poor
+    privacy: fair
+    identity_checks: good
+    support: unknown
+    earnings_realism: unknown
+    longevity: poor
+  notes:
+    payout_record: We searched for AntGain payout proof, withdrawal reports, reviews and scam reports
+      on Reddit, Trustpilot, YouTube, Telegram and X. We found only AntGain's own pages and one Docker
+      setup blog whose author had not withdrawn yet.
+    payout_terms: Crypto only, from $5. The networks, fees and times show only in the account.
+    account_safety: The terms let AntGain suspend participation to investigate abuse and do not say
+      what happens to the balance. We found no reports of banned accounts either way.
+    terms_fit: Official multi-arch Docker image, servers documented, hosting IPs accepted
+    traffic_transparency: Does not say who uses the connection, or what for
+    privacy: Closed-source client, node data not listed in the privacy policy
+    identity_checks: Email sign-up and a wallet address; no ID check published
+    support: AntGain offers a contact form, dashboard tickets and an email address. We found no pattern
+      of ticket outcomes.
+    earnings_realism: AntGain publishes no rate and no earnings figure. We found no measured earnings
+      from one home connection.
+    longevity: No company is named anywhere. The domain was registered in September 2025.
+  cons:
+  - text: AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact
+      pages. The only contacts are a support form and an email address.
+    criterion: longevity
+    kind: terms
+    source: https://antgain.app/terms
+    checked_on: "2026-12-09"
+  - text: The AntGain domain was registered on 8 September 2025.
+    criterion: longevity
+    kind: press
+    source: https://pubapi.registry.google/rdap/domain/antgain.app
+    checked_on: "2026-12-09"
+  - text: The terms describe a bandwidth-sharing service that makes your internet capacity available,
+      but neither they nor the help pages say who uses that capacity, what for, or how those customers
+      are checked.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://antgain.app/terms
+    checked_on: "2026-12-09"
+  - text: AntGain pays only in crypto, with a $5 minimum per withdrawal. The networks, fees and processing
+      times are shown only in the account, and the FAQ says availability may vary.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.antgain.app/faq
+    checked_on: "2026-12-09"
+  - text: The terms say rates, payout methods, withdrawal thresholds, processing times and referral terms
+      can change, and point to the account for the current details.
+    criterion: payout_terms
+    kind: terms
+    source: https://antgain.app/terms
+    checked_on: "2026-12-09"
+  - text: The client is published as binaries only, and the privacy policy does not list what the node
+      reports about your device and connection. It says the fields and retention periods vary by service.
+    criterion: privacy
+    kind: terms
+    source: https://antgain.app/privacy
+    checked_on: "2026-12-09"
+  pros:
+  - text: AntGain publishes its own multi-arch Docker image with version tags, with a guide for running
+      it on a Linux, macOS or NAS host.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.antgain.app/node/docker
+    checked_on: "2026-12-09"
+  - text: The FAQ says hosting addresses are labelled Hosting and the label can change which earning
+      rules apply. They are not refused.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.antgain.app/faq
+    checked_on: "2026-12-09"
+  - text: A withdrawal asks only for a payout network, a wallet address and an amount. Sign-up takes an
+      email and a code, or a Google or GitHub sign-in.
+    criterion: identity_checks
+    kind: terms
+    source: https://docs.antgain.app/faq
+    checked_on: "2026-12-09"

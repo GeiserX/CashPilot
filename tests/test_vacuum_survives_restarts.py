@@ -83,6 +83,7 @@ def test_it_runs_at_startup():
             patch("app.main.exchange_rates.refresh", new_callable=AsyncMock),
             patch("app.main.update_check.refresh", new_callable=AsyncMock),
             patch("app.main.update_check.refresh_android", new_callable=AsyncMock),
+            patch("app.main.update_check.refresh_security", new_callable=AsyncMock),
             patch("app.main._run_collection", new_callable=AsyncMock),
             patch("app.main._run_data_retention", new_callable=AsyncMock),
             patch("app.main._run_rate_backfill", new_callable=AsyncMock),

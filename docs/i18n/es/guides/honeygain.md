@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Categoría:** Compartir ancho de banda | **Estado:** Activo
 >
-> **Sitio web:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Sitio web:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Enlace de referido: el mantenedor de CashPilotClub puede ganar una comisión con él.</small>
 
@@ -49,7 +49,7 @@ Regístrate en [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Obtén tus credenciales { #2-get-your-credentials }
 
-El contenedor inicia sesión con el correo electrónico y la contraseña que usas en dashboard.honeygain.com. El recolector de ganancias de CashPilotClub usa esos mismos dos datos, en **Settings → Earnings collection** (Ajustes → Recolección de ganancias).
+El contenedor inicia sesión con el correo electrónico y la contraseña de tu cuenta de Honeygain. El recolector de ganancias de CashPilotClub usa esos mismos dos datos, en **Settings → Earnings collection** (Ajustes → Recolección de ganancias).
 
 ### 3. Despliega con CashPilotClub { #3-deploy-with-cashpilot }
 

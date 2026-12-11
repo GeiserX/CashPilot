@@ -230,3 +230,8 @@ rating:
     kind: terms
     source: https://onocoy.com/team
     checked_on: "2026-11-30"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Categoria:** Compartilhamento de largura de banda | **Status:** Ativo
 >
-> **Site:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Site:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Link de indicação: o mantenedor do CashPilotClub pode ganhar uma comissão com ele.</small>
 
@@ -84,14 +84,14 @@ Na interface web do CashPilotClub, abra **Catalog** (Catálogo) e clique em **Ad
 continua rodando e transportando tráfego, mas o EarnApp credita o que ele rende ao dispositivo, e não a
 você. Seu saldo não muda, então parece que o nó não rende nada.
 
-Com sessão iniciada no EarnApp no navegador, abra este endereço uma vez para cada dispositivo:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-A página deve mostrar "Device successfully linked" (Dispositivo vinculado com sucesso). O log do contêiner imprime o mesmo endereço
-a cada inicialização (`docker logs cashpilot-earnapp`).
+Depois de implantar, o CashPilot mostra o link do dispositivo no resultado da implantação.
+Você também o encontra no log do contêiner (`docker logs cashpilot-earnapp`).
+Uma cópia com proxy tem seu próprio UUID e roda como `cashpilot-earnapp-p<proxy id>`, então
+o link dela está no log desse contêiner (`docker logs cashpilot-earnapp-p<proxy id>`).
+O Docker guarda cada log desde o início do contêiner, então o link continua lá
+depois que o resultado da implantação some.
+Abra o link uma vez para cada dispositivo com sessão iniciada no EarnApp. A página deve
+mostrar "Device successfully linked" (Dispositivo vinculado com sucesso).
 
 Para conferir, abra **Passive income** (Renda passiva) no painel do EarnApp. Todos os dispositivos que você executa devem estar na
 lista. Se algum estiver faltando, ele ainda não foi vinculado. Não há problema em vinculá-lo mais tarde: o que ele rendeu

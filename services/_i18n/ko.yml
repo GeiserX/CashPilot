@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast는 BEACON 노드용 Docker 이미지와 Compose 파일을 공개합니다."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit은 PayPal과 암호화폐로 지급하는 대역폭 공유 서비스입니다. 공식 Docker 이미지는 없으며, Windows 데스크톱 앱과 Android 앱이 클라이언트입니다. 서비스는 bytebenefit.io에 있습니다 -- 이전 도메인 bytebenefit.com은 포기되어 도메인 마켓에 파킹되어 있으며, 그래서 한때 여기에서 서비스 종료로 표시되었습니다.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit은 PayPal과 암호화폐로 지급하는 대역폭 공유 서비스입니다. 공식 Docker 이미지는 없으며, Windows 데스크톱 앱과 Android 앱이 클라이언트입니다.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "대역폭 공유 - PayPal/암호화폐 지급, 데스크톱/Android 앱"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "Docker 이미지가 없습니다. Windows 데스크톱 앱과 Android 앱만 있습니다."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit은 Saler Pte. Ltd.를 운영자로 명시합니다."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir를 사용하면 사용하지 않는 인터넷 대역폭을 공유하여 패시브 인컴을 얻을 수 있습니다. Windows와 Android만 지원합니다 — 공식 FAQ에 따르면 Linux나 Docker 클라이언트는 계획이 없고, iOS는 지원되지 않으며, macOS 버전도 제공되지 않습니다. 수익은 위치에 따라 크게 달라집니다. 추적용 웹 대시보드는 dash.bytelixir.com에 있습니다. Docker 이미지가 없습니다.\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir를 사용하면 사용하지 않는 인터넷 대역폭을 공유하여 패시브 인컴을 얻을 수 있습니다. Windows와 Android만 지원합니다 — 공식 FAQ에 따르면 Linux나 Docker 클라이언트는 계획이 없고, iOS는 지원되지 않으며, macOS 버전도 제공되지 않습니다. 수익은 위치에 따라 크게 달라집니다. Bytelixir 대시보드에서 수익을 확인하세요. Docker 이미지가 없습니다.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "대역폭 공유 - Windows + Android 전용"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF 토큰"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "<a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>에 로그인하고 F12 → Application → 왼쪽 사이드바에서 <b>Cookies</b> 펼치기 → 하위 항목 <code>https://dash.bytelixir.com</code> 클릭 → 오른쪽 쿠키 목록에서 <code>bytelixir_session</code> 찾기 → Value 복사(eyJ로 시작하는 긴 JWT)"
-  source: "e555d739498a"
+  text: "Bytelixir 대시보드에 로그인하고 F12 → Application → 왼쪽 사이드바에서 <b>Cookies</b> 펼치기 → Bytelixir 사이트 항목 클릭 → 오른쪽 쿠키 목록에서 <code>bytelixir_session</code> 찾기 → Value 복사(eyJ로 시작하는 긴 JWT)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "같은 위치(Cookies → <code>https://dash.bytelixir.com</code>) → 이름이 <code>remember_web_...</code>인 쿠키 찾기 → Value 복사(선택 사항, 세션 유지 기간을 늘림)"
-  source: "af3d0da7126a"
+  text: "같은 위치(Cookies → Bytelixir 사이트 항목) → 이름이 <code>remember_web_...</code>인 쿠키 찾기 → Value 복사(선택 사항, 세션 유지 기간을 늘림)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "같은 위치 → <code>XSRF-TOKEN</code> 찾기 → Value 복사(선택 사항)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "잔액은 Bytelixir가 보유합니다. 지갑 주소는 지급 요청마다 입력하며, 컨테이너에는 저장되지 않습니다."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a>에 <b>Remember Me를 체크하고</b> 로그인한 뒤 F12 → Application → 왼쪽 사이드바에서 <b>Cookies</b> 펼치기 → <code>https://dash.bytelixir.com</code> 클릭, 그다음 세 값을 복사하십시오: <b>bytelixir_session</b>, <b>remember_web_…</b>(이 접두사로 시작하는 긴 값), <b>XSRF-TOKEN</b>. 세션 쿠키만 있으면 복사한 지 약 2시간 뒤에 만료되어 같은 날 오후에 수집이 멈춥니다. remember_web 쿠키는 1년 동안 유효하며 수집이 계속되게 해 줍니다."
-  source: "5a3362c1c9fa"
+  text: "Bytelixir 대시보드에 <b>Remember Me를 체크하고</b> 로그인한 뒤 F12 → Application → 왼쪽 사이드바에서 <b>Cookies</b> 펼치기 → Bytelixir 사이트 항목 클릭, 그다음 세 값을 복사하십시오: <b>bytelixir_session</b>, <b>remember_web_…</b>(이 접두사로 시작하는 긴 값), <b>XSRF-TOKEN</b>. 세션 쿠키만 있으면 복사한 지 약 2시간 뒤에 만료되어 같은 날 오후에 수집이 멈춥니다. remember_web 쿠키는 1년 동안 유효하며 수집이 계속되게 해 줍니다."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "추천한 사용자 수익의 50%, 평생"
   source: "04db04d249f2"
@@ -424,6 +427,12 @@ clore-ai.requirements.min_bandwidth:
 clore-ai.requirements.min_storage:
   text: "32GB"
   source: "bf24550293d5"
+clore-ai.daily_reward.what:
+  text: "Proof of Holding: 스테이킹한 CLORE는 매일 보상을 얻으며, 보상은 7일 후에 수령합니다. 각 보상은 그로부터 30일 후 만료됩니다."
+  source: "0c037ed34577"
+clore-ai.daily_reward.how:
+  text: "Proof of Holding 페이지를 열고 일주일에 한 번 정도 Claim을 누르십시오."
+  source: "c0a4c316f9c8"
 clore-ai.disclosure.sells:
   text: "사용자 머신의 GPU 컴퓨팅 시간입니다."
   source: "502ae194879a"
@@ -481,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "직접 추천한 사람의 평생 보상 중 20%, 그 사람이 추천한 사람의 평생 보상 중 10%, 그다음 추천 단계 보상 중 5%. DAWN에 따르면 이 비율은 바뀔 수 있습니다."
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn 약관은 검증자 포인트를 교환하거나 토큰으로 분배받을 수 있는 보장된 경로를 제시하지 않습니다."
   source: "db9270240861"
@@ -557,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "노드 UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "EarnApp 노드 ID입니다: 'earnapp showid'가 출력하는 형식대로 sdk-node- 뒤에 소문자 16진수 32자가 붙습니다. 배포한 뒤 EarnApp에 로그인한 상태에서 https://earnapp.com/r/ 뒤에 이 UUID를 붙인 주소를 한 번 열어 연결하십시오. 연결되지 않은 노드도 수익을 내지만 잔액에는 아무것도 들어오지 않습니다"
-  source: "8338c981f36e"
+  text: "'earnapp showid'가 표시하는 노드 ID입니다(sdk-node- 뒤에 소문자 16진수 32자). 배포한 뒤 EarnApp에 로그인하고 컨테이너 로그에 나온 기기 연결 주소를 여세요. 주소가 보이지 않으면 CashPilot 소유자에게 노드 연결을 요청하세요. 노드가 연결되면 수익이 잔액에 반영됩니다."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp이 서버에 계속 연결하지 못하고 재시작하고 있어 거의 또는 전혀 벌지 못합니다. 이 사본을 재시작하십시오. 계속 발생하면 이 머신의 인터넷 연결을 확인하십시오."
   source: "5a0ef895b7d5"
@@ -578,8 +593,8 @@ earnapp.payout.notes:
   text: "잔액은 EarnApp이 보유하며, Amazon/Wise/PayPal로 교환합니다."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a>에 로그인하고 F12 → Application → Cookies에서 <b>oauth-refresh-token</b> 값을 복사하십시오."
-  source: "9058ca90793f"
+  text: "EarnApp 대시보드에 로그인하고 F12 → Application → Cookies에서 <b>oauth-refresh-token</b> 값을 복사하십시오."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "추천한 사용자 수익의 10%, 평생, 그들의 수익과 별도로 지급"
   source: "981b8c4109b7"
@@ -647,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API 키"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "<a href=\"https://app.earn.fm\">app.earn.fm</a>에 로그인 → 프로필 아이콘(오른쪽 위) 클릭 → Account Settings → API Key 복사(UUID 형식)"
-  source: "ffda6d89eec7"
+  text: "Earn.fm 대시보드에 로그인 → 프로필 아이콘(오른쪽 위) 클릭 → Account Settings → API Key 복사(UUID 형식)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "비교적 새로운 플랫폼입니다. 수익은 위치와 사용 가능한 대역폭에 따라 다릅니다."
   source: "8fc36f3ab110"
@@ -662,8 +677,8 @@ earnfm.payout.notes:
   text: "잔액은 Earn.fm이 보유하며, 요청 시 출금합니다."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Earn.fm 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> 로그인과 동일)."
-  source: "cd2a625dffa6"
+  text: "Earn.fm 계정 이메일과 비밀번호를 사용하십시오."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "추천한 사용자 수익의 10%, 평생"
   source: "f0262d54b65c"
@@ -730,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "추천한 사람 수익의 8%를 평생, 그리고 그 사람이 추천한 사람에게서 5%; eBesucher가 추가로 지급"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "약관에 따르면 eBesucher는 규칙 위반을 발견하면 수익을 동결하거나 지급된 크레딧을 회수할 수 있습니다."
   source: "bacd195a0667"
@@ -866,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "액세스 토큰"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "<a href=\"https://app.grass.io\">app.grass.io</a>에 로그인하고 F12 → Application → Local Storage → <code>https://app.grass.io</code> 클릭 → <code>token</code> 값 복사"
-  source: "635dbccffc75"
+  text: "Grass 대시보드에 로그인하고 F12 → Application → Local Storage → Grass 사이트 항목 클릭 → <code>token</code> 값 복사"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "정기 보상의 배분은 Grass 포인트에 따라 달라집니다. 브라우저 확장 프로그램이나 앱에서 포인트를 적립하세요."
   source: "66ac1fbd78c3"
@@ -875,14 +896,14 @@ grass.payment.frequency:
   text: "에포크 단위 에어드롭"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "보상은 Grass 대시보드에서 수령하는 정기 분배로 지급됩니다. Stage 2 분배(2024년 10월부터 2026년 6월까지의 활동)는 USDC로 지급됩니다. 늦어도 2027년 1월 22일까지 app.grass.io/dashboard에서 수령하십시오. 모든 할당이 먼저 수령되면 더 일찍 마감될 수 있습니다. 수령하지 않은 보상은 Grass가 가져갑니다."
-  source: "b46ff0a210b4"
+  text: "보상은 Grass 대시보드에서 수령하는 정기 분배로 지급됩니다. Stage 2 분배(2024년 10월부터 2026년 6월까지의 활동)는 USDC로 지급됩니다. 늦어도 2027년 1월 22일까지 Grass 대시보드에서 수령하십시오. 모든 할당이 먼저 수령되면 더 일찍 마감될 수 있습니다. 수령하지 않은 보상은 Grass가 가져갑니다."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "포인트가 적립됩니다. Grass 대시보드에서 2단계 USDC를 청구하세요. 이전 보상은 GRASS로 지급되었습니다."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>에 로그인하고 F12 → Application → Local Storage에서 <b>accessToken</b> 값을 복사하십시오."
-  source: "67fc88ee45fb"
+  text: "Grass 대시보드에 로그인하고 F12 → Application → Local Storage에서 <b>accessToken</b> 값을 복사하십시오."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "직접 추천한 사용자의 가동 시간 포인트 20%, 2단계 10%, 3단계 5%"
   source: "6f5f70c2d5cd"
@@ -893,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "2027년 1월 22일이 지나도록 수령하지 않은 Stage 2 할당은 모두 Grass가 가져가며, 모든 할당이 수령되면 기간이 더 일찍 끝날 수 있습니다."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2에서 사용한 계정으로 app.grass.io에 로그인하고 Grass Wallet을 활성화한 뒤 Allocation 탭을 열어 확인하십시오. 수령은 app.grass.io에서만 하십시오. Stage 2 포인트가 없습니까? 이 리마인더를 끄십시오."
-  source: "f8719e8c31fc"
+  text: "Stage 2에서 사용한 계정으로 Grass 대시보드에 로그인하고 Grass Wallet을 활성화한 뒤 Allocation 탭을 열어 확인하십시오. 수령은 app.grass.io에서만 하십시오. Stage 2 포인트가 없습니까? 이 리마인더를 끄십시오."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "웹 스크래핑용 대역폭. Grass는 AI 학습용 데이터셋을 만들기 위해 공개 웹 스크래핑 요청을 사용자의 가정용 회선을 통해 보냅니다."
   source: "da10595ee245"
@@ -947,8 +968,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd.가 앱의 법인으로 명시되어 있습니다."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium은 자리 잡은 탈중앙화 무선 네트워크입니다. 원래 LoRaWAN 핫스팟이었으며 지금은 5G로 확장되었습니다. 전용 하드웨어($500+)가 필요합니다. HNT/MOBILE 토큰을 적립합니다. 수익률이 크게 떨어졌습니다 - 보통 $4-8/월입니다.\n"
-  source: "18a56f04dce4"
+  text: "Helium은 자리 잡은 탈중앙화 무선 네트워크입니다. 원래 LoRaWAN 핫스팟이었으며 지금은 5G로 확장되었습니다. 전용 하드웨어($500+)가 필요합니다. HNT/MOBILE 토큰을 적립합니다. 수익률이 크게 떨어졌습니다.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "탈중앙화 무선 네트워크 - 하드웨어 필요, HNT 토큰"
   source: "d0736e0a0920"
@@ -1070,8 +1091,8 @@ honeygain.payout.notes:
   text: "잔액은 Honeygain이 보유하며, 요청 시 출금합니다."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Honeygain 계정 이메일과 비밀번호를 사용하십시오(<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>과 동일)."
-  source: "fd0be22aeb14"
+  text: "Honeygain 계정 이메일과 비밀번호를 사용하십시오."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain 모드에서 30%"
   source: "8ceb9f8116af"
@@ -1093,6 +1114,12 @@ honeygain.obligations.keep-active-6-months.loss:
 honeygain.obligations.keep-active-6-months.how:
   text: "기기의 공유를 유지하거나 지급을 요청하십시오. JumpTask 모드에서는 잔액이 변하지 않는 것이 정상이므로 이 리마인더를 끄십시오."
   source: "9079cb9853cf"
+honeygain.daily_reward.what:
+  text: "Lucky Pot: 하루 한 번 받는 무작위 크레딧 상품으로, 그날 1 MB 이상 공유해야 합니다."
+  source: "c2db2053e4b9"
+honeygain.daily_reward.how:
+  text: "Honeygain 대시보드를 열고 Open Lucky Pot을 누르십시오."
+  source: "fd9486e53d12"
 honeygain.disclosure.sells:
   text: "대역폭. Honeygain은 비즈니스 고객을 위한 웹 인텔리전스, 콘텐츠 전송, 시장 조사 트래픽을 사용자의 회선을 통해 보냅니다."
   source: "471315c8b509"
@@ -1160,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "등록 키"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "<a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a>에 로그인하고(먼저 이메일을 확인하십시오) <b>Enrollment keys</b>를 입력한 뒤 Create를 클릭합니다. 키는 <code>ipk_</code>로 시작하며 한 번만 표시됩니다. 키 하나로 여러 머신을 연결할 수 있으며, 컨테이너마다 사용 횟수를 하나씩 씁니다. 키는 처음 시작할 때만 읽히며, 그 후에는 로그인 정보가 볼륨에 남습니다. 계정이 필요하십니까? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>에서 가입하십시오"
-  source: "a6c0d28b15f2"
+  text: "이메일을 확인한 뒤 IdlePay 대시보드에 로그인합니다. 기기를 열고 <b>Enrollment keys</b>를 입력한 뒤 Create를 클릭합니다. 키는 <code>ipk_</code>로 시작하며 한 번만 표시됩니다. 키 하나로 여러 머신을 연결할 수 있으며, 컨테이너마다 사용 횟수를 하나씩 씁니다. 키는 처음 시작할 때만 읽히며, 그 후에는 로그인 정보가 볼륨에 남습니다. 계정이 필요하십니까? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>에서 가입하십시오"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "IdlePay 대시보드의 Devices에서 등록 키를 만드십시오. 머신마다 별도의 볼륨이 필요합니다. 볼륨을 다른 머신에 복사하면 같은 기기 토큰이 두 IP에서 나타나며, IdlePay는 이를 복제된 토큰으로 표시합니다."
   source: "e6d2717a9588"
@@ -1181,14 +1208,14 @@ idlepay.payout.notes:
   text: "잔액은 IdlePay가 보관하며, 요청 시 USDT로 출금합니다. 체인은 출금할 때마다 선택합니다."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay 계정 이메일과 비밀번호(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>와 동일)를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다. 계정이 필요하십니까? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>에서 가입하십시오."
-  source: "7a7e5ea1777b"
+  text: "IdlePay 계정 이메일과 비밀번호를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "추천받은 사용자가 버는 금액의 10%를 IdlePay가 별도로 기한 없이 지급합니다. 추천받은 사용자 3명이 각각 $1을 번 후부터 적용됩니다"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "추가 혜택 없음. 보너스로 인해 추천받은 사용자의 수익이 줄어들지 않습니다"
-  source: "b6b6374e2363"
+  text: "가입 보너스 없음; 추천인의 몫이 추천받은 사람의 수익을 줄이지 않음"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay는 데이터 센터와 VPS 주소를 가정용 요율의 절반인 $0.05/GB로 받아들이며, 트래픽도 더 적습니다. 규칙상 데이터 센터 주소를 가정용 주소로 속이는 것은 금지됩니다."
   source: "9eca7f46cada"
@@ -2186,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME}의 노드에서 마지막 VPN 세션 다섯 개가 모두 데이터를 전혀 전송하지 않은 채 약 1분 뒤에 끝났으므로, 온라인으로 보이는 동안에도 아무것도 벌지 못합니다. 가능성이 높은 원인은 ${WORKER_NAME} 앞의 라우터입니다: 외부 패킷이 포트에 도달하면 그 포트에서 나가는 노드의 이후 응답의 출발지 포트를 다시 쓰는데, 모든 세션은 그런 패킷(노드 자체의 포트 점검)으로 시작하므로 구매자가 노드의 응답을 버립니다. 포트 범위를 넓혀도 도움이 되지 않습니다. 가이드의 테스트와 해결 방법을 참조하십시오: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports 세션이 데이터를 전송하면 이 메시지는 사라집니다."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "수익은 MYST 토큰으로 받습니다. 가정용 IP가 훨씬 많이 법니다. 관리용 노드 WebUI는 포트 4449에 있으며, 기본적으로 노드가 실행되는 머신에서만(127.0.0.1) 게시됩니다. 다른 머신에서는 먼저 SSH 터널을 여십시오(ssh -L 14449:127.0.0.1:4449 뒤에 노드 머신의 주소를 붙여 실행한 후 http://127.0.0.1:14449 접속. 로컬 포트 14449는 본인 머신의 노드와 충돌하지 않게 하기 위함입니다). 또는 UI_ADDRESS에 주소를 추가하십시오(Mysterium 가이드의 WebUI 주소 참조). VPS도 허용됩니다. UDP 23000-23029(UDP_PORTS 기본값)의 포트 포워딩을 강력히 권장합니다 -- 포워딩하지 않으면 노드가 Strict NAT 상태가 되어 많은 VPN 세션이 실패하고 수입이 크게 줄어듭니다. 중요: 처음 실행한 뒤 노드 WebUI나 CLI에서 수익자(정산) 지갑을 mystnodes.com 계정과 일치하도록 설정하십시오 -- 그래야 온체인 수익이 클라우드 대시보드에 연결됩니다."
-  source: "d969069dbae3"
+  text: "수익은 MYST 토큰으로 받습니다. 가정용 IP가 훨씬 많이 법니다. 관리용 노드 WebUI는 포트 4449에 있으며, 기본적으로 노드가 실행되는 머신에서만(127.0.0.1) 게시됩니다. 다른 머신에서는 먼저 SSH 터널을 여십시오(ssh -L 14449:127.0.0.1:4449 뒤에 노드 머신의 주소를 붙여 실행한 후 http://127.0.0.1:14449 접속. 로컬 포트 14449는 본인 머신의 노드와 충돌하지 않게 하기 위함입니다). 또는 UI_ADDRESS에 주소를 추가하십시오(Mysterium 가이드의 WebUI 주소 참조). VPS도 허용됩니다. UDP 23000-23029(UDP_PORTS 기본값)의 포트 포워딩을 강력히 권장합니다 -- 포워딩하지 않으면 노드가 Strict NAT 상태가 되어 많은 VPN 세션이 실패하고 수입이 크게 줄어듭니다. 중요: 처음 실행한 뒤 노드 WebUI나 CLI에서 수익자(정산) 지갑을 MystNodes 계정과 일치하도록 설정하십시오 -- 그래야 온체인 수익이 클라우드 대시보드에 연결됩니다."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2201,14 +2228,14 @@ mysterium.payout.notes:
   text: "수익자 지갑은 배포한 뒤에 TequilAPI나 노드 WebUI로 설정합니다 -- 환경 변수로 설정하지 않으므로 컨테이너 사양에서 읽을 수 없습니다."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "MystNodes 계정 이메일과 비밀번호를 사용하십시오(<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>과 동일)."
-  source: "33e956b7b9ad"
+  text: "MystNodes 계정 이메일과 비밀번호를 사용하십시오."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
-  text: "노드가 5 MYST를 번 친구 한 명당 5 MYST(가정용 IP만 해당)"
-  source: "5b851641f2a7"
+  text: "자격을 갖춘 친구의 월 수익의 1%~5%, 레벨에 따라 지급 (한 달에 14일 가동하면 자격 충족, 주거용 IP만 해당)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "노드가 처음 5 MYST를 벌면 5 MYST(가정용 IP, mystnodes.com에서 노드 등록 필요)"
-  source: "0368a5944c49"
+  text: "첫 달 수익에 5% 보너스 (주거용 IP만 해당)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "지난달 MystNodes 보상을 수령하십시오"
   source: "2d467a0c60a5"
@@ -2218,6 +2245,12 @@ mysterium.obligations.claim-monthly-rewards-pool.loss:
 mysterium.obligations.claim-monthly-rewards-pool.how:
   text: "Rewards 페이지를 열고 포인트를 MYST로 교환하십시오."
   source: "305cc1650e77"
+mysterium.daily_reward.what:
+  text: "Rewards System: 매달 포인트가 MYST 풀의 지분으로 바뀌며, Rewards 페이지에서 수령합니다."
+  source: "6ca3ed154a9e"
+mysterium.daily_reward.how:
+  text: "Rewards 페이지를 열고 매월 분배 후 30일 이내에 Claim Rewards를 누르세요."
+  source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
   text: "대역폭입니다. 사용자의 연결이 Mysterium 네트워크의 출구 노드로 쓰이며, 이 네트워크는 VPN, 프록시, 그리고 데이터 스크래핑 서비스를 판매합니다. 가정용 IP에서 나가는 스크래핑 트래픽이 신고를 가장 많이 받는 용도이며, 노드가 셋 중 어떤 트래픽을 전달할지는 선택할 수 없습니다."
   source: "004fea96f9af"
@@ -2272,6 +2305,18 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+nodepay.daily_reward.what:
+  text: "Nodepay 앱의 일일 출석 체크입니다."
+  source: "5d284d5194d1"
+nodepay.daily_reward.how:
+  text: "Nodepay 앱을 열고 일일 출석 체크를 완료하십시오."
+  source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay의 현재 문서는 시그널 보상을 프롬프트 응답, 시그널 공유 같은 능동적인 기여와 연결합니다."
   source: "dd770aea7b63"
@@ -2390,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "앱의 보상 설정에는 지갑 생성이 필요합니다. 문서화된 절차에는 신원 확인이 없습니다."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana는 Solana 기반의 탈중앙화 GPU 컴퓨팅 마켓플레이스입니다. GPU 소유자를 AI 작업 수요와 연결하고 NOS 토큰으로 지급합니다. RTX 3060은 약 $0.048/시간을 법니다. 플랫폼은 AI 추론 작업에 중점을 두며, 작업 스케줄링과 지급 정산에 Solana 블록체인을 사용합니다. 노드는 Nosana CLI로 컨테이너 작업을 실행합니다.\n"
-  source: "6767fa2885ea"
+  text: "Nosana는 Solana 기반의 탈중앙화 GPU 컴퓨팅 마켓플레이스입니다. GPU 소유자를 AI 작업 수요와 연결하고 NOS 토큰으로 지급합니다. 플랫폼은 AI 추론 작업에 중점을 두며, 작업 스케줄링과 지급 정산에 Solana 블록체인을 사용합니다. 노드는 Nosana CLI로 컨테이너 작업을 실행합니다.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana 기반 GPU 컴퓨팅 - NOS 토큰, RTX 3060 ~$0.048/시간"
-  source: "317724b762f3"
+  text: "Solana 기반 GPU 컴퓨팅 - NOS 토큰"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/시간이며, 상위 GPU는 더 많이 법니다. 수익은 작업 가용성과 GPU 모델에 따라 다릅니다. NVIDIA GPU, Linux, Docker, Nosana CLI가 필요합니다. 지급은 Solana의 NOS 토큰으로 이루어집니다."
-  source: "77a9ba8e9b73"
+  text: "수익은 작업 가용성과 GPU 모델에 따라 다릅니다. NVIDIA GPU, Linux, Docker, Nosana CLI가 필요합니다. 지급은 Solana의 NOS 토큰으로 이루어집니다."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "작업 완료 시마다"
   source: "4d299a0eeedb"
@@ -2588,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "<a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a>에 로그인 → 사이드바에서 Setup 클릭 → Docker 명령에 CID가 표시됩니다"
-  source: "98b278da2ff7"
+  text: "PacketStream 대시보드에 로그인 → 사이드바에서 Setup 클릭 → Docker 명령에 CID가 표시됩니다"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream이 이 사본의 IP 주소를 가정용이 아니라는 이유로 거부하므로 아무것도 벌지 못합니다. 가정용 회선으로 인터넷에 연결된 머신에서 실행하거나, 이 사본을 제거하십시오."
   source: "fd7c962a931b"
@@ -2609,8 +2654,8 @@ packetstream.payout.notes:
   text: "잔액은 PacketStream이 보유하며, 요청 시 출금합니다."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a>에 로그인하고 F12 → Application → Cookies에서 <b>auth</b> 쿠키 값을 복사하십시오(JWT입니다)."
-  source: "15bae9d455f5"
+  text: "PacketStream 대시보드에 로그인하고 F12 → Application → Cookies에서 <b>auth</b> 쿠키 값을 복사하십시오(JWT입니다)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "추천한 사용자 대역폭 수익의 20%(기간 한정 Packeter 보너스)"
   source: "964a44bb9e65"
@@ -2696,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "약관에 따르면 Passive App은 부정확하거나 오래되었거나 불완전한 계정 정보를 이유로 적립된 수익을 취소할 수 있습니다."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "약관은 PassiveApp.com을 계약 당사자로 명시하며 법인명은 밝히지 않습니다."
-  source: "d3b93a773e98"
+  text: "약관에는 운영자의 도메인 이름만 나오며 회사 이름은 명시되어 있지 않습니다."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App은 부정확하거나 오래되었거나 불완전하다고 판단한 정보를 이유로 계정을 정지하거나 폐쇄하면 적립된 수익을 취소할 수 있습니다."
   source: "0ca0385cbab5"
@@ -2720,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase는 사용하지 않는 인터넷 연결을 공유하면 암호화폐로 지급하는 대역폭 공유 플랫폼입니다. 대시보드의 Access Token으로 피어 클라이언트를 인증합니다. 가정용 IP가 가장 많이 벌지만 데이터 센터 IP도 지원합니다. 공식 멀티 아키텍처 Docker 이미지(amd64/arm64/armv7)가 있습니다.\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - 대역폭 공유, 암호화폐 지급, Access Token 인증. 지갑을 생성하지 않음"
-  source: "5224bb16fee4"
+  text: "ProxyBase - 대역폭 공유, 암호화폐 지급, Access Token 인증. 지갑을 생성하지 않음"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "액세스 토큰"
   source: "f9db72ced1ee"
@@ -2729,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "기기 이름"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "<a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a>에 로그인 → Access Token 복사(설정 페이지의 Docker 명령에 표시됨)"
-  source: "3571c2e99729"
+  text: "ProxyBase 대시보드에 로그인 → Access Token 복사(설정 페이지의 Docker 명령에 표시됨)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "ProxyBase 대시보드에서 이 기기를 식별할 이름(공백 없이 아무 이름)"
   source: "906ebedecbc7"
@@ -2749,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "수익은 Access Token이 속한 ProxyBase 계정에 쌓이며, 요청 시 대시보드에서 출금합니다. 피어 클라이언트에는 지갑이 없고 컨테이너는 상태를 저장하지 않습니다 -- docker.volumes가 비어 있습니다. 실제로 로컬 지갑을 생성하고 이를 중요 볼륨으로 선언하는 proxybase-xyz(같은 조직의 ProxyBase Markets)와 혼동하지 마십시오."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase는 2026년에 피어 클라이언트를 교체하고 이전 백엔드를 종료했으며, 그래서 이전 이미지의 컨테이너는 계속 실행되면서 수익이 멈췄습니다."
   source: "452b38e35357"
@@ -2777,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets는 AI 에이전트를 위한 SOCKS5 프록시 마켓플레이스입니다. 판매자는 WebSocket으로 연결하여 구매자 트래픽을 자신의 인터넷 연결로 중계하는 가벼운 Rust CLI 데몬을 실행하고, 판매한 GB마다 Tempo Chain에서 USDC를 받습니다. direct(자체 대역폭)와 upstream(외부 프록시 재판매) 모드를 모두 지원하며 자동으로 다시 연결합니다. 구매자는 국가, ISP, 대역폭별로 프록시 세션을 구매합니다. 지급은 Tempo Chain의 Machine Payments Protocol(MPP)로 이루어집니다. 추천 링크는 구매자용입니다: 이 링크로 콘솔을 연 구매자는 첫 입금 시 10%를 추가로 받습니다.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - AI 에이전트용 SOCKS5 마켓플레이스, USDC 지급. 키의 유일한 사본이 볼륨에 저장되는 지갑을 생성"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - AI 에이전트용 SOCKS5 마켓플레이스, USDC 지급. 키의 유일한 사본이 볼륨에 저장되는 지갑을 생성"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "백엔드 API URL"
   source: "b5e52c6b16d5"
@@ -2852,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "사용자 ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "<a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a>에 로그인 → 대시보드 메인 페이지의 이메일 옆에 User ID가 표시됩니다. 계정이 없습니까? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>에서 가입하십시오"
-  source: "e6a7e1aa42c4"
+  text: "ProxyLite 대시보드에 로그인 → 대시보드 메인 페이지의 이메일 옆에 User ID가 표시됩니다. 계정이 없습니까? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>에서 가입하십시오"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "가정용 IP가 더 많이 법니다. VPS/데이터 센터 연결은 더 낮은 요율로 허용됩니다."
   source: "d4c0149d1143"
@@ -2866,6 +2917,12 @@ proxylite.payout.notes:
 proxylite.referral.bonus.referrer:
   text: "추천한 사용자 수익의 15%, 평생"
   source: "3168431b6644"
+proxylite.daily_reward.what:
+  text: "일일 선물: 24시간마다 선물을 열면 코인, 추천 또는 할인 중 하나를 무작위로 받습니다."
+  source: "ccf729645f7e"
+proxylite.daily_reward.how:
+  text: "보너스 페이지를 열고 선물을 두 번 클릭한 다음 Activate를 누르십시오."
+  source: "d36bd7cae12a"
 proxylite.rating.cons.0.text:
   text: "ProxyLite의 앱 이용 계약에 따르면 ProxyLite는 계약 또는 러시아 법 위반을 이유로 계약을 종료하는 경우 대시보드의 자금을 보유할 수 있습니다."
   source: "619e1ac2a174"
@@ -2909,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "기기마다 고유한 64자 16진수 ID입니다. 생성 방법: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "<a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a>에 로그인 → 대시보드 메인 페이지에 API Key가 표시됩니다(입력하면 기기를 자동 등록). 계정이 없습니까? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>에서 가입하십시오"
-  source: "96df71a6ca26"
+  text: "ProxyRack 대시보드에 로그인 → 대시보드 메인 페이지에 API Key가 표시됩니다(입력하면 기기를 자동 등록). 계정이 없습니까? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>에서 가입하십시오"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "대시보드에 표시할 기기의 알아보기 쉬운 이름"
   source: "df01af60b81c"
@@ -2936,8 +2993,14 @@ proxyrack.payout.notes:
   text: "잔액은 ProxyRack이 보유하며, 요청 시 출금합니다."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오. 계정이 없습니까? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>에서 가입하십시오."
-  source: "8f7aa2aa70be"
+  text: "ProxyRack 대시보드에 로그인하고 F12 → Network에서 아무 API 요청이나 찾아 <b>Api-Key</b> 헤더 값을 복사하십시오."
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack은 계정당 기기 500대 제한을 명시하며 IP당 제한은 없습니다. 데이터 센터 IP는 허용되지만 더 낮은 요율로 재분류됩니다."
   source: "7825f1f0ee9e"
@@ -2987,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket 계정 이메일"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API 키 — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Bandwidth sharing 페이지의 \"Use this API key with Docker\" 아래에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
-  source: "7e1eafc8a20f"
+  text: "Repocket API 키 — Repocket 대시보드에 로그인하고 Bandwidth sharing 페이지의 \"Use this API key with Docker\" 아래에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "가정용 IP가 더 많이 법니다. VPS/데이터 센터 IP는 허용되지만 요율이 더 낮습니다."
   source: "aca747392709"
@@ -3005,8 +3068,8 @@ repocket.payout.notes:
   text: "잔액은 Repocket이 보유하며, 요청 시 출금합니다."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
-  source: "a2beef19fce1"
+  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "추천한 사용자가 $7을 벌면 $2, 이후 그 사용자 수익의 5%, 평생"
   source: "cac3b7365190"
@@ -3191,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "스토리지 디렉터리"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "호스트의 Siacoin 지갑을 제어하는 BIP-39 시드 문구입니다. `docker run --rm ghcr.io/siafoundation/hostd seed`로 생성하고 백업하십시오 -- 수익에 접근할 수 있는 유일한 방법입니다"
-  source: "b6567587dec1"
+  text: "호스트의 Siacoin 지갑을 제어하는 BIP-39 시드 문구입니다. CashPilotClub이 배포할 때 만들고 한 번 보여 줍니다. 이전 클라이언트는 여기서 입력을 요구하며, `docker run --rm ghcr.io/siafoundation/hostd seed`로 생성할 수 있습니다. 백업하십시오 -- 수익에 접근할 수 있는 유일한 방법입니다"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd 웹 UI와 로컬 API(BasicAuth)의 비밀번호입니다. 긴 암호 문구라면 무엇이든 됩니다"
   source: "8008360c6e3f"
@@ -3299,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "Spide는 계정 정보가 부정확하거나 불완전하다고 판단하면 적립된 수익을 취소할 수 있습니다."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide의 약관은 운영자를 Spide.network로만 밝힙니다."
-  source: "97624ab8758e"
+  text: "약관에는 운영자의 도메인 이름만 나오며 회사 이름은 명시되어 있지 않습니다."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide의 약관은 서버에서 또는 VPN이나 프록시와 함께 앱을 사용하는 것을 금지합니다."
   source: "dd88a607f49c"
@@ -3446,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj 데이터를 저장할 회전식 디스크(HDD)의 호스트 경로. 최소 550GB의 여유 공간이 필요합니다"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "처음 실행하기 전에 스토리지 노드 설정을 초기화하십시오: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "처음 실행하기 전에 스토리지 노드 설정을 초기화하십시오: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "노드 신원입니다. ID는 작업 증명(proof-of-work)에 묶여 있어 다시 만드는 데 몇 시간이 걸리며, 다른 어떤 백업으로도 다시 만들 수 없습니다. 이를 잃으면 보류된 지급 잔액을 몰수당합니다."
   source: "23b24ee72d12"
@@ -3733,6 +3796,12 @@ teneo.referral.bonus.referee:
 teneo.requirements.note:
   text: "인터넷 연결당 Beacon 하나만 수익을 냅니다. 데이터 센터 머신은 Teneo가 허용한 호스팅 제공업체에서만, Fragments 절반으로, 포인트와 추천 보너스 없이 법니다. VPN 연결은 절대 수익을 내지 않습니다."
   source: "f567880b8f24"
+teneo.daily_reward.what:
+  text: "Claim and Boost: 8시간마다 Fragments를 적립하고 배수를 최대 3x까지 올립니다. 시간을 놓치면 배수가 내려갑니다."
+  source: "120693ee9e5b"
+teneo.daily_reward.how:
+  text: "Teneo Beacon 앱을 열고 Claim and Boost를 탭하십시오."
+  source: "aca75e2f4285"
 teneo.rating.cons.0.text:
   text: "Beacon의 Fragments는 시즌 추첨의 상금으로만 USDC를 지급하므로, 실행한다고 해서 정해진 금액을 버는 것은 아닙니다."
   source: "aa946d8317c0"
@@ -3808,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "직접 초대한 사람이 쌓은 가동 포인트의 20%와 그 사람이 초대한 사람이 쌓은 가동 포인트의 10%. 초대받은 사람이 확장 프로그램을 실행하는 동안 적립됩니다. 직접 초대한 사람이 가정용 인터넷에서 확장 프로그램을 누적 100시간 실행하면 2,500 TNTIP를 추가로 받습니다."
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "가정용 인터넷에서 확장 프로그램을 누적 100시간 실행하면 5,000 TNTIP를 받습니다."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan의 Galileo 테스트넷은 노드 보상을 TNT4로 지급했습니다. 노드가 온라인 상태여도 할당된 작업이 없으면 수익이 없었습니다."
   source: "ff1b6fe92d90"
@@ -3848,11 +3923,17 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "기기 이름"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "<a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>에 로그인하고 F12 → Application → Local Storage → <code>https://app.traffmonetizer.io</code> 클릭 → <code>authToken</code> 값 복사(약 54자: 숫자, <code>|</code>, 그다음 문자와 숫자)"
-  source: "94912e2bae8a"
+  text: "Traffmonetizer 대시보드에 로그인하고 F12 → Application → Local Storage → Traffmonetizer 사이트 항목 클릭 → <code>authToken</code> 값 복사(약 54자: 숫자, <code>|</code>, 그다음 문자와 숫자)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "기기 관리를 위해 대시보드에 표시되는 이름"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "데이터 폴더"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "에이전트가 기기 ID를 보관하는 위치로, 데이터 볼륨 안에 있습니다. 그대로 두세요."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "미국/EU 지역이 더 많이 법니다. 가정용 연결마다 자체 가정용 IP가 추가됩니다. 약관이 VPN과 프록시를 금지하므로 이를 IP를 늘리는 방법으로 쓸 수 없습니다."
   source: "e770f8ea148c"
@@ -3866,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "프로필의 지급 설정에 저장된 체인(Solana, TON, Arbitrum 또는 Tron)의 USDT, 또는 은행 송금입니다. 주소는 컨테이너가 아니라 Traffmonetizer 설정에 있습니다."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>에 로그인하고 F12 → Application → Local Storage → <b>authToken</b> 값(약 54자: 숫자, <code>|</code>, 그다음 문자와 숫자)."
-  source: "8e328668bca3"
+  text: "Traffmonetizer 대시보드에 로그인하고 F12 → Application → Local Storage → <b>authToken</b> 값(약 54자: 숫자, <code>|</code>, 그다음 문자와 숫자)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "추천한 사용자가 요청하는 모든 지급의 10%"
   source: "5f4e86916609"
@@ -3977,8 +4058,8 @@ unmineable.requirements.hosting_note:
   text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "unMineable은 플랫폼 수수료 1%를 부과합니다. CashPilot은 모든 워커 이름 뒤에 추천 코드(#awk6-j1z0)를 붙이며, 이로써 수수료가 0.75%로 낮아집니다. 그러면 unMineable이 채굴 보상의 0.25%를 CashPilot 관리자에게 지급하며, 사용자는 99.25%를 갖습니다. 코인마다 지급 기준액이 있습니다(예: 0.03 XMR)."
-  source: "009c367f43f9"
+  text: "unMineable은 플랫폼 수수료 1%를 부과합니다. CashPilot은 모든 워커 이름 뒤에 추천 코드(#cashpilot-club)를 붙이며, 이로써 수수료가 0.75%로 낮아집니다. 그러면 unMineable이 채굴 보상의 0.25%를 CashPilot 관리자에게 지급하며, 사용자는 99.25%를 갖습니다. 코인마다 지급 기준액이 있습니다(예: 0.03 XMR)."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "컴퓨팅"
   source: "b04a12f6483e"
@@ -3992,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "계정이 필요 없습니다. 주소와 코인이 신원이며, 누구나 unmineable.com에서 그 통계를 볼 수 있습니다."
-  source: "1e3669950a46"
+  text: "계정이 필요 없습니다. 주소와 코인이 신원이며, 누구나 unMineable에서 그 통계를 볼 수 있습니다."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "채굴 보상이나 추천 보상 없이 6개월이 지나면 수령하지 않은 보상이 몰수될 수 있습니다."
   source: "7b6fa0f071ee"
@@ -4042,6 +4123,18 @@ uprock.cashout.notes:
 uprock.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
+uprock.daily_reward.what:
+  text: "일일 출석 체크: 기기마다 24시간에 한 번 출석 체크를 하고 짧은 광고 세 개를 보면 UPT를 추가로 받습니다."
+  source: "ea11313f606e"
+uprock.daily_reward.how:
+  text: "각 기기에서 UpRock 앱을 열고 출석 체크를 하십시오."
+  source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "추천한 사람의 첫 주 채굴 수익의 10%, 이후 채굴을 계속하는 동안 1%, UPT로 지급"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "공개된 내용 없음"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock은 서버와 가상 머신이 앱의 가정용 기본 요율로 수익을 얻는 것을 금지합니다."
   source: "73d4e14c0225"
@@ -4076,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "비밀번호"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "URnetwork 계정 이메일(<a href=\"https://ur.io\" target=\"_blank\">ur.io</a>에서 사용하는 로그인). Google/Apple 로그인으로 만든 계정은 먼저 비밀번호를 설정해야 합니다. 계정이 없습니까? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>에서 가입하십시오"
-  source: "d3842d2e50db"
+  text: "URnetwork 계정 이메일. Google/Apple 로그인으로 만든 계정은 먼저 비밀번호를 설정해야 합니다. 계정이 없습니까? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>에서 가입하십시오"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "URnetwork 계정 비밀번호(공백 없음). 제공자의 auth-provide 로그인에 사용되며, 이후 세션은 데이터 볼륨에 유지됩니다."
   source: "e8c9783f68ce"
@@ -4121,11 +4214,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork는 사용자를 대신해 settlement v2 보상을 수령할 때 네트워크 수수료를 부담합니다."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. RTX 3090은 임대 시 보통 $0.20-0.40/시간을 법니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai는 NVIDIA GPU를 AI/ML 연구자와 개발자에게 임대하는 GPU 클라우드 마켓플레이스입니다. 시간당 가격을 직접 정하는 Docker 기반 플랫폼입니다. 최신 드라이버가 설치된 NVIDIA GPU와 안정적인 인터넷 연결이 필요합니다. 수익은 GPU 모델, 가격 전략, 시장 수요에 따라 크게 달라집니다.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU 마켓플레이스 - 가격 직접 설정, RTX 3090 ~$0.20-0.40/시간"
-  source: "74bf0bdf465f"
+  text: "GPU 마켓플레이스 - 가격 직접 설정"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API 키"
   source: "23189d55f697"
@@ -4133,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "대시보드의 Vast.ai 호스트 API 키"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "임대 시 RTX 3090 ~$0.20-0.40/시간, RTX 4090 ~$0.40-0.80/시간. 사용률은 변동합니다. NVIDIA GPU, Linux 호스트, Docker, nvidia-container-toolkit이 필요합니다. 가격은 직접 정합니다."
-  source: "feb21f77d17e"
+  text: "사용률은 변동합니다. NVIDIA GPU, Linux 호스트, Docker, nvidia-container-toolkit이 필요합니다. 가격은 직접 정합니다."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "매주(금요일)"
   source: "08d2916f2ff6"
@@ -4187,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Vast.ai에서 호스트로 활동하는 Trustpilot 리뷰어 3명이 2026년 7월과 8월에 호스팅 중인 머신의 문제에 대해 지원팀의 답변을 받았다고 보고합니다. 한 명은 첫 답변을 받기까지 몇 차례 주고받아야 했다고 말합니다."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter는 Windows, Mac, Linux, Android에서 사용할 수 있는 대역폭 공유 플랫폼입니다. 공유한 대역폭에 대해 최대 $1/GB를 지급한다고 주장하며, 최소 지급 기준액은 $20입니다. 이 플랫폼은 전통적인 대역폭 공유 앱과 비슷하게 작동하며, 정당한 트래픽을 가정용 연결로 보냅니다.\n"
-  source: "4c6a5b747327"
+  text: "Wipter는 Windows, Mac, Linux, Android에서 사용할 수 있는 대역폭 공유 플랫폼입니다. 이 플랫폼은 전통적인 대역폭 공유 앱과 비슷하게 작동하며, 정당한 트래픽을 가정용 연결로 보냅니다.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "대역폭 공유 - 최대 $1/GB 주장, 최소 지급액 $20"
-  source: "01d7d7fa2c7d"
+  text: "대역폭 공유 - 최소 지급액 $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "최대 $1/GB라고 주장하지만 실제 수익은 더 낮습니다. 최소 지급액은 $20입니다. 수익은 위치와 수요에 따라 크게 달라집니다."
-  source: "2be529de3995"
+  text: "최소 지급액은 $20입니다. 수익은 위치와 수요에 따라 크게 달라집니다."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -4309,3 +4402,285 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "이름으로 신원을 밝히지 않고 공개 Monero 주소로 채굴할 수 있습니다."
   source: "752cbb728aac"
+antgain.description:
+  text: "아직 검증되지 않음: AntGain이 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 사이트나 약관 어디에도 회사 이름이 없고, 도메인은 2025년 9월에 만들어졌습니다. AntGain은 사용자의 연결이 자사 네트워크와 공유하는 여유 대역폭에 대해 지급합니다. 요율은 공개하지 않습니다. 수익은 수요와 기록된 트래픽에 따라 달라지며, 수익 규칙은 IP 유형(Mobile, Residential 또는 Hosting)에 따라 다를 수 있습니다. 공식 Docker 이미지는 계정 API 키로 로그인하며 기기 식별 정보를 볼륨에 보관합니다. 출금은 $5부터 암호화폐로 이루어지며, Solana 등 Wallet에 표시되는 네트워크로 받습니다.\n"
+  source: "9b7ae9e51c95"
+antgain.short_description:
+  text: "아직 검증되지 않음. 대역폭 공유 - 공개된 요율 없음, $5부터 암호화폐 지급"
+  source: "960141ee0a08"
+antgain.docker.env.ANTGAIN_API_KEY.label:
+  text: "API 키"
+  source: "16f0ee47f993"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
+  text: "시작할 때 클라이언트 업데이트"
+  source: "616d6fc47d1b"
+antgain.docker.env.ANTGAIN_API_KEY.description:
+  text: "AntGain 대시보드에 로그인하여 Account Settings에서 <b>API Key</b>를 찾으십시오. 아직 없다면 <b>Generate API Key</b>를 클릭한 뒤 복사하십시오. 비밀번호처럼 남에게 알려 주지 마십시오. 키를 다시 생성하면 모든 AntGain 컨테이너를 새 키로 재배포하고 볼륨은 유지하십시오. 계정이 필요하십니까? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>에서 가입하십시오"
+  source: "cf65cf046f19"
+antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
+  text: "0으로 두십시오. CashPilotClub에서는 시작 시 업데이트가 클라이언트를 쓸 수 없으므로(컨테이너에 root 쓰기 재정의가 없음), 1로 설정해도 업데이트 실패가 로그에 남을 뿐입니다. AntGain은 실행 중인 클라이언트를 계속 업데이트할 수 있습니다."
+  source: "268a96979c09"
+antgain.docker.setup:
+  text: "AntGain 대시보드의 Account Settings에서 API 키를 복사하십시오. 머신마다 별도의 볼륨이 필요합니다. AntGain은 노드의 데이터나 Docker 볼륨을 다른 활성 기기로 절대 복사하지 말라고 안내합니다. CashPilotClub은 ANTGAIN_DOCKER_AUTO_UPDATE를 0으로 설정하므로, 컨테이너가 시작할 때 고정된 클라이언트를 교체하지 않습니다. AntGain은 실행 중인 클라이언트를 계속 업데이트할 수 있습니다."
+  source: "a3250d152c3b"
+antgain.earnings.notes:
+  text: "AntGain은 GB당 요율도 수익 수치도 공개하지 않습니다. 표시되는 트래픽은 현금 가치가 아니며, 수익은 수요와 기록된 트래픽에 따라 달라지고, 연결된 노드에도 트래픽이 없는 기간이 있을 수 있다고 밝힙니다. $1 상한은 신중하게 잡은 임시 값이며 측정값이 아닙니다. 아직 자체 플릿에서 측정하지 않았습니다."
+  source: "060304ac1151"
+antgain.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+antgain.cashout.notes:
+  text: "AntGain 대시보드에서 Wallet을 열고 Review withdrawal options를 선택하십시오. 최소 금액은 출금당 $5이며 Solana도 마찬가지입니다. Wallet이 계정에 제공하는 네트워크 중 하나를 고른 뒤, 그 네트워크의 지갑 주소와 금액을 입력하십시오. 수수료와 처리 시간은 네트워크마다 다를 수 있습니다. 제출하기 전에 Wallet에 표시된 세부 정보를 확인하고, 아무것도 표시되지 않으면 지원팀에 문의하십시오. 두 번째 요청을 보내기 전에 History를 확인하십시오. 요청이 한동안 Pending 또는 Processing 상태로 남아 있을 수 있습니다."
+  source: "8b3aedd460a4"
+antgain.payout.notes:
+  text: "잔액은 AntGain이 보관하며, 요청 시 암호화폐로 출금합니다. 네트워크는 출금할 때마다 Wallet에 표시된 것 중에서 선택합니다."
+  source: "0e58bc96b219"
+antgain.referral.bonus.referrer:
+  text: "누군가 사용자의 링크로 가입하고 클라이언트를 시작하면 Invite Friends 시작 과제로 $0.70을 한 번 지급합니다. AntGain은 비율을 공개하지 않으며, 현재 조건은 계정에 표시됩니다"
+  source: "543729f2bf92"
+antgain.referral.bonus.referee:
+  text: "공개된 내용 없음. 현재 조건은 계정에 표시됩니다"
+  source: "c8c2306bf831"
+antgain.requirements.hosting_note:
+  text: "AntGain은 호스팅 및 데이터 센터 주소를 받아들입니다. 이런 주소에는 Hosting 라벨이 붙으며, 이 라벨에 따라 적용되는 수익 규칙이 달라질 수 있습니다. AntGain은 요율을 공개하지 않습니다."
+  source: "121dbf7c6c19"
+antgain.disclosure.sells:
+  text: "대역폭. AntGain은 수요가 있을 때 사용자 연결의 여유 인터넷 용량을 자사 네트워크를 통해 공유합니다. 누가 구매하는지는 밝히지 않습니다."
+  source: "0e13b713d675"
+antgain.disclosure.third_party_traffic:
+  text: "예. 수요가 있을 때 다른 사람의 트래픽이 사용자의 연결을 거쳐 갑니다. AntGain은 고객 이름도, 그 트래픽을 어디에 쓰는지도 밝히지 않습니다."
+  source: "beccabd918e1"
+antgain.disclosure.data_collected:
+  text: "계정(이메일, 또는 Google이나 GitHub 로그인), 기록된 사용량과 수익, 추천 귀속 정보. 지원 채팅(Chatwoot)은 계정 ID, 이름, 이메일을 받습니다. 개인정보 처리방침에는 노드가 사용자의 기기와 연결에 대해 무엇을 보고하는지 나와 있지 않으며, 항목은 서비스마다 다르다고 합니다. 클라이언트는 비공개 소스입니다."
+  source: "b3eb85b3095e"
+antgain.disclosure.isp_risk:
+  text: "실제로 있습니다. 다른 사람의 트래픽이 사용자의 IP로 나가며, AntGain도 공유가 IP 주소의 평판에 영향을 줄 수 있다고 밝힙니다. 공유가 허용된 연결만 공유하고, 인터넷 제공업체가 남용 의심을 알려 오면 노드를 중지하라고 요청합니다."
+  source: "4f9f89ad3880"
+antgain.disclosure.account_rules:
+  text: "여러 계정에 대한 공개된 규칙은 없습니다. 약관은 AntGain의 한도, 정산, 추천 또는 검증 시스템을 조작하려는 시도를 금지하며, 남용을 조사하기 위해 AntGain이 참여를 제한하거나 정지할 수 있도록 합니다. 기기마다 별도의 설정과 데이터 볼륨을 두면 여러 기기를 실행할 수 있습니다. 플릿 소유자와 디바이스 팜은 제공자 프로그램으로 안내됩니다. 계정당 또는 IP당 기기 수 제한은 공개되어 있지 않습니다. 따로 수령할 것은 없습니다. 노드가 실행되는 동안 수익이 쌓이며, 약관에는 봇이나 자동 수령에 대한 언급이 없습니다."
+  source: "e6303eb86d39"
+antgain.rating.cons.0.text:
+  text: "AntGain은 약관, 개인정보 처리방침, About 또는 Contact 페이지 어디에도 회사 이름, 주소, 관할을 밝히지 않습니다. 연락 수단은 지원 양식과 이메일 주소뿐입니다."
+  source: "8be83c841f22"
+antgain.rating.cons.1.text:
+  text: "AntGain 도메인은 2025년 9월 8일에 등록되었습니다."
+  source: "8e2a30aeb58b"
+antgain.rating.cons.2.text:
+  text: "약관은 사용자의 인터넷 용량을 제공하는 대역폭 공유 서비스를 설명하지만, 약관과 도움말 페이지 모두 누가 그 용량을 어떤 목적으로 사용하는지, 그런 고객을 어떻게 확인하는지는 밝히지 않습니다."
+  source: "809c7cd971f4"
+antgain.rating.cons.3.text:
+  text: "AntGain은 암호화폐로만 지급하며, 최소 출금액은 출금당 $5입니다. 네트워크, 수수료, 처리 시간은 계정에서만 표시되며, FAQ에 따르면 이용 가능 여부는 달라질 수 있습니다."
+  source: "41945a58ed32"
+antgain.rating.cons.4.text:
+  text: "약관에 따르면 요율, 지급 방법, 출금 기준액, 처리 시간, 추천 조건은 변경될 수 있으며, 현재 세부 사항은 계정에서 확인하도록 안내합니다."
+  source: "95972796c9cb"
+antgain.rating.cons.5.text:
+  text: "클라이언트는 바이너리로만 공개되며, 개인정보 처리방침에는 노드가 사용자의 기기와 연결에 대해 무엇을 보고하는지 나와 있지 않습니다. 항목과 보존 기간은 서비스마다 다르다고 합니다."
+  source: "bb6d4fc973dd"
+antgain.rating.pros.0.text:
+  text: "AntGain은 버전 태그가 있는 자체 멀티 아키텍처 Docker 이미지를 공개하며, Linux, macOS 또는 NAS 호스트에서 실행하는 가이드도 제공합니다."
+  source: "678ca006606a"
+antgain.rating.pros.1.text:
+  text: "FAQ에 따르면 호스팅 주소에는 Hosting 라벨이 붙고 이 라벨에 따라 적용되는 수익 규칙이 달라질 수 있습니다. 거부되지는 않습니다."
+  source: "ef588c97ffe9"
+antgain.rating.pros.2.text:
+  text: "출금 시에는 지급 네트워크, 지갑 주소, 금액만 입력하면 됩니다. 가입은 이메일과 코드, 또는 Google이나 GitHub 로그인으로 할 수 있습니다."
+  source: "bc3b722dc90a"
+kryptex-etc.description:
+  text: "메모리가 5 GB 이상인 NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Ethereum Classic(ETC)을 채굴합니다. Kryptex는 보상을 Bitcoin으로 전환하고, 출금을 요청할 때까지 잔액을 계정에 보관합니다. Kryptex는 ETC 채굴에는 ASIC이 필요하다며 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. CashPilotClub은 이 풀에서 SRBMiner-Multi로 이메일 로그인을 아직 테스트하지 않았습니다."
+  source: "070fc48a5838"
+kryptex-etc.short_description:
+  text: "NVIDIA GPU로 Ethereum Classic을 채굴하고 계정에 Bitcoin으로 적립"
+  source: "8499576f2419"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 계정 이메일"
+  source: "5859b93a0ff5"
+kryptex-etc.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-etc.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex 계정의 인증된 이메일입니다."
+  source: "3809c99ec5ff"
+kryptex-etc.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 머신마다 서로 다른 이름을 지정하십시오. 라틴 문자와 숫자로 최대 32자까지 쓸 수 있으며, 공백이나 다른 문자는 쓸 수 없습니다."
+  source: "ec5307c5e6f9"
+kryptex-etc.docker.runtime_reason:
+  text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
+  source: "302a2b5c988f"
+kryptex-etc.earnings.notes:
+  text: "Kryptex의 수치가 아닌 저희의 추정치이며, 전기 요금은 반영하지 않았습니다. 2026-12-09 기준 ETC 네트워크의 해시레이트는 약 151 TH/s였고, 약 13.75초마다 블록당 1.6384 ETC가 지급되었으며, ETC 가격은 약 $4.66였습니다. 이때 60 MH/s 카드는 하루에 약 0.004 ETC, 약 $0.02, 30일이면 약 $0.57를 법니다. 이는 1% 풀 수수료와 0.65% 채굴기 수수료를 빼기 전 금액입니다. 수익은 해시레이트에 비례하므로 한 달에 $1를 벌려면 약 100 MH/s가 필요합니다. Kryptex는 네트워크 난이도가 높아 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. 대개 전기 요금이 벌어들이는 코인보다 더 많이 듭니다."
+  source: "723d2082cb17"
+kryptex-etc.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-etc.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-etc.cashout.notes:
+  text: "Kryptex는 Ethereum Classic 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning은 수수료가 2%이고 최소 금액은 0.00001 BTC입니다. 온체인 Bitcoin은 수수료가 0.00003 BTC이고 최소 금액은 0.00025 BTC입니다."
+  source: "4cf7864915ff"
+kryptex-etc.payout.notes:
+  text: "출금할 때까지 Kryptex가 전환된 Bitcoin을 계정에 보관합니다. 대신 ETC 지갑으로 채굴하는 채굴자는 잔액이 풀 페이지에서 설정한 기준액에 도달하면 매시간 ETC로 지급받으며, 네트워크 수수료는 Kryptex가 부담합니다."
+  source: "a6a0357f6503"
+kryptex-etc.referral.bonus.referrer:
+  text: "추천한 사용자로부터 Kryptex가 얻는 풀 수수료의 최대 20%"
+  source: "cf1d22adc70a"
+kryptex-etc.referral.bonus.referee:
+  text: "보너스는 없으며, 추천으로 인해 수익이 줄어들지 않습니다"
+  source: "9b045a2fa40d"
+kryptex-etc.requirements.note:
+  text: "Linux amd64, 메모리 5 GB 이상의 NVIDIA GPU(6 GB 이상 권장), NVIDIA Container Toolkit"
+  source: "e685d27abde4"
+kryptex-etc.requirements.hosting_note:
+  text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-etc.mining.pool_fee_note:
+  text: "SRBMiner-Multi는 Kryptex Pool에서 채굴기 수수료를 0.65% 부과합니다. Kryptex는 별도로 Ethereum Classic PPS+ 풀 수수료 1%를 명시합니다. 출금 수수료는 방법에 따라 다릅니다."
+  source: "23d595108884"
+kryptex-etc.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-etc.disclosure.third_party_traffic:
+  text: "아니요. SRBMiner-Multi는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "caefaf3bd998"
+kryptex-etc.disclosure.data_collected:
+  text: "Kryptex는 계정 이메일, 워커 이름, 해시레이트, IP 주소를 봅니다."
+  source: "0a932e1163a6"
+kryptex-etc.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-etc.disclosure.account_rules:
+  text: "채굴하기 전에 Kryptex 계정 이메일을 인증하십시오. Kryptex 약관에는 여러 계정, 봇 또는 자동화에 대한 규칙이 없습니다. 추천 FAQ는 자기 자신을 초대하는 것을 사기로 봅니다. 6개월 동안 로그인이나 채굴이 없는 계정은 정지될 수 있으며, 1년이 지나면 삭제될 수 있습니다."
+  source: "306380810655"
+kryptex-etc.rating.cons.0.text:
+  text: "Kryptex는 네트워크 난이도가 높아 그래픽 카드로 Ethereum Classic을 채굴하는 것은 쓸모없다고 말합니다."
+  source: "0f6d9f7df580"
+kryptex-etc.rating.cons.1.text:
+  text: "Kryptex는 비활성 계정을 6개월 후 정지하고 1년 후 삭제할 수 있습니다."
+  source: "1a40d04b07ad"
+kryptex-etc.rating.cons.2.text:
+  text: "출금 최소 금액과 수수료는 방법에 따라 다릅니다."
+  source: "05d8f85527c7"
+kryptex-etc.rating.cons.3.text:
+  text: "Kryptex는 Ethereum Classic 보상의 1%를 풀 수수료로 가져갑니다."
+  source: "f9ca9d75b6e4"
+kryptex-etc.rating.cons.4.text:
+  text: "SRBMiner-Multi는 Ethereum Classic에서 해싱 시간의 0.65%를 채굴기 수수료로 가져갑니다."
+  source: "ac5a95141277"
+kryptex-etc.rating.cons.5.text:
+  text: "채굴기는 비공개 소스이므로, 개발자 외에는 누구도 그것이 무엇을 실행하는지 검증할 수 없습니다."
+  source: "b2aef0ab418e"
+kryptex-etc.rating.cons.6.text:
+  text: "일부 호스팅 제공업체는 암호화폐 채굴을 금지합니다."
+  source: "75c328007375"
+kryptex-etc.rating.pros.0.text:
+  text: "채굴기는 풀로 작업을 보내며 다른 사람의 트래픽을 중계하지 않습니다."
+  source: "148c3c69025e"
+kryptex-etc.rating.pros.1.text:
+  text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Ethereum Classic 셰어를 Kryptex Pool에 제출합니다."
+  source: "237bed5d2ca6"
+kryptex-etc.rating.pros.2.text:
+  text: "Kryptex는 Kryptex 계정 없이도 채굴 지갑으로 직접 지급합니다."
+  source: "464376797028"
+kryptex-etc.rating.pros.3.text:
+  text: "Kryptex는 자동 전환 계정에서 출금할 때 이메일로 확인하는 절차를 문서로 안내합니다."
+  source: "ca7a556ef722"
+kryptex-etc.rating.pros.4.text:
+  text: "Kryptex Pool은 저희 지원 문의에 약 5시간 만에 답변했습니다."
+  source: "d325c4bfeaf6"
+kryptex-etc.rating.pros.5.text:
+  text: "xBlock Ventures OÜ는 미국 상표 출원에서 자사를 Kryptex 채굴 플랫폼을 운영하는 회사로 밝히고 있습니다."
+  source: "0ecb2a6e1f90"
+kryptex-etc.rating.pros.6.text:
+  text: "Kryptex는 2022년 8월에 채굴 풀을 직접 이용할 수 있도록 개방했습니다."
+  source: "3c8d6d513ec6"
+trees-app.description:
+  text: "앱 스토어 리뷰에는 지급을 받았다는 보고가 있으며, 저희는 아직 직접 지급을 받은 적이 없습니다. Trees App은 앱이 실행되는 동안 기기가 공유하는 인터넷 대역폭에 대해 지급합니다. 도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10입니다. Trees Research Inc.는 그 대역폭을 계열사인 Proxidize Ltd에 판매하고, Proxidize Ltd는 이를 시장 조사, 가격 비교, 검색 결과 모니터링용으로 재판매합니다. 또한 Trees Research Inc.는 조건을 충족한 공유로 나무 심기 자금을 댑니다. Docker 이미지도 Linux 클라이언트도 없어서 CashPilotClub은 이를 배포할 수 없습니다. Windows, macOS 또는 Android 앱을 직접 설치하십시오. 네트워크(IP 주소)당 한 기기만 수익을 냅니다. 지급은 $5부터 Tremendous를 통해 이루어지며 PayPal, Cash App, Venmo, 선불 카드, 기프트 카드 또는 일부 지역에서는 은행 계좌로 받습니다.\n"
+  source: "b00e75f427e5"
+trees-app.short_description:
+  text: "대역폭 공유 앱 - 데스크톱 $0.10/GB, Tremendous를 통해 최소 $5"
+  source: "90ef2a69e45d"
+trees-app.earnings.notes:
+  text: "도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10이며, 수익은 인터넷 속도와 지역의 수요에 따라 달라집니다. 이 요율이면 한 달 $3은 30 GB에 해당합니다. 사이트의 llms.txt는 기기당 한 달 $10-30을 주장하는데, 공개된 요율로는 한 달에 100-300 GB가 필요합니다. 자체 플릿에서 측정하지 않았습니다. 일부 Google Play 리뷰어는 한 달에 $7처럼 이 상한보다 많은 금액을 보고하지만, 그 수치에는 $2 가입 보너스와 추천 수익이 포함되었을 수 있습니다."
+  source: "10851ce5b7a4"
+trees-app.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+trees-app.cashout.notes:
+  text: "잔액이 $5에 도달하면 앱이나 Trees App 대시보드의 Balance 페이지에서 현금 인출을 요청하십시오. Trees App은 첫 요청을 수동으로 검토하며 영업일 기준 1-3일이 걸립니다. 이후 요청은 보통 즉시 또는 24시간 이내에 처리됩니다. 지급은 \"Trees App via Tremendous\"가 보내는 Tremendous 이메일로 옵니다. Redeem을 클릭하고 PayPal, Cash App, Venmo, 선불 카드, 기프트 카드 또는 일부 지역에서는 은행 송금을 선택하십시오. 처리 수수료가 부과됩니다. 수수료는 고정되어 있지 않고 방법과 지역에 따라 다르며, 확정하기 전에 Tremendous가 보여 줍니다."
+  source: "3ab34951f76a"
+trees-app.payout.notes:
+  text: "잔액은 Trees Research Inc.가 보관하며, 요청 시 Tremendous를 통해 USD로 지급합니다. 지갑 주소가 없으므로 표시할 온체인 잔액이 없습니다."
+  source: "e39dffc5ab9c"
+trees-app.referral.bonus.referrer:
+  text: "추천받은 사용자가 버는 금액의 10%를 평생, 그리고 추천받은 사용자가 처음 현금 인출할 때 $2"
+  source: "93bdb1a0ede9"
+trees-app.referral.bonus.referee:
+  text: "$2 가입 보너스"
+  source: "c3a99b6ac7da"
+trees-app.disclosure.sells:
+  text: "대역폭. Trees Research Inc.는 이를 계열사인 Proxidize Ltd에 판매하고, Proxidize Ltd는 시장 조사, 가격 비교, 검색 결과 모니터링 같은 용도로 기업 고객에게 접근 권한을 재판매합니다."
+  source: "fe7fd75e4e5d"
+trees-app.disclosure.third_party_traffic:
+  text: "예. 사용자의 기기가 프록시 네트워크의 노드가 되며, 웹사이트에는 Proxidize 고객의 트래픽이 사용자의 IP 주소에서 오는 것으로 보입니다."
+  source: "fe752c693600"
+trees-app.disclosure.data_collected:
+  text: "이메일, 로그인 토큰, 지급 방법, 추천 코드. 기기 모델, 운영 체제, 고유 기기 식별자, IP 주소, MAC 주소, 연결 지표. 세션 시간, 충돌 로그, 진단 정보. 공인 IP와 가명 계정 ID(예: 해시된 이메일)는 Proxidize Ltd로 전달되며, 개인정보 처리방침에 따르면 미국 주법은 이를 개인정보 판매로 볼 수 있습니다. 법적 이름, 생년월일, 주소, 세금 및 정부 발급 신분증 정보는 필요한 경우 수집됩니다."
+  source: "2dee1894a60a"
+trees-app.disclosure.isp_risk:
+  text: "실제로 있습니다. 고객 트래픽이 사용자의 IP로 나가므로 웹사이트가 사용자를 차단하거나 보안 확인을 표시할 수 있고, ISP가 남용 통지를 보낼 수 있습니다. 약관은 일부 ISP, 집주인, 고용주가 대역폭 공유나 프록시 사용을 제한한다고 경고하며, 그 규칙을 지킬 책임을 사용자에게 둡니다."
+  source: "2d283e116ab6"
+trees-app.disclosure.account_rules:
+  text: "1인당 계정 하나, 18세 이상. 다른 사람을 위한 계정, 중복 계정, 계정 공유나 판매는 금지됩니다. 한 계정으로 여러 기기를 실행할 수 있지만, 네트워크(IP 주소)당 한 기기만 수익을 냅니다. 자기 추천, 봇, 추천용으로 구매한 계정은 금지됩니다. 기기는 본인 소유이거나 본인이 관리하는 것이어야 합니다. 약관은 위치, 신원, 기기 또는 트래픽을 속이는 데 쓰이는 VPN, 가상 머신, 에뮬레이터, 디바이스 팜, 자동화 도구를 금지합니다. 자동 수령할 것은 없습니다. 현금 인출은 매번 직접 요청합니다."
+  source: "839cb17f6c30"
+trees-app.rating.cons.0.text:
+  text: "출금할 때마다 처리 수수료가 부과되며, 수수료는 고정되어 있지 않고 방법과 지역에 따라 다릅니다."
+  source: "5f15c81d3709"
+trees-app.rating.cons.1.text:
+  text: "첫 현금 인출은 수동으로 검토되며 영업일 기준 1-3일이 걸립니다."
+  source: "ca0199615ecf"
+trees-app.rating.cons.2.text:
+  text: "약관에 따르면 Trees App은 오류, 사기, 무효한 활동, 조작 또는 약관 위반이 있으면 보상을 보류, 취소 또는 몰수할 수 있습니다."
+  source: "c5c494bae662"
+trees-app.rating.cons.3.text:
+  text: "약관은 기기나 위치를 속이는 데 쓰이는 VPN, 가상 머신, 에뮬레이터, 디바이스 팜, 자동화 도구를 금지합니다."
+  source: "955127860665"
+trees-app.rating.cons.4.text:
+  text: "도움말 센터에 따르면 각 기기는 서로 다른 네트워크(IP 주소)에 있어야 하므로, 네트워크당 한 기기만 작동합니다."
+  source: "83ebe5411a98"
+trees-app.rating.cons.5.text:
+  text: "약관에 따르면 Trees App은 고객 확인과 요청 기록을 사용하지만, Proxidize의 고객을 어떻게 확인하는지는 밝히지 않습니다."
+  source: "7979c9e8ae4b"
+trees-app.rating.cons.6.text:
+  text: "개인정보 처리방침은 기기 식별자와 MAC 주소를 명시하고, 사용자의 IP와 해시된 계정 ID를 Proxidize Ltd로 보내며, 미국 주법이 이를 개인정보 판매로 볼 수 있다고 밝힙니다."
+  source: "bf596cb2435b"
+trees-app.rating.cons.7.text:
+  text: "약관은 지급을 위해 합리적으로 요청되는 신원 또는 세금 정보를 제출하도록 요구합니다."
+  source: "c8d9ab22da77"
+trees-app.rating.cons.8.text:
+  text: "개인정보 처리방침은 필요한 경우 정부 발급 신분증 정보와 제재 대상 심사를 명시합니다."
+  source: "fe2e4895f99b"
+trees-app.rating.cons.9.text:
+  text: "사이트의 llms.txt는 기기당 한 달 $10-30을 주장합니다. 도움말 센터의 $0.10/GB 요율로는 한 달에 100-300 GB를 공유해야 합니다."
+  source: "8aeacd01f0d0"
+trees-app.rating.cons.10.text:
+  text: "여러 Google Play 리뷰어는 첫 현금 인출 후나 최소 금액 $5에 가까워지면 수익이 크게 줄어든다고 말합니다."
+  source: "d6ad2f615282"
+trees-app.rating.cons.11.text:
+  text: "Trees App 도메인은 2025년 3월에 등록되었습니다."
+  source: "b00e85daf867"
+trees-app.rating.pros.0.text:
+  text: "여러 Google Play 리뷰어가 2026년 7월에서 12월 사이에 현금 인출을 했다고 말합니다. 예: \"already cashed out 7 bucks in one month\"(11월 2일), \"made $5 in three days and cashed out\"(7월 18일)."
+  source: "1ea300be239d"
+trees-app.rating.pros.1.text:
+  text: "지역에 따라 PayPal, 은행 계좌 또는 기프트 카드로 받을 수 있습니다."
+  source: "b6f4d11d7143"
+trees-app.rating.pros.2.text:
+  text: "약관은 구매자인 Proxidize Ltd와 그 고객의 용도(시장 조사, 가격 비교, 검색 결과 모니터링 등)를 명시합니다."
+  source: "d4b4cac00086"
+trees-app.rating.pros.3.text:
+  text: "약관은 운영자를 뉴욕에 주소를 둔 델라웨어 법인 Trees Research Inc.로 명시합니다."
+  source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "출금은 $5부터 가능합니다."
+  source: "a05ba8be0bae"

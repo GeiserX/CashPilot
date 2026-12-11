@@ -25,6 +25,8 @@ import time
 
 from fastapi import FastAPI, Request
 
+from app import base_path
+
 logger = logging.getLogger(__name__)
 
 METRICS_ENABLED = os.getenv("CASHPILOT_METRICS_ENABLED", "").lower() in ("1", "true", "yes")
@@ -310,11 +312,15 @@ def setup(app: FastAPI) -> None:
 
     class _MetricsMiddleware(BaseHTTPMiddleware):
         async def dispatch(self, request, call_next):
-            if request.url.path == "/metrics":
+            # The route path: under a proxy's prefix the browser's path carries
+            # the prefix (Home Assistant's ingress token), which must not become
+            # a label, and /static/{file} must still collapse.
+            route = base_path.route_path(request)
+            if route == "/metrics":
                 return await call_next(request)
 
             method = request.method
-            path = _normalize_path(request.url.path)
+            path = _normalize_path(route)
 
             _metrics["http_requests_in_progress"].labels(method=method).inc()
             start = time.time()

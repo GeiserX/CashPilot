@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Website:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -43,7 +43,7 @@ Meld je aan bij [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Open de link en l
 
 ### 2. Haal je inloggegevens op { #2-get-your-credentials }
 
-Nadat je je in stap 1 hebt aangemeld, is je **User ID** (Gebruikers-ID) zichtbaar in het dashboard op `lk.proxylite.ru`. Het is een numerieke ID (bijvoorbeeld `521465`).
+Nadat je je in stap 1 hebt aangemeld, is je **User ID** (Gebruikers-ID) zichtbaar in je ProxyLite-dashboard. Het is een numerieke ID (bijvoorbeeld `521465`).
 
 ### 3. Rol uit met CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ Open in de web-UI van CashPilotClub **Catalog** (Catalogus) en klik op **Add** (
 
 | Variabele | Label | Vereist | Geheim | Beschrijving |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | Ja | Nee | Je ProxyLite-account-ID (na registratie te vinden in het dashboard op lk.proxylite.ru) |
+| `USER_ID` | User ID | Ja | Nee | Je ProxyLite-account-ID (na registratie te zien in je ProxyLite-dashboard) |
