@@ -24,13 +24,13 @@ If you track a mining pool, use the readings as a starting point for its **Wall 
 | --- | --- | --- |
 | Bitaxe with AxeOS | Current and, when available, one-hour average | DC power at the board, chip and regulator temperatures |
 | NerdQaxe with an AxeOS-compatible API | Current and, when available, one-hour average | Board power and maximum chip temperature |
-| Stock Antminer (bmminer) | Current and average | Neither field is available from the commands CashPilot uses |
+| Stock Antminer (bmminer) | Current and average | Neither field is available from the commands CashPilotClub uses |
 | Whatsminer API v2 | Current and average when available | Power and temperature from the summary when available |
-| Avalon | Average and any current reading the summary includes | CashPilot skips firmware-specific power and temperature fields |
-| Braiins OS with legacy cgminer API | Current and average when available | CashPilot skips the tuner and authenticated APIs |
+| Avalon | Average and any current reading the summary includes | CashPilotClub skips firmware-specific power and temperature fields |
+| Braiins OS with legacy cgminer API | Current and average when available | CashPilotClub skips the tuner and authenticated APIs |
 
 AxeOS serves `GET /api/system/info` on the local network. It can return HTTP 401 for a worker connecting from outside RFC1918, for example over Tailscale without a subnet router that rewrites the source.
 
-For cgminer, enable `--api-listen` and allow the worker to connect. Use `--api-network` for network access and `--api-allow` to limit who can connect. Use read-only access and leave off the `W:` group. CashPilot sends only `summary` and `pools`. The worker displays an active pool only when the device identifies it as active.
+For cgminer, enable `--api-listen` and allow the worker to connect. Use `--api-network` for network access and `--api-allow` to limit who can connect. Use read-only access and leave off the `W:` group. CashPilotClub sends only `summary` and `pools`. The worker displays an active pool only when the device identifies it as active.
 
-On Whatsminer, enable the API in WhatsMinerTool. CashPilot supports the legacy v2 API. Whatsminer API v3 on port 4433 and Braiins APIs that require sign-in are outside this feature.
+On Whatsminer, enable the API in WhatsMinerTool. CashPilotClub supports the legacy v2 API. Whatsminer API v3 on port 4433 and Braiins APIs that require sign-in are outside this feature.
