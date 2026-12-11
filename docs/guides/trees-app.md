@@ -8,7 +8,7 @@
 
 ## Description
 
-Not proven yet: the only payout reports we found are app-store reviews. Trees App pays for the internet bandwidth your device shares while its app runs. Its help centre gives $0.10 per GB shared on a desktop. Trees Research Inc. sells that bandwidth to its affiliate Proxidize Ltd, which resells it for market research, price comparison and search-results monitoring, and it funds tree planting from qualifying sharing. There is no Docker image and no Linux client, so CashPilotClub cannot deploy it: you install the Windows, macOS or Android app yourself. Only one device per network (IP address) earns. Payouts go through Tremendous from $5, to PayPal, Cash App, Venmo, prepaid cards, gift cards or, in some regions, a bank account.
+App-store reviewers report payouts, and we have yet to receive one ourselves. Trees App pays for the internet bandwidth your device shares while its app runs. Its help centre gives $0.10 per GB shared on a desktop. Trees Research Inc. sells that bandwidth to its affiliate Proxidize Ltd, which resells it for market research, price comparison and search-results monitoring, and it funds tree planting from qualifying sharing. There is no Docker image and no Linux client, so CashPilotClub cannot deploy it: you install the Windows, macOS or Android app yourself. Only one device per network (IP address) earns. Payouts go through Tremendous from $5, to PayPal, Cash App, Venmo, prepaid cards, gift cards or, in some regions, a bank account.
 
 ## Earning Estimates
 
@@ -59,7 +59,7 @@ Each withdrawal pays a processing fee. It is not fixed: it depends on the method
 
 ## Cautions
 
-- **Not proven yet.** The only payout reports we found are app-store reviews. Many Google Play reviewers say they cashed out, but we have no payout of our own and found no independent report.
+- **Payout reports.** Many Google Play reviewers report cash-outs, and we have yet to receive a payout ourselves.
 - **Virtual machines.** The terms ban VPNs, virtual machines, emulators, device farms and automated tools used to misrepresent your location, identity, device or traffic. Run it on a real device on your own home connection.
 - **One account per person.** No duplicate accounts, no accounts for someone else, and no self-referrals.
 - **Your IP carries other people's traffic.** Trees Research Inc. sells your bandwidth to its affiliate Proxidize Ltd, a proxy reseller. Websites may block your IP or show you security challenges, and your ISP may send abuse notices. Check your ISP's and landlord's rules on bandwidth sharing first.

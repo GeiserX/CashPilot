@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import errno
 import json
+from html import unescape
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from fastapi.testclient import TestClient
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
-from app import isolation_check, ratings
+from app import catalog, isolation_check, ratings
+from app.main import app
 from app.routers import auth as auth_router
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +98,23 @@ class TestOnboardingSignupProviders:
         assert result[1]["grade"] == "D"
         assert result[1]["signup_url"] == "https://high.example.com/r/REF1"
         assert result[1]["referee_bonus"] == "$5 bonus"
+
+    @pytest.mark.parametrize("has_translation", [True, False], ids=["translated", "english-fallback"])
+    def test_onboarding_referee_bonus_uses_request_locale(self, monkeypatch, has_translation):
+        monkeypatch.setattr("app.database.has_any_users", AsyncMock(return_value=False))
+        key = "titan.referral.bonus.referee"
+        english = catalog.get_service("titan")["referral"]["bonus"]["referee"]
+        japanese_table = catalog._i18n_table("ja")
+        japanese = japanese_table[key][0]
+        assert japanese != english
+        if not has_translation:
+            monkeypatch.setitem(catalog._i18n_tables, "ja", {k: v for k, v in japanese_table.items() if k != key})
+
+        response = TestClient(app).get("/onboarding", headers={"Accept-Language": "ja"}, follow_redirects=False)
+
+        assert response.status_code == 200
+        assert '<html lang="ja"' in response.text
+        assert (japanese if has_translation else english) in unescape(response.text)
 
     def test_onboarding_template_renders_provider_bonus(self):
         env = Environment(

@@ -364,7 +364,7 @@ async def do_logout(request: Request):
     return auth_module.clear_session_cookie(response, request)
 
 
-def onboarding_signup_providers() -> list[dict[str, object]]:
+def onboarding_signup_providers(locale: str | None = None) -> list[dict[str, object]]:
     """Active/beta account-based providers for first-run onboarding, ordered by
     measured fit and safety (rating grade, score, fewer unknowns, name) — never
     by referral commission or catalog priority.
@@ -396,7 +396,10 @@ def onboarding_signup_providers() -> list[dict[str, object]]:
 
         has_referral = bool(ref.get("code") and ref.get("signup_url"))
         bonus = ref.get("bonus") if isinstance(ref.get("bonus"), dict) else {}
-        referee_bonus = str(bonus.get("referee") or "").strip() if has_referral else ""
+        referee_bonus = str(bonus.get("referee") or "") if has_referral else ""
+        if referee_bonus:
+            key = f"{svc.get('slug')}.referral.bonus.referee"
+            referee_bonus = catalog.translate(key, referee_bonus, locale).strip()
 
         sort_key = (not rated, grade_idx, -score, unknowns, str(svc.get("name") or svc.get("slug") or "").lower())
         ranked.append(
@@ -424,5 +427,5 @@ async def page_onboarding(request: Request):
     return deps.templates.TemplateResponse(
         request,
         "onboarding.html",
-        {"providers": onboarding_signup_providers()},
+        {"providers": onboarding_signup_providers(i18n.current())},
     )
