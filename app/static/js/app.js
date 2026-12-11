@@ -460,6 +460,9 @@ const CP = (() => {
   // Sort state — persisted across re-renders
   let _sortCol = 'name';
   let _sortAsc = true;
+  // The column whose sort button had the focus when it sorted, so the redrawn
+  // table can give it back.
+  let _sortRefocus = null;
 
   function detectDefaultCurrency() {
     const locale = navigator.language || 'en-US';
@@ -2306,7 +2309,12 @@ const CP = (() => {
           ? '<span class="sort-indicator active">&#9650;</span>'
           : '<span class="sort-indicator active">&#9660;</span>';
       };
-      const sortTh = (col, label, cls) => `<th class="sortable ${cls}" data-sort="${col}">${label}${sortIcon(col)}</th>`;
+      // The sort control is a button inside the header, so Tab reaches it and
+      // Enter or Space sorts; aria-sort tells a screen reader the order.
+      const sortTh = (col, label, cls) => {
+        const order = _sortCol !== col ? '' : ` aria-sort="${_sortAsc ? 'ascending' : 'descending'}"`;
+        return `<th class="sortable ${cls}" data-sort="${col}"${order}><button type="button" class="sort-btn">${label}${sortIcon(col)}</button></th>`;
+      };
 
       container.innerHTML = `
         <table class="breakdown-table">
@@ -2338,9 +2346,17 @@ const CP = (() => {
             _sortCol = col;
             _sortAsc = col === 'name' || col === 'status'; // text cols default A-Z, numeric cols default highest-first
           }
+          // The table is drawn again, so a keyboard user's focus goes back to
+          // the same header rather than to the top of the page.
+          _sortRefocus = th.contains(document.activeElement) ? col : null;
           loadServicesTable();
         });
       });
+      if (_sortRefocus) {
+        const again = container.querySelector(`th.sortable[data-sort="${_sortRefocus}"] .sort-btn`);
+        _sortRefocus = null;
+        if (again) again.focus();
+      }
 
       // Restore expanded state
       expandedSlugs.forEach(slug => {

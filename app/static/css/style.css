@@ -328,6 +328,13 @@ img { max-width: 100%; }
 .notify-dropdown.open {
   display: block;
 }
+/* On a phone the avatar sits right of the bell, so a 360 px panel hung from
+   the bell ran off the left of the window: 84 px of it at 320 px. Under
+   480 px the panel hangs from the top bar instead, 8 px in from each side. */
+@media (max-width: 480px) {
+  .topbar-notifications { position: static; }
+  .notify-dropdown { left: 8px; right: 8px; width: auto; }
+}
 .notify-header {
   border-bottom: 1px solid var(--border-color);
   font-size: var(--fs-2);
@@ -762,12 +769,17 @@ img { max-width: 100%; }
   justify-content: center;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--transition);
+  /* Hidden, not only transparent: a closed dialog's buttons and fields were
+     still in the Tab order. It hides once the fade-out ends. */
+  visibility: hidden;
+  transition: opacity var(--transition), visibility 0s linear var(--transition);
   background: rgba(0, 0, 0, 0.62);
 }
 .modal-overlay.open {
   opacity: 1;
   pointer-events: auto;
+  visibility: visible;
+  transition: opacity var(--transition);
 }
 
 .modal {
@@ -1018,9 +1030,23 @@ img { max-width: 100%; }
   vertical-align: middle;
   opacity: 0;
 }
-.breakdown-table th.sortable:hover .sort-indicator:not(.active) {
+.breakdown-table th.sortable:hover .sort-indicator:not(.active),
+.breakdown-table .sort-btn:focus-visible .sort-indicator:not(.active) {
   opacity: 0.3;
   content: '\25B2';
+}
+/* The sort control is a button, so the keyboard reaches it. It looks like the
+   header text it sits in. */
+.breakdown-table .sort-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  white-space: inherit;
+  cursor: pointer;
 }
 .sort-indicator.active { opacity: 0.8; color: var(--text-primary); }
 

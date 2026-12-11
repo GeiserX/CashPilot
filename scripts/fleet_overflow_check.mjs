@@ -504,10 +504,43 @@ async function main() {
     await evaluate("document.querySelector('.avatar-dropdown').classList.remove('open')");
   }
 
+  // The alerts panel, open on a phone. It hung 360 px wide from the bell, so
+  // at 320 px it started 84 px left of the window: off screen, not scrolling,
+  // which the page checks above cannot see.
+  await send("Page.navigate", { url: `${BASE}/` });
+  await waitFor(`document.readyState === 'complete' && !!document.querySelector('#notify-list .notify-item')`);
+  for (const w of [320, 340, 360, 375, 480, 481, 768]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
+    await evaluate("document.querySelector('#notify-dropdown').classList.contains('open') || document.getElementById('notify-toggle').click()");
+    await waitFor("document.querySelector('#notify-dropdown').classList.contains('open')");
+    await sleep(200);
+    const r = await evaluate(MEASURE("#notify-dropdown"));
+    const panel = await evaluate(`(() => {
+      const b = document.querySelector('#notify-dropdown').getBoundingClientRect();
+      return { left: b.left, right: b.right, width: b.width, vw: document.documentElement.clientWidth };
+    })()`);
+    // A long alert line ends in an ellipsis on purpose (style.css,
+    // .notify-item-msg), so cut-off text is not counted here. The panel
+    // itself must sit inside the window and keep a readable width.
+    const ok = r.scrollWidth <= r.clientWidth && !r.past.length
+      && panel.left >= 0 && panel.right <= panel.vw + 1 && panel.width >= Math.min(300, panel.vw - 16);
+    checked++;
+    if (!ok) failures++;
+    console.log(`${ok ? "ok  " : "FAIL"}  alerts panel open    ${String(w).padStart(4)} px  panel ${Math.round(panel.left)}..${Math.round(panel.right)} of ${panel.vw}  past the edge ${r.past.length}`);
+    if (!ok) for (const x of r.past) console.log(`        ${x}`);
+    if (SHOTS) {
+      const shot = await send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: w, height: 520, scale: 1 } });
+      fs.writeFileSync(`${SHOTS}/alerts-${w}.png`, Buffer.from(shot.data, "base64"));
+    }
+    await evaluate("document.getElementById('notify-toggle').click()");
+  }
+
   console.log(`theme ${THEME}: ${checked} page widths checked, ${rows} boxes on /fleet (${FIXTURE_WORKERS.length} long-name fixtures, one isolation report), ${failures} overflowing`);
   failures += controlFailures;
   if (THEME === "dark") {
     failures += await checkAlertActions();
+    failures += await checkSortKeyboard();
   }
   await fetch(`${CDP}/json/close/${target.id}`).catch(() => {});
   process.exit(failures ? 1 : 0);
@@ -628,6 +661,87 @@ async function checkAlertActions() {
       console.error(`FAIL  ${label}: ${error.message} (${JSON.stringify(state)})`);
     }
   }
+  return failures;
+}
+
+// The services table sorts from the keyboard: Tab reaches a column's sort
+// control, Enter and Space sort by it, and the focus stays on that control
+// when the table is drawn again. The headers were bare <th> elements with a
+// click handler, so a keyboard could not sort at all. And Tab never stops in
+// a closed dialog: they were only transparent, so Tab walked through the
+// buttons and fields of every dialog on the page.
+async function checkSortKeyboard() {
+  await send("Fetch.disable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: `${BASE}/` });
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('#services-table-container .breakdown-table')");
+  const key = async (name) => {
+    const keys = { Tab: ["Tab", 9, ""], Enter: ["Enter", 13, "\r"], Space: [" ", 32, " "] };
+    const [k, code, text] = keys[name];
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: name, windowsVirtualKeyCode: code, text });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: name, windowsVirtualKeyCode: code });
+  };
+  const focused = `(() => {
+    const th = document.activeElement && document.activeElement.closest && document.activeElement.closest('#services-table-container th.sortable');
+    return th ? th.dataset.sort : null;
+  })()`;
+  const order = (col) => `document.querySelector('#services-table-container th.sortable[data-sort="' + ${JSON.stringify(col)} + '"]')?.getAttribute('aria-sort') || 'none'`;
+  const firstRow = "document.querySelector('#services-table-container .breakdown-row')?.dataset.slug";
+  let failures = 0;
+  const step = async (label, fn) => {
+    try { await fn(); console.log(`ok    ${label}`); } catch (error) { failures++; console.error(`FAIL  ${label}: ${error.message}`); }
+  };
+  let col = null;
+  await step("Tab reaches a sort control of the services table", async () => {
+    await evaluate("document.activeElement && document.activeElement.blur(), window.scrollTo(0, 0)");
+    for (let i = 0; i < 200 && !col; i++) { await key("Tab"); col = await evaluate(focused); }
+    if (!col) throw new Error("200 presses of Tab never reached a sort control");
+  });
+  if (!col) return failures;
+  await step(`Enter sorts by "${col}" and keeps the focus there`, async () => {
+    const before = await evaluate(order(col));
+    const rowBefore = await evaluate(firstRow);
+    await key("Enter");
+    await waitFor(`(${order(col)}) !== ${JSON.stringify(before)} && (${order(col)}) !== 'none'`, 5000)
+      .catch(() => { throw new Error(`aria-sort stayed "${before}"`); });
+    await waitFor(`${focused} === ${JSON.stringify(col)}`, 3000)
+      .catch(async () => { throw new Error(`focus went to ${await evaluate("document.activeElement?.outerHTML.slice(0, 80)")}`); });
+    if (before !== "none") {
+      // Reversing a sort must also reverse the rows.
+      await waitFor(`${firstRow} !== ${JSON.stringify(rowBefore)}`, 3000)
+        .catch(() => { throw new Error(`the first row stayed ${rowBefore}`); });
+    }
+  });
+  await step(`Space sorts by "${col}" again`, async () => {
+    const before = await evaluate(order(col));
+    await key("Space");
+    await waitFor(`(${order(col)}) !== ${JSON.stringify(before)} && (${order(col)}) !== 'none'`, 5000)
+      .catch(() => { throw new Error(`aria-sort stayed "${before}"`); });
+  });
+  await step("Tab to the next column and Enter sorts by it alone", async () => {
+    await key("Tab");
+    const next = await evaluate(focused);
+    if (!next || next === col) throw new Error(`Tab went to ${next} instead of the next column`);
+    await key("Enter");
+    await waitFor(`(${order(next)}) !== 'none' && (${order(col)}) === 'none'`, 5000)
+      .catch(async () => { throw new Error(`${next} is ${await evaluate(order(next))}, ${col} is ${await evaluate(order(col))}`); });
+  });
+  await step("Tab never stops inside a closed dialog", async () => {
+    await send("Page.navigate", { url: `${BASE}/` });
+    await waitFor("document.readyState === 'complete' && !!document.querySelector('#services-table-container .breakdown-table')");
+    const closed = `(() => {
+      const a = document.activeElement;
+      const dialog = a && a.closest && a.closest('.modal-overlay:not(.open)');
+      return dialog ? (dialog.id || 'a dialog') + ' ' + a.tagName.toLowerCase() + (a.id ? '#' + a.id : '') : null;
+    })()`;
+    const hits = new Set();
+    for (let i = 0; i < 150; i++) {
+      await key("Tab");
+      const hit = await evaluate(closed);
+      if (hit) hits.add(hit);
+    }
+    if (hits.size) throw new Error(`focus went into ${[...hits].slice(0, 5).join(", ")}`);
+  });
   return failures;
 }
 
