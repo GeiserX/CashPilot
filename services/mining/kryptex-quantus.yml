@@ -132,7 +132,6 @@ rating:
   - text: Kryptex keeps 3% of Quantus rewards as its pool fee.
     criterion: payout_terms
     kind: terms
-    source: https://pool.kryptex.com/en/qtc
     checked_on: "2026-11-28"
   - text: KRig publishes release binaries without source code in its release repository.
     criterion: privacy
@@ -153,7 +152,7 @@ rating:
   - text: KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://pool.kryptex.com/en/qtc
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quantus.md
     checked_on: "2026-11-28"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks

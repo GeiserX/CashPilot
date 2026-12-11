@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publiceert een Docker-image en een Compose-bestand voor zijn BEACON-node."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit is een dienst voor het delen van bandbreedte die uitbetaalt via PayPal en cryptovaluta. Er is geen officiële Docker-image; de Windows-desktopapp en de Android-app zijn de clients. De dienst staat op bytebenefit.io -- het oude domein bytebenefit.com is opgegeven en staat geparkeerd op een marktplaats, en daarom werd de dienst hier ooit als dood gemarkeerd.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit is een dienst voor het delen van bandbreedte die uitbetaalt via PayPal en cryptovaluta. Er is geen officiële Docker-image; de Windows-desktopapp en de Android-app zijn de clients.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Bandbreedte delen - uitbetaling via PayPal/cryptovaluta, desktop-/Android-app"
   source: "dac3dc1a1dfa"
@@ -302,8 +302,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit noemt Saler Pte. Ltd. als exploitant."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Met Bytelixir verdien je passief inkomen door ongebruikte internetbandbreedte te delen. Ondersteunt alleen Windows en Android — volgens de officiële FAQ is er geen Linux- of Docker-client gepland, wordt iOS niet ondersteund en is macOS niet beschikbaar. De inkomsten hangen sterk af van je locatie. Webdashboard op dash.bytelixir.com om alles te volgen. Geen Docker-image beschikbaar.\n"
-  source: "2ec58eb10494"
+  text: "Met Bytelixir verdien je passief inkomen door ongebruikte internetbandbreedte te delen. Ondersteunt alleen Windows en Android — volgens de officiële FAQ is er geen Linux- of Docker-client gepland, wordt iOS niet ondersteund en is macOS niet beschikbaar. De inkomsten hangen sterk af van je locatie. Volg je inkomsten in het Bytelixir-dashboard. Geen Docker-image beschikbaar.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Bandbreedte delen - alleen Windows + Android"
   source: "071f817595d7"
@@ -317,11 +317,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF-token"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Log in op <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>, druk op F12 → Application → klap <b>Cookies</b> open in de linkerzijbalk → klik op het subitem <code>https://dash.bytelixir.com</code> → zoek in de cookielijst rechts <code>bytelixir_session</code> → kopieer de Value (een lange JWT die begint met eyJ)"
-  source: "e555d739498a"
+  text: "Log in op het Bytelixir-dashboard, druk op F12 → Application → klap <b>Cookies</b> open in de linkerzijbalk → klik op de vermelding voor Bytelixir → zoek in de cookielijst rechts <code>bytelixir_session</code> → kopieer de Value (een lange JWT die begint met eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "Op dezelfde plek (Cookies → <code>https://dash.bytelixir.com</code>) → zoek de cookie met de naam <code>remember_web_...</code> → kopieer de Value (optioneel, verlengt de levensduur van de sessie)"
-  source: "af3d0da7126a"
+  text: "Op dezelfde plek (Cookies → de vermelding voor Bytelixir) → zoek de cookie met de naam <code>remember_web_...</code> → kopieer de Value (optioneel, verlengt de levensduur van de sessie)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Op dezelfde plek → zoek <code>XSRF-TOKEN</code> → kopieer de Value (optioneel)"
   source: "e638c59de75d"
@@ -338,8 +338,8 @@ bytelixir.payout.notes:
   text: "Het saldo wordt door Bytelixir aangehouden; het walletadres typ je bij elke uitbetalingsaanvraag in en wordt nooit in de container opgeslagen."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Log in op <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>met Remember Me aangevinkt</b>, druk op F12 → Application → klap <b>Cookies</b> open in de linkerzijbalk → klik op <code>https://dash.bytelixir.com</code> en kopieer dan drie waarden: <b>bytelixir_session</b>, <b>remember_web_…</b> (de lange die met dat voorvoegsel begint) en <b>XSRF-TOKEN</b>. De sessiecookie alleen verloopt ongeveer twee uur nadat je hem kopieert, waardoor het uitlezen dezelfde middag stopt; de remember_web-cookie blijft een jaar geldig en zorgt ervoor dat het blijft werken."
-  source: "5a3362c1c9fa"
+  text: "Log in op het Bytelixir-dashboard <b>met Remember Me aangevinkt</b>, druk op F12 → Application → klap <b>Cookies</b> open in de linkerzijbalk → klik op de vermelding voor Bytelixir en kopieer dan drie waarden: <b>bytelixir_session</b>, <b>remember_web_…</b> (de lange die met dat voorvoegsel begint) en <b>XSRF-TOKEN</b>. De sessiecookie alleen verloopt ongeveer twee uur nadat je hem kopieert, waardoor het uitlezen dezelfde middag stopt; de remember_web-cookie blijft een jaar geldig en zorgt ervoor dat het blijft werken."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "Levenslang 50% van hun winst"
   source: "04db04d249f2"
@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Node-UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Je EarnApp-node-ID: sdk-node- gevolgd door 32 hexadecimale tekens in kleine letters, zoals 'earnapp showid' het toont. Koppel hem na het uitrollen één keer door https://earnapp.com/r/ gevolgd door deze UUID te openen terwijl je bij EarnApp bent ingelogd; een niet-gekoppelde node verdient wel, maar er komt niets op je saldo"
-  source: "8338c981f36e"
+  text: "Node-ID uit 'earnapp showid' (sdk-node- gevolgd door 32 hexadecimale tekens in kleine letters). Log na het uitrollen in bij EarnApp en open het adres uit het containerlog om het apparaat te koppelen. Zie je het adres niet, vraag dan de CashPilot-eigenaar om de node te koppelen. De inkomsten komen op je saldo zodra de node is gekoppeld."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp kan zijn servers steeds niet bereiken en herstart telkens, waardoor hij weinig of niets verdient. Herstart deze kopie; als het blijft gebeuren, controleer dan de internetverbinding van deze machine."
   source: "5a0ef895b7d5"
@@ -584,8 +584,8 @@ earnapp.payout.notes:
   text: "Het saldo wordt door EarnApp aangehouden; ingewisseld via Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Log in op <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, druk op F12 → Application → Cookies en kopieer de waarde van <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Log in op het EarnApp-dashboard, druk op F12 → Application → Cookies en kopieer de waarde van <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "Levenslang 10% van hun inkomsten, bovenop die van hen uitbetaald"
   source: "981b8c4109b7"
@@ -653,8 +653,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API-sleutel"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Log in op <a href=\"https://app.earn.fm\">app.earn.fm</a> → klik op je profielpictogram (rechtsboven) → Account Settings → kopieer de API Key (UUID-formaat)"
-  source: "ffda6d89eec7"
+  text: "Log in op het Earn.fm-dashboard → klik op je profielpictogram (rechtsboven) → Account Settings → kopieer de API Key (UUID-formaat)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Relatief nieuw platform. De inkomsten verschillen per locatie en beschikbare bandbreedte."
   source: "8fc36f3ab110"
@@ -668,8 +668,8 @@ earnfm.payout.notes:
   text: "Het saldo wordt door Earn.fm aangehouden; opgenomen op aanvraag."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Earn.fm-account (dezelfde als de login op <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Gebruik het e-mailadres en wachtwoord van je Earn.fm-account."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "Levenslang 10% van hun inkomsten"
   source: "f0262d54b65c"
@@ -872,8 +872,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Toegangstoken"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Log in op <a href=\"https://app.grass.io\">app.grass.io</a>, druk op F12 → Application → Local Storage → klik op <code>https://app.grass.io</code> → kopieer de waarde van <code>token</code>"
-  source: "635dbccffc75"
+  text: "Log in op het Grass-dashboard, druk op F12 → Application → Local Storage → klik op de vermelding voor Grass → kopieer de waarde van <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Grass-punten bepalen je aandeel in de periodieke beloningen. Verdien punten met de browserextensie of app."
   source: "66ac1fbd78c3"
@@ -881,14 +881,14 @@ grass.payment.frequency:
   text: "Airdrop per epoch"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Beloningen komen als periodieke uitkeringen die je op het Grass-dashboard claimt. De Stage 2-uitkering (activiteit van oktober 2024 tot juni 2026) wordt in USDC betaald: claim die op app.grass.io/dashboard uiterlijk op 22 januari 2027, of eerder als alle toewijzingen al eerder zijn geclaimd. Grass houdt niet-geclaimde beloningen."
-  source: "b46ff0a210b4"
+  text: "Beloningen komen als periodieke uitkeringen die je op het Grass-dashboard claimt. De Stage 2-uitkering (activiteit van oktober 2024 tot juni 2026) wordt in USDC betaald: claim die op het Grass-dashboard uiterlijk op 22 januari 2027, of eerder als alle toewijzingen al eerder zijn geclaimd. Grass houdt niet-geclaimde beloningen."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "Je spaart punten. Claim de USDC voor fase 2 in het Grass-dashboard. Eerdere uitkeringen waren in GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Log in op <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, druk op F12 → Application → Local Storage en kopieer de waarde van <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Log in op het Grass-dashboard, druk op F12 → Application → Local Storage en kopieer de waarde van <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% van de uptimepunten van directe doorverwijzingen, 10% op het tweede niveau, 5% op het derde"
   source: "6f5f70c2d5cd"
@@ -899,8 +899,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass houdt elke Stage 2-toewijzing die niet uiterlijk op 22 jan 2027 is geclaimd, en de periode kan eerder sluiten zodra alle toewijzingen zijn geclaimd."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Log in op app.grass.io met het account dat je in Stage 2 gebruikte, activeer de Grass Wallet, open het tabblad Allocation en bevestig. Claim alleen op app.grass.io. Geen Stage 2-punten? Demp deze herinnering."
-  source: "f8719e8c31fc"
+  text: "Log in op het Grass-dashboard met het account dat je in Stage 2 gebruikte, activeer de Grass Wallet, open het tabblad Allocation en bevestig. Claim alleen op app.grass.io. Geen Stage 2-punten? Demp deze herinnering."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Bandbreedte voor webscraping. Grass stuurt openbare webscrapingverzoeken via je residentiële verbinding om datasets voor AI-training op te bouwen."
   source: "da10595ee245"
@@ -1076,8 +1076,8 @@ honeygain.payout.notes:
   text: "Het saldo wordt door Honeygain aangehouden; opgenomen op aanvraag."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Honeygain-account (dezelfde als op <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Gebruik het e-mailadres en wachtwoord van je Honeygain-account."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% in Honeygain-modus"
   source: "8ceb9f8116af"
@@ -1172,8 +1172,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Inschrijvingssleutel"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Log in op <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (bevestig eerst je e-mailadres), vul <b>Enrollment keys</b> in en klik op Create. De sleutel begint met <code>ipk_</code> en wordt maar één keer getoond. Eén sleutel kan meerdere machines koppelen; elke container verbruikt één gebruik ervan. De sleutel wordt alleen bij de eerste start gelezen, en daarna blijft de login op het volume bewaard. Nog geen account? Meld je aan via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "Bevestig eerst je e-mailadres en log daarna in op het IdlePay-dashboard. Open Apparaten, vul <b>Enrollment keys</b> in en klik op Create. De sleutel begint met <code>ipk_</code> en wordt maar één keer getoond. Eén sleutel kan meerdere machines koppelen; elke container verbruikt één gebruik ervan. De sleutel wordt alleen bij de eerste start gelezen, en daarna blijft de login op het volume bewaard. Nog geen account? Meld je aan via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Maak een inschrijvingssleutel aan onder Devices in het dashboard van IdlePay. Elke machine heeft een eigen volume nodig: als je een volume naar een andere machine kopieert, verschijnt hetzelfde apparaattoken vanaf twee IP-adressen, en IdlePay markeert dat als een gekloond token."
   source: "e6d2717a9588"
@@ -1193,8 +1193,8 @@ idlepay.payout.notes:
   text: "Saldo wordt bewaard door IdlePay; op aanvraag opgenomen in USDT. De chain wordt per opname gekozen."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je IdlePay-account (dezelfde als op <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Inloggen met tweestapsverificatie wordt niet ondersteund door de collector."
-  source: "0ef07b797c83"
+  text: "Gebruik het e-mailadres en wachtwoord van je IdlePay-account. Inloggen met tweestapsverificatie wordt niet ondersteund door de collector."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% van wat de doorverwezen gebruiker verdient, bovenop betaald door IdlePay, zonder einddatum, zodra 3 doorverwezen gebruikers elk $1 hebben verdiend"
   source: "ce4b3b8da36e"
@@ -2198,8 +2198,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "De laatste vijf VPN-sessies van de node op ${WORKER_NAME} eindigden elk na ongeveer een minuut zonder dat er data was verplaatst, dus hij verdient niets terwijl hij online lijkt. De waarschijnlijke oorzaak is de router vóór ${WORKER_NAME}: zodra een pakket van buitenaf een poort bereikt, herschrijft die de bronpoort van de latere antwoorden van de node vanaf die poort, en elke sessie begint met zo'n pakket (de eigen poortcontrole van de node), dus kopers negeren de antwoorden van de node. Een groter poortbereik helpt niet. Zie de test en de oplossingen in de handleiding: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Dit verdwijnt zodra een sessie data overdraagt."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Inkomsten in MYST-tokens. Residentiële IP-adressen verdienen aanzienlijk meer. De WebUI van de node op poort 4449 is voor beheer en wordt standaard alleen gepubliceerd op de machine waarop hij draait (127.0.0.1); open vanaf een andere machine eerst een SSH-tunnel (ssh -L 14449:127.0.0.1:4449 gevolgd door het adres van de machine van de node, en ga dan naar http://127.0.0.1:14449; lokale poort 14449, zodat die niet botst met een node op je eigen machine), of voeg een adres toe aan UI_ADDRESS (zie WebUI-adres in de Mysterium-handleiding). VPS wordt geaccepteerd. Port forwarding van UDP 23000-23029 (de standaard van UDP_PORTS) wordt sterk aanbevolen -- zonder krijgen nodes de status Strict NAT en mislukken veel VPN-sessies, wat de inkomsten sterk verlaagt. Belangrijk: stel na de eerste start je beneficiary-wallet (settlement) in via de WebUI of de CLI van de node, zodat die overeenkomt met je mystnodes.com-account -- zo worden de on-chain inkomsten aan je clouddashboard gekoppeld."
-  source: "d969069dbae3"
+  text: "Inkomsten in MYST-tokens. Residentiële IP-adressen verdienen aanzienlijk meer. De WebUI van de node op poort 4449 is voor beheer en wordt standaard alleen gepubliceerd op de machine waarop hij draait (127.0.0.1); open vanaf een andere machine eerst een SSH-tunnel (ssh -L 14449:127.0.0.1:4449 gevolgd door het adres van de machine van de node, en ga dan naar http://127.0.0.1:14449; lokale poort 14449, zodat die niet botst met een node op je eigen machine), of voeg een adres toe aan UI_ADDRESS (zie WebUI-adres in de Mysterium-handleiding). VPS wordt geaccepteerd. Port forwarding van UDP 23000-23029 (de standaard van UDP_PORTS) wordt sterk aanbevolen -- zonder krijgen nodes de status Strict NAT en mislukken veel VPN-sessies, wat de inkomsten sterk verlaagt. Belangrijk: stel na de eerste start je beneficiary-wallet (settlement) in via de WebUI of de CLI van de node, zodat die overeenkomt met je MystNodes-account -- zo worden de on-chain inkomsten aan je clouddashboard gekoppeld."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2213,8 @@ mysterium.payout.notes:
   text: "De beneficiary-wallet wordt NA het uitrollen ingesteld, via TequilAPI of de WebUI van de node -- niet met een omgevingsvariabele, dus hij is niet uit de containerspecificatie af te lezen."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je MystNodes-account (dezelfde als op <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Gebruik het e-mailadres en wachtwoord van je MystNodes-account."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "1% tot 5% van de maandelijkse inkomsten van je gekwalificeerde vrienden, afhankelijk van je level (een vriend kwalificeert zich met 14 dagen uptime in de maand; alleen residentiële IP's)"
   source: "0988f6e5e5c1"
@@ -2612,8 +2612,8 @@ packetstream.docker.env.CID.label:
   text: "Client-ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "Log in op <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → klik op Setup in de zijbalk → je CID staat in de Docker-opdracht"
-  source: "98b278da2ff7"
+  text: "Log in op het PacketStream-dashboard → klik op Setup in de zijbalk → je CID staat in de Docker-opdracht"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream weigert het IP-adres van deze kopie omdat het niet residentieel is, dus verdient hij niets. Draai hem op een machine met een internetverbinding via een thuislijn, of verwijder deze kopie."
   source: "fd7c962a931b"
@@ -2633,8 +2633,8 @@ packetstream.payout.notes:
   text: "Het saldo wordt door PacketStream aangehouden; opgenomen op aanvraag."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Log in op <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, druk op F12 → Application → Cookies en kopieer de waarde van de cookie <b>auth</b> (het is een JWT)."
-  source: "15bae9d455f5"
+  text: "Log in op het PacketStream-dashboard, druk op F12 → Application → Cookies en kopieer de waarde van de cookie <b>auth</b> (het is een JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% van hun bandbreedte-inkomsten (tijdelijke Packeter-bonus)"
   source: "964a44bb9e65"
@@ -2720,8 +2720,8 @@ passiveapp.rating.cons.0.text:
   text: "Volgens de voorwaarden mag Passive App opgebouwde inkomsten intrekken vanwege onjuiste, verouderde of onvolledige accountgegevens."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "De voorwaarden noemen PassiveApp.com als contractpartij en geven geen juridische bedrijfsnaam."
-  source: "d3b93a773e98"
+  text: "De voorwaarden noemen alleen de domeinnaam van de aanbieder en vermelden geen bedrijfsnaam."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App kan opgebouwde inkomsten intrekken als het een account opschort of sluit vanwege gegevens die het onjuist, verouderd of onvolledig vindt."
   source: "0ca0385cbab5"
@@ -2744,8 +2744,8 @@ proxybase.description:
   text: "ProxyBase is een platform voor het delen van bandbreedte dat gebruikers in cryptocurrency betaalt voor het delen van hun ongebruikte internetverbinding. Je authenticeert de peerclient met een toegangstoken uit je dashboard. Residentiële IP-adressen verdienen het meest, maar IP-adressen van datacenters worden ook ondersteund. Officiële multi-arch Docker-image (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - bandbreedte delen, uitbetaling in crypto, authenticatie met toegangstoken. Er wordt geen wallet aangemaakt"
-  source: "5224bb16fee4"
+  text: "ProxyBase - bandbreedte delen, uitbetaling in crypto, authenticatie met toegangstoken. Er wordt geen wallet aangemaakt"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Toegangstoken"
   source: "f9db72ced1ee"
@@ -2753,8 +2753,8 @@ proxybase.docker.env.NAME.label:
   text: "Apparaatnaam"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "Log in op <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → kopieer je Access Token (staat in de Docker-opdracht op de installatiepagina)"
-  source: "3571c2e99729"
+  text: "Log in op het ProxyBase-dashboard → kopieer je Access Token (staat in de Docker-opdracht op de installatiepagina)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Een willekeurige naam (zonder spaties) om dit apparaat in je ProxyBase-dashboard te herkennen"
   source: "906ebedecbc7"
@@ -2801,8 +2801,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets is een marktplaats voor SOCKS5-proxy's, gebouwd voor AI-agents. Verkopers draaien een lichtgewicht Rust-CLI-daemon die via WebSocket verbinding maakt om verkeer van kopers via hun internetverbinding door te sturen, en verdienen per verkochte GB USDC op Tempo Chain. Ondersteunt zowel de modus direct (eigen bandbreedte) als upstream (externe proxy's doorverkopen), met automatisch opnieuw verbinden. Kopers kopen proxysessies per land, internetprovider en bandbreedte. Betalingen lopen via het Machine Payments Protocol (MPP) op Tempo Chain. De verwijzingslink is voor kopers: een koper die de console via deze link opent, krijgt 10% extra op de eerste storting.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - SOCKS5-marktplaats voor AI-agents, uitbetaling in USDC. Maakt een wallet aan waarvan het volume de enige kopie van de sleutel bevat"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - SOCKS5-marktplaats voor AI-agents, uitbetaling in USDC. Maakt een wallet aan waarvan het volume de enige kopie van de sleutel bevat"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Backend-API-URL"
   source: "b5e52c6b16d5"
@@ -2876,8 +2876,8 @@ proxylite.docker.env.USER_ID.label:
   text: "Gebruikers-ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Log in op <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → je User ID staat op de hoofdpagina van het dashboard naast je e-mailadres. Nog geen account? Meld je aan via <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "Log in op het ProxyLite-dashboard → je User ID staat op de hoofdpagina van het dashboard naast je e-mailadres. Nog geen account? Meld je aan via <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. VPS-/datacenterverbindingen worden geaccepteerd tegen lagere tarieven."
   source: "d4c0149d1143"
@@ -2939,8 +2939,8 @@ proxyrack.docker.env.UUID.description:
   text: "Unieke hexadecimale ID van 64 tekens per apparaat. Aanmaken met: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Log in op <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → de API Key staat op de hoofdpagina van het dashboard (registreert het apparaat automatisch als je hem invult). Nog geen account? Meld je aan via <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "Log in op het ProxyRack-dashboard → de API Key staat op de hoofdpagina van het dashboard (registreert het apparaat automatisch als je hem invult). Nog geen account? Meld je aan via <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Herkenbare naam voor het apparaat in het dashboard"
   source: "df01af60b81c"
@@ -2966,8 +2966,8 @@ proxyrack.payout.notes:
   text: "Het saldo wordt door ProxyRack aangehouden; opgenomen op aanvraag."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Log in op <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, druk op F12 → Network, zoek een willekeurig API-verzoek en kopieer de waarde van de header <b>Api-Key</b>."
-  source: "9cde1b608918"
+  text: "Log in op het ProxyRack-dashboard, druk op F12 → Network, zoek een willekeurig API-verzoek en kopieer de waarde van de header <b>Api-Key</b>."
+  source: "c5fcf5042733"
 proxyrack.requirements.note:
   text: "Proxyrack documenteert een limiet van 500 apparaten per ACCOUNT en geen limiet per IP-adres. IP-adressen van datacenters worden geaccepteerd, maar ingedeeld in een lager tarief."
   source: "7825f1f0ee9e"
@@ -3017,8 +3017,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Het e-mailadres van je Repocket-account"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Je Repocket-API-sleutel — log in op <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> en kopieer de API-sleutel die op de pagina Bandwidth sharing onder \"Use this API key with Docker\" staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "Je Repocket-API-sleutel — log in op het Repocket-dashboard en kopieer de API-sleutel die op de pagina Bandwidth sharing onder \"Use this API key with Docker\" staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. IP-adressen van VPS'en/datacenters worden geaccepteerd, maar tegen lagere tarieven."
   source: "aca747392709"
@@ -3035,8 +3035,8 @@ repocket.payout.notes:
   text: "Het saldo wordt door Repocket aangehouden; opgenomen op aanvraag."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account (dezelfde als op <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>)."
-  source: "3f68808f6d02"
+  text: "Gebruik het e-mailadres en wachtwoord van je Repocket-account."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 zodra de doorverwezen gebruiker $7 heeft verdiend, daarna levenslang 5% van hun inkomsten"
   source: "cac3b7365190"
@@ -3329,8 +3329,8 @@ spide.rating.cons.0.text:
   text: "Spide kan opgebouwde inkomsten annuleren als het meent dat de accountinformatie onjuist of onvolledig is."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "De voorwaarden van Spide noemen als exploitant alleen Spide.network."
-  source: "97624ab8758e"
+  text: "De voorwaarden noemen alleen de domeinnaam van de aanbieder en vermelden geen bedrijfsnaam."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "De voorwaarden van Spide verbieden het gebruik van de app op servers of met VPN's of proxy's."
   source: "dd88a607f49c"
@@ -3884,8 +3884,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Apparaatnaam"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Log in op <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, druk op F12 → Application → Local Storage → klik op <code>https://app.traffmonetizer.io</code> → kopieer de waarde van <code>authToken</code> (ongeveer 54 tekens: cijfers, een <code>|</code>, en dan letters en cijfers)"
-  source: "94912e2bae8a"
+  text: "Log in op het Traffmonetizer-dashboard, druk op F12 → Application → Local Storage → klik op de vermelding voor Traffmonetizer → kopieer de waarde van <code>authToken</code> (ongeveer 54 tekens: cijfers, een <code>|</code>, en dan letters en cijfers)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Naam die in het dashboard wordt getoond voor het beheer van apparaten"
   source: "89a674907060"
@@ -3908,8 +3908,8 @@ traffmonetizer.payout.notes:
   text: "USDT op de chain die in de uitbetalingsinstellingen van het profiel is opgeslagen (Solana, TON, Arbitrum of Tron), of een bankoverschrijving. Het adres staat in de instellingen van Traffmonetizer, niet in de container."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Log in op <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, druk op F12 → Application → Local Storage → waarde van <b>authToken</b> (ongeveer 54 tekens: cijfers, een <code>|</code>, en dan letters en cijfers)."
-  source: "8e328668bca3"
+  text: "Log in op het Traffmonetizer-dashboard, druk op F12 → Application → Local Storage → waarde van <b>authToken</b> (ongeveer 54 tekens: cijfers, een <code>|</code>, en dan letters en cijfers)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% van elke uitbetaling die zij aanvragen"
   source: "5f4e86916609"
@@ -4034,8 +4034,8 @@ unmineable.disclosure.isp_risk:
   text: "Sommige netwerken en DNS-resolvers blokkeren verbindingen met miningpools."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Er is geen account nodig. Het adres en de munt zijn de identiteit, en iedereen kan de statistieken ervan op unmineable.com bekijken."
-  source: "1e3669950a46"
+  text: "Er is geen account nodig. Het adres en de munt zijn de identiteit, en iedereen kan de statistieken ervan op unMineable bekijken."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Niet-geclaimde beloningen kunnen vervallen na zes maanden zonder mining- of doorverwijzingsbeloning."
   source: "7b6fa0f071ee"
@@ -4124,8 +4124,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Wachtwoord"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Het e-mailadres van je URnetwork-account (de login die je op <a href=\"https://ur.io\" target=\"_blank\">ur.io</a> gebruikt). Voor accounts die via inloggen met Google/Apple zijn aangemaakt, moet je eerst een wachtwoord instellen. Nog geen account? Meld je aan via <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "Het e-mailadres van je URnetwork-account. Voor accounts die via inloggen met Google/Apple zijn aangemaakt, moet je eerst een wachtwoord instellen. Nog geen account? Meld je aan via <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Het wachtwoord van je URnetwork-account (zonder spaties). Wordt gebruikt door de auth-provide-login van de provider; daarna blijft de sessie in het datavolume bewaard."
   source: "e8c9783f68ce"
@@ -4370,8 +4370,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Client bij het starten bijwerken"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Log in op <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> en zoek <b>API Key</b> onder Account Settings. Klik op <b>Generate API Key</b> als er nog geen is, en kopieer hem dan. Houd hem geheim, net als een wachtwoord. Als je hem opnieuw aanmaakt, rol dan elke AntGain-container opnieuw uit met de nieuwe sleutel en behoud het volume. Nog geen account? Meld je aan via <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "Log in op het AntGain-dashboard en zoek <b>API Key</b> onder Account Settings. Klik op <b>Generate API Key</b> als er nog geen is, en kopieer hem dan. Houd hem geheim, net als een wachtwoord. Als je hem opnieuw aanmaakt, rol dan elke AntGain-container opnieuw uit met de nieuwe sleutel en behoud het volume. Nog geen account? Meld je aan via <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Laat op 0 staan. In CashPilotClub kan de update bij het starten de client niet wegschrijven (de container mag als root schrijfbeveiliging niet omzeilen), dus 1 logt alleen een mislukte update. AntGain kan de draaiende client nog steeds bijwerken."
   source: "268a96979c09"
@@ -4418,8 +4418,8 @@ antgain.rating.cons.0.text:
   text: "AntGain noemt geen bedrijf, adres of jurisdictie in zijn voorwaarden, privacybeleid of op de pagina's About en Contact. De enige contactmogelijkheden zijn een supportformulier en een e-mailadres."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "Het domein antgain.app is geregistreerd op 8 september 2025."
-  source: "8b97128fca38"
+  text: "Het domein AntGain is geregistreerd op 8 september 2025."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "De voorwaarden beschrijven een dienst voor het delen van bandbreedte die je internetcapaciteit beschikbaar stelt, maar noch de voorwaarden noch de helppagina's zeggen wie die capaciteit gebruikt, waarvoor, of hoe die klanten worden gecontroleerd."
   source: "809c7cd971f4"
@@ -4562,8 +4562,8 @@ trees-app.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Vraag de uitbetaling aan in de app of op de pagina Balance op dashboard.trees.app zodra het saldo $5 bereikt. Trees App beoordeelt de eerste met de hand, in 1-3 werkdagen; latere worden meestal direct of binnen 24 uur verwerkt. De uitbetaling komt als een e-mail van Tremendous, van \"Trees App via Tremendous\". Klik op Redeem en kies PayPal, Cash App, Venmo, een prepaidkaart, een cadeaukaart of, in sommige regio's, een bankoverschrijving. Er geldt een verwerkingsvergoeding; die ligt niet vast, hangt af van de methode en de regio, en Tremendous toont die voordat je bevestigt."
-  source: "69eeb5cf5672"
+  text: "Vraag de uitbetaling aan in de app of op de pagina Balance op het Trees App-dashboard zodra het saldo $5 bereikt. Trees App beoordeelt de eerste met de hand, in 1-3 werkdagen; latere worden meestal direct of binnen 24 uur verwerkt. De uitbetaling komt als een e-mail van Tremendous, van \"Trees App via Tremendous\". Klik op Redeem en kies PayPal, Cash App, Venmo, een prepaidkaart, een cadeaukaart of, in sommige regio's, een bankoverschrijving. Er geldt een verwerkingsvergoeding; die ligt niet vast, hangt af van de methode en de regio, en Tremendous toont die voordat je bevestigt."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Saldo wordt bewaard door Trees Research Inc. en op aanvraag in USD uitbetaald via Tremendous. Er is geen walletadres, dus er is geen on-chain saldo om te tonen."
   source: "e39dffc5ab9c"
@@ -4622,17 +4622,20 @@ trees-app.rating.cons.10.text:
   text: "Meerdere reviewers op Google Play zeggen dat de inkomsten sterk afnemen na de eerste uitbetaling of vlak bij het minimum van $5."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "Het domein trees.app is geregistreerd in maart 2025."
-  source: "f1510b733294"
+  text: "Het domein Trees App is geregistreerd in maart 2025."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Meerdere reviewers op Google Play zeggen dat ze tussen juli en december 2026 hebben uitbetaald, bijvoorbeeld \"already cashed out 7 bucks in one month\" (2 november) en \"made $5 in three days and cashed out\" (18 juli)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Uitbetalingen beginnen bij $5 en kunnen naar PayPal, een bankrekening of cadeaukaarten gaan."
-  source: "d61def561fa0"
+  text: "Afhankelijk van de regio kun je laten uitbetalen via PayPal, op een bankrekening of in cadeaukaarten."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "De voorwaarden noemen de koper, Proxidize Ltd, en de toepassingen van zijn klanten, zoals marktonderzoek, prijsvergelijking en het monitoren van zoekresultaten."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "De voorwaarden noemen de exploitant, Trees Research Inc., een bedrijf uit Delaware met een adres in New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Uitbetalen kan vanaf $5."
+  source: "a05ba8be0bae"

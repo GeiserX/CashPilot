@@ -120,7 +120,6 @@ rating:
   - text: We could not find terms that address servers or containers.
     criterion: terms_fit
     kind: terms
-    source: https://nodepay.ai/
     checked_on: "2026-12-03"
 
 # A reward the user must act to collect (services/_schema.yml daily_reward).

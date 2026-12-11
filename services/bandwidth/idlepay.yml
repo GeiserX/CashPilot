@@ -35,7 +35,7 @@ docker:
       required: true
       secret: true
       pattern: 'ipk_[A-Za-z0-9_\-]+'
-      description: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+      description: "Sign in to your IdlePay dashboard after confirming your email. Open Devices, fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
   ports: []
   volumes: ["idlepay-data:/etc/idlepay"]
   command: ""
@@ -122,7 +122,7 @@ payout:
 collector:
   type: api
   notes: "Signs in like the dashboard: GET /auth/login sets the ipaycsrf cookie, POST /api/auth/login with {email, password} and the X-CSRF-Token header, then GET /api/overview (amounts in millionths of a dollar). No captcha on the login."
-  credential_hint: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector."
+  credential_hint: "Use your IdlePay account email and password. Two-factor sign-in is not supported by the collector."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.

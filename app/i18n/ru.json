@@ -4391,6 +4391,10 @@
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">источник</a>, проверен {date}",
     "source": "5b1efa632ea7"
   },
+  "app.rating.checked": {
+    "text": "проверено {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.how": {
     "text": "Как мы оцениваем",
     "source": "e27e5d63b374"

@@ -5,11 +5,8 @@ status: active
 priority: 3
 website: https://bytebenefit.io
 description: >
-  Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocurrency.
-  No official Docker image; the Windows desktop app and Android app are the
-  clients. The service lives at bytebenefit.io -- the old bytebenefit.com domain
-  was dropped and is parked on a marketplace, which is why it was once marked
-  dead here.
+  Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocurrency. No
+  official Docker image; the Windows desktop app and Android app are the clients.
 short_description: Bandwidth sharing - PayPal/crypto payouts, desktop/Android app
 
 referral:

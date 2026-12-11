@@ -150,7 +150,9 @@ def validate(
             if not isinstance(kind, str) or kind not in kinds:
                 errors.append(f"{where}.kind must be one of {sorted(kinds)}, got {item.get('kind')!r}")
             source = item.get("source")
-            if not isinstance(source, str) or not source.startswith("https://") or " " in source.strip():
+            if "source" in item and (
+                not isinstance(source, str) or not source.startswith("https://") or " " in source.strip()
+            ):
                 errors.append(f"{where}.source must be an https:// link")
             checked = _iso_date(item.get("checked_on"))
             if checked is None:

@@ -4391,6 +4391,10 @@
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">स्रोत</a>, {date} को जाँचा गया",
     "source": "5b1efa632ea7"
   },
+  "app.rating.checked": {
+    "text": "{date} को जाँचा गया",
+    "source": "a0264cd54509"
+  },
   "app.rating.how": {
     "text": "हम ग्रेड कैसे देते हैं",
     "source": "e27e5d63b374"
