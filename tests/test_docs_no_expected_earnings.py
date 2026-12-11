@@ -83,7 +83,9 @@ PER_TIME = re.compile(
 )
 TYPICAL = r"\b(?:typical(?:ly)?|averag(?:e|ed|es|ing)|estimat(?:e|ed|es|ing)|ceilings?)\b"
 TYPICAL_BEFORE = re.compile(rf"{TYPICAL}(?P<gap>[^.;:()]{{0,40}}?){AMOUNT}", re.IGNORECASE)
-TYPICAL_AFTER = re.compile(rf"{AMOUNT}\s+{TYPICAL}", re.IGNORECASE)
+# "$490 is Clore.ai's own ceiling": the word can also follow the amount, a few words on.
+# A dot inside a name ("Clore.ai") does not end the clause.
+TYPICAL_AFTER = re.compile(rf"{AMOUNT}(?P<gap>(?:[^.;:()]|\.(?=\S)){{0,30}}?){TYPICAL}", re.IGNORECASE)
 NOT_EARNINGS = re.compile(
     r"\b(?:fees?|minimum|min|payouts?|withdrawals?|threshold|hardware|stake|price[ds]?|bonus|costs?|rent)\b",
     re.IGNORECASE,
@@ -142,7 +144,7 @@ def earnings_figures(text: str) -> list[str]:
         if NOT_EARNINGS.search(m.group("gap")) or NOT_EARNINGS.match(after.lstrip()):
             continue
         found.append(m.group(0))
-    found += [m.group(0) for m in TYPICAL_AFTER.finditer(text)]
+    found += [m.group(0) for m in TYPICAL_AFTER.finditer(text) if not NOT_EARNINGS.search(m.group("gap"))]
     return found
 
 
