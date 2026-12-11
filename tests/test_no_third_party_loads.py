@@ -161,10 +161,13 @@ class TestNoFileLoadsFromAThirdParty:
 class TestTheVendoredFilesAreWhatTheReadmeSays:
     def test_every_font_face_points_at_a_file_that_exists(self):
         css = (APP / "static" / "css" / "fonts.css").read_text(encoding="utf-8")
-        urls = re.findall(r"url\((/static/fonts/[^)]+)\)", css)
+        urls = re.findall(r"url\(([^)]+)\)", css)
         assert len(urls) == 18
         for url in urls:
-            assert (APP / url.removeprefix("/")).is_file(), url
+            # Relative to fonts.css, so the fonts load under a proxy's path
+            # prefix too (Home Assistant ingress): /static/... would not.
+            assert url.startswith("../fonts/"), url
+            assert (APP / "static" / "css" / url).resolve().is_file(), url
         assert set(re.findall(r"font-family: '([^']+)'", css)) == {"IBM Plex Sans", "IBM Plex Mono"}
 
     def test_the_font_checksums_match(self):
