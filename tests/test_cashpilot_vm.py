@@ -704,6 +704,7 @@ sed -n 's/.*"reason": "\([^"]*\)".*/\1/p' "$RUN_DIR/fence.json"
     ], out
 
 
+@needs_flock
 @pytest.mark.parametrize(("fails", "rc"), [(False, 0), (True, 1)])
 def test_a_host_rule_that_cannot_be_put_back_is_not_reported_ok(fails, rc):
     # The guard runs with errexit off, so host_rules_ensure must say itself
@@ -737,6 +738,7 @@ cat "$CALLS"
     assert out.split() == [f"ENSURE={rc}", f"PASS={rc}", f"STATE={state}", f"state:{state}", "pushed"]
 
 
+@needs_flock
 @pytest.mark.parametrize(("first_pass", "rc"), [(0, 0), (1, 0)])
 def test_net_up_lets_the_guest_start_cut_off_when_the_first_pass_fails(first_pass, rc):
     # The guest unit Requires= the net unit, so a failed public-IP lookup at
@@ -837,6 +839,7 @@ probe_targets | grep '^lan-gateway ' || true
         assert out.splitlines() == [f"lan-gateway {gw} {p}" for p in (53, 80, 443)]
 
 
+@needs_flock
 @pytest.mark.parametrize("step", ["tap-gateway", "veth", "none"])
 def test_net_up_fails_when_any_step_fails_and_the_guard_then_stops(step):
     # The guard calls net_up with errexit off, so the last command's status is
@@ -878,6 +881,7 @@ ADDR="4: cpvm-tap    inet 10.213.0.13/30 scope global cpvm-tap"; ns_ready && ech
     assert out.split() == ["yes", "no", "no"]
 
 
+@needs_flock
 def test_net_up_does_not_fail_on_the_host_rules():
     # They carry the guest's traffic, not its fence; the guard puts them back.
     out = _run(
@@ -1027,6 +1031,7 @@ guard_pass; echo done
     assert out.split() == ["done"]
 
 
+@needs_flock
 @pytest.mark.parametrize("fails", ["golden", "rules", "none"])
 def test_a_fence_that_cannot_be_saved_keeps_the_guest_cut_off(fails):
     # The periodic guard runs with errexit off: a failed move must stop the
@@ -1560,6 +1565,7 @@ echo "## host"; host_chain_rules filter-CPVM-FWD
     assert rule in chain and chain.index(rule) < accept
 
 
+@needs_flock
 def test_a_desktop_fence_rewrite_puts_the_host_chain_in_again_before_the_link_comes_up():
     # The host's chain carries the fence's destination drops, so a rewrite
     # (a new public IP, a new route) must reach it before the raise: the
@@ -1578,6 +1584,7 @@ guard_pass; cat "$CALLS"
     assert out == ["host chain from nothing", "cut", "host chain from rules", "connect"], out
 
 
+@needs_flock
 def test_desktop_mode_puts_in_no_port_forward_on_the_host():
     # No CPVM-PRE or CPVM-OUT: a LAN peer that dials this computer's address
     # never reaches the worker. The control: server mode puts in all five.
@@ -1597,6 +1604,7 @@ host_rules_ensure; grep -o 'CPVM-[A-Z]*' "$CALLS" | tr '\n' ' '
     assert _render(body, False).split() == ["CPVM-POST", "CPVM-PRE", "CPVM-OUT", "CPVM-FWD", "CPVM-IN"]
 
 
+@needs_flock
 @pytest.mark.parametrize(
     ("desktop", "forward", "policy", "closes"),
     [
@@ -2726,7 +2734,8 @@ mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashp
 touch "$WRAPPER" "$BIN"
 DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=ready INSTALL_STEP=ready NET_BASE=10.213.0
 VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 L_USER_CREATED=false; L_HOST_FW_STARTED=true; write_install_json
-sed -i -e '/"host_firewall_started"/d' -e 's/^\( *"user_created": [a-z]*\),$/\1/' "$DESKTOP_DIR/install.json"
+sed -i.orig -e '/"host_firewall_started"/d' -e 's/^\( *"user_created": [a-z]*\),$/\1/' "$DESKTOP_DIR/install.json"
+rm -f "$DESKTOP_DIR/install.json.orig"
 python3 -c 'import json,sys; assert "host_firewall_started" not in json.load(open(sys.argv[1]))["ledger"]' "$DESKTOP_DIR/install.json"
 DESKTOP=0 L_HOST_FW_STARTED=false
 has() { [ "$1" = firewall-cmd ]; }; iptables() { return 127; }; iptables-save() { return 127; }
@@ -3200,6 +3209,7 @@ render_ns_rules() { echo rules; }
 """
 
 
+@needs_flock
 def test_a_desktop_host_chain_is_never_flushed_while_the_guests_link_is_up():
     # CPVM-FWD holds the uplink and DNAT drops; a flush with the link up
     # leaves the guest's packets to FORWARD's later rules and its policy.
@@ -3225,6 +3235,7 @@ host_rules_ensure; cat "$CALLS"
     assert out == ["cut", "flush CPVM-POST down", "flush CPVM-FWD down", "flush CPVM-IN down"]
 
 
+@needs_flock
 @pytest.mark.parametrize("cut", ["proven", "unreadable"])
 def test_a_desktop_host_chain_changes_only_after_a_proven_cut(cut):
     # The tap cannot be read, so it is neither up nor down, and the guest
@@ -3265,6 +3276,7 @@ rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
         assert out == ["rc=1", "halt"]
 
 
+@needs_flock
 @pytest.mark.parametrize("case", ["policy-unreadable", "forwarding-unreadable", "cut-unproven", "cut-proven"])
 def test_desktop_host_setup_with_forwarding_off_changes_nothing_before_a_proven_cut(case):
     # Forwarding is off and our chains are not there yet (the first net-up).
@@ -3317,6 +3329,7 @@ rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
         assert out == ["rc=1"]
 
 
+@needs_flock
 @pytest.mark.parametrize("ledger", ["writable", "unwritable"])
 def test_desktop_records_the_forward_policy_in_the_ledger_before_it_closes_it(ledger):
     # Forwarding is off and the FORWARD policy is open, so Desktop closes the
@@ -3360,6 +3373,7 @@ rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
         assert out == ["rc=1"]
 
 
+@needs_flock
 def test_a_desktop_jump_moved_back_to_the_top_is_moved_with_the_link_down():
     # Deleting our jump and inserting it again leaves FORWARD without it for
     # a moment, the same gap as a flush.
@@ -3475,6 +3489,7 @@ echo "rc=$rc"; cat "$CALLS"; head -1 "$RUN_DIR/guard.state" 2>/dev/null || true;
         assert out[-2:] == ["failed", "failed"]
 
 
+@needs_flock
 @pytest.mark.parametrize(("mainpid", "rc"), [("0", 0), ("4242", 1)])
 def test_a_cut_is_reported_only_once_the_guest_is_proven_gone(mainpid, rc):
     # ip netns exec fails: the tap's state cannot be read, so it is never
@@ -3500,6 +3515,7 @@ tap_state; rc=0; link_cut || rc=$?; echo "rc=$rc"; cat "$CALLS"
     ]
 
 
+@needs_flock
 def test_a_guest_the_guard_stopped_starts_again_once_the_fence_checks_out():
     # Server mode, systemd: a cut that could not be proven stops the unit, and
     # a stop is never restarted by systemd. The first pass that finds the fence
@@ -3566,6 +3582,7 @@ DESKTOP=0; main stop; echo "after locked=$LINK_LOCKED"
     assert _ok(_desktop(body)).splitlines() == ["guest_stop locked=1 tap=down", "after locked=0"]
 
 
+@needs_flock
 @pytest.mark.parametrize("how", ["server-stop", "desktop-stop"])
 def test_a_guest_the_user_stopped_is_not_started_by_the_guard(how):
     # `cashpilot-vm stop` (its link_cut may have halted the guest too) and
@@ -3634,6 +3651,7 @@ rc=0; link_cut || rc=$?; cat "$T/calls" 2>/dev/null || true; echo "cut=$rc"
         assert out.split() == ["UNKNOWN", "NOT-GONE", "halt", "cut=1"]
 
 
+@needs_flock
 @pytest.mark.parametrize(("qemu_ns", "stopped"), [("4026532111", False), ("4026532222", True)])
 def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
     # The handle was deleted and made again while QEMU kept the old
@@ -3654,6 +3672,7 @@ rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || e
     assert out.split() == ["rc=0", "STOPPED" if stopped else "RUNNING"]
 
 
+@needs_flock
 @pytest.mark.parametrize("handle", ["4026532222", ""])
 def test_a_tap_read_in_a_namespace_net_up_did_not_record_is_no_cut(handle):
     # net_up made the namespace again and failed before it wrote ns.inode:
@@ -3711,6 +3730,7 @@ echo "rc=$rc tap $(tap_state)"
     assert out == want, out
 
 
+@needs_flock
 def test_net_up_records_the_namespace_it_set_up_and_fails_without_it():
     out = _run(
         """
@@ -4049,6 +4069,7 @@ guard_pass 2>/dev/null || true
     assert ("CUT" in out) is cut
 
 
+@needs_flock
 def test_the_golden_copy_holds_iptables_own_reading_never_the_live_one():
     out = _run(
         """
@@ -4214,6 +4235,7 @@ selftest_once() { SELFTEST_LINES=$LINES; [ "$MOVE" = yes ] && { link_lock; gen_b
 """
 
 
+@needs_flock
 @pytest.mark.parametrize("case", ["green", "moved", "leak"])
 def test_the_proof_writes_its_result_for_the_gen_it_started_with(case):
     lines = {
@@ -4264,6 +4286,7 @@ GUEST_SSH_TIMEOUT=30 guest_ssh true
     assert rest == ["timeout 30", "past rc=124", "timeout 30"]
 
 
+@needs_flock
 def test_the_proof_runs_its_probes_under_its_deadline():
     body = (
         _PROOF
@@ -4276,6 +4299,7 @@ selftest_once() { SELFTEST_LINES=$LINES; echo "left=$((PROOF_DEADLINE - SECONDS)
     assert out[-1] in ("left=90", "left=89")
 
 
+@needs_flock
 def test_a_proof_that_hits_90_seconds_proves_nothing():
     body = (
         _PROOF
@@ -4514,6 +4538,7 @@ cat "$T/fds"
     assert "9" not in out
 
 
+@needs_flock
 @pytest.mark.parametrize("change", ["none", "rewrite", "cut"])
 def test_a_server_selftest_over_a_fence_that_changed_is_run_again_not_saved(change):
     # The self-test no longer holds the guard's lock. A pass that rewrote the
@@ -4541,6 +4566,7 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
         assert out.splitlines() == ["RUNS-NEXT-PASS"]
 
 
+@needs_flock
 @pytest.mark.parametrize("change", ["none", "cut-and-repair"])
 def test_a_server_selftest_across_a_cut_and_repair_is_run_again_not_saved(change):
     # A guard pass that finds drift cuts the guest, writes the same fence back
@@ -4574,6 +4600,7 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
         assert out.splitlines() == ["RUNS-NEXT-PASS"]
 
 
+@needs_flock
 @pytest.mark.parametrize("event", ["link_cut", "net_up"])
 def test_every_event_that_lowers_the_tap_moves_the_cut_count_before_and_after(event):
     # A proof samples the count and the tap at each end. A count that moved
@@ -4607,6 +4634,7 @@ echo "$(cat "$T/before") | $(tr '\n' ' ' <"$T/at-lower")| $(count)"
     assert " ".join(out.split()) == want, out
 
 
+@needs_flock
 @pytest.mark.parametrize("change", ["none", "cut-after-the-tap-read"])
 def test_a_server_selftest_that_saw_the_tap_up_just_before_a_cut_is_run_again(change):
     # The proof reads the count, then the tap (up), and a cut lowers it right
@@ -4650,6 +4678,7 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
         assert out.splitlines() == ["cut after the tap read", "probes", "RUNS-NEXT-PASS"]
 
 
+@needs_flock
 @pytest.mark.parametrize("change", ["none", "cut-during-the-save"])
 def test_a_server_selftest_saved_across_a_cut_is_taken_back_from_the_guest(change):
     # The guest took the result, but a cut came while it was written: the
@@ -4677,6 +4706,7 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.json" ] && echo HOST-COPY
         assert out.splitlines() == ["saved 0", "guest sudo rm -f /run/cashpilot-vm/selftest.json", "RUNS-NEXT-PASS"]
 
 
+@needs_flock
 def test_a_server_selftest_the_guest_never_got_keeps_the_uis_request():
     # The write into the guest fails after the last tap check: the worker
     # never sees the result, so the request stays and the next pass retries.
@@ -4692,7 +4722,7 @@ date +%s >"$RUN_DIR/selftest.last"
 tap_up() { :; }; tap_state() { echo up; }; echo 0 >"$RUN_DIR/cut.count"; selftest_once() { SELFTEST_LINES="ok x"; }
 guest_ssh() {
   case "$1" in "sudo rm -f "*) return 0 ;; esac
-  local n; n=$(wc -c); echo "guest-write fail=$FAIL_SAVE" >>"$CALLS"; [ "$FAIL_SAVE" = 0 ] && echo "saved $n"
+  local n; n=$(wc -c | tr -d ' '); echo "guest-write fail=$FAIL_SAVE" >>"$CALLS"; [ "$FAIL_SAVE" = 0 ] && echo "saved $n"
 }
 proof_start() { echo "proof started" >>"$CALLS"; proof_server; }
 rc=0; save_selftest 0 </dev/null || rc=$?; echo "save rc=$rc"
@@ -4748,6 +4778,7 @@ fi
         assert "GUEST-BROKEN" not in out
 
 
+@needs_flock
 def test_a_dropped_server_selftest_keeps_the_uis_request_while_the_tap_is_down():
     # The guard cut the guest during the probes and the tap is still down, so
     # nothing can be written into the guest. The request must still be there
@@ -5682,6 +5713,7 @@ sort -u "$T/calls"
     assert _ok(_desktop(body)).splitlines() == ["FRESH", "systemctl start --no-block cashpilot-vm-guard.service"]
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="pkill -x matches a shebang stand-in by its own name only on Linux")
 def test_a_count_netwatch_cannot_write_is_taken_away_and_the_link_set_down():
     # A count left as it was would read as a quiet network. The run ends at
     # once, so systemd starts one with a new identity: a monitor that stays
