@@ -2419,10 +2419,6 @@
     "text": "操作",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "每月估算",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "评级",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "详情",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}：评级 {grade}，及其缺点和来源",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "管理",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "月",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "住宅 IP",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "社区维护的 Docker 镜像，非服务商或 CashPilot 官方发布",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "不定",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "带宽",
@@ -3191,14 +3175,6 @@
     "text": "已部署在 {n, plural, other {# 台机器}}上",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "每{per} {low}-{high}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "预计收益",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "已部署在每个可用的工作节点上。",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "注册或登录 {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "不定",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "在这台机器上忽略 {slug} 的此问题？如果目录更改了此服务的运行方式，它会再次显示；编辑其备注或描述不会让它重新出现。",

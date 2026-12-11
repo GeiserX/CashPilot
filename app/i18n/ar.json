@@ -2419,10 +2419,6 @@
     "text": "الإجراء",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "التقدير شهريًا",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "الدرجة",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "التفاصيل",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: الدرجة {grade}، وعيوبها ومصادرها",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "إدارة",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "شهر",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "عنوان IP منزلي",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "صورة Docker يديرها المجتمع وليست منشورة من المزوّد أو من CashPilot",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "متفاوت",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "عرض النطاق",
@@ -3191,14 +3175,6 @@
     "text": "منشورة على {n, plural, zero {# آلة} one {آلة واحدة} two {آلتين} few {# آلات} many {# آلة} other {# آلة}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} لكل {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "الأرباح المقدّرة",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "موجودة بالفعل على كل عامل متاح.",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "التسجيل أو تسجيل الدخول إلى {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "متفاوت",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "تجاهل هذا لـ {slug} على هذه الآلة؟ سيظهر مجددًا إذا غيّر الكتالوج طريقة تشغيل هذه الخدمة؛ أما تعديل ملاحظاتها أو وصفها فلا يعيده.",

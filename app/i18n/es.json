@@ -2419,10 +2419,6 @@
     "text": "Acción",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Est. al mes",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Calificación",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "Detalles",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: calificación {grade}, sus contras y fuentes",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "Gestionar",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "mes",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP residencial",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "Imagen Docker mantenida por la comunidad, no publicada por el proveedor ni por CashPilot",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "varía",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Ancho de banda",
@@ -3191,14 +3175,6 @@
     "text": "Desplegado en {n, plural, one {# equipo} other {# equipos}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} por {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Ganancias estimadas",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Ya está en todos los workers disponibles.",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Regístrate o inicia sesión en {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Varía",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "¿Ignorar esto para {slug} en este equipo? Vuelve a aparecer si el catálogo cambia cómo se ejecuta este servicio; una edición de sus notas o su descripción no lo hace volver.",

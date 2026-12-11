@@ -2419,10 +2419,6 @@
     "text": "Action",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Estim. par mois",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Note",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "Détails",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name} : note {grade}, ses inconvénients et ses sources",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "Gérer",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "mois",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP résidentielle",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "Image Docker maintenue par la communauté, non publiée par le fournisseur ni par CashPilot",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "variable",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Bande passante",
@@ -3191,14 +3175,6 @@
     "text": "Déployé sur {n, plural, one {# machine} other {# machines}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} par {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Gains estimés",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Déjà présent sur chaque worker disponible.",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "S'inscrire ou se connecter à {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Variable",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Ignorer ceci pour {slug} sur cette machine ? L'avertissement réapparaît si le catalogue change la façon dont ce service tourne ; une modification de ses remarques ou de sa description ne le fait pas réapparaître.",

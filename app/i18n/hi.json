@@ -2419,10 +2419,6 @@
     "text": "कार्रवाई",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "अनुमानित प्रति माह",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "ग्रेड",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "विवरण",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: ग्रेड {grade}, इसकी कमियाँ और स्रोत",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "प्रबंधित करें",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "माह",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "आवासीय IP",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "समुदाय द्वारा प्रबंधित Docker इमेज, प्रदाता या CashPilot द्वारा प्रकाशित नहीं",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "बदलता रहता है",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "बैंडविड्थ",
@@ -3191,14 +3175,6 @@
     "text": "{n, plural, one {# मशीन पर डिप्लॉय} other {# मशीनों पर डिप्लॉय}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} प्रति {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "अनुमानित कमाई",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "पहले से हर उपलब्ध वर्कर पर है।",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "{name} पर साइन अप या लॉग इन करें",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "बदलता रहता है",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "इस मशीन पर {slug} के लिए इसे अनदेखा करें? अगर कैटलॉग इस सेवा के चलने का तरीक़ा बदलता है तो यह फिर दिखेगा; इसकी टिप्पणियों या विवरण में बदलाव से यह वापस नहीं आता।",

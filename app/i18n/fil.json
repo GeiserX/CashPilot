@@ -2419,10 +2419,6 @@
     "text": "Aksyon",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Tantya bawat buwan",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Grado",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "Mga detalye",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: grado {grade}, ang mga kahinaan at source nito",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "Pamahalaan",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "buwan",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "residential IP",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "Docker image na pinapanatili ng komunidad, hindi inilathala ng provider o ng CashPilot",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "nag-iiba-iba",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Bandwidth",
@@ -3191,14 +3175,6 @@
     "text": "Naka-deploy sa {n, plural, one {# makina} other {# makina}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} bawat {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Tantyang kita",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Nasa bawat available na worker na.",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Mag-sign up o mag-log in sa {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Nag-iiba-iba",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Balewalain ito para sa {slug} sa makinang ito? Lalabas itong muli kapag binago ng katalogo kung paano tumatakbo ang serbisyong ito; hindi ito ibabalik ng pag-edit sa mga tala o paglalarawan nito.",

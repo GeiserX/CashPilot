@@ -2419,10 +2419,6 @@
     "text": "操作",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "月あたりの目安",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "評価",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "詳細",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: 評価 {grade}、その短所と出典",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "管理",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "月",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "住宅用 IP",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "コミュニティが管理する Docker イメージであり、プロバイダーまたは CashPilot による公開ではありません",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "変動あり",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "帯域",
@@ -3191,14 +3175,6 @@
     "text": "デプロイ先: {n, plural, other {# 台のマシン}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{per}あたり {low}-{high}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "推定収益",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "利用可能なすべてのワーカーにすでにあります。",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "{name} に登録またはログイン",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "変動あり",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "このマシン上の {slug} について、これを無視しますか? カタログがこのサービスの実行方法を変更すると再び表示されます。メモや説明の編集では再表示されません。",

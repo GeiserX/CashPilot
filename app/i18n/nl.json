@@ -2419,10 +2419,6 @@
     "text": "Actie",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Gesch. per maand",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Cijfer",
     "source": "839e20fb3599"
@@ -2447,10 +2443,6 @@
     "text": "Details",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: cijfer {grade}, de nadelen en bronnen",
     "source": "c2f891493a45"
@@ -2458,10 +2450,6 @@
   "app.cat.manage": {
     "text": "Beheren",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "maand",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "residentieel IP-adres",
@@ -2502,10 +2490,6 @@
   "app.cat.third_party_image_title": {
     "text": "Door de community onderhouden Docker-image, niet gepubliceerd door de provider of CashPilot",
     "source": "8c1b27ec08a2"
-  },
-  "app.cat.varies": {
-    "text": "wisselend",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Bandbreedte",
@@ -3191,14 +3175,6 @@
     "text": "Uitgerold op {n, plural, one {# machine} other {# machines}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} per {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Geschatte inkomsten",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Staat al op elke beschikbare worker.",
     "source": "a257596cebef"
@@ -3262,10 +3238,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Aanmelden of inloggen bij {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Wisselend",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Dit negeren voor {slug} op deze machine? Het verschijnt weer als de catalogus wijzigt hoe deze dienst draait; een wijziging in de opmerkingen of beschrijving brengt het niet terug.",
