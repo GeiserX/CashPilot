@@ -42,16 +42,6 @@
 
       <div class="detail-grid">
         <div class="detail-item">
-          <div class="detail-label">Estimated Earnings</div>
-          <div class="detail-value" style="color: var(--success);">
-            {% if service.earnings %}
-              ${{ service.earnings.monthly_low }}-${{ service.earnings.monthly_high }} / {{ service.earnings.per or 'month' }}
-            {% else %}
-              Varies
-            {% endif %}
-          </div>
-        </div>
-        <div class="detail-item">
           <div class="detail-label">Payout Methods</div>
           <div class="detail-value">
             {{ service.payment.methods | join(', ') if service.payment and service.payment.methods else 'N/A' }}

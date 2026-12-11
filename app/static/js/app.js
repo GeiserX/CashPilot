@@ -504,22 +504,9 @@ const CP = (() => {
     note.style.display = message ? '' : 'none';
   }
 
-  let _ratesLoaded = false;
-
-  // The catalog and an open service detail may have drawn their estimates
-  // before the first rates came. Only the detail's estimate is redrawn:
-  // redrawing the modal would throw away the deploy form.
-  function redrawEstimates() {
-    if (document.body.dataset.page === 'catalog' && catalogServices.length) filterCatalog();
-    const openEstimate = document.getElementById('sd-estimate');
-    if (openEstimate && _detailSvc) openEstimate.innerHTML = detailEstimate(_detailSvc);
-  }
-
   async function loadExchangeRates() {
     try {
       _exchangeRates = await api('/api/exchange-rates');
-      if (!_ratesLoaded) redrawEstimates();
-      _ratesLoaded = true;
     } catch (err) {
       console.warn('Could not refresh exchange rates, keeping previous values:', err);
     }
@@ -5122,21 +5109,16 @@ const CP = (() => {
     const running = filtered.filter(x => x.deployed).sort(byPriority);
     const rest = filtered.filter(x => !x.deployed).sort(byPriority);
     const group = (label, rows) => rows.length
-      ? `<tbody class="cat-group"><tr class="cat-group-row"><th colspan="7" scope="colgroup">${label} <span class="count">${rows.length}</span></th></tr>${rows.map(renderCatalogCard).join('')}</tbody>`
+      ? `<tbody class="cat-group"><tr class="cat-group-row"><th colspan="6" scope="colgroup">${label} <span class="count">${rows.length}</span></th></tr>${rows.map(renderCatalogCard).join('')}</tbody>`
       : '';
     container.innerHTML = `
       <table class="catalog-table">
         <thead><tr>
           <th scope="col">${t('app.cat.col.service')}</th><th scope="col" class="cat-col-kind">${t('app.cat.col.kind')}</th><th scope="col" class="cat-col-plat">${t('app.cat.col.runs_on')}</th>
-          <th scope="col" class="num">${t('app.cat.col.estimate')}</th><th scope="col" class="cat-col-grade">${t('app.cat.col.grade')}</th><th scope="col" class="cat-col-needs">${t('app.cat.col.needs')}</th><th scope="col"><span class="sr-only">${t('app.cat.col.action')}</span></th>
+          <th scope="col" class="cat-col-grade">${t('app.cat.col.grade')}</th><th scope="col" class="cat-col-needs">${t('app.cat.col.needs')}</th><th scope="col"><span class="sr-only">${t('app.cat.col.action')}</span></th>
         </tr></thead>
         ${group(t('app.cat.running'), running)}${group(t('app.cat.not_running'), rest)}
       </table>`;
-  }
-
-  // A catalog estimate is in whole dollars; a bound under a dollar keeps its cents.
-  function estimateAmount(usd) {
-    return formatCurrency(usd, 'USD', 'whole');
   }
 
   function isThirdPartyImage(svc) {
@@ -5186,9 +5168,6 @@ const CP = (() => {
   }
 
   function renderCatalogCard(svc) {
-    const earning = svc.earnings
-      ? t('app.cat.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: escapeHtml(svc.earnings.per || t('app.cat.month')) })
-      : t('app.cat.varies');
     const isDeployed = svc.deployed || false;
     const broken = svc.status === 'broken';
 
@@ -5249,7 +5228,6 @@ const CP = (() => {
       </td>
       <td class="cat-kind">${escapeHtml(categoryLabel(svc.category, true))}</td>
       <td class="cat-plat">${platforms || `<span class="muted">${t('app.cat.none_listed')}</span>`}</td>
-      <td class="num cat-est">${escapeHtml(earning)}</td>
       <td class="cat-grade">${(svc.rating_result && svc.rating_result.rated)
         ? `<a class="grade-link" href="https://geiserx.github.io/CashPilot/ratings/#${encodeURIComponent(svc.slug || '')}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('app.cat.grade_label', { name: svc.name, grade: svc.rating_result.grade }))}">${gradeBadge(svc.rating_result)}</a>`
         : gradeBadge(svc.rating_result)}</td>
@@ -5539,15 +5517,7 @@ const CP = (() => {
     }
   }
 
-  function detailEstimate(svc) {
-    return svc.earnings
-      ? t('app.detail.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: svc.earnings.per || t('app.cat.month') })
-      : t('app.detail.varies');
-  }
-
   function renderServiceDetail(svc, workers) {
-    const earning = detailEstimate(svc);
-
     const isDeployed = svc.deployed || false;
     const dashboardUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
     const signupUrl = svc.referral && svc.referral.signup_url
@@ -5578,10 +5548,6 @@ const CP = (() => {
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.category')}</div>
         <div class="detail-value">${escapeHtml(categoryLabel(svc.category))}</div>
-      </div>
-      <div class="detail-item">
-        <div class="detail-label">${t('app.detail.estimated')}</div>
-        <div class="detail-value num" id="sd-estimate">${earning}</div>
       </div>
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.payout')}</div>
