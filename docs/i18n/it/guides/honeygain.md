@@ -17,8 +17,6 @@ Condividi la banda internet inutilizzata e ottieni un reddito passivo. Honeygain
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 5 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 20 $ |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | PayPal, criptovalute |

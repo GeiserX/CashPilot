@@ -17,8 +17,6 @@ O MystNodes (Mysterium Network) é uma rede descentralizada de VPN e proxy const
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $10 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | 5 MYST |
 | Frequência de pagamento | Liquidação on-chain automática sempre que um nó tiver 5 MYST não liquidados |
 | Métodos de pagamento | Cripto |

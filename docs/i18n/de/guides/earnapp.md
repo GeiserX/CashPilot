@@ -35,8 +35,6 @@ EarnApp von Bright Data lässt dich deine ungenutzte Bandbreite für passives Ei
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $5 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $10 |
 | Auszahlungshäufigkeit | Auf Anfrage (Auto-Redeem verfügbar: PayPal mindestens $10, Wise mindestens $10, Amazon mindestens $50) |
 | Zahlungsmethoden | PayPal, Amazon-Geschenkkarte, Wise |

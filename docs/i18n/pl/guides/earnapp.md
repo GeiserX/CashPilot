@@ -35,8 +35,6 @@ EarnApp od Bright Data pozwala sprzedawać niewykorzystaną przepustowość w za
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–5 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 10 $ |
 | Częstotliwość wypłat | Na żądanie (dostępna automatyczna wypłata: PayPal min. 10 $, Wise min. 10 $, Amazon min. 50 $) |
 | Metody płatności | PayPal, karta podarunkowa Amazon, Wise |

@@ -17,8 +17,6 @@ Bytelixir te permite obtener ingresos pasivos compartiendo el ancho de banda de 
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $3 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $5 |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | Cripto |

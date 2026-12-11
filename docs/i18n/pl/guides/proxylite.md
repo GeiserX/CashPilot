@@ -17,8 +17,6 @@ ProxyLite pozwala zarabiać na ruchu internetowym przez udostępnianie przepusto
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–3 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 5 $ |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | Kryptowaluty, PayPal |

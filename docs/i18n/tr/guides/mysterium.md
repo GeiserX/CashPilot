@@ -17,8 +17,6 @@ MystNodes (Mysterium Network), blok zinciri teknolojisi üzerine kurulu merkeziy
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $10 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | 5 MYST |
 | Ödeme sıklığı | Bir düğümde her 5 MYST ödenmemiş bakiye biriktiğinde otomatik zincir üstü uzlaştırma |
 | Ödeme yöntemleri | Kripto |

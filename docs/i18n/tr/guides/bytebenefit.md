@@ -17,8 +17,6 @@ Bytebenefit, PayPal ve kripto para üzerinden ödeme yapan bir bant genişliği 
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $3 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $3, hesabınızdaki seçeneklere bağlıdır |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | [PayPal, kripto para](https://bytebenefit.io/paid-surveys) |

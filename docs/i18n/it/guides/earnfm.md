@@ -17,8 +17,6 @@ Earn.fm ti paga per condividere la tua banda internet. Si autentica tramite una 
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 3 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 15 $ |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | Criptovalute, PayPal, buoni regalo, banca |

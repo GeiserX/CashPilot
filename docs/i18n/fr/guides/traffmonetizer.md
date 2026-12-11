@@ -17,8 +17,6 @@ Traffmonetizer vous permet de monétiser votre trafic internet en partageant vot
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 4 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 10 $ |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | Crypto, banque |

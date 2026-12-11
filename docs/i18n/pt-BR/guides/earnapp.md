@@ -35,8 +35,6 @@ O EarnApp, da Bright Data, permite vender sua largura de banda não utilizada pa
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $5 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | $10 |
 | Frequência de pagamento | Sob solicitação (resgate automático disponível: PayPal, mínimo de $10; Wise, mínimo de $10; Amazon, mínimo de $50) |
 | Métodos de pagamento | PayPal, vale-presente da Amazon, Wise |

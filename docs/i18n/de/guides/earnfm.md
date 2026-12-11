@@ -17,8 +17,6 @@ Earn.fm bezahlt dich für das Teilen deiner Internetbandbreite. Die Authentifizi
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $3 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $15 |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | Krypto, PayPal, Geschenkkarte, Bank |

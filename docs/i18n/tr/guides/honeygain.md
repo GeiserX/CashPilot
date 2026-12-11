@@ -17,8 +17,6 @@ Kullanmadığınız internet bant genişliğini paylaşın ve pasif gelir elde e
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $5 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $20 |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | PayPal, Kripto |

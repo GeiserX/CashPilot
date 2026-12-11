@@ -17,8 +17,6 @@ ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet tr
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $3 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $5 |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | Kripto, PayPal |
