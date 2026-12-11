@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -119,6 +120,109 @@ def test_every_job_that_runs_uv_installs_it_first():
                 run = step.get("run", "")
                 if re.search(r"(^|[\s;&|(])uv (sync|run|pip|export)\b", run):
                     assert installed, f"{path.name}:{job_name} runs uv before installing the pinned one"
+
+
+# --- uv sync must not build from source behind the lock's back ---------------
+
+# A locked package with no wheel for the job's Python is built from its sdist.
+# The sdist is hashed, but its build backend (setuptools, maturin) is fetched
+# from PyPI at whatever version is current, with no hash. `--no-build` refuses
+# that; a job may only skip it when it must run on the Python the images ship
+# (3.15, for which uv.lock has no MarkupSafe, PyYAML or pydantic-core wheel).
+# Each entry here is a job that still builds from source on purpose.
+SOURCE_BUILD_ALLOWED = {
+    ("build.yml", "lint"),
+    ("collector-live-check.yml", "live"),
+    ("lint.yml", "ruff"),
+    ("release.yml", "ci"),
+    ("test.yml", "test"),
+}
+UV_SYNC = re.compile(r"(?:^|[\s;&|(])uv sync\b(?P<args>[^\n;&|]*)")
+
+
+def _locked_packages_without_a_wheel(minor: int) -> list[str]:
+    """Locked packages uv would build from source on CPython 3.<minor> (Windows-only ones aside)."""
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    missing = []
+    for package in lock["package"]:
+        names = [w["url"].rsplit("/", 1)[1][:-4] for w in package.get("wheels", [])]
+        if "sdist" not in package and not names:
+            continue  # the project itself
+        if names and all(n.split("-")[-1].startswith("win") for n in names):
+            continue
+        if not any(_wheel_fits(n, minor) for n in names):
+            missing.append(package["name"])
+    return missing
+
+
+def _wheel_fits(name: str, minor: int) -> bool:
+    py_tags, abi = name.split("-")[-3], name.split("-")[-2]
+    for tag in py_tags.split("."):
+        if tag.startswith("py3"):
+            return True
+        if tag == f"cp3{minor}" and abi == f"cp3{minor}":
+            return True
+        if tag.startswith("cp3") and abi == "abi3" and int(tag[3:]) <= minor:
+            return True
+    return False
+
+
+def source_builds(workflows):
+    """(file, job, python, command) for each uv sync that may build a package from source."""
+    found = []
+    for path in workflows:
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}
+        for job_name, job in jobs.items():
+            python = None
+            for step in job.get("steps") or []:
+                version = (step.get("with") or {}).get("python-version")
+                python = str(version) if version is not None else python
+                code = "\n".join(line for line in step.get("run", "").splitlines() if not line.lstrip().startswith("#"))
+                for match in UV_SYNC.finditer(code):
+                    if (path.name, job_name) in SOURCE_BUILD_ALLOWED:
+                        continue
+                    command = match.group(0).strip()
+                    wheels_only = "--no-build" in match.group("args").split()
+                    minor = int(python.split(".")[1]) if python and python.startswith("3.") else None
+                    if not wheels_only or minor is None or _locked_packages_without_a_wheel(minor):
+                        found.append((path.name, job_name, python, command))
+    return found
+
+
+def test_no_ci_uv_sync_builds_from_source():
+    offenders = source_builds(sorted(GITHUB.glob("workflows/*.yml")))
+    assert not offenders, (
+        "these steps can build a locked package from its sdist, which fetches the build backend "
+        "from PyPI without a hash. Pass --no-build and run on a Python uv.lock has a wheel of "
+        f"every package for: {offenders}"
+    )
+
+
+def test_the_guard_sees_the_wheel_only_installs():
+    """It must find the wheel-only installs, or it could pass by matching nothing."""
+    assert not _locked_packages_without_a_wheel(14)
+    commands = [
+        m.group(0)
+        for path in GITHUB.glob("workflows/*.yml")
+        for m in UV_SYNC.finditer(path.read_text(encoding="utf-8"))
+    ]
+    assert sum("--no-build" in c for c in commands) >= 4, commands
+
+
+@pytest.mark.parametrize(
+    ("python", "command"),
+    [
+        ("3.15", "uv sync --frozen --no-dev --no-build"),  # 3.15 has no MarkupSafe wheel in the lock
+        ("3.14", "uv sync --frozen --no-dev"),  # no --no-build
+        ("3.14", "echo ok; uv sync --frozen --extra dev"),
+        (None, "uv sync --frozen --no-build"),  # the runner's Python, whatever it is
+    ],
+)
+def test_the_guard_catches_a_source_build(tmp_path, python, command):
+    setup = {"uses": "actions/setup-python@x", "with": {"python-version": python}} if python else {"run": "true"}
+    workflow = tmp_path / "x.yml"
+    workflow.write_text(yaml.safe_dump({"jobs": {"j": {"steps": [setup, {"run": command}]}}}))
+    assert source_builds([workflow])
 
 
 # --- the installer itself, against a stand-in docker -------------------------

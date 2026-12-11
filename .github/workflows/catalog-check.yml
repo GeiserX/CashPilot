@@ -63,10 +63,11 @@ jobs:
       # collectors), markupsafe (app.gpu words its refusals through app.i18n)
       # and the Docker SDK (app.proxies imports app.orchestrator). Installed
       # from uv.lock, which pins every package by hash, and put on PATH so the
-      # steps below run plain `python`.
+      # steps below run plain `python`. --no-build: wheels only, so no build
+      # backend is fetched from PyPI without a hash.
       - name: Install the runtime dependencies from the lockfile
         run: |
-          uv sync --frozen --no-dev
+          uv sync --frozen --no-dev --no-build
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Every service entry loads under the strict validator
