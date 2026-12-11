@@ -1478,8 +1478,9 @@ const CP = (() => {
   }
 
   // ---- Share card (app/static/js/share_card.js) ----------------------------
-  // Sample numbers by default. The user's own only when they pick them, and
-  // then as a rounded range or as percentages, never an exact amount or a name.
+  // A sample fleet by default, with no amount. The user's own only when they
+  // pick them, and then as a rounded range of a real reading or as
+  // percentages, never an exact amount or a name.
   // The PNG is drawn here and saved by the user: nothing is sent anywhere.
   let _shareLogo = null;
   let _shareReal = null;
@@ -1516,8 +1517,9 @@ const CP = (() => {
       const cat = row.category || 'other';
       byCategory[cat] = (byCategory[cat] || 0) + usd;
     });
+    // Before the first reading there is no month to show, not a month of $0.
     return {
-      monthUsd: Number(summary && summary.month) || 0,
+      monthUsd: summary && summary.has_readings ? Number(summary.month) || 0 : null,
       earners: rows.length,
       boxes: Number(fleet && fleet.total_workers) || 0,
       byCategory,
@@ -1556,6 +1558,8 @@ const CP = (() => {
     let mode = picked ? picked.value : 'sample';
     const error = document.getElementById('share-error');
     if (error) error.hidden = true;
+    const unread = document.getElementById('share-no-reading');
+    if (unread) unread.hidden = true;
     if (mode !== 'sample') {
       try {
         const real = _shareReal || await _shareRealData();
@@ -1578,6 +1582,7 @@ const CP = (() => {
     }
     if (document.fonts && document.fonts.ready) await _shareWait(document.fonts.ready);
     if (gen !== _shareGen) return false;
+    if (unread) unread.hidden = !(mode === 'range' && _shareReal && _shareReal.monthUsd == null);
     card.draw(canvas.getContext('2d'), card.model(mode, _shareReal), _shareText(), _shareLogo);
     return true;
   }

@@ -1,9 +1,12 @@
 // The CashPilotClub share card: a 1200x630 PNG drawn in the browser.
 //
-// The dashboard's Share button opens it. Sample numbers are the default; the
-// user's own numbers are an opt-in, and then only as a rounded range or as
-// percentages, never an exact amount, an account name or a box name. The PNG
-// is drawn on a canvas here and saved by the user: nothing is sent anywhere.
+// The dashboard's Share button opens it. A sample fleet is the default, and it
+// shows no money: an amount we made up would read as what a fleet earns, and
+// what services pay changes too often for any such figure to stay true. The
+// user's own numbers are an opt-in, and then only as a rounded range of a real
+// reading or as percentages, never an exact amount, an account name or a box
+// name. The PNG is drawn on a canvas here and saved by the user: nothing is
+// sent anywhere.
 //
 // The layout is kept plain on purpose, so CashPilotClub Desktop and the
 // Android app can draw the same card from the same spec (the constants and
@@ -39,9 +42,10 @@
   // A share smaller than this joins "other", so a tiny earner is not singled out.
   const MIN_SHARE = 5;
 
+  // No range: the sample never shows an amount.
   const SAMPLE = {
     sample: true,
-    range: { low: 50, high: 100 },
+    range: null,
     earners: 12,
     boxes: 3,
     split: [
@@ -96,12 +100,14 @@
 
   // The card's content. mode: 'sample' | 'range' | 'percent'. real: {monthUsd,
   // earners, boxes, byCategory} from the dashboard; ignored for 'sample'.
+  // monthUsd is null before the first reading: then there is no range to draw.
   function model(mode, real) {
     if (mode !== 'range' && mode !== 'percent') return SAMPLE;
     const r = real || {};
+    const read = r.monthUsd !== null && r.monthUsd !== undefined;
     return {
       sample: false,
-      range: mode === 'range' ? bucket(r.monthUsd) : null,
+      range: mode === 'range' && read ? bucket(r.monthUsd) : null,
       earners: Math.max(0, Math.round(Number(r.earners) || 0)),
       boxes: Math.max(0, Math.round(Number(r.boxes) || 0)),
       split: split(r.byCategory),
