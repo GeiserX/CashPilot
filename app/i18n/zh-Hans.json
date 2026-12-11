@@ -1243,6 +1243,14 @@
     "text": "工作节点 URL 协议无效：{scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "IP 检查必须为 off、local 或 online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "该地址不是此机群的出口地址",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} 将数据保存在主机上的文件夹中，副本会与原服务共用该文件夹。",
     "source": "d64e73dcffe3"
@@ -10939,6 +10947,162 @@
     "text": "根据文件判断",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP 未评分",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "这台机器自己的公网地址，即其工作节点看到的地址",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "有滥用举报",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "在线检查显示为企业线路",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "在 Spamhaus DROP 上：被劫持或用于犯罪的地址段",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "在线检查给出高风险分数",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "其网络名称看起来像托管公司",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "在数据中心列表上",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "在线检查显示为数据中心",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "出现在 3 个或更多威胁源中（IPsum）",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "在线检查显示为移动线路",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "还没有任何列表或网络表收录它",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "被标记为代理",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "在线检查显示为家庭线路",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "其网络属于家庭宽带运营商（仅依据网络表）",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Tor 出口",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "被标记为 VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "工作节点报告这台机器运行在数据中心",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "工作节点报告这台机器使用家庭线路",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "网络 AS{number} {name}（{country}）",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "你自己的服务",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "仅根据本地列表评分，不包含在线结果。",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "已在 {sources} 在线检查",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "一次在线检查正在排队。",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "IP 质量 {score}/100：{verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "IP 质量未知：暂无依据",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "企业",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "数据中心",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "移动",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "代理",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "家庭",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "未知",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "一般",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "良好",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "较差",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "未知",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "此主机上 CashPilot 的防火墙表没有包含它应有的全部规则，因此本应阻止的某个范围可能可以访问。工作节点会在 5 分钟内、并在下一次部署之前重写它；之后请再检查一次。",
     "source": "7c1282f1f621"
@@ -12974,6 +13138,162 @@
   "settings.index.import": {
     "text": "从其他工具导入",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, other {# 天前更新}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "{n} 小时前更新",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "{n} 分钟前更新",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "在线模式下，你在 {host} 上的自有服务（CASHPILOT_IP_REPUTATION_URL）也会收到每个地址。",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "UI 容器上的 CASHPILOT_IP_CHECKS 决定了模式，因此无法在此更改。",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "{host} 的 API 密钥",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "删除密钥",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "需要密钥",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "密钥已保存",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "哪些信息会离开 CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>本地模式不会把任何出口地址发送到任何地方。它像检查更新一样，批量下载公开列表。</p><p>在线模式会把每个出口地址（仅地址本身）发送给下方的每个服务。该服务会看到同一条线路在查询你的所有出口。</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">指南</a>列出了每个列表和服务。</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "数据中心地址段（X4BNet）",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "数据中心网络（X4BNet）",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "威胁源（IPsum 第 3 级）",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "网络表（iptoasn.com）",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Tor 出口（Tor Project）",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "VPN 地址段（X4BNet）",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "VPN 网络（X4BNet）",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "尚未下载",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, other {# 条}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "列表",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "无法加载 IP 检查设置",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "本地",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "默认模式。依据批量下载的公开列表评分。出口地址不会离开 CashPilotClub。",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "关闭",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "不评分。不下载也不发送任何内容。",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "在线",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "在本地模式的基础上，再向下方服务查询每个出口地址。每个服务都会收到该地址。",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "因速率限制暂停 {minutes} 分钟",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "保存",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "无法保存 IP 检查设置",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "IP 检查已保存",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "今日已查询 {used}/{cap} 次",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "在线服务",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "仅在在线模式下使用。每个服务只收到出口地址，别无其他。密钥加密存储，之后不再显示。",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "为收益应用的每个出口地址评分：家庭还是数据中心、VPN 还是 Tor，以及滥用列表。",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "IP 检查",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "复制",

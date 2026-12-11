@@ -1243,6 +1243,14 @@
     "text": "Недопустимая схема URL воркера: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "Проверки IP должны иметь значение off, local или online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "Этот адрес не является выходным адресом этого парка",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} хранит свои данные в папке на хосте, которую копия делила бы с оригиналом.",
     "source": "d64e73dcffe3"
@@ -10939,6 +10947,162 @@
     "text": "Определить по файлам",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP без оценки",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "Собственный публичный адрес этой машины, каким его видит её воркер",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "Есть жалобы на злоупотребления",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "Онлайн-проверка показывает корпоративную линию",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "В Spamhaus DROP: захваченный или преступный диапазон",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "Онлайн-проверка даёт высокую оценку риска",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "Имя его сети похоже на название хостинговой компании",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "В списке дата-центров",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "Онлайн-проверка показывает дата-центр",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "В 3 или более лентах угроз (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "Онлайн-проверка показывает мобильную линию",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "Его пока не знает ни один список и ни одна таблица сетей",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "Отмечен как прокси",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "Онлайн-проверка показывает домашнюю линию",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "Его сеть принадлежит домашнему провайдеру (только по таблице сетей)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Выходной узел Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "Отмечен как VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "Воркер сообщает, что машина работает в дата-центре",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "Воркер сообщает, что машина на домашней линии",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "Сеть AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "ваш собственный сервис",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "Оценка только по локальным спискам. Онлайн-результаты не включены.",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "Проверен онлайн в {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "Онлайн-проверка в очереди.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "Качество IP {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "Качество IP неизвестно: пока не на что опереться",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "Бизнес",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "Дата-центр",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "Мобильный",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "Прокси",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "Домашний",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "Неизвестный",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "среднее",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "хорошее",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "плохое",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "неизвестно",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "Таблица файрвола CashPilot на этом хосте содержит не все правила, которые должна, поэтому диапазон, который она должна блокировать, может быть доступен. Воркер перепишет её в течение 5 минут и перед следующим развёртыванием; после этого проверьте снова.",
     "source": "7c1282f1f621"
@@ -12974,6 +13138,162 @@
   "settings.index.import": {
     "text": "Импорт из другого инструмента",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, one {обновлено # день назад} few {обновлено # дня назад} many {обновлено # дней назад} other {обновлено # дня назад}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "обновлено {n} ч назад",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "обновлено {n} мин назад",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "В онлайн-режиме каждый адрес получает и ваш собственный сервис на {host} (CASHPILOT_IP_REPUTATION_URL).",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "Режим задаёт CASHPILOT_IP_CHECKS в контейнере интерфейса, поэтому здесь его изменить нельзя.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "API-ключ для {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "Удалить ключ",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "Нужен ключ",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "Ключ сохранён",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "Что покидает CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>Локальный режим никуда не отправляет выходные адреса. Он скачивает публичные списки целиком, как при проверке обновлений.</p><p>Онлайн-режим отправляет каждый выходной адрес, и только адрес, в каждый сервис ниже. Этот сервис видит одну линию, которая спрашивает обо всех ваших выходах.</p><p>В <a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">руководстве</a> перечислены все списки и сервисы.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "Диапазоны дата-центров (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "Сети дата-центров (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "Ленты угроз (IPsum, уровень 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "Таблица сетей (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Выходные узлы Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "Диапазоны VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "Сети VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "Ещё не скачан",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, one {# запись} few {# записи} many {# записей} other {# записи}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "Списки",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "Не удалось загрузить настройки проверок IP",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "Локально",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "По умолчанию. Оценка по публичным спискам, скачанным целиком. Ни один выходной адрес не покидает CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "Выключено",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "Без оценки. Ничего не скачивается и не отправляется.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "Онлайн",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "Локально, плюс запрос по каждому выходному адресу в сервисы ниже. Каждый из них получает адрес.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "Приостановлено на {minutes} мин после ограничения частоты запросов",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "Сохранить",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "Не удалось сохранить настройки проверок IP",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "Проверки IP сохранены",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "{used} из {cap} запросов сегодня",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "Онлайн-сервисы",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "Используются только в онлайн-режиме. Каждый получает выходной адрес и ничего больше. Ключи хранятся в зашифрованном виде и больше никогда не показываются.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "Оценивайте каждый адрес, через который выходят ваши приложения для заработка: домашний или дата-центр, VPN или Tor, списки злоупотреблений.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "Проверки IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "Копировать",

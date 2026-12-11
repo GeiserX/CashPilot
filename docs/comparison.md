@@ -65,7 +65,9 @@ CashPilotClub's column describes the current catalog on `main`, not a release: i
     - `api.ipify.org`, `ifconfig.me` or `icanhazip.com` once an hour from each worker, for its public IP (`CASHPILOT_EGRESS_DETECT=off` stops it, [code][cp-egress]).
     - CoinGecko and Frankfurter, for exchange rates ([code][cp-rates]).
     - mempool.space, api.kaspa.org and public Ethereum, Ethereum Classic, Polygon and Solana RPC nodes, for [on-chain balances](onchain.md).
-    - iptoasn.com, for CashPilotClub's network-name table, at most once a week and only while a worker has [activity](activity.md#network-names-and-countries) turned on ([code][cp-ipgeo]).
+    - iptoasn.com, for CashPilotClub's network-name table, at most once a week, while a worker has [activity](activity.md#network-names-and-countries) turned on or IP checks are not off ([code][cp-ipgeo]).
+    - GitHub (raw.githubusercontent.com), check.torproject.org and spamhaus.org, for the [IP quality](ip-quality.md) lists, at most daily (the Tor list every 6 hours). No egress address is sent. Settings → IP checks → Off stops them.
+    - proxycheck.io, api.ipapi.is and api.abuseipdb.com, only when the owner turns IP checks to online. Each gets the egress address it checks ([IP quality](ip-quality.md#the-online-services)).
     - each provider, for collectors.
 
     The browser loads Google Fonts ([template][cp-cdn]) and Chart.js from jsDelivr ([template][cp-chartjs]).

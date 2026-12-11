@@ -1243,6 +1243,14 @@
     "text": "Schéma d'URL de worker non valide : {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "Les vérifications d'IP doivent valoir off, local ou online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "Cette adresse n'est pas une adresse de sortie de ce parc",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} conserve ses données dans un dossier de l'hôte, qu'une copie partagerait avec l'original.",
     "source": "d64e73dcffe3"
@@ -10939,6 +10947,162 @@
     "text": "Déterminer d'après les fichiers",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP non notée",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "L'adresse publique propre de cette machine, telle que son worker la voit",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "Signalée pour abus",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "Une vérification en ligne indique une ligne professionnelle",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Sur Spamhaus DROP : une plage détournée ou criminelle",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "Une vérification en ligne lui donne un score de risque élevé",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "Le nom de son réseau ressemble à celui d'un hébergeur",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "Sur la liste des datacenters",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "Une vérification en ligne indique un datacenter",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "Sur 3 flux de menaces ou plus (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "Une vérification en ligne indique une ligne mobile",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "Aucune liste ni table des réseaux ne la connaît encore",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "Signalée comme proxy",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "Une vérification en ligne indique une ligne résidentielle",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "Son réseau appartient à un fournisseur résidentiel (table des réseaux uniquement)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Une sortie Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "Signalée comme VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "Le worker indique que la machine tourne dans un datacenter",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "Le worker indique que la machine est sur une ligne résidentielle",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "Réseau AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "votre propre service",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "Évalué uniquement à partir des listes locales. Les résultats en ligne ne sont pas inclus.",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "Vérifiée en ligne auprès de {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "Une vérification en ligne est en attente.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "Qualité de l'IP {score}/100 : {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "Qualité de l'IP inconnue : rien sur quoi s'appuyer pour l'instant",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "Pro",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "Datacenter",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "Mobile",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "Proxy",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "Domicile",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "Inconnu",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "moyenne",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "bonne",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "mauvaise",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "inconnue",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "La table de pare-feu de CashPilot sur cet hôte ne contient pas toutes les règles qu'elle devrait : une plage qu'elle doit bloquer est donc peut-être joignable. Le worker la réécrit dans les 5 minutes et avant le prochain déploiement ; vérifiez de nouveau après cela.",
     "source": "7c1282f1f621"
@@ -12974,6 +13138,162 @@
   "settings.index.import": {
     "text": "Importer depuis un autre outil",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, one {mise à jour il y a # jour} other {mise à jour il y a # jours}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "mise à jour il y a {n} h",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "mise à jour il y a {n} min",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "En mode en ligne, votre propre service sur {host} (CASHPILOT_IP_REPUTATION_URL) reçoit aussi chaque adresse.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "CASHPILOT_IP_CHECKS sur le conteneur de l'interface fixe le mode : vous ne pouvez donc pas le changer ici.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "Clé d'API pour {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "Retirer la clé",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "Clé requise",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "Clé enregistrée",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "Ce qui sort de CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>Le mode local n'envoie aucune adresse de sortie nulle part. Il télécharge des listes publiques en bloc, comme une recherche de mises à jour.</p><p>Le mode en ligne envoie chaque adresse de sortie, et seulement l'adresse, à chaque service ci-dessous. Ce service voit une seule ligne qui l'interroge sur toutes vos sorties.</p><p>Le <a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">guide</a> cite chaque liste et chaque service.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "Plages de datacenters (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "Réseaux de datacenters (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "Flux de menaces (IPsum niveau 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "Table des réseaux (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Sorties Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "Plages VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "Réseaux VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "Pas encore téléchargée",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, one {# entrée} other {# entrées}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "Listes",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "Impossible de charger les paramètres des vérifications d'IP",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "Local",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "Le mode par défaut. Note à partir de listes publiques téléchargées en bloc. Aucune adresse de sortie ne quitte CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "Désactivé",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "Aucune note. Rien n'est téléchargé ni envoyé.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "En ligne",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "Le mode local, plus une consultation de chaque adresse de sortie auprès des services ci-dessous. Chacun reçoit l'adresse.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "En pause {minutes} min après une limite de requêtes",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "Enregistrer",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "Impossible d'enregistrer les paramètres des vérifications d'IP",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "Vérifications d'IP enregistrées",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "{used} consultations sur {cap} aujourd'hui",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "Services en ligne",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "Utilisés en mode en ligne uniquement. Chacun reçoit l'adresse de sortie et rien d'autre. Les clés sont stockées chiffrées et ne sont plus jamais affichées.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "Notez chaque adresse par laquelle sortent vos apps de gains : domicile ou datacenter, VPN ou Tor, et listes d'abus.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "Vérifications d'IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "Copier",

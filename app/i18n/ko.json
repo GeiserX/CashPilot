@@ -1243,6 +1243,14 @@
     "text": "워커 URL 스킴이 잘못되었습니다: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "IP 검사는 off, local, online 중 하나여야 합니다",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "그 주소는 이 플릿의 출구 주소가 아닙니다",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name}은(는) 호스트의 폴더에 데이터를 보관하므로, 사본을 만들면 원본과 그 폴더를 공유하게 됩니다.",
     "source": "d64e73dcffe3"
@@ -10939,6 +10947,162 @@
     "text": "파일로 판단",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP 점수 없음",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "워커가 보는 이 머신 자체의 공용 주소",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "악용 신고됨",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "온라인 검사 결과 비즈니스 회선",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Spamhaus DROP에 등재: 탈취되었거나 범죄에 쓰이는 대역",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "온라인 검사에서 위험 점수가 높음",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "네트워크 이름이 호스팅 업체처럼 보임",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "데이터센터 목록에 있음",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "온라인 검사 결과 데이터센터",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "위협 피드 3곳 이상에 등재 (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "온라인 검사 결과 모바일 회선",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "아직 이 주소를 아는 목록이나 네트워크 테이블이 없음",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "프록시로 표시됨",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "온라인 검사 결과 가정용 회선",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "네트워크가 가정용 인터넷 업체 소유 (네트워크 테이블만)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Tor 출구",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "VPN으로 표시됨",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "워커에 따르면 이 머신은 데이터센터에서 실행 중",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "워커에 따르면 이 머신은 가정용 회선에 연결됨",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "네트워크 AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "자체 서비스",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "로컬 목록만으로 평가되었습니다. 온라인 결과는 포함되지 않았습니다.",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "{sources}에서 온라인 검사함",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "온라인 검사가 대기 중입니다.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "IP 품질 {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "IP 품질 알 수 없음: 아직 판단할 근거가 없음",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "비즈니스",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "데이터센터",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "모바일",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "프록시",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "가정용",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "보통",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "좋음",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "나쁨",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "알 수 없음",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "이 호스트에 있는 CashPilot의 방화벽 테이블에 있어야 할 규칙이 모두 있지는 않으므로, 차단해야 할 범위에 접근할 수 있을 수도 있습니다. 워커가 5분 안에, 그리고 다음 배포 전에 테이블을 다시 작성합니다. 그 후에 다시 확인하십시오.",
     "source": "7c1282f1f621"
@@ -12974,6 +13138,162 @@
   "settings.index.import": {
     "text": "다른 도구에서 가져오기",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, other {#일 전 업데이트}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "{n}시간 전 업데이트",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "{n}분 전 업데이트",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "온라인 모드에서는 {host}의 자체 서비스(CASHPILOT_IP_REPUTATION_URL)도 각 주소를 받습니다.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "UI 컨테이너의 CASHPILOT_IP_CHECKS가 모드를 정하므로 여기서는 바꿀 수 없습니다.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "{host}용 API 키",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "키 제거",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "키 필요",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "키 저장됨",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "CashPilotClub 밖으로 나가는 것",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>로컬 모드는 출구 주소를 어디에도 보내지 않습니다. 업데이트 확인처럼 공개 목록을 통째로 다운로드합니다.</p><p>온라인 모드는 각 출구 주소를, 주소만, 아래의 각 서비스로 보냅니다. 그 서비스에는 모든 출구를 묻는 회선 하나가 보입니다.</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드</a>에 모든 목록과 서비스가 나와 있습니다.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "데이터센터 대역 (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "데이터센터 네트워크 (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "위협 피드 (IPsum 레벨 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "네트워크 테이블 (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Tor 출구 (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "VPN 대역 (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "VPN 네트워크 (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "아직 다운로드 안 됨",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, other {#개 항목}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "목록",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "IP 검사 설정을 불러오지 못했습니다",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "로컬",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "기본값입니다. 통째로 다운로드한 공개 목록으로 점수를 매깁니다. 출구 주소는 CashPilotClub 밖으로 나가지 않습니다.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "끄기",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "점수를 매기지 않습니다. 아무것도 다운로드하거나 보내지 않습니다.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "온라인",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "로컬에 더해 아래 서비스에서 각 출구 주소를 조회합니다. 각 서비스가 주소를 받습니다.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "요청 한도 때문에 {minutes}분 동안 일시 중지됨",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "저장",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "IP 검사 설정을 저장하지 못했습니다",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "IP 검사 설정을 저장했습니다",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "오늘 {cap}회 중 {used}회 조회",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "온라인 서비스",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "온라인 모드에서만 사용합니다. 각 서비스는 출구 주소만 받고 그 밖에는 아무것도 받지 않습니다. 키는 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "수익 앱이 나가는 각 주소에 점수를 매깁니다: 가정용 또는 데이터센터, VPN 또는 Tor, 악용 목록.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "IP 검사",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "복사",

@@ -158,7 +158,8 @@ address, and no address is sent anywhere to be looked up.
 The UI downloads the [iptoasn.com](https://iptoasn.com/) `ip2asn-combined`
 table (about 11 MB) into `/data/ipgeo.sqlite` and looks every address up
 locally. It refreshes the table once a week while at least one box has
-Activity switched on, and the page has a **Download now** button.
+Activity switched on, or while [IP checks](ip-quality.md) are not off, and the
+page has a **Download now** button.
 
 The table is "Licensed under Public Domain (PDDL v1.0)", in iptoasn.com's own
 words, so it carries no attribution duty.

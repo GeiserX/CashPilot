@@ -1243,6 +1243,14 @@
     "text": "अमान्य वर्कर URL स्कीम: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "IP जाँच off, local या online होनी चाहिए",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "यह पता इस फ़्लीट का निकास पता नहीं है",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} अपना डेटा होस्ट के एक फ़ोल्डर में रखता है, जिसे कॉपी मूल के साथ साझा करेगी।",
     "source": "d64e73dcffe3"
@@ -10939,6 +10947,162 @@
     "text": "फ़ाइलों से पहचानें",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP का स्कोर नहीं",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "इस मशीन का अपना सार्वजनिक पता, जैसा उसका वर्कर देखता है",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "दुरुपयोग के लिए रिपोर्ट किया गया",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "एक ऑनलाइन जाँच इसे बिज़नेस लाइन बताती है",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Spamhaus DROP पर: हाइजैक की गई या आपराधिक रेंज",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "एक ऑनलाइन जाँच इसे ऊँचा जोखिम स्कोर देती है",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "इसके नेटवर्क का नाम किसी होस्टिंग कंपनी जैसा लगता है",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "डेटासेंटर सूची में है",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "एक ऑनलाइन जाँच इसे डेटासेंटर बताती है",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "3 या अधिक ख़तरा फ़ीड पर (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "एक ऑनलाइन जाँच इसे मोबाइल लाइन बताती है",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "अभी कोई सूची या नेटवर्क तालिका इसे नहीं जानती",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "प्रॉक्सी के रूप में चिह्नित",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "एक ऑनलाइन जाँच इसे घरेलू लाइन बताती है",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "इसका नेटवर्क किसी घरेलू इंटरनेट प्रदाता का है (सिर्फ़ नेटवर्क तालिका)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "एक Tor निकास",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "VPN के रूप में चिह्नित",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "वर्कर के अनुसार मशीन किसी डेटासेंटर में चलती है",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "वर्कर के अनुसार मशीन घरेलू लाइन पर है",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "नेटवर्क AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "आपकी अपनी सेवा",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "केवल स्थानीय सूचियों से स्कोर किया गया। ऑनलाइन परिणाम शामिल नहीं हैं।",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "{sources} पर ऑनलाइन जाँचा गया",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "एक ऑनलाइन जाँच कतार में है।",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "IP गुणवत्ता {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "IP गुणवत्ता अज्ञात: अभी कोई आधार नहीं",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "बिज़नेस",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "डेटासेंटर",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "मोबाइल",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "प्रॉक्सी",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "घरेलू",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "अज्ञात",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "ठीक",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "अच्छी",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "ख़राब",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "अज्ञात",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "इस होस्ट पर CashPilot की फ़ायरवॉल तालिका में वे सभी नियम नहीं हैं जो होने चाहिए, इसलिए हो सकता है कि जिस रेंज को इसे ब्लॉक करना है, उस तक पहुँचा जा सके। वर्कर इसे 5 मिनट के भीतर और अगले डिप्लॉय से पहले फिर से लिखता है; उसके बाद फिर से जाँचें।",
     "source": "7c1282f1f621"
@@ -12974,6 +13138,162 @@
   "settings.index.import": {
     "text": "किसी दूसरे टूल से इंपोर्ट करें",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, one {# दिन पहले अपडेट हुई} other {# दिन पहले अपडेट हुई}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "{n} घं. पहले अपडेट हुई",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "{n} मि. पहले अपडेट हुई",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "ऑनलाइन मोड में {host} पर आपकी अपनी सेवा (CASHPILOT_IP_REPUTATION_URL) को भी हर पता मिलता है।",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "UI कंटेनर पर CASHPILOT_IP_CHECKS मोड तय करता है, इसलिए आप इसे यहाँ नहीं बदल सकते।",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "{host} के लिए API कुंजी",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "कुंजी हटाएँ",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "कुंजी चाहिए",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "कुंजी सहेजी गई",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "CashPilotClub से बाहर क्या जाता है",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>स्थानीय मोड कोई भी निकास पता कहीं नहीं भेजता। यह अपडेट की जाँच की तरह, सार्वजनिक सूचियाँ पूरी की पूरी डाउनलोड करता है।</p><p>ऑनलाइन मोड हर निकास पता, और सिर्फ़ पता, नीचे की हर सेवा को भेजता है। उस सेवा को एक ही लाइन दिखती है जो आपके सभी निकासों के बारे में पूछती है।</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">गाइड</a> हर सूची और हर सेवा का नाम बताती है।</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "डेटासेंटर रेंज (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "डेटासेंटर नेटवर्क (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "ख़तरा फ़ीड (IPsum स्तर 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "नेटवर्क तालिका (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Tor निकास (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "VPN रेंज (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "VPN नेटवर्क (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "अभी डाउनलोड नहीं हुई",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, one {# प्रविष्टि} other {# प्रविष्टियाँ}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "सूचियाँ",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "IP जाँच की सेटिंग्स लोड नहीं हो सकीं",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "स्थानीय",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "डिफ़ॉल्ट। पूरी डाउनलोड की गई सार्वजनिक सूचियों से स्कोर देता है। कोई निकास पता CashPilotClub से बाहर नहीं जाता।",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "बंद",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "कोई स्कोर नहीं। कुछ भी डाउनलोड या भेजा नहीं जाता।",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "ऑनलाइन",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "स्थानीय, और साथ में नीचे की सेवाओं पर हर निकास पते की जाँच। हर सेवा को पता मिलता है।",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "रेट लिमिट के बाद {minutes} मि. के लिए रुका",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "सहेजें",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "IP जाँच की सेटिंग्स सहेजी नहीं जा सकीं",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "IP जाँच सहेजी गई",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "आज {cap} में से {used} लुकअप",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "ऑनलाइन सेवाएँ",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "सिर्फ़ ऑनलाइन मोड में इस्तेमाल होती हैं। हर सेवा को निकास पता मिलता है, और कुछ नहीं। कुंजियाँ एन्क्रिप्ट करके सहेजी जाती हैं और फिर कभी नहीं दिखाई जातीं।",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "हर उस पते को स्कोर दें जिससे आपके कमाई ऐप बाहर जाते हैं: घरेलू या डेटासेंटर, VPN या Tor, और दुरुपयोग सूचियाँ।",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "IP जाँच",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "कॉपी करें",

@@ -1243,6 +1243,14 @@
     "text": "Nieprawidłowy schemat URL workera: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "Kontrole IP muszą mieć wartość off, local lub online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "Ten adres nie jest adresem wyjściowym tej floty",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} przechowuje dane w folderze na hoście, który kopia współdzieliłaby z oryginałem.",
     "source": "d64e73dcffe3"
@@ -10939,6 +10947,162 @@
     "text": "Rozpoznaj z plików",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP bez oceny",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "Własny publiczny adres tej maszyny, tak jak widzi go jej worker",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "Zgłoszony za nadużycia",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "Kontrola online wskazuje łącze firmowe",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Na Spamhaus DROP: przejęty lub przestępczy zakres",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "Kontrola online daje mu wysoką ocenę ryzyka",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "Nazwa jego sieci wygląda jak nazwa firmy hostingowej",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "Na liście centrów danych",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "Kontrola online wskazuje centrum danych",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "Na 3 lub więcej listach zagrożeń (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "Kontrola online wskazuje łącze komórkowe",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "Żadna lista ani tabela sieci jeszcze go nie zna",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "Oznaczony jako proxy",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "Kontrola online wskazuje łącze domowe",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "Jego sieć należy do dostawcy domowego internetu (tylko tabela sieci)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Węzeł wyjściowy Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "Oznaczony jako VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "Worker podaje, że maszyna działa w centrum danych",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "Worker podaje, że maszyna jest na łączu domowym",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "Sieć AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "twoja własna usługa",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "Oceniono wyłącznie na podstawie lokalnych list. Wyniki online nie są uwzględnione.",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "Sprawdzono online w {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "Kontrola online czeka w kolejce.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "Jakość IP {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "Jakość IP nieznana: na razie brak danych",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "Firmowe",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "Centrum danych",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "Komórkowe",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "Proxy",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "Domowe",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "Nieznane",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "średnia",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "dobra",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "słaba",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "nieznana",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "Tabela zapory CashPilot na tym hoście nie zawiera wszystkich reguł, które powinna, więc zakres, który ma być blokowany, może być osiągalny. Worker zapisze ją ponownie w ciągu 5 minut i przed następnym wdrożeniem; potem sprawdź ponownie.",
     "source": "7c1282f1f621"
@@ -12974,6 +13138,162 @@
   "settings.index.import": {
     "text": "Import z innego narzędzia",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, one {zaktualizowano # dzień temu} few {zaktualizowano # dni temu} many {zaktualizowano # dni temu} other {zaktualizowano # dnia temu}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "zaktualizowano {n} godz. temu",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "zaktualizowano {n} min temu",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "W trybie online każdy adres otrzymuje też twoja własna usługa pod {host} (CASHPILOT_IP_REPUTATION_URL).",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "CASHPILOT_IP_CHECKS w kontenerze UI ustala tryb, więc nie możesz go tu zmienić.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "Klucz API dla {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "Usuń klucz",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "Wymaga klucza",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "Klucz zapisany",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "Co opuszcza CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>Tryb lokalny nigdzie nie wysyła adresu wyjściowego. Pobiera publiczne listy w całości, jak przy sprawdzaniu aktualizacji.</p><p>Tryb online wysyła każdy adres wyjściowy, i tylko adres, do każdej usługi poniżej. Ta usługa widzi jedno łącze, które pyta o wszystkie twoje wyjścia.</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">Przewodnik</a> wymienia każdą listę i każdą usługę.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "Zakresy centrów danych (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "Sieci centrów danych (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "Listy zagrożeń (IPsum poziom 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "Tabela sieci (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Węzły wyjściowe Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "Zakresy VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "Sieci VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "Jeszcze nie pobrano",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "Listy",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "Nie udało się wczytać ustawień kontroli IP",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "Lokalny",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "Domyślny. Ocenia na podstawie publicznych list pobieranych w całości. Żaden adres wyjściowy nie opuszcza CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "Wyłączony",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "Bez oceny. Nic nie jest pobierane ani wysyłane.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "Online",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "Lokalny, plus sprawdzenie każdego adresu wyjściowego w usługach poniżej. Każda z nich otrzymuje adres.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "Wstrzymano na {minutes} min po limicie zapytań",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "Zapisz",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "Nie udało się zapisać ustawień kontroli IP",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "Kontrole IP zapisane",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "{used} z {cap} zapytań dziś",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "Usługi online",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "Używane tylko w trybie online. Każda otrzymuje adres wyjściowy i nic więcej. Klucze są przechowywane w postaci zaszyfrowanej i nigdy nie są ponownie pokazywane.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "Oceniaj każdy adres, z którego wychodzą twoje aplikacje zarobkowe: domowy czy centrum danych, VPN czy Tor, i listy nadużyć.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "Kontrole IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "Kopiuj",
