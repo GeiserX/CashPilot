@@ -57,7 +57,19 @@ You can stop the migration from starting now, once it has done its work:
    the lines above it say first.
 2. Check that `docker compose version` says 2.17 or newer. We have not
    tested the setting below with an older Compose, so there leave it out.
-3. Add this line to the `.env` file next to your compose file, then run
+3. Check that your compose file reads the setting:
+
+   ```sh
+   grep CASHPILOT_MIGRATE_ON_UP docker-compose.yml
+   ```
+
+   If this prints nothing, your file is from an older 3.x release, and the
+   setting does nothing. Take the current file first: download the compose
+   file of the same name from the newest release
+   (`https://github.com/GeiserX/CashPilot/releases/latest/download/docker-compose.yml`,
+   or `docker-compose.fleet.yml` / `docker-compose.worker.yml`), and carry
+   over your own changes. Put your file name in the `grep` line.
+4. Add this line to the `.env` file next to your compose file, then run
    `docker compose up -d`. Compose removes the exited `cashpilot-migrate`
    container and does not start it again.
 
