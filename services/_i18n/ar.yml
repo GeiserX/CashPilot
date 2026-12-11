@@ -727,6 +727,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "TeraShift GmbH هي البائع المدرج. ويعود سجل إصدارات Earn.fm في App Store إلى عام 2023."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google تذكر Fleet SDK من EarnFM في شبكة البوت نت XCPE لأجهزة التلفاز"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "وجد فريق استخبارات التهديدات في Google أن حزمة SDK بروكسي أخرى حمّلت Fleet SDK من EarnFM على أجهزة Android TV مصابة، فحوّلتها إلى عُقد خروج للبروكسي. يذكر التقرير الشركة المصنّعة للأجهزة Videostrong بوصفها المشغّل، ولا يقول إن EarnFM أدارت شبكة البوت نت."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher منصة لتبادل الزيارات تكسب فيها أرصدة بزيارة المواقع عبر شريط تصفح آلي (surfbar). تعمل كإضافة متصفح. ليست خدمة تقليدية لمشاركة عرض النطاق — فهي تولّد الزيارات بتصفح المواقع تلقائيًا.\n"
   source: "d634f4bfa5b6"
@@ -1177,6 +1183,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "يقول Honeygain إنه يسأل الشركات عن كيفية استخدامها لحركة المرور قبل منحها الوصول. ويشترط الاستخدام القانوني."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google تذكر AppSalt SDK من Honeygain في شبكة البوت نت XCPE لأجهزة التلفاز"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "وجد فريق استخبارات التهديدات في Google أن حزمة البروكسي AppSalt SDK من Honeygain كانت تعمل على أجهزة Android TV مصابة دون شاشة موافقة، فحوّلتها إلى عُقد خروج للبروكسي. يذكر التقرير الشركة المصنّعة للأجهزة Videostrong بوصفها المشغّل، ولا يقول إن Honeygain أدارت شبكة البوت نت."
+  source: "71b5554ea729"
 idlepay.description:
   text: "لم يُتحقَّق منها بعد: لم نجد أي دليل مستقل على أن IdlePay تدفع للمستخدمين، والشركة حديثة (يعود نطاقها إلى مايو 2025)، وتبيع أيضًا بروكسيات وحزمة SDK للتطبيقات. يشغّل CashPilot عميل عرض النطاق فقط. تدفع IdlePay سعرًا ثابتًا لكل GB عن عرض النطاق الذي ينقله اتصالك: $0.10/GB على اتصال منزلي و$0.05/GB على عنوان مركز بيانات أو VPS. تربط صورة حاوية Docker الرسمية نفسها بحسابك باستخدام مفتاح تسجيل، وتحتفظ بجلسة تسجيل الدخول على وحدة تخزين (volume). لا يكسب إلا اتصال واحد لكل عنوان IP عام على مستوى الحساب كله. تُصرف الدفعات بعملة USDT بدءًا من $10، وتُراجَع كل دفعة وتُرسَل يدويًا.\n"
   source: "687e81693c85"
@@ -4003,6 +4015,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "تقول TraffMonetizer إنها تتحقق من عملاء التسويق والإعلان قبل منحهم الوصول. ويوافق فريق الامتثال لديها على الوجهات قبل توجيه حركة المرور."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google تذكر Traffmonetizer SDK في شبكة البوت نت XCPE لأجهزة التلفاز"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "وجد فريق استخبارات التهديدات في Google أن Traffmonetizer SDK كانت تعمل على أجهزة Android TV مصابة، فحوّلتها إلى عُقد خروج للبروكسي. يذكر التقرير الشركة المصنّعة للأجهزة Videostrong بوصفها المشغّل، ولا يقول إن Traffmonetizer أدارت شبكة البوت نت."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "عدّن باستخدام CPU واحصل على الدفع بالعملة التي تختارها، مثل SHIB أو DOGE أو XMR. يشغّل CashPilot برنامج XMRig على مجمّع RandomX التابع لـ unMineable، وتحوّل unMineable عملة Monero التي يعدّنها CPU لديك إلى عملتك. وتدفع إلى عنوانك العام بمجرد أن يبلغ رصيدك حد الدفع الخاص بالعملة. يحمل كل عامل ينشره CashPilot رمز الإحالة الخاص بـ CashPilot في unMineable، ما يخفض رسوم المنصة عليك من 1% إلى 0.75%. قد تكلّف الكهرباء أكثر مما تكسب."
   source: "a91a1a6282bd"

@@ -727,6 +727,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "TeraShift GmbH là bên bán được niêm yết. Lịch sử phát hành của Earn.fm trên App Store có từ năm 2023."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google nêu tên Fleet SDK của EarnFM trong botnet hộp TV XCPE"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Nhóm tình báo mối đe dọa của Google phát hiện Fleet SDK của EarnFM được một SDK proxy khác tải lên các hộp Android TV bị nhiễm, biến chúng thành nút thoát proxy. Báo cáo nêu nhà sản xuất hộp Videostrong là bên vận hành; báo cáo không nói EarnFM điều hành botnet."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher là một nền tảng trao đổi lưu lượng, nơi bạn kiếm điểm bằng cách truy cập website qua một surfbar tự động. Chạy dưới dạng tiện ích/add-on trình duyệt. Đây không phải dịch vụ chia sẻ băng thông thông thường — nó tạo lưu lượng bằng cách tự động duyệt web.\n"
   source: "d634f4bfa5b6"
@@ -1177,6 +1183,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain cho biết họ hỏi doanh nghiệp sẽ dùng lưu lượng như thế nào trước khi cấp quyền truy cập. Họ yêu cầu sử dụng hợp pháp."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google nêu tên AppSalt SDK của Honeygain trong botnet hộp TV XCPE"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Nhóm tình báo mối đe dọa của Google phát hiện SDK proxy AppSalt của Honeygain khởi chạy trên các hộp Android TV bị nhiễm mà không có màn hình xin đồng ý, biến chúng thành nút thoát proxy. Báo cáo nêu nhà sản xuất hộp Videostrong là bên vận hành; báo cáo không nói Honeygain điều hành botnet."
+  source: "71b5554ea729"
 idlepay.description:
   text: "Chưa được xác minh: chúng tôi chưa tìm thấy bằng chứng độc lập nào cho thấy IdlePay có trả tiền, công ty còn non trẻ (tên miền của nó có từ tháng 5 năm 2025), và nó cũng bán proxy cùng một SDK cho ứng dụng. CashPilot chỉ chạy client băng thông. IdlePay trả một mức cố định theo GB cho lượng băng thông mà kết nối của bạn truyền tải: $0.10/GB trên kết nối gia đình và $0.05/GB trên địa chỉ trung tâm dữ liệu hoặc VPS. Image Docker chính thức tự liên kết với tài khoản của bạn bằng một khóa ghi danh và lưu thông tin đăng nhập trên một volume. Trên toàn bộ tài khoản, mỗi IP công khai chỉ có một kết nối được tính thu nhập. Khoản thanh toán bằng USDT từ $10, và mỗi khoản đều được xem xét và gửi thủ công.\n"
   source: "687e81693c85"
@@ -4003,6 +4015,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer cho biết họ xác minh khách hàng tiếp thị và quảng cáo trước khi cấp quyền truy cập. Đội tuân thủ của họ phê duyệt các điểm đích trước khi định tuyến lưu lượng."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google nêu tên SDK Traffmonetizer trong botnet hộp TV XCPE"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Nhóm tình báo mối đe dọa của Google phát hiện SDK Traffmonetizer khởi chạy trên các hộp Android TV bị nhiễm, biến chúng thành nút thoát proxy. Báo cáo nêu nhà sản xuất hộp Videostrong là bên vận hành; báo cáo không nói Traffmonetizer điều hành botnet."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "Đào bằng CPU và nhận thanh toán bằng đồng coin bạn chọn, như SHIB, DOGE hoặc XMR. CashPilot chạy XMRig trên pool RandomX của unMineable, và unMineable quy đổi số Monero mà CPU của bạn đào được sang đồng coin của bạn. Nó trả tiền vào địa chỉ công khai của bạn khi số dư đạt ngưỡng thanh toán của đồng coin. Mỗi worker mà CashPilot triển khai đều mang mã giới thiệu unMineable của CashPilot, giúp giảm phí nền tảng của bạn từ 1% xuống 0.75%. Tiền điện có thể cao hơn số bạn kiếm được."
   source: "a91a1a6282bd"
