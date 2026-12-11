@@ -578,8 +578,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ steps.release-state.outputs.id }}
+        # GitHub drops a draft's tag when a PATCH leaves tag_name out: the draft
+        # comes back as untagged-<hash> and the upload below refuses it
+        # (v3.7.0, 2026-12-11). Send the tag with every edit.
         run: |
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            --field "tag_name=$TAG" \
             --field "body=@$RUNNER_TEMP/release-notes.md" --silent
 
       # The three compose files as release assets, so an install can take
@@ -590,8 +594,39 @@ jobs:
       - name: Render the compose files and SHA256SUMS
         run: .github/scripts/release-assets.sh render "$TAG" "$RUNNER_TEMP/assets"
 
+      # Rekor, the public log the signature goes into, can answer 500 for a
+      # while (2026-12-11). Two more tries after a pause; the last one fails
+      # the job. A failed try stores no attestation, so retries never double up.
       - name: Attest the release assets
         id: attest
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/assets/docker-compose*.yml
+            ${{ runner.temp }}/assets/SHA256SUMS
+
+      - name: Wait before the second attestation try
+        if: steps.attest.outcome == 'failure'
+        run: sleep 30
+
+      - name: Attest the release assets (second try)
+        id: attest-2
+        if: steps.attest.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/assets/docker-compose*.yml
+            ${{ runner.temp }}/assets/SHA256SUMS
+
+      - name: Wait before the last attestation try
+        if: steps.attest.outcome == 'failure' && steps.attest-2.outcome == 'failure'
+        run: sleep 90
+
+      - name: Attest the release assets (last try)
+        id: attest-3
+        if: steps.attest.outcome == 'failure' && steps.attest-2.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -602,7 +637,7 @@ jobs:
       # them. A tampered copy must fail both checks, or they prove nothing.
       - name: Upload the assets, then check them as a user would
         env:
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path || steps.attest-2.outputs.bundle-path || steps.attest-3.outputs.bundle-path }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ steps.release-state.outputs.id || steps.draft.outputs.id }}
         run: .github/scripts/release-assets.sh ship "$TAG" "$RELEASE_ID" "$RUNNER_TEMP/assets" "$BUNDLE"

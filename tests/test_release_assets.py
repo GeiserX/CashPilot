@@ -647,3 +647,28 @@ def test_a_leading_zero_tag_never_counts_as_a_release(release):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (tmp_path / "output").read_text().strip() == "any=true"
+
+
+def test_refreshing_a_draft_keeps_its_tag():
+    # A PATCH without tag_name turns a draft's tag into untagged-<hash>, and
+    # ship then refuses the release (v3.7.0 re-run, 2026-12-11).
+    run = _step("publish", name="Refresh notes on an existing draft")["run"]
+    assert '--field "tag_name=$TAG"' in run
+
+
+def test_release_assets_attestation_retries_then_fails_the_job():
+    first = _step("publish", id="attest")
+    second = _step("publish", id="attest-2")
+    last = _step("publish", id="attest-3")
+    assert first["continue-on-error"] is True
+    assert second["continue-on-error"] is True
+    assert "continue-on-error" not in last
+    assert first["uses"] == second["uses"] == last["uses"]
+    assert first["with"] == second["with"] == last["with"]
+    assert second["if"] == "steps.attest.outcome == 'failure'"
+    assert last["if"] == "steps.attest.outcome == 'failure' && steps.attest-2.outcome == 'failure'"
+    ship = _step("publish", name="Upload the assets, then check them as a user would")
+    assert ship["env"]["BUNDLE"] == (
+        "${{ steps.attest.outputs.bundle-path || steps.attest-2.outputs.bundle-path"
+        " || steps.attest-3.outputs.bundle-path }}"
+    )
