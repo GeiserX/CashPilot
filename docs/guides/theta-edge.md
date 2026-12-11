@@ -36,9 +36,9 @@ Theta Network is an established decentralized video delivery and AI compute netw
 
 Sign up at [Theta Edge Node](https://thetatoken.org).
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub { #2-run-it-outside-cashpilot }
 
-CashPilot cannot deploy Theta Edge Node. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Install the Theta Edge Node desktop app on Windows, macOS or Linux. CashPilot does not read Theta Edge Node earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Theta Edge Node. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Install the Theta Edge Node desktop app on Windows, macOS or Linux. CashPilotClub does not read Theta Edge Node earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

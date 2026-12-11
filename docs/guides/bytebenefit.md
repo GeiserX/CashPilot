@@ -46,6 +46,6 @@ Sign up at [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3); signing up 
 
 Install the Windows desktop app or the Android app; those are the only clients.
 
-### 3. CashPilot
+### 3. CashPilotClub { #3-cashpilot }
 
-There is no Docker image, so CashPilot cannot deploy Bytebenefit, and its catalog row has only a **Visit** link. CashPilot has no earnings collector for it either; check your balance on the Bytebenefit dashboard.
+There is no Docker image, so CashPilotClub cannot deploy Bytebenefit, and its catalog row has only a **Visit** link. CashPilotClub has no earnings collector for it either; check your balance on the Bytebenefit dashboard.

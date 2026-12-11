@@ -9,13 +9,13 @@ your Kryptex account and holds it until you request a withdrawal.
 
     <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
-2. Set up a Linux amd64 CashPilot worker with an NVIDIA GPU and
+2. Set up a Linux amd64 CashPilotClub worker with an NVIDIA GPU and
    [NVIDIA Container Toolkit](../gpu.md). Check that your card mines Ergo
    in the [Kryptex hashrate database](https://pool.kryptex.com/device/gpu?coin=ERG).
 3. Select **Kryptex Pool (Ergo)** in the **Mining** catalog. Enter the
    verified account email and a worker name. Use a different name for each
    machine.
-4. Deploy. CashPilot grants one NVIDIA GPU and connects SRBMiner-Multi to
+4. Deploy. CashPilotClub grants one NVIDIA GPU and connects SRBMiner-Multi to
    `erg.kryptex.network:8021` over TLS with the `autolykos2` algorithm. The miner sends the username
    as `email/worker`. Check **Pool Workers** in your Kryptex account after the
    miner starts.
@@ -27,7 +27,7 @@ outbound HTTPS to GitHub and its release asset host. Keep the cache volume to
 reuse the download. SRBMiner-Multi is closed source, and antivirus tools can
 flag mining executables.
 
-CashPilot grants each GPU miner the worker's first NVIDIA GPU, so two GPU
+CashPilotClub grants each GPU miner the worker's first NVIDIA GPU, so two GPU
 miners on one worker share that GPU. To mine two coins, run each on its own
 worker, or pick one coin. See [Kryptex Pool coins](../mining.md#kryptex-pool-coins)
 for the fees of every coin. We have not measured net earnings for any of them.

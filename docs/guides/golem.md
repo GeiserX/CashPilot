@@ -36,9 +36,9 @@ Golem Network is a decentralized compute marketplace where you share CPU and GPU
 
 Sign up at [Golem Network](https://golem.network).
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub { #2-run-it-outside-cashpilot }
 
-CashPilot cannot deploy Golem Network. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Set up the Yagna provider agent on Linux using Golem's Docker image or a direct installation. See the [Golem provider installation guide](https://docs.golem.network/docs/providers/provider-installation). CashPilot does not read Golem Network earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Golem Network. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Set up the Yagna provider agent on Linux using Golem's Docker image or a direct installation. See the [Golem provider installation guide](https://docs.golem.network/docs/providers/provider-installation). CashPilotClub does not read Golem Network earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

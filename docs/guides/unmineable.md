@@ -7,32 +7,32 @@
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 unMineable lets your CPU mine and pays you in a coin you choose, such as SHIB,
-DOGE or XMR. CashPilot runs XMRig on a Linux Docker worker with an amd64 or
+DOGE or XMR. CashPilotClub runs XMRig on a Linux Docker worker with an amd64 or
 arm64 processor and points it at unMineable's RandomX pool. unMineable converts
 what your CPU mines into your coin and pays your public address. You need no
 account. Keep your wallet keys and recovery phrase in your wallet.
 
 ## Our referral code is on every worker
 
-Every worker CashPilot deploys logs in as `COIN:ADDRESS.WORKER#cashpilot-club`. The
-part after the `#` is CashPilot's unMineable referral code. You cannot remove
-it from the catalog entry. A worker deployed with an earlier CashPilot release
+Every worker CashPilotClub deploys logs in as `COIN:ADDRESS.WORKER#cashpilot-club`. The
+part after the `#` is CashPilotClub's unMineable referral code. You cannot remove
+it from the catalog entry. A worker deployed with an earlier CashPilotClub release
 keeps its old referral code until you redeploy it.
 
 - With the code, unMineable lowers your platform fee from 1% to 0.75%. You keep
   99.25% of your mining rewards.
-- unMineable pays the code's owner, CashPilot's maintainer, 0.25% of your
-  mining rewards. That money funds CashPilot.
+- unMineable pays the code's owner, CashPilotClub's maintainer, 0.25% of your
+  mining rewards. That money funds CashPilotClub.
 - The terms are on unMineable's [referral page](https://unmineable.com/referrals).
 
 If you do not want to use the code, run XMRig yourself instead of this entry.
 
 ## Before you deploy
 
-- XMRig spends 1% of hashing time supporting its developers. CashPilot builds
+- XMRig spends 1% of hashing time supporting its developers. CashPilotClub builds
   the signed upstream release with that fee intact. [XMRig fee source](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h)
 - unMineable holds your balance until it reaches the coin's payment threshold,
-  for example 0.03 XMR. Thresholds differ by coin and network. CashPilot reads
+  for example 0.03 XMR. Thresholds differ by coin and network. CashPilotClub reads
   the threshold unMineable reports for your address.
 - Coins that need a memo or payment tag, such as XRP sent to an exchange, are
   not supported. Use a wallet address that needs no memo.
@@ -48,12 +48,12 @@ If you do not want to use the code, run XMRig yourself instead of this entry.
 3. Enter the **Payout coin** ticker, such as `SHIB`, and your public **Payout
    address** for that coin. Choose a **Worker name** with letters, digits, `-`
    or `_`.
-4. Set **Max CPU threads (%)**. CashPilot starts that share of the machine's
+4. Set **Max CPU threads (%)**. CashPilotClub starts that share of the machine's
    CPU threads, rounded down and at least one. For example, 17% of 6 threads
    is 1 thread and 50% is 3. At 100, XMRig picks the count itself. The log
    line `READY threads` shows how many threads mine. On x86, XMRig can start
    fewer when fewer fit in the CPU cache. If the machine reports no L3 cache
-   of at least 2 MB, as some virtual machines and small CPUs do, CashPilot
+   of at least 2 MB, as some virtual machines and small CPUs do, CashPilotClub
    sets the thread count directly, so the cap still holds.
 5. Deploy and check the logs for `accepted` shares. unMineable credits the
    balance after it confirms the work, which can take a few hours.
@@ -68,11 +68,11 @@ If you do not want to use the code, run XMRig yourself instead of this entry.
    dashboard then shows the exact reason, such as "no record of this address
    yet" or "does not list the coin".
 
-The balance CashPilot shows is accrued, not received. When unMineable pays you,
+The balance CashPilotClub shows is accrued, not received. When unMineable pays you,
 the balance drops and the dashboard asks you to confirm the payout. Only a
 confirmed payout counts as received. See [Mining](../mining.md).
 
-CashPilot prices BNB, BTC, DOGE, ERG, ETC, KAS, LTC, PRL, QTC, QUAI, RVN, SHIB, TRX, USDT, USDC, XEL and XMR.
+CashPilotClub prices BNB, BTC, DOGE, ERG, ETC, KAS, LTC, PRL, QTC, QUAI, RVN, SHIB, TRX, USDT, USDC, XEL and XMR.
 Any other coin is tracked in its own units, without a value in your currency.
 
 ## Check the power cost
@@ -97,6 +97,6 @@ unMineable's conversion rate and your hashrate all change.
 - **Antivirus or a NAS security advisor flags XMRig.** These tools can label
   coin miners as potentially unwanted applications (PUA). Verify the image
   and use it only on hardware where you have permission to mine.
-- **unMineable accounts and aliases.** CashPilot uses the address login, which
+- **unMineable accounts and aliases.** CashPilotClub uses the address login, which
   needs no account. A worker that logs in with an unMineable alias is not
   tracked here.

@@ -12,7 +12,7 @@ onocoy is a decentralized GNSS (Global Navigation Satellite System) reference st
 
 - **Uptime requirement:** Stations with **under 80% uptime earn nothing**. Plan for a reliable power supply, stable internet connection, and unattended restarts.
 - **Density penalty:** Rewards drop when other operators' stations sit within **50 km** of your location, most for those within 15 km. onocoy groups stations by owner and ignores the two closest, so a count alone does not decide it. Check the onocoy explorer map before purchasing hardware.
-- **Hardware & liquidity:** A suitable GNSS receiver and roof/clear-sky antenna typically cost **EUR 150–300**, and ONO has thin daily trading volume. CashPilot makes no earnings promise.
+- **Hardware & liquidity:** A suitable GNSS receiver and roof/clear-sky antenna typically cost **EUR 150–300**, and ONO has thin daily trading volume. CashPilotClub makes no earnings promise.
 - **Campaign deadline:** The European expansion campaign runs until **2027-01-02** (tracked via `campaign_ends: "2027-01-02"` in the catalog).
 
 ## Requirements
@@ -41,9 +41,9 @@ Plug your GNSS receiver into your Linux host and confirm which serial device nod
 ls -l /dev/ttyACM* /dev/ttyUSB*
 ```
 
-CashPilot passes through **only** the explicitly configured `/dev/ttyUSB<n>` or `/dev/ttyACM<n>` device node (`rw`, without `mknod` and without `privileged: true`). Arbitrary host devices and path traversal are rejected by the worker.
+CashPilotClub passes through **only** the explicitly configured `/dev/ttyUSB<n>` or `/dev/ttyACM<n>` device node (`rw`, without `mknod` and without `privileged: true`). Arbitrary host devices and path traversal are rejected by the worker.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
 If the worker runs behind the Docker socket proxy, its policy must allow serial
 receivers. The compose files of this release already do. An older install takes
@@ -71,7 +71,7 @@ onocoy has validated the stream and you have registered it:
 
 ## Docker Configuration
 
-- **Image:** `simeononsecurity/docker-rtklib-onocoy-rtkdirect:latest@sha256:dd7729971ab4c3ef8e7cadc130c7e47104b8a8329887b42a9dcf6bd866c1158e` (upstream only publishes `:latest`, so CashPilot pins it by multi-arch digest)
+- **Image:** `simeononsecurity/docker-rtklib-onocoy-rtkdirect:latest@sha256:dd7729971ab4c3ef8e7cadc130c7e47104b8a8329887b42a9dcf6bd866c1158e` (upstream only publishes `:latest`, so CashPilotClub pins it by multi-arch digest)
 - **Platforms:** `linux/amd64`, `linux/arm64`, `linux/arm/v7`
 - **Networking:** Outbound NTRIP only (`ports: []`, no host networking, `privileged: false`)
 - **Serial device passthrough:** Opt-in via `docker.serial_devices: true`, strictly validated to `/dev/ttyUSB<n>` or `/dev/ttyACM<n>`
@@ -86,10 +86,10 @@ onocoy has validated the stream and you have registered it:
 | `ONOCOY_PASSWORD` | Mountpoint password | Yes | Yes | Password of the station's NTRIP credentials in the onocoy console |
 
 The image reads the receiver as `USB_PORT`, the device name without `/dev/`.
-CashPilot sets it from `SERIAL_DEVICE` when the container starts. The image
+CashPilotClub sets it from `SERIAL_DEVICE` when the container starts. The image
 always streams to onocoy's caster, `servers.onocoy.com`, over TLS, but it does
 not check the caster's certificate. The image prints the mountpoint password
-in its startup log and in each command line it retries. CashPilot passes that
+in its startup log and in each command line it retries. CashPilotClub passes that
 output through a filter that writes `[redacted]` in place of the password, so
 the container log does not hold it. The filter also sends the image's error
 output to the standard log.

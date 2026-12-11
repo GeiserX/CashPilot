@@ -36,9 +36,9 @@ Nosana is a decentralized GPU compute marketplace built on Solana. It connects G
 
 Sign up at [Nosana](https://nosana.com).
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub { #2-run-it-outside-cashpilot }
 
-CashPilot cannot deploy Nosana. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run the Nosana node with its CLI on a Linux machine with an NVIDIA GPU. CashPilot does not read Nosana earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Nosana. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run the Nosana node with its CLI on a Linux machine with an NVIDIA GPU. CashPilotClub does not read Nosana earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

@@ -8,10 +8,10 @@
 
 ## Description
 
-Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.
+Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilotClub runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.
 
 !!! warning "Not verified yet"
-    We have not seen IdlePay pay anyone. We found no independent report of a payout, and each payout is reviewed and sent by hand. The company is young: its domain was registered in May 2025 and its terms name Proxiware LLC. IdlePay also sells proxies and an app SDK; CashPilot runs only the bandwidth client. CashPilot never deploys IdlePay by itself. It runs only where you add it.
+    We have not seen IdlePay pay anyone. We found no independent report of a payout, and each payout is reviewed and sent by hand. The company is young: its domain was registered in May 2025 and its terms name Proxiware LLC. IdlePay also sells proxies and an app SDK; CashPilotClub runs only the bandwidth client. CashPilotClub never deploys IdlePay by itself. It runs only where you add it.
 
 ## Earning Estimates
 
@@ -38,7 +38,7 @@ Not verified yet: we have found no independent proof that IdlePay pays out, the 
 
 2. Open the confirmation link IdlePay emails you. It is valid for one hour, and you need a confirmed email to link devices.
 3. In the IdlePay dashboard, open **Devices** and fill in **Enrollment keys**. Give a label, how many machines the key may link and how many days it stays valid, and tick the consent box. Click **Create** and copy the key. It starts with `ipk_` and is shown only once.
-4. In CashPilot, open **Catalog**, click **Add** on the **IdlePay** row, paste the key and deploy. Deploy it once on each box that has its own public IP.
+4. In CashPilotClub, open **Catalog**, click **Add** on the **IdlePay** row, paste the key and deploy. Deploy it once on each box that has its own public IP.
 5. After a minute, open **Nodes** in the IdlePay dashboard. Each box shows as one connection, `online`, with a `testing` badge for about its first hour.
 
 <!-- Everything above is derived from services/bandwidth/idlepay.yml.
@@ -55,7 +55,7 @@ The container opens no ports. It only makes outgoing connections.
 
 ## One connection per IP
 
-IdlePay pays one connection per public IP, across the whole account. Two boxes behind the same home connection earn once: the second shows as **duplicate** on the Nodes page. CashPilot warns before you deploy a second copy behind an IP that already runs one.
+IdlePay pays one connection per public IP, across the whole account. Two boxes behind the same home connection earn once: the second shows as **duplicate** on the Nodes page. CashPilotClub warns before you deploy a second copy behind an IP that already runs one.
 
 Datacenter and VPS addresses are accepted at $0.05/GB, half the home rate, and get less traffic. Do not try to pass one off as a home connection: IdlePay's rules make that a reason to suspend the account.
 
@@ -77,5 +77,5 @@ Under **Settings → Earnings collection**, enter your IdlePay email and passwor
 
 ## What else IdlePay sells
 
-IdlePay also sells static and rotating proxies, including proxies set up to run other earning apps, and an SDK that app developers put in their own apps. CashPilot runs only the bandwidth client and does not use either. Other providers can treat traffic from proxies bought for earning as fraud, so this guide does not point to them.
+IdlePay also sells static and rotating proxies, including proxies set up to run other earning apps, and an SDK that app developers put in their own apps. CashPilotClub runs only the bandwidth client and does not use either. Other providers can treat traffic from proxies bought for earning as fraud, so this guide does not point to them.
 

@@ -40,9 +40,9 @@ GagaNode was a multi-platform decentralized bandwidth sharing network that ran o
 
 Not possible: gaganode.com is a parked domain, and its dashboard, where signup and withdrawals were made, no longer answers.
 
-### 2. Not available in CashPilot
+### 2. Not available in CashPilotClub { #2-not-available-in-cashpilot }
 
-CashPilot hides GagaNode from the catalog and refuses to deploy it, because its catalog status is **Dead**. The catalog has no Docker image for it either.
+CashPilotClub hides GagaNode from the catalog and refuses to deploy it, because its catalog status is **Dead**. The catalog has no Docker image for it either.
 
 ## Docker Configuration
 

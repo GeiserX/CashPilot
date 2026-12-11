@@ -48,9 +48,9 @@ Sign up at [PacketStream](https://packetstream.io/?psr=7xgZ).
 
 Log in at [packetstream.io/dashboard](https://packetstream.io/dashboard), click **Setup** in the sidebar, and copy your CID from the Docker command shown there.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **PacketStream** row, or click **+ Add service** in the top bar and pick it there. Paste your CID into **Client ID**, then click **Deploy PacketStream**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **PacketStream** row, or click **+ Add service** in the top bar and pick it there. Paste your CID into **Client ID**, then click **Deploy PacketStream**.
 
 ## Docker Configuration
 

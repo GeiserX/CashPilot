@@ -44,11 +44,11 @@ Sign up at [Bitping](https://app.bitping.com).
 
 The node uses your normal account login: the same email and password you use at [app.bitping.com](https://app.bitping.com). No separate API token is needed.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **Bitping** row, or click **+ Add service** in the top bar and pick it there. Enter your email and password and click **Deploy Bitping**. The node logs itself in on first start and stores its session in the `bitping-data` volume.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **Bitping** row, or click **+ Add service** in the top bar and pick it there. Enter your email and password and click **Deploy Bitping**. The node logs itself in on first start and stores its session in the `bitping-data` volume.
 
-> **Deployed Bitping before and it never earned anything?** CashPilot releases **v0.2.32 through v1.35.1** deployed the container with **no credentials at all** (the catalog had lost the two variables), so the node sat waiting for a login forever. Upgrade CashPilot, then **Deploy** Bitping again from the catalog with your email and password.
+> **Deployed Bitping before and it never earned anything?** CashPilotClub releases **v0.2.32 through v1.35.1** deployed the container with **no credentials at all** (the catalog had lost the two variables), so the node sat waiting for a login forever. Upgrade CashPilotClub, then **Deploy** Bitping again from the catalog with your email and password.
 
 ## Docker Configuration
 

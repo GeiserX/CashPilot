@@ -4,19 +4,19 @@
 >
 > **Website:** [xmrig.com](https://xmrig.com)
 
-XMRig mines Monero with your CPU. CashPilot runs the miner on a Linux Docker
+XMRig mines Monero with your CPU. CashPilotClub runs the miner on a Linux Docker
 worker with an amd64 or arm64 processor. Choose a pool and enter your public
 Monero address. Keep your wallet keys and recovery phrase in your wallet.
 
 ## Before you deploy
 
-- XMRig spends 1% of hashing time supporting its developers. CashPilot builds
+- XMRig spends 1% of hashing time supporting its developers. CashPilotClub builds
   the signed upstream release with that fee intact. [XMRig fee source](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h)
 - MoneroOcean is the default pool. It charges a 0% mining fee. It pays from
   0.3 XMR by default, and you can lower that threshold to 0.003 XMR. Payouts
   below 4 XMR can cost up to 0.0004 XMR. [MoneroOcean pool configuration](https://api.moneroocean.stream/config)
 - The pool holds the balance until it pays your wallet. Check your chosen
-  pool's fee and payout threshold before you start. CashPilot can track
+  pool's fee and payout threshold before you start. CashPilotClub can track
   [SupportXMR](supportxmr.md) balances separately. Those balances are accrued.
 - Check your hosting contract before mining on a rented server. Hetzner Cloud,
   for example, prohibits mining. [Hetzner Cloud terms](https://www.hetzner.com/legal/cloud-server/)
@@ -33,14 +33,14 @@ Monero address. Keep your wallet keys and recovery phrase in your wallet.
    For another XMR option, add the [unMineable](unmineable.md) entry instead of
    XMRig. It runs XMRig against
    [unMineable](https://unmineable.com/?ref=cashpilot-club), can pay you in XMR or
-   another coin, and charges a 0.75% fee with CashPilot's referral code.
+   another coin, and charges a 0.75% fee with CashPilotClub's referral code.
    <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
-5. Set **Max CPU threads (%)**. CashPilot starts that share of the machine's
+5. Set **Max CPU threads (%)**. CashPilotClub starts that share of the machine's
    CPU threads, rounded down and at least one. For example, 17% of 6 threads
    is 1 thread and 50% is 3. At 100, XMRig picks the count itself. The log
    line `READY threads` shows how many threads mine. On x86, XMRig can start
    fewer when fewer fit in the CPU cache. If the machine reports no L3 cache
-   of at least 2 MB, as some virtual machines and small CPUs do, CashPilot
+   of at least 2 MB, as some virtual machines and small CPUs do, CashPilotClub
    sets the thread count directly, so the cap still holds.
 6. Deploy and check the logs for a pool connection and accepted shares. Pool
    credit and payout can take longer.
@@ -65,10 +65,10 @@ hashrate all change.
   Watch the miner log for the huge-page allocation.
   [XMRig huge-page guide](https://xmrig.com/docs/miner/hugepages)
 - **MSR optimization.** It requires privileged access to CPU registers.
-  CashPilot disables it and runs XMRig as an unprivileged user. Expect lower
+  CashPilotClub disables it and runs XMRig as an unprivileged user. Expect lower
   hashrates than a tuned bare-metal benchmark.
   [XMRig MSR guide](https://xmrig.com/docs/miner/randomx-optimization-guide/msr)
-- **Hosts with multiple NUMA nodes.** CashPilot uses one shared RandomX
+- **Hosts with multiple NUMA nodes.** CashPilotClub uses one shared RandomX
   dataset to keep the miner inside its 3 GiB memory limit.
 - **The pool never connects.** Check the hostname and port. Some DNS filters
   block pool domains. Check the resolver on the worker and whether your
@@ -79,5 +79,5 @@ hashrate all change.
 - **Antivirus or a NAS security advisor flags XMRig.** These tools can label
   coin miners as potentially unwanted applications (PUA). Verify the image
   and use it only on hardware where you have permission to mine.
-- **Want to use P2Pool.** CashPilot's XMRig guide covers hosted pools. P2Pool
+- **Want to use P2Pool.** CashPilotClub's XMRig guide covers hosted pools. P2Pool
   requires a separate Monero node and P2Pool setup.

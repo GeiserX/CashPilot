@@ -99,7 +99,7 @@ def test_quai_pays_a_wallet_because_kryptex_does_not_convert_it_yet():
     assert "Pelagus or Koala" in wallet["description"]
     guide = " ".join((ROOT / "docs/guides/kryptex-quai.md").read_text().split())
     assert "Kryptex pays only to Cyprus-1" in guide
-    assert "CashPilot checks only the address format and shard" in guide
+    assert "CashPilotClub checks only the address format and shard" in guide
     assert "an Ethereum address can look the same and would lose the payouts" in guide
 
 

@@ -49,16 +49,16 @@ Sign up at [Repocket](https://link.repocket.com/b1zM).
 
 Sign in and open [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). Copy the **API key** shown under **Use this API key with Docker**. This API key, not your account password, is what the Docker container uses to authenticate.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **Repocket** row, or click **+ Add service** in the top bar and pick it there. Enter your account email and the API key, then click **Deploy Repocket**. The key is a version 4 UUID: eight hex characters, then three groups of four, then twelve, separated by hyphens. CashPilot refuses anything else before it contacts the worker, so a password pasted in by mistake never reaches the container. The earnings collector under **Settings → Earnings collection** is a separate login with your account email and password; it does not configure the container.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **Repocket** row, or click **+ Add service** in the top bar and pick it there. Enter your account email and the API key, then click **Deploy Repocket**. The key is a version 4 UUID: eight hex characters, then three groups of four, then twelve, separated by hyphens. CashPilotClub refuses anything else before it contacts the worker, so a password pasted in by mistake never reaches the container. The earnings collector under **Settings → Earnings collection** is a separate login with your account email and password; it does not configure the container.
 
 ### Recover a container that keeps restarting
 
-A Repocket container started with a password, or any other wrong value, in `RP_API_KEY` logs a 403 `Access denined.` error (that spelling is Repocket's), exits, and Docker restarts it. Changing the CashPilot image or restarting the container does not touch its environment, so the only way out is a new container:
+A Repocket container started with a password, or any other wrong value, in `RP_API_KEY` logs a 403 `Access denined.` error (that spelling is Repocket's), exits, and Docker restarts it. Changing the CashPilotClub image or restarting the container does not touch its environment, so the only way out is a new container:
 
 1. Open Repocket on the dashboard and click **Remove**. Nothing is lost: Repocket keeps your balance and devices on its side.
-2. Deploy Repocket again and enter the API key from the [Bandwidth sharing page](https://app.repocket.com/dashboard/share-internet). CashPilot now rejects the old recorded value, so a redeploy cannot bring it back.
+2. Deploy Repocket again and enter the API key from the [Bandwidth sharing page](https://app.repocket.com/dashboard/share-internet). CashPilotClub now rejects the old recorded value, so a redeploy cannot bring it back.
 3. Check the container's logs and restart count after a minute to confirm it connects.
 
 ## Docker Configuration

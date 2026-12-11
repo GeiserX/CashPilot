@@ -322,7 +322,7 @@ def test_the_guide_lists_exactly_the_priced_coins():
     from app import exchange_rates
 
     guide = (Path(__file__).parents[1] / "docs/guides/unmineable.md").read_text()
-    line = next(line for line in guide.splitlines() if line.startswith("CashPilot prices "))
+    line = next(line for line in guide.splitlines() if line.startswith("CashPilotClub prices "))
     listed = set(re.findall(r"\b[A-Z]{3,4}\b", line))
     assert listed == set(exchange_rates.CRYPTO_IDS) - {"MYST", "ANYONE", "UPT"}
 

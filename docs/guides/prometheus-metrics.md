@@ -1,6 +1,6 @@
 # Prometheus Metrics
 
-CashPilot exposes rich Prometheus metrics when enabled, allowing you to monitor your passive income fleet with Grafana, Alertmanager, or any Prometheus-compatible tool.
+CashPilotClub exposes rich Prometheus metrics when enabled, allowing you to monitor your passive income fleet with Grafana, Alertmanager, or any Prometheus-compatible tool.
 
 ## Enabling Metrics
 
@@ -76,7 +76,7 @@ scrape_configs:
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `cashpilot_uptime_seconds` | Gauge | -- | Seconds since CashPilot process started |
+| `cashpilot_uptime_seconds` | Gauge | -- | Seconds since CashPilotClub process started |
 | `cashpilot_info` | Info | `version`, `title` | Build information |
 
 ### HTTP
@@ -147,7 +147,7 @@ scrape_configs:
 
 ## Example Alerts
 
-Every rule below is computed from CashPilot's own metrics, so **the whole
+Every rule below is computed from CashPilotClub's own metrics, so **the whole
 section requires `CASHPILOT_METRICS_ENABLED=true`** (it is off by default —
 see [Enabling Metrics](#enabling-metrics)). Without it none of these alerts
 exist, including `CashPilotDown`.

@@ -43,9 +43,9 @@ earn.cc is a bandwidth monetization service similar to Honeygain. Desktop GUI on
 
 Not possible: earn.cc no longer resolves.
 
-### 2. Deploy with CashPilot
+### 2. Deploy with CashPilotClub { #2-deploy-with-cashpilot }
 
-You can't. CashPilot hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
+You can't. CashPilotClub hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
 
 ## Docker Configuration
 

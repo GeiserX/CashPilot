@@ -24,7 +24,7 @@ MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on 
 
 > **One node per public IP.** Mysterium strictly enforces one active node per public IP address. Additional nodes on the same IP show as offline and earn nothing. Do not run on a phone if a Docker node is already running on the same network. Use separate public IPs (e.g. dual WAN, different locations) for additional nodes. Fleet warns before a second node is deployed behind an address that already has one.
 
-> **Port forwarding recommended.** Forward the node's UDP range to maximize earnings; see **Port forwarding** below. Without it many VPN and proxy sessions fail to connect, which cuts income. The node runs on CashPilot's fenced bridge, or on your own network (`CASHPILOT_CONTAINER_NETWORK`), where the firewall rules are yours to supply (see [Isolation](../isolation.md)), with the `NET_ADMIN`, `SETUID` and `SETGID` capabilities.
+> **Port forwarding recommended.** Forward the node's UDP range to maximize earnings; see **Port forwarding** below. Without it many VPN and proxy sessions fail to connect, which cuts income. The node runs on CashPilotClub's fenced bridge, or on your own network (`CASHPILOT_CONTAINER_NETWORK`), where the firewall rules are yours to supply (see [Isolation](../isolation.md)), with the `NET_ADMIN`, `SETUID` and `SETGID` capabilities.
 
 ## Cashing out
 
@@ -50,11 +50,11 @@ Sign up at [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2
 
 ### 2. Get your credentials
 
-The node itself needs no credentials, and both of its settings have defaults. CashPilot logs in to MystNodes with your account email and password, under **Settings → Earnings collection**; the balance and lifetime figures come from the node itself, which the worker reads.
+The node itself needs no credentials, and both of its settings have defaults. CashPilotClub logs in to MystNodes with your account email and password, under **Settings → Earnings collection**; the balance and lifetime figures come from the node itself, which the worker reads.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **MystNodes** row, or click **+ Add service** in the top bar and pick it there. Both fields have working defaults, so you can click **Deploy MystNodes** as is.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **MystNodes** row, or click **+ Add service** in the top bar and pick it there. Both fields have working defaults, so you can click **Deploy MystNodes** as is.
 
 ## Docker Configuration
 
@@ -98,7 +98,7 @@ on that machine to the internet. Use DMZ only on a dedicated host with no other
 listening services or with a host firewall that blocks inbound traffic outside
 the node’s UDP range.
 
-The node runs on CashPilot's fenced bridge, and the worker publishes the range
+The node runs on CashPilotClub's fenced bridge, and the worker publishes the range
 1:1 on the machine (`23000/udp` to `23000/udp`, and so on), so the forward on
 the router is the same as when the node shared the host's network.
 
@@ -112,7 +112,7 @@ starts two small proxy processes per port; 101 ports measured about 250 MB);
 with `"userland-proxy": false` there are no such processes. Either way the
 node's start and removal take longer with every port: 101 ports took 3.7 s to
 start and 7.1 s to remove, 300 took 11.7 s and 19.2 s, 1,000 took 51 s and
-84 s. CashPilot accepts a range of at most 300 ports. A node already running
+84 s. CashPilotClub accepts a range of at most 300 ports. A node already running
 with a wider one keeps running, and a redeploy of it is refused until the
 range is narrowed. A node whose sessions all fail is not short of ports; see
 [Routers that rewrite UDP source ports](#routers-that-rewrite-udp-source-ports).
@@ -178,7 +178,7 @@ set the combined list in that tool's own settings, or the next rewrite drops
 your reservation.
 
 **A firewall of your own in `DOCKER-USER` can drop the sessions.** Once the
-node is on CashPilot's bridge, customer packets to its UDP range are forwarded
+node is on CashPilotClub's bridge, customer packets to its UDP range are forwarded
 to a container, no longer delivered to the host itself. They pass Docker's
 `DOCKER-USER` chain. If yours ends with a rule that drops what comes in from
 the internet, such as `-i <wan interface> -j DROP`, every session to the
@@ -187,7 +187,7 @@ with your own interface and range, and below any deny rules you already
 have, so they keep applying. It returns the packet to Docker's own rules
 rather than accepting it, so Docker's filter for unpublished ports still
 applies. Find the drop's position with
-`sudo iptables -L DOCKER-USER --line-numbers` and insert at that number. `cp-isolated` is the bridge CashPilot creates; on a
+`sudo iptables -L DOCKER-USER --line-numbers` and insert at that number. `cp-isolated` is the bridge CashPilotClub creates; on a
 network of your own (`CASHPILOT_CONTAINER_NETWORK`), use that network's bridge:
 
 ```bash
@@ -236,7 +236,7 @@ Only `Method:manual Success:false` lines, each followed by
 `Method:holepunching`, mean the forward does not work. The node's `/nat/type` keeps
 reporting `prcone` whether forwarding works or not, so don't go by it.
 
-CashPilot checks this too, every 30 minutes. When a node has had at least five
+CashPilotClub checks this too, every 30 minutes. When a node has had at least five
 failed direct connections and not one successful one in the last 6 hours, the
 dashboard lists it under **Needs fixing** with the range and address to forward.
 The item clears by itself once a session connects directly. A node with no
@@ -297,7 +297,7 @@ only a few percent of ports, and almost none in a wide range.
 another network, then ask a public STUN server which port it sees for a flow
 out from that same port. It needs a second machine outside your home network
 (a phone hotspot, a VPS, a friend's line) and a few minutes with the node
-stopped, because the node holds every port in `UDP_PORTS`. CashPilot ships a
+stopped, because the node holds every port in `UDP_PORTS`. CashPilotClub ships a
 small script for the STUN half, with no dependencies beyond Python 3:
 [`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
 Run it on a Linux host with Docker Engine: Docker Desktop (macOS, Windows) puts
@@ -314,7 +314,7 @@ the router does.
     ```
 
 2. Pick two odd ports in `UDP_PORTS`, say `23011` and `23021`, and stop the
-   node with **Stop** on CashPilot's dashboard. A plain `docker stop` is not
+   node with **Stop** on CashPilotClub's dashboard. A plain `docker stop` is not
    recorded as a stop you meant, so the worker can start the node again in
    the middle of the test. Odd ports, because the script tests the odd port
    of each pair first: its even partner comes second, and the pairing effect
@@ -430,10 +430,10 @@ carry data, and the **Needs fixing** item clears by itself.
 
 ### WebUI address
 
-The node runs in its own network namespace on CashPilot's fenced bridge. Its
+The node runs in its own network namespace on CashPilotClub's fenced bridge. Its
 WebUI listens on every address inside that namespace, and the worker publishes
 port 4449 on the host addresses in `UI_ADDRESS`. By default that is
-`127.0.0.1` only: nothing outside the machine can reach it, and CashPilot does
+`127.0.0.1` only: nothing outside the machine can reach it, and CashPilotClub does
 not need it. The worker reads the node's balance and lifetime from the node's own Tequila API, inside the container.
 
 To put a reverse proxy in front, add the one address the proxy connects to and
@@ -465,7 +465,7 @@ published there, a firewall on the path still drops it: allow it in the
 avoids both.
 
 The **Node settings** button on my.mystnodes.com links to the local IP the node
-reports. For a node on CashPilot's bridge, that is normally the container's
+reports. For a node on CashPilotClub's bridge, that is normally the container's
 internal address, so the button cannot open the WebUI. Use the SSH tunnel
 instead ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).
 
@@ -547,19 +547,19 @@ session:
 docker logs cashpilot-mysterium 2>&1 | grep -c 'PERM_SUDOERS'   # anything above 0
 ```
 
-**Fix.** If CashPilot deployed the container, **redeploy Mysterium from the
-dashboard** on CashPilot v1.36.6 or newer, with the worker on the same version.
+**Fix.** If CashPilotClub deployed the container, **redeploy Mysterium from the
+dashboard** on CashPilotClub v1.36.6 or newer, with the worker on the same version.
 The dashboard lists the node under **Needs fixing** with a **Redeploy** button.
 The catalog declares the device and the capabilities, the redeploy applies both,
 and the `mysterium-data` volume is reused, so the node keeps its identity.
 
 Check the mount first:
 `docker inspect cashpilot-mysterium --format '{{range .Mounts}}{{.Type}} {{.Name}}{{.Source}}{{println}}{{end}}'`.
-If it says `bind`, the container was created or changed outside CashPilot and a
+If it says `bind`, the container was created or changed outside CashPilotClub and a
 redeploy would move it onto the `mysterium-data` volume, which holds a different
 identity. Use the manual steps below for that container.
 
-For a container created outside CashPilot, recreate it with the device and the
+For a container created outside CashPilotClub, recreate it with the device and the
 three capabilities. Mount the **same** data directory or volume the container
 uses now (`docker inspect cashpilot-mysterium --format '{{json .Mounts}}'`); a
 different one starts a new node identity.
@@ -580,7 +580,7 @@ docker create --name cashpilot-mysterium \
 ```
 
 If a reverse proxy reaches this node's WebUI, add a `-p <address>:4449:4449` for
-each address it connects to. The worker's guard covers only nodes CashPilot
+each address it connects to. The worker's guard covers only nodes CashPilotClub
 deployed, so this hand-made container is created, not started, and has no
 restart policy: Docker must not start it before the worker has put the fence
 in place. Start it, now and after every reboot, only when the fence's host
@@ -622,7 +622,7 @@ several hours before judging it by the dashboard rather than by the node's own
 `monitoring-agent-statuses`.
 
 > **Fixed in the catalog.** It has declared `/dev/net/tun` since v1.5.1 and the
-> `SETUID` and `SETGID` capabilities since v1.36.6, so a container CashPilot
+> `SETUID` and `SETGID` capabilities since v1.36.6, so a container CashPilotClub
 > deploys gets all of it. A container deployed before that keeps its old shape
 > until you redeploy it from the UI.
 

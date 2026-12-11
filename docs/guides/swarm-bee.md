@@ -65,14 +65,14 @@ Forward **TCP and UDP port `1634`** to the machine running Bee so peers can
 reach your node.
 
 Keep port `1633` off the public internet. Bee listens on all interfaces
-inside the container so Docker can forward the port. CashPilot publishes it
+inside the container so Docker can forward the port. CashPilotClub publishes it
 on host loopback (`127.0.0.1`). Other containers on the same Docker network
 can still reach the API, which controls staking and chequebook withdrawals.
 Keep untrusted containers off that network.
 
-### 4. Deploy with CashPilot
+### 4. Deploy with CashPilotClub { #4-deploy-with-cashpilot }
 
-In CashPilot, open **Catalog**, select **Storage**, and add **Swarm (Bee)**:
+In CashPilotClub, open **Catalog**, select **Storage**, and add **Swarm (Bee)**:
 
 - **Gnosis Chain RPC endpoint (`BEE_BLOCKCHAIN_RPC_ENDPOINT`)**: your Gnosis
   Chain HTTPS or WSS RPC URL (stored encrypted as a secret).
@@ -87,7 +87,7 @@ In CashPilot, open **Catalog**, select **Storage**, and add **Swarm (Bee)**:
   your own Gnosis Chain wallet. Bee withdraws only to the addresses listed
   here; you can also add it later and redeploy.
 
-Deploy the service. CashPilot pins the official multi-arch image
+Deploy the service. CashPilotClub pins the official multi-arch image
 `ethersphere/bee:2.8.3-slim` by SHA-256 digest and marks `/home/bee/.bee` as a
 critical volume.
 

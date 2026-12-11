@@ -44,9 +44,9 @@ Sign up at [Wipter](https://wipter.com/register?via=FB1373FBDA).
 
 Create the account with the link in step 1 before you open the app. Download the Wipter app for Windows, macOS, Linux or Android from [wipter.com](https://wipter.com), and sign in with your account. The app shares your bandwidth while it runs.
 
-### 3. CashPilot
+### 3. CashPilotClub { #3-cashpilot }
 
-There is no Docker image, so CashPilot cannot deploy Wipter. CashPilot has no earnings collector for it either; check your balance in the Wipter app.
+There is no Docker image, so CashPilotClub cannot deploy Wipter. CashPilotClub has no earnings collector for it either; check your balance in the Wipter app.
 
 ## Docker Configuration
 

@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Discontinued
 >
-> Pawns.app discontinued bandwidth sharing in 2026. CashPilot blocks new deployments. The setup details below document the former service. [Pawns.app product information](https://pawns.app/llm-info/)
+> Pawns.app discontinued bandwidth sharing in 2026. CashPilotClub blocks new deployments. The setup details below document the former service. [Pawns.app product information](https://pawns.app/llm-info/)
 
 > **What to run instead.** IPRoyal Pawns no longer pays for bandwidth sharing. These bandwidth-sharing apps are live in the catalog and start in Docker: [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)), [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
 >

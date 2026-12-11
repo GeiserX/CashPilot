@@ -49,15 +49,15 @@ Sign up at [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 After signing up, go to [app.earn.fm](https://app.earn.fm) > Account Settings and copy your UUID API key.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **Earn.fm** row, or click **+ Add service** in the top bar and pick it there. Paste your API key and click **Deploy Earn.fm**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **Earn.fm** row, or click **+ Add service** in the top bar and pick it there. Paste your API key and click **Deploy Earn.fm**.
 
-The API key only runs the client. To see your balance on the CashPilot dashboard, add your Earn.fm email and password under **Settings → Earnings collection**.
+The API key only runs the client. To see your balance on the CashPilotClub dashboard, add your Earn.fm email and password under **Settings → Earnings collection**.
 
 ## Fleet operators (Fleetshare)
 
-Earn.fm also offers a supplier tier called **Fleetshare** for larger fleets. Fleetshare is not listed as a CashPilot catalog service: it requires manual team approval, online KYC, and a signed supplier agreement, and its container image uses host networking and pulls Watchtower, which conflicts with CashPilot's network-isolation and pinned-image defaults. See the [Fleetshare prerequisites](https://docs.fleetshare.ch/get-started/prerequisits/) if you operate a qualifying fleet directly.
+Earn.fm also offers a supplier tier called **Fleetshare** for larger fleets. Fleetshare is not listed as a CashPilotClub catalog service: it requires manual team approval, online KYC, and a signed supplier agreement, and its container image uses host networking and pulls Watchtower, which conflicts with CashPilotClub's network-isolation and pinned-image defaults. See the [Fleetshare prerequisites](https://docs.fleetshare.ch/get-started/prerequisits/) if you operate a qualifying fleet directly.
 
 ## Docker Configuration
 

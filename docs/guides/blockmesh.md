@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Dropped
 >
-> **Website:** blockmesh.xyz (no longer resolves. The project now runs as Perceptron Network, which CashPilot does not support. Not linked)
+> **Website:** blockmesh.xyz (no longer resolves. The project now runs as Perceptron Network, which CashPilotClub does not support. Not linked)
 
 ## Description
 
@@ -34,11 +34,11 @@ Formerly BlockMesh, now rebranded as Perceptron Network. A decentralized bandwid
 
 ### 1. Create an account
 
-Not offered: CashPilot dropped BlockMesh (Perceptron Network), and blockmesh.xyz no longer resolves.
+Not offered: CashPilotClub dropped BlockMesh (Perceptron Network), and blockmesh.xyz no longer resolves.
 
-### 2. Not available in CashPilot
+### 2. Not available in CashPilotClub { #2-not-available-in-cashpilot }
 
-CashPilot hides BlockMesh (Perceptron Network) from the catalog and refuses to deploy it, because its catalog status is **Dropped**. The catalog has no Docker image for it either.
+CashPilotClub hides BlockMesh (Perceptron Network) from the catalog and refuses to deploy it, because its catalog status is **Dropped**. The catalog has no Docker image for it either.
 
 ## Docker Configuration
 

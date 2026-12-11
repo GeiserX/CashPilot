@@ -42,9 +42,9 @@ SpeedShare lets you earn by sharing your unused internet bandwidth. Residential 
 
 Not possible: SpeedShare is dead (login stopped working in March 2026), even though its old landing page is still online.
 
-### 2. Deploy with CashPilot
+### 2. Deploy with CashPilotClub { #2-deploy-with-cashpilot }
 
-You can't. CashPilot hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
+You can't. CashPilotClub hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
 
 ## Docker Configuration
 

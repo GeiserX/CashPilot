@@ -36,9 +36,9 @@ io.net is a decentralized GPU network for AI/ML workloads. Aggregates idle GPUs 
 
 Sign up at [io.net](https://io.net).
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub { #2-run-it-outside-cashpilot }
 
-CashPilot cannot deploy io.net. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run io.net's worker on a Linux machine with an NVIDIA GPU. CashPilot does not read io.net earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy io.net. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run io.net's worker on a Linux machine with an NVIDIA GPU. CashPilotClub does not read io.net earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

@@ -34,9 +34,9 @@ On 2 November 2026 traffmonetizer.com stopped resolving: the registrar put the d
 
 If you ran Traffmonetizer before the move:
 
-1. **Remove the container from VPSs and servers.** Do not run Traffmonetizer on a VPS or a server. If it already runs there, remove the container in CashPilot.
-2. **Redeploy only on residential workers.** On each worker with a residential IP, open the Traffmonetizer row in CashPilot and deploy again without changing anything. The deploy pulls the new image and keeps your token and device name. `docker logs cashpilot-traffmonetizer` should then show `connected`. Your current token keeps working for the container.
-3. **Replace the earnings-collector token if it is rejected.** The token we had copied from app.traffmonetizer.com got `401 Unauthorized` from the new API, and a fresh one from the new dashboard worked at once. If CashPilot reports your Traffmonetizer token as rejected, log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), copy `authToken` as in step 2 of the setup, and paste it under **Settings → Earnings collection**.
+1. **Remove the container from VPSs and servers.** Do not run Traffmonetizer on a VPS or a server. If it already runs there, remove the container in CashPilotClub.
+2. **Redeploy only on residential workers.** On each worker with a residential IP, open the Traffmonetizer row in CashPilotClub and deploy again without changing anything. The deploy pulls the new image and keeps your token and device name. `docker logs cashpilot-traffmonetizer` should then show `connected`. Your current token keeps working for the container.
+3. **Replace the earnings-collector token if it is rejected.** The token we had copied from app.traffmonetizer.com got `401 Unauthorized` from the new API, and a fresh one from the new dashboard worked at once. If CashPilotClub reports your Traffmonetizer token as rejected, log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), copy `authToken` as in step 2 of the setup, and paste it under **Settings → Earnings collection**.
 
 The account, balance and devices carried over unchanged. Your old referral links stop working with the old domain; `https://traffmonetizer.io/?aff=<your code>` works the same way.
 
@@ -61,16 +61,16 @@ Sign up at [Traffmonetizer](https://traffmonetizer.io/?aff=2111758).
 
 ### 2. Get your credentials
 
-Log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), press F12, open **Application → Local Storage → https://app.traffmonetizer.io** and copy the `authToken` value. CashPilot's earnings collector uses the same token, under **Settings → Earnings collection**.
+Log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), press F12, open **Application → Local Storage → https://app.traffmonetizer.io** and copy the `authToken` value. CashPilotClub's earnings collector uses the same token, under **Settings → Earnings collection**.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub { #3-deploy-with-cashpilot }
 
-Choose a worker with a residential IP. In the CashPilot web UI, open **Catalog** and click **Add** on the **Traffmonetizer** row, or click **+ Add service** in the top bar and pick it there. Paste your token, then click **Deploy Traffmonetizer**.
+Choose a worker with a residential IP. In the CashPilotClub web UI, open **Catalog** and click **Add** on the **Traffmonetizer** row, or click **+ Add service** in the top bar and pick it there. Paste your token, then click **Deploy Traffmonetizer**.
 
 ## Docker Configuration
 
 - **Image:** `traffmonetizer/cli_v2`
-- **Platforms:** linux/amd64, linux/arm64, linux/arm/v7. Docker Hub labels every tag of this image `linux/amd64`, including the real ARM builds, so Docker cannot pick them itself. CashPilot deploys `arm64v8` on a 64-bit ARM worker and `arm32v7` on a 32-bit one, going by the architecture the worker reports. Running it by hand on a Raspberry Pi, use the `arm64v8` (or `arm32v7`) tag explicitly.
+- **Platforms:** linux/amd64, linux/arm64, linux/arm/v7. Docker Hub labels every tag of this image `linux/amd64`, including the real ARM builds, so Docker cannot pick them itself. CashPilotClub deploys `arm64v8` on a 64-bit ARM worker and `arm32v7` on a 32-bit one, going by the architecture the worker reports. Running it by hand on a Raspberry Pi, use the `arm64v8` (or `arm32v7`) tag explicitly.
 
 ### Environment Variables
 

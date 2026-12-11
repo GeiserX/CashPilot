@@ -50,9 +50,9 @@ Download the Windows or Android app from the **Download** section of your dashbo
 [dash.bytelixir.com](https://dash.bytelixir.com); those are the only supported platforms,
 and the official FAQ states no Linux or Docker client is planned.
 
-### 3. Track earnings in CashPilot
+### 3. Track earnings in CashPilotClub { #3-track-earnings-in-cashpilot }
 
-There is no container to deploy; CashPilot tracks Bytelixir's earnings through your
+There is no container to deploy; CashPilotClub tracks Bytelixir's earnings through your
 dashboard session. Log in at dash.bytelixir.com with **Remember Me** ticked, press F12 →
 Application → Cookies, and paste three values under **Settings → Earnings collection**:
 `bytelixir_session`, `remember_web_…` and `XSRF-TOKEN`. The session cookie alone expires

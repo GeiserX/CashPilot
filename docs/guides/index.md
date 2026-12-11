@@ -2,7 +2,7 @@
 
 # Service guides
 
-Setup and configuration for every service CashPilot supports.
+Setup and configuration for every service CashPilotClub supports.
 
 **78 services** across 6 categories. The table is sortable — click a heading to reorder it.
 
@@ -142,5 +142,5 @@ Setup and configuration for every service CashPilot supports.
 
 ## Not a service guide
 
-- [Prometheus metrics](prometheus-metrics.md) — what CashPilot exports for scraping.
-- [Livepeer Open Pool](livepeer-open-pool.md) — guide only; why CashPilot does not deploy it as a catalog container.
+- [Prometheus metrics](prometheus-metrics.md) — what CashPilotClub exports for scraping.
+- [Livepeer Open Pool](livepeer-open-pool.md) — guide only; why CashPilotClub does not deploy it as a catalog container.

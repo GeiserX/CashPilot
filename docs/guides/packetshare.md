@@ -41,11 +41,11 @@ PacketShare lets you earn passive income by sharing your unused internet bandwid
 
 ### 1. Create an account
 
-Not possible: packetshare.io is now a parked domain. For bandwidth sharing that CashPilot can deploy today, see the [service guides](index.md).
+Not possible: packetshare.io is now a parked domain. For bandwidth sharing that CashPilotClub can deploy today, see the [service guides](index.md).
 
-### 2. Deploy with CashPilot
+### 2. Deploy with CashPilotClub { #2-deploy-with-cashpilot }
 
-You can't. CashPilot hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
+You can't. CashPilotClub hides dead services from the catalog and the setup wizard, and refuses a deploy request for one.
 
 ## Docker Configuration
 

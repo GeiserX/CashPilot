@@ -40,13 +40,13 @@ Sign up at [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE).
 
 <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub { #2-run-it-outside-cashpilot }
 
-CashPilot cannot deploy Grass. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Install the Grass browser extension or app (Windows, macOS, Android or iOS) and log in.
+CashPilotClub cannot deploy Grass. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Install the Grass browser extension or app (Windows, macOS, Android or iOS) and log in.
 
-### 3. Track earnings in CashPilot
+### 3. Track earnings in CashPilotClub { #3-track-earnings-in-cashpilot }
 
-CashPilot can read your Grass points. Open **Settings**, find Grass under **Earnings collection**, paste the access token from your browser's Local Storage on app.grass.io (the hint under the field says where to find it) and click **Save credentials**.
+CashPilotClub can read your Grass points. Open **Settings**, find Grass under **Earnings collection**, paste the access token from your browser's Local Storage on app.grass.io (the hint under the field says where to find it) and click **Save credentials**.
 
 ## Docker Configuration
 
