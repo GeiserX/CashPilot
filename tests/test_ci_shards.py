@@ -112,7 +112,11 @@ class TestTheCheck:
     def test_the_script_exits_by_what_it_found(self, tmp_path):
         def run(directory):
             return subprocess.run(
-                [sys.executable, "-I", str(CHECK), str(directory)], capture_output=True, text=True, check=False
+                # -S: no site-packages, as on the runner's own Python, which has no pytest.
+                [sys.executable, "-I", "-S", str(CHECK), str(directory)],
+                capture_output=True,
+                text=True,
+                check=False,
             )
 
         assert run(tmp_path).returncode == 2
