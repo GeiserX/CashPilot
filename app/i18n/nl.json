@@ -11036,9 +11036,8 @@
     "source": "b5a6deeb7440"
   },
   "ipq.tip.local": {
-    "text": "Alleen uit de lokale lijsten. CashPilotClub heeft dit adres nergens heen gestuurd.",
-    "source": "45f9bcdf5e5e",
-    "value": "Alleen beoordeeld op basis van de lokale lijsten. Online resultaten zijn niet meegenomen."
+    "text": "Alleen beoordeeld op basis van de lokale lijsten. Online resultaten zijn niet meegenomen.",
+    "source": "a33496f605f5"
   },
   "ipq.tip.online": {
     "text": "Online gecontroleerd bij {sources}",

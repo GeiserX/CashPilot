@@ -11036,9 +11036,8 @@
     "source": "b5a6deeb7440"
   },
   "ipq.tip.local": {
-    "text": "Mula sa mga lokal na listahan lang. Hindi ipinadala ng CashPilotClub ang address na ito kahit saan.",
-    "source": "45f9bcdf5e5e",
-    "value": "Naka-score mula sa mga lokal na listahan lang. Hindi kasama ang mga online na resulta."
+    "text": "Naka-score mula sa mga lokal na listahan lang. Hindi kasama ang mga online na resulta.",
+    "source": "a33496f605f5"
   },
   "ipq.tip.online": {
     "text": "Na-check online sa {sources}",
