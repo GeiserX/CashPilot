@@ -29,6 +29,7 @@ import threading
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -431,6 +432,14 @@ def _pause_after_429(resp: Any) -> float:
         raw = str(resp.headers.get("Retry-After") or "").strip()
     if raw.isdigit():
         return float(min(max(int(raw), MIN_PAUSE_SECONDS), MAX_PAUSE_SECONDS))
+    if raw:
+        with contextlib.suppress(Exception):
+            dt = parsedate_to_datetime(raw)
+            if dt is not None:
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                delta = dt.timestamp() - time.time()
+                return float(min(max(delta, MIN_PAUSE_SECONDS), MAX_PAUSE_SECONDS))
     now = datetime.now(UTC)
     midnight = datetime(now.year, now.month, now.day, tzinfo=UTC).timestamp() + 86400
     return float(min(max(midnight - now.timestamp(), MIN_PAUSE_SECONDS), MAX_PAUSE_SECONDS))
@@ -455,13 +464,49 @@ def claim_lookup(ip: str | None) -> str | None:
     return text
 
 
-async def classify_ip_in_thread(ip: str) -> dict[str, Any]:
-    """Run ``classify_ip`` for a claimed address off the event loop, then release it."""
+async def classify_ip_in_thread(ip: str, *, require_online: bool = False) -> dict[str, Any]:
+    """Run ``classify_ip`` for a claimed address off the event loop, then release it.
+
+    The in-flight claim stays held until the worker thread finishes (even if the
+    async waiter is cancelled), or is released immediately if the job never starts.
+    When ``require_online`` is True, revalidates the saved IP-check mode before
+    sending so a stale read cannot trigger a custom lookup after Off is saved.
+    """
+    if require_online:
+        from app import ip_quality
+
+        config = await ip_quality.read_config()
+        if ip_quality.mode(config) != "online":
+            with _reputation_lock:
+                _reputation_inflight.discard(ip)
+            return _unknown_quality("fallback")
+
+    def _run() -> dict[str, Any]:
+        try:
+            if require_online:
+                from app import ip_quality
+
+                if ip_quality.online() is not True:
+                    return _unknown_quality("fallback")
+            return classify_ip(ip)
+        finally:
+            with _reputation_lock:
+                _reputation_inflight.discard(ip)
+
+    loop = asyncio.get_running_loop()
     try:
-        return await asyncio.to_thread(classify_ip, ip)
-    finally:
+        fut = loop.run_in_executor(None, _run)
+    except BaseException:
         with _reputation_lock:
             _reputation_inflight.discard(ip)
+        raise
+    try:
+        return await fut
+    except asyncio.CancelledError:
+        if fut.cancel():
+            with _reputation_lock:
+                _reputation_inflight.discard(ip)
+        raise
 
 
 def cached_ip_quality(ip: str | None) -> dict[str, Any] | None:

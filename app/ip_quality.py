@@ -40,6 +40,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -733,13 +734,21 @@ def active_sources(config: dict[str, Any] | None) -> list[tuple[Source, str]]:
     return out
 
 
-def _retry_after(resp: Any) -> float:
+def _retry_after(resp: Any, now: float | None = None) -> float:
     raw = ""
     with contextlib.suppress(Exception):
         raw = str(resp.headers.get("Retry-After") or "").strip()
     if raw.isdigit():
         return float(min(max(int(raw), MIN_PAUSE), MAX_PAUSE))
-    return _until_utc_midnight()
+    if raw:
+        with contextlib.suppress(Exception):
+            dt = parsedate_to_datetime(raw)
+            if dt is not None:
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                ref = time.time() if now is None else now
+                return float(min(max(dt.timestamp() - ref, MIN_PAUSE), MAX_PAUSE))
+    return _until_utc_midnight(now)
 
 
 def _until_utc_midnight(now: float | None = None) -> float:
@@ -829,6 +838,7 @@ def _record(ip: str, source: str, data: dict[str, Any] | None, *, now: float) ->
                     "INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?, 1, 0, ?)",
                     (ip, source, json.dumps(data), now, now + REMOTE_TTL),
                 )
+                conn.execute("INSERT OR REPLACE INTO seen VALUES (?, ?)", (ip, now))
             else:
                 fails = (row[0] if row else 0) + 1
                 wait = min(FAIL_BACKOFF * 2 ** (fails - 1), FAIL_BACKOFF_MAX)
@@ -873,14 +883,22 @@ def mark_seen(ips: Iterable[str], now: float | None = None) -> None:
         _seen_marked.update(rows)
 
 
-def purge(now: float | None = None) -> int:
-    """Delete answers for addresses not seen for KEEP_SECONDS. Blocking."""
+def purge(now: float | None = None, keep_ips: Iterable[str] | None = None) -> int:
+    """Delete answers for addresses not seen for KEEP_SECONDS. Blocking.
+
+    When ``keep_ips`` is supplied, those currently active fleet egresses are
+    stamped as seen before purging so answers for reporting egresses are
+    retained even if nobody opens a dashboard page for 30 days.
+    """
     now = time.time() if now is None else now
     if not cache_path().is_file():
         return 0
+    live = [addr for addr in dict.fromkeys(egress.public_ip(ip) for ip in (keep_ips or ())) if addr]
     with _cache_lock:
         conn = _cache()
         try:
+            if live:
+                conn.executemany("INSERT OR REPLACE INTO seen VALUES (?, ?)", [(ip, now) for ip in live])
             cut = now - KEEP_SECONDS
             gone = [r[0] for r in conn.execute("SELECT ip FROM seen WHERE at < ?", (cut,))]
             # An answer with no "seen" row at all is also dropped once it is old.
@@ -1001,8 +1019,14 @@ def plan(
     return ask, nxt
 
 
+_lookup_ctx = threading.local()
+
+
 def lookup_remote(
-    ip: str, sources: list[tuple[Source, str]], now: float | None = None, force: bool = False
+    ip: str,
+    sources: list[tuple[Source, str]],
+    now: float | None = None,
+    force: bool = False,
 ) -> list[str]:
     """Ask each due source about one address. Blocking; the queue runs it in a thread.
 
@@ -1011,13 +1035,17 @@ def lookup_remote(
     budget is spent or paused. Redirects are not followed: a redirect is a
     failed answer, and the owner's key never goes to another host.
     """
+    explicit_now = now is not None
     now = time.time() if now is None else now
+    authorize: Callable[[str, str], bool] | None = getattr(_lookup_ctx, "authorize", None)
     answers = cached_answers([ip])[ip]
     asked = []
     with httpx.Client(
         timeout=REMOTE_TIMEOUT, follow_redirects=False, event_hooks={"request": [_known_hosts_only]}
     ) as client:
         for source, key in sources:
+            if authorize is not None and not authorize(source.id, key):
+                continue
             if _waits_until(answers.get(source.id), force) > now:
                 continue
             if not _budget_take(source, key, now):
@@ -1026,13 +1054,17 @@ def lookup_remote(
             try:
                 _record(ip, source.id, source.fetch(client, ip, key), now=now)
             except RateLimited as exc:
-                _pause(source, exc.pause, now)
+                _pause(source, exc.pause, now if explicit_now else time.time())
             except (httpx.HTTPError, ValueError) as exc:
                 logger.debug("IP checks: %s failed for an address (%s)", source.id, type(exc).__name__)
                 _record(ip, source.id, None, now=now)
-    answers, budget = read_cache([ip])
-    ask, nxt = plan(answers[ip], sources, budget, now)
-    _hold(ip, None if ask else nxt)
+    if force and asked:
+        with _queue_lock:
+            _stamp_forced(ip, now if explicit_now else time.time())
+    if authorize is None or online() is True:
+        answers, budget = read_cache([ip])
+        ask, nxt = plan(answers[ip], sources, budget, now if explicit_now else time.time())
+        _hold(ip, None if ask else nxt, bump_seq=True)
     return asked
 
 
@@ -1049,8 +1081,16 @@ _queue: OrderedDict[str, bool] = OrderedDict()
 _remote_possible: bool | None = None
 #: The active sources of the last config read, so a change drops ``_held``.
 _sources_seen: tuple[tuple[str, bool], ...] | None = None
+#: Currently enabled source_id -> api key (from the last authoritative config).
+_enabled_sources: dict[str, str] | None = None
+#: Monotonic counter bumped on every config save so stale reads cannot overwrite a newer save.
+_config_version: int = 0
+#: Monotonic counter bumped when a lookup or config change updates ``_held``.
+_hold_seq: int = 0
 _queue_lock = threading.Lock()
 _worker: asyncio.Task | None = None
+_worker_stop: threading.Event | None = None
+_active_done: threading.Event | None = None
 #: The address the consumer is looking up now, and whether it was forced.
 _running: tuple[str, bool] | None = None
 #: Address -> time before which no source can take it (fresh, backing off,
@@ -1065,9 +1105,20 @@ _MAP_MAX = 4096
 _sleep: Callable[[float], Any] = asyncio.sleep
 
 
-def _hold(ip: str, until: float | None) -> None:
+def _hold(
+    ip: str,
+    until: float | None,
+    *,
+    expected_seq: int | None = None,
+    bump_seq: bool = False,
+) -> None:
     """Remember when a source can next take this address (None: now)."""
+    global _hold_seq
     with _queue_lock:
+        if expected_seq is not None and _hold_seq != expected_seq:
+            return
+        if bump_seq:
+            _hold_seq += 1
         if until is None or until == float("inf"):
             _held.pop(ip, None)
             return
@@ -1080,15 +1131,57 @@ def _hold(ip: str, until: float | None) -> None:
         _held[ip] = until
 
 
-def note_config(config: dict[str, Any] | None) -> None:
-    """Remember whether remote lookups can run; called whenever the UI reads or saves the config."""
-    global _remote_possible, _sources_seen
-    active = tuple((s.id, bool(key)) for s, key in active_sources(config))
+def config_version() -> int:
+    """Current config save generation; capture before reading DB config."""
     with _queue_lock:
+        return _config_version
+
+
+def note_config(
+    config: dict[str, Any] | None,
+    *,
+    version: int | None = None,
+    is_save: bool = False,
+) -> None:
+    """Remember whether remote lookups can run; called whenever the UI reads or saves the config.
+
+    Pass ``is_save=True`` when saving a new config so concurrent stale reads
+    (carrying an older ``version``) cannot overwrite it.
+    """
+    global _remote_possible, _sources_seen, _enabled_sources, _config_version, _hold_seq
+    active_list = active_sources(config)
+    active = tuple((s.id, bool(key)) for s, key in active_list)
+    enabled = {s.id: key for s, key in active_list}
+    with _queue_lock:
+        if is_save:
+            _config_version += 1
+        elif version is not None and version != _config_version:
+            return
         if active != _sources_seen:
             _held.clear()
+            _hold_seq += 1
         _sources_seen = active
+        _enabled_sources = enabled
         _remote_possible = bool(active)
+
+
+async def read_config() -> dict[str, Any]:
+    """Read config from the database and update the in-memory gate without overwriting a newer save."""
+    ver = config_version()
+    config = await database.get_config() or {}
+    note_config(config, version=ver)
+    return config
+
+
+def _source_still_enabled(source_id: str, key: str, stop_event: threading.Event | None = None) -> bool:
+    if stop_event is not None and stop_event.is_set():
+        return False
+    if online() is not True:
+        return False
+    with _queue_lock:
+        if _enabled_sources is not None:
+            return _enabled_sources.get(source_id) == key
+    return True
 
 
 def online() -> bool | None:
@@ -1122,18 +1215,17 @@ def queue(ip: str | None, force: bool = False) -> bool:
     now = time.time()
     with _queue_lock:
         force = force and not 0 <= now - _forced.get(addr, -FORCE_EVERY) < FORCE_EVERY
+        if _running is not None and _running[0] == addr and (not force or _running[1]):
+            return True
         if addr in _queue:
             if force and not _queue[addr]:
                 _queue[addr] = True
-                _stamp_forced(addr, now)
             return True
         if not force and _held.get(addr, 0.0) > now:
             return False
         if len(_queue) >= QUEUE_MAX:
             return False  # the next report of this address queues it again
         _queue[addr] = force
-        if force:
-            _stamp_forced(addr, now)
     _ensure_worker()
     return True
 
@@ -1156,26 +1248,33 @@ def in_flight(ip: str) -> tuple[bool, bool]:
 
 
 def _ensure_worker() -> None:
-    global _worker
+    global _worker, _worker_stop
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
     if _worker is not None and not _worker.done() and _worker.get_loop() is loop:
         return
-    _worker = loop.create_task(_consume())
+    stop_event = threading.Event()
+    _worker_stop = stop_event
+    _worker = loop.create_task(_consume(stop_event))
 
 
-def _cancel_worker() -> asyncio.Task | None:
-    global _worker, _running
+def _cancel_worker() -> tuple[asyncio.Task | None, threading.Event | None]:
+    global _worker, _worker_stop, _running
     task, _worker = _worker, None
+    stop_event, _worker_stop = _worker_stop, None
+    if stop_event is not None:
+        stop_event.set()
     with _queue_lock:
         _queue.clear()
-        _running = None
+        active_done = _active_done
+        if active_done is None or active_done.is_set():
+            _running = None
     if task is not None and not task.done():
         with contextlib.suppress(RuntimeError):  # its loop is already closed
             task.cancel()
-    return task
+    return task, active_done
 
 
 def clear_queue() -> None:
@@ -1183,59 +1282,90 @@ def clear_queue() -> None:
 
     Back to the state at import, as after a restart: no config read yet.
     """
-    global _remote_possible, _sources_seen
+    global _remote_possible, _sources_seen, _enabled_sources, _config_version, _hold_seq, _running, _active_done
     _cancel_worker()
     with _queue_lock:
         _held.clear()
         _forced.clear()
         _remote_possible = None
         _sources_seen = None
+        _enabled_sources = None
+        _running = None
+        _active_done = None
+        _config_version += 1
+        _hold_seq += 1
     with _seen_lock:
         _seen_marked.clear()
 
 
 async def stop() -> None:
-    """Cancel the consumer and wait for it; drop the queue. For shutdown. Touches no database."""
-    task = _cancel_worker()
-    if task is None or task.done():
-        return
-    try:
-        same_loop = task.get_loop() is asyncio.get_running_loop()
-    except RuntimeError:
-        same_loop = False
-    if same_loop:
-        await asyncio.gather(task, return_exceptions=True)
+    """Cancel the consumer and wait for any active lookup thread; drop the queue. For shutdown."""
+    task, active_done = _cancel_worker()
+    if task is not None and not task.done():
+        try:
+            same_loop = task.get_loop() is asyncio.get_running_loop()
+        except RuntimeError:
+            same_loop = False
+        if same_loop:
+            await asyncio.gather(task, return_exceptions=True)
+    if active_done is not None and not active_done.is_set():
+        await asyncio.to_thread(active_done.wait)
 
 
-async def _consume() -> None:
-    global _running
-    try:
-        while True:
-            with _queue_lock:
-                if not _queue:
-                    return
-                ip, force = _queue.popitem(last=False)
-                _running = (ip, force)
-            try:
-                config = await database.get_config() or {}
-                note_config(config)
-                sources = active_sources(config)
-                if not sources:
-                    # Not online (or no longer): nothing queued may be sent.
-                    with _queue_lock:
-                        _queue.clear()
-                    return
-                asked = await asyncio.to_thread(lookup_remote, ip, sources, None, force)
-                if asked:
-                    await _sleep(MIN_INTERVAL)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("IP checks: background lookup failed (%s)", type(exc).__name__)
-            finally:
-                with _queue_lock:
-                    _running = None
-    finally:
+async def _consume(stop_event: threading.Event) -> None:
+    global _running, _active_done
+    while not stop_event.is_set():
         with _queue_lock:
-            _running = None
+            if not _queue:
+                return
+            ip, force = _queue.popitem(last=False)
+            _running = (ip, force)
+        done: threading.Event | None = None
+        dispatched = False
+        try:
+            config = await read_config()
+            if stop_event.is_set():
+                return
+            sources = active_sources(config)
+            if not sources:
+                # Not online (or no longer): nothing queued may be sent.
+                with _queue_lock:
+                    _queue.clear()
+                return
+            done = threading.Event()
+            with _queue_lock:
+                _active_done = done
+
+            def _run_lookup(
+                _ip: str = ip,
+                _sources: list[tuple[Source, str]] = sources,
+                _force: bool = force,
+                _done: threading.Event = done,
+            ) -> list[str]:
+                global _running, _active_done
+                _lookup_ctx.authorize = lambda sid, key: _source_still_enabled(sid, key, stop_event)
+                try:
+                    return lookup_remote(_ip, _sources, None, _force)
+                finally:
+                    _lookup_ctx.authorize = None
+                    with _queue_lock:
+                        if _active_done is _done:
+                            _active_done = None
+                        if _running is not None and _running[0] == _ip:
+                            _running = None
+                    _done.set()
+
+            dispatched = True
+            asked = await asyncio.to_thread(_run_lookup)
+            if asked and not stop_event.is_set():
+                await _sleep(MIN_INTERVAL)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("IP checks: background lookup failed (%s)", type(exc).__name__)
+        finally:
+            if not dispatched:
+                with _queue_lock:
+                    if _running is not None and _running[0] == ip:
+                        _running = None
 
 
 async def drain() -> None:
@@ -1397,16 +1527,16 @@ def score(
     elif hint == egress.HOSTING:
         ip_type = "hosting"
         reasons.append("worker_says_hosting")
-    elif "mobile" in remote_types:
+    elif "mobile" in remote_types and not (tor or vpn or proxy):
         ip_type = "mobile"
         reasons.append("mobile")
     elif "business" in remote_types:
         ip_type = "business"
         reasons.append("business")
-    elif "residential" in remote_types:
+    elif "residential" in remote_types and not (tor or vpn or proxy):
         ip_type = "residential"
         reasons.append("residential")
-    elif hint == egress.RESIDENTIAL and asn and not (tor or vpn or proxy):
+    elif hint == egress.RESIDENTIAL and not (tor or vpn or proxy):
         # The worker's own word beats a guess from the AS name, but a known
         # Tor, VPN or proxy exit is never called a home line.
         ip_type = "residential"
@@ -1524,7 +1654,11 @@ def legacy(view: dict[str, Any]) -> dict[str, Any]:
 
 
 async def scores(
-    items: dict[str, str | None], config: dict[str, Any] | None = None, *, refresh: bool = True
+    items: dict[str, str | None],
+    config: dict[str, Any] | None = None,
+    *,
+    refresh: bool = True,
+    config_ver: int | None = None,
 ) -> dict[str, dict[str, Any]]:
     """{ip: ip_score} for {ip: worker hint or None}. Reads only; queues what is due.
 
@@ -1532,8 +1666,9 @@ async def scores(
     come back as the caller passed them; the lookups use the normal form.
     """
     if config is None:
-        config = await database.get_config() or {}
-    note_config(config)
+        config = await read_config()
+    else:
+        note_config(config, version=config_ver)
     current = mode(config)
     sources = active_sources(config)
     allowed = [s.id for s, _key in sources]
@@ -1554,6 +1689,8 @@ async def scores(
         answers, budget = read_cache(public)
         return local_signals(public), answers, budget
 
+    with _queue_lock:
+        hold_seq = _hold_seq
     local, answers, budget = await asyncio.to_thread(read)
     now = time.time()
     out = {}
@@ -1570,7 +1707,7 @@ async def scores(
             # Only the three online services are queued here; the operator's
             # own URL has its own lookup (app/ipgeo.py).
             ask, nxt = plan(got, sources, budget, now)
-            _hold(addr, None if ask else nxt)
+            _hold(addr, None if ask else nxt, expected_seq=hold_seq)
             if ask and refresh:
                 queue(addr)
             queued, forced = in_flight(addr)
