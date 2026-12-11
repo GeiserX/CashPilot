@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -61,16 +62,27 @@ TRANSLATED = [p for p in PAGES if p.relative_to(DOCS).parts[0] == "i18n"]
 # --- The range row -----------------------------------------------------------
 
 _NUM = r"\d[\d,]*(?:\.\d+)?"
-_CUR = r"(?:[$€£]|USD|EUR)"
-# "$0 - $5", "$0 - $5 (estimate)", "0 - 2 EUR (estimate)", "$0 - $2 per TB stored":
-# the catalogue's range always starts at zero, so a zero-based money range in a
-# table cell is that range in any language.
-# A currency on one side or the other is required: "0 to 600 seconds" is not money.
-ZERO_RANGE_CELL = re.compile(
-    rf"^\s*(?:{_CUR}\s?0(?:\.0+)?\s?(?:-|–|—|to)\s?(?:{_CUR}\s?)?{_NUM}"
-    rf"|0(?:\.0+)?\s?(?:-|–|—|to)\s?{_NUM}\s?{_CUR})(?:\s|$|\()",
+_CUR = r"(?:US\$|[$€£]|\bUSD\b|\bEUR\b)"
+# A money range at the start of a table cell: "$0 - $5 (estimate)", "0 - 2 EUR",
+# "$0 bis $5", "0 à 5 $", "$0〜$3", "$0 đến $3", "＄０～＄３". The cell is NFKC-
+# normalised first, so full-width digits, brackets and signs read as ASCII. The
+# connector is "to" or a dash in any of the docs' 20 languages, and a currency
+# must stand on one side or the other: "0 to 600 seconds" is not money.
+_CONNECTOR = (
+    r"(?:-|–|—|~|〜|to|bis|à|a|tot|do|до|ile|hingga|sampai|ถึง|hanggang|إلى|से|đến|到|至)"
+)
+RANGE_CELL = re.compile(
+    rf"^\s*(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?\s?{_CONNECTOR}\s?(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?(?=\s|$|\(|,|،|arası)",
     re.IGNORECASE,
 )
+_HAS_CUR = re.compile(_CUR, re.IGNORECASE)
+
+
+def _range_cell(cell: str) -> bool:
+    m = RANGE_CELL.match(unicodedata.normalize("NFKC", cell))
+    return bool(m and _HAS_CUR.search(m.group(0)))
+
+
 RANGE_LABEL = re.compile(r"^\s*monthly\s+(?:range|earnings|estimate)\b", re.IGNORECASE)
 
 
@@ -81,7 +93,7 @@ def range_rows(markdown: str) -> list[str]:
         if not line.lstrip().startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if any(RANGE_LABEL.match(c) for c in cells) or any(ZERO_RANGE_CELL.match(c) for c in cells[1:]):
+        if any(RANGE_LABEL.match(c) for c in cells) or any(_range_cell(c) for c in cells[1:]):
             rows.append(line.strip())
     return rows
 
@@ -283,6 +295,29 @@ def test_the_guide_stub_writes_no_range():
         "| النطاق الشهري | $0 - $3 (تقدير) |",
         "| Buwanang saklaw | $0 - $3 (tantya) |",
         "| Monatliche Spanne | 0 - 2 EUR (Schätzung) |",
+        "| Monatliche Spanne | $0 bis $5 (Schätzung) |",
+        "| Fourchette mensuelle | 0 à 5 $ (estimation) |",
+        "| 月ごとの範囲 | $0〜$3(見込み) |",
+        "| Phạm vi hằng tháng | $0 đến $3 (ước tính) |",
+        "| 每月范围 | ＄０～＄３（估算） |",
+        "| 每月范围 | $0 到 $3（估算） |",
+        "| Rango mensual | $0 a $5 (estimación) |",
+        "| Intervallo mensile | 0-5 $ (stima) |",
+        "| Intervallo mensile | $0 a $5 (stima) |",
+        "| Faixa mensal | $0 a $5 (estimativa) |",
+        "| Maandelijkse spreiding | $0 tot $5 (schatting) |",
+        "| Zakres miesięczny | $0 do $5 (szacunek) |",
+        "| Zakres miesięczny | $0–$5 (szacunek) |",
+        "| Месячный диапазон | $0 до $5 (оценка) |",
+        "| Місячний діапазон | $0–$5 (оцінка) |",
+        "| Aylık aralık | $0 ile $5 arası (tahmin) |",
+        "| النطاق الشهري | $0 إلى $3 (تقدير) |",
+        "| मासिक सीमा | $0 से $5 (अनुमान) |",
+        "| Kisaran bulanan | $0 hingga $5 (perkiraan) |",
+        "| Kisaran bulanan | $0 sampai $5 (perkiraan) |",
+        "| 월 범위 | $0~$5 (예상) |",
+        "| ช่วงรายเดือน | $0 ถึง $5 (ประมาณการ) |",
+        "| Buwanang saklaw | $0 hanggang $5 (tantya) |",
     ],
 )
 def test_the_row_guard_flags(row: str):
@@ -296,6 +331,9 @@ def test_the_row_guard_flags(row: str):
         "| Minimum payout | $4 ($2 after the first payout) |",
         "| Minimum payout | 200 CLORE (or 0.0001 BTC, or 10 USDT/USDC) |",
         "| Devices per IP | 1 |",
+        "| `PersistentKeepalive` | 0 to 600 seconds. 25 when the file has none, says off or says 0. |",
+        "| Requirement | 2 to 4 GB RAM |",
+        "| Storj | $1.35/TB stored, $1/TB egress |",
         "| [Sia (hostd)](sia-hostd.md) | Storage 256GB | Docker | $0 | active |",
         "| Payout frequency | On request (auto-redeem available: PayPal $10 min, Wise $10 min, Amazon $50 min) |",
     ],
