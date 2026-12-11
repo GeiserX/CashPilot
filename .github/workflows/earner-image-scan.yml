@@ -45,12 +45,13 @@ jobs:
           python-version: "3.13"
 
       # uv from the image Dockerfile pins by digest; the script's one
-      # dependency from uv.lock's `scan` group, every hash checked.
+      # dependency from uv.lock's `scan` group, every hash checked, wheels
+      # only so no build backend comes from PyPI without a hash.
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
       - name: Install the scan script's dependency
-        run: uv sync --frozen --only-group scan --python "$(command -v python)"
+        run: uv sync --frozen --only-group scan --no-build --python "$(command -v python)"
 
       # The same pinned, checksum-verified Trivy the image gate uses (trivy.yml).
       - name: Install Trivy

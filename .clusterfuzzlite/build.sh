@@ -15,8 +15,9 @@ export PATH="$venv/bin:$PATH"
 
 uv export --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/app-requirements.txt
 uv export --frozen --only-group fuzz --no-emit-project --format requirements-txt > /tmp/fuzz-requirements.txt
-uv pip install --require-hashes -r /tmp/app-requirements.txt
-uv pip install --require-hashes -r /tmp/fuzz-requirements.txt
+# --no-build: wheels only, so no build backend comes from PyPI without a hash.
+uv pip install --require-hashes --no-build -r /tmp/app-requirements.txt
+uv pip install --require-hashes --no-build -r /tmp/fuzz-requirements.txt
 
 # The real catalog entries seed the catalog target. The `_` directories hold
 # the translations and rules, which are not entries.
