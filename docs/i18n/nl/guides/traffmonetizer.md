@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **Website:** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -29,17 +29,17 @@ Met Traffmonetizer verdien je geld met je internetverkeer door bandbreedte te de
 
 Minimaal $10. PayPal wordt niet langer aangeboden. Sla eerst één uitbetalingsmethode op in je profiel: USDT op Solana of TON (laagste kosten), Arbitrum (lage kosten) of Tron TRC20 (hoge netwerkkosten), of een bankoverschrijving vanaf $1.000. Het eerste adres dat je opslaat, gaat meteen gelden; voor later wijzigen is een bevestiging per e-mail nodig. Het dashboard kan vóór de eerste opname om een messengercontact (WhatsApp, Telegram of Skype) vragen. Een aanvraag keert hele dollars uit en de centen blijven op je saldo staan.
 
-## Domeinverhuizing naar traffmonetizer.io (november 2026) { #domain-move-to-traffmonetizerio-november-2026 }
+## Domeinverhuizing (november 2026) { #domain-move-to-traffmonetizerio-november-2026 }
 
-Op 2 november 2026 werkte de DNS van traffmonetizer.com niet meer: de registrar had het domein on hold gezet. Traffmonetizer verhuisde de website, het dashboard en de API naar traffmonetizer.io, kondigde dat op 3 november per e-mail aan en publiceerde diezelfde dag een nieuwe `traffmonetizer/cli_v2`-image. Containers met de oudere image blijven `Status: [any ip] - disconnected` loggen en verdienen niets.
+Op 2 november 2026 werkte de DNS van het oude domein niet meer: de registrar had het domein on hold gezet. Traffmonetizer verhuisde de website, het dashboard en de API naar een nieuw domein, kondigde dat op 3 november per e-mail aan en publiceerde diezelfde dag een nieuwe `traffmonetizer/cli_v2`-image. Containers met de oudere image blijven `Status: [any ip] - disconnected` loggen en verdienen niets.
 
 Draaide je Traffmonetizer al vóór de verhuizing:
 
 1. **Verwijder de container van VPS'en en servers.** Draai Traffmonetizer niet op een VPS of server. Draait hij daar al, verwijder de container dan in CashPilotClub.
 2. **Rol alleen opnieuw uit op workers met een residentiële verbinding.** Open op elke worker met een residentieel IP-adres de Traffmonetizer-rij in CashPilotClub en rol opnieuw uit zonder iets te wijzigen. Bij het uitrollen wordt de nieuwe image opgehaald en blijven je token en apparaatnaam behouden. `docker logs cashpilot-traffmonetizer` moet daarna `connected` tonen. Je huidige token blijft voor de container werken.
-3. **Vervang het token van de collector voor inkomsten als dat wordt geweigerd.** Het token dat we van app.traffmonetizer.com hadden gekopieerd, kreeg `401 Unauthorized` van de nieuwe API, en een nieuw token van het nieuwe dashboard werkte meteen. Als CashPilotClub meldt dat je Traffmonetizer-token is geweigerd, log dan in op [app.traffmonetizer.io](https://app.traffmonetizer.io), kopieer `authToken` zoals in stap 2 van de installatie en plak het onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen).
+3. **Vervang het token van de collector voor inkomsten als dat wordt geweigerd.** Het token dat we van het oude dashboard hadden gekopieerd, kreeg `401 Unauthorized` van de nieuwe API, en een nieuw token van het nieuwe dashboard werkte meteen. Als CashPilotClub meldt dat je Traffmonetizer-token is geweigerd, log dan in op je Traffmonetizer-dashboard, kopieer `authToken` zoals in stap 2 van de installatie en plak het onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen).
 
-Het account, het saldo en de apparaten zijn ongewijzigd meeverhuisd. Je oude doorverwijzingslinks werken niet meer met het oude domein; `https://traffmonetizer.io/?aff=<your code>` werkt op dezelfde manier.
+Het account, het saldo en de apparaten zijn ongewijzigd meeverhuisd. Doorverwijzingslinks op het oude domein werken niet meer. Deel je je eigen Traffmonetizer-doorverwijzingslink, houd dan je deel `?aff=<your code>` en verander alleen het domein in het huidige, hetzelfde domein als in de aanmeldlink hieronder.
 
 ## Vereisten { #requirements }
 
@@ -62,7 +62,7 @@ Meld je aan bij [Traffmonetizer](https://traffmonetizer.io/?aff=2111758).
 
 ### 2. Haal je inloggegevens op { #2-get-your-credentials }
 
-Log in op [app.traffmonetizer.io](https://app.traffmonetizer.io), druk op F12, open **Application → Local Storage → https://app.traffmonetizer.io** en kopieer de waarde van `authToken`. De collector voor inkomsten van CashPilotClub gebruikt hetzelfde token, onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen).
+Log in op je Traffmonetizer-dashboard, druk op F12, open **Application → Local Storage → het item van het Traffmonetizer-dashboard** en kopieer de waarde van `authToken`. De collector voor inkomsten van CashPilotClub gebruikt hetzelfde token, onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen).
 
 ### 3. Rol uit met CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Kies een worker met een residentieel IP-adres. Open in de web-UI van CashPilotCl
 
 | Variabele | Label | Vereist | Geheim | Beschrijving |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | Ja | Ja | De waarde van `authToken` in de Local Storage van je browser op app.traffmonetizer.io |
+| `TRAFFMONETIZER_TOKEN` | Token | Ja | Ja | De waarde van `authToken` in de Local Storage van je browser op het huidige dashboard |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | Nee | Nee | Naam die in het dashboard wordt getoond voor apparaatbeheer (standaard: `cashpilot-{hostname}`) |
+| `HOME` | Data folder | Nee | Nee | Waar de agent zijn apparaat-ID bewaart, in het datavolume. Laat dit zoals het is (standaard: `/var/lib/tm`) |
+
+### Apparaat-ID { #device-id }
+
+De agent bewaart zijn apparaat-ID in `$HOME/.config/traffmonetizer/cli_device_ids.json`. CashPilotClub stelt `HOME=/var/lib/tm` in en koppelt daar het volume `traffmonetizer-data`, zoals Traffmonetizers eigen [Docker Hub-pagina](https://hub.docker.com/r/traffmonetizer/cli_v2) dat doet, zodat het apparaat zijn ID behoudt bij image-updates en opnieuw uitrollen. Elke extra kopie op een worker krijgt een eigen volume (`traffmonetizer-data-2`, `-3`, ...) en een eigen apparaat-ID. Verwijder je een kopie, dan verdwijnt ook haar volume.
+
+Kopieën die zijn uitgerold voordat het volume bestond, bewaarden de ID in de container zelf, dus elke update registreerde een nieuw apparaat. De eerste nieuwe uitrol na de upgrade maakt de volumes aan, en elke kopie registreert zich één keer als nieuw apparaat. Daarna behoudt ze haar ID. Verwijder de oude offline apparaten in het Traffmonetizer-dashboard als je een opgeruimde lijst wilt.

@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Website:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
 ## Beschrijving { #description }
 
-Met Bytelixir verdien je passief inkomen door ongebruikte internetbandbreedte te delen. Ondersteunt uitsluitend Windows en Android: volgens de officiële FAQ is geen client voor Linux of Docker gepland, wordt iOS niet ondersteund en is macOS niet beschikbaar. De inkomsten hangen sterk van de locatie af. Webdashboard op dash.bytelixir.com om ze te volgen. Er is geen Docker-image beschikbaar.
+Met Bytelixir verdien je passief inkomen door ongebruikte internetbandbreedte te delen. Ondersteunt uitsluitend Windows en Android: volgens de officiële FAQ is geen client voor Linux of Docker gepland, wordt iOS niet ondersteund en is macOS niet beschikbaar. De inkomsten hangen sterk van de locatie af. Volg je inkomsten in je Bytelixir-dashboard. Er is geen Docker-image beschikbaar.
 
 ## Geschatte inkomsten { #earning-estimates }
 
@@ -47,14 +47,13 @@ Meld je aan bij [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ).
 
 ### 2. Installeer de app { #2-install-the-app }
 
-Download de Windows- of Android-app in het onderdeel **Download** (Downloaden) van je dashboard op
-[dash.bytelixir.com](https://dash.bytelixir.com); dat zijn de enige ondersteunde platforms,
-en volgens de officiële FAQ is geen client voor Linux of Docker gepland.
+Open **Download** (Downloaden) in je Bytelixir-dashboard om de Windows- of Android-app te downloaden.
+Volgens de officiële FAQ heeft Bytelixir geen plannen voor een client voor Linux of Docker.
 
 ### 3. Volg inkomsten in CashPilotClub { #3-track-earnings-in-cashpilot }
 
 Er is geen container om uit te rollen; CashPilotClub volgt de inkomsten van Bytelixir via je
-dashboardsessie. Log in op dash.bytelixir.com met **Remember Me** (Mij onthouden) aangevinkt, druk op F12 →
+dashboardsessie. Log in bij Bytelixir met **Remember Me** (Mij onthouden) aangevinkt, druk op F12 →
 Application → Cookies en plak drie waarden onder **Settings → Earnings collection** (Instellingen → Inkomsten verzamelen):
 `bytelixir_session`, `remember_web_…` en `XSRF-TOKEN`. De sessiecookie alleen verloopt
 ongeveer twee uur nadat je hem hebt gekopieerd; de `remember_web`-cookie gaat ongeveer een jaar mee en zorgt ervoor

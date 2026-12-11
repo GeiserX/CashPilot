@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Website:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
 ## Beschrijving { #description }
 
-Bytebenefit is een dienst voor bandbreedte delen die via PayPal en cryptocurrency uitbetaalt. Er is geen officiële Docker-image; de Windows-desktopapp en Android-app zijn de clients. De dienst is te vinden op bytebenefit.io. Het oude domein bytebenefit.com is losgelaten en staat nu geparkeerd op een marktplaats, en daarom werd de dienst in deze handleiding ooit als gestaakt vermeld.
+Bytebenefit is een dienst voor bandbreedte delen die via PayPal en cryptocurrency uitbetaalt. Er is geen officiële Docker-image; de Windows-desktopapp en Android-app zijn de clients.
 
 ## Geschatte inkomsten { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit is een dienst voor bandbreedte delen die via PayPal en cryptocurrenc
 |--------|-------|
 | Minimale uitbetaling | $3, afhankelijk van de opties in je account |
 | Uitbetalingsfrequentie | Op aanvraag |
-| Uitbetalingsmethoden | [PayPal, cryptocurrency](https://bytebenefit.io/paid-surveys) |
+| Uitbetalingsmethoden | PayPal, cryptocurrency |
 
-[De uitbetalingsinformatie van Bytebenefit](https://bytebenefit.io/payouts) verwijst je voor de actuele opties en drempels naar het dashboard.
+Lees de [uitbetalingsgids van Bytebenefit](https://bytebenefit.io/payouts) voor hoe uitbetalingen werken. Bekijk je dashboard voor de actuele opties en drempels.
 
 > Er is geen Docker-image beschikbaar. Alleen Windows-desktop- en Android-apps.
 

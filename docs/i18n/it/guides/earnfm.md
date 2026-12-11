@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Categoria:** Condivisione di banda | **Stato:** Attivo
 >
-> **Sito web:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Sito web:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
 
@@ -48,7 +48,7 @@ Registrati su [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 ### 2. Recupera la chiave API { #2-get-your-api-key }
 
-Dopo la registrazione, vai su [app.earn.fm](https://app.earn.fm) > Account Settings e copia la tua chiave API UUID.
+Dopo la registrazione, apri **Account Settings** nella tua dashboard di Earn.fm e copia la tua chiave API UUID.
 
 ### 3. Distribuisci con CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm offre anche un livello per fornitori chiamato **Fleetshare**, destinato 
 
 | Variabile | Etichetta | Obbligatoria | Segreto | Descrizione |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Sì | Sì | Chiave API UUID da app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Sì | Sì | Chiave API UUID da **Account Settings** nella tua dashboard di Earn.fm |

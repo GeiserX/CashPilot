@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **Catégorie :** Partage de bande passante | **État :** Actif
 >
-> **Site web :** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Site web :** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Lien de parrainage : le mainteneur de CashPilotClub peut toucher une commission grâce à lui.</small>
 
 ## Description { #description }
 
-Bytelixir vous permet de gagner un revenu passif en partageant votre bande passante internet inutilisée. Il prend uniquement en charge Windows et Android : la FAQ officielle indique qu’aucun client Linux ou Docker n’est prévu, iOS n’est pas pris en charge et macOS n’est pas proposé. Les gains dépendent fortement du lieu. Un tableau de bord web est disponible sur dash.bytelixir.com pour le suivi. Aucune image Docker n’est disponible.
+Bytelixir vous permet de gagner un revenu passif en partageant votre bande passante internet inutilisée. Il prend uniquement en charge Windows et Android : la FAQ officielle indique qu’aucun client Linux ou Docker n’est prévu, iOS n’est pas pris en charge et macOS n’est pas proposé. Les gains dépendent fortement du lieu. Suivez vos gains dans votre tableau de bord Bytelixir. Aucune image Docker n’est disponible.
 
 ## Estimation des gains { #earning-estimates }
 
@@ -47,14 +47,13 @@ Inscrivez-vous sur [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ).
 
 ### 2. Installer l’application { #2-install-the-app }
 
-Téléchargez l’application Windows ou Android depuis la section **Download** (Téléchargement) de votre tableau de bord sur
-[dash.bytelixir.com](https://dash.bytelixir.com) ; ce sont les seules plateformes prises en charge
-et la FAQ officielle indique qu’aucun client Linux ou Docker n’est prévu.
+Ouvrez **Download** (Téléchargement) dans votre tableau de bord Bytelixir pour obtenir l’application Windows ou Android.
+La FAQ officielle indique que Bytelixir ne prévoit pas de client Linux ou Docker.
 
 ### 3. Suivre les gains dans CashPilotClub { #3-track-earnings-in-cashpilot }
 
 Il n’y a aucun conteneur à déployer ; CashPilotClub suit les gains de Bytelixir au moyen de votre
-session de tableau de bord. Connectez-vous sur dash.bytelixir.com en cochant **Remember Me** (Se souvenir de moi), appuyez sur F12 →
+session de tableau de bord. Connectez-vous à Bytelixir en cochant **Remember Me** (Se souvenir de moi), appuyez sur F12 →
 Application → Cookies, puis collez trois valeurs sous **Settings → Earnings collection** (Paramètres → Collecte des gains) :
 `bytelixir_session`, `remember_web_…` et `XSRF-TOKEN`. Le cookie de session seul expire
 environ deux heures après sa copie ; le cookie `remember_web` dure environ un an et c’est lui qui

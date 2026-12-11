@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Catégorie :** Partage de bande passante | **État :** Actif
 >
-> **Site web :** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Site web :** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Lien de parrainage : le mainteneur de CashPilotClub peut toucher une commission grâce à lui.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) est un réseau décentralisé de VPN et de proxys 
 | Fréquence des paiements | Règlement on-chain automatique chaque fois qu’un nœud détient 5 MYST non réglés |
 | Moyens de paiement | Crypto |
 
-> Gains en jetons MYST. Les IP résidentielles rapportent nettement plus. La WebUI du nœud se trouve sur le port 4449 pour la gestion, publiée uniquement sur la machine qui l’exécute (127.0.0.1) ; depuis une autre machine, ouvrez d’abord un tunnel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, puis consultez `http://127.0.0.1:4449`), ou placez un reverse proxy devant (voir **Adresse de la WebUI** ci-dessous). Les VPS sont acceptés. Important : après le premier lancement, définissez votre portefeuille bénéficiaire (de règlement) via la WebUI ou la CLI du nœud pour qu’il corresponde à votre compte mystnodes.com -- cela associe les gains on-chain à votre tableau de bord cloud.
+> Gains en jetons MYST. Les IP résidentielles rapportent nettement plus. La WebUI du nœud se trouve sur le port 4449 pour la gestion, publiée uniquement sur la machine qui l’exécute (127.0.0.1) ; depuis une autre machine, ouvrez d’abord un tunnel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, puis consultez `http://127.0.0.1:4449`), ou placez un reverse proxy devant (voir **Adresse de la WebUI** ci-dessous). Les VPS sont acceptés. Important : après le premier lancement, définissez votre portefeuille bénéficiaire (de règlement) via la WebUI ou la CLI du nœud pour qu’il corresponde à votre compte MystNodes -- cela associe les gains on-chain à votre tableau de bord cloud.
 
 > **Un nœud par IP publique.** Mysterium impose strictement un seul nœud actif par adresse IP publique. Les nœuds supplémentaires sur la même IP apparaissent comme hors ligne et ne rapportent rien. N’exécutez pas le service sur un téléphone si un nœud Docker tourne déjà sur le même réseau. Utilisez des IP publiques distinctes (par exemple un double WAN ou des emplacements différents) pour les nœuds supplémentaires. Fleet vous avertit avant le déploiement d’un second nœud derrière une adresse qui en possède déjà un.
 
@@ -464,7 +464,7 @@ chaîne `DOCKER-USER`, ou redirigez-le sur l’hyperviseur. Le tunnel SSH
 (`ssh -L 4449:127.0.0.1:4449 <host>`, puis consultez `http://127.0.0.1:4449`)
 évite ces deux problèmes.
 
-Le bouton **Node settings** (Paramètres du nœud) sur my.mystnodes.com renvoie à l’IP locale signalée par le nœud.
+Le bouton **Node settings** (Paramètres du nœud) du tableau de bord MystNodes renvoie à l’IP locale signalée par le nœud.
 Pour un nœud sur le bridge de CashPilotClub, il s’agit normalement de l’adresse interne du conteneur,
 donc le bouton ne peut pas ouvrir la WebUI. Utilisez plutôt le tunnel SSH
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

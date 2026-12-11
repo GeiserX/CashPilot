@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **Categoria:** Condivisione di banda | **Stato:** Attivo
 >
-> **Sito web:** [repocket.com](https://link.repocket.com/b1zM)
+> **Sito web:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
 
@@ -48,7 +48,7 @@ Registrati su [Repocket](https://link.repocket.com/b1zM).
 
 ### 2. Recupera la chiave API { #2-get-your-api-key }
 
-Accedi e apri [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). Copia la **API key** mostrata sotto **Use this API key with Docker**. È questa chiave API, non la password del tuo account, che il container Docker usa per autenticarsi.
+Accedi a Repocket e apri **Bandwidth sharing**. Copia la **API key** mostrata sotto **Use this API key with Docker**. È questa chiave API, non la password del tuo account, che il container Docker usa per autenticarsi.
 
 ### 3. Distribuisci con CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ Nell’interfaccia web di CashPilotClub, apri **Catalog** (Catalogo) e fai clic 
 Un container Repocket avviato con una password, o qualsiasi altro valore errato, in `RP_API_KEY` registra un errore 403 `Access denined.` (l’errore di ortografia è di Repocket), termina e Docker lo riavvia. Cambiare l’immagine di CashPilotClub o riavviare il container non modifica il suo ambiente, quindi l’unica soluzione è un nuovo container:
 
 1. Apri Repocket sulla dashboard e fai clic su **Remove** (Rimuovi). Non perdi nulla: Repocket conserva saldo e dispositivi sui propri sistemi.
-2. Distribuisci di nuovo Repocket e inserisci la chiave API dalla [pagina Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). Ora CashPilotClub rifiuta il vecchio valore registrato, quindi una ridistribuzione non può ripristinarlo.
+2. Distribuisci di nuovo Repocket e inserisci la chiave API dalla pagina **Bandwidth sharing** della tua dashboard di Repocket. Ora CashPilotClub rifiuta il vecchio valore registrato, quindi una ridistribuzione non può ripristinarlo.
 3. Dopo un minuto, controlla i log del container e il conteggio dei riavvii per verificare che si connetta.
 
 ## Configurazione Docker { #docker-configuration }

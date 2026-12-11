@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Website:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -84,14 +84,14 @@ Deze stap is gemakkelijk over te slaan, en dat kost je geld. Een node die nooit 
 draait en verwerkt nog steeds verkeer, maar EarnApp schrijft zijn inkomsten toe aan het apparaat,
 niet aan jou. Je saldo verandert niet, waardoor het lijkt alsof de node niets verdient.
 
-Open terwijl je in je browser bij EarnApp bent aangemeld, eenmalig het volgende voor elk apparaat:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Op de pagina moet "Device successfully linked" staan. Het logboek van de container toont hetzelfde adres
-bij elke start (`docker logs cashpilot-earnapp`).
+Na het deployen toont CashPilot de apparaatlink in het resultaat van de deployment.
+Je vindt hem ook in het logboek van de container (`docker logs cashpilot-earnapp`).
+Een kopie achter een proxy heeft een eigen UUID en draait als `cashpilot-earnapp-p<proxy id>`, dus
+de link daarvan staat in het logboek van die container (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker bewaart elk logboek vanaf de start van de container, dus de link staat er nog
+als het resultaat van de deployment weg is.
+Open de link eenmalig voor elk apparaat terwijl je bij EarnApp bent aangemeld. Op de pagina moet
+"Device successfully linked" staan.
 
 Open **Passive income** (Passief inkomen) in het EarnApp-dashboard om dit te controleren. Elk apparaat dat
 je draait, moet in de lijst staan. Ontbreekt er een, dan is die nog niet gekoppeld. Laat koppelen is geen

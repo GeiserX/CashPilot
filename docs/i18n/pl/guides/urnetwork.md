@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Kategoria:** Udostępnianie przepustowości | **Stan:** Aktywna
 >
-> **Strona internetowa:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Strona internetowa:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Link polecający: opiekun projektu CashPilotClub może otrzymać z niego prowizję.</small>
 
@@ -43,7 +43,7 @@ Zarejestruj się w [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Uzyskaj dane logowania { #2-get-your-credentials }
 
-Dostawca loguje się na twoje zwykłe konto URnetwork: adresem e-mail i hasłem, których używasz na [ur.io](https://ur.io). Nie masz konta? Zarejestruj się przez [ur.io](https://ur.io/c?bonus=1Q3G19). Jeśli utworzyłeś konto przez logowanie Google lub Apple, najpierw ustaw dla niego hasło: dostawca działający bez interfejsu graficznego nie ma przeglądarki, w której mógłby przeprowadzić proces SSO.
+Dostawca loguje się adresem e-mail i hasłem twojego konta URnetwork. Nie masz konta? Zarejestruj się przez [URnetwork](https://ur.io/c?bonus=1Q3G19). Jeśli utworzyłeś konto przez logowanie Google lub Apple, najpierw ustaw dla niego hasło: dostawca działający bez interfejsu graficznego nie ma przeglądarki, w której mógłby przeprowadzić proces SSO.
 
 ### 3. Wdróż za pomocą CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ W interfejsie webowym CashPilotClub otwórz **Catalog** (Katalog) i kliknij **Ad
 
 URnetwork płaci dostawcom w SN25α, tokenie podsieci 25 Bittensor. Naliczone środki Settlement v2 nie wygasają.
 
-1. Zaloguj się na [ur.io/app/account/earnings](https://ur.io/app/account/earnings). Portal pay.ur.io służy do subskrypcji, a nie wypłat.
+1. Zaloguj się na swoje konto URnetwork i otwórz **Earnings** (Zarobki). Portal subskrypcji obsługuje płatności za subskrypcje.
 2. Połącz swój coldkey Bittensor i wyraź zgodę na wypłaty.
 3. Poczekaj na automatyczną wypłatę albo użyj **Claim now** (Odbierz teraz), gdy strona pokaże, że spełniasz warunki. W obu przypadkach URnetwork pokrywa opłatę sieciową.
 
@@ -70,5 +70,5 @@ Aby odebrać wypłatę bezpośrednio, użyj klucza EVM do opłat gas zasilonego 
 
 | Zmienna | Etykieta | Wymagana | Sekret | Opis |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Tak | Nie | Adres e-mail twojego konta URnetwork (login do ur.io) |
+| `UR_USER_AUTH` | Email | Tak | Nie | Adres e-mail twojego konta URnetwork |
 | `UR_PASSWORD` | Password | Tak | Tak | Hasło twojego konta URnetwork (bez spacji); używane przez `auth-provide`, sesja pozostaje w wolumenie |

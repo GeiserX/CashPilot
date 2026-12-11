@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Kategoria:** Udostępnianie przepustowości | **Stan:** Aktywna
 >
-> **Strona internetowa:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Strona internetowa:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Link polecający: opiekun projektu CashPilotClub może otrzymać z niego prowizję.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) to zdecentralizowana sieć VPN i proxy oparta na t
 | Częstotliwość wypłat | Automatyczne rozliczenie on-chain za każdym razem, gdy węzeł ma 5 MYST nierozliczonych środków |
 | Metody płatności | Kryptowaluty |
 
-> Zarobki w tokenach MYST. Na domowych adresach IP są znacznie wyższe. WebUI węzła do zarządzania jest dostępne na porcie 4449, publikowanym wyłącznie na maszynie, na której działa (127.0.0.1); z innej maszyny najpierw otwórz tunel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, a następnie przejdź do `http://127.0.0.1:4449`) albo postaw przed nim reverse proxy (zobacz **Adres WebUI** poniżej). VPS-y są akceptowane. Ważne: po pierwszym uruchomieniu ustaw przez WebUI lub CLI węzła portfel beneficjenta (rozliczeń) zgodny z twoim kontem mystnodes.com -- to połączy zarobki on-chain z panelem w chmurze.
+> Zarobki w tokenach MYST. Na domowych adresach IP są znacznie wyższe. WebUI węzła do zarządzania jest dostępne na porcie 4449, publikowanym wyłącznie na maszynie, na której działa (127.0.0.1); z innej maszyny najpierw otwórz tunel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, a następnie przejdź do `http://127.0.0.1:4449`) albo postaw przed nim reverse proxy (zobacz **Adres WebUI** poniżej). VPS-y są akceptowane. Ważne: po pierwszym uruchomieniu ustaw przez WebUI lub CLI węzła portfel beneficjenta (rozliczeń) zgodny z twoim kontem MystNodes -- to połączy zarobki on-chain z panelem w chmurze.
 
 > **Jeden węzeł na publiczny adres IP.** Mysterium ściśle wymusza jeden aktywny węzeł na publiczny adres IP. Dodatkowe węzły na tym samym adresie IP są widoczne jako offline i nic nie zarabiają. Nie uruchamiaj węzła na telefonie, jeśli węzeł Dockera już działa w tej samej sieci. Dla dodatkowych węzłów użyj osobnych publicznych adresów IP (np. podwójnego WAN lub różnych lokalizacji). Flota ostrzega przed wdrożeniem drugiego węzła za adresem, który już ma jeden.
 
@@ -459,7 +459,7 @@ opublikowany, zapora na ścieżce nadal go odrzuca: zezwól na niego w łańcuch
 (`ssh -L 4449:127.0.0.1:4449 <host>`, a następnie przejdź do `http://127.0.0.1:4449`)
 omija oba problemy.
 
-Przycisk **Node settings** (Ustawienia węzła) na my.mystnodes.com prowadzi do lokalnego adresu IP zgłaszanego przez węzeł.
+Przycisk **Node settings** (Ustawienia węzła) w panelu MystNodes prowadzi do lokalnego adresu IP zgłaszanego przez węzeł.
 Dla węzła na moście CashPilotClub jest to zwykle wewnętrzny adres kontenera,
 więc przycisk nie może otworzyć WebUI. Zamiast niego użyj tunelu SSH
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Kategoria:** Udostępnianie przepustowości | **Stan:** Aktywna
 >
-> **Strona internetowa:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Strona internetowa:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Link polecający: opiekun projektu CashPilotClub może otrzymać z niego prowizję.</small>
 
@@ -49,7 +49,7 @@ Zarejestruj się w [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Uzyskaj dane logowania { #2-get-your-credentials }
 
-Kontener loguje się adresem e-mail i hasłem, których używasz na dashboard.honeygain.com. Kolektor zarobków CashPilotClub używa tych samych danych w **Settings → Earnings collection** (Ustawienia → Zbieranie zarobków).
+Kontener loguje się adresem e-mail i hasłem twojego konta Honeygain. Kolektor zarobków CashPilotClub używa tych samych danych w **Settings → Earnings collection** (Ustawienia → Zbieranie zarobków).
 
 ### 3. Wdróż za pomocą CashPilotClub { #3-deploy-with-cashpilot }
 
