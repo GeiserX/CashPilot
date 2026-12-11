@@ -75,7 +75,7 @@ import requests
 from docker.errors import APIError, DockerException, NotFound
 from docker.types import Mount
 
-from app import egress, gpu, lan_fence, orchestrator, route_gate, secret_env, version
+from app import egress, gpu, lan_fence, orchestrator, route_gate, secret_env, version, vpn_config
 from app.constants import (
     CONTAINER_PREFIX,
     DEPLOY_DEADLINE_SECONDS,
@@ -97,7 +97,7 @@ from app.i18n import Reason, t, wire
 
 logger = logging.getLogger(__name__)
 
-PROXY_KINDS = ("socks5", "http", "tailscale")
+PROXY_KINDS = ("socks5", "http", "tailscale", "wireguard")
 
 #: The worker's own tunnel image, the same release as the worker. A deploy
 #: request can never choose it.
@@ -987,6 +987,11 @@ SECRET_KEYS = (
     "proxy_port",
     "proxy_scheme",
     "proxy_auth",
+    "wg_conf",
+    "wg_peer_pub",
+    "wg_address",
+    "wg_mtu",
+    "wg_dns",
     "settings",
 )
 
@@ -1025,6 +1030,23 @@ def _secret_files(proxy: dict[str, Any], own_ip: str | None, label: str) -> dict
         if proxy.get("login_server"):
             files["login_server"] = str(proxy["login_server"])
         return files
+    if kind == "wireguard":
+        try:
+            wg = vpn_config.parse_wireguard(str(proxy.get("wg_config") or ""))
+        except vpn_config.VpnConfigError as exc:
+            # Ours, and it names a key or a line, never a value.
+            raise ProxyTunnelError(str(exc), status_code=400) from None
+        # The server's address is resolved here, and again before each start
+        # (refresh_proxy_ip): wg_conf holds no Endpoint, cp-tunnel adds it.
+        files["proxy_host"] = wg.endpoint_host
+        files["proxy_ip"] = resolve_proxy_ip(wg.endpoint_host)
+        files["proxy_port"] = str(wg.endpoint_port)
+        files["wg_conf"] = wg.setconf()
+        files["wg_peer_pub"] = wg.peer_public_key
+        files["wg_address"] = wg.address
+        files["wg_mtu"] = str(wg.mtu)
+        files["wg_dns"] = wg.dns
+        return files
     host = str(proxy.get("host") or "").strip()
     port = int(proxy.get("port") or 0)
     if not host or not 1 <= port <= 65535:
@@ -1038,6 +1060,17 @@ def _secret_files(proxy: dict[str, Any], own_ip: str | None, label: str) -> dict
     files["proxy_scheme"] = "socks5" if kind == "socks5" else "http"
     files["proxy_auth"] = proxy_auth(str(proxy.get("username") or ""), str(proxy.get("password") or ""))
     return files
+
+
+def _file_secrets(files: dict[str, str]) -> list[str]:
+    """What a tunnel's own files give away: the Tailscale key, the proxy login,
+    and the keys in a WireGuard wg_conf. For files read back from a tunnel,
+    where no proxy definition is at hand."""
+    return [
+        files.get("auth_key", ""),
+        *_auth_secrets(files.get("proxy_auth", "")),
+        *vpn_config.secret_values(files.get("wg_conf", "")),
+    ]
 
 
 def _auth_secrets(auth: str) -> list[str]:
@@ -1109,7 +1142,10 @@ def _secret_tar(files: dict[str, str]) -> bytes:
 
 
 def _secret_values(proxy: dict[str, Any]) -> list[str]:
-    return [str(proxy.get(k) or "") for k in ("password", "auth_key", "username")]
+    """What a message must never show: the secret fields, and each private or
+    preshared key of a WireGuard file on its own, as setconf writes them too."""
+    found = [str(proxy.get(k) or "") for k in ("password", "auth_key", "username")]
+    return found + vpn_config.secret_values(str(proxy.get("wg_config") or ""))
 
 
 #: The service label of a throwaway Test tunnel.
@@ -1639,7 +1675,7 @@ def _gate_up(
     try:
         files = {key: _read_secret_file_or_raise(tunnel, key) or "" for key in SECRET_KEYS}
         files["gate"] = "1"
-        secrets = [files.get("auth_key", ""), *_auth_secrets(files.get("proxy_auth", ""))]
+        secrets = _file_secrets(files)
         old = _get(client, gate_name(tag))
         if old is not None:
             if _labels(old).get(LABEL_GATE_OF) != tag:
@@ -1780,7 +1816,7 @@ def start_sidecar(
         files = secret_files(proxy or {}, own_ip, label)
     # Files read from another tunnel (a migration) carry the password only
     # inside proxy_auth, so its decoded form is redacted too.
-    secrets = [*_secret_values(proxy or {}), files.get("auth_key", ""), *_auth_secrets(files.get("proxy_auth", ""))]
+    secrets = [*_secret_values(proxy or {}), *_file_secrets(files)]
     image = tunnel_image()
     if deadline is not None:
         if (refused := orchestrator._pull_until(client, image, deadline)) is not None:
@@ -2907,7 +2943,7 @@ def _tunnel_settings(
             files = secret_files(proxy or {}, own_ip, label)
         except ProxyTunnelError as exc:
             raise ProxyTunnelError(redact(str(exc), _secret_values(proxy or {})), exc.status_code) from None
-    secrets = [*_secret_values(proxy or {}), files.get("auth_key", ""), *_auth_secrets(files.get("proxy_auth", ""))]
+    secrets = [*_secret_values(proxy or {}), *_file_secrets(files)]
     return files, secrets
 
 
@@ -3145,6 +3181,8 @@ def _in_place(
         secrets = [*secrets, old]
     if old := _read_secret_file(current, "proxy_auth"):
         secrets = [*secrets, *_auth_secrets(old)]
+    if old := _read_secret_file(current, "wg_conf"):
+        secrets = [*secrets, *vpn_config.secret_values(old)]
     # The digest leaves own_ip out, but the leak guard reads it when the tunnel
     # starts: a new address restarts the tunnel as a settings change does. An
     # empty one (the worker could not tell its address) is no news:
@@ -3163,15 +3201,21 @@ def _in_place(
             logger.warning("The gate of %s is down; restarting the tunnel with a new gate", current.name)
         previous = None
     elif running:
-        _prove(client, proxy, own_ip, files, deadline=deadline)
+        # A proof is a second tunnel. With the WireGuard key the running one
+        # holds, the two would knock each other off the VPN server: the start
+        # below proves the new settings instead, and a failed one puts the old
+        # ones back. Read before the proof: a key that could not be read is
+        # not a different key, so an unreadable file refuses the change.
         try:
             previous = {key: _read_secret_file_or_raise(current, key) or "" for key in SECRET_KEYS}
             # A first read above may have failed where this one worked.
-            secrets = [*secrets, previous["auth_key"], *_auth_secrets(previous["proxy_auth"])]
+            secrets = [*secrets, *_file_secrets(previous)]
         except Exception as exc:  # noqa: BLE001 - without them the old settings could not be put back
             raise ProxyTunnelError(
                 t("err.proxy_tunnel.could_not_read_tunnel_s", exc=redact(str(exc), secrets))
             ) from None
+        if not _same_wireguard_key(previous["wg_conf"], files.get("wg_conf", "")):
+            _prove(client, proxy, own_ip, files, deadline=deadline)
     else:
         previous = None
     if running:
@@ -3383,6 +3427,15 @@ def _carry_own_ip(
         )
         return {key: value for key, value in files.items() if key != "own_ip"}
     return {**files, "own_ip": stored} if stored else files
+
+
+_WG_PRIVATE_KEY = re.compile(r"^\s*PrivateKey\s*=\s*(\S+)", re.I | re.M)
+
+
+def _same_wireguard_key(old: str | None, new: str | None) -> bool:
+    """Whether two wg setconf files hold the same private key (none is no key)."""
+    found = [_WG_PRIVATE_KEY.search(conf or "") for conf in (old, new)]
+    return all(found) and found[0].group(1) == found[1].group(1)  # type: ignore[union-attr]
 
 
 def _prove(
@@ -6389,6 +6442,21 @@ def _read_exit(sidecar: Any, *, check_gate: bool = True) -> dict[str, Any] | Non
     return result if isinstance(result, dict) and _is_ip(result.get("ip")) else None
 
 
+def _gate_stale(sidecar: Any | None) -> bool:
+    """Whether an isolated copy's gate says its WireGuard server went quiet.
+
+    The gate runs cp-wg-hold, since it owns wg0; the copy's own tunnel writes
+    /run/ready once and never marks it. Unknown reads as not stale."""
+    if sidecar is None or not is_isolated(sidecar):
+        return False
+    try:
+        gate = _gate_of(orchestrator._get_client(), sidecar)
+    except Exception:  # noqa: BLE001 - unknown is not stale
+        return False
+    info = _read_exit(gate, check_gate=False) if gate is not None else None
+    return bool((info or {}).get("stale"))
+
+
 def _ready_missing(sidecar: Any) -> bool:
     """Whether the running tunnel answered that /run/ready is not there. An exec that fails is not known: False."""
     if sidecar.status != "running":
@@ -6848,6 +6916,10 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
                 "net_tx_bytes": tx,
                 "exit_ip": (exit_info or {}).get("ip"),
                 "exit_country": (exit_info or {}).get("country"),
+                # A WireGuard server that has not answered for 3 minutes
+                # (tunnel/cp-wg-hold), in the tunnel's own /run/ready or, for
+                # an isolated copy, in its gate's, which owns wg0.
+                "exit_stale": exit_info is not None and (bool(exit_info.get("stale")) or _gate_stale(sidecar)),
             }
         )
         if aside and tunnel_owners.get(_tunnel_id_of(earner)) == slug:

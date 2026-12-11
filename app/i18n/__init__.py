@@ -94,8 +94,15 @@ def source_hash(text: str) -> str:
 
 
 def _read(locale: str) -> dict[str, Any]:
-    path = DIR / f"{locale}.json"
-    if not path.is_file():
+    # The locale can come from a cookie or a header. Only a code from NAMES
+    # names a file, and the name is taken from NAMES, not from the caller, so
+    # nothing outside this directory is ever read (CodeQL py/path-injection).
+    code = next((known for known in NAMES if known == locale), None)
+    if code is None:
+        return {}
+    base = DIR.resolve()
+    path = (base / f"{code}.json").resolve()
+    if path.parent != base or not path.is_file():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):

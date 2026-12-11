@@ -39,8 +39,41 @@ die() {
     exit 1
 }
 
+# Four decimal octets of 0 to 255, outside 0/8, 127/8, 169.254/16, 224/4
+# and 240/4: an address something can answer from. The same check as
+# cp-tunnel's, which the gate ran on this resolver already.
+unicast_v4() {
+    case "$1" in *[!0-9.]* | *..* | .* | *.) return 1 ;; esac
+    old_ifs=$IFS
+    IFS=.
+    # shellcheck disable=SC2086 # split on the dots
+    set -- $1
+    IFS=$old_ifs
+    [ "$#" -eq 4 ] || return 1
+    for octet in "$@"; do
+        case "$octet" in 0?*) return 1 ;; esac
+        [ "${#octet}" -le 3 ] && [ "$octet" -le 255 ] || return 1
+    done
+    [ "$1" -ge 1 ] && [ "$1" -le 223 ] && [ "$1" -ne 127 ] || return 1
+    [ "$1" -ne 169 ] || [ "$2" -ne 254 ] || return 1
+}
+
 OWN_IP=$(read_key own_ip)
 GATE_IP=$(read_key gate_ip)
+# A WireGuard gate's own resolver, when its file names one: this container
+# gets the tunnel's files, wg_dns among them (app/proxy_tunnel.py). The gate
+# checked it before it went into its firewall, and lets port 53 to it
+# through; it is checked again here, since it goes into this one.
+DNS=$(read_key wg_dns)
+if [ -n "$DNS" ]; then
+    unicast_v4 "$DNS" || die "wg_dns is not a unicast IPv4 address"
+    DNS_TARGET=$DNS
+fi
+# Behind a WireGuard gate, every lookup goes to that resolver, as in the
+# gate itself (cp-tunnel): on the default bridge this container's resolver
+# is the host's, often on the LAN, which the gate drops.
+DNS_ALL=
+[ "$(read_key kind)" != wireguard ] || DNS_ALL="meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET"
 case "$GATE_IP" in *[!0-9.]* | "") die "gate_ip is not an IPv4 address" ;; esac
 DEV=$(ip -4 -o addr show scope global | awk '{print $2; exit}')
 [ -n "$DEV" ] || die "no interface on the gate's network"
@@ -49,7 +82,7 @@ DEV=$(ip -4 -o addr show scope global | awk '{print $2; exit}')
 # gate. Anything else sent to 127.0.0.11 (its real port, found by a scan, or a
 # raw packet put straight onto lo with NET_RAW) is dropped. The redirect runs
 # first, so a lookup on port 53 no longer has 127.0.0.11 as its destination.
-# DNS_TARGET must stay proxy_tunnel.INNER_DNS (tests/test_proxy_tunnel.py).
+# DNS_TARGET's default must stay proxy_tunnel.INNER_DNS (tests/test_proxy_tunnel.py).
 cat >/run/cp-inner.nft <<EOF
 table inet cashpilot
 delete table inet cashpilot
@@ -58,6 +91,7 @@ table inet cashpilot {
         type nat hook output priority -150; policy accept;
         ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET
         ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET
+        $DNS_ALL
     }
     chain dns_src {
         type nat hook postrouting priority 100; policy accept;

@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # टैक्स के लिए आय का export { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Koinly टैक्स रिपोर्ट की कीमत एक टै�
 
 Koinly किसी fiat जमा पर tag से इनकार कर सकता है, जैसे PayPal पर USD भुगतान। तब वह उस पंक्ति को आय नहीं गिनता। Koinly की आय रिपोर्ट जाँचें, और अगर Koinly fiat आय छोड़ देता है, तो उसे CashPilot CSV से लें।
 
-फ़ाइल को किसी Koinly वॉलेट में custom CSV फ़ाइल के रूप में import करें। अभी तक Koinly खाता नहीं है? आप CashPilot के [रेफ़रल लिंक](https://koinly.io/?via=FFF185D5) से साइन अप कर सकते हैं (इससे आपको कोई ख़र्च नहीं होता; paid plans पर Koinly प्रोजेक्ट को कमीशन देता है) या सीधे [koinly.io](https://koinly.io) पर जा सकते हैं।
+फ़ाइल को किसी Koinly वॉलेट में custom CSV फ़ाइल के रूप में import करें। अभी तक Koinly खाता नहीं है? आप CashPilot के [रेफ़रल लिंक](https://koinly.io/?via=FFF185D5) से साइन अप कर सकते हैं (इससे आपको कोई ख़र्च नहीं होता; paid plans पर Koinly प्रोजेक्ट को कमीशन देता है)।
 
 ## किसी दूसरे टूल में import करें { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Date को UTC में YYYY-MM-DD HH:mm:ss फ़ॉर्मेट में लिखें। Received Amount को amount से और Received Currency को coin से सेट करें। दोनों Sent फ़ील्ड खाली छोड़ दें। ज्ञात मानों के लिए local_value और local_currency को वैकल्पिक Net Worth Amount और Net Worth Currency से मिलाएँ। जहाँ उचित हो, mining या reward के लिए Tag कॉलम इस्तेमाल करें। Description और TxHash वैकल्पिक हैं। [Koinly Universal template](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-अभी तक Koinly खाता नहीं है? आप CashPilot के [रेफ़रल लिंक](https://koinly.io/?via=FFF185D5) से साइन अप कर सकते हैं (इससे आपको कोई ख़र्च नहीं होता; paid plans पर Koinly प्रोजेक्ट को कमीशन देता है) या सीधे [koinly.io](https://koinly.io) पर जा सकते हैं।
+अभी तक Koinly खाता नहीं है? आप CashPilot के [रेफ़रल लिंक](https://koinly.io/?via=FFF185D5) से साइन अप कर सकते हैं (इससे आपको कोई ख़र्च नहीं होता; paid plans पर Koinly प्रोजेक्ट को कमीशन देता है)।
 
 ### CoinTracking { #cointracking }
 

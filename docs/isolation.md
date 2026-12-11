@@ -144,8 +144,8 @@ A single box on one line sees no change.
 
 **A proxy or exit node on one of your lines keeps working.**
 
-A [proxied copy](proxies.md) can leave through a Tailscale exit node or a SOCKS
-or HTTP proxy that sits on another of your lines. Its tunnel container then
+A [proxied copy](proxies.md) can leave through a Tailscale exit node, a SOCKS
+or HTTP proxy, or a WireGuard server that sits on another of your lines. Its tunnel container then
 needs that line's public IP, so the fence lets the tunnel through, and only
 the tunnel:
 
@@ -154,12 +154,13 @@ the tunnel:
   its slower relay servers.
 - A SOCKS or HTTP tunnel can open TCP connections to its proxy's port, and
   to no other port.
+- A WireGuard tunnel can send UDP to its server's port, and to no other port.
 - Each exception names the tunnel's own address on the bridge. An earner that
   runs on the bridge has its own address, so its packets meet the drop.
 - The earners of a proxied copy share the tunnel's network namespace. There,
   the tunnel's own firewall lets only the tunnel's traffic out to the bridge:
-  Tailscale's marked packets, or the tunnel's own connections to the proxy's
-  port. A copy cannot set a mark, because it gets no `NET_ADMIN`.
+  Tailscale's or WireGuard's marked packets, or the tunnel's own connections
+  to the proxy's port. A copy cannot set a mark, because it gets no `NET_ADMIN`.
   Without cgroup v2 on the host, a SOCKS or HTTP tunnel cannot tell its own
   connections from the copy's. Then the copy can reach the proxy's port
   directly too, and the tunnel logs a warning.
@@ -425,11 +426,11 @@ iptables -I DOCKER-USER -i "$BR" -m conntrack --ctstate ESTABLISHED,RELATED -j R
 
 - A line with a dynamic IP needs its rule changed each time its IP changes.
   Remove the old drop with `iptables -D` and the same arguments.
-- A [proxied copy](proxies.md) can use a proxy or a Tailscale exit node on
-  one of your lines. Then its tunnel container needs that address: add a rule
-  above the drop that lets the tunnel's own address reach it. Without that
-  rule, a Tailscale tunnel falls back to Tailscale's relays, and a SOCKS or
-  HTTP tunnel cannot reach its proxy.
+- A [proxied copy](proxies.md) can use a proxy, a Tailscale exit node or a
+  WireGuard server on one of your lines. Then its tunnel container needs that
+  address: add a rule above the drop that lets the tunnel's own address reach
+  it. Without that rule, a Tailscale tunnel falls back to Tailscale's relays,
+  and a SOCKS, HTTP or WireGuard tunnel cannot reach its server.
 
 Whatever you apply, [test it from inside an earner](isolation-check.md): a rule
 that looks right can still be skipped, and the test shows it in one command.

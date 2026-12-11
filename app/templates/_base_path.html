@@ -1,0 +1,5 @@
+{#- The path prefix a trusted proxy serves this page under (app/base_path.py),
+    and the script that puts it in front of the page's own fetches. Empty on
+    the dashboard's own address. First in <head>, before any other script. -#}
+<meta name="cp-base" content="{{ base }}">
+  <script src="{{ base }}/static/js/base-path.js"></script>

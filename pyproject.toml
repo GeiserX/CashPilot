@@ -50,6 +50,9 @@ dev = [
     # the lockfile that ships.
     "docker>=7.1.0",
     "tzdata>=2026.3",
+    # Drives a real browser in the UI regression tests (tests/ui_browser.py):
+    # the keyboard paths of a dialog are only true in a browser.
+    "playwright>=1.50",
 ]
 
 [project.urls]

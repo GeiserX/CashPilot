@@ -48,8 +48,8 @@ Use a Linux, macOS, or Windows host (amd64 or arm64) with Docker and the Compose
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
-release=v3.6.0
-checksum=5707166ed0d3c92de1e0c0c1c94c8365dfb753c52a7109324dd19617d87481ad
+release=v3.7.0
+checksum=5b9945b615b63baecc9ad553e55113859bfc725db0c44d7f94bcaa4d21554a8a
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
 check_compose() {
@@ -84,7 +84,7 @@ Open [http://localhost:8080](http://localhost:8080). Get the one-time token from
 
 Other ways to install:
 
-- Unraid: in the Apps tab (Community Applications), search for CashPilot. Install CashPilot, its socket proxy and its worker.
+- Unraid: in the Apps tab (Community Applications), search for CashPilot. Install CashPilot, its socket proxy and its worker. No Unraid licence yet? Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
 - Umbrel: add the community app store https://github.com/GeiserX/umbrel-app-store. It installs the dashboard only. The earners run on a CashPilot worker on another machine.
 
 Each one is set up in [App stores](https://geiserx.github.io/CashPilot/app-stores/).
@@ -96,7 +96,7 @@ CashPilot supports <!-- n:active -->39<!-- /n --> active services and <!-- n:bet
 <sub>Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
 <!-- BEGIN GENERATED: docker-services -->
-**Run in Docker by CashPilot (20):** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [Repocket](https://link.repocket.com/b1zM), [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [AntGain](https://link.antgain.app/L3R06636), [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
+**Run in Docker by CashPilot (20):** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [Repocket](https://link.repocket.com/b1zM), [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [AntGain](https://link.antgain.app/L3R06636) †, [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
 <!-- END GENERATED: docker-services -->
 
 <!-- BEGIN GENERATED: extension-services -->
@@ -108,7 +108,7 @@ CashPilot supports <!-- n:active -->39<!-- /n --> active services and <!-- n:bet
 <!-- END GENERATED: gpu-services -->
 
 <!-- BEGIN GENERATED: mining-services -->
-**Crypto mining (19):** [2Miners ETC](https://etc.2miners.com/help), [HeroMiners Kaspa](https://kaspa.herominers.com/?lang=en), [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8), [OCEAN](https://ocean.xyz/getstarted), [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases), [SupportXMR](https://supportxmr.com), [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=awk6-j1z0), [XMRig (Monero CPU mining)](https://xmrig.com)
+**Crypto mining (19):** [2Miners ETC](https://etc.2miners.com/help), [HeroMiners Kaspa](https://kaspa.herominers.com/?lang=en), [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8), [OCEAN](https://ocean.xyz/getstarted), [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases), [SupportXMR](https://supportxmr.com), [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=cashpilot-club), [XMRig (Monero CPU mining)](https://xmrig.com)
 <!-- END GENERATED: mining-services -->
 
 > Dawn Internet's link does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.

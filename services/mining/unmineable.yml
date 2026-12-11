@@ -12,13 +12,13 @@ description: >-
   your platform fee from 1% to 0.75%. Electricity can cost more than you earn.
 short_description: Mine with your CPU and get paid in the coin you choose
 
-# Every worker logs in as COIN:ADDRESS.WORKER#awk6-j1z0. The code after the
+# Every worker logs in as COIN:ADDRESS.WORKER#cashpilot-club. The code after the
 # "#" is the CashPilot referral: the user pays a 0.75% platform fee instead of
 # 1%, and unMineable pays the code owner 0.25% of the user's mining rewards.
 # The site stores ?ref= from the link and adds it to the setup it generates.
 referral:
-  signup_url: "https://unmineable.com/?ref=awk6-j1z0"
-  code: "awk6-j1z0"
+  signup_url: "https://unmineable.com/?ref=cashpilot-club"
+  code: "cashpilot-club"
   program: true
   account: false
   bonus:
@@ -58,7 +58,7 @@ docker:
       pattern: 'auto|fast|light'
   command: >-
     --url=stratum+ssl://rx.unmineable.com:443 --algo=rx/0
-    --user=${PAYOUT_COIN}:${WALLET}.${WORKER_NAME}#awk6-j1z0 --pass=x --rig-id=${WORKER_NAME}
+    --user=${PAYOUT_COIN}:${WALLET}.${WORKER_NAME}#cashpilot-club --pass=x --rig-id=${WORKER_NAME}
     --donate-level=1 --cpu-max-threads-hint=${CPU_PERCENT} --cpu-priority=0
     --randomx-mode=${RANDOMX_MODE} --randomx-wrmsr=-1 --randomx-no-numa --http-host=127.0.0.1
     --http-port=18088 --keepalive --no-color --print-time=300
@@ -110,7 +110,7 @@ mining:
   dev_fee_source: https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h
   pool_fee_note: >-
     unMineable charges a 1% platform fee. CashPilot adds its referral code
-    (#awk6-j1z0) after every worker name, which lowers your fee to 0.75%.
+    (#cashpilot-club) after every worker name, which lowers your fee to 0.75%.
     unMineable then pays CashPilot's maintainer 0.25% of your mining rewards;
     you keep 99.25%. Each coin has its own payment threshold, for example
     0.03 XMR.
@@ -175,8 +175,8 @@ disclosure:
     unMineable.
   isp_risk: Some networks and DNS resolvers block mining pool connections.
   account_rules: >-
-    No account is needed. The address and coin are the identity, and anyone
-    can read their stats on unmineable.com.
+    No account is needed. The address and coin are the identity, and anyone can read their
+    stats on unMineable.
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.

@@ -168,16 +168,16 @@ def seal(
 def read_header(bundle: bytes) -> dict[str, Any]:
     """The unencrypted, authenticated header. Never contains key material."""
     if len(bundle) < 4:
-        raise BackupError("Not a CashPilot backup bundle.")
+        raise BackupError("Not a CashPilotClub backup bundle.")
     length = int.from_bytes(bundle[:4], "big")
     if length <= 0 or len(bundle) < 4 + length:
-        raise BackupError("Not a CashPilot backup bundle.")
+        raise BackupError("Not a CashPilotClub backup bundle.")
     try:
         header = json.loads(bundle[4 : 4 + length].decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BackupError("Not a CashPilot backup bundle.") from exc
+        raise BackupError("Not a CashPilotClub backup bundle.") from exc
     if header.get("magic") != MAGIC.decode():
-        raise BackupError("Not a CashPilot backup bundle.")
+        raise BackupError("Not a CashPilotClub backup bundle.")
     if header.get("version") != VERSION:
         raise BackupError(f"Unsupported bundle version {header.get('version')!r}.")
     return header
@@ -622,7 +622,7 @@ def _cli(argv: list[str] | None = None) -> int:
     Secrets are read from the terminal (or stdin when piped), never from the
     command line, where they would land in shell history and the process list.
     Needs only Python and the ``cryptography`` package, so it runs without
-    CashPilot: copy this one file, or run it from the CashPilot image with
+    CashPilotClub: copy this one file, or run it from the CashPilotClub image with
     ``--network none``.
     """
     import argparse
@@ -632,7 +632,7 @@ def _cli(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m app.state_backup", description=_cli.__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("keygen", help="make an X25519 key pair; keep the private key, give CashPilot the public one")
+    sub.add_parser("keygen", help="make an X25519 key pair; keep the private key, give CashPilotClub the public one")
     dec = sub.add_parser("decrypt", help="open a .cpbackup file into one tar per backed-up folder")
     dec.add_argument("bundle", help="the .cpbackup file")
     dec.add_argument("--out", required=True, help="folder to write the tar files into (created if missing)")
@@ -641,7 +641,7 @@ def _cli(argv: list[str] | None = None) -> int:
     if args.command == "keygen":
         private, public = generate_recipient_keypair()
         print(f"private key (keep this, offline; it opens your backups): {private}")
-        print(f"public key (paste this into CashPilot): {public}")
+        print(f"public key (paste this into CashPilotClub): {public}")
         return 0
 
     with open(args.bundle, "rb") as fh:

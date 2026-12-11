@@ -20,6 +20,8 @@ de socket zelf vasthoudt, is dat root op de host.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid heeft een licentie nodig. Heb je er nog geen, dan kun je die kopen via onze [doorverwijzingslink](https://unraid.net/pricing?via=b4de8c). Doorverwijzingslink: CashPilotClub krijgt 10% van de licentieprijs, zonder extra kosten voor jou.
+
 Zoek naar **CashPilot** in het tabblad Apps en installeer drie templates:
 `cashpilot` (het dashboard), `cashpilot-socket-proxy` en `cashpilot-worker`.
 

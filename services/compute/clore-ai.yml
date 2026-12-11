@@ -138,7 +138,6 @@ rating:
       to ~$490/month") for a single card.
     criterion: earnings_realism
     kind: terms
-    source: https://clore.ai/host-4090.html
     checked_on: "2026-11-27"
   - text: Basic use needs no KYC, but Clore may ask for identity verification for large withdrawals or
       compliance cases.

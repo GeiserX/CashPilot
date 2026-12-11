@@ -1431,6 +1431,10 @@
     "text": "프록시 사본이 중지되어 있습니다.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "목록을 \"text\" 필드가 있는 JSON으로 보내십시오.",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "이 프록시가 한도에 도달했습니다",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug}은(는) 아직 {names}에서 실행되고 있습니다. 대신 그곳에서 제거하십시오.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "유효한 후원자 키가 아닙니다. 받은 키 전체를 붙여 넣으십시오.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "{name}의 약관은 Docker, 가상 머신 또는 호스팅 서비스에서의 실행을 금지하므로, CashPilot은 이를 프록시를 통해 실행하지 않습니다.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name}은(는) UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드를 사용하십시오.",
-    "source": "a29d1e7f242c"
+    "text": "{name}은(는) UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드나 WireGuard VPN을 사용하십시오.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "알 수 없는 아키텍처 \"{value}\": 다음 중 하나를 사용하십시오: {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "시드 문구를 본 사람은 누구나 이 지갑의 자금을 쓸 수 있습니다. 보려면 비밀번호를 입력하십시오.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy}에 이미 이 WireGuard 파일이 있습니다. 파일 하나는 터널 하나이며, 같은 파일을 쓰는 프록시 두 개는 서로의 연결을 끊습니다. 이 프록시에는 VPN 제공업체에서 다른 파일을 내려받으십시오.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "이 프록시에는 복사본이 있으며, 각 복사본이 다시 시작될 때까지 터널은 현재 WireGuard 파일을 사용합니다. 새 파일이나 다른 유형을 지정하기 전에 복사본을 제거하거나, 새 파일을 새 프록시로 추가하십시오. 새 이름이나 기타 설정은 지금 저장할 수 있습니다.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name}은(는) {proxy}를 통해 실행할 수 없습니다. WireGuard 파일 하나는 터널 하나이며, 그 터널이 이미 다른 곳에서 쓰이고 있거나 {name}에 전용 터널이 필요합니다. VPN 제공업체의 다른 파일로 두 번째 WireGuard 프록시를 추가하십시오.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "이 프록시는 WireGuard VPN이 될 수 없습니다. 복사본이 둘 이상의 터널에서 실행 중이며, WireGuard 파일 하나는 터널 하나입니다. 복사본이 한 박스를 공유하고 단독으로 실행되는 것이 없을 때까지 복사본을 제거하거나, 새 WireGuard 프록시를 추가하십시오.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "이 VPN에는 복사본이 있으므로 테스트하면 같은 WireGuard 파일로 두 번째 터널이 시작되고, VPN 서버는 하나만 유지합니다. 그러면 복사본의 연결이 끊깁니다. 각 복사본의 행에 받는 출구가 표시됩니다.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "이 VPN의 테스트가 실행 중입니다. 끝난 후 다시 시도하십시오. 지금 다른 터널을 열면 같은 WireGuard 파일을 쓰게 되며, VPN 서버는 하나만 유지합니다.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "워커가 백업 없이 응답했습니다.",
@@ -1851,6 +1883,10 @@
     "text": "이 워커는 너무 오래되어 서비스를 두 번 이상 실행할 수 없습니다. 먼저 워커를 업데이트하십시오.",
     "source": "b9fabe787de5"
   },
+  "api.worker_too_old_wireguard": {
+    "text": "이 워커는 WireGuard VPN을 사용하기에는 너무 오래되었습니다. 먼저 최신 버전으로 업데이트하십시오.",
+    "source": "ba80e9654e49"
+  },
   "api.worker_url_has_no_host": {
     "text": "워커 URL에 호스트가 없습니다",
     "source": "5363fd27a9e2"
@@ -1875,6 +1911,50 @@
     "text": "워커 URL이 루프백/링크 로컬/지정되지 않은 주소를 가리킵니다",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "요청 본문",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, other {작업 #개.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json 다운로드",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "스크립트와 에이전트는 관리자 API 키로 같은 스키마를 가져옵니다:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "페이지 및 로그인",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API 참조",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "엔드포인트 그룹",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "이 CashPilotClub 서버가 응답하는 모든 엔드포인트를 OpenAPI 스키마에서 읽어 보여 줍니다. 이 페이지와 스키마는 소유자와 관리자 API 키만 열 수 있습니다.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "매개변수",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "필수",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API 참조 - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "그래도 배포하시겠습니까?",
     "source": "816a7b90cc85"
@@ -1886,6 +1966,18 @@
   "app.api.network_error": {
     "text": "네트워크 오류 — 서버가 실행 중입니까?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "삭제",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "확인",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "확인하려면 {name}을(를) 입력하세요",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "머신",
@@ -2110,6 +2202,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest}을(를) 사용할 수 있습니다 — 현재 {current}을(를) 실행하고 있습니다.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version}에서 보안 문제가 수정되었습니다. 현재 {current}을(를) 실행 중입니다.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "계정에 추가",
@@ -3150,10 +3246,6 @@
   "app.detail.payout_value": {
     "text": "{methods}(최소 {min})",
     "source": "d4f887d9d0c7"
-  },
-  "app.detail.provider_dashboard": {
-    "text": "제공업체 대시보드",
-    "source": "42638bec8a54"
   },
   "app.detail.remove_box": {
     "text": "이 머신에서 제거",
@@ -4299,6 +4391,10 @@
     "text": "캐시된 {currency} 환율을 사용하고 있습니다 — 마지막 새로 고침이 실패했으므로 환산 금액이 최신이 아닐 수 있습니다.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "{date} 확인",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">출처</a>, {date} 확인",
     "source": "5b1efa632ea7"
@@ -4572,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "UDP가 필요하므로 Tailscale 출구 노드만 이 트래픽을 전달할 수 있습니다. SOCKS5 또는 HTTP 프록시는 전달할 수 없습니다.",
-    "source": "104b6eac7d93"
+    "text": "UDP가 필요하므로 Tailscale 출구 노드나 WireGuard VPN만 이 트래픽을 전달할 수 있습니다. SOCKS5 또는 HTTP 프록시는 전달할 수 없습니다.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "프록시 경유",
@@ -5235,6 +5331,30 @@
     "text": "계속하려면 비밀번호를 입력하십시오.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "후원자 키를 읽지 못했습니다: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "후원자 — 감사합니다",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "후원자 — {name} 님, 감사합니다",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "키를 삭제했습니다.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "키를 저장했습니다. 후원해 주셔서 감사합니다.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "저장된 키가 유효하지 않습니다. 다시 붙여 넣거나 삭제하십시오.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {다시 시작 실패: {error}} stop {중지 실패: {error}} start {시작 실패: {error}} other {{action} 실패: {error}}}",
     "source": "721ae9495264"
@@ -5675,10 +5795,6 @@
     "text": "위의 자격 증명은 서비스를 실행하는 데 쓰입니다. 대시보드에서 <strong>잔액</strong>도 보려면, 배포 후 <a {attrs}>설정 → 수익 수집</a>에서 수익 추적 자격 증명을 추가하십시오. 이는 선택 사항이며, 서비스는 어느 쪽이든 수익을 냅니다.",
     "source": "f8762bd4a0c2"
   },
-  "app.wiz.dashboard": {
-    "text": "대시보드",
-    "source": "67b696468610"
-  },
   "app.wiz.deploy_name": {
     "text": "{name} 배포",
     "source": "a004503a50fe"
@@ -5880,8 +5996,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "이미 계정이 있으십니까? <a href=\"/login\">로그인</a>",
-    "source": "e625f802c68e"
+    "text": "이미 계정이 있으십니까? <a href=\"{base}/login\">로그인</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "CashPilot 인스턴스에 로그인",
@@ -6162,6 +6278,258 @@
   "catalog.title": {
     "text": "서비스 카탈로그 - CashPilot",
     "source": "653e1ee431c2"
+  },
+  "claims.api.bad_mark": {
+    "text": "수령함 또는 건너뜀으로 표시하십시오.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "다른 수령이 진행 중입니다. 1분 후에 다시 시도하십시오.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "이 서비스에는 여기에서 사용 중인 일일 보상이 없습니다.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "지금은 수령할 항목이 없습니다.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub은 이 보상을 수령할 수 없습니다. 대신 제공업체 페이지를 여십시오.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "소유자만 CashPilotClub이 저장된 로그인으로 수령하도록 허용할 수 있습니다.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "이 서비스의 수령이 일시 중지되었습니다. 먼저 제공업체 페이지에서 수령하십시오.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "마지막 시도가 실패해서 CashPilotClub이 몇 분 기다린 뒤 제공업체에 다시 요청합니다.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub은 대신 수령하지 않습니다. {name}의 약관은 자체 사이트나 앱 이외의 모든 접근을 금지합니다.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name}의 약관은 이를 허용하지만 CashPilotClub은 아직 수령할 수 없습니다.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "CashPilotClub이 수령할 수 있도록 {name} 로그인을 설정에 저장하십시오.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name}의 약관이 이를 금지하지 않으므로 CashPilotClub이 저장된 로그인으로 수령할 수 있습니다.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "{host}의 약관",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host}의 약관, {date} 확인",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub은 대신 수령하지 않습니다. {name}의 약관이 이를 명확히 허용하지 않습니다.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "지금 확인",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "일일 보상을 확인할 수 없습니다. 모두 괜찮다는 뜻은 아닙니다.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "수령",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "일일 보상",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "{name} 앱에서 수령하십시오.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "{name} 브라우저 확장 프로그램에서 수령하십시오.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "최근: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "금액",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "실행 주체",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "아직 기록된 수령이 없습니다.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "결과",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "시간",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "수령 기록",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "수령했습니다",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "오늘은 건너뛰기",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub이 이 보상 수령을 중단했습니다. 제공업체가 CAPTCHA를 표시했거나 저장된 로그인을 거부했습니다. 제공업체 페이지에서 수령하십시오.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "다음: {time}부터",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} 열기",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "{time}에 열었습니다. 받으셨습니까?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "로그인 거부됨",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA, 조치 필요",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "수령함",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "오류",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "수령할 항목 없음",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "페이지 열림",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "요청이 너무 많음",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "건너뜀",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "수령함",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "지금 수령",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "조치 필요",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "아직 없음",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "일일 보상",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "수령했습니다.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount}을(를) 수령했습니다.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "수령하지 못했습니다: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "수령함으로 표시했습니다.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "이번에는 건너뛰었습니다.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "지금은 수령할 항목이 없습니다.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "자동 수령",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "수령 버튼",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "사용자",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "최근 6시간 동안 확인하지 않음",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} 대기 중",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "하루 한 번(00:00 UTC에 초기화)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "한 달에 한 번",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {매시간} other {#시간마다}}",
+    "source": "8d3355c6f918"
   },
   "cleartext.private_hosts": {
     "text": "localhost, LAN, 링크 로컬 또는 Tailscale IP(10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, 또는 IPv6 fc00::/7이나 fe80::/10), cashpilot-ui 같은 단일 레이블 이름, 또는 .local, .lan, .home.arpa, .internal, .ts.net 아래의 이름",
@@ -7292,8 +7660,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "유형은 socks5, http 또는 tailscale이어야 합니다",
-    "source": "8b3fd9a59e1b"
+    "text": "유형은 socks5, http, tailscale 또는 wireguard여야 합니다",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "VPN 제공업체에서 받은 WireGuard 파일을 붙여 넣거나 '또는 .conf 파일 선택'에서 선택하십시오.",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub이 이 줄에서 호스트와 사용자 이름을 구분할 수 없습니다. URL 형식으로 작성하십시오: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "호스트가 호스트 이름이나 IPv4 주소가 아닙니다.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "유형을 지정하지 않은 줄에 사용할 유형으로 SOCKS5 또는 HTTP를 선택하십시오.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// 프록시는 지원되지 않습니다. 제공업체의 SOCKS5 또는 HTTP 주소를 사용하십시오.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "터널이 IPv4에서 동작하므로 IPv6 주소는 지원되지 않습니다. 제공업체의 IPv4 주소나 호스트 이름을 사용하십시오.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "포트를 찾을 수 없습니다. 줄을 host:port 형식으로 작성하십시오.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "이 줄에는 비밀번호는 있지만 사용자 이름이 없습니다.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "프록시 주소는 포트에서 끝납니다. 그 뒤에 경로, 쿼리, 프래그먼트를 붙일 수 없습니다.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4는 지원되지 않습니다. 제공업체의 SOCKS5 주소를 사용하십시오.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "목록이 너무 깁니다. 한 번에 최대 {n}자까지 붙여 넣으십시오.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "목록에 프록시가 {n}개를 넘습니다. 한 번에 최대 {n}개까지 추가하십시오.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "알 수 없는 프록시 유형입니다. socks5://, socks5h:// 또는 http://를 사용하십시오.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub이 이 줄을 읽을 수 없습니다. host:port, host:port:user:password, user:password@host:port 또는 URL을 사용하십시오.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "이 프록시의 터널에 대한 다른 변경이 {leftover}초 전에 시작되었으며 아직 실행 중일 수 있습니다. 몇 분 후 다시 시도하십시오.",
@@ -7651,9 +8075,81 @@
     "text": "app/themes.json: 기본값은 테마 중 하나여야 하며 ID는 고유해야 합니다",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "응답에 릴리스 목록이 없습니다",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "응답에 릴리스 태그가 없습니다",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address 줄의 주소는 어디에도 쓸 수 없는 주소(루프백, 링크 로컬, 멀티캐스트 또는 브로드캐스트)입니다. VPN 제공업체가 준 파일을 사용하십시오.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint 줄은 호스트 이름 또는 IPv4 주소 뒤에 콜론과 1에서 65535 사이의 포트가 와야 합니다.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive는 off이거나 0에서 600 사이의 초 단위 숫자여야 합니다.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key}은(는) WireGuard 키가 아닙니다. 키는 base64 44자이며 =로 끝납니다.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "{line}번째 줄은 섹션 이름도 아니고 Key = value 형식의 줄도 아닙니다.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU는 1280에서 1500 사이의 숫자여야 합니다.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard 파일을 붙여 넣거나 '또는 .conf 파일 선택'에서 선택하십시오.",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint가 IPv6 주소입니다. 터널은 IPv4에서 동작하므로, VPN 제공업체에 Endpoint가 IPv4 주소나 호스트 이름인 파일을 요청하십시오.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address 줄에 IPv4 주소가 없습니다. 터널은 IPv4에서 동작하므로, VPN 제공업체에 IPv4 주소가 있는 파일을 요청하십시오.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs는 모든 트래픽을 터널로 보내야 합니다(0.0.0.0/0). 이 파일은 일부만 보내므로 수익 앱이 사용자 자신의 회선으로 나갈 수 있습니다.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "파일에는 [Interface] 섹션이 정확히 하나 있어야 합니다.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "파일에는 [Peer] 섹션이 정확히 하나 있어야 합니다. VPN 제공업체 앱에서 서버 하나를 선택하고 그 파일을 다운로드하십시오.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key}은(는) 워커에서 명령을 실행합니다. CashPilotClub은 VPN 파일의 명령을 실행하지 않습니다. {key} 줄을 삭제하십시오.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "{key}은(는) CashPilotClub이 직접 설정합니다. {key} 줄을 삭제하십시오.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "파일이 {n}바이트보다 깁니다. WireGuard 파일은 1 KB보다 훨씬 작으므로 올바른 파일을 선택했는지 확인하십시오.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "{line}번째 줄에 CashPilotClub이 모르는 키가 있어 그 동작을 추측하지 않습니다. 줄을 삭제하거나 VPN 제공업체에 일반 WireGuard 파일을 요청하십시오.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "{line}번째 줄은 WireGuard에 없는 섹션을 지정합니다. [Interface]와 [Peer]만 허용됩니다.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "이 배포는 노드가 지갑을 보관하는 {folder}에 아무것도 마운트하지 않습니다. 아무것도 배포하지 않았습니다.",
@@ -7790,6 +8286,10 @@
   "fleet.add.title": {
     "text": "머신 추가",
     "source": "a4ebd0524e22"
+  },
+  "fleet.add.via_prefix_html": {
+    "text": "이 페이지는 Home Assistant 사이드바처럼 프록시의 경로 접두사 아래에서 열려 있어 워커가 이 주소를 사용할 수 없습니다. <code>CASHPILOT_UI_URL</code>에 이 서버의 LAN 또는 Tailscale 주소와 대시보드 자체 포트를 넣고, 그 포트에 접근할 수 있게 하십시오. Home Assistant에서는 애드온의 구성 탭에서 포트를 여십시오. Docker Compose 설치는 기본적으로 127.0.0.1에서만 수신 대기하므로 먼저 <code>CASHPILOT_BIND_ADDR</code>를 설정하십시오(<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">방법</a>).",
+    "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
     "text": "CashPilot Desktop이 설치된 컴퓨터",
@@ -9379,6 +9879,14 @@
     "text": "Tailscale 출구 노드",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "프록시 하나는 VPN 서버 하나입니다. CashPilotClub은 파일을 직접 읽으며 그 안의 명령은 절대 실행하지 않습니다. PostUp 같은 훅이 있는 파일은 거부되며, 트래픽의 일부만 VPN으로 보내는 파일도 거부됩니다.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "호스트",
     "source": "4a823118b9ba"
@@ -9390,6 +9898,10 @@
   "fleet.proxy.kept_login": {
     "text": "비워 두면 유지됩니다. 단, 로그인 서버가 바뀌면 유지되지 않습니다",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "비워 두면 유지됩니다. 새 파일을 넣으면 대체됩니다",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "유형",
@@ -9403,9 +9915,17 @@
     "text": "TCP와 UDP를 전달합니다.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP와 UDP를 전달하며, VPN 서버까지 암호화됩니다.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale 출구 노드",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "로그인 서버",
@@ -9538,6 +10058,130 @@
   "fleet.proxy.user_stored": {
     "text": "사용자가 저장되어 있습니다.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN을 통한 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "저장됨: 서버 {endpoint}, 터널 주소 {address}, 리졸버 {dns}, MTU {mtu}, 서버 키 {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard 파일",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "VPN 제공업체가 서버 하나에 대해 제공하는 .conf 파일을 붙여 넣거나 아래에서 선택하십시오. 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "WireGuard 파일이 저장되어 있습니다.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "또는 .conf 파일 선택",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {프록시 #개 추가}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {프록시 #개를 추가했습니다}}. 각 프록시를 테스트한 다음 그 프록시를 통해 사본을 실행하십시오.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "목록 붙여넣기",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "목록 확인",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "확인",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "유형",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "유형이 없는 줄의 유형",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "{line}번째 줄과 같음",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "이미 {name}(으)로 추가됨",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "또는 파일 읽기",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "한 줄에 프록시 하나: socks5://, socks5h:// 또는 http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, 또는 쉼표나 탭으로 구분한 호스트, 포트, 사용자, 비밀번호. #으로 시작하는 줄은 건너뜁니다.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "프록시 판매자가 준 목록이나 다른 도구의 proxies.txt를 붙여 넣으십시오. CashPilotClub은 먼저 각 줄을 확인하며, 확정하기 전에는 아무것도 추가하지 않습니다.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "없음",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "추가할 항목 없음",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "이름",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "각 프록시의 이름은 이 이름 뒤에 번호를 붙여 정해집니다: isp 1, isp 2. 비워 두면 각 프록시의 호스트와 포트로 이름을 정합니다.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "준비됨",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "사용자와 비밀번호는 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "설정됨",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "목록의 모든 프록시에 적용",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "준비됨 {ok}개, 이미 있음 {dup}개, 수정 필요 {bad}개.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "일부 서비스는 약관에서 프록시와 VPN을 금지합니다. CashPilotClub은 그런 서비스의 사본을 거부하며, 계정이 정지될 수 있는 서비스는 계정 위험을 감수하는지 확인을 요청합니다.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "프록시",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "프록시 여러 개 추가",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "여기 플릿에서 제거되며 보고를 멈춥니다. 저절로 다시 연결되지 않습니다. 해당 컴퓨터에서 설정을 열고 여기서 모두 실행을 선택한 다음 내 CashPilot에 연결을 선택하십시오.",
@@ -10936,8 +11580,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "가입 링크에는 추가 비용 없이 CashPilot을 지원하는 추천 코드가 포함될 수 있습니다. 추천 링크가 있는 모든 공급자 옆에는 일반 링크도 제공됩니다.",
-    "source": "c3767ade47c9"
+    "text": "가입 링크에는 추가 비용 없이 CashPilot을 지원하는 추천 코드가 포함될 수 있습니다.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "등급 {grade}",
@@ -11184,8 +11828,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "이 서비스들은 노드 신원, 키 저장소 또는 지갑을 디스크에 보관하며, 다른 어디에도 사본이 없습니다. CashPilot은 이 볼륨의 삭제를 거부하지만, 디스크 초기화, 머신 재구축, <code>docker volume rm</code>으로부터는 보호할 수 없습니다. 다른 곳에 사본을 보관한 다음 각 머신을 백업됨으로 표시하십시오. 볼륨이 바뀌거나 6개월이 지나면 이 페이지에서 다시 묻습니다. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">복원 방법</a>을 보거나 <a href=\"/settings#set-restore\">설정에서 복원</a>하십시오.",
-    "source": "0ea0f2fe135a"
+    "text": "이 서비스들은 노드 신원, 키 저장소 또는 지갑을 디스크에 보관하며, 다른 어디에도 사본이 없습니다. CashPilot은 이 볼륨의 삭제를 거부하지만, 디스크 초기화, 머신 재구축, <code>docker volume rm</code>으로부터는 보호할 수 없습니다. 다른 곳에 사본을 보관한 다음 각 머신을 백업됨으로 표시하십시오. 볼륨이 바뀌거나 6개월이 지나면 이 페이지에서 다시 묻습니다. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">복원 방법</a>을 보거나 <a href=\"{base}/settings#set-restore\">설정에서 복원</a>하십시오.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "다음 항목을 백업하십시오",
@@ -11352,8 +11996,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "이 파일에 쓸 수 있는 암호화폐 세금 도구(일부 할인): <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">도구 및 할인</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "이 파일에 쓸 수 있는 암호화폐 세금 도구: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a>(코드 <code>CRYPTOTAX10</code>로 10% 할인), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a>(코드 <code>G962413</code>로 10% 할인), <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">더 보기</a>. 추천 링크: 유료 요금제에 대해 CashPilotClub이 수수료를 받으며, 사용자에게는 추가 비용이 없습니다.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "카탈로그의 모든 서비스, 이를 실행하는 머신, 그리고 지급받는 주소입니다. <em>실행 위치</em>는 CashPilot이 예전에 배포한 내용이 아니라 각 머신의 보고에서 가져옵니다. 주소는 각 머신이 <em>실제로 배포된</em> 사양에서 읽거나, 주소가 컨테이너 안에서 설정된 경우 실행 중인 컨테이너에서 읽으므로, 여기에 보이는 것이 머신이 실제로 사용하는 값입니다. 배포하지 않은 서비스는 아래쪽에 접혀 있습니다. 서비스에 지갑이 필요하다는 사실은 배포하기 <em>전에</em> 알아야 합니다.",
@@ -11667,6 +12311,10 @@
     "text": "사용자 이름",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard 파일",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "이 호스트에서 LAN 차단벽이 완전하지 않으므로, 워커가 차단벽을 복구할 때까지 노드는 중지된 채로 있습니다",
     "source": "c1feb875836a"
@@ -11851,6 +12499,10 @@
     "text": "두 워커의 이름이 {name}(으)로 같습니다. Secure VM이 어느 컴퓨터가 자신의 호스트인지 구별할 수 있도록 하나의 이름을 바꾸십시오.",
     "source": "34e8f02bdb7d"
   },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM은 Home Assistant를 통해 UI에 연결할 수 없습니다. 설치 명령을 받으려면 CashPilotClub을 자체 주소(기본 포트 8080)로 여십시오.",
+    "source": "f24202e6b001"
+  },
   "secure_vm.docs": {
     "text": "Secure VM 작동 방식",
     "source": "32dc3fc87f22"
@@ -11943,13 +12595,13 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "일반 링크 사용",
-    "source": "c2c166d3b1f9"
+  "settings.about.api_link": {
+    "text": "API 참조",
+    "source": "484ee9bb6e51"
   },
-  "service_detail.plain_link_title": {
-    "text": "추천 코드 없이 제공업체 웹사이트 열기",
-    "source": "799ad0268d41"
+  "settings.about.api_note": {
+    "text": "모든 엔드포인트, 그리고 스크립트가 관리자 API 키로 가져오는 OpenAPI 스키마.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "자세히 알아보기: 업데이트 버튼이 하는 일",
@@ -11962,6 +12614,30 @@
   "settings.about.sum": {
     "text": "각 서버가 실행하는 버전과, 업데이트를 대신 해 주는 버튼입니다.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "CashPilotClub이 마음에 드십니까? <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> 또는 <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>에서 후원할 수 있습니다.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "CashPilotClub을 후원하셨다면 받은 키를 여기에 붙여 넣으십시오. 이 페이지에 감사 표시만 추가됩니다. CashPilotClub의 어떤 기능도 키 없이 잠기지 않으며, 이 서버가 오프라인으로 키를 확인합니다.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "키",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "키 삭제",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "키 저장",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "후원자 키",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "정보 및 업데이트",
@@ -12524,8 +13200,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "money4band, CashFactory 또는 InternetIncome에서 옮겨 오십니까? 설정을 다시 입력하는 대신 <a href=\"/import\">설정을 가져오십시오</a>.",
-    "source": "88f175d3c7cf"
+    "text": "money4band, CashFactory 또는 InternetIncome에서 옮겨 오십니까? 설정을 다시 입력하는 대신 <a href=\"{base}/import\">설정을 가져오십시오</a>.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "하나 이상 선택하십시오. 다음 단계에서 해당하는 서비스를 보여 줍니다.",
@@ -12956,8 +13632,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "이 서비스는 UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드를 사용하십시오.",
-    "source": "b6571eb4920c"
+    "text": "이 서비스는 UDP로 트래픽을 전송하는데, SOCKS5 또는 HTTP 프록시는 UDP를 통과시키지 않습니다. 대신 Tailscale 출구 노드나 WireGuard VPN을 사용하십시오.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "프록시 사본의 볼륨은 자체 볼륨(이름 …-p{proxy_id})이어야 하며, 직접 실행되는 서비스의 볼륨이어서는 안 됩니다",

@@ -1,5 +1,5 @@
 ---
-source_hash: 30ef1bb808ef
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[ตรวจสอบส่วนแบ่งที่พูลยอมรับบนหน้าพูล](https://pool.kryptex.com/xtm-c29)
+ตรวจสอบแชร์ที่ยอมรับแล้วในสถิติ Kryptex Pool ของชื่อผู้ใช้สำหรับการขุดของคุณ
 
 - ค่าธรรมเนียมโปรแกรมขุด 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - ค่าธรรมเนียมพูล Kryptex 2% (PROP). ยอดจ่ายขั้นต่ำในเหรียญที่ขุด 200 XTM.

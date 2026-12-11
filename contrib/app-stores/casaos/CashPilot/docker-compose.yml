@@ -2,7 +2,7 @@ name: cashpilot
 
 services:
   cashpilot-ui:
-    image: drumsergio/cashpilot:3.2.1
+    image: drumsergio/cashpilot:3.6.0
     container_name: cashpilot-ui
     deploy:
       resources:
@@ -40,7 +40,7 @@ services:
             en_US: Timezone
         - container: CASHPILOT_SECRET_KEY
           description:
-            en_US: Signs login sessions. Leave empty and CashPilot generates one on first start and keeps it in /data.
+            en_US: Signs login sessions. Leave empty and CashPilotClub generates one on first start and keeps it in /data.
         - container: CASHPILOT_READONLY_API_KEY
           description:
             en_US: Optional key for reporting only, for Home Assistant, Grafana or cashpilot-mcp in read-only mode. It reads earnings and cannot change anything. Leave empty for none.
@@ -69,7 +69,7 @@ services:
   # labelled one, data checked, and keeps the original as <volume>-pre-isolation.
   # It holds the raw socket only while it runs.
   cashpilot-migrate:
-    image: drumsergio/cashpilot-worker:3.2.1
+    image: drumsergio/cashpilot-worker:3.6.0
     container_name: cashpilot-migrate
     user: "0:0"
     entrypoint: ["python", "-m", "app.owner_migrate"]
@@ -166,7 +166,7 @@ services:
             en_US: Host paths service containers may bind, comma-separated. Each one binds only as itself, never a folder under it. Write each as an exact absolute path with no trailing slash, // , . or .. (the proxy does not start otherwise). Put the same list in the worker's CASHPILOT_PROXY_BIND_MOUNTS.
 
   cashpilot-worker:
-    image: drumsergio/cashpilot-worker:3.2.1
+    image: drumsergio/cashpilot-worker:3.6.0
     # The proxy's owner label, so the worker may read its own container.
     labels:
       cashpilot.deployed-by: worker
@@ -218,7 +218,7 @@ services:
             en_US: Timezone
         - container: CASHPILOT_UI_URL
           description:
-            en_US: URL of the CashPilot UI service
+            en_US: URL of the CashPilotClub UI service
         - container: CASHPILOT_WORKER_NAME
           description:
             en_US: Name of this worker in the dashboard
@@ -405,19 +405,19 @@ x-casaos:
   screenshot_link:
     - https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@main/Apps/CashPilot/screenshot-1.png
   title:
-    en_US: CashPilot
+    en_US: CashPilotClub
   tagline:
     en_US: Run passive income services and see what they earn
     zh_CN: 运行被动收入服务并查看收益
   description:
     en_US: |
-      CashPilot runs passive income services on your own server and shows what they earn in one web dashboard. Its containers start the services that run in Docker, keep track of those that run as a browser extension, a desktop app or a GPU node, and read the providers' balances into one earnings history.
+      CashPilotClub runs passive income services on your own server and shows what they earn in one web dashboard. Its containers start the services that run in Docker, keep track of those that run as a browser extension, a desktop app or a GPU node, and read the providers' balances into one earnings history.
 
       Start a service with one click from the catalog, with no compose file to write. Balances are kept as history, a balance drop is offered to you as a probable payout to confirm, and stored credentials are encrypted at rest. One worker per server and one dashboard run a whole fleet.
 
       The socket proxy mounts the Docker socket read-only and filters the worker's Docker calls. The migration container mounts the socket while it labels older containers and volumes, then exits before the proxy starts.
     zh_CN: |
-      CashPilot 在你自己的服务器上运行被动收入服务，并在一个 Web 仪表板中显示它们的收益。它的容器负责启动在 Docker 中运行的服务，跟踪以浏览器扩展、桌面应用或 GPU 节点形式运行的服务，并把各服务商的余额汇总为一份收益历史。
+      CashPilotClub 在你自己的服务器上运行被动收入服务，并在一个 Web 仪表板中显示它们的收益。它的容器负责启动在 Docker 中运行的服务，跟踪以浏览器扩展、桌面应用或 GPU 节点形式运行的服务，并把各服务商的余额汇总为一份收益历史。
 
       从目录中一键启动服务，无需编写 compose 文件。余额会保存为历史记录，余额下降会作为可能的提现请你确认，保存的凭据会加密存储。每台服务器一个 worker，一个仪表板即可管理整个集群。
 
@@ -427,21 +427,24 @@ x-casaos:
       en_US: |
         The dashboard can command the worker, and the worker drives Docker on this host, so keep port 8080 on your LAN and never forward it to the internet.
 
-        On the first visit CashPilot asks for a setup token. Find it in the logs of the cashpilot-ui container, in the line that says "setup token". It then creates the owner account and opens the setup wizard.
+        On the first visit CashPilotClub asks for a setup token. Find it in the logs of the cashpilot-ui container, in the line that says "setup token". It then creates the owner account and opens the setup wizard.
 
         Back up /DATA/AppData/cashpilot/data/.fernet_key: without it the stored credentials cannot be decrypted.
   index: /
   port_map: "8080"
   scheme: http
-  version: "3.2.1"
-  update_at: "2026-11-29"
+  version: "3.6.0"
+  update_at: "2026-12-09"
   release_notes:
     en_US: |-
-      - CashPilot 3.2.1. Each user picks the web UI's language, and the catalog is translated into 19 languages.
+      - CashPilotClub 3.6.0. CashPilot is now called CashPilotClub; only the name changed.
+      - The socket proxy moves to sockguard 3.0.0, which refuses a container that replaces Docker's list of masked paths.
+      - Each server can lock out updates from the dashboard (Announce only is the default since 3.4.0).
+      - Each user picks the web UI's language, and the catalog is translated into 19 languages.
       - The owner chooses runc or gVisor for each earner, and each host reports which of the two it can run.
       - Since 3.0.0, a redeploy replaces only the container you approved, by its ID.
       - Mining in beta: XMRig, unMineable, SRBMiner-Multi and KRig, and pool balances read from your public payout address.
-      - GPU grants in beta: a catalog service that declares a GPU gets that one device, and every other container that CashPilot runs is kept off the GPU.
+      - GPU grants in beta: a catalog service that declares a GPU gets that one device, and every other container that CashPilotClub runs is kept off the GPU.
       - Since 2.0.0:
       - The worker reaches Docker through a socket proxy. The migration container mounts the Docker socket during migration and exits before the proxy starts.
       - The proxy keeps the worker away from the dashboard's data and environment: it reaches only containers, volumes and networks labelled cashpilot.deployed-by=worker.

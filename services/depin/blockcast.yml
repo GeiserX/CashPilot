@@ -83,8 +83,8 @@ disclosure:
     Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens
     ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilot refuses it.
   account_rules: >-
-    Register each BEACON in app.blockcast.network using the Hardware ID and
-    Challenge Key printed by `blockcastd init`. Points start after 24 hours
+    Register each BEACON at https://app.blockcast.network/?referral-code=GQ5pYd using the
+    Hardware ID and Challenge Key printed by `blockcastd init`. Points start after 24 hours
     online.
 
 rating:

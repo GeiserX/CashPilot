@@ -580,7 +580,7 @@ class TestRegisterRoute:
 
 class TestLogout:
     def test_logout_redirects(self, client):
-        with patch("app.main.auth.clear_session_cookie", side_effect=lambda r: r):
+        with patch("app.main.auth.clear_session_cookie", side_effect=lambda r, *_: r):
             resp = client.post("/logout", follow_redirects=False)
             assert resp.status_code == 303
 
@@ -2991,6 +2991,9 @@ class TestLifespanScheduler:
                         # other; it carries the same hardening kwargs, which the
                         # loop below asserts for every job uniformly.
                         "update_check_android",
+                        # Which recent releases fix a security problem, so
+                        # the banner shows those at once (issue #715).
+                        "update_check_security",
                         # Proxy traffic caps that reset on a chosen day.
                         "proxy_cap_resets",
                         # Activity: raw-address purge, spike check, network
@@ -3017,7 +3020,7 @@ class TestLifespanScheduler:
                     # a refused check is retried about an hour later;
                     # refresh() itself keeps a working install to one GitHub
                     # call a day.
-                    for job_id in ("update_check", "update_check_android"):
+                    for job_id in ("update_check", "update_check_android", "update_check_security"):
                         tick = jobs[job_id].trigger.interval.total_seconds()
                         assert tick <= main_mod.update_check.RETRY_AFTER_FAILURE_SECONDS / 2, job_id
                     # The error/missed listener is attached.

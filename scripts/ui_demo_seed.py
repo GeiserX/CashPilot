@@ -453,6 +453,7 @@ def serve(port: int, data_dir: Path, *, ready_file: Path | None = None) -> None:
     exchange_rates.refresh = _fixed_rates
     update_check.refresh = _noop
     update_check.refresh_android = _noop
+    update_check.refresh_security = _noop
     main._run_collection = _noop
     # The credential test and the per-node breakdown build a live collector
     # from the seeded placeholder tokens; with no collector they answer locally.
@@ -518,7 +519,9 @@ def main_cli() -> None:
     if args.serve:
         with tempfile.TemporaryDirectory(prefix="cashpilot-demo-") as ready_dir:
             companions = []
-            deadline = time.monotonic() + 20
+            # A loaded machine (a CI runner, a shared box) can take longer than
+            # the default to import the app twice; the browser tests raise it.
+            deadline = time.monotonic() + float(os.environ.get("CASHPILOT_DEMO_START_TIMEOUT") or 20)
             starting = True
             terminated = False
 

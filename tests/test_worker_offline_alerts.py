@@ -246,6 +246,7 @@ class TestRecoveryClears:
                         name="charlie",
                         url="",
                         client_id="cid-charlie",
+                        new_client_id="",
                         containers=[],
                         apps=[],
                         system_info={},

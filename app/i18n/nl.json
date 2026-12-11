@@ -1431,6 +1431,10 @@
     "text": "De proxy-kopie is gestopt.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Stuur de lijst als JSON met een veld \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Deze proxy heeft zijn limiet bereikt",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} draait nog op {names}. Verwijder het daar.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Dit is geen geldige supportersleutel. Plak de hele sleutel die je hebt gekregen.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilot draait het niet via een proxy.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} stuurt zijn verkeer over UDP, dat een SOCKS5- of HTTP-proxy niet doorlaat. Gebruik in plaats daarvan een Tailscale-exitnode.",
-    "source": "a29d1e7f242c"
+    "text": "{name} stuurt zijn verkeer over UDP, dat een SOCKS5- of HTTP-proxy niet doorlaat. Gebruik in plaats daarvan een Tailscale-exitnode of een WireGuard-VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Onbekende architectuur ''{value}'': gebruik een van {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Wie de herstelzin ziet, kan het geld in deze wallet uitgeven. Voer je wachtwoord in om hem te zien.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} heeft dit WireGuard-bestand al. Eén bestand is één tunnel, en twee proxy's ermee zouden elkaar eraf gooien. Download een ander bestand bij je VPN-aanbieder voor deze proxy.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "Deze proxy heeft kopieën, en hun tunnels gebruiken zijn huidige WireGuard-bestand tot elke opnieuw start. Verwijder zijn kopieën voordat je hem een nieuw bestand of een ander type geeft, of voeg het nieuwe bestand toe als nieuwe proxy. Een nieuwe naam of andere instellingen kun je nu opslaan.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} kan niet via {proxy} lopen: één WireGuard-bestand is één tunnel, en die tunnel wordt al ergens anders gebruikt, of {name} heeft een eigen tunnel nodig. Voeg er een tweede WireGuard-proxy voor toe, met een ander bestand van je VPN-aanbieder.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Deze proxy kan geen WireGuard-VPN worden: zijn kopieën lopen in meer dan één tunnel, en één WireGuard-bestand is één tunnel. Verwijder kopieën tot ze één box delen en er geen alleen loopt, of voeg een nieuwe WireGuard-proxy toe.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Deze VPN heeft kopieën, dus een test zou een tweede tunnel starten met hetzelfde WireGuard-bestand, en de VPN-server houdt er maar één: de kopieën zouden hun verbinding verliezen. De rij van elke kopie toont de uitgang die ze krijgt.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Er loopt een test van deze VPN. Probeer het opnieuw als die klaar is: een andere tunnel zou nu hetzelfde WireGuard-bestand gebruiken, en de VPN-server houdt er maar één.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "De worker antwoordde zonder back-up.",
@@ -1851,6 +1883,10 @@
     "text": "Deze worker is te oud om een dienst meer dan één keer te draaien. Werk de worker eerst bij.",
     "source": "b9fabe787de5"
   },
+  "api.worker_too_old_wireguard": {
+    "text": "Deze worker is te oud voor een WireGuard-VPN. Werk hem eerst bij naar de nieuwste versie.",
+    "source": "ba80e9654e49"
+  },
   "api.worker_url_has_no_host": {
     "text": "De worker-URL heeft geen host",
     "source": "5363fd27a9e2"
@@ -1875,6 +1911,50 @@
     "text": "De worker-URL verwijst naar een loopback-, link-local- of niet-gespecificeerd adres",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Request-body",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# bewerking.} other {# bewerkingen.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json downloaden",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Scripts en agents halen hetzelfde schema op met de admin-API-sleutel:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Pagina's en aanmelden",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API-referentie",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Endpointgroepen",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Elk endpoint waarop deze CashPilotClub-server antwoordt, gelezen uit zijn OpenAPI-schema. Alleen de eigenaar en de admin-API-sleutel kunnen deze pagina en het schema openen.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Parameters",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "verplicht",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API-referentie - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Toch uitrollen?",
     "source": "816a7b90cc85"
@@ -1886,6 +1966,18 @@
   "app.api.network_error": {
     "text": "Netwerkfout — draait de server?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "Verwijderen",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Typ {name} om te bevestigen",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "Machines",
@@ -2110,6 +2202,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest} is beschikbaar — je draait {current}.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} verhelpt een beveiligingsprobleem. Je draait {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "Aan account toevoegen",
@@ -3150,10 +3246,6 @@
   "app.detail.payout_value": {
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
-  },
-  "app.detail.provider_dashboard": {
-    "text": "Dashboard van de aanbieder",
-    "source": "42638bec8a54"
   },
   "app.detail.remove_box": {
     "text": "Van deze machine verwijderen",
@@ -4299,6 +4391,10 @@
     "text": "Er worden opgeslagen wisselkoersen voor {currency} gebruikt — de laatste vernieuwing is mislukt, dus omgerekende bedragen kunnen verouderd zijn.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "gecontroleerd op {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">bron</a>, gecontroleerd op {date}",
     "source": "5b1efa632ea7"
@@ -4572,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Het heeft UDP nodig, dus alleen een Tailscale-exitnode kan het verkeer dragen. Een SOCKS5- of HTTP-proxy kan dat niet.",
-    "source": "104b6eac7d93"
+    "text": "Het heeft UDP nodig, dus alleen een Tailscale-exitnode of een WireGuard-VPN kan het verkeer dragen. Een SOCKS5- of HTTP-proxy kan dat niet.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -5235,6 +5331,30 @@
     "text": "Voer je wachtwoord in om door te gaan.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "De supportersleutel kon niet worden gelezen: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Supporter — bedankt!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Supporter — bedankt, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Sleutel verwijderd.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Sleutel opgeslagen. Bedankt voor je steun.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "De opgeslagen sleutel is niet geldig. Plak hem opnieuw of verwijder hem.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {herstarten mislukt: {error}} stop {stoppen mislukt: {error}} start {starten mislukt: {error}} other {{action} mislukt: {error}}}",
     "source": "721ae9495264"
@@ -5675,10 +5795,6 @@
     "text": "Met de inloggegevens hierboven draait de dienst. Voeg na het uitrollen inloggegevens voor het bijhouden van inkomsten toe onder <a {attrs}>Instellingen → Inkomsten verzamelen</a> om ook het <strong>saldo</strong> ervan op het dashboard te zien. Dit is optioneel — de dienst verdient hoe dan ook.",
     "source": "f8762bd4a0c2"
   },
-  "app.wiz.dashboard": {
-    "text": "Dashboard",
-    "source": "67b696468610"
-  },
   "app.wiz.deploy_name": {
     "text": "{name} uitrollen",
     "source": "a004503a50fe"
@@ -5880,8 +5996,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Heb je al een account? <a href=\"/login\">Inloggen</a>",
-    "source": "e625f802c68e"
+    "text": "Heb je al een account? <a href=\"{base}/login\">Inloggen</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Log in op je CashPilot-instantie",
@@ -6162,6 +6278,258 @@
   "catalog.title": {
     "text": "Dienstencatalogus - CashPilot",
     "source": "653e1ee431c2"
+  },
+  "claims.api.bad_mark": {
+    "text": "Markeer hem als geclaimd of overgeslagen.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "Er loopt al een andere claim. Probeer het over een minuut opnieuw.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Deze dienst heeft hier geen dagelijkse beloning in gebruik.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Nu niets te claimen.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub kan deze beloning niet claimen. Open in plaats daarvan de pagina van de aanbieder.",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "Alleen de eigenaar kan CashPilotClub laten claimen met de opgeslagen login.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Claimen is gepauzeerd voor deze dienst. Claim eerst op de pagina van de aanbieder.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "De laatste poging is mislukt, dus CashPilotClub wacht een paar minuten voordat het de provider opnieuw vraagt.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub claimt deze beloning niet voor je: de voorwaarden van {name} verbieden elke toegang buiten hun eigen site of app.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "De voorwaarden van {name} staan het toe, maar CashPilotClub kan deze beloning nog niet claimen.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "Sla de login van {name} op in Instellingen zodat CashPilotClub deze beloning kan claimen.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "De voorwaarden van {name} verbieden het niet, dus CashPilotClub kan deze beloning claimen met je opgeslagen login.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "Voorwaarden op {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "Voorwaarden op {host}, gecontroleerd op {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub claimt deze beloning niet voor je: de voorwaarden van {name} staan het niet duidelijk toe.",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "Nu controleren",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Kon de dagelijkse beloningen niet controleren. Dat betekent niet dat alles in orde is.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "Claimen",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Dagelijkse beloning",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "Claim hem in de app van {name}.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "Claim hem in de browserextensie van {name}.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Laatste: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Bedrag",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Door",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Nog geen claims vastgelegd.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Resultaat",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Tijd",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Claimlogboek",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Ik heb hem geclaimd",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Niet vandaag",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub claimt deze beloning niet meer. De aanbieder toonde een captcha of weigerde de opgeslagen login. Claim hem op de pagina van de aanbieder.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Volgende vanaf {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} openen",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "Geopend {time}. Heb je hem gekregen?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "Login geweigerd",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Captcha, actie nodig",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Geclaimd",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Fout",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Niets te claimen",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Pagina geopend",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Te veel verzoeken",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Overgeslagen",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "Geclaimd",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "Nu claimen",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Actie nodig",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Onbekend",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Nog niets",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Dagelijkse beloningen",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "Geclaimd.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount} geclaimd.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Niet geclaimd: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Als geclaimd gemarkeerd.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Deze keer overgeslagen.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Nu niets te claimen.",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "Auto-claim",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Claimknop",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Jij",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Niet gecontroleerd in de afgelopen 6 uur",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} wacht",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Eén keer per dag (reset om 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Eén keer per maand",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Elk uur} one {Elke # uur} other {Elke # uur}}",
+    "source": "8d3355c6f918"
   },
   "cleartext.private_hosts": {
     "text": "localhost, een LAN-, link-local- of Tailscale-IP-adres (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, of IPv6 fc00::/7 of fe80::/10), een naam uit één label zoals cashpilot-ui, of een naam onder .local, .lan, .home.arpa, .internal of .ts.net",
@@ -7292,8 +7660,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Het type moet socks5, http of tailscale zijn",
-    "source": "8b3fd9a59e1b"
+    "text": "Het type moet socks5, http, tailscale of wireguard zijn",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Plak het WireGuard-bestand dat je VPN-aanbieder je gaf, of kies het onder 'Of kies het .conf-bestand'.",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub kan op deze regel de host niet van de gebruikersnaam onderscheiden. Schrijf de regel als URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "De host is geen hostnaam en geen IPv4-adres.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Kies SOCKS5 of HTTP als type voor regels die er geen noemen.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Een https://-proxy wordt niet ondersteund. Gebruik het SOCKS5- of HTTP-adres van de aanbieder.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "IPv6-adressen worden niet ondersteund, omdat de tunnel over IPv4 loopt. Gebruik het IPv4-adres of de hostnaam van de aanbieder.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Geen poort gevonden. Schrijf de regel als host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Deze regel heeft een wachtwoord maar geen gebruikersnaam.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Een proxyadres eindigt bij de poort: geen pad, query of fragment erna.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 wordt niet ondersteund. Gebruik het SOCKS5-adres van de aanbieder.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "De lijst is te lang. Plak maximaal {n} tekens tegelijk.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "De lijst bevat meer dan {n} proxy's. Voeg er maximaal {n} tegelijk toe.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Onbekend proxytype. Gebruik socks5://, socks5h:// of http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub kan deze regel niet lezen. Gebruik host:port, host:port:user:password, user:password@host:port of een URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Een andere wijziging aan de tunnel van deze proxy is {leftover} s geleden gestart en loopt misschien nog. Probeer het over een paar minuten opnieuw.",
@@ -7651,9 +8075,81 @@
     "text": "app/themes.json: de standaard moet een van de thema's zijn, en id's moeten uniek zijn",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "geen lijst met releases in het antwoord",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "geen releasetag in het antwoord",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "De regel Address bevat een onbruikbaar adres (loopback, link-local, multicast of broadcast). Gebruik het bestand dat je van je VPN-aanbieder hebt gekregen.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "De regel Endpoint moet een hostnaam of een IPv4-adres zijn, gevolgd door een dubbele punt en een poort van 1 tot 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive moet off zijn of een aantal seconden van 0 tot 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} is geen WireGuard-sleutel. Een sleutel bestaat uit 44 tekens base64 en eindigt op =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Regel {line} is geen sectienaam en geen regel Sleutel = waarde.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU moet een getal van 1280 tot 1500 zijn.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Plak het WireGuard-bestand, of kies het onder 'Of kies het .conf-bestand'.",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Het Endpoint is een IPv6-adres. De tunnel loopt over IPv4: vraag je VPN-aanbieder om een bestand met een IPv4-adres of hostnaam als endpoint.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "De regel Address heeft geen IPv4-adres. De tunnel loopt over IPv4: vraag je VPN-aanbieder om een bestand met zo'n adres.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs moet al het verkeer door de tunnel sturen (0.0.0.0/0). Dit bestand stuurt er maar een deel van door, dus een verdien-app kan via je eigen verbinding naar buiten gaan.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Het bestand moet precies één [Interface]-sectie hebben.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Het bestand moet precies één [Peer]-sectie hebben. Kies één server in de app van je VPN-aanbieder en download het bestand daarvan.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} voert een opdracht uit op de worker. CashPilotClub voert geen opdrachten uit een VPN-bestand uit: verwijder de regel {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub stelt {key} zelf in: verwijder de regel {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Het bestand is groter dan {n} bytes. Een WireGuard-bestand is ruim kleiner dan 1 KB: controleer of je het juiste bestand hebt gekozen.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "Regel {line} bevat een sleutel die CashPilotClub niet kent, dus het raadt niet wat die doet. Verwijder de regel of vraag je VPN-aanbieder om een gewoon WireGuard-bestand.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Regel {line} noemt een sectie die WireGuard niet kent. Alleen [Interface] en [Peer] zijn toegestaan.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Deze uitrol koppelt niets aan {folder}, waar de node zijn wallet bewaart. Er is niets uitgerold.",
@@ -7790,6 +8286,10 @@
   "fleet.add.title": {
     "text": "Machine toevoegen",
     "source": "a4ebd0524e22"
+  },
+  "fleet.add.via_prefix_html": {
+    "text": "Deze pagina is geopend onder het padvoorvoegsel van een proxy, zoals de zijbalk van Home Assistant, en een worker kan dat adres niet gebruiken. Zet het LAN- of Tailscale-adres van deze server en de eigen poort van het dashboard in <code>CASHPILOT_UI_URL</code>, en maak die poort bereikbaar. Open hem in Home Assistant op het tabblad Configuratie van de add-on. Een Docker Compose-installatie luistert standaard alleen op 127.0.0.1, dus stel eerst <code>CASHPILOT_BIND_ADDR</code> in (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">hoe</a>).",
+    "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
     "text": "Computer met CashPilot Desktop",
@@ -9379,6 +9879,14 @@
     "text": "Tailscale-exit-node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Eén proxy is één VPN-server. CashPilotClub leest het bestand zelf en voert de opdrachten ervan nooit uit: een bestand met PostUp of een andere hook wordt geweigerd, net als een bestand dat maar een deel van het verkeer door de VPN stuurt.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard-VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9390,6 +9898,10 @@
   "fleet.proxy.kept_login": {
     "text": "blijft behouden als het leeg is, tenzij de inlogserver verandert",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "blijft behouden als het leeg is; een nieuw bestand vervangt het",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Type",
@@ -9403,9 +9915,17 @@
     "text": "Vervoert TCP en UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Vervoert TCP en UDP, versleuteld tot aan de VPN-server.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale-exit-node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard-VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Inlogserver",
@@ -9538,6 +10058,130 @@
   "fleet.proxy.user_stored": {
     "text": "Er is een gebruiker opgeslagen.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 via de VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Opgeslagen: server {endpoint}, tunneladres {address}, resolver {dns}, MTU {mtu}, serversleutel {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard-bestand",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Plak het .conf-bestand dat je VPN-aanbieder je voor één server geeft, of kies het hieronder. Het wordt versleuteld opgeslagen en nooit meer getoond.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Er is een WireGuard-bestand opgeslagen.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Of kies het .conf-bestand",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# proxy toevoegen} other {# proxy's toevoegen}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# proxy toegevoegd} other {# proxy's toegevoegd}}. Test elke proxy voordat je er kopieën via laat draaien.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Een lijst plakken",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "De lijst controleren",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Controle",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Type",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Type voor regels zonder type",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Zelfde als regel {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Al toegevoegd als {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Of een bestand inlezen",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Eén proxy per regel: URL's met socks5://, socks5h:// of http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, of host, poort, gebruiker en wachtwoord gescheiden door komma's of tabs. Regels die met # beginnen, worden overgeslagen.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Plak de lijst die je van je proxyverkoper krijgt, of de proxies.txt van een andere tool. CashPilotClub controleert eerst elke regel en voegt niets toe tot je bevestigt.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "geen",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Niets toe te voegen",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Naam",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Elke proxy krijgt deze naam met een nummer erachter: isp 1, isp 2. Laat je het leeg, dan krijgt elke proxy de naam van zijn host en poort.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Klaar",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Gebruikers en wachtwoorden worden versleuteld opgeslagen en nooit meer getoond.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "ingesteld",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Voor elke proxy in de lijst",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} klaar, {dup} al aanwezig, {bad} te corrigeren.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Sommige diensten verbieden proxy's en VPN's in hun voorwaarden. CashPilotClub weigert kopieën van die diensten, en vraagt je voor de diensten die je account kunnen schorsen dat risico te accepteren.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy's",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Veel proxy's toevoegen",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Hij wordt hier uit de vloot verwijderd en stopt met melden. Hij sluit zich niet vanzelf weer aan: open op die computer Instellingen, kies Alles hier uitvoeren en daarna Aansluiten bij mijn CashPilot.",
@@ -10936,8 +11580,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilot steunt zonder kosten voor jou. Naast elke verwijzingslink staat ook een gewone link.",
-    "source": "c3767ade47c9"
+    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilot steunt zonder kosten voor jou.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Cijfer {grade}",
@@ -11184,8 +11828,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Deze diensten bewaren een node-identiteit, een keystore of een wallet op schijf, en niets anders heeft daar een kopie van. CashPilot weigert deze volumes te verwijderen, maar kan ze niet beschermen tegen een gewiste schijf, een opnieuw opgebouwde machine of <code>docker volume rm</code>. Bewaar ergens anders een kopie en markeer daarna elke machine als geback-upt. De pagina vraagt het opnieuw als het volume verandert, en na zes maanden. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Hoe je herstelt</a>, of <a href=\"/settings#set-restore\">herstel vanuit Instellingen</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Deze diensten bewaren een node-identiteit, een keystore of een wallet op schijf, en niets anders heeft daar een kopie van. CashPilot weigert deze volumes te verwijderen, maar kan ze niet beschermen tegen een gewiste schijf, een opnieuw opgebouwde machine of <code>docker volume rm</code>. Bewaar ergens anders een kopie en markeer daarna elke machine als geback-upt. De pagina vraagt het opnieuw als het volume verandert, en na zes maanden. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Hoe je herstelt</a>, of <a href=\"{base}/settings#set-restore\">herstel vanuit Instellingen</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Maak hier een back-up van",
@@ -11352,8 +11996,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Cryptobelastingtools voor deze bestanden, sommige met korting: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Tools &amp; kortingen</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Cryptobelastingtools voor dit bestand: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% korting met de code <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% korting met de code <code>G962413</code>) en <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">meer</a>. Doorverwijzingslinks: CashPilotClub krijgt een commissie op betaalde abonnementen, zonder extra kosten voor jou.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Elke dienst in de catalogus, de machines die hem draaien en het adres waarnaar hij uitbetaalt. <em>Draait op</em> komt uit de eigen melding van elke machine, niet uit wat CashPilot ooit heeft uitgerold. Adressen worden gelezen uit de specificatie waarmee elke machine <em>echt is uitgerold</em>, of uit de draaiende container als het adres daarbinnen is ingesteld, dus wat je hier ziet, is wat je machines echt gebruiken. Diensten die je niet hebt uitgerold, staan ingeklapt onderaan: het moment om te ontdekken dat een dienst een wallet nodig heeft, is <em>voordat</em> je hem uitrolt.",
@@ -11667,6 +12311,10 @@
     "text": "gebruiker",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard-bestand",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "de LAN-afscherming is niet volledig op deze host, dus de node blijft gestopt tot de worker die herstelt",
     "source": "c1feb875836a"
@@ -11851,6 +12499,10 @@
     "text": "Twee workers heten {name}. Hernoem er een, zodat een Secure VM kan zien welke computer zijn host is.",
     "source": "34e8f02bdb7d"
   },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Een Secure VM kan de UI niet bereiken via Home Assistant. Open CashPilotClub op zijn eigen adres (standaard poort 8080) om de installatieopdracht te krijgen.",
+    "source": "f24202e6b001"
+  },
   "secure_vm.docs": {
     "text": "Hoe de Secure VM werkt",
     "source": "32dc3fc87f22"
@@ -11943,13 +12595,13 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Gebruik directe link",
-    "source": "c2c166d3b1f9"
+  "settings.about.api_link": {
+    "text": "API-referentie",
+    "source": "484ee9bb6e51"
   },
-  "service_detail.plain_link_title": {
-    "text": "Open de website van de aanbieder zonder verwijzingscode",
-    "source": "799ad0268d41"
+  "settings.about.api_note": {
+    "text": "Elk endpoint, en het OpenAPI-schema dat scripts ophalen met de admin-API-sleutel.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Meer weten: wat de updateknop doet",
@@ -11962,6 +12614,30 @@
   "settings.about.sum": {
     "text": "De versie die elke server draait, en een knop die hem voor je bijwerkt.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Vind je CashPilotClub handig? Steun het via <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> of <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Als je CashPilotClub steunt, plak hier de sleutel die je hebt gekregen. Hij voegt alleen een bedankteken toe aan deze pagina. Niets in CashPilotClub zit erachter op slot, en deze server controleert hem offline.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Jouw sleutel",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Sleutel verwijderen",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Sleutel opslaan",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Supportersleutel",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Over en updates",
@@ -12524,8 +13200,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Kom je van money4band, CashFactory of InternetIncome? <a href=\"/import\">Neem je instellingen over</a> in plaats van ze opnieuw te typen.",
-    "source": "88f175d3c7cf"
+    "text": "Kom je van money4band, CashFactory of InternetIncome? <a href=\"{base}/import\">Neem je instellingen over</a> in plaats van ze opnieuw te typen.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Kies er een of meer. De volgende stap toont de diensten die passen.",
@@ -12956,8 +13632,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Deze dienst stuurt zijn verkeer over UDP, dat een SOCKS5- of HTTP-proxy niet doorlaat. Gebruik in plaats daarvan een Tailscale-exitnode.",
-    "source": "b6571eb4920c"
+    "text": "Deze dienst stuurt zijn verkeer over UDP, dat een SOCKS5- of HTTP-proxy niet doorlaat. Gebruik in plaats daarvan een Tailscale-exitnode of een WireGuard-VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Het volume van een proxy-kopie moet een eigen volume zijn (met de naam …-p{proxy_id}), nooit dat van de directe dienst",

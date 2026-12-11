@@ -29,8 +29,7 @@ If you also mine a coin that Kryptex converts to Bitcoin, you need a
 4. Deploy. CashPilot grants one NVIDIA GPU and connects SRBMiner-Multi to
    `quai-kawpow.kryptex.network:8043` over TLS with the `kawpow` algorithm.
    The miner sends the username as `address/worker`. Look up your address on
-   the [Quai pool page](https://pool.kryptex.com/en/quai-kawpow) after the
-   miner starts.
+   the Quai page in Kryptex Pool after the miner starts.
 
 The deployment is beta. It uses the same SRBMiner-Multi image as the
 [SRBMiner-Multi](srbminer-multi.md) entry. The first start downloads the
@@ -51,8 +50,7 @@ host's mining policy.
 
 SRBMiner-Multi keeps 0.85% of hashing time on `kawpow` as its miner fee. See
 the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md).
-Kryptex lists a separate 1% Quai PROP pool fee. See the
-[Quai pool configuration and fees](https://pool.kryptex.com/en/quai-kawpow).
+Kryptex lists a separate 1% Quai PROP pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-quai) records where Kryptex states it.
 
 Kryptex pays your address once your balance reaches 100 QUAI. Quai blocks take
 about two weeks to confirm, and the pool pays only confirmed coins, so the

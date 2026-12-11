@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Beta (self-managed, BEACON only)
 >
-> **Website:** [blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)
+> **Website:** [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -80,4 +80,4 @@ file.
 
 - Official BEACON compose repo:
   [github.com/Blockcast/beacon-docker-compose](https://github.com/Blockcast/beacon-docker-compose)
-- Blockcast dashboard: [app.blockcast.network](https://app.blockcast.network)
+- Blockcast dashboard: [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)

@@ -1431,6 +1431,10 @@
     "text": "प्रॉक्सी कॉपी रुकी हुई है।",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "सूची को JSON के रूप में \"text\" फ़ील्ड के साथ भेजें।",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "यह प्रॉक्सी अपनी सीमा तक पहुँच गई है",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} अब भी {names} पर चल रहा है। इसके बजाय इसे वहीं से हटाएँ।",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "यह मान्य सपोर्टर कुंजी नहीं है। आपको भेजी गई पूरी कुंजी चिपकाएँ।",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "{name} की शर्तें इसे Docker, वर्चुअल मशीन या होस्टिंग सेवा में चलाने से मना करती हैं, इसलिए CashPilot इसे प्रॉक्सी के ज़रिए नहीं चलाता।",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} अपना ट्रैफ़िक UDP पर भेजता है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड का उपयोग करें।",
-    "source": "a29d1e7f242c"
+    "text": "{name} अपना ट्रैफ़िक UDP पर भेजता है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड या WireGuard VPN का उपयोग करें।",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "अज्ञात आर्किटेक्चर \"{value}\": इनमें से एक इस्तेमाल करें: {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "जो भी सीड फ़्रेज़ देख ले, वह इस वॉलेट से ख़र्च कर सकता है। इसे देखने के लिए अपना पासवर्ड डालें।",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} के पास यह WireGuard फ़ाइल पहले से है। एक फ़ाइल एक टनल है, और इसी फ़ाइल वाले दो प्रॉक्सी एक-दूसरे का कनेक्शन तोड़ देंगे। इस प्रॉक्सी के लिए अपने VPN प्रदाता से दूसरी फ़ाइल डाउनलोड करें।",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "इस प्रॉक्सी की कॉपियाँ हैं, और हर कॉपी दोबारा शुरू होने तक उनकी टनल इसकी मौजूदा WireGuard फ़ाइल इस्तेमाल करती हैं। इसे नई फ़ाइल या दूसरा प्रकार देने से पहले इसकी कॉपियाँ हटाएँ, या नई फ़ाइल को नए प्रॉक्सी के रूप में जोड़ें। नया नाम या दूसरी सेटिंग अभी सहेजी जा सकती हैं।",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} {proxy} से नहीं चल सकता: एक WireGuard फ़ाइल एक टनल है, और वह टनल पहले से कहीं और इस्तेमाल हो रही है, या {name} को अपनी अलग टनल चाहिए। इसके लिए अपने VPN प्रदाता की दूसरी फ़ाइल से दूसरा WireGuard प्रॉक्सी जोड़ें।",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "यह प्रॉक्सी WireGuard VPN नहीं बन सकता: इसकी कॉपियाँ एक से ज़्यादा टनल में चल रही हैं, और एक WireGuard फ़ाइल एक टनल है। कॉपियाँ तब तक हटाएँ जब तक वे एक ही बॉक्स साझा न करें और कोई अकेले न चले, या नया WireGuard प्रॉक्सी जोड़ें।",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "इस VPN की कॉपियाँ हैं, इसलिए टेस्ट उसी WireGuard फ़ाइल से दूसरी टनल शुरू करेगा, और VPN सर्वर सिर्फ़ एक रखता है: कॉपियों का कनेक्शन टूट जाएगा। हर कॉपी की पंक्ति में वह एग्ज़िट दिखता है जो उसे मिलता है।",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "इस VPN का टेस्ट चल रहा है। खत्म होने पर फिर कोशिश करें: अभी दूसरी टनल उसी WireGuard फ़ाइल का इस्तेमाल करेगी, और VPN सर्वर सिर्फ़ एक रखता है।",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "वर्कर ने बिना बैकअप के जवाब दिया।",
@@ -1851,6 +1883,10 @@
     "text": "यह वर्कर किसी सेवा को एक से ज़्यादा बार चलाने के लिए बहुत पुराना है। पहले वर्कर को अपडेट करें।",
     "source": "b9fabe787de5"
   },
+  "api.worker_too_old_wireguard": {
+    "text": "यह वर्कर WireGuard VPN के लिए बहुत पुराना है। पहले इसे नवीनतम संस्करण पर अपडेट करें।",
+    "source": "ba80e9654e49"
+  },
   "api.worker_url_has_no_host": {
     "text": "वर्कर URL में कोई होस्ट नहीं है",
     "source": "5363fd27a9e2"
@@ -1875,6 +1911,50 @@
     "text": "वर्कर URL loopback/link-local/unspecified पते की ओर इशारा करता है",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "अनुरोध बॉडी",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# ऑपरेशन।} other {# ऑपरेशन।}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "openapi.json डाउनलोड करें",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "स्क्रिप्ट और एजेंट यही स्कीमा एडमिन API कुंजी से प्राप्त करते हैं:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "पेज और साइन-इन",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "API संदर्भ",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "एंडपॉइंट समूह",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "यह CashPilotClub सर्वर जिन एंडपॉइंट का उत्तर देता है, वे सभी, इसके OpenAPI स्कीमा से पढ़े गए। यह पेज और स्कीमा केवल स्वामी और एडमिन API कुंजी खोल सकते हैं।",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "पैरामीटर",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "आवश्यक",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "API संदर्भ - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "फिर भी डिप्लॉय करें?",
     "source": "816a7b90cc85"
@@ -1886,6 +1966,18 @@
   "app.api.network_error": {
     "text": "नेटवर्क त्रुटि — क्या सर्वर चल रहा है?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "हटाएँ",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "ठीक है",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "पुष्टि करने के लिए {name} टाइप करें",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "मशीनें",
@@ -2110,6 +2202,10 @@
   "app.banner.update": {
     "text": "CashPilot {latest} उपलब्ध है — आप {current} चला रहे हैं।",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} एक सुरक्षा समस्या ठीक करता है। आप {current} चला रहे हैं।",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "खाते में जोड़ें",
@@ -3150,10 +3246,6 @@
   "app.detail.payout_value": {
     "text": "{methods} (न्यूनतम {min})",
     "source": "d4f887d9d0c7"
-  },
-  "app.detail.provider_dashboard": {
-    "text": "प्रदाता का डैशबोर्ड",
-    "source": "42638bec8a54"
   },
   "app.detail.remove_box": {
     "text": "इस मशीन से हटाएँ",
@@ -4299,6 +4391,10 @@
     "text": "कैश की गई {currency} विनिमय दरें इस्तेमाल हो रही हैं — पिछला रिफ़्रेश विफल रहा, इसलिए बदले गए आँकड़े पुराने हो सकते हैं।",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "{date} को जाँचा गया",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">स्रोत</a>, {date} को जाँचा गया",
     "source": "5b1efa632ea7"
@@ -4572,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "इसे UDP चाहिए, इसलिए केवल Tailscale एग्ज़िट नोड ही इसका ट्रैफ़िक ले जा सकता है। SOCKS5 या HTTP प्रॉक्सी नहीं ले जा सकता।",
-    "source": "104b6eac7d93"
+    "text": "इसे UDP चाहिए, इसलिए केवल Tailscale एग्ज़िट नोड या WireGuard VPN ही इसका ट्रैफ़िक ले जा सकता है। SOCKS5 या HTTP प्रॉक्सी नहीं ले जा सकता।",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "प्रॉक्सी के ज़रिए",
@@ -5235,6 +5331,30 @@
     "text": "जारी रखने के लिए अपना पासवर्ड डालें।",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "सपोर्टर कुंजी पढ़ी नहीं जा सकी: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "सपोर्टर — धन्यवाद!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "सपोर्टर — धन्यवाद, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "कुंजी हटाई गई।",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "कुंजी सहेजी गई। आपके समर्थन के लिए धन्यवाद।",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "सहेजी गई कुंजी मान्य नहीं है। इसे फिर से चिपकाएँ या हटाएँ।",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {रीस्टार्ट विफल रहा: {error}} stop {रोकना विफल रहा: {error}} start {शुरू करना विफल रहा: {error}} other {{action} विफल रहा: {error}}}",
     "source": "721ae9495264"
@@ -5675,10 +5795,6 @@
     "text": "ऊपर दिए क्रेडेंशियल सेवा चलाते हैं। डैशबोर्ड पर इसका <strong>बैलेंस</strong> भी देखने के लिए, डिप्लॉय करने के बाद <a {attrs}>सेटिंग्स → कमाई संग्रह</a> में कमाई ट्रैक करने वाले क्रेडेंशियल जोड़ें। यह वैकल्पिक है — सेवा दोनों तरह से कमाती है।",
     "source": "f8762bd4a0c2"
   },
-  "app.wiz.dashboard": {
-    "text": "डैशबोर्ड",
-    "source": "67b696468610"
-  },
   "app.wiz.deploy_name": {
     "text": "{name} डिप्लॉय करें",
     "source": "a004503a50fe"
@@ -5880,8 +5996,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "पहले से खाता है? <a href=\"/login\">साइन इन करें</a>",
-    "source": "e625f802c68e"
+    "text": "पहले से खाता है? <a href=\"{base}/login\">साइन इन करें</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "अपने CashPilot इंस्टेंस में साइन इन करें",
@@ -6162,6 +6278,258 @@
   "catalog.title": {
     "text": "सेवा कैटलॉग - CashPilot",
     "source": "653e1ee431c2"
+  },
+  "claims.api.bad_mark": {
+    "text": "इसे क्लेम किया गया या छोड़ा गया के रूप में चिह्नित करें।",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "एक और क्लेम चल रहा है। एक मिनट बाद फिर से कोशिश करें।",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "इस सेवा का यहाँ कोई दैनिक रिवॉर्ड इस्तेमाल में नहीं है।",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "अभी क्लेम करने को कुछ नहीं है।",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub इसे क्लेम नहीं कर सकता। इसके बजाय प्रदाता का पेज खोलें।",
+    "source": "f001541b579c"
+  },
+  "claims.api.owner_only": {
+    "text": "केवल स्वामी ही CashPilotClub को सहेजे गए लॉगिन से क्लेम करने दे सकता है।",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "इस सेवा के लिए क्लेम करना रुका हुआ है। पहले इसे प्रदाता के पेज पर क्लेम करें।",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "पिछली कोशिश विफल रही, इसलिए CashPilotClub प्रोवाइडर से दोबारा पूछने से पहले कुछ मिनट रुकता है।",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub इसे आपके लिए क्लेम नहीं करता: {name} की शर्तें उनकी अपनी साइट या ऐप के अलावा किसी भी पहुँच की मनाही करती हैं।",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name} की शर्तें इसकी अनुमति देती हैं, लेकिन CashPilotClub अभी इसे क्लेम नहीं कर सकता।",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "{name} का लॉगिन सेटिंग्स में सहेजें, ताकि CashPilotClub इसे क्लेम कर सके।",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name} की शर्तें इसकी मनाही नहीं करतीं, इसलिए CashPilotClub आपके सहेजे गए लॉगिन से इसे क्लेम कर सकता है।",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.terms": {
+    "text": "{host} पर शर्तें",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host} पर शर्तें, {date} को जाँची गईं",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub इसे आपके लिए क्लेम नहीं करता: {name} की शर्तें इसकी साफ़ अनुमति नहीं देतीं।",
+    "source": "4c512d462e67"
+  },
+  "claims.check": {
+    "text": "अभी जाँचें",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "दैनिक रिवॉर्ड नहीं जाँचे जा सके। इसका मतलब यह नहीं कि सब ठीक है।",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "क्लेम करें",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "दैनिक रिवॉर्ड",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "इसे {name} ऐप में क्लेम करें।",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "इसे {name} ब्राउज़र एक्सटेंशन में क्लेम करें।",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "पिछला: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "राशि",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "किसने",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "अभी तक कोई क्लेम दर्ज नहीं हुआ।",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "परिणाम",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "समय",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "क्लेम लॉग",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "मैंने क्लेम कर लिया",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "आज नहीं",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub ने इसे क्लेम करना बंद कर दिया है। प्रदाता ने CAPTCHA दिखाया या सहेजा गया लॉगिन अस्वीकार कर दिया। इसे प्रदाता के पेज पर क्लेम करें।",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "अगला {time} से",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} खोलें",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "पेज {time} खोला गया। क्या आपको मिला?",
+    "source": "63c667174808"
+  },
+  "claims.result.auth": {
+    "text": "लॉगिन अस्वीकार हुआ",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA, आपकी ज़रूरत",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "क्लेम किया गया",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "त्रुटि",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "क्लेम करने को कुछ नहीं",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "पेज खोला गया",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "बहुत ज़्यादा अनुरोध",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "छोड़ा गया",
+    "source": "12698ce1ea5c"
+  },
+  "claims.tag.done": {
+    "text": "क्लेम किया गया",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "अभी क्लेम करें",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "आपकी ज़रूरत",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "अज्ञात",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "अभी कुछ नहीं",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "दैनिक रिवॉर्ड",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.claimed": {
+    "text": "क्लेम किया गया।",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount} क्लेम किया गया।",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "क्लेम नहीं हुआ: {result}।",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "क्लेम किया गया के रूप में चिह्नित किया।",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "इस बार छोड़ दिया।",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "अभी क्लेम करने को कुछ नहीं है।",
+    "source": "8bc83b534adc"
+  },
+  "claims.trigger.auto": {
+    "text": "ऑटो-क्लेम",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "क्लेम बटन",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "आप",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "पिछले 6 घंटों में नहीं जाँचा गया",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} इंतज़ार में",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "दिन में एक बार (00:00 UTC पर रीसेट)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "महीने में एक बार",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {हर घंटे} one {हर # घंटे} other {हर # घंटे}}",
+    "source": "8d3355c6f918"
   },
   "cleartext.private_hosts": {
     "text": "localhost, एक LAN, link-local या Tailscale IP (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, या IPv6 fc00::/7 या fe80::/10), cashpilot-ui जैसा एक-लेबल वाला नाम, या .local, .lan, .home.arpa, .internal या .ts.net के अंतर्गत कोई नाम",
@@ -7292,8 +7660,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "प्रकार socks5, http या tailscale होना चाहिए",
-    "source": "8b3fd9a59e1b"
+    "text": "प्रकार socks5, http, tailscale या wireguard होना चाहिए",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "अपने VPN प्रदाता से मिली WireGuard फ़ाइल पेस्ट करें, या उसे \"या .conf फ़ाइल चुनें\" में चुनें।",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub इस लाइन में होस्ट और उपयोगकर्ता नाम में फ़र्क नहीं कर पा रहा। इसे URL के रूप में लिखें: socks5://user:password@host:port।",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "होस्ट न तो होस्ट नाम है, न ही IPv4 पता।",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "जिन लाइनों में प्रकार नहीं दिया गया है, उनके लिए प्रकार के रूप में SOCKS5 या HTTP चुनें।",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// प्रॉक्सी समर्थित नहीं है। प्रदाता का SOCKS5 या HTTP पता इस्तेमाल करें।",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "IPv6 पते समर्थित नहीं हैं, क्योंकि टनल IPv4 पर चलता है। प्रदाता का IPv4 पता या होस्ट नाम इस्तेमाल करें।",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "कोई पोर्ट नहीं मिला। लाइन को host:port के रूप में लिखें।",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "इस लाइन में पासवर्ड है, पर उपयोगकर्ता नाम नहीं है।",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "प्रॉक्सी पता पोर्ट पर ख़त्म होता है: उसके बाद कोई पाथ, क्वेरी या फ़्रैगमेंट नहीं होना चाहिए।",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 समर्थित नहीं है। प्रदाता का SOCKS5 पता इस्तेमाल करें।",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "सूची बहुत लंबी है। एक बार में ज़्यादा से ज़्यादा {n} अक्षर पेस्ट करें।",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "सूची में {n} से ज़्यादा प्रॉक्सी हैं। एक बार में ज़्यादा से ज़्यादा {n} जोड़ें।",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "अज्ञात प्रॉक्सी प्रकार। socks5://, socks5h:// या http:// इस्तेमाल करें।",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub यह लाइन नहीं पढ़ पा रहा। host:port, host:port:user:password, user:password@host:port या URL इस्तेमाल करें।",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "इस प्रॉक्सी के टनल में एक दूसरा बदलाव {leftover} s पहले शुरू हुआ था और शायद अभी भी चल रहा है। कुछ मिनट में फिर से कोशिश करें।",
@@ -7651,9 +8075,81 @@
     "text": "app/themes.json: डिफ़ॉल्ट थीमों में से एक होना चाहिए, और id अद्वितीय होनी चाहिए",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "जवाब में रिलीज़ की कोई सूची नहीं",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "जवाब में कोई रिलीज़ टैग नहीं है",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address लाइन में ऐसा पता है जिसका कोई उपयोग नहीं हो सकता (loopback, link-local, multicast या broadcast)। अपने VPN प्रदाता की दी हुई फ़ाइल इस्तेमाल करें।",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint लाइन में होस्ट नाम या IPv4 पता होना चाहिए, फिर कोलन और 1 से 65535 तक का पोर्ट।",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive या तो off होना चाहिए या 0 से 600 तक सेकंड की संख्या।",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} WireGuard कुंजी नहीं है। कुंजी base64 के 44 अक्षरों की होती है और = पर ख़त्म होती है।",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "लाइन {line} न तो किसी सेक्शन का नाम है, न ही Key = value लाइन।",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU 1280 से 1500 तक की संख्या होनी चाहिए।",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard फ़ाइल पेस्ट करें, या उसे \"या .conf फ़ाइल चुनें\" में चुनें।",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint एक IPv6 पता है। टनल IPv4 पर चलता है: अपने VPN प्रदाता से ऐसी फ़ाइल माँगें जिसका endpoint IPv4 पता या होस्ट नाम हो।",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address लाइन में कोई IPv4 पता नहीं है। टनल IPv4 पर चलता है: अपने VPN प्रदाता से ऐसी फ़ाइल माँगें जिसमें यह पता हो।",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs को सारा ट्रैफ़िक टनल से भेजना चाहिए (0.0.0.0/0)। यह फ़ाइल उसका सिर्फ़ एक हिस्सा भेजती है, इसलिए कोई कमाई ऐप आपकी अपनी लाइन से बाहर जा सकता है।",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "फ़ाइल में ठीक एक [Interface] सेक्शन होना चाहिए।",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "फ़ाइल में ठीक एक [Peer] सेक्शन होना चाहिए। अपने VPN प्रदाता के ऐप में एक सर्वर चुनें और उसकी फ़ाइल डाउनलोड करें।",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} वर्कर पर एक कमांड चलाता है। CashPilotClub VPN फ़ाइल से कमांड नहीं चलाता: {key} लाइन हटा दें।",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub {key} ख़ुद सेट करता है: {key} लाइन हटा दें।",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "फ़ाइल {n} बाइट से लंबी है। WireGuard फ़ाइल 1 KB से काफ़ी छोटी होती है: जाँच लें कि आपने सही फ़ाइल चुनी है।",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "लाइन {line} में ऐसी कुंजी है जिसे CashPilotClub नहीं जानता, इसलिए वह अनुमान नहीं लगाता कि यह क्या करती है। लाइन हटा दें या अपने VPN प्रदाता से एक सामान्य WireGuard फ़ाइल माँगें।",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "लाइन {line} में ऐसे सेक्शन का नाम है जो WireGuard में नहीं होता। केवल [Interface] और [Peer] की अनुमति है।",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "यह डिप्लॉय {folder} पर कुछ भी माउंट नहीं करता, जहाँ नोड अपना वॉलेट रखता है। कुछ भी डिप्लॉय नहीं हुआ।",
@@ -7790,6 +8286,10 @@
   "fleet.add.title": {
     "text": "मशीन जोड़ें",
     "source": "a4ebd0524e22"
+  },
+  "fleet.add.via_prefix_html": {
+    "text": "यह पेज एक प्रॉक्सी के पाथ प्रीफ़िक्स के तहत खुला है, जैसे Home Assistant का साइडबार, और कोई वर्कर उस पते का इस्तेमाल नहीं कर सकता। <code>CASHPILOT_UI_URL</code> में इस सर्वर का LAN या Tailscale पता और डैशबोर्ड का अपना पोर्ट डालें, और उस पोर्ट तक पहुँच संभव बनाएँ। Home Assistant में, उसे ऐड-ऑन के Configuration टैब पर खोलें। Docker Compose इंस्टॉल डिफ़ॉल्ट रूप से सिर्फ़ 127.0.0.1 पर सुनता है, इसलिए पहले <code>CASHPILOT_BIND_ADDR</code> सेट करें (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">कैसे</a>)।",
+    "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
     "text": "CashPilot Desktop वाला कंप्यूटर",
@@ -9379,6 +9879,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "एक प्रॉक्सी एक VPN सर्वर है। CashPilotClub फ़ाइल को ख़ुद पढ़ता है और उसकी कमांड कभी नहीं चलाता: PostUp या किसी दूसरे हुक वाली फ़ाइल अस्वीकार की जाती है, और वह फ़ाइल भी जो ट्रैफ़िक का सिर्फ़ एक हिस्सा VPN से भेजती है।",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "होस्ट",
     "source": "4a823118b9ba"
@@ -9390,6 +9898,10 @@
   "fleet.proxy.kept_login": {
     "text": "ख़ाली होने पर बना रहता है, जब तक लॉगिन सर्वर न बदले",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "ख़ाली होने पर बनी रहती है; नई फ़ाइल इसकी जगह ले लेती है",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "प्रकार",
@@ -9403,9 +9915,17 @@
     "text": "TCP और UDP ले जाता है।",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP और UDP ले जाता है, VPN सर्वर तक एन्क्रिप्टेड।",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "लॉगिन सर्वर",
@@ -9538,6 +10058,130 @@
   "fleet.proxy.user_stored": {
     "text": "एक उपयोगकर्ता सहेजा हुआ है।",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN के ज़रिए 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "सहेजा गया: सर्वर {endpoint}, टनल पता {address}, रिज़ॉल्वर {dns}, MTU {mtu}, सर्वर कुंजी {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard फ़ाइल",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "आपका VPN प्रदाता किसी एक सर्वर के लिए जो .conf फ़ाइल देता है उसे पेस्ट करें, या नीचे से चुनें। यह एन्क्रिप्ट करके सहेजी जाती है और फिर कभी नहीं दिखाई जाती।",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "एक WireGuard फ़ाइल सहेजी हुई है।",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "या .conf फ़ाइल चुनें",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# प्रॉक्सी जोड़ें} other {# प्रॉक्सी जोड़ें}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# प्रॉक्सी जोड़ा गया} other {# प्रॉक्सी जोड़े गए}}। इनके ज़रिए कॉपियाँ चलाने से पहले हर एक की जाँच करें।",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "सूची पेस्ट करें",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "सूची जाँचें",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "जाँच",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "प्रकार",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "बिना प्रकार वाली लाइनों का प्रकार",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "लाइन {line} जैसी ही",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "{name} नाम से पहले ही जोड़ा जा चुका है",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "या कोई फ़ाइल पढ़ें",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "हर लाइन में एक प्रॉक्सी: socks5://, socks5h:// या http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, या कॉमा या टैब से अलग किए गए होस्ट, पोर्ट, उपयोगकर्ता और पासवर्ड। # से शुरू होने वाली लाइनें छोड़ दी जाती हैं।",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "आपके प्रॉक्सी विक्रेता ने जो सूची दी है उसे पेस्ट करें, या किसी दूसरे टूल की proxies.txt। CashPilotClub पहले हर लाइन जाँचता है और आपकी पुष्टि तक कुछ नहीं जोड़ता।",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "कोई नहीं",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "जोड़ने के लिए कुछ नहीं",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "नाम",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "हर प्रॉक्सी का नाम यही रखा जाता है, उसके बाद एक संख्या: isp 1, isp 2। ख़ाली छोड़ने पर हर प्रॉक्सी का नाम उसके होस्ट और पोर्ट पर रखा जाता है।",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "तैयार",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "उपयोगकर्ता और पासवर्ड एन्क्रिप्ट करके सहेजे जाते हैं और फिर कभी नहीं दिखाए जाते।",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "सेट है",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "सूची के हर प्रॉक्सी के लिए",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} तैयार, {dup} पहले से मौजूद, {bad} ठीक करने हैं।",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "कुछ सेवाएँ अपनी शर्तों में प्रॉक्सी और VPN की मनाही करती हैं। CashPilotClub उनकी कॉपियाँ बनाने से मना करता है, और जो सेवाएँ आपका खाता निलंबित कर सकती हैं, उनके लिए आपसे खाते का जोखिम स्वीकार करने को कहता है।",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "प्रॉक्सी",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "कई प्रॉक्सी जोड़ें",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "इसे यहाँ फ़्लीट से हटा दिया जाता है और यह रिपोर्ट करना बंद कर देता है। यह अपने-आप फिर से नहीं जुड़ता: उस कंप्यूटर पर सेटिंग्स खोलें, 'सब कुछ यहीं चलाएँ' चुनें, फिर 'मेरे CashPilot से जुड़ें' चुनें।",
@@ -10936,8 +11580,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "साइन अप लिंक में एक रेफरल कोड हो सकता है जो बिना किसी अतिरिक्त लागत के CashPilot का समर्थन करता है। हर रेफरल लिंक के साथ एक साधारण लिंक भी है।",
-    "source": "c3767ade47c9"
+    "text": "साइन अप लिंक में एक रेफरल कोड हो सकता है जो बिना किसी अतिरिक्त लागत के CashPilot का समर्थन करता है।",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "ग्रेड {grade}",
@@ -11184,8 +11828,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "ये सेवाएँ डिस्क पर नोड पहचान, keystore या वॉलेट रखती हैं, और किसी और के पास इसकी कॉपी नहीं होती। CashPilot इन वॉल्यूम को हटाने से मना करता है, लेकिन उन्हें मिटाई गई डिस्क, फिर से बनाई गई मशीन या <code>docker volume rm</code> से नहीं बचा सकता। कहीं और एक कॉपी रखें, फिर हर मशीन को बैकअप हो चुकी के रूप में चिह्नित करें। वॉल्यूम बदलने पर, और छह महीने बाद, यह पेज फिर से पूछता है। <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">पुनर्स्थापित कैसे करें</a>, या <a href=\"/settings#set-restore\">सेटिंग्स से पुनर्स्थापित करें</a>।",
-    "source": "0ea0f2fe135a"
+    "text": "ये सेवाएँ डिस्क पर नोड पहचान, keystore या वॉलेट रखती हैं, और किसी और के पास इसकी कॉपी नहीं होती। CashPilot इन वॉल्यूम को हटाने से मना करता है, लेकिन उन्हें मिटाई गई डिस्क, फिर से बनाई गई मशीन या <code>docker volume rm</code> से नहीं बचा सकता। कहीं और एक कॉपी रखें, फिर हर मशीन को बैकअप हो चुकी के रूप में चिह्नित करें। वॉल्यूम बदलने पर, और छह महीने बाद, यह पेज फिर से पूछता है। <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">पुनर्स्थापित कैसे करें</a>, या <a href=\"{base}/settings#set-restore\">सेटिंग्स से पुनर्स्थापित करें</a>।",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "इनका बैकअप लें",
@@ -11352,8 +11996,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "इन फ़ाइलों के लिए क्रिप्टो टैक्स टूल, कुछ छूट के साथ: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">टूल और छूट</a>।",
-    "source": "bbf7b6daccfb"
+    "text": "इस फ़ाइल के लिए क्रिप्टो टैक्स टूल: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (कोड <code>CRYPTOTAX10</code> से 10% छूट), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (कोड <code>G962413</code> से 10% छूट) और <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">अन्य</a>। रेफ़रल लिंक: सशुल्क प्लान पर CashPilotClub को कमीशन मिलता है, इससे आपको कोई अतिरिक्त ख़र्च नहीं होता।",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "कैटलॉग की हर सेवा, उसे चलाने वाली मशीनें और वह पता जिस पर वह भुगतान करती है। <em>किस पर चलता है</em> हर मशीन की अपनी रिपोर्ट से आता है, इससे नहीं कि CashPilot ने कभी क्या डिप्लॉय किया था। पते उस spec से पढ़े जाते हैं जिससे हर मशीन <em>असल में डिप्लॉय</em> हुई थी, या जब पता कंटेनर के अंदर सेट हो तो चल रहे कंटेनर से, इसलिए यहाँ आप जो देखते हैं वही आपकी मशीनें सच में इस्तेमाल कर रही हैं। जो सेवाएँ आपने डिप्लॉय नहीं कीं, वे नीचे समेटी हुई हैं: यह जानने का समय कि किसी सेवा को वॉलेट चाहिए, उसे डिप्लॉय करने से <em>पहले</em> है।",
@@ -11667,6 +12311,10 @@
     "text": "उपयोगकर्ता",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard फ़ाइल",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "इस होस्ट पर LAN सुरक्षा घेरा पूरा नहीं है, इसलिए जब तक वर्कर इसे बहाल नहीं करता, नोड रुका रहता है",
     "source": "c1feb875836a"
@@ -11851,6 +12499,10 @@
     "text": "दो वर्करों का नाम {name} है। एक का नाम बदलें, ताकि Secure VM पहचान सके कि कौन-सा कंप्यूटर उसका होस्ट है।",
     "source": "34e8f02bdb7d"
   },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM, Home Assistant के ज़रिए UI तक नहीं पहुँच सकती। इंस्टॉल कमांड पाने के लिए CashPilotClub को उसके अपने पते (डिफ़ॉल्ट रूप से पोर्ट 8080) पर खोलें।",
+    "source": "f24202e6b001"
+  },
   "secure_vm.docs": {
     "text": "Secure VM कैसे काम करती है",
     "source": "32dc3fc87f22"
@@ -11943,13 +12595,13 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "साधारण लिंक उपयोग करें",
-    "source": "c2c166d3b1f9"
+  "settings.about.api_link": {
+    "text": "API संदर्भ",
+    "source": "484ee9bb6e51"
   },
-  "service_detail.plain_link_title": {
-    "text": "रेफ़रल कोड के बिना प्रदाता की वेबसाइट खोलें",
-    "source": "799ad0268d41"
+  "settings.about.api_note": {
+    "text": "सभी एंडपॉइंट, और वह OpenAPI स्कीमा जिसे स्क्रिप्ट एडमिन API कुंजी से प्राप्त करती हैं।",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "और जानें: अपडेट बटन क्या करता है",
@@ -11962,6 +12614,30 @@
   "settings.about.sum": {
     "text": "हर सर्वर पर चल रहा संस्करण, और एक बटन जो उसे आपके लिए अपडेट करता है।",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "क्या आपको CashPilotClub पसंद है? इसे <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> या <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a> पर सहयोग दें।",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "अगर आप CashPilotClub का समर्थन करते हैं, तो आपको भेजी गई कुंजी यहाँ चिपकाएँ। यह इस पेज पर सिर्फ़ एक धन्यवाद चिह्न जोड़ती है। CashPilotClub में कुछ भी इसके बिना बंद नहीं है, और यह सर्वर इसे ऑफ़लाइन जाँचता है।",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "आपकी कुंजी",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "कुंजी हटाएँ",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "कुंजी सहेजें",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "सपोर्टर कुंजी",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "परिचय और अपडेट",
@@ -12524,8 +13200,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "money4band, CashFactory या InternetIncome से आ रहे हैं? अपनी सेटिंग्स फिर से लिखने के बजाय <a href=\"/import\">उन्हें यहाँ लाएँ</a>।",
-    "source": "88f175d3c7cf"
+    "text": "money4band, CashFactory या InternetIncome से आ रहे हैं? अपनी सेटिंग्स फिर से लिखने के बजाय <a href=\"{base}/import\">उन्हें यहाँ लाएँ</a>।",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "एक या ज़्यादा चुनें। अगला चरण उनसे मेल खाने वाली सेवाओं की सूची दिखाता है।",
@@ -12956,8 +13632,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "यह सेवा अपना ट्रैफ़िक UDP पर भेजती है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड का उपयोग करें।",
-    "source": "b6571eb4920c"
+    "text": "यह सेवा अपना ट्रैफ़िक UDP पर भेजती है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड या WireGuard VPN का उपयोग करें।",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "प्रॉक्सी कॉपी का वॉल्यूम उसका अपना होना चाहिए (नाम …-p{proxy_id}), सीधी सेवा का कभी नहीं",

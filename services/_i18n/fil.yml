@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Mababa sa BEACON-only mode (papalabas lang, walang papasok na port). Binubuksan ng RELAY mode ang mga port 53, 80, 443 at 2268 at nagsisilbi ng CDN traffic, kaya tinatanggihan ito ng CashPilot."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "I-register ang bawat BEACON sa app.blockcast.network gamit ang Hardware ID at Challenge Key na ipinapakita ng `blockcastd init`. Nagsisimula ang points pagkatapos ng 24 oras online."
-  source: "51c8a4248e24"
+  text: "I-register ang bawat BEACON sa https://app.blockcast.network/?referral-code=GQ5pYd gamit ang Hardware ID at Challenge Key na ipinapakita ng `blockcastd init`. Nagsisimula ang points pagkatapos ng 24 oras online."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "Nakalista sa dokumentasyon ng BEACON na malapit na ang rewards, at walang ibinibigay na paraan o iskedyul ng cash-out."
   source: "72e4c2cc9d27"
@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Naglalathala ang Blockcast ng Docker image at Compose file para sa BEACON node nito."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Ang Bytebenefit ay isang bandwidth-sharing na serbisyo na nagbabayad sa PayPal at cryptocurrency. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client. Nasa bytebenefit.io ang serbisyo -- tinalikuran na ang lumang bytebenefit.com domain at naka-park ito sa isang marketplace, kaya minsan itong minarkahang patay dito.\n"
-  source: "09cc1e5dcca5"
+  text: "Ang Bytebenefit ay isang bandwidth-sharing na serbisyo na nagbabayad sa PayPal at cryptocurrency. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Bandwidth sharing - PayPal/cryptocurrency payout, desktop/Android app"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "Walang available na Docker image. Windows desktop at Android app lang."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "Pinangangalanan ng ByteBenefit ang Saler Pte. Ltd. bilang operator nito."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Hinahayaan ka ng Bytelixir na kumita ng passive income sa pag-share ng hindi mo nagagamit na internet bandwidth. Windows at Android lang ang suportado — sinasabi ng opisyal na FAQ na walang planong Linux o Docker client, hindi suportado ang iOS, at walang macOS. Malaki ang epekto ng lokasyon sa kita. May web dashboard sa dash.bytelixir.com para sa pagsubaybay. Walang available na Docker image.\n"
-  source: "2ec58eb10494"
+  text: "Hinahayaan ka ng Bytelixir na kumita ng passive income sa pag-share ng hindi mo nagagamit na internet bandwidth. Windows at Android lang ang suportado — sinasabi ng opisyal na FAQ na walang planong Linux o Docker client, hindi suportado ang iOS, at walang macOS. Malaki ang epekto ng lokasyon sa kita. Subaybayan ang kita sa dashboard ng Bytelixir. Walang available na Docker image.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Bandwidth sharing - Windows + Android lang"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF Token"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Mag-log in sa <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>, pindutin ang F12 → Application → buksan ang <b>Cookies</b> sa kaliwang sidebar → i-click ang sub-item na <code>https://dash.bytelixir.com</code> → sa listahan ng cookie sa kanan, hanapin ang <code>bytelixir_session</code> → kopyahin ang Value nito (isang mahabang JWT na nagsisimula sa eyJ)"
-  source: "e555d739498a"
+  text: "Mag-log in sa dashboard ng Bytelixir, pindutin ang F12 → Application → buksan ang <b>Cookies</b> sa kaliwang sidebar → i-click ang entry para sa site ng Bytelixir → sa listahan ng cookie sa kanan, hanapin ang <code>bytelixir_session</code> → kopyahin ang Value nito (isang mahabang JWT na nagsisimula sa eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "Parehong lokasyon (Cookies → <code>https://dash.bytelixir.com</code>) → hanapin ang cookie na <code>remember_web_...</code> → kopyahin ang Value nito (opsyonal, pinapahaba ang buhay ng session)"
-  source: "af3d0da7126a"
+  text: "Parehong lokasyon (Cookies → ang entry para sa site ng Bytelixir) → hanapin ang cookie na <code>remember_web_...</code> → kopyahin ang Value nito (opsyonal, pinapahaba ang buhay ng session)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Parehong lokasyon → hanapin ang <code>XSRF-TOKEN</code> → kopyahin ang Value nito (opsyonal)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "Hawak ng Bytelixir ang balanse; ita-type ang wallet address sa bawat payout request, at hindi ito kailanman sine-save sa container."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Mag-log in sa <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>nang naka-tick ang Remember Me</b>, pindutin ang F12 → Application → buksan ang <b>Cookies</b> sa kaliwang sidebar → i-click ang <code>https://dash.bytelixir.com</code>, pagkatapos ay kopyahin ang tatlong value: <b>bytelixir_session</b>, <b>remember_web_…</b> (ang mahaba na nagsisimula sa prefix na iyon) at <b>XSRF-TOKEN</b>. Ang session cookie lang ay mag-e-expire mga dalawang oras matapos mo itong kopyahin, kaya titigil ang pagkolekta sa hapon ding iyon; isang taon ang tagal ng remember_web cookie at ito ang nagpapanatiling gumagana nito."
-  source: "5a3362c1c9fa"
+  text: "Mag-log in sa dashboard ng Bytelixir <b>nang naka-tick ang Remember Me</b>, pindutin ang F12 → Application → buksan ang <b>Cookies</b> sa kaliwang sidebar → i-click ang entry para sa site ng Bytelixir, pagkatapos ay kopyahin ang tatlong value: <b>bytelixir_session</b>, <b>remember_web_…</b> (ang mahaba na nagsisimula sa prefix na iyon) at <b>XSRF-TOKEN</b>. Ang session cookie lang ay mag-e-expire mga dalawang oras matapos mo itong kopyahin, kaya titigil ang pagkolekta sa hapon ding iyon; isang taon ang tagal ng remember_web cookie at ito ang nagpapanatiling gumagana nito."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% ng kanilang kita habambuhay"
   source: "04db04d249f2"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "20% ng mga panghabambuhay na reward ng mga taong ni-refer mo, 10% ng mga panghabambuhay na reward ng mga taong ni-refer nila, at 5% ng mga reward mula sa susunod na antas. Ayon sa DAWN, maaaring magbago ang mga porsiyentong ito."
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Ayon sa mga termino ng Dawn, walang garantisadong paraan para ma-redeem ang mga validator point o para magkaroon ng token distribution."
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Node UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Ang iyong EarnApp node ID: sdk-node- na sinusundan ng 32 lowercase hex character, gaya ng ipinapakita ng 'earnapp showid'. Pagkatapos mag-deploy, i-link ito nang isang beses sa pagbukas ng https://earnapp.com/r/ na sinusundan ng UUID na ito habang naka-sign in sa EarnApp; kumikita ang node na hindi naka-link, pero walang napupunta sa balanse mo"
-  source: "8338c981f36e"
+  text: "Node ID mula sa 'earnapp showid' (sdk-node- na sinusundan ng 32 lowercase na hexadecimal character). Pagkatapos mag-deploy, mag-sign in sa EarnApp at buksan ang address para i-link ang device mula sa log ng container. Kung hindi mo makita ang address, hilingin sa may-ari ng CashPilot na i-link ang node. Papasok sa balanse mo ang kita kapag na-link na ang node."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "Paulit-ulit na hindi maabot ng EarnApp ang mga server nito at nagre-restart, kaya kaunti o walang kinikita. I-restart ang kopyang ito; kung patuloy itong nangyayari, tingnan ang internet connection ng makinang ito."
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "Hawak ng EarnApp ang balanse; nire-redeem sa Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Mag-log in sa <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, pindutin ang F12 → Application → Cookies, kopyahin ang value ng <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Mag-log in sa dashboard ng EarnApp, pindutin ang F12 → Application → Cookies, kopyahin ang value ng <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10% ng kanilang kita habambuhay, binabayaran nang dagdag sa kita nila"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API Key"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Mag-log in sa <a href=\"https://app.earn.fm\">app.earn.fm</a> → i-click ang profile icon mo (kanang itaas) → Account Settings → kopyahin ang API Key (UUID format)"
-  source: "ffda6d89eec7"
+  text: "Mag-log in sa dashboard ng Earn.fm → i-click ang profile icon mo (kanang itaas) → Account Settings → kopyahin ang API Key (UUID format)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Medyo bagong platform. Nag-iiba ang kita ayon sa lokasyon at available na bandwidth."
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "Hawak ng Earn.fm ang balanse; iwi-withdraw kapag hiniling."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong Earn.fm account (pareho sa login sa <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Gamitin ang email at password ng iyong Earn.fm account."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% ng kanilang kita habambuhay"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% ng kinikita ng bawat ni-refer mo, habambuhay, at 5% mula sa mga ni-refer nila; dagdag itong binabayaran ng eBesucher"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Pinapayagan ng mga termino ang eBesucher na i-freeze ang kita o bawiin ang mga bayad na credit kung may makita itong paglabag sa patakaran."
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Access Token"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Mag-log in sa <a href=\"https://app.grass.io\">app.grass.io</a>, pindutin ang F12 → Application → Local Storage → i-click ang <code>https://app.grass.io</code> → kopyahin ang value ng <code>token</code>"
-  source: "635dbccffc75"
+  text: "Mag-log in sa dashboard ng Grass, pindutin ang F12 → Application → Local Storage → i-click ang entry para sa site ng Grass → kopyahin ang value ng <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Ang Grass Points ang batayan ng bahagi mo sa mga pana-panahong reward. Kumita ng points gamit ang browser extension o app."
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "Airdrop batay sa epoch"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Dumarating ang mga reward bilang pana-panahong distribution na kini-claim sa Grass dashboard. Ang Stage 2 distribution (aktibidad mula Oktubre 2024 hanggang Hunyo 2026) ay binabayaran sa USDC: i-claim ito sa app.grass.io/dashboard nang hindi lalampas sa 22 Enero 2027, o mas maaga kung ma-claim na muna ang lahat ng allocation. Itinatabi ng Grass ang mga reward na hindi na-claim."
-  source: "b46ff0a210b4"
+  text: "Dumarating ang mga reward bilang pana-panahong distribution na kini-claim sa Grass dashboard. Ang Stage 2 distribution (aktibidad mula Oktubre 2024 hanggang Hunyo 2026) ay binabayaran sa USDC: i-claim ito sa dashboard ng Grass nang hindi lalampas sa 22 Enero 2027, o mas maaga kung ma-claim na muna ang lahat ng allocation. Itinatabi ng Grass ang mga reward na hindi na-claim."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "Naiipon ang points. I-claim ang USDC ng Stage 2 sa dashboard ng Grass. GRASS ang ginamit sa mga naunang distribusyon."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Mag-log in sa <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, pindutin ang F12 → Application → Local Storage, kopyahin ang value ng <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Mag-log in sa dashboard ng Grass, pindutin ang F12 → Application → Local Storage, kopyahin ang value ng <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% ng uptime points ng mga direktang referral, 10% sa ikalawang level, 5% sa ikatlo"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Itinatabi ng Grass ang bawat Stage 2 allocation na hindi na-claim hanggang 22 Ene 2027, at puwedeng magsara nang mas maaga ang window kapag na-claim na ang lahat ng allocation."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Mag-sign in sa app.grass.io gamit ang account na ginamit mo sa Stage 2, i-activate ang Grass Wallet, buksan ang tab na Allocation at kumpirmahin. Sa app.grass.io ka lang mag-claim. Walang Stage 2 points? I-mute ang paalalang ito."
-  source: "f8719e8c31fc"
+  text: "Mag-sign in sa dashboard ng Grass gamit ang account na ginamit mo sa Stage 2, i-activate ang Grass Wallet, buksan ang tab na Allocation at kumpirmahin. Sa app.grass.io ka lang mag-claim. Walang Stage 2 points? I-mute ang paalalang ito."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Bandwidth para sa web scraping. Pinapadaan ng Grass sa iyong residential na koneksyon ang mga pampublikong web-scraping request para bumuo ng mga dataset para sa AI training."
   source: "da10595ee245"
@@ -953,8 +968,8 @@ grass.rating.pros.3.text:
   text: "Ang Grass OpCo Ltd. ang pinangalanang legal entity ng app."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Ang Helium ay isang matatag nang decentralized wireless network. Dati itong mga LoRaWAN hotspot, ngayon ay umabot na sa 5G. Kailangan ng dedikadong hardware ($500+). Kumikita ng HNT/MOBILE token. Malaki na ang ibinaba ng ROI - karaniwang $4-8/buwan.\n"
-  source: "18a56f04dce4"
+  text: "Ang Helium ay isang matatag nang decentralized wireless network. Dati itong mga LoRaWAN hotspot, ngayon ay umabot na sa 5G. Kailangan ng dedikadong hardware ($500+). Kumikita ng HNT/MOBILE token. Malaki na ang ibinaba ng ROI.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Decentralized wireless network - kailangan ng hardware, HNT token"
   source: "d0736e0a0920"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "Hawak ng Honeygain ang balanse; iwi-withdraw kapag hiniling."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong Honeygain account (pareho sa <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Gamitin ang email at password ng iyong Honeygain account."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% sa Honeygain mode"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Enrollment key"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Mag-sign in sa <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (kumpirmahin muna ang email mo), punan ang <b>Enrollment keys</b> at i-click ang Create. Nagsisimula ang key sa <code>ipk_</code> at isang beses lang itong ipinapakita. Puwedeng mag-link ng ilang makina ang isang key; gumagamit ang bawat container ng isa sa mga gamit nito. Binabasa lang ang key sa unang pag-start, at nananatili ang sign-in sa volume pagkatapos noon. Kailangan ng account? Mag-sign up sa <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "Kumpirmahin muna ang email mo, saka mag-sign in sa dashboard ng IdlePay. Buksan ang Mga Device, punan ang <b>Enrollment keys</b> at i-click ang Create. Nagsisimula ang key sa <code>ipk_</code> at isang beses lang itong ipinapakita. Puwedeng mag-link ng ilang makina ang isang key; gumagamit ang bawat container ng isa sa mga gamit nito. Binabasa lang ang key sa unang pag-start, at nananatili ang sign-in sa volume pagkatapos noon. Kailangan ng account? Mag-sign up sa <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Gumawa ng enrollment key sa ilalim ng Devices sa dashboard ng IdlePay. Kailangan ng bawat makina ang sarili nitong volume: kapag kinopya ang volume sa ibang makina, lalabas ang parehong device token mula sa dalawang IP, na mamarkahan ng IdlePay bilang cloned token."
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "Balanseng hawak ng IdlePay; wini-withdraw sa USDT kapag hiniling. Pinipili ang chain sa bawat withdrawal."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong IdlePay account (pareho sa <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Hindi suportado ng collector ang two-factor sign-in. Kailangan ng account? Mag-sign up sa <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Gamitin ang email at password ng iyong IdlePay account. Hindi suportado ng collector ang two-factor sign-in."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% ng kinikita ng referee, binabayaran ng IdlePay bilang dagdag, walang petsa ng pagtatapos, kapag tig-$1 na ang kinita ng 3 referee"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Walang dagdag; hindi kailanman binabawasan ng bonus ang kinikita ng referee"
-  source: "b6b6374e2363"
+  text: "Walang sign-up bonus; hindi kailanman binabawasan ng bahagi ng nag-refer ang kinikita ng ni-refer"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "Tinatanggap ng IdlePay ang mga datacenter at VPS na address sa $0.05/GB, kalahati ng rate sa bahay, at may mas kaunting traffic. Ipinagbabawal ng mga patakaran nito ang pagpapanggap na pambahay ang isang datacenter na address."
   source: "9eca7f46cada"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "Natapos ang bawat isa sa huling limang VPN session ng node sa ${WORKER_NAME} matapos ang mga isang minuto nang walang nailipat na data, kaya walang kinikita ito kahit mukhang online. Malamang na sanhi ang router sa harap ng ${WORKER_NAME}: kapag may packet na mula sa labas na nakaabot sa isang port, binabago nito ang source port ng mga susunod na sagot ng node mula sa port na iyon, at nagsisimula ang bawat session sa ganoong packet (ang sariling port check ng node), kaya itinatapon ng mga buyer ang mga sagot ng node. Hindi nakakatulong ang mas malawak na saklaw ng port. Tingnan ang test at ang mga solusyon sa gabay: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Mawawala ito kapag may session na nakapagdala ng data."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Kita sa MYST token. Mas malaki nang husto ang kita ng mga residential IP. Nasa port 4449 ang WebUI ng node para sa pamamahala, at bilang default ay inilalathala lang ito sa makinang pinagtatakbuhan nito (127.0.0.1); mula sa ibang makina, magbukas muna ng SSH tunnel (ssh -L 14449:127.0.0.1:4449 na sinusundan ng address ng makina ng node, pagkatapos ay buksan ang http://127.0.0.1:14449; local port 14449 para hindi ito bumangga sa node sa sarili mong makina), o magdagdag ng address sa UI_ADDRESS (tingnan ang WebUI address sa Mysterium guide). Tinatanggap ang VPS. Lubos na inirerekomenda ang port forwarding ng UDP 23000-23029 (ang default ng UDP_PORTS) -- kung wala ito, magkakaroon ng Strict NAT status ang mga node at maraming VPN session ang papalya, na malaki ang bawas sa kita. Mahalaga: pagkatapos ng unang takbo, itakda ang iyong beneficiary (settlement) wallet sa WebUI o CLI ng node para tumugma sa iyong mystnodes.com account -- ito ang nagli-link ng on-chain na kita sa iyong cloud dashboard."
-  source: "d969069dbae3"
+  text: "Kita sa MYST token. Mas malaki nang husto ang kita ng mga residential IP. Nasa port 4449 ang WebUI ng node para sa pamamahala, at bilang default ay inilalathala lang ito sa makinang pinagtatakbuhan nito (127.0.0.1); mula sa ibang makina, magbukas muna ng SSH tunnel (ssh -L 14449:127.0.0.1:4449 na sinusundan ng address ng makina ng node, pagkatapos ay buksan ang http://127.0.0.1:14449; local port 14449 para hindi ito bumangga sa node sa sarili mong makina), o magdagdag ng address sa UI_ADDRESS (tingnan ang WebUI address sa Mysterium guide). Tinatanggap ang VPS. Lubos na inirerekomenda ang port forwarding ng UDP 23000-23029 (ang default ng UDP_PORTS) -- kung wala ito, magkakaroon ng Strict NAT status ang mga node at maraming VPN session ang papalya, na malaki ang bawas sa kita. Mahalaga: pagkatapos ng unang takbo, itakda ang iyong beneficiary (settlement) wallet sa WebUI o CLI ng node para tumugma sa iyong MystNodes account -- ito ang nagli-link ng on-chain na kita sa iyong cloud dashboard."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,14 +2228,14 @@ mysterium.payout.notes:
   text: "Itinatakda ang beneficiary wallet PAGKATAPOS mag-deploy, sa TequilAPI o sa WebUI ng node -- hindi sa env var, kaya hindi ito mababasa mula sa container spec."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong MystNodes account (pareho sa <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Gamitin ang email at password ng iyong MystNodes account."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
-  text: "5 MYST kada kaibigang kumita ng 5 MYST ang node (residential IP lang)"
-  source: "5b851641f2a7"
+  text: "1% hanggang 5% ng buwanang kita ng mga kwalipikado mong kaibigan, depende sa level (kwalipikado ang kaibigan kapag 14 na araw na naka-online sa buwan; residential IP lang)"
+  source: "0988f6e5e5c1"
 mysterium.referral.bonus.referee:
-  text: "5 MYST kapag kumita na ang node mo ng unang 5 MYST nito (residential IP, node na na-claim sa mystnodes.com)"
-  source: "0368a5944c49"
+  text: "5% bonus sa kita mo sa unang buwan (residential IP lang)"
+  source: "bddc58b45dea"
 mysterium.obligations.claim-monthly-rewards-pool.title:
   text: "I-claim ang MystNodes reward noong nakaraang buwan"
   source: "2d467a0c60a5"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Buksan ang Nodepay app at kumpletuhin ang daily check-in."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Sa kasalukuyang dokumentasyon ng Nodepay, nakatali ang signal rewards sa aktibong kontribusyon gaya ng pagsagot sa mga prompt at pag-share ng mga signal."
   source: "dd770aea7b63"
@@ -2414,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Kailangang gumawa ng wallet sa reward setup ng app. Walang identity check na nakalista sa dokumentadong proseso."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Ang Nosana ay isang decentralized GPU compute marketplace na binuo sa Solana. Ikinokonekta nito ang mga may-ari ng GPU sa demand para sa AI workload, at nagbabayad sa NOS token. Kumikita ang RTX 3060 ng humigit-kumulang $0.048/oras. Nakatuon ang platform sa mga AI inference workload at ginagamit ang Solana blockchain para sa job scheduling at payment settlement. Nagpapatakbo ang mga node ng mga containerized workload sa pamamagitan ng Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Ang Nosana ay isang decentralized GPU compute marketplace na binuo sa Solana. Ikinokonekta nito ang mga may-ari ng GPU sa demand para sa AI workload, at nagbabayad sa NOS token. Nakatuon ang platform sa mga AI inference workload at ginagamit ang Solana blockchain para sa job scheduling at payment settlement. Nagpapatakbo ang mga node ng mga containerized workload sa pamamagitan ng Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "GPU compute sa Solana - NOS token, RTX 3060 ~$0.048/oras"
-  source: "317724b762f3"
+  text: "GPU compute sa Solana - NOS token"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/oras, mas malaki ang kita ng mas mataas na klase ng GPU. Nakadepende ang kita sa dami ng job at sa modelo ng GPU. Kailangan ng NVIDIA GPU, Linux, Docker at Nosana CLI. Bayad sa NOS token sa Solana."
-  source: "77a9ba8e9b73"
+  text: "Nakadepende ang kita sa dami ng job at sa modelo ng GPU. Kailangan ng NVIDIA GPU, Linux, Docker at Nosana CLI. Bayad sa NOS token sa Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Kada natapos na job"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "Mag-log in sa <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → i-click ang Setup sa sidebar → ipinapakita ang iyong CID sa Docker command"
-  source: "98b278da2ff7"
+  text: "Mag-log in sa dashboard ng PacketStream → i-click ang Setup sa sidebar → ipinapakita ang iyong CID sa Docker command"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "Tinatanggihan ng PacketStream ang IP address ng kopyang ito dahil hindi ito residential, kaya walang kinikita. Patakbuhin ito sa makinang home line ang internet connection, o alisin ang kopyang ito."
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "Hawak ng PacketStream ang balanse; iwi-withdraw kapag hiniling."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Mag-log in sa <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, pindutin ang F12 → Application → Cookies, kopyahin ang value ng cookie na <b>auth</b> (isa itong JWT)."
-  source: "15bae9d455f5"
+  text: "Mag-log in sa dashboard ng PacketStream, pindutin ang F12 → Application → Cookies, kopyahin ang value ng cookie na <b>auth</b> (isa itong JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% ng kanilang kita sa bandwidth (limited-time na Packeter bonus)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "Pinapayagan ng mga termino ang Passive App na kanselahin ang naipong kita dahil sa hindi tumpak, luma o kulang na impormasyon ng account."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Pinapangalanan ng mga termino ang PassiveApp.com bilang contracting party at walang ibinibigay na legal na pangalan ng kumpanya."
-  source: "d3b93a773e98"
+  text: "Domain name lang ang ginagamit sa mga tuntunin para tukuyin ang operator. Walang pangalan ng kumpanya."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Puwedeng kanselahin ng Passive App ang naipong kita kung sinuspinde o isinara nito ang isang account dahil sa impormasyong itinuturing nitong hindi tumpak, luma o kulang."
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "Ang ProxyBase ay isang bandwidth-sharing platform na nagbabayad sa mga user sa cryptocurrency para sa pag-share ng hindi nila nagagamit na internet connection. Ia-authenticate mo ang peer client gamit ang Access Token mula sa iyong dashboard. Pinakamalaki ang kita ng mga residential IP, pero suportado rin ang mga datacenter IP. Opisyal na multi-arch Docker image (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - bandwidth sharing, crypto payout, Access Token na auth. Walang ginagawang wallet"
-  source: "5224bb16fee4"
+  text: "ProxyBase - bandwidth sharing, crypto payout, Access Token na auth. Walang ginagawang wallet"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "Pangalan ng Device"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "Mag-log in sa <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → kopyahin ang iyong Access Token (ipinapakita sa Docker command sa setup page)"
-  source: "3571c2e99729"
+  text: "Mag-log in sa dashboard ng ProxyBase → kopyahin ang iyong Access Token (ipinapakita sa Docker command sa setup page)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Kahit anong pangalan (walang espasyo) para makilala ang device na ito sa iyong ProxyBase dashboard"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Naiipon ang kita sa ACCOUNT ng ProxyBase na may-ari ng Access Token, at iwi-withdraw mula sa dashboard kapag hiniling. Walang hawak na wallet ang peer client at walang state na itinatabi ang container -- walang laman ang docker.volumes. Huwag itong ipagkamali sa proxybase-xyz (ProxyBase Markets, parehong organisasyon), na talagang nagmi-mint ng local wallet at idinedeklara itong critical volume."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "Nagpalit ng peer client ang ProxyBase noong 2026 at isinara ang lumang backend, kaya patuloy na tumakbo ang mga container sa lumang image pero tumigil sa pagkita."
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "Ang ProxyBase Markets ay isang SOCKS5 proxy marketplace na ginawa para sa mga AI agent. Nagpapatakbo ang mga seller ng magaan na Rust CLI daemon na kumokonekta sa pamamagitan ng WebSocket para ipasa ang traffic ng buyer sa kanilang internet connection, at kumikita ng USDC sa Tempo Chain kada GB na naibenta. Suportado ang direct (sariling bandwidth) at upstream (muling pagbenta ng external proxy) na mode na may auto-reconnect. Bumibili ang mga buyer ng proxy session ayon sa bansa, ISP at bandwidth. Dumadaloy ang bayad sa Machine Payments Protocol (MPP) sa Tempo Chain. Para sa mga buyer ang referral link: ang buyer na magbubukas ng console gamit ito ay makakakuha ng dagdag na 10% sa una niyang deposito.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - SOCKS5 marketplace para sa mga AI agent, USDC payout. Gumagawa ng wallet na ang volume ang may hawak ng nag-iisang kopya ng key"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - SOCKS5 marketplace para sa mga AI agent, USDC payout. Gumagawa ng wallet na ang volume ang may hawak ng nag-iisang kopya ng key"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Backend API URL"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "User ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Mag-log in sa <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → ipinapakita ang iyong User ID sa main dashboard page katabi ng iyong email. Kailangan ng account? Mag-sign up gamit ang <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "Mag-log in sa dashboard ng ProxyLite → ipinapakita ang iyong User ID sa main dashboard page katabi ng iyong email. Kailangan ng account? Mag-sign up gamit ang <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter na koneksyon sa mas mababang rate."
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "Natatanging 64-character na hex ID kada device. Gumawa nito gamit ang: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Mag-log in sa <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → ipinapakita ang API Key sa main dashboard page (awtomatikong irerehistro ang device kung ibibigay mo ito). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "Mag-log in sa dashboard ng ProxyRack → ipinapakita ang API Key sa main dashboard page (awtomatikong irerehistro ang device kung ibibigay mo ito). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Madaling tandaang pangalan para sa device sa dashboard"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "Hawak ng ProxyRack ang balanse; iwi-withdraw kapag hiniling."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Mag-log in sa <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, pindutin ang F12 → Network, maghanap ng kahit anong API request at kopyahin ang value ng header na <b>Api-Key</b>. Kailangan ng account? Mag-sign up gamit ang <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Mag-log in sa dashboard ng ProxyRack, pindutin ang F12 → Network, maghanap ng kahit anong API request at kopyahin ang value ng header na <b>Api-Key</b>."
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Dinodokumento ng Proxyrack ang limitasyong 500 device kada ACCOUNT at walang limitasyon kada IP. Tinatanggap ang mga datacentre IP pero inililipat sa mas mababang rate."
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Ang email ng iyong Repocket account"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ang iyong Repocket API key — mag-log in sa <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> at kopyahin ang API key na ipinapakita sa ilalim ng \"Use this API key with Docker\" sa Bandwidth sharing page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "Ang iyong Repocket API key — mag-log in sa dashboard ng Repocket at kopyahin ang API key na ipinapakita sa ilalim ng \"Use this API key with Docker\" sa Bandwidth sharing page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter IP pero sa mas mababang rate."
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "Hawak ng Repocket ang balanse; iwi-withdraw kapag hiniling."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong Repocket account (pareho sa <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Kailangan ng account? Mag-sign up gamit ang <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Gamitin ang email at password ng iyong Repocket account."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 kapag kumita na ng $7 ang ni-refer, pagkatapos ay 5% ng kanilang kita habambuhay"
   source: "cac3b7365190"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Storage directory"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "BIP-39 seed phrase na kumokontrol sa Siacoin wallet ng host. Gumawa nito gamit ang `docker run --rm ghcr.io/siafoundation/hostd seed` at i-backup ito -- ito LANG ang paraan para maabot ang kita"
-  source: "b6567587dec1"
+  text: "BIP-39 seed phrase na kumokontrol sa Siacoin wallet ng host. Gumagawa nito ang CashPilotClub kapag nag-deploy ka at ipinapakita ito nang isang beses; hinihingi ito rito ng mas lumang client, at makakagawa ka nito gamit ang `docker run --rm ghcr.io/siafoundation/hostd seed`. I-backup ito -- ito LANG ang paraan para maabot ang kita"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Password para sa hostd web UI at local API (BasicAuth). Kahit anong mahabang passphrase"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "Puwedeng kanselahin ng Spide ang naipong kita kung sa tingin nito ay hindi tumpak o kulang ang mga detalye ng account."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Tinutukoy lang ng mga termino ng Spide ang operator bilang Spide.network."
-  source: "97624ab8758e"
+  text: "Domain name lang ang ginagamit sa mga tuntunin para tukuyin ang operator. Walang pangalan ng kumpanya."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Ipinagbabawal ng mga termino ng Spide ang paggamit ng app nito sa mga server o kasama ng mga VPN o proxy."
   source: "dd88a607f49c"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Host path sa isang spinning disk (HDD) para sa data storage ng Storj. Kailangan ng hindi bababa sa 550GB na bakante"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Bago ang unang takbo, i-initialize ang config ng storage node: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Bago ang unang takbo, i-initialize ang config ng storage node: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Ang identity ng node. Nakatali sa proof-of-work ang ID nito at ilang oras bago ito magawa ulit, at hindi ito magagawang muli mula sa backup ng anumang ibang bagay. Kapag nawala ito, mawawala ang nakatabing payout balance."
   source: "23b24ee72d12"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "20% ng mga puntos sa runtime ng mga taong inimbitahan mo at 10% ng mga puntos ng mga inimbitahan nila habang pinapatakbo nila ang extension. May dagdag na 2,500 TNTIP kapag nakaipon ang isang inimbitahan mo ng 100 oras na paggamit ng extension sa koneksyon sa internet sa bahay."
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "5,000 TNTIP kapag nakaipon ka ng 100 oras na paggamit ng extension sa koneksyon sa internet sa bahay."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "TNT4 ang ibinayad ng Galileo testnet ng Titan bilang reward sa mga node. Walang kinita ang isang online na node kung wala itong nakatalagang gawain."
   source: "ff1b6fe92d90"
@@ -3884,11 +3923,17 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Pangalan ng device"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Mag-log in sa <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, pindutin ang F12 → Application → Local Storage → i-click ang <code>https://app.traffmonetizer.io</code> → kopyahin ang value ng <code>authToken</code> (mga 54 na character: mga digit, isang <code>|</code>, pagkatapos ay mga letra at digit)"
-  source: "94912e2bae8a"
+  text: "Mag-log in sa dashboard ng Traffmonetizer, pindutin ang F12 → Application → Local Storage → i-click ang entry para sa site ng Traffmonetizer → kopyahin ang value ng <code>authToken</code> (mga 54 na character: mga digit, isang <code>|</code>, pagkatapos ay mga letra at digit)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Pangalang ipinapakita sa dashboard para sa pamamahala ng device"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Data folder"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Kung saan itinatago ng agent ang device ID nito, sa loob ng data volume. Hayaan ito kung ano ito."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Mas malaki ang kita ng mga lokasyon sa US/EU. Nagdadagdag ang bawat koneksyon sa bahay ng sarili nitong residential IP. Ipinagbabawal ng mga termino ang mga VPN at proxy, kaya hindi paraan ang mga ito para magdagdag ng IP."
   source: "e770f8ea148c"
@@ -3902,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "USDT sa chain na naka-save sa payout settings ng profile (Solana, TON, Arbitrum o Tron), o bank transfer. Nasa settings ng Traffmonetizer ang address, hindi sa container."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Mag-log in sa <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, pindutin ang F12 → Application → Local Storage → value ng <b>authToken</b> (mga 54 na character: mga digit, isang <code>|</code>, pagkatapos ay mga letra at digit)."
-  source: "8e328668bca3"
+  text: "Mag-log in sa dashboard ng Traffmonetizer, pindutin ang F12 → Application → Local Storage → value ng <b>authToken</b> (mga 54 na character: mga digit, isang <code>|</code>, pagkatapos ay mga letra at digit)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% ng bawat payout na hihilingin nila"
   source: "5f4e86916609"
@@ -4013,8 +4058,8 @@ unmineable.requirements.hosting_note:
   text: "Hosting connection ang iniuulat ng makinang ito. Tingnan ang mga termino ng iyong provider bago mag-mine. May mga provider, kasama ang Hetzner Cloud, na nagbabawal nito. Alamin ang totoong gastos mo sa kuryente bago umasa sa isang tantiya ng kita."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "Naniningil ang unMineable ng 1% na platform fee. Idinadagdag ng CashPilot ang referral code nito (#awk6-j1z0) pagkatapos ng bawat pangalan ng worker, na nagpapababa sa fee mo sa 0.75%. Pagkatapos ay binabayaran ng unMineable ang maintainer ng CashPilot ng 0.25% ng iyong mining reward; sa iyo ang 99.25%. May sariling payment threshold ang bawat coin, halimbawa 0.03 XMR."
-  source: "009c367f43f9"
+  text: "Naniningil ang unMineable ng 1% na platform fee. Idinadagdag ng CashPilot ang referral code nito (#cashpilot-club) pagkatapos ng bawat pangalan ng worker, na nagpapababa sa fee mo sa 0.75%. Pagkatapos ay binabayaran ng unMineable ang maintainer ng CashPilot ng 0.25% ng iyong mining reward; sa iyo ang 99.25%. May sariling payment threshold ang bawat coin, halimbawa 0.03 XMR."
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "compute"
   source: "b04a12f6483e"
@@ -4028,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "May mga network at DNS resolver na nagba-block ng koneksyon sa mga mining pool."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Hindi kailangan ng account. Ang address at coin ang identity, at kahit sino ay puwedeng magbasa ng stats nila sa unmineable.com."
-  source: "1e3669950a46"
+  text: "Hindi kailangan ng account. Ang address at coin ang identity, at kahit sino ay puwedeng magbasa ng stats nila sa unMineable."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Puwedeng mawala ang mga hindi na-claim na reward pagkalipas ng anim na buwan nang walang mining o referral reward."
   source: "7b6fa0f071ee"
@@ -4084,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Buksan ang UpRock app sa bawat device at mag-check in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% ng mining earnings ng ni-refer mo sa unang linggo nila, tapos 1% habang nagmi-mine sila, sa UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Walang nakalathala"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "Hindi pinapayagan ng UpRock ang mga server at virtual machine na kumita ng residential base rate ng app."
   source: "73d4e14c0225"
@@ -4118,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Password"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Ang email ng iyong URnetwork account (ang login na ginagamit mo sa <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). Kailangang magtakda muna ng password ang mga account na ginawa gamit ang Google/Apple sign-in. Kailangan ng account? Mag-sign up gamit ang <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "Ang email ng iyong URnetwork account. Kailangang magtakda muna ng password ang mga account na ginawa gamit ang Google/Apple sign-in. Kailangan ng account? Mag-sign up gamit ang <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Ang password ng iyong URnetwork account (walang espasyo). Ginagamit ito ng auth-provide login ng provider; pagkatapos ay mananatili ang session sa data volume."
   source: "e8c9783f68ce"
@@ -4163,11 +4214,11 @@ urnetwork.rating.pros.4.text:
   text: "Ang URnetwork ang nagbabayad ng network fee kapag ini-claim nito ang mga settlement v2 reward para sa iyo."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Ang Vast.ai ay isang GPU cloud marketplace kung saan pinapaupahan mo ang iyong NVIDIA GPU sa mga AI/ML researcher at developer. Docker-native na platform kung saan ikaw ang nagtatakda ng sarili mong oras-oras na presyo. Karaniwang kumikita ang RTX 3090 ng $0.20-0.40/oras kapag naka-rent. Kailangan ng NVIDIA GPU na may bagong driver at stable na internet connection. Malaki ang epekto ng modelo ng GPU, ng diskarte sa presyo at ng demand sa merkado sa kita.\n"
-  source: "27599d9c6362"
+  text: "Ang Vast.ai ay isang GPU cloud marketplace kung saan pinapaupahan mo ang iyong NVIDIA GPU sa mga AI/ML researcher at developer. Docker-native na platform kung saan ikaw ang nagtatakda ng sarili mong oras-oras na presyo. Kailangan ng NVIDIA GPU na may bagong driver at stable na internet connection. Malaki ang epekto ng modelo ng GPU, ng diskarte sa presyo at ng demand sa merkado sa kita.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU marketplace - ikaw ang nagtatakda ng presyo, RTX 3090 ~$0.20-0.40/oras"
-  source: "74bf0bdf465f"
+  text: "GPU marketplace - ikaw ang nagtatakda ng presyo"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API Key"
   source: "23189d55f697"
@@ -4175,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Vast.ai host API key mula sa dashboard"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/oras, RTX 4090 ~$0.40-0.80/oras kapag naka-rent. Nag-iiba ang utilization. Kailangan ng NVIDIA GPU, Linux host, Docker at nvidia-container-toolkit. Ikaw ang nagtatakda ng presyo."
-  source: "feb21f77d17e"
+  text: "Nag-iiba ang utilization. Kailangan ng NVIDIA GPU, Linux host, Docker at nvidia-container-toolkit. Ikaw ang nagtatakda ng presyo."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Lingguhan (tuwing Biyernes)"
   source: "08d2916f2ff6"
@@ -4229,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Tatlong reviewer sa Trustpilot na nagho-host sa Vast.ai ang nag-ulat, noong Hulyo at Agosto 2026, na sinagot sila ng support tungkol sa problema sa isang naka-host na makina. Sabi ng isa, kinailangan ng ilang balikan bago dumating ang unang sagot."
   source: "e7d528f59830"
 wipter.description:
-  text: "Ang Wipter ay isang bandwidth sharing platform na available sa Windows, Mac, Linux at Android. Sinasabi nitong nagbabayad ito ng hanggang $1/GB ng shine-share na bandwidth na may $20 na minimum payout threshold. Gumagana ang platform na katulad ng mga tradisyonal na bandwidth sharing app, na nagdadaan ng lehitimong traffic sa mga residential na koneksyon.\n"
-  source: "4c6a5b747327"
+  text: "Ang Wipter ay isang bandwidth sharing platform na available sa Windows, Mac, Linux at Android. Gumagana ang platform na katulad ng mga tradisyonal na bandwidth sharing app, na nagdadaan ng lehitimong traffic sa mga residential na koneksyon.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Bandwidth sharing - sinasabing hanggang $1/GB, minimum na payout $20"
-  source: "01d7d7fa2c7d"
+  text: "Bandwidth sharing - minimum na payout $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Sinasabing hanggang $1/GB pero mas mababa ang totoong kita. Minimum na payout $20. Malaki ang pagkakaiba ng kita ayon sa lokasyon at demand."
-  source: "2be529de3995"
+  text: "Minimum na payout $20. Malaki ang pagkakaiba ng kita ayon sa lokasyon at demand."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -4364,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "I-update ang client sa pag-start"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Mag-sign in sa <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> at hanapin ang <b>API Key</b> sa Account Settings. I-click ang <b>Generate API Key</b> kung wala pa, saka ito kopyahin. Panatilihin itong pribado, gaya ng password. Kapag nag-generate ka ulit, i-redeploy ang bawat AntGain container gamit ang bagong key at panatilihin ang volume nito. Kailangan ng account? Mag-sign up sa <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "Mag-sign in sa dashboard ng AntGain at hanapin ang <b>API Key</b> sa Account Settings. I-click ang <b>Generate API Key</b> kung wala pa, saka ito kopyahin. Panatilihin itong pribado, gaya ng password. Kapag nag-generate ka ulit, i-redeploy ang bawat AntGain container gamit ang bagong key at panatilihin ang volume nito. Kailangan ng account? Mag-sign up sa <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Iwan sa 0. Sa CashPilotClub, hindi kayang isulat ng update sa pag-start ang client (walang write override bilang root ang container), kaya nagla-log lang ng bigong update ang 1. Kaya pa ring i-update ng AntGain ang tumatakbong client."
   source: "268a96979c09"
@@ -4412,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "Walang pinapangalanang kumpanya, address o hurisdiksyon ang AntGain sa mga termino, privacy policy, o sa mga pahinang About o Contact nito. Isang support form at isang email address lang ang mga contact."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "Nairehistro ang domain na antgain.app noong 8 Setyembre 2025."
-  source: "8b97128fca38"
+  text: "Nairehistro ang domain na AntGain noong 8 Setyembre 2025."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "Inilalarawan ng mga termino ang isang bandwidth-sharing service na ginagawang available ang internet capacity mo, pero hindi sinasabi ng mga ito o ng mga help page kung sino ang gumagamit ng capacity na iyon, para saan, o paano sinusuri ang mga customer na iyon."
   source: "809c7cd971f4"
@@ -4544,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Binuksan ng Kryptex ang mga mining pool nito para sa direktang access noong Agosto 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Hindi pa napapatunayan: mga review sa app store lang ang mga ulat ng payout na nakita namin. Nagbabayad ang Trees App para sa internet bandwidth na shine-share ng device mo habang tumatakbo ang app nito. Ayon sa help centre nito, $0.10 kada GB na shine-share sa desktop. Ibinebenta ng Trees Research Inc. ang bandwidth na iyon sa affiliate nitong Proxidize Ltd, na muling nagbebenta nito para sa market research, paghahambing ng presyo at pagmo-monitor ng search results, at pinopondohan ng Trees Research Inc. ang pagtatanim ng puno mula sa kwalipikadong pag-share. Walang Docker image at walang Linux client, kaya hindi ito ma-deploy ng CashPilotClub: ikaw mismo ang mag-i-install ng Windows, macOS o Android app. Isang device lang kada network (IP address) ang kumikita. Dumadaan sa Tremendous ang mga payout mula $5, papunta sa PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank account.\n"
-  source: "d79490c9e191"
+  text: "May mga user na nag-ulat ng mga payout sa mga review sa app store, at wala pa kaming sariling payout. Nagbabayad ang Trees App para sa internet bandwidth na shine-share ng device mo habang tumatakbo ang app nito. Ayon sa help centre nito, $0.10 kada GB na shine-share sa desktop. Ibinebenta ng Trees Research Inc. ang bandwidth na iyon sa affiliate nitong Proxidize Ltd, na muling nagbebenta nito para sa market research, paghahambing ng presyo at pagmo-monitor ng search results, at pinopondohan ng Trees Research Inc. ang pagtatanim ng puno mula sa kwalipikadong pag-share. Walang Docker image at walang Linux client, kaya hindi ito ma-deploy ng CashPilotClub: ikaw mismo ang mag-i-install ng Windows, macOS o Android app. Isang device lang kada network (IP address) ang kumikita. Dumadaan sa Tremendous ang mga payout mula $5, papunta sa PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank account.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Hindi pa napapatunayan. Bandwidth sharing app - $0.10/GB sa desktop, $5 na minimum sa Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Bandwidth sharing app - $0.10/GB sa desktop, $5 na minimum sa Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Ayon sa help centre, $0.10 kada GB na shine-share sa desktop, at nakadepende ang kita sa bilis ng internet at sa demand sa lugar mo. Sa rate na iyon, 30 GB ang katumbas ng $3 kada buwan. Sinasabi ng llms.txt ng site na $10-30 kada buwan kada device, na nangangailangan ng 100-300 GB kada buwan sa inilathalang rate. Hindi pa nasusukat sa sarili naming fleet. May ilang reviewer sa Google Play na nag-uulat ng higit sa ceiling na ito, gaya ng $7 sa isang buwan, pero puwedeng kasama sa mga numero nila ang $2 na sign-up bonus at kita mula sa referral."
   source: "10851ce5b7a4"
@@ -4556,8 +4607,8 @@ trees-app.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Mag-request ng cash-out sa app o sa Balance page sa dashboard.trees.app kapag umabot na sa $5 ang balanse. Mano-manong sinusuri ng Trees App ang una, sa loob ng 1-3 business day; ang mga sumunod ay kadalasang napoproseso agad o sa loob ng 24 oras. Dumarating ang payout bilang email ng Tremendous mula sa \"Trees App via Tremendous\". I-click ang Redeem at piliin ang PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank transfer. May processing fee; hindi ito nakapirmi, nakadepende ito sa paraan at rehiyon, at ipinapakita ito ng Tremendous bago ka magkumpirma."
-  source: "69eeb5cf5672"
+  text: "Mag-request ng cash-out sa app o sa Balance page sa dashboard ng Trees App kapag umabot na sa $5 ang balanse. Mano-manong sinusuri ng Trees App ang una, sa loob ng 1-3 business day; ang mga sumunod ay kadalasang napoproseso agad o sa loob ng 24 oras. Dumarating ang payout bilang email ng Tremendous mula sa \"Trees App via Tremendous\". I-click ang Redeem at piliin ang PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank transfer. May processing fee; hindi ito nakapirmi, nakadepende ito sa paraan at rehiyon, at ipinapakita ito ng Tremendous bago ka magkumpirma."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Balanseng hawak ng Trees Research Inc. at binabayaran sa USD sa pamamagitan ng Tremendous kapag hiniling. Walang wallet address, kaya walang on-chain na balanseng maipapakita."
   source: "e39dffc5ab9c"
@@ -4616,17 +4667,20 @@ trees-app.rating.cons.10.text:
   text: "Sinasabi ng ilang reviewer sa Google Play na biglang bumabagal ang kita pagkatapos ng unang cash-out o kapag malapit na sa $5 na minimum."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "Nairehistro ang domain na trees.app noong Marso 2025."
-  source: "f1510b733294"
+  text: "Nairehistro ang domain na Trees App noong Marso 2025."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Sinasabi ng ilang reviewer sa Google Play na nakapag-cash out sila sa pagitan ng Hulyo at Disyembre 2026, halimbawa \"nakapag-cash out na ng 7 dolyar sa isang buwan\" (2 Nobyembre) at \"kumita ng $5 sa tatlong araw at nag-cash out\" (18 Hulyo)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Nagsisimula sa $5 ang mga cash-out at puwedeng ipadala sa PayPal, bank account o gift card."
-  source: "d61def561fa0"
+  text: "Depende sa rehiyon, puwedeng mag-cash out sa PayPal, sa bank account, o bilang gift card."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Pinapangalanan ng mga termino ang mamimili, ang Proxidize Ltd, at ang mga gamit ng mga customer nito, gaya ng market research, paghahambing ng presyo at pagmo-monitor ng search results."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Pinapangalanan ng mga termino ang operator, ang Trees Research Inc., isang korporasyon sa Delaware na may address sa New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Puwedeng mag-cash out mula $5."
+  source: "a05ba8be0bae"

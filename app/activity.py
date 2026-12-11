@@ -624,6 +624,7 @@ def _round(client: Any, now: float) -> dict[str, Any]:
     }
     me = orchestrator._self_container(client)
     image = (_attrs(me).get("Image") or None) if me is not None else None
+    image = image or orchestrator.helper_image(client, fallback=False)
     if not image:
         window["worker_status"] = "no_image"
         return window
