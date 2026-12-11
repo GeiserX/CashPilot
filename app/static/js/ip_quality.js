@@ -131,10 +131,45 @@
       <p class="muted" data-ipq-error hidden></p>`;
   }
 
-  async function load() {
+  function snapshotDrafts(submitted) {
+    const drafts = { mode: null, keys: {} };
+    const picked = root.querySelector('input[name="ipq-mode"]:checked');
+    if (picked) {
+      const savedMode = submitted && 'ip_checks' in submitted ? submitted.ip_checks : (state && state.mode);
+      if (picked.value !== savedMode) drafts.mode = picked.value;
+    }
+    for (const input of root.querySelectorAll('[data-ipq-key]')) {
+      const sid = input.getAttribute('data-ipq-key');
+      const val = String(input.value || '');
+      if (!val) continue;
+      const cfgKey = KEYS[sid];
+      // Keep any key input not part of this save, or edited while the save was pending.
+      if (!submitted || !(cfgKey in submitted) || val.trim() !== String(submitted[cfgKey] || '').trim()) {
+        drafts.keys[sid] = val;
+      }
+    }
+    return drafts;
+  }
+
+  function restoreDrafts(drafts) {
+    if (!drafts) return;
+    if (drafts.mode && state && !state.mode_from_env) {
+      const radio = root.querySelector(`input[name="ipq-mode"][value="${drafts.mode}"]`);
+      if (radio) radio.checked = true;
+    }
+    for (const input of root.querySelectorAll('[data-ipq-key]')) {
+      const sid = input.getAttribute('data-ipq-key');
+      if (sid in drafts.keys) input.value = drafts.keys[sid];
+    }
+  }
+
+  async function load(submitted) {
     try {
-      state = await CP.api('/api/ip-checks');
+      const next = await CP.api('/api/ip-checks');
+      const drafts = submitted ? snapshotDrafts(submitted) : null;
+      state = next;
       render();
+      restoreDrafts(drafts);
     } catch (err) {
       root.innerHTML = `<p class="text-warn">${esc(t('settings.ip_checks.load_failed'))}</p>`;
     }
@@ -145,7 +180,7 @@
     try {
       await CP.api('/api/config', { method: 'POST', body: { data } });
       CP.toast(t('settings.ip_checks.saved'), 'success');
-      await load();
+      await load(data);
     } catch (err) {
       if (line) { line.hidden = false; line.textContent = (err && err.message) || t('settings.ip_checks.save_failed'); }
     }

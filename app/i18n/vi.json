@@ -10285,7 +10285,8 @@
   },
   "ipq.tip.local": {
     "text": "Chỉ từ các danh sách cục bộ. CashPilotClub không gửi địa chỉ này đi đâu cả.",
-    "source": "45f9bcdf5e5e"
+    "source": "45f9bcdf5e5e",
+    "value": "Chỉ chấm điểm từ các danh sách cục bộ. Không bao gồm kết quả trực tuyến."
   },
   "ipq.tip.online": {
     "text": "Đã kiểm tra trực tuyến tại {sources}",

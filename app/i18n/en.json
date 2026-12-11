@@ -2570,7 +2570,7 @@
   "ipq.reason.worker_says_residential": "Its worker says the box is on a home line",
   "ipq.tip.asn": "Network AS{number} {name} ({country})",
   "ipq.tip.custom": "your own service",
-  "ipq.tip.local": "From the local lists only. CashPilotClub sent this address nowhere.",
+  "ipq.tip.local": "Scored from the local lists only. Online results are not included.",
   "ipq.tip.online": "Checked online at {sources}",
   "ipq.tip.pending": "An online check is queued.",
   "ipq.tip.score": "IP quality {score}/100: {verdict}",

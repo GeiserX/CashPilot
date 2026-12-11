@@ -10285,7 +10285,8 @@
   },
   "ipq.tip.local": {
     "text": "로컬 목록만 사용했습니다. CashPilotClub은 이 주소를 어디에도 보내지 않았습니다.",
-    "source": "45f9bcdf5e5e"
+    "source": "45f9bcdf5e5e",
+    "value": "로컬 목록만으로 평가되었습니다. 온라인 결과는 포함되지 않았습니다."
   },
   "ipq.tip.online": {
     "text": "{sources}에서 온라인 검사함",

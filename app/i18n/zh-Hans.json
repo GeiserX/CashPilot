@@ -10285,7 +10285,8 @@
   },
   "ipq.tip.local": {
     "text": "仅依据本地列表。CashPilotClub 没有把这个地址发送到任何地方。",
-    "source": "45f9bcdf5e5e"
+    "source": "45f9bcdf5e5e",
+    "value": "仅根据本地列表评分，不包含在线结果。"
   },
   "ipq.tip.online": {
     "text": "已在 {sources} 在线检查",

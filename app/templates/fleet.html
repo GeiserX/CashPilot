@@ -321,6 +321,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
 {% block scripts %}
 {% include "_secure_vm.html" %}
+<script src="/static/js/ip_quality.js?v={{ app_version() }}"></script>
 <script nonce="{{ csp_nonce(request) }}">
 (function() {
   let fleetTimer = null;
@@ -2141,7 +2142,6 @@ CASHPILOT_WORKER_NAME=server-name</code>
   fleetTimer = setInterval(loadFleet, 60000);
 })();
 </script>
-<script src="/static/js/ip_quality.js?v={{ app_version() }}"></script>
 {% if user.r == 'owner' %}
 <script src="/static/js/image_updates.js?v={{ app_version() }}"></script>
 <script nonce="{{ csp_nonce(request) }}">

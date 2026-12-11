@@ -10285,7 +10285,8 @@
   },
   "ipq.tip.local": {
     "text": "Hanya dari daftar lokal. CashPilotClub tidak mengirim alamat ini ke mana pun.",
-    "source": "45f9bcdf5e5e"
+    "source": "45f9bcdf5e5e",
+    "value": "Dinilai hanya dari daftar lokal. Hasil daring tidak disertakan."
   },
   "ipq.tip.online": {
     "text": "Diperiksa online di {sources}",

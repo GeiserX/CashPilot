@@ -45,7 +45,7 @@ check(tor.includes('flag-warn') && tor.includes('>Tor · poor<'), 'a Tor exit sa
 
 const fair = badge(score({verdict: 'fair', score: 60, reasons: ['residential_asn'], sources: [], state: 'local_only'}));
 check(!/flag-(ok|warn)/.test(fair) && fair.includes('>Home · fair<'), 'a home line from the network table alone is fair, with no colour');
-check(title(score({sources: [], state: 'local_only'})).includes('sent this address nowhere'), 'a local-only score says nothing was sent');
+check(title(score({sources: [], state: 'local_only'})).includes('local lists only') && !title(score({sources: [], state: 'local_only'})).includes('sent this address nowhere'), 'a local-only score describes its local sources without claiming never sent');
 
 check(badge(score({verdict: 'unknown', score: null, ip_type: 'unknown', reasons: ['no_data']})).includes('IP not scored'), 'unknown says not scored, never clean');
 
@@ -132,9 +132,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   page.click({'data-ipq-save': ''});
   await tick();
   check(page.sent[1].ip_checks_abuseipdb_api_key === 'k-123' && !('ip_checks_proxycheck_api_key' in page.sent[1]), 'a typed key is sent trimmed, and only that one');
+  page.inputs[1].value = 'draft-abuse-key';
   page.click({'data-ipq-clear': 'proxycheck'});
   await tick();
   check(JSON.stringify(page.sent[2]) === '{"ip_checks_proxycheck_api_key":""}', 'Remove key sends only that key, empty');
+  check(page.inputs[1].value === 'draft-abuse-key', 'Remove key preserves unrelated draft key inputs across reload');
 }
 {
   const page = settings({...answer, mode_from_env: true});

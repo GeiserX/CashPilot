@@ -10285,7 +10285,8 @@
   },
   "ipq.tip.local": {
     "text": "D'après les listes locales uniquement. CashPilotClub n'a envoyé cette adresse nulle part.",
-    "source": "45f9bcdf5e5e"
+    "source": "45f9bcdf5e5e",
+    "value": "Évalué uniquement à partir des listes locales. Les résultats en ligne ne sont pas inclus."
   },
   "ipq.tip.online": {
     "text": "Vérifiée en ligne auprès de {sources}",
