@@ -7,7 +7,7 @@
   <Registry>https://hub.docker.com/r/codeswhat/sockguard</Registry>
   <Network>none</Network>
   <Privileged>false</Privileged>
-  <Support>https://github.com/GeiserX/CashPilot/issues</Support>
+  <Support>https://forums.unraid.net/topic/201586-support-drumsergio-cashpilotclub/</Support>
   <Project>https://geiserx.github.io/CashPilot/security-defaults/</Project>
   <Overview>(Install before CashPilot Worker) The Docker socket proxy for CashPilot. It is the only container that holds the Docker socket, read-only. It gives the CashPilot Worker a filtered copy of the socket and refuses every Docker call the worker does not make: a privileged container, a bind of / or of the socket, a capability or device outside the catalog's, swarm, plugins and builds.&#xD;
 [br][br]&#xD;

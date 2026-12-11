@@ -6,7 +6,7 @@
   <Registry>https://hub.docker.com/r/drumsergio/cashpilot</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Support>https://github.com/GeiserX/CashPilot/issues</Support>
+  <Support>https://forums.unraid.net/topic/201586-support-drumsergio-cashpilotclub/</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
   <Overview>CashPilotClub (formerly CashPilot) is a self-hosted dashboard for the apps that earn from your spare bandwidth, compute and disk. It covers 66 earners in 6 groups: bandwidth sharing, DePIN, GPU compute, mining, storage and sensors. A worker on each server starts the 32 that run in Docker, and the dashboard reads balances from 20+ providers into one earnings history, per server and per app. You log the rest by hand.&#xD;
 [br][br]&#xD;

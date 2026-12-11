@@ -6,7 +6,7 @@
   <Registry>https://hub.docker.com/r/drumsergio/cashpilot-worker</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Support>https://github.com/GeiserX/CashPilot/issues</Support>
+  <Support>https://forums.unraid.net/topic/201586-support-drumsergio-cashpilotclub/</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
   <Overview>(Install cashpilot-socket-proxy first. The CashPilotClub dashboard (cashpilot) runs separately.) The CashPilotClub worker starts, stops and watches the earners on this server, and reports their health to the CashPilotClub dashboard every 60 seconds. It can start any of the 32 earners in the catalog that run in Docker.&#xD;
 [br][br]&#xD;
