@@ -78,11 +78,9 @@ earnings:
   per: "device"
   notes: >-
     The help centre gives $0.10 per GB shared on a desktop, and says earnings
-    depend on internet speed and on demand in your area. $3 a month is 30 GB
-    at that rate. The site's llms.txt claims $10-30 a month per device, which
-    needs 100-300 GB a month at the published rate. Not measured on our own
-    fleet. Some Google Play reviewers report more than this ceiling, such as
-    $7 in a month, but their figures may include the $2 sign-up bonus and
+    depend on internet speed and on demand in your area, so what a device earns
+    depends on how many GB it shares. Not measured on our own fleet. Earnings
+    that Google Play reviewers report may include the $2 sign-up bonus and
     referral earnings.
 
 cashout:
@@ -181,8 +179,8 @@ rating:
       for payouts.
     support: Trees App answers Google Play reviews, most recently on 7 December 2026. We have no ticket
       of our own and found no pattern of ticket outcomes.
-    earnings_realism: The help centre gives $0.10/GB on desktop. The site's llms.txt claims $10-30 a month
-      per device.
+    earnings_realism: The help centre gives $0.10/GB on desktop. The site's llms.txt claims a monthly
+      figure per device that needs 100-300 GB shared a month at that rate.
     longevity: Trees Research Inc., a Delaware corporation. The domain dates from March 2025 and the iOS
       app from July 2026.
   cons:
@@ -236,8 +234,8 @@ rating:
     kind: terms
     source: https://www.trees.app/privacy-policy
     checked_on: "2026-12-09"
-  - text: The site's llms.txt claims $10-30 a month per device. At the help centre's $0.10/GB that needs
-      100-300 GB shared a month.
+  - text: The site's llms.txt claims a monthly earnings figure per device that needs 100-300 GB shared a
+      month at the help centre's $0.10/GB.
     criterion: earnings_realism
     kind: terms
     source: https://www.trees.app/llms.txt
@@ -255,8 +253,7 @@ rating:
     checked_on: "2026-12-09"
   pros:
   - text: Several Google Play reviewers say they cashed out between July and December 2026, for example
-      "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out"
-      (18 July).
+      in reviews of 18 July and 2 November.
     criterion: payout_record
     kind: user_reports
     source: https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US

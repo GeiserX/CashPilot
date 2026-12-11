@@ -110,7 +110,7 @@ What a cited con or pro may rest on:
 | <a href="#xmrig">XMRig (Monero CPU mining)</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="A payout requires enough XMR to meet your pool threshold.">A payout requires enough XMR to meet your pool threshold.</span> | 2026-12-03 |
 | <a href="#anyone-protocol">Anyone Protocol</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.">A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.</span> | 2026-12-03 |
 | <a href="#bitping">Bitping</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Withdrawals are paid in Solana (SOL), to an address you type into each request.">Withdrawals are paid in Solana (SOL), to an address you type into each request.</span> | 2026-12-03 |
-| <a href="#grass">Grass</a> | D | 8 of 20 | 2 | <span class="ratings-con" title="Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates in the single to low double-digit dollar range.">Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates in the single to low double-digit dollar range.</span> | 2026-12-03 |
+| <a href="#grass">Grass</a> | D | 8 of 20 | 2 | <span class="ratings-con" title="Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates.">Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates.</span> | 2026-12-03 |
 | <a href="#noderr">Noderr Micronodes</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-03 |
 | <a href="#nosana">Nosana</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Each host must lock a NOS stake sized to its GPU&#x27;s hourly price.">Each host must lock a NOS stake sized to its GPU's hourly price.</span> | 2026-12-04 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | D | 8 of 20 | 5 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-12-03 |
@@ -120,7 +120,7 @@ What a cited con or pro may rest on:
 | <a href="#clore-ai">Clore.ai</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version.">Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version.</span> | 2026-12-03 |
 | <a href="#helium">Helium</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="HIP 149 retired Proof-of-Coverage rewards on 6 July 2026; IoT hotspots now earn only for data they carry, and more than 114,000 of them carried none.">HIP 149 retired Proof-of-Coverage rewards on 6 July 2026; IoT hotspots now earn only for data they carry, and more than 114,000 of them carried none.</span> | 2026-12-03 |
 | <a href="#idlepay">IdlePay</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.">IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.</span> | 2026-12-03 |
-| <a href="#nodle">Nodle</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply.">One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply.</span> | 2026-12-03 |
+| <a href="#nodle">Nodle</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="One reviewer reports very little earned over three to four years; others report daily earnings falling sharply.">One reviewer reports very little earned over three to four years; others report daily earnings falling sharply.</span> | 2026-12-03 |
 | <a href="#proxylite">ProxyLite</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.">ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.</span> | 2026-12-03 |
 | <a href="#repocket">Repocket</a> | D | 7 of 20 | 1 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-12-03 |
 | <a href="#titan">Titan Network</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="Titan&#x27;s Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.">Titan's Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.</span> | 2026-12-03 |
@@ -273,7 +273,7 @@ What a cited con or pro may rest on:
 | Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
 | Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
-| Earnings realism | Fair | Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless. Our estimate from the network hashrate, block reward and price on 2026-12-09 is about $0.02 a day for a 60 MH/s card before electricity, so earnings are small for most. |
+| Earnings realism | Fair | Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless. At the network's high difficulty, earnings before electricity are small for most cards. |
 | Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. Its terms name only Kryptex.com. |
 
 **Cons**
@@ -1019,7 +1019,7 @@ What a cited con or pro may rest on:
 | Privacy | Fair | Closed-source app. It collects device identifiers and the MAC address, and passes your IP to Proxidize. |
 | Identity checks | Fair | Sign-in by email code, Google or Apple. The terms reserve identity and tax checks for payouts. |
 | Support | Unknown | Trees App answers Google Play reviews, most recently on 7 December 2026. We have no ticket of our own and found no pattern of ticket outcomes. |
-| Earnings realism | Fair | The help centre gives $0.10/GB on desktop. The site's llms.txt claims $10-30 a month per device. |
+| Earnings realism | Fair | The help centre gives $0.10/GB on desktop. The site's llms.txt claims a monthly figure per device that needs 100-300 GB shared a month at that rate. |
 | Longevity | Fair | Trees Research Inc., a Delaware corporation. The domain dates from March 2025 and the iOS app from July 2026. |
 
 **Cons**
@@ -1033,13 +1033,13 @@ What a cited con or pro may rest on:
 - The privacy policy lists device identifiers and the MAC address, sends your IP and a hashed account id to Proxidize Ltd, and says US state laws may treat this as a sale of personal information. [Source](https://www.trees.app/privacy-policy), checked 2026-12-09.
 - The terms require any identity or tax information reasonably requested for payouts. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - The privacy policy lists government-ID details and sanctions screening where required. [Source](https://www.trees.app/privacy-policy), checked 2026-12-09.
-- The site's llms.txt claims $10-30 a month per device. At the help centre's $0.10/GB that needs 100-300 GB shared a month. [Source](https://www.trees.app/llms.txt), checked 2026-12-09.
+- The site's llms.txt claims a monthly earnings figure per device that needs 100-300 GB shared a month at the help centre's $0.10/GB. [Source](https://www.trees.app/llms.txt), checked 2026-12-09.
 - Several Google Play reviewers say earnings slow down sharply after the first cash-out or near the $5 minimum. [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
 - The trees.app domain was registered in March 2025. [Source](https://pubapi.registry.google/rdap/domain/trees.app), checked 2026-12-09.
 
 **Pros**
 
-- Several Google Play reviewers say they cashed out between July and December 2026, for example "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out" (18 July). [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
+- Several Google Play reviewers say they cashed out between July and December 2026, for example in reviews of 18 July and 2 November. [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
 - Cash-outs start at $5 and can go to PayPal, a bank account or gift cards. [Source](https://www.trees.app/), checked 2026-12-09.
 - The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price comparison and search-results monitoring. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - The terms name the operator, Trees Research Inc., a Delaware corporation with an address in New York. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
@@ -1305,7 +1305,7 @@ What a cited con or pro may rest on:
 - Trustpilot rates it 1.9; reviewers from 2023 to November 2026 report payouts pending for weeks, or marked completed with no matching transaction. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
 - The same reviewers report live chat and email support not answering, sometimes for weeks. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
 - Crypto or a bank wire from $1,000 only; PayPal is gone, and a request pays whole dollars only. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml), checked 2026-11-04.
-- Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a day across four devices, or almost two years to reach $10. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
+- Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, one of them across four devices. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
 - The terms let Traffmonetizer suspend accounts and cancel accrued earnings if it suspects the account information is inaccurate. [Source](https://traffmonetizer.io/terms-of-service/), checked 2026-12-03.
 - The privacy policy lists device model, charging state, location and app analytics. [Source](https://traffmonetizer.io/privacy-policy/), checked 2026-12-03.
 - Traffmonetizer's terms allow only a residential IP and forbid servers, VPNs and proxies, so a machine on a hosting connection breaks them. [Source](https://traffmonetizer.io/terms-of-service), checked 2026-11-29.
@@ -1466,12 +1466,12 @@ What a cited con or pro may rest on:
 | Privacy | Fair | Grass's privacy policy allows collection of account data, device identifiers, usage details and crash analytics. |
 | Identity checks | Unknown | Grass describes on-chain claims and checks by third-party cash-out services. We did not confirm what checks Grass itself requires for a claim. |
 | Support | Unknown | The public Grass reviews we checked did not establish a pattern of unanswered tickets. |
-| Earnings realism | Poor | Season 2 estimates in single to low double-digit dollars |
+| Earnings realism | Poor | Node operators reported small season 2 estimates |
 | Longevity | Fair | Grass previously operated under the name GetGrass. |
 
 **Cons**
 
-- Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates in the single to low double-digit dollar range. [Source](https://www.coingabbar.com/en/crypto-currency-news/grass-airdrop-season-2-claim-date-wallet-launch-price), checked 2026-11-04.
+- Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates. [Source](https://www.coingabbar.com/en/crypto-currency-news/grass-airdrop-season-2-claim-date-wallet-launch-price), checked 2026-11-04.
 - The first airdrop drew a backlash over small rewards per point, diluted across more than two million users. [Source](https://beincrypto.com/grass-airdrop-sparks-outrage/), checked 2026-11-04.
 - Grass retains Stage 2 rewards that go unclaimed after 22 January 2027. [Source](https://www.grass.io/learn/how-your-stage-2-rewards-allocation-works/), checked 2026-12-03.
 - Grass pays Stage 2 rewards in USDC. On-chain claims can incur network fees. [Source](https://www.grass.io/learn/how-your-stage-2-rewards-allocation-works/), checked 2026-12-03.
@@ -1707,7 +1707,7 @@ What a cited con or pro may rest on:
 - Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version. [Source](https://docs.clore.ai/legal/terms-of-service), checked 2026-11-27.
 - Clore may suspend or close an account at its sole discretion, and a prohibited use can lead to forfeiture of funds. [Source](https://docs.clore.ai/legal/terms-of-service), checked 2026-11-27.
 - Payouts are crypto only (CLORE, BTC, USDT or USDC), and Clore takes an extra 15% of a rental the renter pays in BTC, USDT or USDC, unless the host locks CLORE to cut it. [Source](https://docs.clore.ai/for-hosts/host-fees), checked 2026-11-27.
-- A host is paid only for rented minutes, and Clore's figure for an RTX 4090 is a ceiling ("up to ~$490/month") for a single card. [Source](https://clore.ai/host-4090.html), checked 2026-11-27.
+- A host is paid only for rented minutes, and the earnings Clore quotes for an RTX 4090 are a ceiling for a single card. [Source](https://clore.ai/host-4090.html), checked 2026-11-27.
 - Basic use needs no KYC, but Clore may ask for identity verification for large withdrawals or compliance cases. [Source](https://docs.clore.ai/help/faq), checked 2026-11-27.
 - Renters run any public Docker image on your machine. The terms list forbidden uses (malware, DDoS, CSAM and more), but we found no description of how renters are checked. [Source](https://docs.clore.ai/legal/terms-of-service), checked 2026-11-27.
 
@@ -1798,12 +1798,12 @@ What a cited con or pro may rest on:
 | Privacy | Fair | A privacy policy covers it; it collects location, IP and MAC address |
 | Identity checks | Good | Nodle documents a wallet-only setup for app rewards. |
 | Support | Unknown | Nodle staff replies on the App Store point users to email support. We did not verify a pattern of ticket response times. |
-| Earnings realism | Poor | One reviewer earned about $3 over three to four years |
+| Earnings realism | Poor | One reviewer earned very little over three to four years |
 | Longevity | Fair | Nodle International is named in the EULA. Its network relaunched on ZKsync after running on Polkadot. |
 
 **Cons**
 
-- One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply. [Source](https://www.appbrain.com/app/nodle-cash-simple-earning-app/io.nodle.cash), checked 2026-11-04.
+- One reviewer reports very little earned over three to four years; others report daily earnings falling sharply. [Source](https://www.appbrain.com/app/nodle-cash-simple-earning-app/io.nodle.cash), checked 2026-11-04.
 - Rewards are NODL tokens only. Claiming pending rewards needs a little available NODL to pay the fee. [Source](https://paragraph.com/@nodle/crypto-101-or-e3-gas-fees-blobs-and-layers), checked 2026-12-03.
 - Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them. [Source](https://www.nodle.com/), checked 2026-12-03.
 - Its privacy policy says the app collects location data with timestamps and your device's IP and MAC addresses. [Source](https://www.nodle.com/privacy), checked 2026-12-03.

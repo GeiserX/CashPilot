@@ -60,7 +60,7 @@ earnings:
   monthly_high: 3
   currency: USD
   per: "device"
-  notes: "Earnings vary by location ($2-50/month). No Docker image. Desktop app or Android app required."
+  notes: "Earnings vary by location. No Docker image. Desktop app or Android app required."
 
 cashout:
   method: redirect

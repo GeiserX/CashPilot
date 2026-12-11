@@ -103,7 +103,7 @@ earnings:
   monthly_high: 1
   currency: USD
   per: "device"
-  notes: "AntGain publishes no rate per GB and no earnings figure. It says traffic shown is not a cash value, earnings depend on demand and recorded traffic, and a connected node may have periods without traffic. The $1 ceiling is a cautious placeholder, not a measurement. Not yet measured on our own fleet."
+  notes: "AntGain publishes no rate per GB and no earnings figure. It says traffic shown is not a cash value, earnings depend on demand and recorded traffic, and a connected node may have periods without traffic. The top of the range is a cautious placeholder, not a measurement. Not yet measured on our own fleet."
 
 cashout:
   method: redirect
