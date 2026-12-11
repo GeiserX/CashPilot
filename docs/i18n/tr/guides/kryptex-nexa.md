@@ -1,5 +1,5 @@
 ---
-source_hash: b5f0580df069
+source_hash: 81a67329abcc
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[Havuz sayfasında kabul edilen payları kontrol edin.](https://pool.kryptex.com/nexa)
+Madencilik kullanıcı adınız için Kryptex Pool istatistiklerinden kabul edilen payları kontrol edin.
 
 - Madenci ücreti 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex havuz ücreti 3% (PPS+). Kazılan para biriminde minimum ödeme 20000 NEXA.

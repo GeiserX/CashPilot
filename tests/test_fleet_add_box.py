@@ -40,6 +40,20 @@ def test_the_key_note_says_where_the_key_comes_from():
     assert "/fleet/.fleet_key" in html
 
 
+def test_under_a_prefix_the_page_says_which_address_and_port_a_worker_needs():
+    """Under Home Assistant's ingress the page's address needs the proxy's login,
+    so the note names the server's address, the dashboard's own port and the bind
+    setting instead of the loopback note."""
+    html = english_source(FLEET)
+    assert 'id="env-ui-url-prefix"' in html
+    assert "if (_viaPrefix) document.getElementById('env-ui-url-prefix').style.display = '';" in html
+    assert "if (_loopbackHost && !_viaPrefix) document.getElementById('env-ui-url-loopback')" in html
+    note = html[html.index('id="env-ui-url-prefix"') :]
+    note = note[: note.index("</p>")]
+    assert "the dashboard's own port" in note and "CASHPILOT_BIND_ADDR" in note
+    assert "Configuration tab" in note
+
+
 def test_a_loopback_origin_is_not_offered_as_the_ui_url():
     html = english_source(FLEET)
     assert "document.getElementById('env-ui-url').textContent = window.location.origin;" not in html

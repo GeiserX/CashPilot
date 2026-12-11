@@ -330,16 +330,16 @@ Controlla lo spazio libero sul filesystem che contiene la directory che ti rigua
 
 ## Servizi supportati { #supported-services }
 
-CashPilot supporta **<!-- n:live -->63<!-- /n --> servizi** attivi o in beta, in sei categorie:
+CashPilot supporta **<!-- n:live -->66<!-- /n --> servizi** attivi o in beta, in sei categorie:
 
-- **Condivisione di banda** (<!-- n:bandwidth -->18<!-- /n -->): condividi la banda della tua connessione internet per un reddito passivo
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): reti decentralizzate di infrastrutture fisiche
+- **Condivisione di banda** (<!-- n:bandwidth -->19<!-- /n -->): condividi la banda della tua connessione internet per un reddito passivo
+- **DePIN** (<!-- n:depin -->17<!-- /n -->): reti decentralizzate di infrastrutture fisiche
 - **Calcolo su GPU** (<!-- n:compute -->7<!-- /n -->): noleggia la tua GPU per carichi di lavoro di IA e di calcolo
 - **Archiviazione** (<!-- n:storage -->3<!-- /n -->): condividi spazio su disco su reti di archiviazione decentralizzate
-- **Mining** (<!-- n:mining -->18<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->19<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
 - **Sensori**: trasmetti dati di correzione GNSS da una [stazione onocoy](guides/onocoy.md)
 
-Di questi, **<!-- n:docker -->30<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue anche <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> estensioni per browser, app o nodi autogestiti, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilot legge i loro saldi dove esiste un collettore. Altre <!-- n:manual_miners -->3<!-- /n --> voci di mining rimandano alle guide per la configurazione esterna e alle dashboard dei fornitori.
+Di questi, **<!-- n:docker -->32<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue anche <!-- n:tracked -->31<!-- /n --> (<!-- n:extension -->20<!-- /n --> estensioni per browser, app o nodi autogestiti, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilot legge i loro saldi dove esiste un collettore. Altre <!-- n:manual_miners -->3<!-- /n --> voci di mining rimandano alle guide per la configurazione esterna e alle dashboard dei fornitori.
 
 Sfoglia il catalogo completo nella sezione [Guide dei servizi](guides/index.md).
 

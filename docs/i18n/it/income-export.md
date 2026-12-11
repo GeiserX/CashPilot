@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Prima di rimuovere dal CSV una riga abbinata, assegna un tag al deposito sincron
 
 Koinly può rifiutare un tag su un deposito in valuta fiat, come un pagamento in USD su PayPal. In quel caso non conta quella riga come reddito. Controlla il report dei redditi di Koinly e prendi i redditi in valuta fiat dal CSV di CashPilot se Koinly li esclude.
 
-Importa il file in un wallet di Koinly come file CSV personalizzato. Non hai ancora un account Koinly? Puoi registrarti tramite il [link referral](https://koinly.io/?via=FFF185D5) di CashPilot (non ti costa nulla; Koinly paga al progetto una commissione sui piani a pagamento) oppure andare direttamente su [koinly.io](https://koinly.io).
+Importa il file in un wallet di Koinly come file CSV personalizzato. Non hai ancora un account Koinly? Puoi registrarti tramite il [link referral](https://koinly.io/?via=FFF185D5) di CashPilot (non ti costa nulla; Koinly paga al progetto una commissione sui piani a pagamento).
 
 ## Importare in un altro strumento { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Formatta Date come YYYY-MM-DD HH:mm:ss in UTC. Imposta Received Amount da amount e Received Currency da coin. Lascia vuoti entrambi i campi Sent. Per i valori noti, associa local_value e local_currency ai campi facoltativi Net Worth Amount e Net Worth Currency. Usa la colonna Tag per mining o reward dove opportuno. Description e TxHash sono facoltativi. [Universal template di Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Non hai ancora un account Koinly? Puoi registrarti tramite il [link referral](https://koinly.io/?via=FFF185D5) di CashPilot (non ti costa nulla; Koinly paga al progetto una commissione sui piani a pagamento) oppure andare direttamente su [koinly.io](https://koinly.io).
+Non hai ancora un account Koinly? Puoi registrarti tramite il [link referral](https://koinly.io/?via=FFF185D5) di CashPilot (non ti costa nulla; Koinly paga al progetto una commissione sui piani a pagamento).
 
 ### CoinTracking { #cointracking }
 

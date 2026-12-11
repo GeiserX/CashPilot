@@ -137,7 +137,7 @@ We list the gaps so that you can decide with all the facts. The details are in [
 
 - `tests/test_socket_proxy.py` checks the proxy policy against the catalog and fails when it gets looser. `scripts/socket_proxy_live_test.sh` runs the real proxy against a real Docker daemon. Each refused call passes when sent to the raw socket, which proves the refusal is the proxy's.
 - `tests/test_lan_fence.py` checks the firewall table. [Test your isolation](isolation-check.md) runs the same probes from the dashboard, on your own box.
-- `tests/test_proxy_tunnel.py` and `tests/test_proxy_tunnel_real_docker.py` check the tunnel. `scripts/proxy_leak_test.sh` checks that a dead proxy stops the copy.
+- `tests/test_proxy_tunnel.py` and `tests/test_proxy_tunnel_real_docker.py` check the tunnel. `scripts/proxy_leak_test.sh` checks that a dead proxy stops the copy, and `scripts/vpn_leak_test.sh` that a dead WireGuard server does.
 - `tests/test_setup_token.py`, `tests/test_cleartext_refusal.py`, `tests/test_custom_services.py`, `tests/test_secret_env.py` and `tests/test_image_updates.py` cover the other rows.
 - `tests/test_beads_batch_69.py` fails if the worker's volume and the UI's `/data` are merged.
 

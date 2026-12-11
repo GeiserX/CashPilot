@@ -1462,6 +1462,9 @@ class TestTheGateOfAnIsolatedCopy:
         assert not [line for line in lines if 'oifname "eth0"' in line]
         # tun2proxy answers any source: no masquerade into tun0.
         assert "gate_nat" not in rules and "masquerade" not in chain
+        # Its copy's lookups go where cp-inner sends them: only a WireGuard
+        # gate sends them on to a resolver of its own choice.
+        assert "gate_dns" not in rules
         assert 'oifname "eth1" ip protocol icmp accept' in rules
 
     def test_a_plain_tunnel_has_no_forward_chain(self, tmp_path):
@@ -1885,6 +1888,8 @@ class TestTheInnerTunnelsResolver:
             "type nat hook output priority -150; policy accept;",
             "ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET",
             "ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET",
+            # Empty unless the gate is WireGuard (tests/test_tunnel_wireguard.py).
+            "$DNS_ALL",
         ]
         assert _inner_chain("out") == ["type filter hook output priority 0; policy accept;", "ip daddr 127.0.0.11 drop"]
         # A raw packet put onto lo skips the output hooks, so input drops it too.

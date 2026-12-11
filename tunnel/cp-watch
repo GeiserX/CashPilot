@@ -32,6 +32,8 @@ trip() {
     if [ -S /run/ts/ts.sock ]; then
         timeout 5 tailscale --socket=/run/ts/ts.sock logout >/dev/null 2>&1 || true
     fi
+    # Kernel WireGuard has no process to kill: wg0 itself carries the traffic.
+    ip link del wg0 2>/dev/null || true
     # cp-inner passes 0 and waits for this exit instead: a kill of 0 would
     # signal its whole process group, cp-inner too, before it reads the marker.
     [ "$PID" -gt 0 ] && kill "$PID" 2>/dev/null

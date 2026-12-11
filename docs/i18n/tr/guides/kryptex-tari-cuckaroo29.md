@@ -1,5 +1,5 @@
 ---
-source_hash: 30ef1bb808ef
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[Havuz sayfasında kabul edilen payları kontrol edin.](https://pool.kryptex.com/xtm-c29)
+Madencilik kullanıcı adınız için Kryptex Pool istatistiklerinden kabul edilen payları kontrol edin.
 
 - Madenci ücreti 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex havuz ücreti 2% (PROP). Kazılan para biriminde minimum ödeme 200 XTM.

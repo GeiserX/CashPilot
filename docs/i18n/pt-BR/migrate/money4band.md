@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 163a6b8b48f2
 ---
 # Migrar do money4band { #moving-from-money4band }
 
@@ -88,7 +88,7 @@ Estes apps aparecem na lista, mas não são trazidos:
 
 | App do money4band | Motivo |
 |---|---|
-| `proxybase` | O money4band roda o cliente antigo do ProxyBase com um id de usuário. O CashPilot roda o atual, que precisa do Access Token de proxybase.org. |
+| `proxybase` | O money4band roda o cliente antigo do ProxyBase com um id de usuário. O CashPilot roda o atual, que precisa do Access Token de seu painel do ProxyBase. |
 | `urnetwork` | O money4band guarda um token de sessão. O CashPilot faz login no URnetwork com o seu e-mail e a sua senha. |
 | `grass` | O Grass roda como extensão de navegador. O CashPilot apenas o acompanha, com o token de acesso do painel do Grass. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | O CashPilot acompanha esses, mas não há contêiner para implantar. |

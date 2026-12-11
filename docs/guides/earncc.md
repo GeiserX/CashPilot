@@ -7,6 +7,10 @@
 >
 > **Website:** earn.cc (no longer resolves, not linked)
 
+> **What to run instead.** earn.cc no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)), [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
+>
+> <small>Referral links: the CashPilot maintainer may earn a commission from them.</small>
+
 ## Description
 
 earn.cc is a bandwidth monetization service similar to Honeygain. Desktop GUI only, no Docker support. Very new with limited information available. Residential IP required. Crypto payouts.

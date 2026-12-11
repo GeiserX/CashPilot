@@ -292,6 +292,60 @@ class TestARenamedHost:
         assert self._key("box") != self._key("nas")
 
 
+_COMMANDS_HARNESS = r"""
+const fs = require('fs');
+let src = fs.readFileSync(process.argv[1], 'utf8');
+src = src.slice(src.indexOf('>', src.indexOf('<script')) + 1, src.lastIndexOf('</script>'));
+src = src.replace(/\{\{[^}]*\}\}/g, 'true');
+const handlers = {};
+globalThis.document = { addEventListener(type, fn) { handlers[type] = fn; }, querySelector() { return null; } };
+globalThis.HTMLElement = class {};
+globalThis.window = { CP_BASE: process.argv[2], location: { origin: 'http://ha.local:8123' } };
+globalThis.t = k => k;
+const calls = [];
+globalThis.CP = { api: async url => { calls.push(url); return { install: 'install-command' }; } };
+new Function(src)();
+const slot = { innerHTML: '' };
+const details = Object.assign(new HTMLElement(), {
+  dataset: { hostId: '7', cmdKey: process.argv[3] }, open: true, matches: () => true, querySelector: () => slot,
+});
+handlers.toggle({ target: details });
+setTimeout(() => console.log(JSON.stringify({ calls, html: slot.innerHTML })), 0);
+"""
+
+
+class TestUnderAProxyPrefix:
+    """Under Home Assistant's ingress the page's own address needs Home
+    Assistant's login, which the Secure VM cannot pass, so the install command
+    is not built from it. The commands for an existing VM do not use it."""
+
+    def _open(self, base, key):
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        out = subprocess.run(
+            [node, "-e", _COMMANDS_HARNESS, str(ROOT / "app/templates/_secure_vm.html"), base, key],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        return json.loads(out)
+
+    def test_no_install_command_from_the_ingress_address(self):
+        got = self._open("/api/hassio_ingress/tok", "7:none:box")
+        assert got["calls"] == []
+        assert "secure_vm.cmd.via_prefix" in got["html"]
+
+    def test_an_existing_vm_still_gets_its_commands(self):
+        got = self._open("/api/hassio_ingress/tok", "7:9:box")
+        assert len(got["calls"]) == 1
+
+    def test_on_the_dashboards_own_address_the_page_origin_is_used(self):
+        got = self._open("", "7:none:box")
+        assert got["calls"] == ["/api/workers/7/secure-vm/commands?ui_url=http%3A%2F%2Fha.local%3A8123"]
+        assert "install-command" in got["html"]
+
+
 class TestAHostHelperFixShips:
     """The UI image carries the host helpers, and the Fleet page pins its command
     to the image's copy. A fix to a helper alone must still cut a release and

@@ -106,14 +106,15 @@ class TestTheCatalogAgreesWithItself:
 
         What is worth catching is the combination appearing by accident, so the
         set is pinned. earnfm says both, and so does idlepay, which pays a
-        datacenter address half the home rate.
+        datacenter address half the home rate, and antgain, which accepts a
+        hosting address but labels it Hosting.
         """
         both = {
             slug
             for slug, r in self._requirements().items()
             if r.get("residential_ip") is True and r.get("vps_ip") is True
         }
-        assert both == {"earnfm", "idlepay"}, (
+        assert both == {"antgain", "earnfm", "idlepay"}, (
             f"services declaring residential_ip AND vps_ip changed: {sorted(both)}. "
             "If that is deliberate, add it here; if not, the catalog entry is wrong."
         )

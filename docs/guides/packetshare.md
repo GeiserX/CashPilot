@@ -7,6 +7,10 @@
 >
 > **Website:** www.packetshare.io (now a parked domain, not linked)
 
+> **What to run instead.** PacketShare no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)), [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
+>
+> <small>Referral links: the CashPilot maintainer may earn a commission from them.</small>
+
 ## Description
 
 PacketShare lets you earn passive income by sharing your unused internet bandwidth. The official Docker image supports headless deployment with email/password authentication via command-line flags. Each container should have a different public IP address. Works on residential and some datacenter connections.

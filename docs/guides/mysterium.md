@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Website:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -20,7 +20,7 @@ MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on 
 | Payout frequency | Automatic on-chain settlement each time a node holds 5 MYST unsettled |
 | Payment methods | Crypto |
 
-> Earnings in MYST tokens. Residential IPs earn significantly more. Node WebUI at port 4449 for management, published on the machine it runs on only (127.0.0.1); from another machine open an SSH tunnel first (`ssh -L 4449:127.0.0.1:4449 <host>`, then browse `http://127.0.0.1:4449`), or put a reverse proxy in front (see **WebUI address** below). VPS accepted. Important: after first run, set your beneficiary (settlement) wallet via the node WebUI or CLI to match your mystnodes.com account -- this links on-chain earnings to your cloud dashboard.
+> Earnings in MYST tokens. Residential IPs earn significantly more. Node WebUI at port 4449 for management, published on the machine it runs on only (127.0.0.1); from another machine open an SSH tunnel first (`ssh -L 4449:127.0.0.1:4449 <host>`, then browse `http://127.0.0.1:4449`), or put a reverse proxy in front (see **WebUI address** below). VPS accepted. Important: after first run, set your beneficiary (settlement) wallet via the node WebUI or CLI to match your MystNodes account -- this links on-chain earnings to your cloud dashboard.
 
 > **One node per public IP.** Mysterium strictly enforces one active node per public IP address. Additional nodes on the same IP show as offline and earn nothing. Do not run on a phone if a Docker node is already running on the same network. Use separate public IPs (e.g. dual WAN, different locations) for additional nodes. Fleet warns before a second node is deployed behind an address that already has one.
 
@@ -464,7 +464,7 @@ published there, a firewall on the path still drops it: allow it in the
 (`ssh -L 4449:127.0.0.1:4449 <host>`, then browse `http://127.0.0.1:4449`)
 avoids both.
 
-The **Node settings** button on my.mystnodes.com links to the local IP the node
+The **Node settings** button in the MystNodes dashboard links to the local IP the node
 reports. For a node on CashPilot's bridge, that is normally the container's
 internal address, so the button cannot open the WebUI. Use the SSH tunnel
 instead ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

@@ -18,6 +18,7 @@ CashPilot runs XMRig for Monero and Tari RandomX on a CPU. It runs SRBMiner-Mult
 |---|---|---|---|---|---|
 | Conflux (CFX) | lolMiner | 2% | 1% PPS+ | BTC on your Kryptex account | [Conflux](guides/kryptex-conflux.md) |
 | Ergo (ERG) | SRBMiner-Multi | 1% | 1% PPS+ | BTC on your Kryptex account | [Ergo](guides/kryptex-ergo.md) |
+| Ethereum Classic (ETC) | SRBMiner-Multi | 0.65% | 1% PPS+ | BTC on your Kryptex account | [Ethereum Classic](guides/kryptex-etc.md) |
 | Monero (XMR) | XMRig | 1% | 1% PPS+ | BTC on your Kryptex account | [Monero](guides/kryptex-xmr.md) |
 | Nexa (NEXA) | lolMiner | 2% | 3% PPS+ | BTC on your Kryptex account | [Nexa](guides/kryptex-nexa.md) |
 | Pearl (PRL) | KRig | 0% | 3% PPS+ | BTC on your Kryptex account | [Pearl](guides/kryptex-pearl.md) |

@@ -824,6 +824,36 @@ img { max-width: 100%; }
   opacity: 0.8;
 }
 
+/* ----- The yes/no dialog (askConfirm in app.js) -----
+   A native <dialog> in the top layer, above any open .modal-overlay. Its
+   colours are the modal's, so every theme in app/themes.json carries over. */
+.ask-dialog {
+  /* The page's reset zeroes every margin; a modal dialog centres on auto. */
+  margin: auto;
+  width: min(92vw, 480px);
+  max-height: 85vh;
+  padding: 0;
+  overflow: auto;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: 2px;
+}
+.ask-dialog.ask-danger { border-top: 2px solid var(--error); }
+.ask-dialog::backdrop { background: rgba(0, 0, 0, 0.62); }
+.ask-form { display: flex; flex-direction: column; gap: 12px; padding: 16px; margin: 0; }
+.ask-title { margin: 0; font-size: var(--fs-4, 16px); font-weight: 600; }
+/* The questions carry their own line breaks (one volume or box per line). */
+.ask-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
+.ask-typed { display: flex; flex-direction: column; gap: 6px; }
+.ask-typed[hidden] { display: none; }
+.ask-typed-label code { padding: 0 4px; background: var(--bg-tertiary); border: 1px solid var(--border-light); border-radius: 2px; }
+.ask-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ask-dialog .btn:focus-visible,
+.ask-dialog .ask-typed-input:focus-visible { outline: 2px solid var(--accent-secondary, var(--text-primary)); outline-offset: 2px; }
+.ask-dialog .btn-danger:not(:disabled) { color: var(--error); border-color: var(--error); }
+.ask-dialog .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
 /* ----- Logs Viewer ----- */
 .log-viewer {
   padding: 12px;
@@ -1431,6 +1461,14 @@ img { max-width: 100%; }
   display: none;
 }
 
+/* A release that fixes a security problem (issue #715). It skips the weekly
+   pause, so it is the one banner that may be urgent; the error tint and edge
+   say so without turning every release into an alarm. */
+.update-banner.update-banner-security {
+  background: var(--error-soft);
+  box-shadow: inset 4px 0 0 var(--error);
+}
+
 /* Tokens, not hardcoded blues. The previous #dbeafe text and #93c5fd link were
    picked for the dark theme and had no light-theme counterpart, so in light
    mode the banner was pale blue on pale lavender. */
@@ -1972,6 +2010,16 @@ a.svc-name:hover { text-decoration: underline; }
 .badge-unknown, .badge-available, .badge-category, .badge-residential, .badge-docker { color: var(--text-muted); background: none; }
 .badge-external { color: var(--text-secondary); background: none; }
 .badge-warning { color: var(--warning); background: none; }
+/* A pasted list's check column holds a sentence when a line is refused. */
+.import-table .badge { white-space: normal; }
+/* .form-input fixes a 30px height; the list needs its rows. */
+#proxy-import-text { width: 100%; height: auto; padding: 8px; resize: vertical; }
+/* Wide screens: the short columns never break mid-word; the check wraps instead. */
+@media (min-width: 769px) {
+  .import-table td:not(:last-child) { white-space: nowrap; overflow-wrap: normal; }
+}
+/* .form-input fixes a 30px height; a WireGuard file needs its rows. */
+#proxy-wgconf { width: 100%; height: auto; padding: 8px; resize: vertical; font-size: var(--fs-2); }
 /* Two words that may wrap: kept on one line they widen a 320 px catalog table. */
 .badge-third-party { margin-left: 6px; font-weight: 600; white-space: normal; }
 .third-party-ack { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--radius); font-size: 0.85rem; }
@@ -2072,6 +2120,10 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 
 .service-card:hover { background: none; border: 1px solid var(--border-color); border-radius: 2px; padding: 10px 12px; transform: none; }
 #wizard-services .service-card { cursor: pointer; }
+/* The card's checkbox takes the keyboard focus and the screen reader; the card
+   shows its state (.selected) and, while the box has the focus, the ring. */
+#wizard-services .wizard-service-cb { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+#wizard-services .service-card:has(> .wizard-service-cb:focus-visible) { outline: 2px solid var(--accent-secondary, var(--text-primary)); outline-offset: 2px; }
 #wizard-services .service-card:hover { border-color: var(--border-strong); background: var(--bg-hover); }
 .service-card.selected { border-color: var(--text-primary); background: var(--accent-soft); }
 
@@ -3046,6 +3098,10 @@ body.gate { display: flex; flex-direction: column; }
 .about-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-color); margin-bottom: 4px; }
 .about-grid > div { padding: 8px 12px; border-right: 1px solid var(--border-color); min-width: 0; }
 .about-grid > div:last-child { border-right: none; }
+/* Settings > About: the optional supporter key's thank-you mark (app/supporter_key.py). */
+.supporter-mark { margin: 8px 0 0; color: var(--success); font-size: var(--fs-2); }
+.supporter-key-input { width: 100%; font-family: var(--font-mono, monospace); font-size: var(--fs-2); margin-bottom: 8px; resize: vertical; }
+#supporter-key-remove[hidden] { display: none; }
 .about-k { font-size: var(--fs-1); color: var(--text-muted); }
 .about-v { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--text-primary); margin-top: 2px; overflow-wrap: anywhere; }
 #key-status { overflow-wrap: anywhere; }
@@ -3125,4 +3181,37 @@ body.gate { display: flex; flex-direction: column; }
   .codebox { flex-direction: column; align-items: stretch; gap: 4px; }
   .codebox .btn { align-self: flex-end; order: -1; }
   .meter-fig { font-size: var(--fs-5); }
+}
+
+/* API reference (/api/docs, owner-only): the schema as plain HTML, no script. */
+.api-index { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 16px; font-family: var(--font-mono); font-size: var(--fs-2); }
+.api-index a { color: var(--text-secondary); text-decoration: none; }
+.api-index a:hover { color: var(--text-primary); }
+.api-group .s-title { margin-bottom: 8px; }
+.api-op { border-top: 1px solid var(--border-color); }
+.api-op:first-child { border-top: none; }
+.api-op > summary, .api-op-plain { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; min-width: 0; }
+.api-op > summary { cursor: pointer; list-style: none; }
+.api-op > summary::-webkit-details-marker { display: none; }
+.api-op > summary:hover .api-path { color: var(--text-primary); }
+.api-method { flex: none; width: 58px; font-family: var(--font-mono); font-size: var(--fs-1); font-weight: 600; text-align: center;
+  border: 1px solid currentColor; line-height: 20px; }
+.api-m-get { color: var(--success); }
+.api-m-post { color: var(--series-1); }
+.api-m-put, .api-m-patch { color: var(--warning); }
+.api-m-delete { color: var(--error); }
+.api-path { flex: none; font-size: var(--fs-2); color: var(--text-primary); overflow-wrap: anywhere; }
+.api-sum { min-width: 0; color: var(--text-secondary); font-size: var(--fs-2); }
+.api-op-body { padding: 2px 0 10px 68px; max-width: 96ch; }
+.api-desc { white-space: pre-line; color: var(--text-secondary); font-size: var(--fs-2); line-height: 1.5; margin: 0 0 8px; }
+.api-op-body .sub-h { margin: 6px 0 2px; }
+.api-fields { margin: 0 0 6px; padding-left: 18px; font-size: var(--fs-2); }
+.api-fields li { margin-bottom: 2px; }
+.api-body-name { margin: 0 0 4px; font-size: var(--fs-2); }
+.api-req { color: var(--warning); font-size: var(--fs-1); }
+@media (max-width: 768px) {
+  .api-op > summary, .api-op-plain { flex-wrap: wrap; gap: 4px 10px; }
+  .api-path { flex: 1 1 auto; }
+  .api-sum { flex-basis: 100%; }
+  .api-op-body { padding-left: 0; }
 }

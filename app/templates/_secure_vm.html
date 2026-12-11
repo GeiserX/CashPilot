@@ -94,6 +94,7 @@
     const c = commands[key];
     if (!c) return `<div class="iso-line muted">…</div>`;
     if (c.error) return `<div class="iso-line muted">${esc(c.error)}</div>`;
+    if (c.note) return `<div class="iso-line muted">${esc(c.note)}</div>`;
     if (c.install) return `<div class="iso-line">${esc(t('secure_vm.add_intro'))}</div>${commandBox(c.install, t('secure_vm.install'))}`;
     return commandBox(c.status, t('secure_vm.status')) + commandBox(c.verify, t('secure_vm.verify'))
       + commandBox(c.remove, t('secure_vm.remove')) + `<div class="iso-line muted">${esc(t('secure_vm.remove_note'))}</div>`;
@@ -156,6 +157,16 @@
     const id = details.dataset.hostId;
     const key = details.dataset.cmdKey;
     if (!key || !needsLoad(key) || loading.has(key)) return;
+    // Under a proxy's path prefix (Home Assistant's ingress, app/base_path.py)
+    // this page's address needs the proxy's login, which the VM cannot pass.
+    // The install command takes the UI's address, so it is not offered here.
+    // The other commands do not use the address and still load.
+    if (window.CP_BASE && key.split(':')[1] === 'none') {
+      commands[key] = { note: t('secure_vm.cmd.via_prefix') };
+      const slot = details.querySelector('.cpvm-commands');
+      if (slot) slot.innerHTML = renderCommands(key);
+      return;
+    }
     loading.add(key);
     let reply;
     try {

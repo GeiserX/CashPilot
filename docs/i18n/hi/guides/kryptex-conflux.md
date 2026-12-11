@@ -1,5 +1,5 @@
 ---
-source_hash: fa55f7b41828
+source_hash: 750fb3d0ee9e
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/cfx)
+अपने माइनिंग उपयोगकर्ता नाम के लिए Kryptex Pool के आँकड़ों में स्वीकार किए गए शेयर देखें।
 
 - माइनर शुल्क 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex पूल शुल्क 1% (PPS+). मूल कॉइन में न्यूनतम भुगतान 1 CFX.

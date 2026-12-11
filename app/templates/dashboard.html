@@ -57,7 +57,7 @@
 <section class="attention money-waiting" id="money-waiting" aria-labelledby="money-waiting-title" hidden>
   <div class="block-head mw-head">
     <h2 class="block-title" id="money-waiting-title">{{ t('dashboard.waiting.title') }} <span class="count" id="money-waiting-count"></span></h2>
-    {% if user and user.r == 'owner' %}<a class="mw-head-link" href="/settings#set-notifications">{{ t('dashboard.waiting.settings') }}</a>{% endif %}
+    {% if user and user.r == 'owner' %}<a class="mw-head-link" href="{{ base }}/settings#set-notifications">{{ t('dashboard.waiting.settings') }}</a>{% endif %}
   </div>
   {% if user and user.r in ('owner', 'writer') %}<p class="mw-scope" id="money-waiting-scope">{{ t('dashboard.waiting.scope') }}</p>{% endif %}
   <div class="attn-list" id="money-waiting-list"></div>
