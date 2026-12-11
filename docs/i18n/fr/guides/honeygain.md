@@ -17,8 +17,6 @@ Partagez votre bande passante internet inutilisée et gagnez un revenu passif. H
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 5 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 20 $ |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | PayPal, crypto |

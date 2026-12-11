@@ -17,8 +17,6 @@ Compartilhe sua largura de banda de internet não utilizada e obtenha renda pass
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $5 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | $20 |
 | Frequência de pagamento | Sob solicitação |
 | Métodos de pagamento | PayPal, cripto |

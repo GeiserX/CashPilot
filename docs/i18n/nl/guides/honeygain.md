@@ -17,8 +17,6 @@ Deel je ongebruikte internetbandbreedte en verdien passief inkomen. Honeygain le
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $5 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $20 |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Paypal, crypto |

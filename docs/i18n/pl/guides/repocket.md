@@ -17,8 +17,6 @@ Repocket pozwala uzyskiwać dochód pasywny przez udostępnianie niewykorzystane
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–4 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 4 $ (2 $ po pierwszej wypłacie) |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | Karta podarunkowa (Tremendous), kryptowaluty (USDT w sieci Polygon) |

@@ -17,8 +17,6 @@ Earn.fm płaci za udostępnianie przepustowości twojego internetu. Uwierzytelni
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–3 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 15 $ |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | Kryptowaluty, PayPal, karty podarunkowe, bank |

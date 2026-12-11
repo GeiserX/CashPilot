@@ -17,8 +17,6 @@ ProxyLite macht deinen Internetverkehr zu Geld, indem du Bandbreite mit geprüft
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $3 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $5 |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | Krypto, PayPal |

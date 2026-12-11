@@ -17,8 +17,6 @@ Repocket vous permet de gagner un revenu passif en partageant votre bande passan
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 4 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 4 $ (2 $ après le premier retrait) |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | Carte cadeau (Tremendous), crypto (USDT sur Polygon) |

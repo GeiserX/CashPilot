@@ -17,8 +17,6 @@ Met Repocket verdien je passief inkomen door je ongebruikte internetbandbreedte 
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $4 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $4 ($2 na de eerste uitbetaling) |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Cadeaukaart (Tremendous), crypto (USDT op Polygon) |

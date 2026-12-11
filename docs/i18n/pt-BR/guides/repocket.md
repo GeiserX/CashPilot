@@ -17,8 +17,6 @@ O Repocket permite obter renda passiva compartilhando sua largura de banda de in
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $4 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | $4 ($2 depois do primeiro pagamento) |
 | Frequência de pagamento | Sob solicitação |
 | Métodos de pagamento | Vale-presente (Tremendous), cripto (USDT na Polygon) |

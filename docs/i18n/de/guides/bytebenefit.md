@@ -17,8 +17,6 @@ Bytebenefit ist ein Dienst zum Teilen von Bandbreite, der über PayPal und Krypt
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $3 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $3, abhängig von den Optionen in deinem Konto |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | [PayPal, Kryptowährung](https://bytebenefit.io/paid-surveys) |

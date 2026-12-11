@@ -17,8 +17,6 @@ Traffmonetizer pozwala zarabiać na ruchu internetowym, udostępniając przepust
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–5 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 10 $ |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | Kryptowaluty, bank |

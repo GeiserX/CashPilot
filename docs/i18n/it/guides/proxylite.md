@@ -17,8 +17,6 @@ ProxyLite monetizza il tuo traffico internet condividendo la banda con organizza
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 3 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 5 $ |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | Criptovalute, PayPal |

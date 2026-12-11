@@ -17,8 +17,6 @@ A URnetwork é uma rede descentralizada de VPN e compartilhamento de largura de 
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $5 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | Não informado |
 | Frequência de pagamento | Por época (semanal), mediante reivindicação |
 | Métodos de pagamento | Cripto (SN25α na Bittensor) |

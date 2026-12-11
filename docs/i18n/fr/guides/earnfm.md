@@ -17,8 +17,6 @@ Earn.fm vous paie pour partager votre bande passante internet. L’authentificat
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 3 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 15 $ |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | Crypto, PayPal, carte cadeau, banque |

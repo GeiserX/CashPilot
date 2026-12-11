@@ -17,8 +17,6 @@ Traffmonetizer ti permette di monetizzare il tuo traffico internet condividendo 
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 4 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 10 $ |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | Criptovalute, banca |

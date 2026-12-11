@@ -17,8 +17,6 @@ Met Traffmonetizer verdien je geld met je internetverkeer door bandbreedte te de
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $4 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $10 |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Crypto, bank |

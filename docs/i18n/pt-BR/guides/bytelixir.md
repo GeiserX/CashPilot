@@ -17,8 +17,6 @@ O Bytelixir permite obter renda passiva compartilhando largura de banda de inter
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $3 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | $5 |
 | Frequência de pagamento | Sob solicitação |
 | Métodos de pagamento | Cripto |

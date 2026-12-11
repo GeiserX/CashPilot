@@ -17,8 +17,6 @@ Mit Bytelixir kannst du durch das Teilen ungenutzter Internetbandbreite passives
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $3 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $5 |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | Krypto |

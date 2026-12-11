@@ -17,8 +17,6 @@ Earn.fm te paga por compartir tu ancho de banda de internet. Se autentica median
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $3 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $15 |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | Cripto, PayPal, tarjeta regalo, banco |

@@ -17,8 +17,6 @@ Comparte tu ancho de banda de internet sin usar y obtén ingresos pasivos. Honey
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $5 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $20 |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | PayPal, cripto |

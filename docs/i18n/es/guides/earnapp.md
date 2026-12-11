@@ -34,8 +34,6 @@ EarnApp, de Bright Data, te permite vender el ancho de banda que no utilizas par
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $5 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $10 |
 | Frecuencia de pago | A solicitud (canje automático disponible: PayPal, mínimo de $10; Wise, mínimo de $10; Amazon, mínimo de $50) |
 | Métodos de pago | PayPal, tarjeta regalo de Amazon, Wise |

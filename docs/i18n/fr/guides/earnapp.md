@@ -36,8 +36,6 @@ EarnApp, de Bright Data, vous permet de vendre votre bande passante inutilisée 
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 5 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 10 $ |
 | Fréquence des paiements | Sur demande (retrait automatique disponible : PayPal 10 $ min., Wise 10 $ min., Amazon 50 $ min.) |
 | Moyens de paiement | PayPal, carte cadeau Amazon, Wise |

@@ -17,8 +17,6 @@ MystNodes (Mysterium Network) is een gedecentraliseerd VPN- en proxynetwerk dat 
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $10 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | 5 MYST |
 | Uitbetalingsfrequentie | Automatische on-chain afwikkeling telkens wanneer een node 5 MYST aan openstaande tegoeden heeft |
 | Uitbetalingsmethoden | Crypto |

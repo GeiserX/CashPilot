@@ -17,8 +17,6 @@ Bytebenefit è un servizio di condivisione di banda che paga tramite PayPal e cr
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 3 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 3 $, in base alle opzioni del tuo account |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | [PayPal, criptovalute](https://bytebenefit.io/paid-surveys) |

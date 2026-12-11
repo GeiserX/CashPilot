@@ -17,8 +17,6 @@ Repocket te permite obtener ingresos pasivos compartiendo el ancho de banda de i
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $4 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $4 ($2 después del primer pago) |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | Tarjeta regalo (Tremendous), cripto (USDT en Polygon) |

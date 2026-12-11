@@ -35,8 +35,6 @@ Met EarnApp van Bright Data verkoop je je ongebruikte bandbreedte voor passief i
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $5 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $10 |
 | Uitbetalingsfrequentie | Op aanvraag (automatisch inwisselen beschikbaar: PayPal minimaal $10, Wise minimaal $10, Amazon minimaal $50) |
 | Uitbetalingsmethoden | Paypal, cadeaukaart van Amazon, Wise |

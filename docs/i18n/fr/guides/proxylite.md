@@ -17,8 +17,6 @@ ProxyLite monétise votre trafic internet en partageant votre bande passante ave
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 3 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 5 $ |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | Crypto, PayPal |

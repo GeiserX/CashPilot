@@ -17,8 +17,6 @@ O Traffmonetizer permite monetizar o seu tráfego de internet compartilhando lar
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $4 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | $10 |
 | Frequência de pagamento | Sob solicitação |
 | Métodos de pagamento | Cripto, banco |

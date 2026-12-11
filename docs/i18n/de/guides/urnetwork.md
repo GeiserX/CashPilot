@@ -17,8 +17,6 @@ URnetwork ist ein dezentrales VPN- und Bandbreiten-Netzwerk. Du verdienst, indem
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $5 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | Nicht angegeben |
 | Auszahlungshäufigkeit | Pro Epoche (wöchentlich), durch Beanspruchen |
 | Zahlungsmethoden | Krypto (SN25α auf Bittensor) |

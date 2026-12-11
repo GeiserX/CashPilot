@@ -17,8 +17,6 @@ Udostępniaj niewykorzystaną przepustowość internetu i uzyskuj dochód pasywn
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–5 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 20 $ |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | PayPal, kryptowaluty |
