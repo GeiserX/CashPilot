@@ -29,6 +29,7 @@ os.environ["CASHPILOT_FLEET_PORT"] = "off"
 # (app/ipgeo.py). The suite must never send an address to the real service, so
 # lookups are off; tests/test_ip_quality_lookup_fires.py turns them on, mocked.
 os.environ["CASHPILOT_IP_REPUTATION_URL"] = ""
+os.environ["CASHPILOT_IP_CHECKS"] = "off"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 

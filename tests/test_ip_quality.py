@@ -57,7 +57,10 @@ def world(monkeypatch, tmp_path):
     monkeypatch.delenv("CASHPILOT_IP_CHECKS", raising=False)
     monkeypatch.setenv("CASHPILOT_IP_REPUTATION_URL", "")
 
-    def no_network(*_a, **_kw):
+    attempts: list[str] = []
+
+    def no_network(*args, **kwargs):
+        attempts.append(repr((args[:2], sorted(kwargs))))
         raise AssertionError("a test tried to reach the network")
 
     monkeypatch.setattr(httpx.Client, "send", no_network)
@@ -66,7 +69,9 @@ def world(monkeypatch, tmp_path):
     ip_quality.clear_queue()
     ipgeo.clear_reputation_cache()
     yield tmp_path
+    asyncio.run(ip_quality.stop())
     ip_quality.clear_queue()
+    assert not attempts, f"unexpected network attempts: {attempts}"
 
 
 def _asn_table(tmp_path):
@@ -629,7 +634,7 @@ class TestRoutes:
             )
             await database.update_proxy_state(pid, {"last_exit_ip": DC})
             with (
-                patch.object(ip_checks.deps, "_require_auth_api", lambda r: None),
+                patch.object(ip_checks.deps, "_require_auth_api", lambda r: {"r": "owner"}),
                 patch.object(ip_checks.database, "list_workers", AsyncMock(return_value=[_worker(1, HOME)])),
             ):
                 return await ip_checks.api_ip_scores(MagicMock())
@@ -1271,3 +1276,158 @@ class TestWiring:
         monkeypatch.setattr(ipgeo.httpx, "get", fake_get)
         out = ipgeo.classify_ip(HOME)
         assert asked == [False] and out["checked"] is False and out["ip_type"] == "unknown"
+
+
+class TestCodeRabbitRegressions:
+    """Regression tests for PR #1279 CodeRabbit Major and key Minor findings."""
+
+    def test_major1_saving_off_during_first_provider_stops_remaining_providers(self, monkeypatch):
+        """Major #1: saving Off while provider 1 responds must stop provider 2 from starting."""
+        called: list[str] = []
+
+        def fake_proxycheck(_client, _ip, _key):
+            called.append("proxycheck")
+            # Owner saves Off while the first provider is responding.
+            ip_quality.note_config({"ip_checks": "off"}, is_save=True)
+            return {"type": "residential"}
+
+        def fake_ipapi(_client, _ip, _key):
+            called.append("ipapi_is")
+            return {"type": "residential"}
+
+        from dataclasses import replace
+
+        monkeypatch.setitem(
+            ip_quality.SOURCES, "proxycheck", replace(ip_quality.SOURCES["proxycheck"], fetch=fake_proxycheck)
+        )
+        monkeypatch.setitem(ip_quality.SOURCES, "ipapi_is", replace(ip_quality.SOURCES["ipapi_is"], fetch=fake_ipapi))
+
+        async def go():
+            await database.set_config("ip_checks", "online")
+            await database.set_config("ip_checks_ipapi_api_key", "k-test")
+            ip_quality.note_config({"ip_checks": "online", "ip_checks_ipapi_api_key": "k-test"}, is_save=True)
+            assert ip_quality.queue(HOME) is True
+            await ip_quality.drain()
+
+        _run(go)
+        assert called == ["proxycheck"]
+
+    def test_major2_stale_score_read_cannot_reenable_custom_lookup_after_off_saved(self, monkeypatch):
+        """Major #2: a stale Online read cannot overwrite a newer Off save or fire custom lookups."""
+        monkeypatch.setenv("CASHPILOT_IP_REPUTATION_URL", "https://rep.example.net/?ip={ip}")
+        sent: list[str] = []
+        monkeypatch.setattr(ipgeo.httpx, "get", lambda url, **_kw: sent.append(url))
+
+        async def go():
+            await database.set_config("ip_checks", "online")
+            ver = ip_quality.config_version()
+            stale_cfg = await database.get_config() or {}
+            # Owner saves Off before the stale read reaches ip_quality.scores.
+            await database.set_config("ip_checks", "off")
+            ip_quality.note_config({"ip_checks": "off"}, is_save=True)
+            await ip_quality.scores({HOME: None}, stale_cfg, config_ver=ver)
+            assert ip_quality.online() is False
+            # Even if a custom lookup task is invoked directly, it must revalidate DB mode.
+            claimed = ipgeo.claim_lookup(HOME)
+            assert claimed == HOME
+            res = await ipgeo.classify_ip_in_thread(claimed, require_online=True)
+            assert res["ip_type"] == "unknown"
+            assert HOME not in ipgeo._reputation_inflight
+
+        _run(go)
+        assert sent == []
+
+    def test_major3_rotating_proxy_scores_last_test_exit_without_auto_queue(self, lists, monkeypatch):
+        """Major #3: /api/proxies scores a rotating proxy from last_test_exit_ip, cache-only."""
+        queued: list[str] = []
+        monkeypatch.setattr(ip_quality, "queue", lambda ip, force=False: queued.append(ip) or True)
+
+        async def go():
+            await database.set_config("ip_checks", "online")
+            rot_id = await database.create_proxy(
+                proxies.clean_definition(
+                    {"name": "Rot", "kind": "socks5", "host": "r.example.net", "port": 1080, "rotating": True}
+                )
+            )
+            static_id = await database.create_proxy(
+                proxies.clean_definition({"name": "Stat", "kind": "socks5", "host": "s.example.net", "port": 1080})
+            )
+            # Test recorded HOME as last_test_exit_ip; heartbeat later overwrote last_exit_ip with DC.
+            await database.update_proxy_state(rot_id, {"last_test_exit_ip": HOME, "last_exit_ip": DC})
+            await database.update_proxy_state(static_id, {"last_exit_ip": TOR})
+            with patch.object(main.database, "list_workers", AsyncMock(return_value=[])):
+                return (await main.api_list_proxies(MagicMock(), {}))["proxies"]
+
+        cards = {c["name"]: c for c in _run(go)}
+        assert cards["Rot"]["ip_score"]["ip"] == HOME
+        assert cards["Stat"]["ip_score"]["ip"] == TOR
+        assert queued == [TOR]
+
+    def test_major4_ip_scores_api_does_not_auto_queue_rotating_heartbeat_exit(self, lists, monkeypatch):
+        """Major #4: /api/ip-scores uses last_test_exit_ip cache-only for rotating proxies."""
+        from app.routers import ip_checks
+
+        queued: list[str] = []
+        monkeypatch.setattr(ip_quality, "queue", lambda ip, force=False: queued.append(ip) or True)
+
+        async def go():
+            await database.set_config("ip_checks", "online")
+            rot_id = await database.create_proxy(
+                proxies.clean_definition(
+                    {"name": "Rot", "kind": "socks5", "host": "r.example.net", "port": 1080, "rotating": True}
+                )
+            )
+            static_id = await database.create_proxy(
+                proxies.clean_definition({"name": "Stat", "kind": "socks5", "host": "s.example.net", "port": 1080})
+            )
+            await database.update_proxy_state(rot_id, {"last_test_exit_ip": HOME, "last_exit_ip": DC})
+            await database.update_proxy_state(static_id, {"last_exit_ip": TOR})
+            with (
+                patch.object(ip_checks.deps, "_require_auth_api", lambda r: {"r": "owner"}),
+                patch.object(ip_checks.database, "list_workers", AsyncMock(return_value=[])),
+            ):
+                return await ip_checks.api_ip_scores(MagicMock())
+
+        out = _run(go)
+        assert DC not in out["scores"]
+        assert HOME in out["scores"] and TOR in out["scores"]
+        assert queued == [TOR]
+
+    def test_minor5_anonymous_remote_exit_not_classified_as_home_line(self, lists):
+        answers = {"proxycheck": _remote(vpn=False, type="residential"), "ipapi_is": _remote(vpn=True)}
+        s = _score(HOME, mode="online", answers=answers, allowed=["proxycheck", "ipapi_is"])
+        assert s["verdict"] == "poor"
+        assert s["ip_type"] != "residential"
+
+    def test_minor6_retry_after_honors_http_date(self):
+        from datetime import UTC, datetime
+        from email.utils import format_datetime
+
+        now = datetime(2026, 12, 11, 23, 55, 0, tzinfo=UTC).timestamp()
+        target = datetime(2026, 12, 12, 0, 55, 0, tzinfo=UTC)
+        resp = MagicMock()
+        resp.headers = {"Retry-After": format_datetime(target, usegmt=True)}
+        wait = ip_quality._retry_after(resp, now=now)
+        assert abs(wait - 3600.0) < 2.0
+
+    def test_minor7_residential_worker_hint_works_without_asn(self):
+        s = ip_quality.score(HOME, local={"asn": None, "in": {}}, answers=None, hint=egress.RESIDENTIAL)
+        assert s["ip_type"] == "residential"
+        assert "worker_says_residential" in s["reasons"]
+
+    def test_minor23_ip_scores_hides_proxy_only_exits_from_non_owners(self, lists):
+        from app.routers import ip_checks
+
+        async def go():
+            pid = await database.create_proxy(
+                proxies.clean_definition({"name": "P", "kind": "socks5", "host": "p.example.net", "port": 1080})
+            )
+            await database.update_proxy_state(pid, {"last_exit_ip": DC})
+            with (
+                patch.object(ip_checks.deps, "_require_auth_api", lambda r: {"r": "writer"}),
+                patch.object(ip_checks.database, "list_workers", AsyncMock(return_value=[_worker(1, HOME)])),
+            ):
+                return await ip_checks.api_ip_scores(MagicMock())
+
+        out = _run(go)
+        assert set(out["scores"]) == {HOME}

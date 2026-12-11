@@ -268,7 +268,9 @@ def test_egress_groups_check_runs_the_lookup_off_the_event_loop(lookups):
 
     payload = _run(go)
     assert threads == [False]
-    assert payload["groups"][0]["ip_quality"]["ip_type"] == "residential"
+    # Request returned without blocking on the provider; background task populated the cache.
+    assert payload["groups"][0]["egress_ip"] == BOX_IP
+    assert ipgeo.cached_ip_quality(BOX_IP)["ip_type"] == "residential"
 
 
 def _answer(status, headers=None, payload=None):
