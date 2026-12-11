@@ -2,7 +2,7 @@
 set -euo pipefail
 
 [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/$WORKFLOW@$GITHUB_REF"
+signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/$WORKFLOW@${GITHUB_REF:-}"
 issuer=https://token.actions.githubusercontent.com
 ref="$IMAGE@$DIGEST"
 
@@ -145,6 +145,21 @@ case "$1" in
       status=1
     fi
     eventually "$att_tries" verify_attestation || status=1
+    exit "$status"
+    ;;
+  visible)
+    # What users run: the registry lookup only, never a local bundle.
+    unset SIGNATURE_BUNDLE ATTESTATION_BUNDLE
+    visible_signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/$WORKFLOW@${SIGNER_REF:-refs/heads/main}"
+    status=0
+    if ! verify_signature "$visible_signer" > /dev/null 2>&1; then
+      echo "missing signature for $ref" >&2
+      status=1
+    fi
+    if ! verify_attestation > /dev/null 2>&1; then
+      echo "missing attestation for $ref" >&2
+      status=1
+    fi
     exit "$status"
     ;;
   *) exit 2 ;;

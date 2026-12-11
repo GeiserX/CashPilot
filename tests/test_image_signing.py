@@ -712,3 +712,168 @@ def test_verify_runs_normally_on_resume_when_signing_was_skipped(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert (tmp_path / "cosign.calls").read_text().splitlines()[0].startswith("verify --certificate-identity")
     assert "--bundle-from-oci" in (tmp_path / "gh.calls").read_text().splitlines()[0]
+
+
+def _visible(tmp_path, *, signature_ok, attestation_ok, github_ref="refs/heads/feature", extra_env=None):
+    """Run `image-signing.sh visible` once with fake cosign and gh on PATH."""
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    for name, ok in (("cosign", signature_ok), ("gh", attestation_ok)):
+        command = tmp_path / name
+        command.write_text(f'#!/bin/sh\nprintf "%s %s\\n" "{name}" "$*" >> "{calls}"\nexit {0 if ok else 1}\n')
+        command.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_SERVER_URL": "https://github.invalid",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_REF": github_ref,
+        "IMAGE": "drumsergio/cashpilot",
+        "DIGEST": A,
+        "WORKFLOW": ".github/workflows/build.yml",
+        **(extra_env or {}),
+    }
+    script = ROOT / ".github/scripts/image-signing.sh"
+    proc = subprocess.run(["bash", str(script), "visible"], env=env, capture_output=True, text=True)
+    return proc, calls.read_text()
+
+
+@pytest.mark.parametrize(
+    ("signature_ok", "attestation_ok", "expected_rc"),
+    [(True, True, 0), (False, True, 1), (True, False, 1), (False, False, 1)],
+)
+def test_visible_mode_checks_both_referrers_lookups_once(tmp_path, signature_ok, attestation_ok, expected_rc):
+    proc, calls = _visible(tmp_path, signature_ok=signature_ok, attestation_ok=attestation_ok)
+    assert proc.returncode == expected_rc, proc.stderr
+    lines = calls.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("cosign verify ")
+    assert lines[1].startswith("gh attestation verify oci://index.docker.io/drumsergio/cashpilot@")
+    assert "--bundle-from-oci" in lines[1]
+    assert (
+        "--certificate-identity https://github.invalid/owner/repo/.github/workflows/build.yml@refs/heads/main"
+        in lines[0]
+    )
+
+
+def test_visible_mode_never_passes_local_bundle_flag(tmp_path):
+    bundle = tmp_path / "left-over.sigstore.json"
+    bundle.write_text("{}\n")
+    proc, calls = _visible(
+        tmp_path,
+        signature_ok=True,
+        attestation_ok=True,
+        extra_env={"SIGNATURE_BUNDLE": str(bundle), "ATTESTATION_BUNDLE": str(bundle)},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert " --bundle " not in calls
+    assert " --bundle=" not in calls
+
+
+def test_signature_visibility_workflow_triggers_and_permissions():
+    wf = yaml.safe_load((WORKFLOWS / "signature-visibility.yml").read_text())
+    release_name = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["name"]
+    triggers = wf.get("on", wf.get(True))
+    assert triggers["workflow_run"]["workflows"] == [release_name]
+    assert triggers["workflow_run"]["types"] == ["completed"]
+    assert "workflow_dispatch" in triggers
+    assert "version" in triggers["workflow_dispatch"]["inputs"]
+    assert triggers["schedule"]
+
+    # Least privilege: issues: write only, no other write scope anywhere.
+    all_perms = [wf.get("permissions", {})] + [j.get("permissions", {}) for j in wf["jobs"].values()]
+    writes = {scope for perms in all_perms for scope, level in perms.items() if level == "write"}
+    assert writes == {"issues"}
+
+    job = next(iter(wf["jobs"].values()))
+    assert job["runs-on"] == "ubuntu-latest"
+    assert "workflow_run.conclusion == 'success'" in job["if"]
+
+    # Main-branch signer identity and pinned cosign matching sign-image action.
+    sign_installer = next(
+        s
+        for s in yaml.safe_load(SIGN.read_text())["runs"]["steps"]
+        if s.get("uses", "").startswith("sigstore/cosign-installer@")
+    )
+    vis_installer = next(s for s in job["steps"] if s.get("uses", "").startswith("sigstore/cosign-installer@"))
+    assert vis_installer["uses"] == sign_installer["uses"]
+    assert vis_installer["with"]["cosign-release"] == sign_installer["with"]["cosign-release"]
+
+    raw = (WORKFLOWS / "signature-visibility.yml").read_text()
+    assert ".github/workflows/build.yml" in raw
+    assert "refs/heads/main" in raw
+
+
+@pytest.mark.parametrize(
+    ("all_visible", "existing_json", "expected_cmd", "expected_snippet"),
+    [
+        ("false", "[]", "issue create", "Users cannot find a published image signature"),
+        (
+            "false",
+            '[{"number": 42, "title": "Users cannot find a published image signature"}]',
+            "issue edit 42",
+            "v3.4.0",
+        ),
+        (
+            "true",
+            '[{"number": 42, "title": "Users cannot find a published image signature"}]',
+            "issue close 42",
+            "v3.4.0",
+        ),
+        ("true", "[]", "", ""),
+    ],
+)
+def test_signature_visibility_issue_lifecycle(tmp_path, all_visible, existing_json, expected_cmd, expected_snippet):
+    wf = yaml.safe_load((WORKFLOWS / "signature-visibility.yml").read_text())
+    job = next(iter(wf["jobs"].values()))
+    step = next(s for s in job["steps"] if s.get("id") == "report")
+
+    calls = tmp_path / "gh_calls"
+    calls.write_text("")
+    body_dump = tmp_path / "body_dump"
+    body_dump.write_text("")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then\n'
+        f"  printf '%s\\n' '{existing_json}'\n"
+        "  exit 0\n"
+        "fi\n"
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "--body-file" ]; then\n'
+        f'    cat "$2" > "{body_dump}"\n'
+        "    shift\n"
+        "  fi\n"
+        "  shift\n"
+        "done\n"
+    )
+    gh.chmod(0o755)
+
+    missing_file = tmp_path / "missing.md"
+    missing_file.write_text(f"- `drumsergio/cashpilot@{A}`: missing signature\n")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "ALL_VISIBLE": all_visible,
+        "VERSION": "v3.4.0",
+        "MISSING_FILE": str(missing_file),
+        "RUN_URL": "https://github.com/GeiserX/CashPilot/actions/runs/999",
+    }
+    proc = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stderr
+    logged = calls.read_text()
+    if expected_cmd:
+        assert expected_cmd in logged
+        combined = logged + "\n" + body_dump.read_text()
+        assert expected_snippet in combined
+        if all_visible == "false":
+            assert A in body_dump.read_text()
+            assert "https://github.com/GeiserX/CashPilot/actions/runs/999" in body_dump.read_text()
+    else:
+        assert "issue create" not in logged
+        assert "issue edit" not in logged
+        assert "issue close" not in logged
