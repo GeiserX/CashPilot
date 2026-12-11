@@ -709,6 +709,10 @@ const CP = (() => {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
+        // A day label sits centred on its midnight tick, and the last one can
+        // fall near the right edge, where 'inner' align does not reach because
+        // the last tick has no label. Room for half of "Dec 1" keeps it whole.
+        layout: { padding: { right: 20 } },
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { display: false },
