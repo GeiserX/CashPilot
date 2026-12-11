@@ -14,10 +14,9 @@
 // Every number and name in it comes from the seed, which is invented.
 // Needs the `playwright` npm package and Google Chrome (channel "chrome");
 // set PW_CHANNEL="" to use Playwright's own Chromium instead.
-import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DESKTOP, settle } from './ui_screenshots.mjs';
+import { pathToFileURL } from 'node:url';
 
 const VIEWER = process.env.CP_DEMO_VIEWER || 'guest';
 const PASS = process.env.CP_DEMO_PASSWORD || 'demo-password-1';
@@ -88,6 +87,10 @@ function rewriteHtml(html, prefix, now) {
 }
 
 async function main() {
+  // Loaded here, not at the top, so the tests can import the helpers below
+  // without Playwright installed.
+  const { chromium } = await import('playwright');
+  const { DESKTOP, settle } = await import('./ui_screenshots.mjs');
   const [, , baseArg, outDir, prefixArg = '/demo/'] = process.argv;
   if (!baseArg || !outDir) {
     console.error('usage: node ui_demo_export.mjs <baseUrl> <outDir> [<url prefix>]');
@@ -151,7 +154,8 @@ async function main() {
     writeFileSync(file, body);
   }
   const keys = Object.keys(api).sort();
-  writeFileSync(join(outDir, 'api.json'), JSON.stringify(Object.fromEntries(keys.map((k) => [k, api[k]]))));
+  const bundle = Object.fromEntries(keys.map((k) => [k, api[k]]));
+  writeFileSync(join(outDir, 'api.json'), JSON.stringify(dropLoopbackDashboards(bundle)));
   writeFileSync(join(outDir, 'demo.js'), DEMO_JS);
   writeFileSync(join(outDir, 'demo.css'), DEMO_CSS);
   console.log(`${PAGES.length} pages, ${assets.size} assets, ${keys.length} API answers in ${outDir}`);
@@ -161,8 +165,26 @@ async function main() {
   }
 }
 
+// A catalog dashboard on the user's own machine (Storj on localhost:14002 and
+// the like) is right in the app, but on a public site the link would open a
+// port on the visitor's machine. The demo shows those services without one.
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+export function dropLoopbackDashboards(value) {
+  if (Array.isArray(value)) value.forEach(dropLoopbackDashboards);
+  else if (value && typeof value === 'object') {
+    const url = value.cashout && value.cashout.dashboard_url;
+    if (typeof url === 'string') {
+      let host = null;
+      try { host = new URL(url).hostname; } catch { /* not a URL: leave it */ }
+      if (LOOPBACK.has(host)) value.cashout.dashboard_url = null;
+    }
+    Object.values(value).forEach(dropLoopbackDashboards);
+  }
+  return value;
+}
+
 // Loaded first in every exported page, before the app's own scripts.
-const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample data.
+export const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample data.
 // Made by scripts/ui_demo_export.mjs in GeiserX/CashPilot. It answers the
 // app's API calls from api.json, refuses every write, and keeps the clock at
 // the time of the export so the sample data does not age.
@@ -172,7 +194,7 @@ const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample da
   const prefix = me.dataset.prefix;
   const frozen = Number(me.dataset.now);
   const pages = { '/': '', '/fleet': 'fleet/', '/catalog': 'catalog/' };
-  const READ_ONLY = 'This is a read-only demo with sample data. Nothing you do here is saved.';
+  const READ_ONLY = 'This is a read-only demo with sample data. Changes to the sample data are not saved.';
 
   // The clock: the time of the export, moving on from there.
   const RealDate = Date;
@@ -197,7 +219,12 @@ const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample da
     if (method !== 'GET') { notice(READ_ONLY); return json(403, { detail: READ_ONLY }); }
     let all;
     try { all = await answers(); } catch { return json(503, { detail: 'The demo data did not load. Try again.' }); }
-    const key = url.pathname + url.search;
+    let key = url.pathname + url.search;
+    // A usage view asked for before a box is picked shows the box the 7-day view starts on.
+    if (!(key in all) && url.pathname === '/api/usage' && !url.searchParams.has('worker_id')) {
+      const start = all['/api/usage?days=7'];
+      if (start && start.worker_id != null) { url.searchParams.set('worker_id', start.worker_id); key = url.pathname + url.search; }
+    }
     if (!(key in all)) return json(404, { detail: 'Not part of the demo.' });
     const answer = all[key];
     return answer && answer.__status ? json(answer.__status, answer.body) : json(200, answer);
@@ -236,16 +263,18 @@ const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sample da
   document.addEventListener('DOMContentLoaded', () => {
     const bar = document.createElement('div');
     bar.id = 'demo-bar';
-    bar.innerHTML = '<strong>Demo, sample data.</strong> <span>Every box, balance and payout here is invented. Nothing you do is saved.</span> <a href="/download/">Get CashPilotClub</a>';
+    bar.innerHTML = '<strong>Demo, sample data.</strong> <span>Every box, balance and payout here is invented. Changes to the sample data are not saved.</span> <a href="/download/">Get CashPilotClub</a>';
     document.body.prepend(bar);
   });
 })();
 `;
 
-const DEMO_CSS = `/* Controls that save to an account, which the demo has not got: the theme
+export const DEMO_CSS = `/* Controls that save to an account, which the demo has not got: the theme
    and language pickers, the password form, the power tariff editor and
-   adding a box. The pages show the default theme in English. */
-.avatar-theme, .lang-picker, #change-password-btn, #power-settings, #add-worker { display: none !important; }
+   adding a box. The pages show the default theme in English. There is no
+   session either, so Sign out and the menu's dividers go too. */
+.avatar-theme, .lang-picker, #change-password-btn, #power-settings, #add-worker,
+.avatar-dropdown-divider, form[action="/logout"] { display: none !important; }
 #demo-bar {
   position: relative; z-index: 1000;
   display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; justify-content: center;
@@ -261,4 +290,4 @@ const DEMO_CSS = `/* Controls that save to an account, which the demo has not go
 #demo-notice.show { opacity: 1; transform: translate(-50%, 0); }
 `;
 
-await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
