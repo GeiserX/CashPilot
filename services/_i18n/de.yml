@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex hat seine Mining-Pools im August 2022 für den direkten Zugang geöffnet."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Noch nicht belegt: Die einzigen Auszahlungsberichte, die wir gefunden haben, sind Bewertungen in App-Stores. Trees App zahlt für die Internet-Bandbreite, die dein Gerät teilt, während die App läuft. Das Hilfecenter nennt $0.10 pro GB, das an einem Desktop geteilt wird. Trees Research Inc. verkauft diese Bandbreite an sein verbundenes Unternehmen Proxidize Ltd, das sie für Marktforschung, Preisvergleiche und die Überwachung von Suchergebnissen weiterverkauft, und finanziert aus qualifizierendem Teilen das Pflanzen von Bäumen. Es gibt kein Docker-Image und keinen Linux-Client, daher kann CashPilotClub es nicht bereitstellen: Du installierst die App für Windows, macOS oder Android selbst. Nur ein Gerät pro Netzwerk (IP-Adresse) verdient. Auszahlungen laufen über Tremendous ab $5, an PayPal, Cash App, Venmo, Prepaid-Karten, Geschenkkarten oder in manchen Regionen auf ein Bankkonto.\n"
-  source: "d79490c9e191"
+  text: "In App-Store-Bewertungen berichten Nutzer von Auszahlungen, und wir haben selbst noch keine erhalten. Trees App zahlt für die Internet-Bandbreite, die dein Gerät teilt, während die App läuft. Das Hilfecenter nennt $0.10 pro GB, das an einem Desktop geteilt wird. Trees Research Inc. verkauft diese Bandbreite an sein verbundenes Unternehmen Proxidize Ltd, das sie für Marktforschung, Preisvergleiche und die Überwachung von Suchergebnissen weiterverkauft, und finanziert aus qualifizierendem Teilen das Pflanzen von Bäumen. Es gibt kein Docker-Image und keinen Linux-Client, daher kann CashPilotClub es nicht bereitstellen: Du installierst die App für Windows, macOS oder Android selbst. Nur ein Gerät pro Netzwerk (IP-Adresse) verdient. Auszahlungen laufen über Tremendous ab $5, an PayPal, Cash App, Venmo, Prepaid-Karten, Geschenkkarten oder in manchen Regionen auf ein Bankkonto.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Noch nicht belegt. App zum Teilen von Bandbreite - $0.10/GB am Desktop, Minimum $5 über Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "App zum Teilen von Bandbreite - $0.10/GB am Desktop, Minimum $5 über Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Das Hilfecenter nennt $0.10 pro GB, das an einem Desktop geteilt wird, und sagt, dass die Einnahmen von der Internetgeschwindigkeit und der Nachfrage in deiner Gegend abhängen. $3 im Monat sind bei diesem Satz 30 GB. Die llms.txt der Website verspricht $10-30 im Monat pro Gerät, was beim veröffentlichten Satz 100-300 GB im Monat erfordert. Auf unserer eigenen Flotte nicht gemessen. Einige Bewerter bei Google Play berichten von mehr als dieser Obergrenze, etwa $7 in einem Monat, aber ihre Zahlen können den Registrierungsbonus von $2 und Empfehlungseinnahmen enthalten."
   source: "10851ce5b7a4"

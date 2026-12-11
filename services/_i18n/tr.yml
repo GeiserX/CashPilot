@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex, madencilik havuzlarını Ağustos 2022'de doğrudan erişime açtı."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Henüz kanıtlanmadı: bulduğumuz tek ödeme bildirimleri uygulama mağazası yorumları. Trees App, uygulaması çalışırken cihazınızın paylaştığı internet bant genişliği için ödeme yapar. Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir. Trees Research Inc. bu bant genişliğini bağlı şirketi Proxidize Ltd'ye satar; Proxidize de bunu pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme için yeniden satar. Trees Research Inc. ayrıca uygun paylaşımlardan ağaç dikimini finanse eder. Docker imajı ve Linux istemcisi yoktur, bu yüzden CashPilotClub onu dağıtamaz: Windows, macOS veya Android uygulamasını kendiniz kurarsınız. Ağ (IP adresi) başına yalnızca bir cihaz kazanç sağlar. Ödemeler $5'dan itibaren Tremendous üzerinden PayPal, Cash App, Venmo, ön ödemeli kartlar, hediye kartları veya bazı bölgelerde banka hesabına yapılır.\n"
-  source: "d79490c9e191"
+  text: "Uygulama mağazası yorumlarında ödeme aldığını bildiren kullanıcılar var ve biz henüz ödeme almadık. Trees App, uygulaması çalışırken cihazınızın paylaştığı internet bant genişliği için ödeme yapar. Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir. Trees Research Inc. bu bant genişliğini bağlı şirketi Proxidize Ltd'ye satar; Proxidize de bunu pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme için yeniden satar. Trees Research Inc. ayrıca uygun paylaşımlardan ağaç dikimini finanse eder. Docker imajı ve Linux istemcisi yoktur, bu yüzden CashPilotClub onu dağıtamaz: Windows, macOS veya Android uygulamasını kendiniz kurarsınız. Ağ (IP adresi) başına yalnızca bir cihaz kazanç sağlar. Ödemeler $5'dan itibaren Tremendous üzerinden PayPal, Cash App, Venmo, ön ödemeli kartlar, hediye kartları veya bazı bölgelerde banka hesabına yapılır.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Henüz kanıtlanmadı. Bant genişliği paylaşım uygulaması - masaüstünde $0.10/GB, Tremendous ile minimum $5"
-  source: "ee2b4bdf3c23"
+  text: "Bant genişliği paylaşım uygulaması - masaüstünde $0.10/GB, Tremendous ile minimum $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir ve kazancın internet hızına ve bölgenizdeki talebe bağlı olduğunu söyler. Bu ücretle ayda $3, 30 GB demektir. Sitenin llms.txt dosyası cihaz başına ayda $10-30 iddia eder; bu, yayımlanan ücretle ayda 100-300 GB gerektirir. Kendi filomuzda ölçülmedi. Bazı Google Play yorumcuları bu üst sınırdan fazlasını bildiriyor (örneğin bir ayda $7), ancak bu rakamlar $2 kayıt bonusunu ve referans kazançlarını içeriyor olabilir."
   source: "10851ce5b7a4"

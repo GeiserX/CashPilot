@@ -5,7 +5,7 @@ category: depin
 status: beta
 website: https://www.trees.app
 description: >
-  Not proven yet: the only payout reports we found are app-store reviews.
+  App-store reviewers report payouts, and we have yet to receive one ourselves.
   Trees App pays for the internet bandwidth your device shares while its app
   runs. Its help centre gives $0.10 per GB shared on a desktop. Trees Research
   Inc. sells that bandwidth to its affiliate Proxidize Ltd, which resells it
@@ -15,7 +15,7 @@ description: >
   macOS or Android app yourself. Only one device per network (IP address)
   earns. Payouts go through Tremendous from $5, to PayPal, Cash App, Venmo,
   prepaid cards, gift cards or, in some regions, a bank account.
-short_description: "Not proven yet. Bandwidth sharing app - $0.10/GB on desktop, $5 minimum via Tremendous"
+short_description: "Bandwidth sharing app - $0.10/GB on desktop, $5 minimum via Tremendous"
 
 referral:
   program: true

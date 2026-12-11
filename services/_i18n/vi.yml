@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex đã mở các pool đào cho truy cập trực tiếp vào tháng 8 năm 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Chưa được chứng minh: báo cáo thanh toán duy nhất chúng tôi tìm thấy là các đánh giá trên cửa hàng ứng dụng. Trees App trả tiền cho băng thông internet mà thiết bị của bạn chia sẻ khi ứng dụng của nó chạy. Trung tâm trợ giúp của nó đưa ra mức $0.10 cho mỗi GB chia sẻ trên máy tính để bàn. Trees Research Inc. bán băng thông đó cho công ty liên kết Proxidize Ltd, công ty này bán lại để nghiên cứu thị trường, so sánh giá và theo dõi kết quả tìm kiếm, và Trees Research Inc. tài trợ việc trồng cây từ phần chia sẻ đủ điều kiện. Không có image Docker và không có client Linux, nên CashPilotClub không thể triển khai nó: bạn tự cài ứng dụng Windows, macOS hoặc Android. Mỗi mạng (địa chỉ IP) chỉ có một thiết bị được tính thu nhập. Thanh toán qua Tremendous từ $5, tới PayPal, Cash App, Venmo, thẻ trả trước, thẻ quà tặng hoặc, ở một số khu vực, tài khoản ngân hàng.\n"
-  source: "d79490c9e191"
+  text: "Trong các đánh giá trên cửa hàng ứng dụng, người dùng cho biết họ đã nhận được tiền, còn chúng tôi chưa nhận được khoản thanh toán nào. Trees App trả tiền cho băng thông internet mà thiết bị của bạn chia sẻ khi ứng dụng của nó chạy. Trung tâm trợ giúp của nó đưa ra mức $0.10 cho mỗi GB chia sẻ trên máy tính để bàn. Trees Research Inc. bán băng thông đó cho công ty liên kết Proxidize Ltd, công ty này bán lại để nghiên cứu thị trường, so sánh giá và theo dõi kết quả tìm kiếm, và Trees Research Inc. tài trợ việc trồng cây từ phần chia sẻ đủ điều kiện. Không có image Docker và không có client Linux, nên CashPilotClub không thể triển khai nó: bạn tự cài ứng dụng Windows, macOS hoặc Android. Mỗi mạng (địa chỉ IP) chỉ có một thiết bị được tính thu nhập. Thanh toán qua Tremendous từ $5, tới PayPal, Cash App, Venmo, thẻ trả trước, thẻ quà tặng hoặc, ở một số khu vực, tài khoản ngân hàng.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Chưa được chứng minh. Ứng dụng chia sẻ băng thông - $0.10/GB trên máy tính để bàn, tối thiểu $5 qua Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Ứng dụng chia sẻ băng thông - $0.10/GB trên máy tính để bàn, tối thiểu $5 qua Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Trung tâm trợ giúp đưa ra mức $0.10 cho mỗi GB chia sẻ trên máy tính để bàn, và nói thu nhập phụ thuộc vào tốc độ internet và nhu cầu ở khu vực của bạn. Với mức đó, $3 mỗi tháng tương ứng 30 GB. Tệp llms.txt của trang web tuyên bố $10-30 mỗi tháng cho mỗi thiết bị, tức cần 100-300 GB mỗi tháng theo mức đã công bố. Chưa được đo trên đội máy của chúng tôi. Một số người đánh giá trên Google Play báo cáo cao hơn mức trần này, chẳng hạn $7 trong một tháng, nhưng con số của họ có thể gồm cả thưởng đăng ký $2 và thu nhập từ giới thiệu."
   source: "10851ce5b7a4"

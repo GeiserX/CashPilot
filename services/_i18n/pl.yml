@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex otworzył swoje pule kopania na bezpośredni dostęp w sierpniu 2022 roku."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Jeszcze nieudowodnione: jedyne relacje o wypłatach, jakie znaleźliśmy, to opinie w sklepach z aplikacjami. Trees App płaci za przepustowość internetu, którą Twoje urządzenie udostępnia, gdy działa aplikacja. Centrum pomocy podaje $0.10 za GB udostępniony na komputerze. Trees Research Inc. sprzedaje tę przepustowość swojej spółce powiązanej Proxidize Ltd, która odsprzedaje ją do badań rynku, porównywania cen i monitorowania wyników wyszukiwania, a z kwalifikującego się udostępniania finansuje sadzenie drzew. Nie ma obrazu Docker ani klienta na Linuksa, więc CashPilotClub nie może go wdrożyć: aplikację na Windows, macOS lub Androida instalujesz samodzielnie. Zarabia tylko jedno urządzenie na sieć (adres IP). Wypłaty idą przez Tremendous od $5, na PayPal, Cash App, Venmo, karty przedpłacone, karty podarunkowe lub, w niektórych regionach, na konto bankowe.\n"
-  source: "d79490c9e191"
+  text: "Użytkownicy piszą w opiniach w sklepach z aplikacjami, że otrzymali wypłaty, a my nie otrzymaliśmy jeszcze żadnej. Trees App płaci za przepustowość internetu, którą Twoje urządzenie udostępnia, gdy działa aplikacja. Centrum pomocy podaje $0.10 za GB udostępniony na komputerze. Trees Research Inc. sprzedaje tę przepustowość swojej spółce powiązanej Proxidize Ltd, która odsprzedaje ją do badań rynku, porównywania cen i monitorowania wyników wyszukiwania, a z kwalifikującego się udostępniania finansuje sadzenie drzew. Nie ma obrazu Docker ani klienta na Linuksa, więc CashPilotClub nie może go wdrożyć: aplikację na Windows, macOS lub Androida instalujesz samodzielnie. Zarabia tylko jedno urządzenie na sieć (adres IP). Wypłaty idą przez Tremendous od $5, na PayPal, Cash App, Venmo, karty przedpłacone, karty podarunkowe lub, w niektórych regionach, na konto bankowe.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Jeszcze nieudowodnione. Aplikacja do udostępniania przepustowości - $0.10/GB na komputerze, minimum $5 przez Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Aplikacja do udostępniania przepustowości - $0.10/GB na komputerze, minimum $5 przez Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Centrum pomocy podaje $0.10 za GB udostępniony na komputerze i mówi, że zarobki zależą od szybkości internetu i popytu w Twojej okolicy. $3 miesięcznie to 30 GB przy tej stawce. Plik llms.txt na stronie obiecuje $10-30 miesięcznie na urządzenie, co przy opublikowanej stawce wymaga 100-300 GB miesięcznie. Niezmierzone na naszej własnej flocie. Niektórzy recenzenci w Google Play podają więcej niż ten pułap, np. $7 w miesiąc, ale ich kwoty mogą obejmować bonus $2 za rejestrację i zarobki z poleceń."
   source: "10851ce5b7a4"
