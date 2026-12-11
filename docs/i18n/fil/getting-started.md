@@ -92,7 +92,7 @@ Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahi
 
 ### 3. Tingnan ang katalogo ng serbisyo { #3-browse-the-service-catalog }
 
-Inililista ng pahinang **Catalog** (Katalogo) ang bawat serbisyo kasama ang mga platform nito, isang buwanang tantya at ang kailangan nito (residential IP, GPU). Mag-filter ayon sa kategorya (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) o maghanap ayon sa pangalan. Binubuksan ng **Add** (Idagdag) ang setup wizard sa serbisyong iyon, ipinapakita ng **Details** (Mga detalye) ang paglalarawan nito, mga payout at panganib sa pag-deploy, at ang mga serbisyong hindi tumatakbo sa Docker ay may link na **Visit** (Bisitahin) sa halip.
+Inililista ng pahinang **Catalog** (Katalogo) ang bawat serbisyo kasama ang mga platform nito at ang kailangan nito (residential IP, GPU). Mag-filter ayon sa kategorya (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) o maghanap ayon sa pangalan. Binubuksan ng **Add** (Idagdag) ang setup wizard sa serbisyong iyon, ipinapakita ng **Details** (Mga detalye) ang paglalarawan nito, mga payout at panganib sa pag-deploy, at ang mga serbisyong hindi tumatakbo sa Docker ay may link na **Visit** (Bisitahin) sa halip.
 
 Dalawang uri ng serbisyo ang kailangang tingnang mabuti muna: mga serbisyong nagbabayad lang pagkatapos mong mag-lock ng token stake, gaya ng Anyone Protocol, Sia at Flux, at mga relay na naglalathala ng iyong IP, na maaaring magpababa sa ibinabayad sa iyo ng mga residential bandwidth app. Tingnan ang [Dalawang bagay na susuriin bago ka mag-deploy](guides/index.md).
 

@@ -92,7 +92,7 @@ Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` e
 
 ### 3. Dienstkatalog durchsehen { #3-browse-the-service-catalog }
 
-Die Seite **Catalog** (Katalog) listet jeden Dienst mit seinen Plattformen, einer monatlichen Schätzung und dem, was er braucht (Residential-IP, GPU). Filtere nach Kategorie (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) oder suche nach Namen. **Add** (Hinzufügen) öffnet den Einrichtungsassistenten für diesen Dienst, **Details** (Details) zeigt seine Beschreibung, seine Auszahlungen und das Risiko der Bereitstellung, und Dienste, die nicht in Docker laufen, bekommen stattdessen einen Link **Visit** (Besuchen).
+Die Seite **Catalog** (Katalog) listet jeden Dienst mit seinen Plattformen und dem, was er braucht (Residential-IP, GPU). Filtere nach Kategorie (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) oder suche nach Namen. **Add** (Hinzufügen) öffnet den Einrichtungsassistenten für diesen Dienst, **Details** (Details) zeigt seine Beschreibung, seine Auszahlungen und das Risiko der Bereitstellung, und Dienste, die nicht in Docker laufen, bekommen stattdessen einen Link **Visit** (Besuchen).
 
 Zwei Arten von Diensten solltest du dir vorher genauer ansehen: Dienste, die erst zahlen, wenn du einen Token-Stake hinterlegst, etwa Anyone Protocol, Sia und Flux, und Relays, die deine IP veröffentlichen, was die Zahlungen von Bandbreiten-Apps für Residential-IPs senken kann. Siehe [Zwei Dinge vor dem Bereitstellen prüfen](guides/index.md).
 

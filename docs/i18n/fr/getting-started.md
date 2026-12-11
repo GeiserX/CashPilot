@@ -92,7 +92,7 @@ Ouvrez [http://localhost:8080](http://localhost:8080) dans votre navigateur. Com
 
 ### 3. Parcourir le catalogue des services { #3-browse-the-service-catalog }
 
-La page **Catalog** (Catalogue) liste chaque service avec ses plateformes, une estimation mensuelle et ce dont il a besoin (IP résidentielle, GPU). Filtrez par catégorie (bande passante, DePIN, stockage, calcul, minage, capteurs) ou cherchez par nom. **Add** (Ajouter) ouvre l'assistant de configuration sur ce service, **Details** (Détails) affiche sa description, ses paiements et son risque de déploiement, et les services qui ne tournent pas dans Docker ont un lien **Visit** (Visiter) à la place.
+La page **Catalog** (Catalogue) liste chaque service avec ses plateformes et ce dont il a besoin (IP résidentielle, GPU). Filtrez par catégorie (bande passante, DePIN, stockage, calcul, minage, capteurs) ou cherchez par nom. **Add** (Ajouter) ouvre l'assistant de configuration sur ce service, **Details** (Détails) affiche sa description, ses paiements et son risque de déploiement, et les services qui ne tournent pas dans Docker ont un lien **Visit** (Visiter) à la place.
 
 Deux types de service demandent un examen plus attentif d'abord : les services qui ne paient qu'après le blocage d'une mise en jetons, comme Anyone Protocol, Sia et Flux, et les relais qui publient votre IP, ce qui peut réduire ce que les apps de bande passante résidentielle vous paient. Consultez [Vérifiez deux points avant de déployer](guides/index.md).
 

@@ -1,4 +1,4 @@
-"""The provider guides never state a typical or expected earnings figure.
+"""The docs never state a typical or expected earnings figure.
 
 The guides used to carry a "Monthly range" row such as "$0 - $300 (estimate)",
 drawn from the catalogue's earnings.monthly_low and monthly_high, and prose such
@@ -7,8 +7,8 @@ the day someone looked them up, then went stale as token prices, difficulty and
 demand moved. CashPilotClub does not state them. What a user's own nodes earn is
 measured by the app.
 
-Checked, in docs/guides/*.md and every translated guide under
-docs/i18n/<locale>/guides/:
+Checked, in every page under docs/ (English and docs/i18n/<locale>/), except
+the pages in SKIPPED:
 
 * no table row holds an earnings range: a "Monthly range" row, or a cell that
   is a money range starting at zero ("$0 - $5 (estimate)", "0 - 2 EUR"), in any
@@ -16,6 +16,10 @@ docs/i18n/<locale>/guides/:
 * no sentence states a money amount per hour, day, week, month or year, or a
   "typical", "average", "estimate" or "ceiling" amount (the patterns of
   tests/test_catalog_no_typical_earnings.py, which guards the catalogue text);
+* a translated page states no money amount next to a word for "a month", "a
+  day", "an hour" or "a year" in its language (the English patterns above do
+  not read other languages);
+* no page says the catalogue shows a "monthly estimate";
 * scripts/new_service_stub.py, which draws a new guide, writes no range.
 
 Not flagged, because they are terms the provider publishes, not earnings: a
@@ -27,6 +31,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -34,19 +39,48 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 
-GUIDES = sorted(DOCS.glob("guides/*.md")) + sorted(DOCS.glob("i18n/*/guides/*.md"))
+# Left out, with the reason:
+# - docs/ratings.md and its translations: #1281 is editing that page. The
+#   coordinator sweeps it after #1281 lands, then this entry goes.
+# - changelogs and handwritten release history: they record what was true
+#   then, and rewriting the past is not the fix.
+SKIPPED = (
+    re.compile(r"^(?:i18n/[^/]+/)?ratings\.md$"),
+    re.compile(r"^(?:i18n/[^/]+/)?changelog[^/]*\.md$"),
+)
+
+
+def _skipped(path: Path) -> bool:
+    rel = path.relative_to(DOCS).as_posix()
+    return any(p.match(rel) for p in SKIPPED)
+
+
+PAGES = sorted(p for p in DOCS.rglob("*.md") if not _skipped(p))
+GUIDES = [p for p in PAGES if p.parent.name == "guides"]
+TRANSLATED = [p for p in PAGES if p.relative_to(DOCS).parts[0] == "i18n"]
 
 # --- The range row -----------------------------------------------------------
 
 _NUM = r"\d[\d,]*(?:\.\d+)?"
-_CUR = r"(?:[$€£]|USD|EUR)"
-# "$0 - $5", "$0 - $5 (estimate)", "0 - 2 EUR (estimate)", "$0 - $2 per TB stored":
-# the catalogue's range always starts at zero, so a zero-based money range in a
-# table cell is that range in any language.
-ZERO_RANGE_CELL = re.compile(
-    rf"^\s*(?:{_CUR}\s?)?0(?:\.0+)?\s?(?:-|–|—|to)\s?(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?(?:\s|$)",
+_CUR = r"(?:US\$|[$€£]|\bUSD\b|\bEUR\b)"
+# A money range at the start of a table cell: "$0 - $5 (estimate)", "0 - 2 EUR",
+# "$0 bis $5", "0 à 5 $", "$0〜$3", "$0 đến $3", "＄０～＄３". The cell is NFKC-
+# normalised first, so full-width digits, brackets and signs read as ASCII. The
+# connector is "to" or a dash in any of the docs' 20 languages, and a currency
+# must stand on one side or the other: "0 to 600 seconds" is not money.
+_CONNECTOR = r"(?:-|–|—|~|〜|to|bis|à|a|tot|do|до|ile|hingga|sampai|ถึง|hanggang|إلى|से|đến|到|至)"
+RANGE_CELL = re.compile(
+    rf"^\s*(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?\s?{_CONNECTOR}\s?(?:{_CUR}\s?)?{_NUM}(?:\s?{_CUR})?(?=\s|$|\(|,|،|arası)",
     re.IGNORECASE,
 )
+_HAS_CUR = re.compile(_CUR, re.IGNORECASE)
+
+
+def _range_cell(cell: str) -> bool:
+    m = RANGE_CELL.match(unicodedata.normalize("NFKC", cell))
+    return bool(m and _HAS_CUR.search(m.group(0)))
+
+
 RANGE_LABEL = re.compile(r"^\s*monthly\s+(?:range|earnings|estimate)\b", re.IGNORECASE)
 
 
@@ -57,7 +91,7 @@ def range_rows(markdown: str) -> list[str]:
         if not line.lstrip().startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if any(RANGE_LABEL.match(c) for c in cells) or any(ZERO_RANGE_CELL.match(c) for c in cells[1:]):
+        if any(RANGE_LABEL.match(c) for c in cells) or any(_range_cell(c) for c in cells[1:]):
             rows.append(line.strip())
     return rows
 
@@ -71,7 +105,7 @@ AMOUNT = (
     rf"[$€£]\s?{_NUM}(?:\s?(?:-|–|to)\s?[$€£]?{_NUM})?"
     rf"|\b(?:USD|EUR|US\$)\s?{_NUM}(?:\s?(?:-|–|to)\s?{_NUM})?"
     rf"|\b{_NUM}\s?(?:USD|EUR|USDT|USDC|dollars?|cents?|bucks)\b"
-    r"|\b(?:one|a few|a couple of)\s+(?:cents?|dollars?|bucks)\b"
+    r"|\b(?:one|a few|a couple of)\s+(?:cents?|dollars?|bucks|euros?)\b"
     r"|\b(?:single|double|triple)[- ]digit dollars?\b"
     r")"
 )
@@ -109,6 +143,53 @@ PUBLISHED_RATES = (
     "0.1 NODR for each hour",  # Noderr's published testnet reward rule
     "2.4 NODR a day per wallet",  # Noderr's published testnet cap
 )
+
+# "a monthly estimate" for each catalogue row: the catalogue shows none since #1289.
+# "CashPilot gives no monthly estimate" says the opposite, so "no" before it passes.
+MONTHLY_ESTIMATE = re.compile(r"(?<!\bno )\bmonthly (?:earnings )?estimates?\b", re.IGNORECASE)
+# The same words in the translations of getting-started.md, one per language.
+MONTHLY_ESTIMATE_TRANSLATED = re.compile(
+    r"تقدير شهري|monatliche[n]? Schätzung|estimación mensual|buwanang tantya|estimation mensuelle"
+    r"|मासिक अनुमान|perkiraan bulanan|stima mensile|月ごとの見込み額|월 예상 수익|maandelijkse schatting"
+    r"|miesięcznym? szacunk\w*|estimativa mensal|оценк\w* дохода за месяц|ค่าประมาณรายเดือน"
+    r"|aylık (?:bir )?tahmin|місячн\w* оцінк\w*|ước tính hằng tháng|每月估算",
+    re.IGNORECASE,
+)
+
+# Words for "a month", "a day", "an hour" and "a year" in the docs' 19 other
+# languages. A money amount within a few words of one is a time-based figure.
+PERIOD_WORDS = (
+    r"al mes|por mes|al día|por día|por hora|al año"  # es
+    r"|im Monat|pro Monat|monatlich|am Tag|pro Tag|pro Stunde|im Jahr"  # de
+    r"|par mois|par jour|par heure|par an\b"  # fr
+    r"|al mese|al giorno|all'ora|all'anno"  # it
+    r"|por mês|por dia|por ano"  # pt-BR
+    r"|per maand|per dag|per uur|per jaar"  # nl
+    r"|miesięcznie|na miesiąc|dziennie|na godzinę|rocznie"  # pl
+    r"|в месяц|в день|в час|в год"  # ru
+    r"|на місяць|на день|на годину|на рік"  # uk
+    r"|ayda|aylık|günde|saatte|yılda"  # tr
+    r"|شهري|في الشهر|يومي|في اليوم"  # ar
+    r"|महीने में|हर महीने|प्रति माह|प्रति दिन|प्रति घंटे"  # hi ("24 महीने बाद" is "24 months later")
+    r"|sebulan|per bulan|sehari|per hari|per jam"  # id
+    r"|kada buwan|bawat buwan|kada araw|bawat araw"  # fil
+    r"|月に|月額|毎月|1日あたり|1 日あたり"  # ja
+    r"|한 달에|매달|매월|하루에"  # ko
+    r"|ต่อเดือน|ต่อวัน|ต่อชั่วโมง"  # th
+    r"|mỗi tháng|hằng tháng|mỗi ngày|mỗi giờ"  # vi
+    r"|每月|每天|每小时|每年|一个月"  # zh-Hans
+)
+_MONEY = rf"(?:[$€£]\s?{_NUM}|{_NUM}\s?[$€£]|\b(?:USD|EUR)\s?{_NUM}|{_NUM}\s?(?:USD|EUR)\b)"
+PERIOD_NEAR_MONEY = re.compile(
+    rf"(?:{_MONEY}[^.。;；:：]{{0,25}}?(?:{PERIOD_WORDS})|(?:{PERIOD_WORDS})[^.。;；:：]{{0,25}}?{_MONEY})",
+    re.IGNORECASE,
+)
+
+
+def translated_figures(text: str) -> list[str]:
+    """Every money amount next to a word for a period, in a translated page."""
+    return [m.group(0) for m in PERIOD_NEAR_MONEY.finditer(text)]
+
 
 FENCE = re.compile(r"^(\s*)(```|~~~).*?^\1\2[^\n]*$", re.MULTILINE | re.DOTALL)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -152,12 +233,14 @@ def _rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
-def test_the_guides_were_found():
+def test_the_pages_were_found():
     assert len([p for p in GUIDES if p.parent == DOCS / "guides"]) > 50
-    assert any("i18n" in p.parts for p in GUIDES)
+    assert len(TRANSLATED) > 100
+    assert (DOCS / "faq.md") in PAGES
+    assert (DOCS / "ratings.md") not in PAGES
 
 
-@pytest.mark.parametrize("path", GUIDES, ids=_rel)
+@pytest.mark.parametrize("path", PAGES, ids=_rel)
 def test_no_earnings_range_row(path: Path):
     rows = range_rows(path.read_text(encoding="utf-8"))
     assert not rows, (
@@ -166,11 +249,16 @@ def test_no_earnings_range_row(path: Path):
     )
 
 
-@pytest.mark.parametrize("path", GUIDES, ids=_rel)
+@pytest.mark.parametrize("path", PAGES, ids=_rel)
 def test_no_typical_or_time_based_earnings_figure(path: Path):
     hits = []
+    translated = path in TRANSLATED
     for paragraph in prose(path.read_text(encoding="utf-8")).splitlines():
-        hits += [f"{figure!r} in {paragraph[:200]!r}" for figure in earnings_figures(paragraph)]
+        figures = earnings_figures(paragraph) + (translated_figures(paragraph) if translated else [])
+        figures += [m.group(0) for m in MONTHLY_ESTIMATE.finditer(paragraph)]
+        if translated:
+            figures += [m.group(0) for m in MONTHLY_ESTIMATE_TRANSLATED.finditer(paragraph)]
+        hits += [f"{figure!r} in {paragraph[:200]!r}" for figure in figures]
     assert not hits, (
         f"{_rel(path)} states a typical or time-based earnings figure. It goes stale, so say what "
         "earnings depend on instead (per-unit rates, minimums, fees, costs and bonuses are fine):\n" + "\n".join(hits)
@@ -205,6 +293,29 @@ def test_the_guide_stub_writes_no_range():
         "| النطاق الشهري | $0 - $3 (تقدير) |",
         "| Buwanang saklaw | $0 - $3 (tantya) |",
         "| Monatliche Spanne | 0 - 2 EUR (Schätzung) |",
+        "| Monatliche Spanne | $0 bis $5 (Schätzung) |",
+        "| Fourchette mensuelle | 0 à 5 $ (estimation) |",
+        "| 月ごとの範囲 | $0〜$3(見込み) |",
+        "| Phạm vi hằng tháng | $0 đến $3 (ước tính) |",
+        "| 每月范围 | ＄０～＄３（估算） |",
+        "| 每月范围 | $0 到 $3（估算） |",
+        "| Rango mensual | $0 a $5 (estimación) |",
+        "| Intervallo mensile | 0-5 $ (stima) |",
+        "| Intervallo mensile | $0 a $5 (stima) |",
+        "| Faixa mensal | $0 a $5 (estimativa) |",
+        "| Maandelijkse spreiding | $0 tot $5 (schatting) |",
+        "| Zakres miesięczny | $0 do $5 (szacunek) |",
+        "| Zakres miesięczny | $0–$5 (szacunek) |",
+        "| Месячный диапазон | $0 до $5 (оценка) |",
+        "| Місячний діапазон | $0–$5 (оцінка) |",
+        "| Aylık aralık | $0 ile $5 arası (tahmin) |",
+        "| النطاق الشهري | $0 إلى $3 (تقدير) |",
+        "| मासिक सीमा | $0 से $5 (अनुमान) |",
+        "| Kisaran bulanan | $0 hingga $5 (perkiraan) |",
+        "| Kisaran bulanan | $0 sampai $5 (perkiraan) |",
+        "| 월 범위 | $0~$5 (예상) |",
+        "| ช่วงรายเดือน | $0 ถึง $5 (ประมาณการ) |",
+        "| Buwanang saklaw | $0 hanggang $5 (tantya) |",
     ],
 )
 def test_the_row_guard_flags(row: str):
@@ -218,6 +329,9 @@ def test_the_row_guard_flags(row: str):
         "| Minimum payout | $4 ($2 after the first payout) |",
         "| Minimum payout | 200 CLORE (or 0.0001 BTC, or 10 USDT/USDC) |",
         "| Devices per IP | 1 |",
+        "| `PersistentKeepalive` | 0 to 600 seconds. 25 when the file has none, says off or says 0. |",
+        "| Requirement | 2 to 4 GB RAM |",
+        "| Storj | $1.35/TB stored, $1/TB egress |",
         "| [Sia (hostd)](sia-hostd.md) | Storage 256GB | Docker | $0 | active |",
         "| Payout frequency | On request (auto-redeem available: PayPal $10 min, Wise $10 min, Amazon $50 min) |",
     ],
@@ -263,3 +377,45 @@ def test_the_prose_guard_flags(text: str):
 )
 def test_the_prose_guard_keeps(text: str):
     assert not earnings_figures(text), earnings_figures(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "un servidor doméstico con 10 a 15 servicios gana unos $30 a $100 al mes",
+        "rapporte environ 30 à 100 $ par mois",
+        "приносит примерно $30–100 в месяц",
+        "自宅のサーバー 1 台で月に約 $30〜$100 になり",
+        "每月大约能赚 $30 到 $100",
+        "홈 서버 한 대는 한 달에 약 $30~$100를 벌며",
+    ],
+)
+def test_the_translated_guard_flags(text: str):
+    assert translated_figures(text), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "| Honeygain | अपने बैलेंस की निकासी करें | पहली बार $20 तक पहुँचने के 24 महीने बाद |",
+        "Pago mínimo de $20. PayPal cobra una comisión.",
+        "Los pagos se envían cada mes a partir de 5 MYST.",
+    ],
+)
+def test_the_translated_guard_keeps(text: str):
+    assert not translated_figures(text), translated_figures(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The Catalog page lists every service with its platforms, a monthly estimate and what it needs.",
+        "each row with what it runs on, its monthly estimate, what it needs",
+    ],
+)
+def test_the_estimate_guard_flags(text: str):
+    assert MONTHLY_ESTIMATE.search(text), text
+
+
+def test_the_estimate_guard_keeps_a_denial():
+    assert not MONTHLY_ESTIMATE.search("Earnings depend on your hashrate. CashPilot gives no monthly estimate.")

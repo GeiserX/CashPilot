@@ -92,7 +92,7 @@ Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Poniewa�
 
 ### 3. Przejrzyj katalog usług { #3-browse-the-service-catalog }
 
-Strona **Catalog** (Katalog) wymienia każdą usługę z jej platformami, miesięcznym szacunkiem i wymaganiami (IP domowy, GPU). Filtruj według kategorii (przepustowość, DePIN, przestrzeń dyskowa, moc obliczeniowa, kopanie, czujniki) albo szukaj po nazwie. **Add** (Dodaj) otwiera kreator konfiguracji dla tej usługi, **Details** (Szczegóły) pokazuje jej opis, wypłaty i ryzyko wdrożenia, a usługi, które nie działają w Dockerze, mają zamiast tego link **Visit** (Odwiedź).
+Strona **Catalog** (Katalog) wymienia każdą usługę z jej platformami i wymaganiami (IP domowy, GPU). Filtruj według kategorii (przepustowość, DePIN, przestrzeń dyskowa, moc obliczeniowa, kopanie, czujniki) albo szukaj po nazwie. **Add** (Dodaj) otwiera kreator konfiguracji dla tej usługi, **Details** (Szczegóły) pokazuje jej opis, wypłaty i ryzyko wdrożenia, a usługi, które nie działają w Dockerze, mają zamiast tego link **Visit** (Odwiedź).
 
 Dwa rodzaje usług wymagają najpierw bliższego przyjrzenia się: usługi, które płacą dopiero po zablokowaniu stawki w tokenach, takie jak Anyone Protocol, Sia i Flux, oraz przekaźniki, które publikują twój IP, co może obniżyć to, ile płacą ci aplikacje za przepustowość z IP domowego. Zobacz [Sprawdź dwie rzeczy przed wdrożeniem](guides/index.md).
 

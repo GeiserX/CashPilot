@@ -9,7 +9,7 @@ Usługi udostępniania przepustowości zwykle przesyłają przez twoje łącze l
 
 **Ile mogę zarobić?**
 
-Zarobki bardzo się różnią w zależności od lokalizacji, dostawcy internetu, liczby urządzeń i uruchomionych usług. Panel śledzi twoje rzeczywiste zarobki w czasie, więc możesz optymalizować konfigurację. Orientacyjnie, i bez żadnej obietnicy: jeden serwer domowy z 10 do 15 usługami zarabia około $30 do $100 miesięcznie, a może zarabiać mniej, aż do zera. Więcej serwerów albo moc obliczeniowa GPU to zwiększają.
+Zarobki bardzo się różnią w zależności od lokalizacji, dostawcy internetu, liczby urządzeń i uruchomionych usług. Panel śledzi twoje rzeczywiste zarobki w czasie, więc możesz optymalizować konfigurację.
 
 **Czy mogę uruchomić to na VPS albo serwerze w chmurze?**
 

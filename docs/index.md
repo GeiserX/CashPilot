@@ -79,7 +79,7 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 <figcaption>First run: the welcome page creates the owner account with the setup token from the log</figcaption>
 </figure>
 <figure markdown>
-![The service catalog: services already running in the fleet first, each row with what it runs on, its monthly estimate, what it needs, and Manage, Add, Details or Visit](images/screenshots/catalog.png)
+![The service catalog: services already running in the fleet first, each row with what it runs on, what it needs, and Manage, Add, Details or Visit](images/screenshots/catalog.png)
 <figcaption>The catalog, filterable by category</figcaption>
 </figure>
 <figure markdown>

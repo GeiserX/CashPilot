@@ -9,7 +9,7 @@ Os serviços de compartilhamento de largura de banda geralmente encaminham tráf
 
 **Quanto posso ganhar?**
 
-Os ganhos variam muito conforme a localização, o provedor de internet, o número de dispositivos e os serviços que você roda. O painel acompanha os seus ganhos reais ao longo do tempo para que você possa otimizar a sua configuração. Como referência aproximada, e não como promessa, um servidor doméstico rodando de 10 a 15 serviços rende cerca de $30 a $100 por mês, e pode render menos, até zero. Mais servidores, ou computação com GPU, somam a isso.
+Os ganhos variam muito conforme a localização, o provedor de internet, o número de dispositivos e os serviços que você roda. O painel acompanha os seus ganhos reais ao longo do tempo para que você possa otimizar a sua configuração.
 
 **Posso rodar em uma VPS ou servidor na nuvem?**
 
