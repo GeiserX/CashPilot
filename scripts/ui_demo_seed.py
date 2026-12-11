@@ -381,7 +381,7 @@ async def seed(data_dir: Path) -> None:
         new_image="sha256:" + "b" * 64,
         old_digest="sha256:" + "c" * 64,
         new_digest="sha256:" + "d" * 64,
-        detail="The old image stays on disk: the Docker socket proxy does not let CashPilot delete images.",
+        detail="The old image stays on disk: the Docker socket proxy does not let CashPilotClub delete images.",
     )
     await database.record_image_update(
         first,
