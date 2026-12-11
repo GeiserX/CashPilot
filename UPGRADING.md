@@ -69,7 +69,7 @@ You can stop the migration from starting now, once it has done its work:
    (`https://github.com/GeiserX/CashPilot/releases/latest/download/docker-compose.yml`,
    or `docker-compose.fleet.yml` / `docker-compose.worker.yml`), and carry
    over your own changes. Take `cashpilot-socket-policy.yaml` from the same
-   release too ([why](#after-360-the-proxys-policy-moves-to-a-file-next-to-the-compose-file)).
+   release too ([why](#after-370-the-proxys-policy-moves-to-a-file-next-to-the-compose-file)).
    Put your file name in the `grep` line. If the
    newest release's file does not print it either, that release does not
    have the setting yet: stop here, and leave the migration as it is.
@@ -132,7 +132,7 @@ the one in [App stores](docs/app-stores.md#unraid-community-applications), with
 
 ---
 
-## After 3.6.0: the proxy's policy moves to a file next to the compose file
+## After 3.7.0: the proxy's policy moves to a file next to the compose file
 
 **Affects you if** you download a new `docker-compose.yml`,
 `docker-compose.fleet.yml` or `docker-compose.worker.yml`. If you keep your
