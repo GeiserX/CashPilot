@@ -2907,6 +2907,32 @@ class TestApiCollectorsMeta:
             assert "slug" in data[0]
             assert "fields" in data[0]
 
+    def test_api_collectors_meta_hides_a_dead_provider_nobody_set_up(self, client):
+        def svc(slug):
+            return {"name": slug.title(), "status": "dead" if slug == "iproyal" else "active"}
+
+        with (
+            _auth_owner(),
+            patch("app.main.catalog.get_service", side_effect=svc),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
+        ):
+            slugs = [c["slug"] for c in client.get("/api/collectors/meta").json()]
+        assert "iproyal" not in slugs
+        assert "honeygain" in slugs
+
+    def test_api_collectors_meta_keeps_a_dead_provider_already_set_up(self, client):
+        def svc(slug):
+            return {"name": slug.title(), "status": "dead" if slug == "iproyal" else "active"}
+
+        saved = {"iproyal_email": "demo@example.com", "iproyal_password": "x"}
+        with (
+            _auth_owner(),
+            patch("app.main.catalog.get_service", side_effect=svc),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value=saved),
+        ):
+            slugs = [c["slug"] for c in client.get("/api/collectors/meta").json()]
+        assert "iproyal" in slugs
+
     def test_api_collectors_meta_non_owner(self, client):
         with _auth_viewer():
             resp = client.get("/api/collectors/meta")
