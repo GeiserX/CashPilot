@@ -307,7 +307,9 @@ owner sees this section. An API key cannot read it.
   the new id and keeps every other setting. Nothing else on the box changes.
   The old id stays in the list as removed. The provider sees a new device, so
   link it to your account if needed. For EarnApp, sign in and open the device-link
-  address from the container log. Extra copies and proxied copies on that box use
+  address from the new container's log. Docker keeps that log from the container's
+  start, so `docker logs cashpilot-earnapp 2>&1 | grep -i link` finds it even after
+  the log view in CashPilot has scrolled past it. Extra copies and proxied copies on that box use
   ids made from the box's id. The running ones change with it. A stopped
   proxied copy keeps its old id until you add it to its proxy again. A proxied
   copy whose new id already runs on another box keeps its old id too, and

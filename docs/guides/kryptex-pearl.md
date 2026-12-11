@@ -34,7 +34,7 @@ host's mining policy.
 ## Fees and withdrawals
 
 KRig has a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Pearl PPS+
-pool fee.
+pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-pearl) records where Kryptex states it.
 
 Check your earned balance in Kryptex. From **Request payment**, choose a payout
 method and then confirm the request by email. Bitcoin Lightning starts at

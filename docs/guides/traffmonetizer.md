@@ -38,7 +38,7 @@ If you ran Traffmonetizer before the move:
 2. **Redeploy only on residential workers.** On each worker with a residential IP, open the Traffmonetizer row in CashPilot and deploy again without changing anything. The deploy pulls the new image and keeps your token and device name. `docker logs cashpilot-traffmonetizer` should then show `connected`. Your current token keeps working for the container.
 3. **Replace the earnings-collector token if it is rejected.** The token we had copied from the old dashboard got `401 Unauthorized` from the new API, and a fresh one from the new dashboard worked at once. If CashPilot reports your Traffmonetizer token as rejected, sign in to your Traffmonetizer dashboard, copy `authToken` as in step 2 of the setup, and paste it under **Settings → Earnings collection**.
 
-The account, balance and devices carried over unchanged. Referral links on the old domain stopped working. Use the sign-up link below.
+The account, balance and devices carried over unchanged. Referral links on the old domain stopped working. If you share your own Traffmonetizer referral link, keep your `?aff=<your code>` part and change only the domain to the current one, the same domain as the sign-up link below.
 
 ## Requirements
 

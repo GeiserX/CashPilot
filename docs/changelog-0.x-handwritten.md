@@ -3,7 +3,9 @@
 # Changelog archive — hand-written entries
 
 This is the changelog **exactly as it stood** before [CHANGELOG.md](../CHANGELOG.md)
-began being generated from commit history, kept verbatim and in full.
+began being generated from commit history, kept in full. The prose is verbatim,
+except that links were rebased and provider web addresses beside a referral link
+are now named in words.
 
 It is worth keeping rather than discarding for one reason: these entries explain
 *why* a change was made and what it means for you, at a length no generated

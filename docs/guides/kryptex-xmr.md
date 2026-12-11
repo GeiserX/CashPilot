@@ -39,7 +39,7 @@ prohibit cryptocurrency mining.
 - **Miner developer fee:** 1% (XMRig's upstream `--donate-level=1`, kept intact
   in CashPilot's signed release build — see
   [XMRig donate.h](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h)).
-- **Pool fee:** Kryptex Pool charges 1% for PPS+ or SOLO Monero mining.
+- **Pool fee:** Kryptex Pool charges 1% for PPS+ or SOLO Monero mining. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-xmr) records where Kryptex states it.
 - **Withdrawals:** Direct XMR pool payouts start at 0.01 XMR. When mining with
   your Kryptex account email, rewards are credited to your Kryptex balance and
   can be withdrawn in BTC (from 0.00001 BTC via Lightning), USDT, or gift cards
