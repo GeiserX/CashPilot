@@ -3,6 +3,7 @@ slug: antgain
 category: bandwidth
 # beta until the entry has run on our own fleet.
 status: beta
+payout_unverified: true
 website: https://antgain.app
 support_url: https://antgain.app/contact
 description: >

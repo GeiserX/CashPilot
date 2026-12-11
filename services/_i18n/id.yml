@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex membuka pool penambangannya untuk akses langsung pada Agustus 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Belum terbukti: satu-satunya laporan pembayaran yang kami temukan adalah ulasan di toko aplikasi. Trees App membayar bandwidth internet yang dibagikan perangkat Anda selama aplikasinya berjalan. Pusat bantuannya menyebut $0.10 per GB yang dibagikan di desktop. Trees Research Inc. menjual bandwidth itu ke afiliasinya, Proxidize Ltd, yang menjualnya kembali untuk riset pasar, perbandingan harga, dan pemantauan hasil pencarian, dan Trees Research Inc. mendanai penanaman pohon dari berbagi yang memenuhi syarat. Tidak ada image Docker maupun klien Linux, jadi CashPilotClub tidak dapat menerapkannya: Anda sendiri yang memasang aplikasi Windows, macOS, atau Android. Hanya satu perangkat per jaringan (alamat IP) yang menghasilkan. Pembayaran dikirim melalui Tremendous mulai $5, ke PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, rekening bank.\n"
-  source: "d79490c9e191"
+  text: "Pengguna melaporkan telah menerima pembayaran dalam ulasan di toko aplikasi, dan kami sendiri belum menerima pembayaran. Trees App membayar bandwidth internet yang dibagikan perangkat Anda selama aplikasinya berjalan. Pusat bantuannya menyebut $0.10 per GB yang dibagikan di desktop. Trees Research Inc. menjual bandwidth itu ke afiliasinya, Proxidize Ltd, yang menjualnya kembali untuk riset pasar, perbandingan harga, dan pemantauan hasil pencarian, dan Trees Research Inc. mendanai penanaman pohon dari berbagi yang memenuhi syarat. Tidak ada image Docker maupun klien Linux, jadi CashPilotClub tidak dapat menerapkannya: Anda sendiri yang memasang aplikasi Windows, macOS, atau Android. Hanya satu perangkat per jaringan (alamat IP) yang menghasilkan. Pembayaran dikirim melalui Tremendous mulai $5, ke PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, rekening bank.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Belum terbukti. Aplikasi berbagi bandwidth - $0.10/GB di desktop, minimum $5 melalui Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Aplikasi berbagi bandwidth - $0.10/GB di desktop, minimum $5 melalui Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Pusat bantuan menyebut $0.10 per GB yang dibagikan di desktop, dan menyatakan penghasilan bergantung pada kecepatan internet dan permintaan di daerah Anda. $3 per bulan setara dengan 30 GB pada tarif itu. llms.txt di situsnya mengklaim $10-30 per bulan per perangkat, yang memerlukan 100-300 GB per bulan pada tarif yang dipublikasikan. Belum diukur di armada kami sendiri. Beberapa pengulas Google Play melaporkan lebih dari batas atas ini, misalnya $7 dalam sebulan, tetapi angka mereka mungkin sudah termasuk bonus pendaftaran $2 dan penghasilan referal."
   source: "10851ce5b7a4"

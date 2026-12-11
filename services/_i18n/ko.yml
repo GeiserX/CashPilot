@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex는 2022년 8월에 채굴 풀을 직접 이용할 수 있도록 개방했습니다."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "아직 입증되지 않음: 찾은 지급 보고는 앱 스토어 리뷰뿐입니다. Trees App은 앱이 실행되는 동안 기기가 공유하는 인터넷 대역폭에 대해 지급합니다. 도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10입니다. Trees Research Inc.는 그 대역폭을 계열사인 Proxidize Ltd에 판매하고, Proxidize Ltd는 이를 시장 조사, 가격 비교, 검색 결과 모니터링용으로 재판매합니다. 또한 Trees Research Inc.는 조건을 충족한 공유로 나무 심기 자금을 댑니다. Docker 이미지도 Linux 클라이언트도 없어서 CashPilotClub은 이를 배포할 수 없습니다. Windows, macOS 또는 Android 앱을 직접 설치하십시오. 네트워크(IP 주소)당 한 기기만 수익을 냅니다. 지급은 $5부터 Tremendous를 통해 이루어지며 PayPal, Cash App, Venmo, 선불 카드, 기프트 카드 또는 일부 지역에서는 은행 계좌로 받습니다.\n"
-  source: "d79490c9e191"
+  text: "앱 스토어 리뷰에는 지급을 받았다는 보고가 있으며, 저희는 아직 직접 지급을 받은 적이 없습니다. Trees App은 앱이 실행되는 동안 기기가 공유하는 인터넷 대역폭에 대해 지급합니다. 도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10입니다. Trees Research Inc.는 그 대역폭을 계열사인 Proxidize Ltd에 판매하고, Proxidize Ltd는 이를 시장 조사, 가격 비교, 검색 결과 모니터링용으로 재판매합니다. 또한 Trees Research Inc.는 조건을 충족한 공유로 나무 심기 자금을 댑니다. Docker 이미지도 Linux 클라이언트도 없어서 CashPilotClub은 이를 배포할 수 없습니다. Windows, macOS 또는 Android 앱을 직접 설치하십시오. 네트워크(IP 주소)당 한 기기만 수익을 냅니다. 지급은 $5부터 Tremendous를 통해 이루어지며 PayPal, Cash App, Venmo, 선불 카드, 기프트 카드 또는 일부 지역에서는 은행 계좌로 받습니다.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "아직 입증되지 않음. 대역폭 공유 앱 - 데스크톱 $0.10/GB, Tremendous를 통해 최소 $5"
-  source: "ee2b4bdf3c23"
+  text: "대역폭 공유 앱 - 데스크톱 $0.10/GB, Tremendous를 통해 최소 $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10이며, 수익은 인터넷 속도와 지역의 수요에 따라 달라집니다. 이 요율이면 한 달 $3은 30 GB에 해당합니다. 사이트의 llms.txt는 기기당 한 달 $10-30을 주장하는데, 공개된 요율로는 한 달에 100-300 GB가 필요합니다. 자체 플릿에서 측정하지 않았습니다. 일부 Google Play 리뷰어는 한 달에 $7처럼 이 상한보다 많은 금액을 보고하지만, 그 수치에는 $2 가입 보너스와 추천 수익이 포함되었을 수 있습니다."
   source: "10851ce5b7a4"

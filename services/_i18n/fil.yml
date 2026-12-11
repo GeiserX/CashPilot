@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Binuksan ng Kryptex ang mga mining pool nito para sa direktang access noong Agosto 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Hindi pa napapatunayan: mga review sa app store lang ang mga ulat ng payout na nakita namin. Nagbabayad ang Trees App para sa internet bandwidth na shine-share ng device mo habang tumatakbo ang app nito. Ayon sa help centre nito, $0.10 kada GB na shine-share sa desktop. Ibinebenta ng Trees Research Inc. ang bandwidth na iyon sa affiliate nitong Proxidize Ltd, na muling nagbebenta nito para sa market research, paghahambing ng presyo at pagmo-monitor ng search results, at pinopondohan ng Trees Research Inc. ang pagtatanim ng puno mula sa kwalipikadong pag-share. Walang Docker image at walang Linux client, kaya hindi ito ma-deploy ng CashPilotClub: ikaw mismo ang mag-i-install ng Windows, macOS o Android app. Isang device lang kada network (IP address) ang kumikita. Dumadaan sa Tremendous ang mga payout mula $5, papunta sa PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank account.\n"
-  source: "d79490c9e191"
+  text: "May mga user na nag-ulat ng mga payout sa mga review sa app store, at wala pa kaming sariling payout. Nagbabayad ang Trees App para sa internet bandwidth na shine-share ng device mo habang tumatakbo ang app nito. Ayon sa help centre nito, $0.10 kada GB na shine-share sa desktop. Ibinebenta ng Trees Research Inc. ang bandwidth na iyon sa affiliate nitong Proxidize Ltd, na muling nagbebenta nito para sa market research, paghahambing ng presyo at pagmo-monitor ng search results, at pinopondohan ng Trees Research Inc. ang pagtatanim ng puno mula sa kwalipikadong pag-share. Walang Docker image at walang Linux client, kaya hindi ito ma-deploy ng CashPilotClub: ikaw mismo ang mag-i-install ng Windows, macOS o Android app. Isang device lang kada network (IP address) ang kumikita. Dumadaan sa Tremendous ang mga payout mula $5, papunta sa PayPal, Cash App, Venmo, prepaid card, gift card o, sa ilang rehiyon, bank account.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Hindi pa napapatunayan. Bandwidth sharing app - $0.10/GB sa desktop, $5 na minimum sa Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Bandwidth sharing app - $0.10/GB sa desktop, $5 na minimum sa Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Ayon sa help centre, $0.10 kada GB na shine-share sa desktop, at nakadepende ang kita sa bilis ng internet at sa demand sa lugar mo. Sa rate na iyon, 30 GB ang katumbas ng $3 kada buwan. Sinasabi ng llms.txt ng site na $10-30 kada buwan kada device, na nangangailangan ng 100-300 GB kada buwan sa inilathalang rate. Hindi pa nasusukat sa sarili naming fleet. May ilang reviewer sa Google Play na nag-uulat ng higit sa ceiling na ito, gaya ng $7 sa isang buwan, pero puwedeng kasama sa mga numero nila ang $2 na sign-up bonus at kita mula sa referral."
   source: "10851ce5b7a4"

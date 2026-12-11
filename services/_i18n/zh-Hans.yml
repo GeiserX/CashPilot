@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex 于 2022 年 8 月开放其矿池，供用户直接使用。"
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "尚未得到证实：我们找到的付款报告只有应用商店评论。Trees App 在其应用运行期间，按你的设备共享的网络带宽付费。其帮助中心给出的价格为桌面端每 GB $0.10。Trees Research Inc. 把这些带宽卖给其关联公司 Proxidize Ltd，后者再将其转售，用于市场调研、比价和搜索结果监测；Trees Research Inc. 还会用符合条件的共享为植树提供资金。没有 Docker 镜像，也没有 Linux 客户端，因此 CashPilotClub 无法部署它：你需要自己安装 Windows、macOS 或 Android 应用。每个网络（IP 地址）只有一台设备能获得收益。付款通过 Tremendous 发放，$5 起，可提到 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可提到银行账户。\n"
-  source: "d79490c9e191"
+  text: "有用户在应用商店评论中称已收到付款，我们自己尚未收到过付款。Trees App 在其应用运行期间，按你的设备共享的网络带宽付费。其帮助中心给出的价格为桌面端每 GB $0.10。Trees Research Inc. 把这些带宽卖给其关联公司 Proxidize Ltd，后者再将其转售，用于市场调研、比价和搜索结果监测；Trees Research Inc. 还会用符合条件的共享为植树提供资金。没有 Docker 镜像，也没有 Linux 客户端，因此 CashPilotClub 无法部署它：你需要自己安装 Windows、macOS 或 Android 应用。每个网络（IP 地址）只有一台设备能获得收益。付款通过 Tremendous 发放，$5 起，可提到 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可提到银行账户。\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "尚未得到证实。带宽共享应用 - 桌面端 $0.10/GB，通过 Tremendous 付款，最低 $5"
-  source: "ee2b4bdf3c23"
+  text: "带宽共享应用 - 桌面端 $0.10/GB，通过 Tremendous 付款，最低 $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "帮助中心给出的价格为桌面端每 GB $0.10，并表示收益取决于网速和你所在地区的需求。按此费率，每月 $3 相当于 30 GB。网站的 llms.txt 声称每台设备每月可赚 $10-30，按公布的费率需要每月 100-300 GB。尚未在我们自己的机群上实测。一些 Google Play 评论者报告的收益高于这个上限，例如一个月 $7，但这些数字可能包含 $2 的注册奖励和推荐收益。"
   source: "10851ce5b7a4"

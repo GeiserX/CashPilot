@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex a ouvert ses pools de minage à l'accès direct en août 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Pas encore prouvé : les seuls témoignages de paiement que nous avons trouvés sont des avis sur les magasins d'applications. Trees App paie la bande passante Internet que votre appareil partage pendant que son app tourne. Son centre d'aide indique $0.10 par GB partagé sur un ordinateur. Trees Research Inc. vend cette bande passante à sa société affiliée Proxidize Ltd, qui la revend pour des études de marché, de la comparaison de prix et de la surveillance des résultats de recherche. Trees Research Inc. finance aussi la plantation d'arbres grâce au partage éligible. Il n'y a ni image Docker ni client Linux, donc CashPilotClub ne peut pas le déployer : vous installez vous-même l'app Windows, macOS ou Android. Un seul appareil par réseau (adresse IP) rapporte. Les paiements passent par Tremendous dès $5, vers PayPal, Cash App, Venmo, des cartes prépayées, des cartes cadeaux ou, dans certaines régions, un compte bancaire.\n"
-  source: "d79490c9e191"
+  text: "Des avis sur les magasins d’applications font état de paiements, et nous n’en avons encore reçu aucun. Trees App paie la bande passante Internet que votre appareil partage pendant que son app tourne. Son centre d'aide indique $0.10 par GB partagé sur un ordinateur. Trees Research Inc. vend cette bande passante à sa société affiliée Proxidize Ltd, qui la revend pour des études de marché, de la comparaison de prix et de la surveillance des résultats de recherche. Trees Research Inc. finance aussi la plantation d'arbres grâce au partage éligible. Il n'y a ni image Docker ni client Linux, donc CashPilotClub ne peut pas le déployer : vous installez vous-même l'app Windows, macOS ou Android. Un seul appareil par réseau (adresse IP) rapporte. Les paiements passent par Tremendous dès $5, vers PayPal, Cash App, Venmo, des cartes prépayées, des cartes cadeaux ou, dans certaines régions, un compte bancaire.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Pas encore prouvé. App de partage de bande passante - $0.10/GB sur ordinateur, minimum $5 via Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "App de partage de bande passante - $0.10/GB sur ordinateur, minimum $5 via Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Le centre d'aide indique $0.10 par GB partagé sur un ordinateur, et précise que les gains dépendent du débit Internet et de la demande dans votre zone. À ce tarif, $3 par mois correspondent à 30 GB. Le fichier llms.txt du site annonce $10-30 par mois et par appareil, ce qui demande 100-300 GB par mois au tarif publié. Pas mesuré sur notre propre parc. Certains avis Google Play font état de gains supérieurs à ce plafond, comme $7 en un mois, mais ces chiffres peuvent inclure le bonus d'inscription de $2 et les gains de parrainage."
   source: "10851ce5b7a4"

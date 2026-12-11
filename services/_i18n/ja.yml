@@ -4595,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex は 2022 年 8 月に、マイニングプールを直接利用できるよう開放しました。"
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "まだ実証されていません: 見つかった支払い報告はアプリストアのレビューだけです。Trees App は、アプリの実行中にあなたのデバイスが共有するインターネット帯域に対して支払います。ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 としています。Trees Research Inc. はその帯域を関連会社の Proxidize Ltd に販売し、Proxidize Ltd はそれを市場調査、価格比較、検索結果のモニタリング向けに再販します。また Trees Research Inc. は、条件を満たす共有から植樹の資金を出しています。Docker イメージも Linux クライアントもないため、CashPilotClub ではデプロイできません: Windows、macOS、Android のアプリをご自身でインストールしてください。収益を得られるのは、ネットワーク(IP アドレス)ごとに一台のデバイスだけです。支払いは $5 から Tremendous 経由で行われ、PayPal、Cash App、Venmo、プリペイドカード、ギフトカード、一部の地域では銀行口座で受け取れます。\n"
-  source: "d79490c9e191"
+  text: "アプリストアのレビューでは出金できたという報告があり、私たち自身はまだ支払いを受け取っていません。Trees App は、アプリの実行中にあなたのデバイスが共有するインターネット帯域に対して支払います。ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 としています。Trees Research Inc. はその帯域を関連会社の Proxidize Ltd に販売し、Proxidize Ltd はそれを市場調査、価格比較、検索結果のモニタリング向けに再販します。また Trees Research Inc. は、条件を満たす共有から植樹の資金を出しています。Docker イメージも Linux クライアントもないため、CashPilotClub ではデプロイできません: Windows、macOS、Android のアプリをご自身でインストールしてください。収益を得られるのは、ネットワーク(IP アドレス)ごとに一台のデバイスだけです。支払いは $5 から Tremendous 経由で行われ、PayPal、Cash App、Venmo、プリペイドカード、ギフトカード、一部の地域では銀行口座で受け取れます。\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "まだ実証されていません。帯域共有アプリ - デスクトップで $0.10/GB、Tremendous 経由で最低 $5"
-  source: "ee2b4bdf3c23"
+  text: "帯域共有アプリ - デスクトップで $0.10/GB、Tremendous 経由で最低 $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 とし、収益はインターネットの速度と地域の需要によって決まるとしています。このレートでは、月 $3 は 30 GB にあたります。サイトの llms.txt はデバイスごとに月 $10-30 とうたっていますが、公開レートではこれに月 100-300 GB が必要です。私たち自身のフリートでは測定していません。Google Play のレビューには、月 $7 など、この上限を超える額を報告する人もいますが、その数字には $2 の登録ボーナスや紹介収益が含まれている可能性があります。"
   source: "10851ce5b7a4"
