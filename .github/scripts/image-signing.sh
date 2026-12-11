@@ -7,22 +7,33 @@ issuer=https://token.actions.githubusercontent.com
 ref="$IMAGE@$DIGEST"
 
 verify_signature() {
-  cosign verify --certificate-identity "$1" --certificate-oidc-issuer "$issuer" "$ref"
+  if [[ -n "${SIGNATURE_BUNDLE:-}" && -s "$SIGNATURE_BUNDLE" ]]; then
+    cosign verify-blob-attestation \
+      --bundle "$SIGNATURE_BUNDLE" \
+      --digest "${DIGEST#sha256:}" --digestAlg sha256 \
+      --type https://sigstore.dev/cosign/sign/v1 \
+      --certificate-identity "$1" --certificate-oidc-issuer "$issuer"
+  else
+    cosign verify --certificate-identity "$1" --certificate-oidc-issuer "$issuer" "$ref"
+  fi
 }
 
 verify_attestation() {
-  gh attestation verify "oci://index.docker.io/$ref" -R "$GITHUB_REPOSITORY" \
-    --bundle-from-oci --signer-workflow "$GITHUB_REPOSITORY/$WORKFLOW"
+  if [[ -n "${ATTESTATION_BUNDLE:-}" && -s "$ATTESTATION_BUNDLE" ]]; then
+    gh attestation verify "oci://index.docker.io/$ref" -R "$GITHUB_REPOSITORY" \
+      --bundle "$ATTESTATION_BUNDLE" --signer-workflow "$GITHUB_REPOSITORY/$WORKFLOW"
+  else
+    gh attestation verify "oci://index.docker.io/$ref" -R "$GITHUB_REPOSITORY" \
+      --bundle-from-oci --signer-workflow "$GITHUB_REPOSITORY/$WORKFLOW"
+  fi
 }
 
-# Docker Hub can list a just-pushed signature or attestation late. The release
-# run of 2026-12-04 checked 0.7 s after the push and found neither. On
-# 2026-12-11 one run found no signature after 65 s, and the next found the
-# provenance only 8.5 min after the push. Ask again for up to 20 minutes; a
-# bundle that never appears still fails the step.
+# Retry up to about a minute for transient registry or transparency-log hiccups.
+# Just-pushed bundles are verified directly via SIGNATURE_BUNDLE / ATTESTATION_BUNDLE
+# so verification does not wait on Docker Hub's eventually-consistent referrers API.
 eventually() {
   local _
-  for _ in $(seq 120); do
+  for _ in 1 2 3 4 5 6; do
     if "$@" > /dev/null 2>&1; then return 0; fi
     sleep "${VERIFY_RETRY_SECONDS:-10}"
   done

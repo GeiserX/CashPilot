@@ -330,12 +330,13 @@ def test_every_image_publisher_signs_or_security_md_says_it_does_not():
     assert "every image this repository publishes" not in security
 
 
-def _verify(tmp_path, *, signature_after, attestation_after):
+def _verify(tmp_path, *, signature_after, attestation_after, extra_env=None):
     """Run `image-signing.sh verify` against a registry that shows each bundle on the Nth read."""
     for name, after in (("cosign", signature_after), ("gh", attestation_after)):
         command = tmp_path / name
         command.write_text(
             "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> "{tmp_path}/{name}.calls"\n'
             f'echo x >> "{tmp_path}/{name}.reads"\n'
             'case "$*" in *-not*) exit 1;; esac\n'
             f'test "$(wc -l < "{tmp_path}/{name}.reads")" -ge {after}\n'
@@ -351,28 +352,27 @@ def _verify(tmp_path, *, signature_after, attestation_after):
         "DIGEST": A,
         "WORKFLOW": ".github/workflows/build.yml",
         "VERIFY_RETRY_SECONDS": "0",
+        **(extra_env or {}),
     }
     script = ROOT / ".github/scripts/image-signing.sh"
-    return subprocess.run(["bash", str(script), "verify"], env=env, capture_output=True).returncode
+    return subprocess.run(["bash", str(script), "verify"], env=env, capture_output=True, text=True)
 
 
 def test_verify_waits_for_bundles_the_registry_shows_late(tmp_path):
     """The 2026-12-04 release failed because the check ran before Docker Hub showed the new bundles."""
-    assert _verify(tmp_path, signature_after=3, attestation_after=4) == 0
+    assert _verify(tmp_path, signature_after=3, attestation_after=4).returncode == 0
 
 
-def test_verify_waits_minutes_for_the_referrers_list(tmp_path):
-    """The 2026-12-11 release signed the UI index, but Docker Hub listed the bundles more than a minute later."""
-    assert _verify(tmp_path, signature_after=20, attestation_after=25) == 0
-
-
-def test_verify_waits_for_a_listing_eight_minutes_late(tmp_path):
-    """The second 2026-12-11 run found the provenance 8.5 min after the push; five minutes was too short."""
-    assert _verify(tmp_path, signature_after=80, attestation_after=85) == 0
+def test_verify_bounds_registry_retries_to_about_a_minute(tmp_path):
+    """Fallback registry checks retry about a minute for transient hiccups, not minutes of referrers lag."""
+    assert _verify(tmp_path, signature_after=7, attestation_after=7).returncode == 0
+    for f in tmp_path.glob("*.reads"):
+        f.unlink()
+    assert _verify(tmp_path, signature_after=8, attestation_after=1).returncode == 1
 
 
 def test_every_signing_job_outlasts_the_verify_wait():
-    """verify can wait 20 min for the signature, then 20 min for the provenance: a 10-minute job dies first."""
+    """Every signing job keeps enough timeout headroom for signing and verification."""
     seen = 0
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (yaml.safe_load(path.read_text()) or {}).get("jobs", {}).items():
@@ -384,7 +384,137 @@ def test_every_signing_job_outlasts_the_verify_wait():
 
 
 def test_verify_still_fails_when_a_bundle_never_appears(tmp_path):
-    assert _verify(tmp_path, signature_after=999, attestation_after=1) == 1
+    assert _verify(tmp_path, signature_after=99, attestation_after=1).returncode == 1
     for f in tmp_path.glob("*.reads"):
         f.unlink()
-    assert _verify(tmp_path, signature_after=1, attestation_after=999) == 1
+    assert _verify(tmp_path, signature_after=1, attestation_after=99).returncode == 1
+
+
+def test_sign_action_captures_bundles_and_passes_them_to_verify():
+    """Both signers write their pushed Sigstore bundle locally so verify does not depend on referrers listing."""
+    steps = yaml.safe_load(SIGN.read_text())["runs"]["steps"]
+    by_id = {s.get("id"): s for s in steps if s.get("id")}
+    sign = by_id["sign"]
+    attest = by_id["attest"]
+    verify = steps[-1]
+    assert "--bundle " in sign["run"]
+    assert "--upload=false" not in sign["run"]
+    assert "GITHUB_OUTPUT" in sign["run"]
+    assert "actions/attest@" in attest["uses"]
+    assert attest["with"]["push-to-registry"] is True
+    assert verify["env"]["SIGNATURE_BUNDLE"] == "${{ steps.sign.outputs.bundle }}"
+    assert verify["env"]["ATTESTATION_BUNDLE"] == "${{ steps.attest.outputs.bundle-path }}"
+
+
+def test_verify_checks_just_pushed_bundles_without_waiting_for_referrers(tmp_path):
+    """When both bundles were just pushed, verify checks them directly without polling Docker Hub's referrers API."""
+    sig_bundle = tmp_path / "sig.sigstore.json"
+    att_bundle = tmp_path / "att.sigstore.json"
+    sig_bundle.write_text('{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
+    att_bundle.write_text('{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
+
+    proc = _verify(
+        tmp_path,
+        signature_after=1,
+        attestation_after=1,
+        extra_env={"SIGNATURE_BUNDLE": str(sig_bundle), "ATTESTATION_BUNDLE": str(att_bundle)},
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    cosign_calls = (tmp_path / "cosign.calls").read_text().splitlines()
+    assert len(cosign_calls) == 2
+    assert cosign_calls[0].startswith("verify-blob-attestation ")
+    assert f"--bundle {sig_bundle}" in cosign_calls[0]
+    assert f"--digest {A.removeprefix('sha256:')}" in cosign_calls[0]
+    assert "--digestAlg sha256" in cosign_calls[0]
+    assert "--type https://sigstore.dev/cosign/sign/v1" in cosign_calls[0]
+    assert "refs/heads/main-not" in cosign_calls[1]
+
+    gh_calls = (tmp_path / "gh.calls").read_text().splitlines()
+    assert len(gh_calls) == 1
+    assert f"--bundle {att_bundle}" in gh_calls[0]
+    assert "--bundle-from-oci" not in gh_calls[0]
+
+
+def test_verify_rejects_wrong_signer_even_with_local_signature_bundle(tmp_path):
+    """The negative control still fails verification if cosign accepts an unexpected signer identity."""
+    sig_bundle = tmp_path / "sig.sigstore.json"
+    att_bundle = tmp_path / "att.sigstore.json"
+    sig_bundle.write_text('{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
+    att_bundle.write_text('{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
+
+    (tmp_path / "cosign").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{tmp_path}/cosign.calls"\nexit 0\n')
+    (tmp_path / "cosign").chmod(0o755)
+    (tmp_path / "gh").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_SERVER_URL": "https://github.invalid",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_REF": "refs/heads/main",
+        "IMAGE": "owner/test",
+        "DIGEST": A,
+        "WORKFLOW": ".github/workflows/build.yml",
+        "VERIFY_RETRY_SECONDS": "0",
+        "SIGNATURE_BUNDLE": str(sig_bundle),
+        "ATTESTATION_BUNDLE": str(att_bundle),
+    }
+    proc = subprocess.run(
+        ["bash", str(ROOT / ".github/scripts/image-signing.sh"), "verify"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1
+    assert "cosign accepted a signer that did not sign" in proc.stdout
+    calls = (tmp_path / "cosign.calls").read_text().splitlines()
+    assert calls[1].startswith("verify-blob-attestation ") and "refs/heads/main-not" in calls[1]
+
+
+def test_sign_step_does_not_publish_bundle_output_when_upload_fails(tmp_path):
+    """cosign writes --bundle before uploading to the registry; a failed upload must not pass that file to verify."""
+    steps = yaml.safe_load(SIGN.read_text())["runs"]["steps"]
+    sign = next(s for s in steps if s.get("id") == "sign")
+    (tmp_path / "cosign").write_text(
+        "#!/bin/sh\n"
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "--bundle" ]; then echo "{}" > "$2"; fi\n'
+        "  shift\n"
+        "done\n"
+        "exit 1\n"
+    )
+    (tmp_path / "cosign").chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "IMAGE": "owner/test",
+        "DIGEST": A,
+    }
+    proc = subprocess.run(["bash", "-eo", "pipefail", "-c", sign["run"]], cwd=ROOT, env=env, capture_output=True)
+    assert proc.returncode != 0
+    assert out.read_text() == ""
+
+
+def test_verify_falls_back_to_registry_when_bundle_files_are_missing_or_empty(tmp_path):
+    """On a resume or after a failed push (no non-empty bundle file), verify falls back to the registry."""
+    empty_sig = tmp_path / "empty.sigstore.json"
+    empty_sig.write_text("")
+    missing_att = tmp_path / "missing.sigstore.json"
+
+    proc = _verify(
+        tmp_path,
+        signature_after=1,
+        attestation_after=1,
+        extra_env={"SIGNATURE_BUNDLE": str(empty_sig), "ATTESTATION_BUNDLE": str(missing_att)},
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    cosign_calls = (tmp_path / "cosign.calls").read_text().splitlines()
+    assert cosign_calls[0].startswith("verify --certificate-identity")
+    gh_calls = (tmp_path / "gh.calls").read_text().splitlines()
+    assert "--bundle-from-oci" in gh_calls[0]
