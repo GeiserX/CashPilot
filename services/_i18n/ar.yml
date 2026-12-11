@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "معرّف UUID للعقدة"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "معرّف العقدة كما يظهر في 'earnapp showid' (البادئة sdk-node- تليها 32 خانة سداسية عشرية بأحرف صغيرة). بعد النشر، سجّل الدخول إلى EarnApp وافتح عنوان ربط الجهاز من سجل الحاوية. تُضاف الأرباح إلى رصيدك بعد ربط العقدة."
-  source: "10646ddadb9a"
+  text: "معرّف العقدة كما يظهر في 'earnapp showid' (البادئة sdk-node- تليها 32 خانة سداسية عشرية بأحرف صغيرة). بعد النشر، سجّل الدخول إلى EarnApp وافتح عنوان ربط الجهاز من سجل الحاوية. إذا لم يظهر لك العنوان، فاطلب من مالك CashPilot ربط العقدة. تُضاف الأرباح إلى رصيدك بعد ربط العقدة."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "يفشل EarnApp مرارًا في الوصول إلى خوادمه ويعيد التشغيل، لذا يكسب القليل أو لا شيء. أعد تشغيل هذه النسخة؛ وإذا استمر ذلك، فتحقق من اتصال الإنترنت في هذا الجهاز."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "يقول عدد من المراجعين على Google Play إنهم صرفوا أرباحهم بين يوليو وديسمبر 2026، مثل \"already cashed out 7 bucks in one month\" (2 نوفمبر) و\"made $5 in three days and cashed out\" (18 يوليو)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "يبدأ الصرف من $5 ويمكن أن يذهب إلى PayPal أو حساب مصرفي أو بطاقات هدايا."
-  source: "d61def561fa0"
+  text: "يمكن استلام المدفوعات عبر PayPal أو في حساب مصرفي أو على شكل بطاقات هدايا، حسب المنطقة."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "تسمّي الشروط المشتري، Proxidize Ltd، واستخدامات عملائه، مثل أبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "تسمّي الشروط المشغّل، Trees Research Inc.، وهي شركة مسجّلة في Delaware ولها عنوان في New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "يبدأ السحب من $5."
+  source: "a05ba8be0bae"

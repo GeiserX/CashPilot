@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID do nó"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID do nó exibido por 'earnapp showid' (sdk-node- seguido de 32 caracteres hexadecimais minúsculos). Após a implantação, entre na sua conta do EarnApp e abra o endereço para vincular o dispositivo que aparece no log do contêiner. Os ganhos entram no saldo depois que você vincula o nó."
-  source: "10646ddadb9a"
+  text: "ID do nó exibido por 'earnapp showid' (sdk-node- seguido de 32 caracteres hexadecimais minúsculos). Após a implantação, entre na sua conta do EarnApp e abra o endereço para vincular o dispositivo que aparece no log do contêiner. Se você não conseguir ver o endereço, peça ao proprietário do CashPilot para vincular o nó. Os ganhos entram no saldo depois que o nó é vinculado."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "O EarnApp continua falhando ao acessar os seus servidores e reiniciando, então ganha pouco ou nada. Reinicie esta cópia; se continuar acontecendo, verifique a conexão de internet desta máquina."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Vários avaliadores do Google Play dizem que fizeram resgates entre julho e dezembro de 2026, por exemplo \"já resgatei 7 dólares em um mês\" (2 de novembro) e \"ganhei $5 em três dias e resgatei\" (18 de julho)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Os resgates começam em $5 e podem ir para PayPal, uma conta bancária ou vales-presente."
-  source: "d61def561fa0"
+  text: "Dependendo da região, você pode resgatar via PayPal, em uma conta bancária ou em vales-presente."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Os termos citam o comprador, a Proxidize Ltd, e os usos dos clientes dela, como pesquisa de mercado, comparação de preços e monitoramento de resultados de busca."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Os termos citam o operador, a Trees Research Inc., uma empresa de Delaware com endereço em Nova York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Os resgates estão disponíveis a partir de $5."
+  source: "a05ba8be0bae"

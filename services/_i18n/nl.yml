@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Node-UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Node-ID uit 'earnapp showid' (sdk-node- gevolgd door 32 hexadecimale tekens in kleine letters). Log na het uitrollen in bij EarnApp en open het adres uit het containerlog om het apparaat te koppelen. De inkomsten komen op je saldo zodra je de node hebt gekoppeld."
-  source: "10646ddadb9a"
+  text: "Node-ID uit 'earnapp showid' (sdk-node- gevolgd door 32 hexadecimale tekens in kleine letters). Log na het uitrollen in bij EarnApp en open het adres uit het containerlog om het apparaat te koppelen. Zie je het adres niet, vraag dan de CashPilot-eigenaar om de node te koppelen. De inkomsten komen op je saldo zodra de node is gekoppeld."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp kan zijn servers steeds niet bereiken en herstart telkens, waardoor hij weinig of niets verdient. Herstart deze kopie; als het blijft gebeuren, controleer dan de internetverbinding van deze machine."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Meerdere reviewers op Google Play zeggen dat ze tussen juli en december 2026 hebben uitbetaald, bijvoorbeeld \"already cashed out 7 bucks in one month\" (2 november) en \"made $5 in three days and cashed out\" (18 juli)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Uitbetalingen beginnen bij $5 en kunnen naar PayPal, een bankrekening of cadeaukaarten gaan."
-  source: "d61def561fa0"
+  text: "Afhankelijk van de regio kun je laten uitbetalen via PayPal, op een bankrekening of in cadeaukaarten."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "De voorwaarden noemen de koper, Proxidize Ltd, en de toepassingen van zijn klanten, zoals marktonderzoek, prijsvergelijking en het monitoren van zoekresultaten."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "De voorwaarden noemen de exploitant, Trees Research Inc., een bedrijf uit Delaware met een adres in New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Uitbetalen kan vanaf $5."
+  source: "a05ba8be0bae"

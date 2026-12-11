@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Düğüm UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "'earnapp showid' komutunun gösterdiği düğüm kimliği (sdk-node- ve ardından 32 küçük harfli onaltılık karakter). Dağıtımdan sonra EarnApp'te oturum açın ve kapsayıcı günlüğündeki cihaz bağlama adresini açın. Düğümü bağladıktan sonra kazançlar bakiyenize yansır."
-  source: "10646ddadb9a"
+  text: "'earnapp showid' komutunun gösterdiği düğüm kimliği (sdk-node- ve ardından 32 küçük harfli onaltılık karakter). Dağıtımdan sonra EarnApp'te oturum açın ve kapsayıcı günlüğündeki cihaz bağlama adresini açın. Adresi göremiyorsanız CashPilot sahibinden düğümü bağlamasını isteyin. Düğüm bağlandıktan sonra kazançlar bakiyenize yansır."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp sunucularına ulaşmakta sürekli başarısız oluyor ve yeniden başlıyor, bu yüzden çok az kazanıyor ya da hiç kazanmıyor. Bu kopyayı yeniden başlatın; sorun devam ederse bu makinenin internet bağlantısını kontrol edin."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Birkaç Google Play yorumcusu Temmuz ile Aralık 2026 arasında ödeme aldığını söylüyor, örneğin \"already cashed out 7 bucks in one month\" (2 Kasım) ve \"made $5 in three days and cashed out\" (18 Temmuz)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Ödemeler $5'dan başlar ve PayPal'a, bir banka hesabına veya hediye kartlarına gönderilebilir."
-  source: "d61def561fa0"
+  text: "Bölgeye bağlı olarak PayPal, banka hesabı veya hediye kartıyla ödeme alabilirsiniz."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Koşullar alıcıyı (Proxidize Ltd) ve müşterilerinin pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme gibi kullanımlarını belirtir."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Koşullar işletmeciyi belirtir: New York'ta adresi olan, Delaware merkezli bir şirket olan Trees Research Inc."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "$5'dan itibaren para çekebilirsiniz."
+  source: "a05ba8be0bae"

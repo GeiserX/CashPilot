@@ -43,6 +43,8 @@ def _cited(item: dict) -> str:
     text = _cell(item["text"])
     if source := item.get("source"):
         return f"{text} [Source]({source}), checked {item['checked_on']}."
+    if checked_on := item.get("checked_on"):
+        return f"{text} Checked {checked_on}."
     return text
 
 

@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "नोड UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "'earnapp showid' से मिला नोड ID (sdk-node- के बाद 32 लोअरकेस हेक्साडेसिमल अंक)। डिप्लॉय करने के बाद EarnApp में साइन इन करें और कंटेनर लॉग में दिया गया डिवाइस जोड़ने का पता खोलें। नोड जोड़ने के बाद कमाई आपके बैलेंस में जुड़ती है।"
-  source: "10646ddadb9a"
+  text: "'earnapp showid' से मिला नोड ID (sdk-node- के बाद 32 लोअरकेस हेक्साडेसिमल अंक)। डिप्लॉय करने के बाद EarnApp में साइन इन करें और कंटेनर लॉग में दिया गया डिवाइस जोड़ने का पता खोलें। अगर आपको पता नहीं दिखता, तो CashPilot के मालिक से नोड जोड़ने को कहें। नोड जुड़ने के बाद कमाई आपके बैलेंस में जुड़ती है।"
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp बार-बार अपने सर्वरों तक पहुँचने में विफल होकर रीस्टार्ट हो रहा है, इसलिए यह बहुत कम या कुछ नहीं कमाता। इस कॉपी को रीस्टार्ट करें; अगर ऐसा होता रहे, तो इस मशीन का इंटरनेट कनेक्शन जाँचें।"
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Google Play के कई समीक्षक कहते हैं कि उन्होंने जुलाई और दिसंबर 2026 के बीच कैश-आउट किया, उदाहरण के लिए \"already cashed out 7 bucks in one month\" (2 नवंबर) और \"made $5 in three days and cashed out\" (18 जुलाई)।"
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "कैश-आउट $5 से शुरू होते हैं और PayPal, बैंक खाते या गिफ़्ट कार्ड में जा सकते हैं।"
-  source: "d61def561fa0"
+  text: "क्षेत्र के आधार पर, निकासी PayPal, बैंक खाते या गिफ़्ट कार्ड के ज़रिए की जा सकती है।"
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "शर्तें ख़रीदार, Proxidize Ltd, का नाम और उसके ग्राहकों के इस्तेमाल बताती हैं, जैसे बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी।"
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "शर्तें ऑपरेटर का नाम Trees Research Inc. बताती हैं, जो Delaware की एक कॉरपोरेशन है और जिसका पता New York में है।"
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "निकासी $5 से शुरू होती है।"
+  source: "a05ba8be0bae"

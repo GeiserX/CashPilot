@@ -338,7 +338,7 @@ bytelixir.payout.notes:
   text: "Il saldo è conservato da Bytelixir; l'indirizzo del wallet si inserisce in ogni richiesta di pagamento e non viene mai salvato nel container."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Accedi alla dashboard di Bytelixir <b>spuntando Remember Me</b>, premi F12 → Application → espandi <b>Cookies</b> nella barra laterale sinistra → fai clic su la voce del sito di Bytelixir, poi copia tre valori: <b>bytelixir_session</b>, <b>remember_web_…</b> (quello lungo che inizia con questo prefisso) e <b>XSRF-TOKEN</b>. Il solo cookie di sessione scade circa due ore dopo averlo copiato, quindi la raccolta si ferma il pomeriggio stesso; il cookie remember_web dura un anno ed è quello che la mantiene attiva."
+  text: "Accedi alla dashboard di Bytelixir <b>spuntando Remember Me</b>, premi F12 → Application → espandi <b>Cookies</b> nella barra laterale sinistra → fai clic sulla voce del sito di Bytelixir, poi copia tre valori: <b>bytelixir_session</b>, <b>remember_web_…</b> (quello lungo che inizia con questo prefisso) e <b>XSRF-TOKEN</b>. Il solo cookie di sessione scade circa due ore dopo averlo copiato, quindi la raccolta si ferma il pomeriggio stesso; il cookie remember_web dura un anno ed è quello che la mantiene attiva."
   source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% del loro profitto a vita"
@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID del nodo"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID del nodo mostrato da 'earnapp showid' (sdk-node- seguito da 32 caratteri esadecimali minuscoli). Dopo il deployment, accedi a EarnApp e apri l’indirizzo di associazione del dispositivo nel log del container. I guadagni vengono accreditati sul saldo quando associ il nodo."
-  source: "10646ddadb9a"
+  text: "ID del nodo mostrato da 'earnapp showid' (sdk-node- seguito da 32 caratteri esadecimali minuscoli). Dopo il deployment, accedi a EarnApp e apri l’indirizzo di associazione del dispositivo nel log del container. Se non vedi l’indirizzo, chiedi al proprietario di CashPilot di associare il nodo. I guadagni vengono accreditati sul saldo una volta associato il nodo."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp continua a non riuscire a raggiungere i suoi server e a riavviarsi, quindi guadagna poco o nulla. Riavvia questa copia; se continua a succedere, controlla la connessione internet di questa macchina."
   source: "5a0ef895b7d5"
@@ -872,7 +872,7 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token di accesso"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Accedi alla dashboard di Grass, premi F12 → Application → Local Storage → fai clic su la voce del sito di Grass → copia il valore di <code>token</code>"
+  text: "Accedi alla dashboard di Grass, premi F12 → Application → Local Storage → fai clic sulla voce del sito di Grass → copia il valore di <code>token</code>"
   source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "I punti Grass determinano la tua quota delle ricompense periodiche. Guadagna punti con l’estensione del browser o con l’app."
@@ -3884,7 +3884,7 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Nome del dispositivo"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Accedi alla dashboard di Traffmonetizer, premi F12 → Application → Local Storage → fai clic su la voce del sito di Traffmonetizer → copia il valore di <code>authToken</code> (circa 54 caratteri: cifre, un <code>|</code>, poi lettere e cifre)"
+  text: "Accedi alla dashboard di Traffmonetizer, premi F12 → Application → Local Storage → fai clic sulla voce del sito di Traffmonetizer → copia il valore di <code>authToken</code> (circa 54 caratteri: cifre, un <code>|</code>, poi lettere e cifre)"
   source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nome mostrato nella dashboard per gestire il dispositivo"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Diversi recensori su Google Play dicono di aver prelevato tra luglio e dicembre 2026, per esempio \"ho già prelevato 7 dollari in un mese\" (2 novembre) e \"ho guadagnato $5 in tre giorni e li ho prelevati\" (18 luglio)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "I prelievi partono da $5 e possono andare su PayPal, su un conto bancario o in carte regalo."
-  source: "d61def561fa0"
+  text: "A seconda della regione, puoi ritirare i guadagni tramite PayPal, su un conto bancario o in buoni regalo."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "I termini nominano l'acquirente, Proxidize Ltd, e gli usi dei suoi clienti, come ricerche di mercato, confronto prezzi e monitoraggio dei risultati di ricerca."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "I termini nominano il gestore, Trees Research Inc., una società del Delaware con un indirizzo a New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "I prelievi sono disponibili a partire da $5."
+  source: "a05ba8be0bae"

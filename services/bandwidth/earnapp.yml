@@ -33,7 +33,7 @@ docker:
       label: "Node UUID"
       required: true
       secret: false
-      description: "Node ID from 'earnapp showid' (sdk-node- followed by 32 lowercase hex digits). After deploying, sign in to EarnApp and open the device-link address from the container log. Earnings reach your balance after you link the node."
+      description: "Node ID from 'earnapp showid' (sdk-node- followed by 32 lowercase hex digits). After deploying, sign in to EarnApp and open the device-link address from the container log. If you cannot see the address, ask the CashPilot owner to link the node. Earnings reach your balance after the node is linked."
       # The image refuses any other form at start, so check it here instead of
       # letting a typo deploy and then exit on every restart.
       pattern: 'sdk-node-[0-9a-f]{32}'

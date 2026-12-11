@@ -338,7 +338,7 @@ bytelixir.payout.notes:
   text: "Hawak ng Bytelixir ang balanse; ita-type ang wallet address sa bawat payout request, at hindi ito kailanman sine-save sa container."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Mag-log in sa dashboard ng Bytelixir <b>nang naka-tick ang Remember Me</b>, pindutin ang F12 → Application → buksan ang <b>Cookies</b> sa kaliwang sidebar → i-click ang ang entry para sa site ng Bytelixir, pagkatapos ay kopyahin ang tatlong value: <b>bytelixir_session</b>, <b>remember_web_…</b> (ang mahaba na nagsisimula sa prefix na iyon) at <b>XSRF-TOKEN</b>. Ang session cookie lang ay mag-e-expire mga dalawang oras matapos mo itong kopyahin, kaya titigil ang pagkolekta sa hapon ding iyon; isang taon ang tagal ng remember_web cookie at ito ang nagpapanatiling gumagana nito."
+  text: "Mag-log in sa dashboard ng Bytelixir <b>nang naka-tick ang Remember Me</b>, pindutin ang F12 → Application → buksan ang <b>Cookies</b> sa kaliwang sidebar → i-click ang entry para sa site ng Bytelixir, pagkatapos ay kopyahin ang tatlong value: <b>bytelixir_session</b>, <b>remember_web_…</b> (ang mahaba na nagsisimula sa prefix na iyon) at <b>XSRF-TOKEN</b>. Ang session cookie lang ay mag-e-expire mga dalawang oras matapos mo itong kopyahin, kaya titigil ang pagkolekta sa hapon ding iyon; isang taon ang tagal ng remember_web cookie at ito ang nagpapanatiling gumagana nito."
   source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% ng kanilang kita habambuhay"
@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Node UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Node ID mula sa 'earnapp showid' (sdk-node- na sinusundan ng 32 lowercase na hexadecimal character). Pagkatapos mag-deploy, mag-sign in sa EarnApp at buksan ang address para i-link ang device mula sa log ng container. Papasok sa balanse mo ang kita kapag na-link mo na ang node."
-  source: "10646ddadb9a"
+  text: "Node ID mula sa 'earnapp showid' (sdk-node- na sinusundan ng 32 lowercase na hexadecimal character). Pagkatapos mag-deploy, mag-sign in sa EarnApp at buksan ang address para i-link ang device mula sa log ng container. Kung hindi mo makita ang address, hilingin sa may-ari ng CashPilot na i-link ang node. Papasok sa balanse mo ang kita kapag na-link na ang node."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "Paulit-ulit na hindi maabot ng EarnApp ang mga server nito at nagre-restart, kaya kaunti o walang kinikita. I-restart ang kopyang ito; kung patuloy itong nangyayari, tingnan ang internet connection ng makinang ito."
   source: "5a0ef895b7d5"
@@ -872,7 +872,7 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Access Token"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Mag-log in sa dashboard ng Grass, pindutin ang F12 → Application → Local Storage → i-click ang ang entry para sa site ng Grass → kopyahin ang value ng <code>token</code>"
+  text: "Mag-log in sa dashboard ng Grass, pindutin ang F12 → Application → Local Storage → i-click ang entry para sa site ng Grass → kopyahin ang value ng <code>token</code>"
   source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Ang Grass Points ang batayan ng bahagi mo sa mga pana-panahong reward. Kumita ng points gamit ang browser extension o app."
@@ -3884,7 +3884,7 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Pangalan ng device"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Mag-log in sa dashboard ng Traffmonetizer, pindutin ang F12 → Application → Local Storage → i-click ang ang entry para sa site ng Traffmonetizer → kopyahin ang value ng <code>authToken</code> (mga 54 na character: mga digit, isang <code>|</code>, pagkatapos ay mga letra at digit)"
+  text: "Mag-log in sa dashboard ng Traffmonetizer, pindutin ang F12 → Application → Local Storage → i-click ang entry para sa site ng Traffmonetizer → kopyahin ang value ng <code>authToken</code> (mga 54 na character: mga digit, isang <code>|</code>, pagkatapos ay mga letra at digit)"
   source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Pangalang ipinapakita sa dashboard para sa pamamahala ng device"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Sinasabi ng ilang reviewer sa Google Play na nakapag-cash out sila sa pagitan ng Hulyo at Disyembre 2026, halimbawa \"nakapag-cash out na ng 7 dolyar sa isang buwan\" (2 Nobyembre) at \"kumita ng $5 sa tatlong araw at nag-cash out\" (18 Hulyo)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Nagsisimula sa $5 ang mga cash-out at puwedeng ipadala sa PayPal, bank account o gift card."
-  source: "d61def561fa0"
+  text: "Depende sa rehiyon, puwedeng mag-cash out sa PayPal, sa bank account, o bilang gift card."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Pinapangalanan ng mga termino ang mamimili, ang Proxidize Ltd, at ang mga gamit ng mga customer nito, gaya ng market research, paghahambing ng presyo at pagmo-monitor ng search results."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Pinapangalanan ng mga termino ang operator, ang Trees Research Inc., isang korporasyon sa Delaware na may address sa New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Puwedeng mag-cash out mula $5."
+  source: "a05ba8be0bae"

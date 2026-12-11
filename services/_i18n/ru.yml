@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID узла"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Идентификатор узла из 'earnapp showid' (sdk-node- и 32 строчных шестнадцатеричных символа). После развёртывания войдите в EarnApp и откройте адрес привязки устройства из журнала контейнера. Доход поступает на баланс после привязки узла."
-  source: "10646ddadb9a"
+  text: "Идентификатор узла из 'earnapp showid' (sdk-node- и 32 строчных шестнадцатеричных символа). После развёртывания войдите в EarnApp и откройте адрес привязки устройства из журнала контейнера. Если адрес не виден, попросите владельца CashPilot привязать узел. Доход поступает на баланс после привязки узла."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp постоянно не может связаться со своими серверами и перезапускается, поэтому зарабатывает мало или ничего. Перезапустите эту копию; если это повторяется, проверьте интернет-подключение этой машины."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Несколько авторов отзывов в Google Play пишут, что выводили деньги с июля по декабрь 2026 года, например \"already cashed out 7 bucks in one month\" (2 ноября) и \"made $5 in three days and cashed out\" (18 июля)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Выплаты начинаются от $5, их можно получить на PayPal, банковский счёт или подарочными картами."
-  source: "d61def561fa0"
+  text: "В зависимости от региона выплату можно получить через PayPal, на банковский счёт или подарочными картами."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "В условиях названы покупатель, Proxidize Ltd, и задачи его клиентов, например маркетинговые исследования, сравнение цен и мониторинг результатов поиска."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "В условиях назван оператор — Trees Research Inc., корпорация из Делавэра с адресом в Нью-Йорке."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Выплаты доступны от $5."
+  source: "a05ba8be0bae"

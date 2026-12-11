@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "节点 UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "节点 ID 由 'earnapp showid' 显示（sdk-node- 后接 32 个小写十六进制字符）。部署后登录 EarnApp，打开容器日志中的设备绑定地址。绑定节点后，收益才会计入余额。"
-  source: "10646ddadb9a"
+  text: "节点 ID 由 'earnapp showid' 显示（sdk-node- 后接 32 个小写十六进制字符）。部署后登录 EarnApp，打开容器日志中的设备绑定地址。如果看不到该地址，请让 CashPilot 所有者绑定节点。节点绑定后，收益才会计入余额。"
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp 一直无法连接其服务器并反复重启，因此收益很少或没有。请重启这个副本；如果问题持续，请检查这台机器的网络连接。"
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "多位 Google Play 评论者表示他们在 2026 年 7 月至 12 月间成功提现，例如 \"already cashed out 7 bucks in one month\"（11 月 2 日）和 \"made $5 in three days and cashed out\"（7 月 18 日）。"
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "提现 $5 起，可提到 PayPal、银行账户或礼品卡。"
-  source: "d61def561fa0"
+  text: "根据所在地区，可通过 PayPal、银行账户或礼品卡收款。"
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "条款写明了买家 Proxidize Ltd，以及其客户的用途，例如市场调研、比价和搜索结果监测。"
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "条款写明了运营方 Trees Research Inc.，这是一家特拉华州公司，地址在纽约。"
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "提现金额最低为 $5。"
+  source: "a05ba8be0bae"

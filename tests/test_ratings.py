@@ -576,6 +576,12 @@ def _page_urls(markdown: str) -> set[str]:
 
 
 class TestDocsPage:
+    def test_uncited_items_keep_their_check_date(self):
+        from scripts import generate_ratings_page as gen
+
+        item = {"text": "The pool charges a fee.", "checked_on": "2026-11-29"}
+        assert gen._cited(item) == "The pool charges a fee. Checked 2026-11-29."
+
     def test_the_generated_page_is_current(self):
         from scripts import generate_ratings_page as gen
 

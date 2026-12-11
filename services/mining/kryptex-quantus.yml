@@ -152,7 +152,7 @@ rating:
   - text: KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://github.com/kryptex/krig-miner/blob/master/README.md#usage
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quantus.md
     checked_on: "2026-11-28"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks

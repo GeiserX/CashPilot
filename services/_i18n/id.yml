@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID node"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID node dari 'earnapp showid' (sdk-node- diikuti 32 karakter heksadesimal huruf kecil). Setelah deployment, masuk ke EarnApp dan buka alamat penautan perangkat dari log kontainer. Penghasilan masuk ke saldo setelah node ditautkan."
-  source: "10646ddadb9a"
+  text: "ID node dari 'earnapp showid' (sdk-node- diikuti 32 karakter heksadesimal huruf kecil). Setelah deployment, masuk ke EarnApp dan buka alamat penautan perangkat dari log kontainer. Jika alamat tidak terlihat, minta pemilik CashPilot untuk menautkan node. Penghasilan masuk ke saldo setelah node ditautkan."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp terus gagal menjangkau servernya dan terus restart, sehingga menghasilkan sedikit atau tidak sama sekali. Restart salinan ini; jika terus terjadi, periksa koneksi internet mesin ini."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Beberapa pengulas Google Play mengatakan mereka mencairkan dana antara Juli dan Desember 2026, misalnya \"sudah mencairkan 7 dolar dalam sebulan\" (2 November) dan \"dapat $5 dalam tiga hari lalu dicairkan\" (18 Juli)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Pencairan mulai $5 dan dapat dikirim ke PayPal, rekening bank, atau kartu hadiah."
-  source: "d61def561fa0"
+  text: "Pencairan bisa melalui PayPal, rekening bank, atau kartu hadiah, tergantung wilayah."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Ketentuan menyebutkan pembelinya, Proxidize Ltd, dan penggunaan oleh pelanggannya, seperti riset pasar, perbandingan harga, dan pemantauan hasil pencarian."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Ketentuan menyebutkan operatornya, Trees Research Inc., sebuah perusahaan Delaware dengan alamat di New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Pencairan tersedia mulai $5."
+  source: "a05ba8be0bae"

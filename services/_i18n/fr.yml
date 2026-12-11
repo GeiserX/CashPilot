@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID du nœud"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Identifiant du nœud affiché par 'earnapp showid' (sdk-node- suivi de 32 caractères hexadécimaux en minuscules). Après le déploiement, connectez-vous à EarnApp et ouvrez l’adresse d’association de l’appareil indiquée dans le journal du conteneur. Les gains sont crédités à votre solde une fois le nœud associé."
-  source: "10646ddadb9a"
+  text: "Identifiant du nœud affiché par 'earnapp showid' (sdk-node- suivi de 32 caractères hexadécimaux en minuscules). Après le déploiement, connectez-vous à EarnApp et ouvrez l’adresse d’association de l’appareil indiquée dans le journal du conteneur. Si vous ne voyez pas l’adresse, demandez au propriétaire de CashPilot d’associer le nœud. Les gains sont crédités à votre solde une fois le nœud associé."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp n'arrive toujours pas à joindre ses serveurs et redémarre sans cesse, donc il gagne peu ou rien. Redémarrez cette copie ; si cela continue, vérifiez la connexion Internet de cette machine."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Plusieurs avis Google Play disent avoir encaissé un paiement entre juillet et décembre 2026, par exemple \"already cashed out 7 bucks in one month\" (2 novembre) et \"made $5 in three days and cashed out\" (18 juillet)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Les retraits commencent à $5 et peuvent aller vers PayPal, un compte bancaire ou des cartes cadeaux."
-  source: "d61def561fa0"
+  text: "Selon la région, les retraits peuvent se faire via PayPal, sur un compte bancaire ou sous forme de cartes cadeaux."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Les conditions nomment l'acheteur, Proxidize Ltd, et les usages de ses clients, comme les études de marché, la comparaison de prix et la surveillance des résultats de recherche."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Les conditions nomment l'exploitant, Trees Research Inc., une société du Delaware avec une adresse à New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Les retraits sont possibles à partir de $5."
+  source: "a05ba8be0bae"

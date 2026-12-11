@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "ノード UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "'earnapp showid' で表示されるノード ID (sdk-node- に続く小文字の16進数32桁)。デプロイ後、EarnApp にサインインし、コンテナログに表示されたデバイス連携用のアドレスを開きます。ノードを連携すると収益が残高に反映されます。"
-  source: "10646ddadb9a"
+  text: "'earnapp showid' で表示されるノード ID (sdk-node- に続く小文字の16進数32桁)。デプロイ後、EarnApp にサインインし、コンテナログに表示されたデバイス連携用のアドレスを開きます。アドレスが表示されない場合は、CashPilot のオーナーにノードの連携を依頼してください。ノードの連携が完了すると、収益が残高に反映されます。"
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp がサーバーへの接続に何度も失敗して再起動しているため、収益はほとんど、またはまったくありません。このコピーを再起動してください。繰り返し起きる場合は、このマシンのインターネット接続を確認してください。"
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Google Play の複数のレビューで、2026 年 7 月から 12 月の間に換金できたと書かれています。たとえば \"already cashed out 7 bucks in one month\"(11 月 2 日)、\"made $5 in three days and cashed out\"(7 月 18 日)です。"
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "換金は $5 から可能で、PayPal、銀行口座、ギフトカードで受け取れます。"
-  source: "d61def561fa0"
+  text: "地域によっては、PayPal、銀行口座、またはギフトカードで受け取れます。"
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "利用規約には、購入者である Proxidize Ltd と、その顧客の用途(市場調査、価格比較、検索結果のモニタリングなど)が明記されています。"
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "利用規約には、運営者がデラウェア州の企業 Trees Research Inc. で、ニューヨークに住所があると明記されています。"
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "換金は $5 から可能です。"
+  source: "a05ba8be0bae"

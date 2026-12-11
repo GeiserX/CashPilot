@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID del nodo"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID del nodo que muestra 'earnapp showid' (sdk-node- seguido de 32 caracteres hexadecimales en minúscula). Después de desplegar, inicia sesión en EarnApp y abre la dirección para vincular el dispositivo que aparece en el registro del contenedor. Las ganancias se suman a tu saldo cuando vinculas el nodo."
-  source: "10646ddadb9a"
+  text: "ID del nodo que muestra 'earnapp showid' (sdk-node- seguido de 32 caracteres hexadecimales en minúscula). Después de desplegar, inicia sesión en EarnApp y abre la dirección para vincular el dispositivo que aparece en el registro del contenedor. Si no ves la dirección, pide al propietario de CashPilot que vincule el nodo. Las ganancias se suman a tu saldo una vez que el nodo queda vinculado."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp no consigue conectar con sus servidores y se reinicia una y otra vez, así que gana poco o nada. Reinicia esta copia; si sigue pasando, revisa la conexión a internet de este equipo."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Varias reseñas de Google Play dicen que sus autores cobraron entre julio y diciembre de 2026, por ejemplo \"ya he cobrado 7 dólares en un mes\" (2 de noviembre) y \"gané $5 en tres días y los cobré\" (18 de julio)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Los cobros empiezan en $5 y pueden ir a PayPal, a una cuenta bancaria o a tarjetas regalo."
-  source: "d61def561fa0"
+  text: "Según la región, puedes cobrar por PayPal, en una cuenta bancaria o con tarjetas regalo."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Las condiciones nombran al comprador, Proxidize Ltd, y los usos de sus clientes, como estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Las condiciones nombran al operador, Trees Research Inc., una sociedad de Delaware con una dirección en Nueva York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Puedes cobrar a partir de $5."
+  source: "a05ba8be0bae"

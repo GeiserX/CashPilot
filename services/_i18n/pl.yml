@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID węzła"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Identyfikator węzła z 'earnapp showid' (sdk-node-, po którym następują 32 małe znaki szesnastkowe). Po wdrożeniu zaloguj się do EarnApp i otwórz zapisany w logu kontenera adres do powiązania urządzenia. Zarobki trafią na Twoje saldo po powiązaniu węzła."
-  source: "10646ddadb9a"
+  text: "Identyfikator węzła z 'earnapp showid' (sdk-node-, po którym następują 32 małe znaki szesnastkowe). Po wdrożeniu zaloguj się do EarnApp i otwórz zapisany w logu kontenera adres do powiązania urządzenia. Jeśli nie widzisz adresu, poproś właściciela CashPilot o powiązanie węzła. Zarobki trafią na Twoje saldo po powiązaniu węzła."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp ciągle nie może połączyć się ze swoimi serwerami i restartuje się, więc zarabia mało albo nic. Zrestartuj tę kopię; jeśli problem się powtarza, sprawdź połączenie internetowe tej maszyny."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Kilku recenzentów w Google Play mówi, że wypłaciło środki między lipcem a grudniem 2026, np. \"already cashed out 7 bucks in one month\" (2 listopada) i \"made $5 in three days and cashed out\" (18 lipca)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Wypłaty zaczynają się od $5 i mogą trafić na PayPal, konto bankowe lub karty podarunkowe."
-  source: "d61def561fa0"
+  text: "W zależności od regionu można otrzymać wypłatę przez PayPal, na konto bankowe lub w formie kart podarunkowych."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Regulamin wskazuje nabywcę, Proxidize Ltd, i zastosowania jego klientów, takie jak badania rynku, porównywanie cen i monitorowanie wyników wyszukiwania."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Regulamin wskazuje operatora, Trees Research Inc., spółkę z Delaware z adresem w Nowym Jorku."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Wypłaty są możliwe od $5."
+  source: "a05ba8be0bae"

@@ -258,11 +258,11 @@ rating:
     criterion: payout_record
     kind: user_reports
     checked_on: "2026-12-09"
-  - text: Cash-outs start at $5 and can go to PayPal, a bank account or gift cards.
+  - text: Cash-outs can go to PayPal, a bank account or gift cards, depending on the region.
     criterion: payout_terms
     kind: terms
     source: https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees
-    checked_on: "2026-12-09"
+    checked_on: "2026-12-11"
   - text: The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price
       comparison and search-results monitoring.
     criterion: traffic_transparency
@@ -275,3 +275,8 @@ rating:
     kind: terms
     source: https://www.trees.app/terms-of-service
     checked_on: "2026-12-09"
+  - text: Cash-outs start at $5.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.trees.app/en/articles/12470776-when-can-i-request-my-cash-out
+    checked_on: "2026-12-11"

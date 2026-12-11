@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID của nút"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID nút do 'earnapp showid' hiển thị (sdk-node- theo sau là 32 ký tự thập lục phân viết thường). Sau khi triển khai, đăng nhập EarnApp và mở địa chỉ liên kết thiết bị trong nhật ký container. Thu nhập sẽ được cộng vào số dư sau khi bạn liên kết nút."
-  source: "10646ddadb9a"
+  text: "ID nút do 'earnapp showid' hiển thị (sdk-node- theo sau là 32 ký tự thập lục phân viết thường). Sau khi triển khai, đăng nhập EarnApp và mở địa chỉ liên kết thiết bị trong nhật ký container. Nếu bạn không thấy địa chỉ, hãy nhờ chủ sở hữu CashPilot liên kết nút. Thu nhập sẽ được cộng vào số dư sau khi nút được liên kết."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp liên tục không kết nối được tới máy chủ của nó và khởi động lại, nên kiếm được rất ít hoặc không kiếm được gì. Hãy khởi động lại bản sao này; nếu vẫn tiếp diễn, hãy kiểm tra kết nối internet của máy này."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Một số người đánh giá trên Google Play nói họ đã rút tiền trong khoảng từ tháng 7 đến tháng 12 năm 2026, chẳng hạn \"đã rút được 7 đô trong một tháng\" (2 tháng 11) và \"kiếm được $5 trong ba ngày và đã rút\" (18 tháng 7)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Rút tiền từ $5 và có thể nhận qua PayPal, tài khoản ngân hàng hoặc thẻ quà tặng."
-  source: "d61def561fa0"
+  text: "Tùy theo khu vực, bạn có thể nhận tiền qua PayPal, tài khoản ngân hàng hoặc thẻ quà tặng."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Điều khoản nêu tên bên mua, Proxidize Ltd, và mục đích sử dụng của khách hàng của họ, như nghiên cứu thị trường, so sánh giá và theo dõi kết quả tìm kiếm."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Điều khoản nêu tên đơn vị vận hành, Trees Research Inc., một công ty Delaware có địa chỉ tại New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Có thể rút tiền từ $5."
+  source: "a05ba8be0bae"

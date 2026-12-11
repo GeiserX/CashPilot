@@ -563,8 +563,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Node-UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Knoten-ID aus 'earnapp showid' (sdk-node-, gefolgt von 32 kleinen Hexadezimalzeichen). Melde dich nach der Bereitstellung bei EarnApp an und öffne die Adresse zur Geräteverknüpfung aus dem Containerprotokoll. Die Einnahmen werden deinem Guthaben gutgeschrieben, sobald du den Knoten verknüpft hast."
-  source: "10646ddadb9a"
+  text: "Knoten-ID aus 'earnapp showid' (sdk-node-, gefolgt von 32 kleinen Hexadezimalzeichen). Melde dich nach der Bereitstellung bei EarnApp an und öffne die Adresse zur Geräteverknüpfung aus dem Containerprotokoll. Wenn du die Adresse nicht siehst, bitte den CashPilot-Inhaber, den Knoten zu verknüpfen. Die Einnahmen werden deinem Guthaben gutgeschrieben, sobald der Knoten verknüpft ist."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp erreicht seine Server immer wieder nicht und startet neu, daher verdient es wenig oder nichts. Starte diese Kopie neu; wenn es weiter passiert, prüfe die Internetverbindung dieses Rechners."
   source: "5a0ef895b7d5"
@@ -4628,11 +4628,14 @@ trees-app.rating.pros.0.text:
   text: "Mehrere Bewerter bei Google Play sagen, dass sie zwischen Juli und Dezember 2026 ausgezahlt haben, zum Beispiel \"already cashed out 7 bucks in one month\" (2. November) und \"made $5 in three days and cashed out\" (18. Juli)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Auszahlungen beginnen bei $5 und können an PayPal, ein Bankkonto oder Geschenkkarten gehen."
-  source: "d61def561fa0"
+  text: "Auszahlungen sind je nach Region über PayPal, auf ein Bankkonto oder als Geschenkkarte möglich."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Die Nutzungsbedingungen nennen den Käufer, Proxidize Ltd, und die Verwendungszwecke seiner Kunden, etwa Marktforschung, Preisvergleiche und die Überwachung von Suchergebnissen."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Die Nutzungsbedingungen nennen den Betreiber, Trees Research Inc., eine Kapitalgesellschaft aus Delaware mit einer Adresse in New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Auszahlungen sind ab $5 möglich."
+  source: "a05ba8be0bae"
