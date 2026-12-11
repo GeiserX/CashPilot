@@ -25,7 +25,7 @@ body:
     id: website
     attributes:
       label: Website URL
-      description: If you share a sign-up link, use the CashPilotClub referral link.
+      description: Link to the service homepage. We use CashPilotClub referral links for sign-ups, never personal codes.
       placeholder: "https://..."
     validations:
       required: true
@@ -121,10 +121,16 @@ body:
         - label: I work for or represent this service
 
   - type: textarea
+    id: earnings
+    attributes:
+      label: How do users earn and get paid?
+      description: What does the service pay for (bandwidth, storage, GPU hours or uptime)? Include the payout method and minimum.
+
+  - type: textarea
     id: notes
     attributes:
       label: Additional Notes
-      description: Any other relevant details (payout methods, device limits, etc.)
+      description: Any other relevant details (device limits, supported regions, etc.)
 
   - type: checkboxes
     id: contribution
