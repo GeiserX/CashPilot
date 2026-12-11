@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Web sitesi:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network), blok zinciri teknolojisi üzerine kurulu merkeziy
 | Ödeme sıklığı | Bir düğümde her 5 MYST ödenmemiş bakiye biriktiğinde otomatik zincir üstü uzlaştırma |
 | Ödeme yöntemleri | Kripto |
 
-> Kazançlar MYST token'ıdır. Konut IP'leri önemli ölçüde daha fazla kazandırır. Yönetim için 4449 portundaki düğüm WebUI'si yalnızca üzerinde çalıştığı makinede yayımlanır (127.0.0.1); başka bir makineden önce bir SSH tüneli açın (`ssh -L 4449:127.0.0.1:4449 <host>`, ardından `http://127.0.0.1:4449` adresine gidin) veya önüne bir ters proxy koyun (aşağıdaki **WebUI address** bölümüne bakın). VPS kabul edilir. Önemli: ilk çalıştırmadan sonra, zincir üstü kazançları bulut panonuza bağlamak için hak sahibi (settlement) cüzdanınızı düğüm WebUI'si veya CLI üzerinden mystnodes.com hesabınızla eşleşecek şekilde ayarlayın.
+> Kazançlar MYST token'ıdır. Konut IP'leri önemli ölçüde daha fazla kazandırır. Yönetim için 4449 portundaki düğüm WebUI'si yalnızca üzerinde çalıştığı makinede yayımlanır (127.0.0.1); başka bir makineden önce bir SSH tüneli açın (`ssh -L 4449:127.0.0.1:4449 <host>`, ardından `http://127.0.0.1:4449` adresine gidin) veya önüne bir ters proxy koyun (aşağıdaki **WebUI address** bölümüne bakın). VPS kabul edilir. Önemli: ilk çalıştırmadan sonra, zincir üstü kazançları bulut panonuza bağlamak için hak sahibi (settlement) cüzdanınızı düğüm WebUI'si veya CLI üzerinden MystNodes hesabınızla eşleşecek şekilde ayarlayın.
 
 > **Genel IP başına bir düğüm.** Mysterium, genel IP adresi başına yalnızca bir etkin düğüme kesin olarak izin verir. Aynı IP'deki ek düğümler çevrimdışı görünür ve hiçbir şey kazandırmaz. Aynı ağda zaten bir Docker düğümü çalışıyorsa telefonda çalıştırmayın. Ek düğümler için ayrı genel IP'leri kullanın (ör. çift WAN, farklı konumlar). Fleet, zaten bir düğüm bulunan bir adresin arkasına ikinci düğüm dağıtılmadan önce uyarır.
 
@@ -431,7 +431,7 @@ yine onu engelliyordur: `DOCKER-USER` zincirinde izin verin veya hipervizörde y
 tüneli (`ssh -L 4449:127.0.0.1:4449 <host>`, ardından `http://127.0.0.1:4449` adresine gidin)
 ikisinden de kaçınır.
 
-my.mystnodes.com adresindeki **Node settings** (Düğüm ayarları) düğmesi, düğümün bildirdiği yerel
+MystNodes panosundaki **Node settings** (Düğüm ayarları) düğmesi, düğümün bildirdiği yerel
 IP'ye bağlantı verir. CashPilotClub'ın köprüsündeki bir düğüm için bu normalde konteynerin dahili
 adresidir; bu yüzden düğme WebUI'yi açamaz. Bunun yerine SSH tünelini kullanın
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

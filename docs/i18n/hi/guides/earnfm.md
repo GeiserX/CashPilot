@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **वेबसाइट:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -48,7 +48,7 @@ Earn.fm आपको इंटरनेट बैंडविड्थ साझ
 
 ### 2. अपनी API key पाएँ { #2-get-your-api-key }
 
-साइन अप करने के बाद [app.earn.fm](https://app.earn.fm) > Account Settings पर जाएँ और अपनी UUID API key कॉपी करें।
+साइन अप करने के बाद अपने Earn.fm डैशबोर्ड में **Account Settings** खोलें और अपनी UUID API key कॉपी करें।
 
 ### 3. CashPilotClub से डिप्लॉय करें { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm बड़े फ़्लीट के लिए **Fleetshare** ना�
 
 | वेरिएबल | लेबल | ज़रूरी | गोपनीय | विवरण |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | हाँ | हाँ | app.earn.fm > Account Settings से UUID API key |
+| `EARNFM_TOKEN` | API Key | हाँ | हाँ | आपके Earn.fm डैशबोर्ड में **Account Settings** से UUID API key |

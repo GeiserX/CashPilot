@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Web sitesi:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
 ## Açıklama { #description }
 
-Bytelixir, kullanmadığınız internet bant genişliğini paylaşarak pasif gelir elde etmenizi sağlar. Yalnızca Windows ve Android'i destekler: resmi SSS, Linux veya Docker istemcisinin planlanmadığını, iOS'un desteklenmediğini ve macOS'un sunulmadığını belirtir. Kazançlar büyük ölçüde konuma bağlıdır. İzleme için dash.bytelixir.com adresinde web panosu bulunur. Docker imajı yoktur.
+Bytelixir, kullanmadığınız internet bant genişliğini paylaşarak pasif gelir elde etmenizi sağlar. Yalnızca Windows ve Android'i destekler: resmi SSS, Linux veya Docker istemcisinin planlanmadığını, iOS'un desteklenmediğini ve macOS'un sunulmadığını belirtir. Kazançlar büyük ölçüde konuma bağlıdır. Kazançlarınızı Bytelixir panonuzdan izleyin. Docker imajı yoktur.
 
 ## Kazanç tahminleri { #earning-estimates }
 
@@ -47,8 +47,9 @@ Yalnızca kripto. Asgari tutar coin'e bağlıdır: USDT $5, USDC $5, TON $8, LTC
 
 ### 2. Uygulamayı kurun { #2-install-the-app }
 
-[dash.bytelixir.com](https://dash.bytelixir.com) adresindeki panonuzun **Download** (İndir) bölümünden Windows veya Android uygulamasını indirin; desteklenen yalnızca bu platformlardır ve resmi SSS, Linux veya Docker istemcisinin planlanmadığını belirtir.
+Windows veya Android uygulamasını almak için Bytelixir panonuzda **Download** (İndir) bölümünü açın.
+Resmi SSS, Bytelixir'in Linux veya Docker istemcisi planlamadığını söyler.
 
 ### 3. Kazançları CashPilotClub'da izleyin { #3-track-earnings-in-cashpilot }
 
-Dağıtılacak bir konteyner yoktur; CashPilotClub, Bytelixir'in kazançlarını pano oturumunuz üzerinden izler. dash.bytelixir.com adresinde **Remember Me** (Beni hatırla) işaretli olarak oturum açın, F12 → Application → Cookies yoluna gidin ve üç değeri **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altına yapıştırın: `bytelixir_session`, `remember_web_…` ve `XSRF-TOKEN`. Yalnızca oturum çerezi, kopyaladıktan yaklaşık iki saat sonra sona erer; `remember_web` çerezi yaklaşık bir yıl dayanır ve toplamanın çalışmasını sağlayan budur. Toplayıcı sürelerinin dolduğunu bildirdiğinde bunları yenileyin.
+Dağıtılacak bir konteyner yoktur; CashPilotClub, Bytelixir'in kazançlarını pano oturumunuz üzerinden izler. Bytelixir'de **Remember Me** (Beni hatırla) işaretli olarak oturum açın, F12 → Application → Cookies yoluna gidin ve üç değeri **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altına yapıştırın: `bytelixir_session`, `remember_web_…` ve `XSRF-TOKEN`. Yalnızca oturum çerezi, kopyaladıktan yaklaşık iki saat sonra sona erer; `remember_web` çerezi yaklaşık bir yıl dayanır ve toplamanın çalışmasını sağlayan budur. Toplayıcı sürelerinin dolduğunu bildirdiğinde bunları yenileyin.

@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Категория:** Обмен трафиком | **Статус:** Активен
 >
-> **Сайт:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Сайт:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Реферальная ссылка: мейнтейнер CashPilotClub может получать с неё комиссию.</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. Получите учётные данные { #2-get-your-credentials }
 
-Контейнер входит по электронной почте и паролю, которые вы используете на dashboard.honeygain.com. Сборщик заработка CashPilotClub использует те же два значения в **Settings → Earnings collection** (Настройки → Сбор заработка).
+Контейнер входит по электронной почте и паролю вашего аккаунта Honeygain. Сборщик заработка CashPilotClub использует те же два значения в **Settings → Earnings collection** (Настройки → Сбор заработка).
 
 ### 3. Разверните через CashPilotClub { #3-deploy-with-cashpilot }
 

@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [repocket.com](https://link.repocket.com/b1zM)
+> **वेबसाइट:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -48,7 +48,7 @@ Repocket हर खाते के लिए न्यूनतम रकम �
 
 ### 2. अपनी API key पाएँ { #2-get-your-api-key }
 
-साइन इन करें और [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) खोलें। **Use this API key with Docker** के नीचे दिखाई देने वाली **API key** कॉपी करें। Docker कंटेनर प्रमाणीकरण के लिए आपके खाते के पासवर्ड के बजाय इसी API key का उपयोग करता है।
+Repocket में साइन इन करें और **Bandwidth sharing** खोलें। **Use this API key with Docker** के नीचे दिखाई देने वाली **API key** कॉपी करें। Docker कंटेनर प्रमाणीकरण के लिए आपके खाते के पासवर्ड के बजाय इसी API key का उपयोग करता है।
 
 ### 3. CashPilotClub से डिप्लॉय करें { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ CashPilotClub वेब UI में **Catalog** (कैटलॉग) खोल�
 `RP_API_KEY` में पासवर्ड या कोई दूसरा गलत मान लेकर शुरू हुआ Repocket कंटेनर 403 `Access denined.` error लॉग करता है (यह spelling Repocket की है), बंद हो जाता है, और Docker उसे restart करता है। CashPilotClub की इमेज बदलने या कंटेनर restart करने से उसका environment नहीं बदलता, इसलिए एकमात्र रास्ता नया कंटेनर है:
 
 1. डैशबोर्ड पर Repocket खोलें और **Remove** (हटाएँ) पर क्लिक करें। कुछ नहीं खोता: Repocket आपका बैलेंस और डिवाइस अपने पास रखता है।
-2. Repocket फिर से डिप्लॉय करें और [Bandwidth sharing पेज](https://app.repocket.com/dashboard/share-internet) से API key डालें। CashPilotClub अब रिकॉर्ड किया पुराना मान मना कर देता है, इसलिए redeploy उसे वापस नहीं ला सकता।
+2. Repocket फिर से डिप्लॉय करें और अपने Repocket डैशबोर्ड के **Bandwidth sharing** पेज से API key डालें। CashPilotClub अब रिकॉर्ड किया पुराना मान मना कर देता है, इसलिए redeploy उसे वापस नहीं ला सकता।
 3. एक मिनट बाद कनेक्ट होने की पुष्टि के लिए कंटेनर के लॉग और restart count देखें।
 
 ## Docker कॉन्फ़िगरेशन { #docker-configuration }

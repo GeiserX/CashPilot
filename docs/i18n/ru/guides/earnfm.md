@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Категория:** Обмен трафиком | **Статус:** Активен
 >
-> **Сайт:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Сайт:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Реферальная ссылка: мейнтейнер CashPilotClub может получать с неё комиссию.</small>
 
@@ -48,7 +48,7 @@ Earn.fm платит вам за предоставление пропускно
 
 ### 2. Получите API-ключ { #2-get-your-api-key }
 
-После регистрации откройте [app.earn.fm](https://app.earn.fm) > Account Settings и скопируйте свой API-ключ UUID.
+После регистрации откройте **Account Settings** в своей панели Earn.fm и скопируйте свой API-ключ UUID.
 
 ### 3. Разверните через CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm также предлагает уровень поставщика **Fl
 
 | Переменная | Название | Обязательна | Секрет | Описание |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Да | Да | API-ключ UUID из app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Да | Да | API-ключ UUID из **Account Settings** в вашей панели Earn.fm |

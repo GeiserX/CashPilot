@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [repocket.com](https://link.repocket.com/b1zM)
+> **Web sitesi:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -48,7 +48,7 @@ Repocket asgari tutarı hesap başına belirler: Ekim 2026'da ilk ödemeden önc
 
 ### 2. API anahtarınızı alın { #2-get-your-api-key }
 
-Oturum açın ve [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) (Bant genişliği paylaşımı) sayfasını açın. **Use this API key with Docker** (Bu API anahtarını Docker ile kullanın) altında gösterilen **API key** değerini kopyalayın. Docker konteynerinin kimlik doğrulaması için kullandığı, hesap parolanız değil bu API anahtarıdır.
+Repocket'te oturum açın ve **Bandwidth sharing** (Bant genişliği paylaşımı) sayfasını açın. **Use this API key with Docker** (Bu API anahtarını Docker ile kullanın) altında gösterilen **API key** değerini kopyalayın. Docker konteynerinin kimlik doğrulaması için kullandığı, hesap parolanız değil bu API anahtarıdır.
 
 ### 3. CashPilotClub ile dağıtın { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ CashPilotClub web arayüzünde **Catalog** (Katalog) sayfasını açın ve **Rep
 `RP_API_KEY` içinde parolayla veya başka bir yanlış değerle başlatılan bir Repocket konteyneri, 403 `Access denined.` hatasını günlüğe kaydeder (yazım Repocket'e aittir), çıkar ve Docker onu yeniden başlatır. CashPilotClub imajını değiştirmek veya konteyneri yeniden başlatmak ortamını değiştirmez; bu yüzden tek çıkış yolu yeni bir konteynerdir:
 
 1. Panoda Repocket'i açın ve **Remove** (Kaldır) düğmesine tıklayın. Hiçbir şey kaybolmaz: Repocket bakiyenizi ve cihazlarınızı kendi tarafında tutar.
-2. Repocket'i yeniden dağıtın ve [Bandwidth sharing sayfasındaki](https://app.repocket.com/dashboard/share-internet) API anahtarını girin. CashPilotClub artık kayıtlı eski değeri reddeder; bu yüzden yeniden dağıtım onu geri getiremez.
+2. Repocket'i yeniden dağıtın ve Repocket panonuzdaki **Bandwidth sharing** sayfasından API anahtarını girin. CashPilotClub artık kayıtlı eski değeri reddeder; bu yüzden yeniden dağıtım onu geri getiremez.
 3. Bağlandığını doğrulamak için bir dakika sonra konteynerin günlüklerini ve yeniden başlatma sayısını kontrol edin.
 
 ## Docker yapılandırması { #docker-configuration }

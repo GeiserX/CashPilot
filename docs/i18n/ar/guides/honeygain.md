@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **الفئة:** مشاركة عرض النطاق | **الحالة:** نشط
 >
-> **الموقع:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **الموقع:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. احصل على بيانات الاعتماد { #2-get-your-credentials }
 
-تسجّل الحاوية الدخول بالبريد الإلكتروني وكلمة المرور اللذين تستخدمهما في dashboard.honeygain.com. يستخدم مجمّع الأرباح في CashPilotClub البيانات نفسها، ضمن **Settings → Earnings collection** (الإعدادات ← جمع الأرباح).
+تسجّل الحاوية الدخول بالبريد الإلكتروني وكلمة المرور لحسابك في Honeygain. يستخدم مجمّع الأرباح في CashPilotClub البيانات نفسها، ضمن **Settings → Earnings collection** (الإعدادات ← جمع الأرباح).
 
 ### 3. انشر باستخدام CashPilotClub { #3-deploy-with-cashpilot }
 

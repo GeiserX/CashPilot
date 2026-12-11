@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **वेबसाइट:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -43,7 +43,7 @@ ProxyLite सत्यापित संगठनों के साथ बै
 
 ### 2. अपने क्रेडेंशियल पाएँ { #2-get-your-credentials }
 
-चरण 1 में साइन अप करने के बाद, `lk.proxylite.ru` के डैशबोर्ड में आपकी User ID दिखाई देती है। यह संख्याओं वाली ID है (जैसे `521465`)।
+चरण 1 में साइन अप करने के बाद, आपके ProxyLite डैशबोर्ड में आपकी User ID दिखाई देती है। यह संख्याओं वाली ID है (जैसे `521465`)।
 
 ### 3. CashPilotClub से डिप्लॉय करें { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ CashPilotClub वेब UI में **Catalog** (कैटलॉग) खोल�
 
 | वेरिएबल | लेबल | ज़रूरी | गोपनीय | विवरण |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | हाँ | नहीं | आपके ProxyLite खाते की ID (पंजीकरण के बाद lk.proxylite.ru के डैशबोर्ड में मिलती है) |
+| `USER_ID` | User ID | हाँ | नहीं | आपके ProxyLite खाते की ID (पंजीकरण के बाद आपके ProxyLite डैशबोर्ड में दिखती है) |

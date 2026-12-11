@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **الفئة:** مشاركة عرض النطاق | **الحالة:** نشط
 >
-> **الموقع:** [repocket.com](https://link.repocket.com/b1zM)
+> **الموقع:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
@@ -48,7 +48,7 @@ source_hash: 6ecd980dc2a9
 
 ### 2. احصل على مفتاح API { #2-get-your-api-key }
 
-سجّل الدخول وافتح [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) (مشاركة عرض النطاق). انسخ **API key** (مفتاح API) الظاهر ضمن **Use this API key with Docker** (استخدم مفتاح API هذا مع Docker). مفتاح API هذا، لا كلمة مرور حسابك، هو ما تستخدمه حاوية Docker للمصادقة.
+سجّل الدخول إلى Repocket وافتح **Bandwidth sharing** (مشاركة عرض النطاق). انسخ **API key** (مفتاح API) الظاهر ضمن **Use this API key with Docker** (استخدم مفتاح API هذا مع Docker). مفتاح API هذا، لا كلمة مرور حسابك، هو ما تستخدمه حاوية Docker للمصادقة.
 
 ### 3. انشر باستخدام CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ source_hash: 6ecd980dc2a9
 تسجّل حاوية Repocket التي بدأت بكلمة مرور، أو أي قيمة خاطئة أخرى، في `RP_API_KEY` خطأ 403 `Access denined.` (هذا الإملاء من Repocket)، ثم تخرج، ويعيد Docker تشغيلها. تغيير صورة CashPilotClub أو إعادة تشغيل الحاوية لا يمس بيئتها، لذلك فإن المخرج الوحيد هو حاوية جديدة:
 
 1. افتح Repocket في لوحة التحكم وانقر **Remove** (إزالة). لا يضيع شيء: يحتفظ Repocket برصيدك وأجهزتك لديه.
-2. انشر Repocket مجددًا وأدخل مفتاح API من [صفحة Bandwidth sharing](https://app.repocket.com/dashboard/share-internet). يرفض CashPilotClub الآن القيمة القديمة المسجّلة، لذلك لا يمكن لإعادة النشر إعادتها.
+2. انشر Repocket مجددًا وأدخل مفتاح API من صفحة **Bandwidth sharing** في لوحة تحكم Repocket الخاصة بك. يرفض CashPilotClub الآن القيمة القديمة المسجّلة، لذلك لا يمكن لإعادة النشر إعادتها.
 3. تحقّق من سجلات الحاوية وعدد مرات إعادة تشغيلها بعد دقيقة للتأكد من اتصالها.
 
 ## إعدادات Docker { #docker-configuration }

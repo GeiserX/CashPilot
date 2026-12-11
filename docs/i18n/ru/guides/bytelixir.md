@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **Категория:** Обмен трафиком | **Статус:** Активен
 >
-> **Сайт:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Сайт:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Реферальная ссылка: мейнтейнер CashPilotClub может получать с неё комиссию.</small>
 
 ## Описание { #description }
 
-Bytelixir позволяет получать пассивный доход, делясь неиспользуемой пропускной способностью интернет-канала. Поддерживаются только Windows и Android: в официальном FAQ указано, что клиент для Linux или Docker не планируется, iOS не поддерживается, а версии для macOS нет. Заработок сильно зависит от местоположения. Для отслеживания используется веб-панель dash.bytelixir.com. Образ Docker недоступен.
+Bytelixir позволяет получать пассивный доход, делясь неиспользуемой пропускной способностью интернет-канала. Поддерживаются только Windows и Android: в официальном FAQ указано, что клиент для Linux или Docker не планируется, iOS не поддерживается, а версии для macOS нет. Заработок сильно зависит от местоположения. Заработок отслеживается в вашей панели Bytelixir. Образ Docker недоступен.
 
 ## Оценка заработка { #earning-estimates }
 
@@ -47,14 +47,13 @@ Bytelixir позволяет получать пассивный доход, д�
 
 ### 2. Установите приложение { #2-install-the-app }
 
-Скачайте приложение для Windows или Android из раздела **Download** (Скачать) вашей панели на
-[dash.bytelixir.com](https://dash.bytelixir.com); это единственные поддерживаемые платформы,
-и в официальном FAQ указано, что клиент для Linux или Docker не планируется.
+Откройте **Download** (Скачать) в своей панели Bytelixir, чтобы скачать приложение для Windows или Android.
+В официальном FAQ сказано, что Bytelixir не планирует клиент для Linux или Docker.
 
 ### 3. Отслеживайте заработок в CashPilotClub { #3-track-earnings-in-cashpilot }
 
 Разворачивать контейнер не нужно; CashPilotClub отслеживает заработок Bytelixir через сессию вашей
-панели. Войдите на dash.bytelixir.com, отметив **Remember Me** (Запомнить меня), нажмите F12 →
+панели. Войдите в Bytelixir, отметив **Remember Me** (Запомнить меня), нажмите F12 →
 Application → Cookies и вставьте три значения в **Settings → Earnings collection** (Настройки → Сбор заработка):
 `bytelixir_session`, `remember_web_…` и `XSRF-TOKEN`. Одного cookie сессии хватает примерно
 на два часа после копирования; cookie `remember_web` действует около года и именно он

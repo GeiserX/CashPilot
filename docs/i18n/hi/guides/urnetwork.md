@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **वेबसाइट:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -43,7 +43,7 @@ URnetwork एक विकेंद्रीकृत VPN और बैंडव
 
 ### 2. अपने क्रेडेंशियल पाएँ { #2-get-your-credentials }
 
-प्रदाता आपके सामान्य URnetwork खाते से लॉग इन करता है: वही ईमेल और पासवर्ड जो आप [ur.io](https://ur.io) पर इस्तेमाल करते हैं। खाता चाहिए? [ur.io](https://ur.io/c?bonus=1Q3G19) से साइन अप करें। अगर आपने Google या Apple sign-in से खाता बनाया है, तो पहले उस पर पासवर्ड सेट करें: headless प्रदाता के पास SSO प्रवाह चलाने के लिए ब्राउज़र नहीं है।
+प्रदाता आपके URnetwork खाते के ईमेल और पासवर्ड से साइन इन करता है। खाता चाहिए? [URnetwork](https://ur.io/c?bonus=1Q3G19) से साइन अप करें। अगर आपने Google या Apple sign-in से खाता बनाया है, तो पहले उस पर पासवर्ड सेट करें: headless प्रदाता के पास SSO प्रवाह चलाने के लिए ब्राउज़र नहीं है।
 
 ### 3. CashPilotClub से डिप्लॉय करें { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ CashPilotClub वेब UI में **Catalog** (कैटलॉग) खोल�
 
 URnetwork प्रदाताओं को Bittensor subnet 25 के टोकन SN25α में भुगतान करता है। Settlement v2 क्रेडिट बिना समय-सीमा खत्म हुए जमा होते रहते हैं।
 
-1. [ur.io/app/account/earnings](https://ur.io/app/account/earnings) पर साइन इन करें। pay.ur.io पोर्टल सदस्यताओं के लिए है, भुगतान निकालने के लिए नहीं।
+1. अपने URnetwork खाते में साइन इन करें और **Earnings** (कमाई) खोलें। सदस्यता पोर्टल सदस्यताओं के भुगतान संभालता है।
 2. अपनी Bittensor coldkey लिंक करें और भुगतान की सहमति दें।
 3. अपने आप भुगतान की प्रतीक्षा करें या पेज पर योग्य दिखने पर **Claim now** (अभी दावा करें) का उपयोग करें। दोनों विकल्पों में नेटवर्क शुल्क URnetwork चुकाता है।
 
@@ -70,5 +70,5 @@ URnetwork प्रदाताओं को Bittensor subnet 25 के टो�
 
 | वेरिएबल | लेबल | ज़रूरी | गोपनीय | विवरण |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | हाँ | नहीं | आपके URnetwork खाते का ईमेल (ur.io लॉगिन) |
+| `UR_USER_AUTH` | Email | हाँ | नहीं | आपके URnetwork खाते का ईमेल |
 | `UR_PASSWORD` | Password | हाँ | हाँ | आपके URnetwork खाते का पासवर्ड (बिना स्पेस); `auth-provide` इसका उपयोग करता है, सेशन वॉल्यूम में बना रहता है |

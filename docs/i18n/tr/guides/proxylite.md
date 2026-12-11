@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Web sitesi:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -43,7 +43,7 @@ ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet tr
 
 ### 2. Kimlik bilgilerinizi alın { #2-get-your-credentials }
 
-1. adımda kaydolduktan sonra User ID'niz `lk.proxylite.ru` adresindeki panoda görünür. Sayısal bir kimliktir (ör. `521465`).
+1. adımda kaydolduktan sonra User ID'niz ProxyLite panonuzda görünür. Sayısal bir kimliktir (ör. `521465`).
 
 ### 3. CashPilotClub ile dağıtın { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ CashPilotClub web arayüzünde **Catalog** (Katalog) sayfasını açın ve **Pro
 
 | Değişken | Etiket | Gerekli | Gizli | Açıklama |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | Evet | Hayır | ProxyLite hesap kimliğiniz (kayıttan sonra lk.proxylite.ru adresindeki panoda bulunur) |
+| `USER_ID` | User ID | Evet | Hayır | ProxyLite hesap kimliğiniz (kayıttan sonra ProxyLite panonuzda gösterilir) |

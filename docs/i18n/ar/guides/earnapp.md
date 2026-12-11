@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **الفئة:** مشاركة عرض النطاق | **الحالة:** نشط
 >
-> **الموقع:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **الموقع:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
@@ -84,14 +84,14 @@ echo sdk-node-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 تستمر في العمل ونقل حركة المرور، لكن EarnApp ينسب ما تكسبه إلى الجهاز، لا
 إليك. لا يتحرك رصيدك، فيبدو كأن العقدة لا تكسب شيئًا.
 
-أثناء تسجيل دخولك إلى EarnApp في متصفحك، افتح هذا مرة واحدة لكل جهاز:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-ينبغي أن تعرض الصفحة "Device successfully linked" (رُبط الجهاز بنجاح). يطبع سجل الحاوية العنوان نفسه
-عند كل بدء (`docker logs cashpilot-earnapp`).
+بعد النشر، يعرض CashPilotClub رابط الجهاز في نتيجة النشر.
+يمكنك أيضًا إيجاده في سجل الحاوية (`docker logs cashpilot-earnapp`).
+للنسخة التي تعمل عبر وكيل UUID خاص بها، وتعمل باسم `cashpilot-earnapp-p<proxy id>`، لذلك
+يوجد رابطها في سجل تلك الحاوية (`docker logs cashpilot-earnapp-p<proxy id>`).
+يحتفظ Docker بكل سجل منذ بدء الحاوية، لذلك يبقى الرابط هناك
+بعد اختفاء نتيجة النشر.
+افتح الرابط مرة واحدة لكل جهاز أثناء تسجيل دخولك إلى EarnApp. ينبغي أن تعرض الصفحة
+"Device successfully linked" (رُبط الجهاز بنجاح).
 
 للتحقق، افتح **Passive income** (الدخل السلبي) في لوحة تحكم EarnApp. ينبغي أن يظهر كل جهاز تشغّله في
 القائمة. إذا كان أحدها مفقودًا، فهو غير مرتبط بعد. لا بأس بربطه متأخرًا: ما كسبه

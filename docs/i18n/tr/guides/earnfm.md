@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Web sitesi:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -48,7 +48,7 @@ Asgari tutar $15'tir. Yöntemler: BEP20 veya Polygon üzerinde USDT ($1 ücret) 
 
 ### 2. API anahtarınızı alın { #2-get-your-api-key }
 
-Kaydolduktan sonra [app.earn.fm](https://app.earn.fm) > Account Settings yoluna gidin ve UUID API anahtarınızı kopyalayın.
+Kaydolduktan sonra Earn.fm panonuzda **Account Settings** bölümünü açın ve UUID API anahtarınızı kopyalayın.
 
 ### 3. CashPilotClub ile dağıtın { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm, daha büyük filolar için **Fleetshare** adlı bir tedarikçi katmanı
 
 | Değişken | Etiket | Gerekli | Gizli | Açıklama |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Evet | Evet | app.earn.fm > Account Settings yolundaki UUID API anahtarı |
+| `EARNFM_TOKEN` | API Key | Evet | Evet | Earn.fm panonuzdaki **Account Settings** bölümündeki UUID API anahtarı |

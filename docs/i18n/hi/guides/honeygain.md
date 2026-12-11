@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **वेबसाइट:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. अपने क्रेडेंशियल पाएँ { #2-get-your-credentials }
 
-कंटेनर उसी ईमेल और पासवर्ड से लॉग इन करता है जो आप dashboard.honeygain.com पर इस्तेमाल करते हैं। CashPilotClub का कमाई कलेक्टर **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में इन्हीं दोनों का उपयोग करता है।
+कंटेनर आपके Honeygain खाते के ईमेल और पासवर्ड से लॉग इन करता है। CashPilotClub का कमाई कलेक्टर **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में इन्हीं दोनों का उपयोग करता है।
 
 ### 3. CashPilotClub से डिप्लॉय करें { #3-deploy-with-cashpilot }
 

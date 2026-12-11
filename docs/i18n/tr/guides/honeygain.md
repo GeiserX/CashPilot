@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Web sitesi:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -49,7 +49,7 @@ Asgari tutar $20'dır (20.000 kredi). İki seçenek vardır: Tipalti üzerinden 
 
 ### 2. Kimlik bilgilerinizi alın { #2-get-your-credentials }
 
-Konteyner, dashboard.honeygain.com adresinde kullandığınız e-posta ve parolayla oturum açar. CashPilotClub'ın kazanç toplayıcısı aynı ikisini **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altında kullanır.
+Konteyner, Honeygain hesabınızın e-postası ve parolasıyla oturum açar. CashPilotClub'ın kazanç toplayıcısı aynı ikisini **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altında kullanır.
 
 ### 3. CashPilotClub ile dağıtın { #3-deploy-with-cashpilot }
 

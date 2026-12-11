@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **الفئة:** مشاركة عرض النطاق | **الحالة:** نشط
 >
-> **الموقع:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **الموقع:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
 ## الوصف { #description }
 
-Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal والعملات المشفّرة. لا توجد صورة Docker رسمية؛ فتطبيق Windows لسطح المكتب وتطبيق Android هما العميلان. تعمل الخدمة على bytebenefit.io. أُسقط النطاق القديم bytebenefit.com وأصبح متوقفًا على منصة لبيع النطاقات، ولهذا أدرج هذا الدليل الخدمة ذات يوم بوصفها متوقفة.
+Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal والعملات المشفّرة. لا توجد صورة Docker رسمية؛ فتطبيق Windows لسطح المكتب وتطبيق Android هما العميلان.
 
 ## تقديرات الأرباح { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal �
 |--------|-------|
 | الحد الأدنى للدفع | $3، وفق الخيارات المتاحة في حسابك |
 | وتيرة الدفع | عند الطلب |
-| طرق الدفع | [PayPal، العملات المشفّرة](https://bytebenefit.io/paid-surveys) |
+| طرق الدفع | PayPal، العملات المشفّرة |
 
-توجّهك [معلومات الدفع في Bytebenefit](https://bytebenefit.io/payouts) إلى لوحة التحكم للاطلاع على الخيارات والحدود الحالية.
+راجع [دليل الدفعات في Bytebenefit](https://bytebenefit.io/payouts) لمعرفة كيف تعمل الدفعات. وتحقّق من لوحة التحكم الخاصة بك لمعرفة الخيارات والحدود الحالية.
 
 > لا تتوفر صورة Docker. تطبيقا Windows لسطح المكتب وAndroid فقط.
 

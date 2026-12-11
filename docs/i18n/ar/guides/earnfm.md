@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **الفئة:** مشاركة عرض النطاق | **الحالة:** نشط
 >
-> **الموقع:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **الموقع:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
@@ -48,7 +48,7 @@ source_hash: 2f856c71e097
 
 ### 2. احصل على مفتاح API { #2-get-your-api-key }
 
-بعد التسجيل، انتقل إلى [app.earn.fm](https://app.earn.fm) > Account Settings (إعدادات الحساب) وانسخ مفتاح API بصيغة UUID الخاص بك.
+بعد التسجيل، افتح **Account Settings** (إعدادات الحساب) في لوحة تحكم Earn.fm الخاصة بك وانسخ مفتاح API بصيغة UUID الخاص بك.
 
 ### 3. انشر باستخدام CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ source_hash: 2f856c71e097
 
 | المتغير | التسمية | مطلوب | سرّي | الوصف |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | مفتاح API | نعم | نعم | مفتاح API بصيغة UUID من app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | مفتاح API | نعم | نعم | مفتاح API بصيغة UUID من **Account Settings** في لوحة تحكم Earn.fm الخاصة بك |

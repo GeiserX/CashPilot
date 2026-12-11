@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **الفئة:** مشاركة عرض النطاق | **الحالة:** نشط
 >
-> **الموقع:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **الموقع:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
 ## الوصف { #description }
 
-يتيح لك Bytelixir كسب دخل سلبي بمشاركة عرض نطاق الإنترنت غير المستخدم. يدعم Windows وAndroid فقط: تنص الأسئلة الشائعة الرسمية على أنه لا يُخطط لعميل Linux أو Docker، وأن iOS غير مدعوم، ولا يتوفر عميل لـ macOS. تعتمد الأرباح كثيرًا على الموقع. توجد لوحة تحكم على الويب في dash.bytelixir.com للتتبّع. لا تتوفر صورة Docker.
+يتيح لك Bytelixir كسب دخل سلبي بمشاركة عرض نطاق الإنترنت غير المستخدم. يدعم Windows وAndroid فقط: تنص الأسئلة الشائعة الرسمية على أنه لا يُخطط لعميل Linux أو Docker، وأن iOS غير مدعوم، ولا يتوفر عميل لـ macOS. تعتمد الأرباح كثيرًا على الموقع. تابع أرباحك في لوحة تحكم Bytelixir الخاصة بك. لا تتوفر صورة Docker.
 
 ## تقديرات الأرباح { #earning-estimates }
 
@@ -47,14 +47,13 @@ source_hash: b93d255af9e6
 
 ### 2. ثبّت التطبيق { #2-install-the-app }
 
-نزّل تطبيق Windows أو Android من قسم **Download** (تنزيل) في لوحة التحكم الخاصة بك على
-[dash.bytelixir.com](https://dash.bytelixir.com)؛ فهاتان هما المنصتان الوحيدتان المدعومتان،
-وتنص الأسئلة الشائعة الرسمية على أنه لا يُخطط لعميل Linux أو Docker.
+افتح **Download** (تنزيل) في لوحة تحكم Bytelixir الخاصة بك لتنزيل تطبيق Windows أو Android.
+تقول الأسئلة الشائعة الرسمية إن Bytelixir لا يخطط لعميل Linux أو Docker.
 
 ### 3. تتبّع الأرباح في CashPilotClub { #3-track-earnings-in-cashpilot }
 
 لا توجد حاوية لنشرها؛ يتتبّع CashPilotClub أرباح Bytelixir عبر جلسة
-لوحة التحكم الخاصة بك. سجّل الدخول في dash.bytelixir.com مع تحديد **Remember Me** (تذكّرني)، واضغط F12 ←
+لوحة التحكم الخاصة بك. سجّل الدخول إلى Bytelixir مع تحديد **Remember Me** (تذكّرني)، واضغط F12 ←
 Application ← Cookies (التطبيق ← ملفات تعريف الارتباط)، والصق القيم الثلاث ضمن **Settings → Earnings collection** (الإعدادات ← جمع الأرباح):
 `bytelixir_session` و`remember_web_…` و`XSRF-TOKEN`. تنتهي صلاحية ملف تعريف ارتباط الجلسة وحده
 بعد نحو ساعتين من نسخه؛ أما ملف تعريف الارتباط `remember_web` فيدوم نحو عام، وهو ما
