@@ -1504,11 +1504,14 @@ const CP = (() => {
   // switch, and the claim log.
   // Shown for any service the catalog lists a reward for, in use or not.
   let _dailyReward = null;
+  // Each load's number: a load that a later one overtook draws nothing.
+  let _dailyRewardLoad = 0;
   async function loadDailyRewardCard(svc) {
     const card = document.getElementById('daily-reward-card');
     const body = document.getElementById('daily-reward-body');
     const reward = svc && svc.daily_reward;
     if (!card || !body || !reward || reward.exists !== true) return;
+    const load = ++_dailyRewardLoad;
     const item = {
       slug: svc.slug, name: svc.name, what: reward.what || '', how: reward.how || '',
       window: reward.window, hours: reward.hours, claim: reward.claim, url: reward.url || '',
@@ -1519,18 +1522,23 @@ const CP = (() => {
         clause: (reward.auto_claim || {}).clause, source: (reward.auto_claim || {}).source,
         checked: (reward.auto_claim || {}).checked },
     };
-    let entries = [];
-    try {
-      const [listed, log] = await Promise.all([
-        api('/api/claims').catch(() => null),
-        api(`/api/claims/${encodeURIComponent(svc.slug)}/log?limit=10`),
-      ]);
-      const live = listed && (listed.items || []).find(i => i.slug === svc.slug);
+    // Each read on its own: a failed one says so, and never hides the other.
+    const [listed, log] = await Promise.allSettled([
+      api('/api/claims'),
+      api(`/api/claims/${encodeURIComponent(svc.slug)}/log?limit=10`),
+    ]);
+    // Another service's detail opened meanwhile, or this one loaded again.
+    if (load !== _dailyRewardLoad || document.getElementById('daily-reward-body') !== body) return;
+    const failed = res => `<p class="text-fail">${t('app.load_failed', { error: escapeHtml((res.reason && res.reason.message) || res.reason) })}</p>`;
+    if (listed.status === 'fulfilled') {
+      const live = ((listed.value && listed.value.items) || []).find(i => i.slug === svc.slug);
       if (live) Object.assign(item, { auto: live.auto, state: live.state });
-      entries = (log && log.entries) || [];
-    } catch (err) {
-      console.warn('Could not load the claim log:', err);
+    } else {
+      console.warn('Could not load the daily rewards:', listed.reason);
     }
+    let entries = [];
+    if (log.status === 'fulfilled') entries = (log.value && log.value.entries) || [];
+    else console.warn('Could not load the claim log:', log.reason);
     const rows = entries.map(e => {
       const amount = claimAmount(e.amount, e.currency);
       const by = t(`claims.trigger.${['auto', 'user', 'system'].includes(e.trigger) ? e.trigger : 'manual'}`); // i18n-keys: claims.trigger.manual, claims.trigger.auto, claims.trigger.user, claims.trigger.system
@@ -1540,11 +1548,14 @@ const CP = (() => {
       <p class="claim-what">${escapeHtml(item.what)} <span class="mw-nb">(${claimWindow(item)})</span></p>
       ${item.how ? `<p class="claim-how">${escapeHtml(item.how)}</p>` : ''}
       ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
-      ${claimAutoSwitch(item)}
+      ${listed.status === 'fulfilled'
+        ? `${claimAutoSwitch(item)}
       <p class="claim-auto">${claimAutoReason(item)}</p>
-      ${claimAutoState(item)}
+      ${claimAutoState(item)}`
+        // Unknown, not off: the catalog alone cannot say whether auto-claim is on.
+        : failed(listed)}
       <h5 class="sd-h claim-log-h">${t('claims.log.title')}</h5>
-      ${rows
+      ${log.status !== 'fulfilled' ? failed(log) : rows
         ? `<table class="claim-log"><thead><tr><th>${t('claims.log.time')}</th><th>${t('claims.log.by')}</th><th>${t('claims.log.result')}</th><th>${t('claims.log.amount')}</th></tr></thead><tbody>${rows}</tbody></table>`
         : `<p class="empty-state-text">${t('claims.log.empty')}</p>`}`;
     _dailyReward = { svc, item };
