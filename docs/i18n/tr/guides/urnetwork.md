@@ -17,8 +17,6 @@ URnetwork, merkeziyetsiz bir VPN ve bant genişliği paylaşım ağıdır. Toplu
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $5 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | Belirtilmemiş |
 | Ödeme sıklığı | Epoch başına (haftalık), talep edilerek |
 | Ödeme yöntemleri | Kripto (Bittensor üzerinde SN25α) |

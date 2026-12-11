@@ -17,8 +17,6 @@ Traffmonetizer, doğrulanmış işletmelerle bant genişliği paylaşarak intern
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $4 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $10 |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | Kripto, Banka |

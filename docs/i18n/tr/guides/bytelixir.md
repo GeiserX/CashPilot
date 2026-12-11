@@ -17,8 +17,6 @@ Bytelixir, kullanmadığınız internet bant genişliğini paylaşarak pasif gel
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $3 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $5 |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | Kripto |

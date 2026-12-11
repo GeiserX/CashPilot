@@ -17,8 +17,6 @@ Earn.fm, internet bant genişliğinizi paylaştığınız için size ödeme yapa
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $3 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $15 |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | Kripto, PayPal, Hediye kartı, Banka |

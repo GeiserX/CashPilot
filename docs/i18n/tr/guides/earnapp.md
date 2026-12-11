@@ -34,8 +34,6 @@ Bright Data'nın EarnApp'i, kullanmadığınız bant genişliğini satarak pasif
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $5 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $10 |
 | Ödeme sıklığı | Talep üzerine (otomatik kullanım mevcuttur: PayPal asgari $10, Wise asgari $10, Amazon asgari $50) |
 | Ödeme yöntemleri | PayPal, Amazon Hediye Kartı, Wise |

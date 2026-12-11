@@ -17,8 +17,6 @@ Repocket, kullanmadığınız internet bant genişliğini paylaşarak pasif geli
 
 | Ölçüt | Değer |
 |--------|-------|
-| Aylık aralık | $0 - $4 (tahmin) |
-| Başına | cihaz |
 | Asgari ödeme | $4 (ilk ödemeden sonra $2) |
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | Hediye kartı (Tremendous), Kripto (Polygon üzerinde USDT) |
