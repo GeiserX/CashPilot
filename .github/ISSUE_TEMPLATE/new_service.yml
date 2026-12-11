@@ -25,6 +25,7 @@ body:
     id: website
     attributes:
       label: Website URL
+      description: If you share a sign-up link, use the CashPilotClub referral link.
       placeholder: "https://..."
     validations:
       required: true
@@ -118,12 +119,6 @@ body:
       description: If you represent the service, email info@cashpilot.club to discuss a partnership.
       options:
         - label: I work for or represent this service
-
-  - type: input
-    id: earnings
-    attributes:
-      label: Estimated Monthly Earnings
-      placeholder: "e.g. $2-5/month per device"
 
   - type: textarea
     id: notes
