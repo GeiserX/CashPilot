@@ -9,7 +9,7 @@ Các dịch vụ chia sẻ băng thông thường định tuyến lưu lượng 
 
 **Tôi có thể kiếm được bao nhiêu?**
 
-Thu nhập khác nhau rất nhiều tùy vị trí, nhà mạng, số lượng thiết bị và những dịch vụ bạn chạy. Bảng điều khiển theo dõi thu nhập thực tế của bạn theo thời gian để bạn có thể tối ưu thiết lập. Để tham khảo sơ bộ, và không phải lời hứa, một máy chủ gia đình chạy 10 đến 15 dịch vụ kiếm được khoảng $30 đến $100 mỗi tháng, và có thể ít hơn, thậm chí bằng không. Thêm máy chủ, hoặc điện toán GPU, sẽ tăng thêm con số đó.
+Thu nhập khác nhau rất nhiều tùy vị trí, nhà mạng, số lượng thiết bị và những dịch vụ bạn chạy. Bảng điều khiển theo dõi thu nhập thực tế của bạn theo thời gian để bạn có thể tối ưu thiết lập.
 
 **Tôi có thể chạy trên VPS hoặc máy chủ đám mây không?**
 

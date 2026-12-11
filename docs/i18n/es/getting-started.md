@@ -92,7 +92,7 @@ Abre [http://localhost:8080](http://localhost:8080) en tu navegador. Como aún n
 
 ### 3. Explora el catálogo de servicios { #3-browse-the-service-catalog }
 
-La página **Catalog** (Catálogo) lista cada servicio con sus plataformas, una estimación mensual y lo que necesita (IP residencial, GPU). Filtra por categoría (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) o busca por nombre. **Add** (Añadir) abre el asistente de configuración en ese servicio, **Details** (Detalles) muestra su descripción, sus pagos y el riesgo del despliegue, y los servicios que no funcionan en Docker tienen en su lugar un enlace **Visit** (Visitar).
+La página **Catalog** (Catálogo) lista cada servicio con sus plataformas y lo que necesita (IP residencial, GPU). Filtra por categoría (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) o busca por nombre. **Add** (Añadir) abre el asistente de configuración en ese servicio, **Details** (Detalles) muestra su descripción, sus pagos y el riesgo del despliegue, y los servicios que no funcionan en Docker tienen en su lugar un enlace **Visit** (Visitar).
 
 Hay dos tipos de servicio que conviene mirar antes con más atención: los que solo pagan después de que bloquees un stake de tokens, como Anyone Protocol, Sia y Flux, y los relays que publican tu IP, lo que puede reducir lo que te pagan las apps de ancho de banda residencial. Consulta [Comprueba dos cosas antes de desplegar](guides/index.md).
 

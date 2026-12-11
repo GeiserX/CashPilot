@@ -30,8 +30,9 @@ it. Credentials are encrypted at rest. Deployed containers run with all Linux
 capabilities dropped, `no-new-privileges`, and a PID limit.
 
 **What it is not.** It is not a hosted service, not a wallet, not an exchange, and
-not a way to make meaningful money. Realistic earnings for a home setup are a few
-euros a month per service. Anyone promising otherwise is selling something.
+not a way to make meaningful money. What a service pays depends on your connection,
+location and demand, and the dashboard shows what your own nodes report. Anyone
+promising a figure is selling something.
 
 ## What we want it to become
 
@@ -361,9 +362,10 @@ Concretely, in the order a user would notice:
 4. **Moving to a new machine stops being frightening.** Export, verify, restore.
 5. **The catalog reflects reality.** Dead services are marked dead; services that
    merely had a bad afternoon are not.
-6. **Earnings expectations stay honest.** Ranges start at zero, power costs are
-   stated for anything compute-related, and no service is recommended on the
-   strength of a referral.
+6. **Earnings stay honest.** No page states what a service should earn: the
+   dashboard shows what your own nodes report. Power costs are stated for
+   anything compute-related, and no service is recommended on the strength of
+   a referral.
 
 ## Principles
 

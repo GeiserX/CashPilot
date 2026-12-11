@@ -9,7 +9,7 @@ Bant genişliği paylaşım hizmetleri genellikle meşru trafiği (pazar araşt�
 
 **Ne kadar kazanabilirim?**
 
-Kazançlar konuma, internet sağlayıcısına, cihaz sayısına ve hangi hizmetleri çalıştırdığınıza göre büyük ölçüde değişir. Pano, kurulumunuzu iyileştirebilmeniz için gerçek kazançlarınızı zaman içinde izler. Kabaca bir fikir vermek için, ve bir vaat olarak değil: 10 ila 15 hizmet çalıştıran bir ev sunucusu ayda yaklaşık $30 ila $100 kazandırır ve daha azını, sıfıra kadar, kazandırabilir. Daha fazla sunucu veya GPU işlem gücü bunun üzerine ekler.
+Kazançlar konuma, internet sağlayıcısına, cihaz sayısına ve hangi hizmetleri çalıştırdığınıza göre büyük ölçüde değişir. Pano, kurulumunuzu iyileştirebilmeniz için gerçek kazançlarınızı zaman içinde izler.
 
 **Bir VPS veya bulut sunucusunda çalıştırabilir miyim?**
 
