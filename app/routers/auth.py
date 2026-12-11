@@ -365,14 +365,13 @@ async def do_logout(request: Request):
 
 
 def onboarding_signup_providers(locale: str | None = None) -> list[dict[str, object]]:
-    """Active/beta account-based providers for first-run onboarding, ordered by
-    measured fit and safety (rating grade, score, fewer unknowns, name) — never
-    by referral commission or catalog priority.
+    """Active/beta account-based providers for first-run onboarding, in the
+    Catalog page order (catalog.catalog_order_key), as Desktop's first-run step.
     """
     from app import catalog, ratings
 
-    ranked: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    for svc in catalog.get_services():
+    providers: list[dict[str, object]] = []
+    for svc in sorted(catalog.get_services(), key=catalog.catalog_order_key):
         if svc.get("status") not in ("active", "beta"):
             continue
         reqs = svc.get("requirements") or {}
@@ -386,13 +385,7 @@ def onboarding_signup_providers(locale: str | None = None) -> list[dict[str, obj
             continue
 
         rating = ratings.for_service(svc)
-        rated = bool(rating.get("rated"))
-        grade = str(rating.get("grade") or "")
-        grade_idx = (
-            ratings.GRADE_ORDER.index(grade) if rated and grade in ratings.GRADE_ORDER else len(ratings.GRADE_ORDER)
-        )
-        score = int(rating.get("score") or 0)
-        unknowns = int(rating.get("unknown_count") or 0)
+        grade = str(rating.get("grade") or "") if rating.get("rated") else ""
 
         has_referral = bool(ref.get("code") and ref.get("signup_url"))
         bonus = ref.get("bonus") if isinstance(ref.get("bonus"), dict) else {}
@@ -401,23 +394,18 @@ def onboarding_signup_providers(locale: str | None = None) -> list[dict[str, obj
             key = f"{svc.get('slug')}.referral.bonus.referee"
             referee_bonus = catalog.translate(key, referee_bonus, locale).strip()
 
-        sort_key = (not rated, grade_idx, -score, unknowns, str(svc.get("name") or svc.get("slug") or "").lower())
-        ranked.append(
-            (
-                sort_key,
-                {
-                    "slug": svc.get("slug") or "",
-                    "name": svc.get("name") or svc.get("slug") or "",
-                    "category": svc.get("category") or "",
-                    "grade": grade if rated else "",
-                    "signup_url": signup_url,
-                    "referee_bonus": referee_bonus,
-                    "code_entry": str(ref.get("code_entry") or "").strip(),
-                },
-            )
+        providers.append(
+            {
+                "slug": svc.get("slug") or "",
+                "name": svc.get("name") or svc.get("slug") or "",
+                "category": svc.get("category") or "",
+                "grade": grade,
+                "signup_url": signup_url,
+                "referee_bonus": referee_bonus,
+                "code_entry": str(ref.get("code_entry") or "").strip(),
+            }
         )
-    ranked.sort(key=lambda item: item[0])
-    return [entry for _, entry in ranked]
+    return providers
 
 
 @router.get("/onboarding", response_class=HTMLResponse)

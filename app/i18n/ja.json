@@ -11860,8 +11860,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。紹介報酬ではなく、実測された適合性と安全性順に並んでいます。",
-    "source": "30827e7ed244"
+    "text": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "登録",

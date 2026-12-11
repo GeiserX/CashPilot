@@ -11860,8 +11860,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "배포하기 전에 실행하려는 공급자의 계정을 만드세요. 수수료가 아니라 측정된 적합성과 안전성 순으로 정렬됩니다.",
-    "source": "30827e7ed244"
+    "text": "배포하기 전에 실행하려는 공급자의 계정을 만드세요.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "가입하기",

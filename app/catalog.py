@@ -1200,6 +1200,17 @@ def priority_key(service: dict[str, Any]) -> tuple[bool, int]:
     return (priority is None, priority if isinstance(priority, int) else 0)
 
 
+def catalog_order_key(service: dict[str, Any]) -> tuple[bool, int, str, str]:
+    """The order of the Catalog page: priority first, then category, then name.
+
+    filterCatalog in app/static/js/app.js sorts the page this way, and
+    tests/test_catalog_page_order_js.py checks that it matches this key. Use it
+    for any other list of the catalog, such as the onboarding sign-up step.
+    Names compare without case; equal keys keep the catalog order (stable sort).
+    """
+    return (*priority_key(service), str(service.get("category", "")), str(service.get("name", "")).lower())
+
+
 def is_service_file(path: Path, root: Path | None = None) -> bool:
     """Whether a file under services/ is a service entry.
 
