@@ -84,11 +84,13 @@ async def _in_use() -> set[str]:
 async def items(locale: str | None = None) -> list[claims.Item]:
     """Every row of the panel, in catalog order."""
     used = await _in_use()
-    config = await database.get_config()
+    # The state before the settings: a login saved after this state was read
+    # is then in ``config``, so a consent given meanwhile is never judged
+    # against an older login (_consent_lapsed checks it is still that consent).
     states = await database.get_claim_state()
+    config = await database.get_config()
     now = _now()
-    # A row from a clock that ran ahead is left out, not the history before it.
-    marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
+    marks = await _marks(now, config)
     out = []
     listed: set[str] = set()
     for svc in catalog.get_services():
@@ -98,12 +100,15 @@ async def items(locale: str | None = None) -> list[claims.Item]:
         mark = marks.get(slug) or {}
         state = states.get(slug)
         if state and state.get("auto_enabled") and _login_changed(slug, state, config):
-            await _consent_lapsed(slug, "login_changed")
-            state = states[slug] = {**state, "auto_enabled": 0, "next_attempt_at": None}
+            if await _consent_lapsed(slug, "login_changed", state):
+                state = states[slug] = {**state, "auto_enabled": 0, "next_attempt_at": None}
+            else:
+                # Another consent was given meanwhile: list what is stored now.
+                state = states[slug] = (await database.get_claim_state()).get(slug) or {}
         item = claims.evaluate(
             catalog.localized_service(svc, locale),
             now=now,
-            state=state,
+            state=_status_for(state, login_fingerprint(slug, config)),
             last_satisfied=claims.parse_time(mark.get("last_satisfied")),
             last_entry=mark.get("last"),
             last_opened=claims.parse_time(mark.get("last_opened")),
@@ -113,13 +118,13 @@ async def items(locale: str | None = None) -> list[claims.Item]:
         if item is not None:
             listed.add(slug)
             if (states.get(slug) or {}).get("auto_enabled") and not item.auto["offered"]:
-                await _consent_lapsed(slug, item.auto["reason"])
+                await _consent_lapsed(slug, item.auto["reason"], states[slug])
             out.append(item)
     for slug, state in states.items():
         # No longer listed at all: dropped from the catalog, the reward block
         # gone, or the login removed and nothing else in use.
         if state.get("auto_enabled") and slug not in listed:
-            await _consent_lapsed(slug, "not_listed")
+            await _consent_lapsed(slug, "not_listed", state)
     return out
 
 
@@ -134,6 +139,32 @@ def _login_changed(slug: str, state: dict[str, Any], config: dict[str, str]) -> 
     return current is not None and current != state.get("login_fp")
 
 
+def _status_for(state: dict[str, Any] | None, login_fp: str | None) -> dict[str, Any] | None:
+    """``state`` without its status read when that read was for another account than ``login_fp``.
+
+    A "nothing waits" read for account A must not make account B wait, or
+    refuse B's claim: B's status is unknown until Check now or the job reads it.
+    A new password for the same account keeps the read.
+    """
+    if not state or state.get("status_at") is None or state.get("status_fp") == login_fp:
+        return state
+    return {**state, "status_due": None, "status_amount": None, "status_currency": None, "status_at": None}
+
+
+async def _marks(now: datetime, config: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """The claim log's marks, each service's claims and skips counted for the login saved now.
+
+    A row from a clock that ran ahead is left out, not the history before it.
+    """
+    logins = {}
+    for svc in catalog.get_services():
+        slug = svc.get("slug")
+        fp = login_fingerprint(slug, config) if isinstance(slug, str) and claims.reward_of(svc) is not None else None
+        if fp is not None:
+            logins[slug] = fp
+    return await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat(), logins=logins)
+
+
 async def recheck_consent() -> None:
     """End auto-claim consent at once for a service whose saved login was removed or changed.
 
@@ -141,27 +172,33 @@ async def recheck_consent() -> None:
     switch is off before the next tick could sign in with a login the owner
     never agreed to. The other reasons (terms, catalog) lapse in ``items``.
     """
+    # The state before the settings, as in ``items``.
+    states = await database.get_claim_state()
     config = await database.get_config()
-    for slug, state in (await database.get_claim_state()).items():
+    for slug, state in states.items():
         if not state.get("auto_enabled"):
             continue
         if not has_credentials(slug, config):
-            await _consent_lapsed(slug, "no_credentials")
+            await _consent_lapsed(slug, "no_credentials", state)
         elif _login_changed(slug, state, config):
-            await _consent_lapsed(slug, "login_changed")
+            await _consent_lapsed(slug, "login_changed", state)
 
 
-async def _consent_lapsed(slug: str, reason: str) -> None:
+async def _consent_lapsed(slug: str, reason: str, state: dict[str, Any]) -> bool:
     """Switch auto-claim off for a service no longer offered, or whose login is another account now.
 
     The owner agreed to it under the terms, the adapter and the login of that
     day. When any of them changes, the agreement ends, so a later change back
     needs a fresh yes. Cheap: one conditional UPDATE, and only the call that
-    switched it off writes the log and audit rows.
+    switched it off writes the log and audit rows. ``state`` is the row the
+    caller judged: a fresh yes given since (another ``enabled_at``) stays on.
+    True when this call switched it off.
     """
-    if await database.turn_off_claim_auto(slug):
-        await record(slug, "turned_off", trigger="system", detail=reason)
-        await database.add_audit_event("reward_auto_off", slug, "not_offered", detail=reason)
+    if not await database.turn_off_claim_auto(slug, state.get("enabled_at")):
+        return False
+    await record(slug, "turned_off", trigger="system", detail=reason)
+    await database.add_audit_event("reward_auto_off", slug, "not_offered", detail=reason)
+    return True
 
 
 async def bell(locale: str | None = None) -> list[dict[str, Any]]:
@@ -256,8 +293,14 @@ async def record(
     amount: float | None = None,
     currency: str | None = None,
     detail: str = "",
+    config: dict[str, str] | None = None,
 ) -> None:
-    """Write one claim_log row; a claim also closes the matching reminder."""
+    """Write one claim_log row; a claim also closes the matching reminder.
+
+    The row keeps the saved login's fingerprint (``config``: the settings the
+    call used), so a claim for one account never closes another's window.
+    """
+    login_fp = login_fingerprint(slug, config if config is not None else await database.get_config())
     await database.add_claim_log(
         slug,
         at=_now().isoformat(),
@@ -267,6 +310,7 @@ async def record(
         currency=currency,
         detail=claims.scrub(detail),
         actor=uid,
+        login_fp=login_fp,
     )
     if result == "claimed":
         try:
@@ -275,8 +319,8 @@ async def record(
             logger.warning("Daily rewards: could not close the %s reminder: %s", slug, type(exc).__name__)
 
 
-async def store_status(slug: str, outcome: claim_adapters.Outcome) -> None:
-    """Keep what a status read or a claim learned about whether a reward waits."""
+async def store_status(slug: str, outcome: claim_adapters.Outcome, login_fp: str | None = None) -> None:
+    """Keep what a status read or a claim learned about whether a reward waits, and for which login."""
     if outcome.result == "due":
         await database.set_claim_state(
             slug,
@@ -284,10 +328,16 @@ async def store_status(slug: str, outcome: claim_adapters.Outcome) -> None:
             status_amount=outcome.amount,
             status_currency=outcome.currency,
             status_at=_now().isoformat(),
+            status_fp=login_fp,
         )
     elif outcome.result in ("not_due", "claimed"):
         await database.set_claim_state(
-            slug, status_due=0, status_amount=None, status_currency=None, status_at=_now().isoformat()
+            slug,
+            status_due=0,
+            status_amount=None,
+            status_currency=None,
+            status_at=_now().isoformat(),
+            status_fp=login_fp,
         )
 
 
@@ -297,18 +347,21 @@ async def run_adapter(slug: str, action: str, config: dict[str, str] | None = No
     ``config``: the settings the caller already checked consent against, so
     the login used is the one it checked.
     """
-    adapter = claim_adapters.build(slug, config if config is not None else await database.get_config())
+    if config is None:
+        config = await database.get_config()
+    adapter = claim_adapters.build(slug, config)
     if adapter is None:
         raise HTTPException(status_code=409, detail=t("claims.api.not_offered"))
     try:
         outcome = await getattr(adapter, action)()
     finally:
         await adapter.close()
-    await store_status(slug, outcome)
+    await store_status(slug, outcome, login_fingerprint(slug, config))
     if outcome.result in FAILED:
-        # Hold off after a failed call, longer when the provider says so, so
-        # repeated clicks never hammer a provider or retry a refused login.
-        wait = max(CHECK_COOLDOWN, min(timedelta(seconds=outcome.retry_after or 0), claims.BACKOFF_MAX))
+        # Hold off after a failed call, as long as the provider says when it
+        # says so (claims.provider_wait), so repeated clicks never hammer a
+        # provider or retry a refused login.
+        wait = max(CHECK_COOLDOWN, claims.provider_wait(outcome.retry_after))
         await database.set_claim_state(slug, hold_until=(_now() + wait).isoformat())
     return outcome
 
@@ -328,7 +381,7 @@ async def _window_satisfied(slug: str) -> bool:
     if reward is None:
         return False
     now = _now()
-    marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
+    marks = await _marks(now, await database.get_config())
     return claims.satisfied(reward, now, claims.parse_time((marks.get(slug) or {}).get("last_satisfied")))
 
 
@@ -436,13 +489,14 @@ async def api_claim_check(slug: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=t("claims.api.not_offered"))
     if item.auto.get("paused"):
         raise HTTPException(status_code=409, detail=t("claims.api.paused"))
-    state = (await database.get_claim_state()).get(slug) or {}
+    login_fp = login_fingerprint(slug, await database.get_config())
+    state = _status_for((await database.get_claim_state()).get(slug) or {}, login_fp) or {}
     last = claims.trusted(claims.parse_time(state.get("status_at")), _now())
     if not held(state) and (last is None or _now() - last >= CHECK_COOLDOWN):
         if claim_lock.locked():
             raise HTTPException(status_code=409, detail=t("claims.api.busy"))
         async with claim_lock:
-            state = await _locked_state(slug, window=False)
+            state = _status_for(await _locked_state(slug, window=False), login_fp) or {}
             last = claims.trusted(claims.parse_time(state.get("status_at")), _now())
             # The job may have read the status while this waited: that read stands.
             if last is None or _now() - last >= CHECK_COOLDOWN:
@@ -484,8 +538,12 @@ async def api_claim_auto(slug: str, body: AutoBody, request: Request) -> dict[st
             )
             await database.add_audit_event("reward_auto_on", slug, "ok", actor=user)
     elif state.get("auto_enabled"):
-        await database.set_claim_state(slug, auto_enabled=0, next_attempt_at=None, notify_pending=None)
-        await database.add_audit_event("reward_auto_off", slug, "ok", actor=user)
+        # Under claim_lock: a claim the job already started finishes first,
+        # and none starts after the owner is told it is off.
+        async with claim_lock:
+            if ((await database.get_claim_state()).get(slug) or {}).get("auto_enabled"):
+                await database.set_claim_state(slug, auto_enabled=0, next_attempt_at=None, notify_pending=None)
+                await database.add_audit_event("reward_auto_off", slug, "ok", actor=user)
     return (await _item(slug)).as_dict()
 
 
@@ -498,7 +556,7 @@ async def api_claim_resume(slug: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=t("claims.api.not_paused"))
     now = _now()
     reward = claims.reward_of(catalog.get_service(slug) or {}) or {}
-    marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
+    marks = await _marks(now, await database.get_config())
     window = claims.window_key(reward, now, claims.parse_time((marks.get(slug) or {}).get("last_satisfied")))
     # hold_until stays: a provider's Retry-After still holds after Resume, and
     # the job waits it out (_ready). The owner has seen the pause, so its push
@@ -547,9 +605,10 @@ async def _notify(slug: str, event: str, name: str, url: str) -> bool:
 
     True when the event is settled: pushed, held back for good by the
     owner's settings, or already pushed in the last hour. False when nothing
-    went out and the job must send it again: no target took it (main._push_alert
-    then deletes the alert row), or quiet hours made it wait ("claim" is in
-    notify_prefs.WAITS).
+    went out and the job must send it again: no target took it, or quiet hours
+    made it wait ("claim" is in notify_prefs.WAITS). The alert row keeps
+    ``push_pending`` until a push is acknowledged here (database.record_alert),
+    so a row that outlived a failed push never dedupes the retry into silence.
     """
     if event == "claimed":
         title, body = t("claims.push.claimed_title", name=name), t("claims.push.claimed", name=name)
@@ -563,15 +622,15 @@ async def _notify(slug: str, event: str, name: str, url: str) -> bool:
     try:
         # One push per event: the job pauses once until Resume and claims once per window.
         alert_id = await database.record_alert("claim", subject, body, cooldown_hours=1)
-        if not alert_id or push is None:
-            return True
-        return bool(await push("claim", subject, title, body, alert_id))
+        if not alert_id:
+            return True  # pushed already: a row still pending returns its id again
+        if push is not None and not await push("claim", subject, title, body, alert_id):
+            return False
+        await database.acknowledge_alert_push(alert_id)
+        return True
     except Exception as exc:  # noqa: BLE001 - the claim and the pause are already stored
+        # The row stays pending, so the next try pushes it again.
         logger.warning("Auto-claim: could not push for %s: %s", slug, type(exc).__name__)
-        if alert_id:
-            # The row would dedupe the next try into silence.
-            with contextlib.suppress(Exception):
-                await database.delete_alert(alert_id)
         return False
 
 
@@ -595,7 +654,7 @@ async def _attempt(slug: str, reward: dict[str, Any], rng: random.Random) -> str
         return None
     if (config := await _consented_config(slug, state)) is None:
         return None
-    marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
+    marks = await _marks(now, config)
     last = claims.parse_time((marks.get(slug) or {}).get("last_satisfied"))
     if claims.satisfied(reward, now, last):
         # At most one claim per window, whoever made it.
@@ -619,7 +678,9 @@ async def _attempt(slug: str, reward: dict[str, Any], rng: random.Random) -> str
                 return None
             outcome = await run_adapter(slug, "claim", config)
             result = "not_due" if outcome.result == "due" else outcome.result
-            if result != "not_due":
+            if outcome.posts is not None:
+                posts += outcome.posts  # each request that went out, or may have
+            elif result != "not_due":
                 posts += 1  # a request went out, or may have
             claimed = result == "claimed"
             await record(
@@ -629,11 +690,12 @@ async def _attempt(slug: str, reward: dict[str, Any], rng: random.Random) -> str
                 amount=outcome.amount if claimed else None,
                 currency=outcome.currency if claimed else None,
                 detail=outcome.detail,
+                config=config,
             )
         else:
             result = outcome.result
             if result in FAILED:
-                await record(slug, result, trigger="auto", detail=outcome.detail)
+                await record(slug, result, trigger="auto", detail=outcome.detail, config=config)
         values: dict[str, Any] = {"posts": posts, "posts_window": window}
         if result in ("claimed", "not_due"):
             values["failures"] = 0
@@ -670,10 +732,10 @@ async def _consented_config(slug: str, state: dict[str, Any]) -> dict[str, str] 
     """
     config = await database.get_config()
     if not has_credentials(slug, config):
-        await _consent_lapsed(slug, "no_credentials")
+        await _consent_lapsed(slug, "no_credentials", state)
         return None
     if _login_changed(slug, state, config):
-        await _consent_lapsed(slug, "login_changed")
+        await _consent_lapsed(slug, "login_changed", state)
         return None
     return config
 
@@ -687,11 +749,13 @@ async def _may_claim(slug: str, reward: dict[str, Any]) -> dict[str, str] | None
     state = (await database.get_claim_state()).get(slug) or {}
     if not state.get("auto_enabled") or state.get("paused") or held(state):
         return None
+    if (config := await _consented_config(slug, state)) is None:
+        return None
     now = _now()
-    marks = await database.get_claim_marks(before=(now + claims.CLOCK_SKEW).isoformat())
+    marks = await _marks(now, config)
     if claims.satisfied(reward, now, claims.parse_time((marks.get(slug) or {}).get("last_satisfied"))):
         return None
-    return await _consented_config(slug, state)
+    return config
 
 
 async def _auto_claim(item: claims.Item, rng: random.Random) -> None:

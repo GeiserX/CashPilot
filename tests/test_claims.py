@@ -210,7 +210,21 @@ class TestNextAttempt:
         assert claims.backoff(3) == timedelta(hours=2)
         assert claims.backoff(1, retry_after=7200) == timedelta(hours=2)
         assert claims.backoff(20) == timedelta(hours=24)
-        assert claims.backoff(1, retry_after=10**9) == timedelta(hours=24)
+        # Our own doubling stops at a day; a longer wait the provider asks for holds.
+        assert claims.backoff(1, retry_after=172800) == timedelta(days=2)
+        assert claims.backoff(20, retry_after=172800) == timedelta(days=2)
+        assert claims.backoff(1, retry_after=10**9) == claims.RETRY_AFTER_MAX
+
+    @pytest.mark.parametrize("failures", [36, 37, 64, 1000, 10**6])
+    def test_a_long_outage_saturates_the_backoff_instead_of_overflowing(self, failures):
+        assert claims.backoff(failures) == timedelta(hours=24)
+        at = claims.next_attempt(MONTH, "error", now=NOW, rng=random.Random(0), failures=failures)
+        assert NOW + timedelta(hours=24) <= at <= NOW + timedelta(hours=24, minutes=10)
+
+    @pytest.mark.parametrize("retry_after", [float("inf"), float("nan"), -5, 0, 10**400, "x"])
+    def test_a_provider_wait_that_is_no_number_is_no_wait(self, retry_after):
+        assert claims.provider_wait(retry_after) == timedelta(0)
+        assert claims.backoff(1, retry_after=retry_after) >= timedelta(minutes=30)
 
     @pytest.mark.parametrize("result", ["captcha", "auth", "failures"])
     def test_a_person_must_look_first(self, result):
@@ -244,11 +258,15 @@ class TestNextTry:
         # Claimed on a clock that read March 2027, then NTP put it back.
         at = claims.next_attempt(MONTH, "claimed", now=datetime(2027, 3, 5, tzinfo=UTC), rng=random.Random(1))
         assert claims.next_try(MONTH, {"next_attempt_at": at.isoformat()}, NOW) is None
-        assert claims.next_try(DAY, {"next_attempt_at": (NOW + timedelta(days=3)).isoformat()}, NOW) is None
+        far = NOW + claims.RETRY_AFTER_MAX + timedelta(days=1)
+        assert claims.next_try(DAY, {"next_attempt_at": far.isoformat()}, NOW) is None
 
-    def test_a_hold_longer_than_any_backoff_is_ignored(self):
-        far = {"hold_until": (NOW + claims.BACKOFF_MAX + timedelta(hours=1)).isoformat()}
+    def test_a_hold_longer_than_any_provider_wait_is_ignored(self):
+        far = {"hold_until": (NOW + claims.RETRY_AFTER_MAX + timedelta(hours=1)).isoformat()}
         assert claims.hold_until(far, NOW) is None and claims.next_try(MONTH, far, NOW) is None
+        # A provider's two-day wait is a real hold, past our own one-day backoff.
+        two_days = {"hold_until": (NOW + timedelta(days=2)).isoformat()}
+        assert claims.hold_until(two_days, NOW) == NOW + timedelta(days=2)
         near = {"hold_until": (NOW + claims.BACKOFF_MAX).isoformat()}
         assert claims.hold_until(near, NOW) == NOW + claims.BACKOFF_MAX
 
@@ -610,8 +628,16 @@ class TestRoutes:
             assert client.post("/api/claims/teneo/mark", json={"result": "claimed"}).status_code == 403
 
     def test_the_owner_claims_mysterium_and_the_reminder_closes(self, api):
+        from app.routers import claims as router
+
         client, adapter = api
-        with _as("owner"):
+        # One fixed clock for the route, the reminders and the assertion: a
+        # claim just before midnight on the 1st must not be checked after it.
+        with (
+            _as("owner"),
+            patch.object(router, "_now", Clock(NOW)),
+            patch.object(router, "local_now", AsyncMock(return_value=NOW)),
+        ):
             res = client.post("/api/claims/mysterium/claim")
             assert res.json()["result"] == "claimed" and res.json()["amount"] == 7.0
             again = client.post("/api/claims/mysterium/claim")
@@ -624,7 +650,7 @@ class TestRoutes:
             "MYST",
         )
         state = asyncio.run(database.get_obligation_state())[("mysterium", "claim-monthly-rewards-pool")]
-        assert datetime.now(UTC).date().replace(day=1).isoformat() in state["done_for"]
+        assert NOW.date().replace(day=1).isoformat() in state["done_for"]
 
     def test_a_captcha_on_a_manual_claim_pauses_auto_claim(self, api):
         client, adapter = api
@@ -749,7 +775,9 @@ class TestRoutes:
 
         async def locked_state(slug, *, window):
             # The job read the status while this request waited for the lock.
-            await database.set_claim_state(slug, status_due=0, status_at=datetime.now(UTC).isoformat())
+            await database.set_claim_state(
+                slug, status_due=0, status_at=datetime.now(UTC).isoformat(), status_fp=AUTO_ON["login_fp"]
+            )
             return await original_locked_state(slug, window=window)
 
         with _as("owner"), patch.object(router, "_locked_state", locked_state):
@@ -1396,3 +1424,310 @@ class TestConsentFollowsTheLogin:
         assert fp != login_fingerprint("mysterium", {**CONFIG, "mysterium_email": "x@example.invalid"})
         assert login_fingerprint("mysterium", {"mysterium_email": "a@b.c"}) is None
         assert CONFIG["mysterium_password"] not in fp and CONFIG["mysterium_email"] not in fp
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: bounds, counts, consent races and account scoping
+# ---------------------------------------------------------------------------
+
+OTHER = {**CONFIG, "mysterium_email": "other@example.invalid"}
+
+
+class TestAdapterBounds:
+    def test_retry_after_is_bounded_and_never_infinite(self):
+        def resp(value):
+            return httpx.Response(429, headers={"retry-after": value})
+
+        assert claim_adapters._retry_after(resp("99999999999999999999")) == claims.RETRY_AFTER_MAX.total_seconds()
+        assert claim_adapters._retry_after(resp("inf")) is None
+        assert claim_adapters._retry_after(resp("nan")) is None
+        assert claim_adapters._retry_after(resp("120")) == 120.0
+
+    @pytest.mark.parametrize("amount", ["Infinity", "NaN", -3, 10**400, "lots"])
+    def test_an_amount_no_log_can_keep_is_no_reason_to_claim(self, amount):
+        def handler(request):
+            return _login_ok(request) or httpx.Response(
+                200,
+                content=json.dumps({"status": "awarded", "amount": amount}),
+                headers={"content-type": "application/json"},
+            )
+
+        adapter, calls = _myst(handler)
+        out = _run(adapter.claim())
+        assert (out.result, out.detail, out.amount) == ("error", "unexpected answer", None)
+        assert ("POST", "/api/v2/reward-program/reward/claim") not in calls
+
+    @pytest.mark.parametrize(
+        ("confirm", "result", "retry_after"),
+        [
+            (httpx.Response(403, text="please complete the hCaptcha"), "captcha", None),
+            (httpx.Response(429, headers={"retry-after": "7200"}), "rate_limited", 7200.0),
+        ],
+    )
+    def test_a_failed_confirmation_read_keeps_its_own_outcome(self, confirm, result, retry_after):
+        posted = []
+
+        def handler(request):
+            if request.method == "POST" and request.url.path.endswith("/reward/claim"):
+                posted.append(1)
+                return httpx.Response(204)
+            if posted and request.url.path.endswith("/reward-program/reward"):
+                return confirm
+            return _login_ok(request) or httpx.Response(200, json={"status": "awarded", "amount": 4})
+
+        adapter, _ = _myst(handler)
+        out = _run(adapter.claim())
+        assert (out.result, out.retry_after) == (result, retry_after)
+
+    def test_the_post_after_a_refreshed_token_counts_too(self):
+        def handler(request):
+            if request.url.path.endswith("/auth/refresh"):
+                return httpx.Response(200, json={"accessToken": "b", "refreshToken": "r2"})
+            if request.method == "POST" and request.url.path.endswith("/reward/claim"):
+                if request.headers["authorization"] != "Bearer b":
+                    return httpx.Response(401)
+                return httpx.Response(503)
+            return _login_ok(request) or httpx.Response(200, json={"status": "awarded", "amount": 4})
+
+        adapter, calls = _myst(handler)
+        out = _run(adapter.claim())
+        assert (out.result, out.posts) == ("error", 2)
+        assert calls.count(("POST", "/api/v2/reward-program/reward/claim")) == 2
+        adapter, _ = _myst(lambda request: _login_ok(request) or httpx.Response(200, json={"status": "pending"}))
+        assert _run(adapter.claim()).posts == 0
+
+
+class TestProviderWaits:
+    def test_a_two_day_retry_after_holds_two_days_and_a_huge_one_never_crashes(self, auto):
+        client, adapter, clock, _ = auto
+
+        async def claim():
+            adapter.claims += 1
+            return claim_adapters.Outcome("rate_limited", detail="HTTP 429", retry_after=adapter.wait)
+
+        adapter.claim = claim
+        adapter.wait = 172800
+        with _as("owner"):
+            assert client.post("/api/claims/mysterium/claim").json()["result"] == "rate_limited"
+            assert _at("hold_until") == NOW + timedelta(days=2)
+            clock.at = NOW + timedelta(hours=25)
+            assert client.post("/api/claims/mysterium/claim").status_code == 409
+            clock.at = NOW + timedelta(days=2, minutes=1)
+            adapter.wait = 1e20
+            assert client.post("/api/claims/mysterium/claim").json()["result"] == "rate_limited"
+        assert _at("hold_until") == clock.at + claims.RETRY_AFTER_MAX
+        assert adapter.claims == 2
+
+    def test_the_job_waits_out_a_two_day_retry_after(self, auto):
+        client, adapter, clock, _ = auto
+
+        async def claim():
+            adapter.claims += 1
+            return claim_adapters.Outcome("rate_limited", detail="HTTP 429", retry_after=172800)
+
+        adapter.claim = claim
+        _switch(client, True)
+        _tick()
+        assert _at("next_attempt_at") >= NOW + timedelta(days=2)
+        clock.at = NOW + timedelta(hours=25)
+        _tick()
+        assert adapter.claims == 1
+
+    def test_a_crash_after_a_long_outage_still_backs_off(self, auto):
+        client, adapter, _, _ = auto
+
+        async def status():
+            raise RuntimeError("boom")
+
+        adapter.status = status
+        _switch(client, True)
+        asyncio.run(database.set_claim_state("mysterium", failures=40))
+        _tick()
+        assert _state()["failures"] == 41
+        assert NOW + timedelta(hours=24) <= _at("next_attempt_at") <= NOW + timedelta(hours=24, minutes=10)
+
+    def test_every_post_the_adapter_reports_counts_against_the_window(self, auto):
+        client, adapter, clock, _ = auto
+
+        async def claim():
+            adapter.claims += 1
+            return claim_adapters.Outcome("error", detail="HTTP 503", posts=2)
+
+        adapter.claim = claim
+        _switch(client, True)
+        _tick()
+        assert (_state()["posts"], _state()["paused"]) == (2, None)
+        clock.at = _at("next_attempt_at")
+        _tick()
+        assert (_state()["posts"], _state()["paused"]) == (4, "failures")
+        assert adapter.claims == 2
+
+
+class TestConsentRaces:
+    def test_a_stale_check_never_turns_off_a_newer_consent(self, auto):
+        client, *_ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        stale = _state()
+        # The owner switched it off and on again meanwhile: another consent.
+        _switch(client, False)
+        asyncio.run(
+            database.set_claim_state("mysterium", auto_enabled=1, enabled_at=(NOW + timedelta(seconds=1)).isoformat())
+        )
+        assert asyncio.run(router._consent_lapsed("mysterium", "login_changed", stale)) is False
+        assert _state()["auto_enabled"] == 1
+        fresh = _state()
+        assert asyncio.run(router._consent_lapsed("mysterium", "login_changed", fresh)) is True
+        assert asyncio.run(router._consent_lapsed("mysterium", "login_changed", fresh)) is False
+        assert [e["result"] for e in _log("mysterium")] == ["turned_off"]
+
+    def test_a_listing_with_an_old_login_keeps_a_consent_given_for_the_new_one(self, auto):
+        client, *_ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        stale = _state()  # consent for CONFIG's account, read before the change
+        router.database.get_config.return_value = OTHER
+        asyncio.run(
+            database.set_claim_state(
+                "mysterium",
+                auto_enabled=1,
+                enabled_at=(NOW + timedelta(seconds=1)).isoformat(),
+                login_fp=login_fingerprint("mysterium", OTHER),
+            )
+        )
+        real = database.get_claim_state
+        reads = []
+
+        async def get_claim_state():
+            reads.append(1)
+            return {"mysterium": stale} if len(reads) == 1 else await real()
+
+        with patch.object(router.database, "get_claim_state", get_claim_state):
+            asyncio.run(router.recheck_consent())
+        assert _state()["auto_enabled"] == 1 and _log("mysterium") == []
+
+    def test_switching_off_waits_for_a_claim_in_flight(self, auto):
+        client, *_ = auto
+        from app.routers import claims as router
+
+        _switch(client, True)
+        seen = []
+
+        async def enabled():
+            return ((await database.get_claim_state()).get("mysterium") or {}).get("auto_enabled")
+
+        class RecordingLock:
+            def locked(self):
+                return False
+
+            async def __aenter__(self):
+                seen.append(("in", await enabled()))
+
+            async def __aexit__(self, *exc):
+                seen.append(("out", await enabled()))
+                return False
+
+        with patch.object(router, "claim_lock", RecordingLock()):
+            assert _switch(client, False).json()["auto"]["enabled"] is False
+        # Turned off inside the lock the claims take: none can start meanwhile.
+        assert seen == [("in", 1), ("out", 0)]
+
+
+class TestAnotherAccount:
+    @pytest.fixture
+    def claimed_for_a(self, auto):
+        client, adapter, clock, _ = auto
+        _switch(client, True)
+        _tick()
+        assert adapter.claims == 1
+        return client, adapter, clock
+
+    def test_a_claim_for_account_a_does_not_close_account_bs_window(self, claimed_for_a):
+        client, adapter, clock = claimed_for_a
+        from app.routers import claims as router
+
+        with _as("owner"):
+            assert client.post("/api/claims/mysterium/claim").status_code == 409
+            router.database.get_config.return_value = OTHER
+            row = next(i for i in client.get("/api/claims").json()["items"] if i["slug"] == "mysterium")
+            assert row["state"] != "done" and row["due"] is not False
+            assert client.post("/api/claims/mysterium/claim").json()["result"] == "claimed"
+        assert adapter.claims == 2
+        # Back to account A: its own claim still closes its window.
+        router.database.get_config.return_value = CONFIG
+        with _as("owner"):
+            assert client.post("/api/claims/mysterium/claim").status_code == 409
+
+    def test_account_as_status_is_not_account_bs(self, auto):
+        client, adapter, _, _ = auto
+        from app.routers import claims as router
+
+        adapter.status_result = "not_due"
+        with _as("owner"):
+            assert client.post("/api/claims/mysterium/check").json()["state"] == "waiting"
+            router.database.get_config.return_value = OTHER
+            row = next(i for i in client.get("/api/claims").json()["items"] if i["slug"] == "mysterium")
+            assert (row["state"], row["due"]) == ("unknown", None)
+            # Check now reads B at once, not after A's cooldown.
+            adapter.status_result = "due"
+            assert client.post("/api/claims/mysterium/check").json()["state"] == "due"
+            # A new password for the same account keeps the read.
+            router.database.get_config.return_value = {**OTHER, "mysterium_password": "new"}
+            row = next(i for i in client.get("/api/claims").json()["items"] if i["slug"] == "mysterium")
+            assert row["state"] == "due"
+
+
+@pytest.mark.usefixtures("tmp_db")
+def test_marks_count_only_the_saved_accounts_claims_and_agree_with_the_newest_row():
+    now = datetime.now(UTC)
+    a, b = login_fingerprint("mysterium", CONFIG), login_fingerprint("mysterium", OTHER)
+    at = (now - timedelta(hours=2)).isoformat()
+    asyncio.run(database.add_claim_log("mysterium", at=at, trigger="auto", result="claimed", amount=3.0, login_fp=a))
+    asyncio.run(database.add_claim_log("teneo", at=at, trigger="user", result="claimed"))
+    before = (now + claims.CLOCK_SKEW).isoformat()
+    marks = asyncio.run(database.get_claim_marks(before=before, logins={"mysterium": a}))
+    assert marks["mysterium"]["last_satisfied"] == at
+    assert marks["mysterium"]["last"] == {"at": at, "trigger": "auto", "result": "claimed", "amount": 3.0,
+                                          "currency": None, "detail": ""}  # fmt: skip
+    marks = asyncio.run(database.get_claim_marks(before=before, logins={"mysterium": b, "teneo": b}))
+    assert marks["mysterium"]["last_satisfied"] is None and marks["mysterium"]["last"]["result"] == "claimed"
+    # A row with no login known counts for any account.
+    assert marks["teneo"]["last_satisfied"] == at
+
+
+class TestClaimPushAcknowledged:
+    def _prefs(self, main, quiet):
+        prefs = {"quiet": {"on": True, "from": "21:00", "to": "09:00", "days": list(range(7)), "let_through": "urgent"}}
+        return main.notify_prefs.normalize(prefs) if quiet else main.notify_prefs.defaults()
+
+    @pytest.mark.parametrize("quiet", [True, False])
+    def test_a_push_that_did_not_go_out_stays_pending_when_the_row_cannot_be_deleted(self, auto, quiet):
+        client, adapter, clock, _ = auto
+        from app import main
+        from app.routers import claims as router
+
+        send = AsyncMock(return_value=1 if quiet else 0)
+        local = AsyncMock(return_value=datetime(2026, 12, 9, 2 if quiet else 12, tzinfo=UTC))
+        with (
+            patch.object(router, "push", main._push_alert),
+            patch.object(main.notify, "send", send),
+            patch.object(main.notify, "is_enabled", return_value=True),
+            patch.object(main.notify_prefs, "_current", self._prefs(main, quiet)),
+            patch.object(main, "_obligations_now", local),
+            patch.object(main.database, "delete_alert", AsyncMock(side_effect=RuntimeError("db locked"))),
+        ):
+            _switch(client, True)
+            _tick()
+            assert adapter.claims == 1 and _state()["notify_pending"] == "claimed"
+            sent = send.await_count
+            # Quiet hours over, or a target back: the same event goes out once.
+            local.return_value = datetime(2026, 12, 9, 9, 30, tzinfo=UTC)
+            send.return_value = 1
+            clock.at = NOW + timedelta(minutes=30)
+            _tick()
+            assert send.await_count == sent + 1 and _state()["notify_pending"] is None
+            clock.at = NOW + timedelta(hours=1)
+            _tick()
+            assert send.await_count == sent + 1

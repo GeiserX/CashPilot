@@ -1723,7 +1723,10 @@ async def _push_alert(
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
-        if undeduped:
+        # A row that carries push_pending (database.PUSH_PENDING_KINDS) and
+        # survived still retries: record_alert hands its id back.
+        retries = undeduped or kind in database.PUSH_PENDING_KINDS
+        if retries:
             logger.warning(
                 "No notification target accepted the %s alert for %s — will retry on the next cycle",
                 kind,
@@ -1737,7 +1740,7 @@ async def _push_alert(
                 kind,
                 subject,
             )
-        return not undeduped
+        return not retries
     return True
 
 

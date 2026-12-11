@@ -1164,8 +1164,9 @@ CREATE INDEX IF NOT EXISTS idx_image_updates_target
 -- (no target took it, or quiet hours held it): the job sends it again.
 -- `login_fp` is a sha256 of the saved login's identity (the email, never a
 -- password or a token) when the owner switched auto-claim on: a login for
--- another account ends that consent. No secret and no on-chain id is ever
--- stored here.
+-- another account ends that consent. `status_fp` is the same fingerprint for
+-- the login the last status read used: another account's status is never
+-- shown as this one's. No secret and no on-chain id is ever stored here.
 CREATE TABLE IF NOT EXISTS claim_state (
     slug            TEXT    PRIMARY KEY,
     auto_enabled    INTEGER NOT NULL DEFAULT 0,
@@ -1183,12 +1184,16 @@ CREATE TABLE IF NOT EXISTS claim_state (
     hold_until      TEXT,
     notify_pending  TEXT,
     login_fp        TEXT,
+    status_fp       TEXT,
     updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
 -- What each claim did: one row per claim, open, skip and failed attempt.
 -- `detail` is a short code CashPilotClub wrote (app/claim_adapters.py), never
--- a provider's answer. `actor` is users.id, NULL for the job.
+-- a provider's answer. `actor` is users.id, NULL for the job. `login_fp` is
+-- the saved login's fingerprint when the row was written (claim_state above),
+-- NULL without a login: a claim made for one account never closes the window
+-- of another.
 CREATE TABLE IF NOT EXISTS claim_log (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     slug        TEXT    NOT NULL,
@@ -1198,7 +1203,8 @@ CREATE TABLE IF NOT EXISTS claim_log (
     amount      REAL,
     currency    TEXT,
     detail      TEXT    NOT NULL DEFAULT '',
-    actor       INTEGER
+    actor       INTEGER,
+    login_fp    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_claim_log_slug_at ON claim_log (slug, at);
@@ -1877,6 +1883,18 @@ async def init_db() -> None:
         if claim_state_cols and "login_fp" not in claim_state_cols:
             applied.append("claim_state.login_fp")
             await db.execute("ALTER TABLE claim_state ADD COLUMN login_fp TEXT")
+        # ...and before the status read's login. NULL reads as another
+        # account's status: the next read replaces it.
+        if claim_state_cols and "status_fp" not in claim_state_cols:
+            applied.append("claim_state.status_fp")
+            await db.execute("ALTER TABLE claim_state ADD COLUMN status_fp TEXT")
+        # claim_log rows from before the login fingerprint keep NULL: no
+        # account is known for them, so they count for whichever is saved.
+        cursor = await db.execute("PRAGMA table_info(claim_log)")
+        claim_log_cols = {row["name"] for row in await cursor.fetchall()}
+        if claim_log_cols and "login_fp" not in claim_log_cols:
+            applied.append("claim_log.login_fp")
+            await db.execute("ALTER TABLE claim_log ADD COLUMN login_fp TEXT")
 
         # Migrate users table: add password_changed_at for session invalidation
         cursor = await db.execute("PRAGMA table_info(users)")
@@ -5160,6 +5178,14 @@ async def get_flatlined_services(
     return flat
 
 
+#: Alert kinds whose row carries ``push_pending`` until the caller acknowledges
+#: the push (acknowledge_alert_push): while a row of one is in its cooldown, a
+#: retry gets its id back instead of a dedupe. "claim": the auto-claim job
+#: (app/routers/claims.py, _notify) acknowledges once a push went out, so a row
+#: a failed push could not delete never silences the retry.
+PUSH_PENDING_KINDS = frozenset({"account_disabled", "claim"})
+
+
 async def record_alert(
     kind: str,
     subject: str,
@@ -5177,7 +5203,8 @@ async def record_alert(
     fresh failure can insert a newer row while the push was in flight —
     clearing by (kind, subject) would take the newer row's dedupe with it.
     Deduped calls return None. Account-disabled evidence survives failed
-    delivery and returns the same id for retry until acknowledged. The last
+    delivery and returns the same id for retry until acknowledged; so does a
+    claim push whose row a failed delivery could not delete (PUSH_PENDING_KINDS). The last
     known log refusal time belongs to the alert row so clearing the alert
     also clears its evidence.
 
@@ -5235,7 +5262,7 @@ async def record_alert(
             VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'account_disabled'
                 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)
             """,
-            (kind, subject, message, category, int(kind == "account_disabled"), log_refusal, evidence, kind),
+            (kind, subject, message, category, int(kind in PUSH_PENDING_KINDS), log_refusal, evidence, kind),
         )
         await db.commit()
         return cursor.lastrowid
@@ -6782,6 +6809,7 @@ _CLAIM_STATE_COLUMNS = frozenset(
         "hold_until",
         "notify_pending",
         "login_fp",
+        "status_fp",
     }
 )
 
@@ -6815,18 +6843,20 @@ async def set_claim_state(slug: str, **values: Any) -> None:
         await db.close()
 
 
-async def turn_off_claim_auto(slug: str) -> bool:
-    """Switch auto-claim off for ``slug`` when it is on. True only for the call that switched it.
+async def turn_off_claim_auto(slug: str, enabled_at: str | None) -> bool:
+    """Switch off the auto-claim consent given at ``enabled_at``. True only for the call that switched it.
 
     One conditional UPDATE, so two readers that find the same stale switch at
-    once write one audit row between them, not two.
+    once write one audit row between them, not two. ``enabled_at`` is the
+    consent the caller found stale: a newer yes given meanwhile (another
+    ``enabled_at``) is not the one it checked, and stays on.
     """
     db = await _get_db()
     try:
         cursor = await db.execute(
             "UPDATE claim_state SET auto_enabled = 0, next_attempt_at = NULL, updated_at = datetime('now') "
-            "WHERE slug = ? AND auto_enabled = 1",
-            (slug,),
+            "WHERE slug = ? AND auto_enabled = 1 AND enabled_at IS ?",
+            (slug, enabled_at),
         )
         await db.commit()
         return cursor.rowcount > 0
@@ -6844,13 +6874,14 @@ async def add_claim_log(
     currency: str | None = None,
     detail: str = "",
     actor: int | None = None,
+    login_fp: str | None = None,
 ) -> None:
     db = await _get_db()
     try:
         await db.execute(
-            "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, actor) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (slug, at, trigger, result, amount, currency, detail, actor),
+            "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, actor, login_fp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, at, trigger, result, amount, currency, detail, actor, login_fp),
         )
         await db.commit()
     finally:
@@ -6871,36 +6902,54 @@ async def get_claim_log(slug: str, limit: int = 50) -> list[dict[str, Any]]:
         await db.close()
 
 
-async def get_claim_marks(before: str | None = None) -> dict[str, dict[str, Any]]:
+async def get_claim_marks(before: str | None = None, logins: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """Per slug: the newest row, the newest claimed/skipped time and the newest opened time.
 
     ``before`` (an ISO time) leaves out rows written later: a row from a clock
-    that ran ahead must not hide the real claims before it.
+    that ran ahead must not hide the real claims before it. ``logins`` maps a
+    slug to the saved login's fingerprint: a claim or skip written for another
+    account does not close this one's window. A row with no fingerprint (no
+    login then, or written before they were kept) counts for any account.
+
+    One statement, so the newest row and the marks come from one snapshot: a
+    claim written between two reads cannot show as the newest row while the
+    window still reads open.
     """
     cutoff = before or "9999"
     db = await _get_db()
     try:
         cursor = await db.execute(
             """
-            SELECT slug,
-                   MAX(CASE WHEN result IN ('claimed', 'skipped') THEN at END) AS last_satisfied,
-                   MAX(CASE WHEN result = 'opened' THEN at END) AS last_opened
-            FROM claim_log WHERE at <= ? GROUP BY slug
+            WITH ranked AS (
+                SELECT l.*, ROW_NUMBER() OVER (PARTITION BY l.slug ORDER BY l.at DESC, l.id DESC) AS newest
+                FROM claim_log l WHERE l.at <= ?
+            )
+            SELECT r.slug,
+                   MAX(CASE WHEN r.result IN ('claimed', 'skipped')
+                             AND (r.login_fp IS NULL OR c.value IS NULL OR r.login_fp = c.value)
+                            THEN r.at END) AS last_satisfied,
+                   MAX(CASE WHEN r.result = 'opened' THEN r.at END) AS last_opened,
+                   MAX(CASE WHEN r.newest = 1 THEN r.at END) AS last_at,
+                   MAX(CASE WHEN r.newest = 1 THEN r.trigger END) AS last_trigger,
+                   MAX(CASE WHEN r.newest = 1 THEN r.result END) AS last_result,
+                   MAX(CASE WHEN r.newest = 1 THEN r.amount END) AS last_amount,
+                   MAX(CASE WHEN r.newest = 1 THEN r.currency END) AS last_currency,
+                   MAX(CASE WHEN r.newest = 1 THEN r.detail END) AS last_detail
+            FROM ranked r LEFT JOIN json_each(?) c ON c.key = r.slug
+            GROUP BY r.slug
             """,
-            (cutoff,),
+            (cutoff, json.dumps(logins or {})),
         )
-        marks = {r["slug"]: dict(r) for r in await cursor.fetchall()}
-        cursor = await db.execute(
-            """
-            SELECT l.slug, l.at, l.trigger, l.result, l.amount, l.currency, l.detail FROM claim_log l
-            WHERE l.id = (SELECT id FROM claim_log m WHERE m.slug = l.slug AND m.at <= ?
-                          ORDER BY m.at DESC, m.id DESC LIMIT 1)
-            """,
-            (cutoff,),
-        )
+        marks = {}
         for r in await cursor.fetchall():
             row = dict(r)
-            marks.setdefault(row.pop("slug"), {})["last"] = row
+            marks[row["slug"]] = {
+                "last_satisfied": row["last_satisfied"],
+                "last_opened": row["last_opened"],
+                "last": {
+                    key: row[f"last_{key}"] for key in ("at", "trigger", "result", "amount", "currency", "detail")
+                },
+            }
         return marks
     finally:
         await db.close()

@@ -55,7 +55,12 @@ A service with no block was not checked yet.
   error, and the reward stays due.
 - After a failed call (an error, a refused login, a captcha or "too many
   requests"), CashPilotClub waits at least 5 minutes before it asks MystNodes
-  again, and longer when MystNodes says how long to wait.
+  again. When MystNodes says how long to wait, CashPilotClub waits that long,
+  even past 24 hours, up to 31 days.
+- A claim, a skip and the provider's answer count for the account they were
+  made with. When you save another account's login in Settings, its reward
+  shows as not checked yet, and a claim made for the old account does not
+  close it. A new password for the same account changes nothing.
 
 A claim also closes the matching claim reminder in
 [Money waiting](reminders.md).
@@ -93,14 +98,16 @@ at the same second.
 
 - **Too many requests or an error:** it waits and tries again, 30 minutes
   after the first failure, then 1 hour, 2 hours and so on, at most 24 hours.
-  When the provider says how long to wait, it waits at least that long.
+  When the provider says how long to wait, it waits that long, even past 24
+  hours, up to 31 days.
 - **A captcha:** it stops. It never solves a captcha and never tries again by
   itself. Claim the reward yourself on the provider's page, then press
   **Resume**.
 - **A refused login:** it stops. Fix the login in Settings, then press
   **Resume**.
-- **Three failed claims in one period:** it stops. Claim it yourself, then
-  press **Resume**.
+- **Three failed claims in one period:** it stops. Every claim request
+  counts, the one sent again after a renewed sign-in too. Claim it yourself,
+  then press **Resume**.
 
 The row then says **Needs you** and why. **Resume** (owner only) clears the
 pause, and the next try comes within 30 minutes. When the provider asked
