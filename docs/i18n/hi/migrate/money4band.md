@@ -1,17 +1,17 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 90e711d76603
 ---
 # money4band से आना { #moving-from-money4band }
 
-CashPilot money4band का config पढ़ सकता है और आपकी सेवाओं के लॉगिन ले आ सकता है, ताकि
-आपको उन्हें फिर से टाइप न करना पड़े। CashPilot के सहेजने से पहले आप सब कुछ जाँचते हैं।
+CashPilotClub money4band का config पढ़ सकता है और आपकी सेवाओं के लॉगिन ले आ सकता है, ताकि
+आपको उन्हें फिर से टाइप न करना पड़े। CashPilotClub के सहेजने से पहले आप सब कुछ जाँचते हैं।
 
 ## शुरू करने से पहले { #before-you-start }
 
-आपको CashPilot का स्वामी खाता चाहिए और कम से कम एक CashPilot वर्कर, उस
+आपको CashPilotClub का स्वामी खाता चाहिए और कम से कम एक CashPilotClub वर्कर, उस
 मशीन पर जहाँ अभी money4band चलता है, या किसी दूसरी मशीन पर।
 
-किसी मशीन पर CashPilot से वही सेवाएँ डिप्लॉय करने से पहले वहाँ money4band बंद करें।
+किसी मशीन पर CashPilotClub से वही सेवाएँ डिप्लॉय करने से पहले वहाँ money4band बंद करें।
 एक ही कनेक्शन के पीछे की दो कॉपियाँ एक जितना ही कमाती हैं, और एक ही EarnApp
 या ProxyRack डिवाइस id दो बार नहीं चलनी चाहिए। money4band के मेनू में **Stop apps stack**
 इस्तेमाल करें
@@ -21,7 +21,7 @@ CashPilot money4band का config पढ़ सकता है और आप�
 
 ## कौन-सी फ़ाइल इस्तेमाल करें { #which-file-to-use }
 
-अपने money4band फ़ोल्डर में `config/user-config.json` इस्तेमाल करें। इसे CashPilot तक
+अपने money4band फ़ोल्डर में `config/user-config.json` इस्तेमाल करें। इसे CashPilotClub तक
 कैसे पहुँचाएँ, यह आपके money4band संस्करण पर निर्भर करता है।
 
 money4band 4.x में, जब आप **Setup Apps** चलाते हैं, तो money4band यह फ़ाइल लिखता है, और
@@ -35,7 +35,7 @@ money4band 5.0 डिस्क पर `config/user-config.json` को एन्
 ([सुरक्षा नोट्स](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/docs/security.md#credential-encryption)),
 और हर शुरुआत के बाद अपनी `.env` मिटा देता है
 ([env builder](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/money4band/docker/env_builder.py#L5-L11))।
-CashPilot एन्क्रिप्ट की गई फ़ाइल नहीं पढ़ सकता। अपने money4band फ़ोल्डर में उसका
+CashPilotClub एन्क्रिप्ट की गई फ़ाइल नहीं पढ़ सकता। अपने money4band फ़ोल्डर में उसका
 `config edit` कमांड चलाएँ। release binary के लिए अपने सिस्टम वाली फ़ाइल इस्तेमाल करें, जैसे `./Money4Band-linux-amd64 config edit`, या Windows पर `.\Money4Band-windows-amd64.exe config edit`।
 source से चलाने पर `python run.py config edit` चलाएँ।
 यह money4band को uv से चलाता है, या uv न होने पर pip environment से ([run.py](https://github.com/MRColorR/money4band/blob/eebbdd410131e4b0fd4c9f9d49f84dc60e6a0e3d/run.py#L48-L69))।
@@ -43,7 +43,7 @@ source से चलाने पर `python run.py config edit` चलाएँ
 उसका पूरा टेक्स्ट कॉपी करें, उसे **Import from another tool** (किसी दूसरे टूल से import करें) पेज पर पेस्ट करें, फिर editor बंद करें।
 
 JSON फ़ाइल को प्राथमिकता दें। `.env` में Docker Compose बिना quotes वाले मानों में `$` को
-expand करता है, इसलिए जिस पासवर्ड में `$` है, वह वैसा नहीं होता जैसा फ़ाइल दिखाती है। CashPilot
+expand करता है, इसलिए जिस पासवर्ड में `$` है, वह वैसा नहीं होता जैसा फ़ाइल दिखाती है। CashPilotClub
 अंदाज़ा नहीं लगाता: वह आपसे वह मान फिर से टाइप करने को कहता है।
 
 ## import कैसे करें { #how-to-import }
@@ -66,7 +66,7 @@ expand करता है, इसलिए जिस पासवर्ड म�
 [app catalog](https://github.com/MRColorR/money4band/blob/af9d903e1908f5e7fc205ab6871bad2e0ca51f28/config/catalog/supported)
 में वही फ़ील्ड नाम रखता है।
 
-| money4band ऐप | CashPilot सेवा | क्या आता है |
+| money4band ऐप | CashPilotClub सेवा | क्या आता है |
 |---|---|---|
 | `earnapp` | EarnApp | डिवाइस id (`uuid`), ताकि आपका जुड़ा हुआ डिवाइस कमाता रहे |
 | `honeygain` | Honeygain | ईमेल, पासवर्ड |
@@ -88,17 +88,17 @@ expand करता है, इसलिए जिस पासवर्ड म�
 
 | money4band ऐप | क्यों |
 |---|---|
-| `proxybase` | money4band ProxyBase का पुराना client user id के साथ चलाता है। CashPilot मौजूदा client चलाता है, जिसके लिए proxybase.org का Access Token चाहिए। |
-| `urnetwork` | money4band एक session टोकन रखता है। CashPilot URnetwork में आपके ईमेल और पासवर्ड से साइन इन करता है। |
-| `grass` | Grass एक browser extension के रूप में चलता है। CashPilot केवल उस पर नज़र रखता है, Grass डैशबोर्ड के access token से। |
-| `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot इन पर नज़र रखता है, पर डिप्लॉय करने के लिए कोई कंटेनर नहीं है। |
+| `proxybase` | money4band ProxyBase का पुराना client user id के साथ चलाता है। CashPilotClub मौजूदा client चलाता है, जिसके लिए proxybase.org का Access Token चाहिए। |
+| `urnetwork` | money4band एक session टोकन रखता है। CashPilotClub URnetwork में आपके ईमेल और पासवर्ड से साइन इन करता है। |
+| `grass` | Grass एक browser extension के रूप में चलता है। CashPilotClub केवल उस पर नज़र रखता है, Grass डैशबोर्ड के access token से। |
+| `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilotClub इन पर नज़र रखता है, पर डिप्लॉय करने के लिए कोई कंटेनर नहीं है। |
 | `packetshare`, `peer2profit`, `speedshare` | अब उपलब्ध नहीं। |
 
-कोई भी दूसरा ऐप "CashPilot has no such service" (CashPilot में ऐसी कोई सेवा नहीं है) के रूप में सूचीबद्ध होता है।
+कोई भी दूसरा ऐप "CashPilotClub has no such service" (CashPilotClub में ऐसी कोई सेवा नहीं है) के रूप में सूचीबद्ध होता है।
 
 ## क्या कभी नहीं आता { #what-never-comes-over }
 
-- **डिवाइस का नाम।** CashPilot हर डिवाइस का नाम उस वर्कर के नाम पर रखता है जिस पर वह चलता है, ताकि
+- **डिवाइस का नाम।** CashPilotClub हर डिवाइस का नाम उस वर्कर के नाम पर रखता है जिस पर वह चलता है, ताकि
   दो वर्कर कभी एक ही नाम न बताएँ। आपके पुराने डिवाइस हर प्रदाता के डैशबोर्ड में तब तक
   offline के रूप में सूचीबद्ध रहते हैं जब तक आप उन्हें वहाँ से नहीं हटाते।
 - **प्रॉक्सी।** हर प्रॉक्सी को फ़्लीट पेज के प्रॉक्सी सेक्शन में जोड़ें, फिर अपनी सेवाओं की
@@ -107,19 +107,19 @@ expand करता है, इसलिए जिस पासवर्ड म�
   डिप्लॉय होनी चाहिए, और उसे डिप्लॉय करने पर वह वर्कर के अपने कनेक्शन पर चलती है,
   इसलिए जिस सेवा को कभी वह कनेक्शन इस्तेमाल नहीं करना चाहिए, उसे बिना टिक के रहने दें।
   देखें [प्रॉक्सी कॉपी](../proxies.md)।
-- **Watchtower और सूचनाएँ।** CashPilot अपने कंटेनर खुद अपडेट करता है।
+- **Watchtower और सूचनाएँ।** CashPilotClub अपने कंटेनर खुद अपडेट करता है।
 - **money4band का डैशबोर्ड और उसके पोर्ट।**
 
 ## कमाई पर नज़र { #earnings-tracking }
 
 Honeygain, IPRoyal Pawns और Bitping के लिए कंटेनर का लॉगिन ही
-खाते का लॉगिन है, इसलिए CashPilot उनके कमाई वाले क्रेडेंशियल भी भर देता है, जब तक आपने
+खाते का लॉगिन है, इसलिए CashPilotClub उनके कमाई वाले क्रेडेंशियल भी भर देता है, जब तक आपने
 उन्हें सेटिंग्स में पहले से सेट न किया हो। हर दूसरी सेवा के लिए कमाई का लॉगिन
 **Settings > Earnings collection** (सेटिंग्स > कमाई का संग्रह) में जोड़ें।
 
 ## Mysterium { #mysterium }
 
-import करने से Mysterium चालू हो जाता है, पर CashPilot एक नई
+import करने से Mysterium चालू हो जाता है, पर CashPilotClub एक नई
 पहचान के साथ एक नया नोड शुरू करता है। पुराने नोड का keystore और कोई भी बिना settle हुई कमाई
 money4band के `.data/mysterium-node` फ़ोल्डर में रहती है
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json))। पहले उन्हें settle करें, या पहचान साथ लाने के लिए
@@ -133,7 +133,7 @@ money4band के `.data/mysterium-node` फ़ोल्डर में रह�
 
 - फ़ाइल में कुछ भी चलाया या expand नहीं किया जाता, और उसमें दिया कोई पता खोला नहीं जाता।
 - फ़ाइल एक बार पढ़ी जाती है और रखी नहीं जाती। आप जो सहेजते हैं, वह एन्क्रिप्ट करके रखा जाता है,
-  CashPilot के हर दूसरे क्रेडेंशियल की तरह।
+  CashPilotClub के हर दूसरे क्रेडेंशियल की तरह।
 - पेज पर सीक्रेट केवल "set" के रूप में दिखते हैं।
 - सहेजे गए import तब तक import पेज पर रहते हैं जब तक आप **Forget** (भूल जाएँ) नहीं दबाते, ताकि आप
   बाद में उन्हें और वर्करों पर डिप्लॉय कर सकें।

@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Toko aplikasi { #app-stores }
 
-Anda dapat memasang CashPilot dari toko aplikasi beberapa sistem server rumahan.
+Anda dapat memasang CashPilotClub dari toko aplikasi beberapa sistem server rumahan.
 Paket dengan worker lokal memasang dasbor (`drumsergio/cashpilot`) dan worker
 (`drumsergio/cashpilot-worker`), yang menjalankan dan menghentikan kontainer
 layanan. Template Unraid serta paket CasaOS dan Runtipi juga
@@ -112,13 +112,13 @@ Templat di https://github.com/GeiserX/CashPilot/tree/main/unraid mengunci dasbor
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot ada di train **community** TrueNAS. Buka Apps, lalu Discover Apps,
+CashPilotClub ada di train **community** TrueNAS. Buka Apps, lalu Discover Apps,
 dan cari **CashPilot**.
 
 Definisi aplikasinya dikelola di
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot dan mengunci
 digest image yang persis. Bot milik TrueNAS sendiri yang memindahkannya ke rilis baru, jadi versinya bisa
-tertinggal beberapa rilis dari CashPilot terbaru.
+tertinggal beberapa rilis dari CashPilotClub terbaru.
 
 ## Menunggu tinjauan { #waiting-for-review }
 
@@ -145,7 +145,7 @@ sudah usang, impor file itu lagi.
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Paket CashPilot untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilot. Pilih kata sandi pemilik CashPilot Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
+Paket CashPilotClub untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilotClub. Pilih kata sandi pemilik CashPilotClub Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
 
 ## Sudah disiapkan, belum diajukan { #prepared-not-yet-submitted }
 
@@ -157,7 +157,7 @@ tetapi belum ada di toko aplikasi Runtipi. Untuk memakainya sekarang, tambahkan 
 GeiserX di Runtipi, di bawah **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-Aplikasi CashPilot di sana memasang socket proxy yang sama. Aplikasi itu mempertahankan nama layanan
+Aplikasi CashPilotClub di sana memasang socket proxy yang sama. Aplikasi itu mempertahankan nama layanan
 dan folder data dari versi-versi lamanya, sehingga pembaruan menggantikannya di tempat.
 
 ## Sistem lain { #other-systems }

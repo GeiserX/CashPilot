@@ -1,5 +1,5 @@
 ---
-source_hash: 394dce27a20d
+source_hash: bcbdbb904f57
 ---
 # Memulai { #getting-started }
 
@@ -19,16 +19,16 @@ source_hash: 394dce27a20d
     ```
 
 - Host Linux, macOS, atau Windows (amd64 atau arm64)
-- Minimal 1 GB RAM yang tersedia untuk CashPilot dan layanan yang dikelolanya
-- **Satu CashPilot per host Docker.** Lihat peringatan di bawah.
+- Minimal 1 GB RAM yang tersedia untuk CashPilotClub dan layanan yang dikelolanya
+- **Satu CashPilotClub per host Docker.** Lihat peringatan di bawah.
 
-!!! warning "Satu CashPilot per host Docker"
-    Jangan jalankan dua instalasi CashPilot di satu host Docker. File compose
+!!! warning "Satu CashPilotClub per host Docker"
+    Jangan jalankan dua instalasi CashPilotClub di satu host Docker. File compose
     memakai nama kontainer yang tetap (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), jadi salinan kedua dari file itu gagal karena
     nama bentrok. Jika Anda mengganti namanya agar lolos, kedua instalasi tetap
     berbagi host. Setiap worker mengelola semua kontainer yang membawa label
-    CashPilot, instalasi mana pun yang membuatnya. Jadi setiap dasbor menampilkan,
+    CashPilotClub, instalasi mana pun yang membuatnya. Jadi setiap dasbor menampilkan,
     menghentikan, dan mengganti aplikasi penghasil milik instalasi lainnya. Keduanya juga berbagi
     jaringan `cashpilot-isolated`, nama aplikasi penghasil (`cashpilot-<service>`),
     port host, dan volume seperti `mysterium-data`. Untuk instalasi kedua,
@@ -75,7 +75,7 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
     pertahankan pemetaan port hasil edit Anda sendiri: pembaruan dari dalam aplikasi juga menerimanya.
 
 !!! warning "Token penyiapan untuk proses pertama wajib ada"
-    Saat pertama kali dijalankan, CashPilot membuat token penyiapan sekali pakai dan mencetaknya ke log kontainer **cashpilot-ui**:
+    Saat pertama kali dijalankan, CashPilotClub membuat token penyiapan sekali pakai dan mencetaknya ke log kontainer **cashpilot-ui**:
 
     ```bash
     docker compose logs cashpilot-ui
@@ -98,7 +98,7 @@ Dua jenis layanan perlu diperiksa lebih teliti terlebih dahulu: layanan yang bar
 
 ### 4. Tambahkan layanan dengan wizard { #4-add-services-with-the-wizard }
 
-Setelah akun pemilik ada, **Add services** (Tambah layanan) membuka wizard penyiapan; setelah itu, tombol **+ Add service** (+ Tambah layanan) di bilah atas membukanya lagi. Pilih kategori, lalu layanan. Untuk setiap layanan, wizard menampilkan tautan **Sign Up** (Daftar), hanya meminta kredensial yang dibutuhkan layanan itu (email dan kata sandi, token API, dan sebagainya), dan membiarkan Anda memilih worker yang akan menjalankannya. Klik **Deploy** (Terapkan) dan CashPilot menarik image, membuat kontainer, dan mulai mengawasinya.
+Setelah akun pemilik ada, **Add services** (Tambah layanan) membuka wizard penyiapan; setelah itu, tombol **+ Add service** (+ Tambah layanan) di bilah atas membukanya lagi. Pilih kategori, lalu layanan. Untuk setiap layanan, wizard menampilkan tautan **Sign Up** (Daftar), hanya meminta kredensial yang dibutuhkan layanan itu (email dan kata sandi, token API, dan sebagainya), dan membiarkan Anda memilih worker yang akan menjalankannya. Klik **Deploy** (Terapkan) dan CashPilotClub menarik image, membuat kontainer, dan mulai mengawasinya.
 
 ### 5. Pantau di dasbor { #5-watch-it-on-the-dashboard }
 
@@ -108,8 +108,8 @@ Dasbor menampilkan setiap layanan yang diterapkan beserta status dan saldonya, d
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilot UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilot Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -167,7 +167,7 @@ Port web UI di dalam kontainer tetap di `8080` (diatur melalui `CMD` kontainer).
     [pengaturan keamanan bawaan](security-defaults.md) tidak boleh Anda lakukan.
 
 !!! warning "Akses socket Docker"
-    Worker mengelola kontainer layanan melalui Docker, tetapi tidak memasang `/var/run/docker.sock`. Kontainer `cashpilot-socket-proxy` memegang socket itu dan hanya meneruskan ke worker panggilan yang memang dibuatnya, sambil menolak kontainer privileged dan bind folder host yang belum Anda daftarkan ([apa yang ditolaknya](security-defaults.md#docker-socket-proxy)). Pembaruan dari dalam aplikasi bersifat opsional: pembaruan itu hanya berjalan dengan `CASHPILOT_COMPOSE_DIR=<this folder>` di `.env` di samping file compose, dan pengaturan itu mengizinkan kontainer melakukan bind ke folder tersebut, yang melemahkan proxy ([apa harganya](security-defaults.md#docker-socket-proxy)). Biarkan tidak diatur dan perbarui dengan `docker compose pull && docker compose up -d`. Worker tetap mengendalikan setiap kontainer di host, jadi jalankan CashPilot di mesin atau VLAN khusus untuk keamanan terbaik.
+    Worker mengelola kontainer layanan melalui Docker, tetapi tidak memasang `/var/run/docker.sock`. Kontainer `cashpilot-socket-proxy` memegang socket itu dan hanya meneruskan ke worker panggilan yang memang dibuatnya, sambil menolak kontainer privileged dan bind folder host yang belum Anda daftarkan ([apa yang ditolaknya](security-defaults.md#docker-socket-proxy)). Pembaruan dari dalam aplikasi bersifat opsional: pembaruan itu hanya berjalan dengan `CASHPILOT_COMPOSE_DIR=<this folder>` di `.env` di samping file compose, dan pengaturan itu mengizinkan kontainer melakukan bind ke folder tersebut, yang melemahkan proxy ([apa harganya](security-defaults.md#docker-socket-proxy)). Biarkan tidak diatur dan perbarui dengan `docker compose pull && docker compose up -d`. Worker tetap mengendalikan setiap kontainer di host, jadi jalankan CashPilotClub di mesin atau VLAN khusus untuk keamanan terbaik.
 
 !!! tip "Persistensi kunci rahasia"
     Kredensial dienkripsi dengan `CASHPILOT_ENCRYPTION_KEY`, **bukan** `CASHPILOT_SECRET_KEY`, yang hanya menandatangani sesi login. Kunci enkripsi dibuat otomatis saat pertama kali dijalankan dan disimpan di `/data/.fernet_key`. **Cadangkan file itu.** Jika volume dibuat ulang tanpa file itu, kunci baru akan dibuat dan setiap kredensial tersimpan menjadi tidak dapat dibaca selamanya. Menyetel `CASHPILOT_ENCRYPTION_KEY` berguna untuk memulihkan cadangan itu; file kunci selalu menang, jadi menyetelnya pada instans yang sehat tidak mengubah apa pun.
@@ -175,7 +175,7 @@ Port web UI di dalam kontainer tetap di `8080` (diatur melalui `CMD` kontainer).
 !!! tip "Kata sandi dan rahasia di UI"
     Ubah kata sandi Anda kapan saja dari menu avatar -> **Change password** (Ubah kata sandi) (tersedia untuk semua peran); tindakan ini mengeluarkan sesi Anda yang lain. Di **Settings** (Pengaturan), rahasia yang tersimpan bersifat hanya-tulis: masukkan nilai untuk mengubahnya, atau kosongkan kolom untuk mempertahankan nilai yang ada. Kredensial yang tersimpan tidak pernah dikirim kembali ke browser.
 
-## Memperbarui CashPilot { #updating-cashpilot }
+## Memperbarui CashPilotClub { #updating-cashpilot }
 
 File compose mengunci satu seri major.minor, seperti `drumsergio/cashpilot:X.Y`, sehingga `pull` mengambil patch terbaru dari seri itu:
 
@@ -192,14 +192,14 @@ image terbaru lebih dulu.
 **Dari dasbor.** **Settings** (Pengaturan), **About and updates** (Tentang dan pembaruan) menjalankan dua
 perintah yang sama untuk Anda dari kontainer pembantu yang berumur pendek. Kontainer pembantu itu membaca
 file compose Anda dan `.env` di sampingnya (atau file yang Anda berikan dengan
-`--env-file`), tidak pernah shell tempat Anda menjalankan CashPilot. Misalnya Anda menjalankannya dengan `CASHPILOT_UI_PORT=8088 docker compose up -d`.
+`--env-file`), tidak pernah shell tempat Anda menjalankan CashPilotClub. Misalnya Anda menjalankannya dengan `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Pembaruan akan mengembalikan dasbor ke 8080, jadi pembaruan berhenti dan memberi tahu alasannya
 sebagai gantinya. Masukkan nilai itu ke `.env` dan tombolnya akan berfungsi.
 
-Setiap server dimulai dalam **Announce only** (Hanya umumkan): CashPilot menampilkan rilis barunya dan tidak pernah memperbaruinya. Atur **Updates from CashPilot** (Pembaruan dari CashPilot) ke **Allowed** (Diizinkan) untuk server itu di kartu yang sama agar tombolnya muncul.
+Setiap server dimulai dalam **Announce only** (Hanya umumkan): CashPilotClub menampilkan rilis barunya dan tidak pernah memperbaruinya. Atur **Updates from CashPilotClub** (Pembaruan dari CashPilotClub) ke **Allowed** (Diizinkan) untuk server itu di kartu yang sama agar tombolnya muncul.
 
 !!! note "Anda **tidak** perlu membangun ulang"
-    CashPilot merilis image multi-arsitektur yang sudah jadi di Docker Hub
+    CashPilotClub merilis image multi-arsitektur yang sudah jadi di Docker Hub
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` hanya relevan jika Anda sengaja
@@ -229,15 +229,15 @@ misalnya dengan entri cron harian:
 ```
 
 Atau jalankan pembaru otomatis seperti [Watchtower](https://containrrr.dev/watchtower/)
-atau [Diun](https://crazymax.dev/diun/) terhadap kontainer CashPilot. Ini
-opsional. CashPilot tidak menyertakan pembaru.
+atau [Diun](https://crazymax.dev/diun/) terhadap kontainer CashPilotClub. Ini
+opsional. CashPilotClub tidak menyertakan pembaru.
 
 ### Membersihkan image lama { #cleaning-up-old-images }
 
-CashPilot menghapus image hanya setelah [pembaruan image aplikasi](image-updates.md)
+CashPilotClub menghapus image hanya setelah [pembaruan image aplikasi](image-updates.md)
 menggantikannya, dan hanya pada worker yang memiliki socket Docker mentah. Selain itu, setiap
 pembaruan dan setiap penerapan ulang bisa meninggalkan image sebelumnya di disk. Pada armada uji tiga server, image lama
-CashPilot dan aplikasi penghasil totalnya sekitar 3 GB. Itu kecil dibanding
+CashPilotClub dan aplikasi penghasil totalnya sekitar 3 GB. Itu kecil dibanding
 apa yang biasanya ditinggalkan program lain di host yang sama, jadi periksa
 seluruh host:
 
@@ -247,7 +247,7 @@ docker system df
 
 Nilai `RECLAIMABLE` pada baris `Images` adalah ruang yang bisa dibebaskan Docker.
 
-**Mengapa CashPilot tidak melakukannya untuk Anda.** Worker menjangkau Docker melalui
+**Mengapa CashPilotClub tidak melakukannya untuk Anda.** Worker menjangkau Docker melalui
 socket proxy. Untuk image, proxy hanya mengizinkannya menarik satu image dan membaca satu image berdasarkan nama,
 tidak lebih. Worker tidak dapat menampilkan daftar image host atau menghapusnya. Worker yang
 bisa melakukannya juga akan melihat dan menghapus image setiap program lain di host.
@@ -280,7 +280,7 @@ Di cron, `--force` melewati konfirmasi.
     dan image yang Anda bangun secara lokal dan tidak bisa ditarik lagi.
 
 **Langkah 2: hapus tag lama yang dikunci.** Image yang dikunci ke suatu versi tetap mempertahankan tagnya
-setelah Anda pindah ke versi yang lebih baru, sehingga `prune` melewatinya. Image CashPilot berikut
+setelah Anda pindah ke versi yang lebih baru, sehingga `prune` melewatinya. Image CashPilotClub berikut
 dikunci:
 
 | Repositori | Yang menguncinya |
@@ -331,7 +331,7 @@ Periksa ruang kosong pada sistem file yang menyimpan direktori yang berlaku.
 
 ## Layanan yang didukung { #supported-services }
 
-CashPilot mendukung **<!-- n:live -->66<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
+CashPilotClub mendukung **<!-- n:live -->66<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
 
 - **Berbagi bandwidth** (<!-- n:bandwidth -->19<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
 - **DePIN** (<!-- n:depin -->17<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
@@ -340,7 +340,7 @@ CashPilot mendukung **<!-- n:live -->66<!-- /n --> layanan** yang aktif atau dal
 - **Penambangan** (<!-- n:mining -->19<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
 - **Sensor**: alirkan data koreksi GNSS dari [stasiun onocoy](guides/onocoy.md)
 
-Dari jumlah itu, **<!-- n:docker -->32<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->31<!-- /n --> layanan eksternal (<!-- n:extension -->20<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia. <!-- n:manual_miners -->3<!-- /n --> entri penambangan lainnya menautkan panduan penyiapan eksternal dan dasbor penyedia.
+Dari jumlah itu, **<!-- n:docker -->32<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->31<!-- /n --> layanan eksternal (<!-- n:extension -->20<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilotClub membaca saldonya jika kolektor untuknya tersedia. <!-- n:manual_miners -->3<!-- /n --> entri penambangan lainnya menautkan panduan penyiapan eksternal dan dasbor penyedia.
 
 Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 
@@ -350,4 +350,4 @@ Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 - [Pengelolaan armada](fleet.md) -- Terapkan di beberapa server
 - [Melindungi jaringan rumah Anda](home-network-security.md) -- Jauhkan kontainer dari LAN Anda, dan kapan gVisor membantu
 - [Panduan layanan](guides/index.md) -- Petunjuk penyiapan terperinci untuk setiap layanan
-- [Menghapus CashPilot sepenuhnya](uninstall.md) -- Hapus semua yang dibuatnya, untuk memulai dari awal atau untuk berhenti
+- [Menghapus CashPilotClub sepenuhnya](uninstall.md) -- Hapus semua yang dibuatnya, untuk memulai dari awal atau untuk berhenti

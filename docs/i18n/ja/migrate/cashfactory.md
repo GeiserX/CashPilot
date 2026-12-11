@@ -1,16 +1,16 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # CashFactory からの移行 { #moving-from-cashfactory }
 
-CashPilot は CashFactory の `.env` を読み込み、サービスのログイン情報を引き継げるので、
-もう一度入力する必要はありません。CashPilot が保存する前に、すべてをあなたが確認します。
+CashPilotClub は CashFactory の `.env` を読み込み、サービスのログイン情報を引き継げるので、
+もう一度入力する必要はありません。CashPilotClub が保存する前に、すべてをあなたが確認します。
 
 ## 始める前に { #before-you-start }
 
-CashPilot のオーナーアカウントと、少なくとも 1 つの CashPilot ワーカーが必要です。
+CashPilotClub のオーナーアカウントと、少なくとも 1 つの CashPilotClub ワーカーが必要です。
 
-あるマシンで同じサービスを CashPilot からデプロイする前に、そのマシンの CashFactory を止めてください。
+あるマシンで同じサービスを CashPilotClub からデプロイする前に、そのマシンの CashFactory を止めてください。
 1 つの回線の後ろにある 2 つのコピーは 1 つとして稼ぐだけで、同じ EarnApp の
 デバイス ID を 2 つ同時に動かしてはいけません。CashFactory のフォルダーで `docker compose down` を実行してください。
 その
@@ -26,7 +26,7 @@ CashFactory のフォルダーにある `.env` ファイルを使ってくださ
 をもとに入力したものです。
 
 Docker Compose はこのファイルを読み、一重引用符で囲まれていない値の `$` を展開します。
-そうした値はファイルに見えているものとは違うので、CashPilot は推測せず、
+そうした値はファイルに見えているものとは違うので、CashPilotClub は推測せず、
 入力し直すよう求めます。
 
 ## インポートの手順 { #how-to-import }
@@ -40,7 +40,7 @@ Docker Compose はこのファイルを読み、一重引用符で囲まれて�
 
 ## 引き継がれるもの { #what-comes-over }
 
-| CashFactory のアプリ | 読み込むキー | CashPilot のサービス | 引き継がれるもの |
+| CashFactory のアプリ | 読み込むキー | CashPilotClub のサービス | 引き継がれるもの |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | デバイス ID。リンク済みのデバイスが稼ぎ続けます |
 | `honeygain` | `HONEYGAIN_EMAIL`、`HONEYGAIN_PASSWD` | Honeygain | メールアドレス、パスワード |
@@ -58,24 +58,24 @@ Docker Compose はこのファイルを読み、一重引用符で囲まれて�
 
 ## 引き継がれないもの { #what-never-comes-over }
 
-- **`DEVICE_NAME`。** CashPilot は各デバイスに、それが動くワーカーの名前を付けるので、
+- **`DEVICE_NAME`。** CashPilotClub は各デバイスに、それが動くワーカーの名前を付けるので、
   2 つのワーカーが同じ名前を報告することはありません。古いデバイスは、各プロバイダーのダッシュボードで削除するまで、
   オフラインとして表示されたままです。
 - **Bitping。** CashFactory は Bitping のログイン情報を `.env` ではなく Docker のボリュームに保持するので、
   インポートで読むものがなく、Bitping の行は表示されません。ログイン情報は
   Bitping のデプロイフォームで入力してください。
-- **Portainer と Watchtower。** CashPilot は自分のコンテナを自分で管理・更新します。
+- **Portainer と Watchtower。** CashPilotClub は自分のコンテナを自分で管理・更新します。
 
 ## 収益の追跡 { #earnings-tracking }
 
 Honeygain と IPRoyal Pawns では、コンテナのログイン情報がアカウントのログイン情報でもあるので、
-すでに **Settings** (設定)で設定していない限り、CashPilot が収益用の認証情報も入力します。ほかのすべてのサービスでは、
+すでに **Settings** (設定)で設定していない限り、CashPilotClub が収益用の認証情報も入力します。ほかのすべてのサービスでは、
 **Settings** (設定) > **Earnings collection** (収益の収集)で収益用のログイン情報を追加してください。
 
 ## 安全性 { #safety }
 
 - ファイルの中身が実行されたり展開されたりすることはなく、中のアドレスが取得されることもありません。
-- ファイルは 1 回読み込まれるだけで、保持されません。保存したものは、CashPilot のほかの
+- ファイルは 1 回読み込まれるだけで、保持されません。保存したものは、CashPilotClub のほかの
   すべての認証情報と同じく、暗号化して保存されます。
 - シークレットはページ上で **set** (設定済み)としか表示されません。
 - 保存したインポートは、**Forget** (削除)を押すまでインポートのページに残るので、後でさらに

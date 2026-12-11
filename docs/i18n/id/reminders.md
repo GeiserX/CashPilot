@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Uang yang menunggu: pengingat sebelum Anda kehilangan penghasilan { #money-waiting-reminders-before-you-lose-earnings }
 
 Sebagian penyedia mengambil kembali uang yang terlalu lama mengendap. Saldo bisa kedaluwarsa setelah
 berbulan-bulan tanpa aktivitas. Jendela klaim bisa tertutup. Penyedia bisa memblokir
 akun, berhenti membayar, atau tutup selagi saldo Anda masih ada di sana.
-CashPilot sudah membaca sebagian besar data yang diperlukan untuk melihat hal-hal ini sebelum terjadi. Panel
+CashPilotClub sudah membaca sebagian besar data yang diperlukan untuk melihat hal-hal ini sebelum terjadi. Panel
 **Money waiting** (Uang yang menunggu) di dasbor menampilkan apa yang harus dilakukan dan kapan batasnya, dan
 saluran notifikasi Anda mendapat push sebelum setiap tenggat. Pengingat dengan
 tanggal tetap, seperti jendela klaim, juga muncul di ikon lonceng dasbor.
 
-CashPilot tidak pernah melakukan klaim atau menarik dana apa pun atas nama Anda. Setiap pengingat menautkan ke
+CashPilotClub tidak pernah melakukan klaim atau menarik dana apa pun atas nama Anda. Setiap pengingat menautkan ke
 halaman milik penyedia itu sendiri, dan Anda bertindak di sana.
 
 ## Apa yang diingatkannya { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu **More** (Lainnya) pada baris itu membukanya.
 | Bitping | Tarik saldo Anda | 12 bulan setelah penarikan terakhir |
 | Salad | Kumpulkan beberapa Reward Points, atau belanjakan saldo Anda | 12 bulan setelah saldo terakhir kali bertambah. Membelanjakan sebagian saldo tidak mengatur ulang hitungan ini. |
 
-**Tarik dana.** CashPilot memberi tahu Anda saat saldo mencapai minimum
+**Tarik dana.** CashPilotClub memberi tahu Anda saat saldo mencapai minimum
 penyedia. Ini berlaku untuk setiap layanan yang dikumpulkannya, kecuali layanan yang
 membayar sendiri secara otomatis. Saldo juga harus bernilai minimal $5, sehingga penyedia
 dengan minimum 5 sen tidak mengganggu sejak sen pertama. Jika minimum penyedia
-lebih tinggi, minimum penyedia yang berlaku. Jika CashPilot tidak dapat
-mengonversi minimum atau saldonya, CashPilot tidak menampilkan apa pun. CashPilot tidak pernah menebak bahwa
+lebih tinggi, minimum penyedia yang berlaku. Jika CashPilotClub tidak dapat
+mengonversi minimum atau saldonya, CashPilotClub tidak menampilkan apa pun. CashPilotClub tidak pernah menebak bahwa
 Anda bisa menarik dana.
 
 **Kedaluwarsa kredensial.** Anda mendapat push sebelum token atau cookie yang tersimpan kedaluwarsa.
-CashPilot memakai tanggal kedaluwarsa yang dinyatakan oleh kredensial itu sendiri. Jika kredensial
-tidak menyatakannya, CashPilot memakai masa berlaku umum untuk jenis kredensial itu, dihitung
+CashPilotClub memakai tanggal kedaluwarsa yang dinyatakan oleh kredensial itu sendiri. Jika kredensial
+tidak menyatakannya, CashPilotClub memakai masa berlaku umum untuk jenis kredensial itu, dihitung
 dari hari Anda menyimpannya. Pemilik sudah melihatnya di bawah **Needs attention** (Perlu perhatian),
 dengan tombol **Renew** (Perbarui), sehingga panel tidak mengulanginya. Hanya pemilik yang mendapat
 pengingat kredensial dari API, sama seperti pemeriksaan kesehatan kredensial.
 Kredensial yang ditolak penyedia sudah ada di ikon lonceng dan sudah dikirim sebagai push,
 sehingga tidak dikirim lagi.
 
-**Ekspor penghasilan tahunan Anda.** Dari 1 hingga 31 Januari, pemilik mendapat pengingat untuk mengunduh ekspor penghasilan tahun kalender sebelumnya jika CashPilot mencatat penghasilan untuk tahun itu.
+**Ekspor penghasilan tahunan Anda.** Dari 1 hingga 31 Januari, pemilik mendapat pengingat untuk mengunduh ekspor penghasilan tahun kalender sebelumnya jika CashPilotClub mencatat penghasilan untuk tahun itu.
 [Ekspor penghasilan untuk pajak](income-export.md#the-yearly-reminder) menjelaskan kapan harus mengunduhnya.
 
 ## Layanan mana yang dicakup { #which-services-it-covers }
@@ -75,18 +75,18 @@ ikon lonceng.
 
 ## Tanggal dan "atau lebih awal" { #dates-and-or-earlier }
 
-Hitungan waktu aktivitas dimulai dari apa yang dicatat CashPilot:
+Hitungan waktu aktivitas dimulai dari apa yang dicatat CashPilotClub:
 
 - terakhir kali saldo bertambah,
 - pembayaran terakhir,
 - atau pembacaan pertama yang mencapai atau melebihi minimum.
 
-Kadang hitungan waktu sudah dimulai sebelum pembacaan pertama CashPilot. Maka tenggat
-sebenarnya mungkin lebih awal daripada yang bisa dilihat CashPilot, dan barisnya bertuliskan
+Kadang hitungan waktu sudah dimulai sebelum pembacaan pertama CashPilotClub. Maka tenggat
+sebenarnya mungkin lebih awal daripada yang bisa dilihat CashPilotClub, dan barisnya bertuliskan
 "paling lambat 3 Okt 2027 atau lebih awal".
 
-CashPilot menghapus riwayat penghasilan setelah 400 hari, sedangkan hitungan waktu Honeygain
-berjalan selama 730 hari. Jadi CashPilot menyimpan awal setiap hitungan waktu saat pertama kali
+CashPilotClub menghapus riwayat penghasilan setelah 400 hari, sedangkan hitungan waktu Honeygain
+berjalan selama 730 hari. Jadi CashPilotClub menyimpan awal setiap hitungan waktu saat pertama kali
 melihatnya, dan tetap menyimpannya setelah riwayat di baliknya hilang. Pembayaran mengatur ulang
 hitungan waktu, kecuali jika penyedia hanya menghitung perolehan. Salad salah satunya:
 pembayaran yang masih menyisakan saldo tidak mengatur ulang 12 bulannya.
@@ -138,9 +138,9 @@ tempat pengingat muncul.
   yang pertama kali terlihat 5 hari sebelum hari jatuh temponya mengirim push sekali, dengan sisa 5 hari.
 - Push menunggu sampai jam tenang berakhir. Jam tenang berlangsung dari pukul 21:00 hingga 09:00 kecuali
   Anda mengubahnya di **Settings** (Pengaturan) > **Notifications** (Notifikasi)
-  ([apa fungsi setiap pilihan](configuration.md#notifications)). CashPilot memakai zona waktu
+  ([apa fungsi setiap pilihan](configuration.md#notifications)). CashPilotClub memakai zona waktu
   pemilik pertama dari **Settings** (Pengaturan), lalu `TZ` milik kontainer, lalu UTC.
-  Pada pemeriksaan pertama setelah jam tenang, CashPilot mengirim peringatan terbaru jika pengingat masih aktif. Jika tanggal tenggat tetap sudah lewat ketika jam tenang berakhir, CashPilot menghapus pengingat tanpa mengirim notifikasi yang tertunda.
+  Pada pemeriksaan pertama setelah jam tenang, CashPilotClub mengirim peringatan terbaru jika pengingat masih aktif. Jika tanggal tenggat tetap sudah lewat ketika jam tenang berakhir, CashPilotClub menghapus pengingat tanpa mengirim notifikasi yang tertunda.
 - Jika lebih dari 3 push jatuh tempo sekaligus, Anda mendapat satu ringkasan saja. Ini
   terjadi pada hari Anda memperbarui versi, saat setiap saldo yang melebihi minimumnya muncul
   bersamaan.
@@ -155,7 +155,7 @@ tempat pengingat muncul.
 
 Aturan berada di file YAML setiap layanan, di bawah `obligations:`.
 `services/_schema.yml` mendokumentasikan kolom-kolomnya. Tambahkan aturan hanya jika
-ketentuan atau dokumentasi penyedia sendiri menyatakannya, dan jika CashPilot dapat melihat sinyal yang
+ketentuan atau dokumentasi penyedia sendiri menyatakannya, dan jika CashPilotClub dapat melihat sinyal yang
 menjadi dasarnya. Tautan sebuah aturan harus berada di domain milik layanan itu sendiri, karena situs klaim
 palsu memang ada untuk layanan-layanan ini. CI gagal pada aturan yang tidak valid, dan
 pada aturan bertanggal yang sudah lewat lebih dari 30 hari.

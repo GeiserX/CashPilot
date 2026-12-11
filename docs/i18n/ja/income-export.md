@@ -1,31 +1,31 @@
 ---
-source_hash: 628d6341873a
+source_hash: e4d440b2dfea
 ---
 # 税金用の収入エクスポート { #income-export-for-taxes }
 
-**Payouts** (支払い)を開き、**Income for taxes** (税金用の収入)を見つけて、期間、通貨、形式を選びます。**This year** (今年)は今日までで、**Last year** (昨年)は前の暦年全体です。日付を空のままにすると、今日までの利用できる履歴をエクスポートします。CashPilot は UTC の日付を使い、期間の両端を含めます。
+**Payouts** (支払い)を開き、**Income for taxes** (税金用の収入)を見つけて、期間、通貨、形式を選びます。**This year** (今年)は今日までで、**Last year** (昨年)は前の暦年全体です。日付を空のままにすると、今日までの利用できる履歴をエクスポートします。CashPilotClub は UTC の日付を使い、期間の両端を含めます。
 
 **Format** (形式)には 3 つの選択肢があります。
 
-- **CashPilot CSV (all rows)** (CashPilot CSV、全行)。earned、accrued、payout のすべての行を、下の列で出力します。
+- **CashPilotClub CSV (all rows)** (CashPilotClub CSV、全行)。earned、accrued、payout のすべての行を、下の列で出力します。
 - **Koinly universal: payouts (cash basis)** (Koinly universal: 支払い、現金主義)。Koinly がそのままインポートできるファイルです。確認済みの支払い 1 件につき 1 行です。[Koinly ファイル](#koinly-file)を参照してください。
 - **Koinly universal: earnings (accrual basis)** (Koinly universal: 収益、発生主義)。同じ Koinly の形式で、稼いだ収入と発生した収入を、終わった UTC の月ごとに合計します。
 
-このエクスポートは税務上の助言ではありません。CashPilot が確認した内容を記録したものです。何をいつ申告しなければならないかは、あなたが申告する国や地域の税法で決まります。
+このエクスポートは税務上の助言ではありません。CashPilotClub が確認した内容を記録したものです。何をいつ申告しなければならないかは、あなたが申告する国や地域の税法で決まります。
 
-CashPilot は収益の読み取り値を、記録してから 400 日後に削除します。次の増加分を測れるように、各サービスについて、それより古い読み取り値のうち最後のものは残します。CSV は残っている履歴を使うので、過去の年には、稼いだ収入や発生した収入の一部しか含まれないことがあります。
+CashPilotClub は収益の読み取り値を、記録してから 400 日後に削除します。次の増加分を測れるように、各サービスについて、それより古い読み取り値のうち最後のものは残します。CSV は残っている履歴を使うので、過去の年には、稼いだ収入や発生した収入の一部しか含まれないことがあります。
 
 ## 年ごとのリマインダー { #the-yearly-reminder }
 
-1 月 1 日から 31 日まで、CashPilot は前年の収入エクスポートをダウンロードするようオーナーに知らせます。前年にゼロを超える測定値や確定済みの支払いがある場合、ダッシュボードのベルにリマインダーが表示されます。リマインダーにはエクスポートとこのページへのリンクがあります。CashPilot は、**設定** > **通知** で指定した通知停止時間帯を避けて、1 月中に最大 1 回通知を送信します。既定の通知停止時間帯は 21:00 から 09:00 までです。2 月に入っても送信待ちの通知は失効します。
+1 月 1 日から 31 日まで、CashPilotClub は前年の収入エクスポートをダウンロードするようオーナーに知らせます。前年にゼロを超える測定値や確定済みの支払いがある場合、ダッシュボードのベルにリマインダーが表示されます。リマインダーにはエクスポートとこのページへのリンクがあります。CashPilotClub は、**設定** > **通知** で指定した通知停止時間帯を避けて、1 月中に最大 1 回通知を送信します。既定の通知停止時間帯は 21:00 から 09:00 までです。2 月に入っても送信待ちの通知は失効します。
 
-1 月には前年が終了しており、その年の測定値はまだ 400 日間の保存期間内にあります。CashPilot は 2 月初旬から最も古い測定値を順次削除します。1 月中にエクスポートをダウンロードし、税務申告に備えてファイルを保管してください。
+1 月には前年が終了しており、その年の測定値はまだ 400 日間の保存期間内にあります。CashPilotClub は 2 月初旬から最も古い測定値を順次削除します。1 月中にエクスポートをダウンロードし、税務申告に備えてファイルを保管してください。
 
 **Dismiss** (閉じる) を選ぶと、翌年の 1 月までリマインダーが非表示になります。
 
 ## 会計の基準を選ぶ { #choose-an-accounting-basis }
 
-- **現金主義。** payout の行を使います。これはサービスが支払ったお金を記録します。CashPilot が含めるのは確認済みの支払いだけです。
+- **現金主義。** payout の行を使います。これはサービスが支払ったお金を記録します。CashPilotClub が含めるのは確認済みの支払いだけです。
 - **発生主義。** earned と accrued の行を使います。earned の行は、サービスの条件に従って出金できるクレジットを示します。accrued の行は、プールが支払わない可能性もある未払いのプールのクレジットを示します。
 
 同じ収入には 1 つの基準を使ってください。earned と accrued の行に payout の行を加えると、同じお金を 2 回数えることがあります。あなたの申告にどの基準が当てはまるかを確認してください。
@@ -34,11 +34,11 @@ CashPilot は収益の読み取り値を、記録してから 400 日後に削�
 
 | 列 | 意味 |
 |---|---|
-| date | 後の読み取り値または支払いの UTC の日。支払いでは、あなたが入力した日付か、CashPilot がそれを検出した日を使います。 |
+| date | 後の読み取り値または支払いの UTC の日。支払いでは、あなたが入力した日付か、CashPilotClub がそれを検出した日を使います。 |
 | period_start | このサービスと出典の 1 つ前の読み取り値の UTC の日。支払いでは空です。読み取り値の間に間隔がある場合、金額はその間隔全体を対象にしています。 |
 | kind | earned、accrued、payout のいずれか。 |
-| service | CashPilot のサービス ID。 |
-| coin | CashPilot が記録した通貨またはトークンのコード。 |
+| service | CashPilotClub のサービス ID。 |
+| coin | CashPilotClub が記録した通貨またはトークンのコード。 |
 | amount | その通貨またはトークンでの金額。 |
 | usd_rate | coin 1 単位あたりの米ドルの数。 |
 | usd_value | 米ドルで評価した金額。 |
@@ -47,11 +47,11 @@ CashPilot は収益の読み取り値を、記録してから 400 日後に削�
 | local_value | 選んだ通貨で評価した金額。 |
 | method | 記録されている場合の支払い方法。 |
 
-評価額が空なのは、レートが手に入らなかったことを意味します。元の通貨での金額は残っています。CashPilot は、収益の読み取り値に含まれる Grass ポイントのような内部ポイントを飛ばします。出典ごとの最初の読み取り値が期首残高になります。それ以降の行は増加分を記録するので、CSV は選んだ期間の最も古い読み取り値より後から始まることがあります。
+評価額が空なのは、レートが手に入らなかったことを意味します。元の通貨での金額は残っています。CashPilotClub は、収益の読み取り値に含まれる Grass ポイントのような内部ポイントを飛ばします。出典ごとの最初の読み取り値が期首残高になります。それ以降の行は増加分を記録するので、CSV は選んだ期間の最も古い読み取り値より後から始まることがあります。
 
 複数の出典が同じアカウントを読み取る場合、CSV がその収入を 2 回以上数えることがあります。
 
-USD のレートは、後の読み取り値か支払いの記録から取ります。CashPilot が読み取り値の価格を後から補うときは、その日の 00:00 UTC の CoinGecko の価格を使います。USD を選んだ通貨に換算するには、その行の日付以前で最も新しい ECB の参照レートを使います。これで週末、祝日、ECB がまだレートを公表していない日にも対応できます。[Frankfurter の日次レート](https://frankfurter.dev/v1/)
+USD のレートは、後の読み取り値か支払いの記録から取ります。CashPilotClub が読み取り値の価格を後から補うときは、その日の 00:00 UTC の CoinGecko の価格を使います。USD を選んだ通貨に換算するには、その行の日付以前で最も新しい ECB の参照レートを使います。これで週末、祝日、ECB がまだレートを公表していない日にも対応できます。[Frankfurter の日次レート](https://frankfurter.dev/v1/)
 
 Frankfurter がエクスポート用に提供している通貨は次のとおりです。[対応通貨](https://api.frankfurter.dev/v1/currencies)
 
@@ -73,28 +73,28 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 
 この例の金額は架空のものです。
 
-| 列 | CashPilot が書き込む内容 |
+| 列 | CashPilotClub が書き込む内容 |
 |---|---|
 | Date | YYYY-MM-DD HH:mm:ss 形式の UTC の時刻。支払いは記録された時刻をそのまま使います。あなたが手で入力した支払いは 12:00:00 になります。月ごとの収益の行は、その月の最終日の 00:00:00 を使います。 |
 | Sent Amount, Sent Currency | 空。収入は入金なので、Received の側だけを埋めます。 |
-| Received Amount, Received Currency | 金額と、CashPilot が記録したとおりの coin。 |
-| Fee Amount, Fee Currency | 空。CashPilot は手数料を記録しません。 |
+| Received Amount, Received Currency | 金額と、CashPilotClub が記録したとおりの coin。 |
+| Fee Amount, Fee Currency | 空。CashPilotClub は手数料を記録しません。 |
 | Net Worth Amount, Net Worth Currency | 選んだ通貨での評価額。そのレートがない場合、評価額は USD になります。coin に価格がなかった場合はどちらも空で、Koinly は自身の価格を使います。月ごとの行に評価額が入るのは、その行に含まれるすべての読み取り値に、同じ通貨での評価額がある場合だけです。 |
 | Tag | マイニングのサービスには mining、DePIN のサービスには reward、帯域、ストレージ、コンピュートのサービスには other income。Koinly はこの 3 つをすべて収入として数えます。 |
-| Description | CashPilot、サービス ID、そして支払い方法か、その行が対象とする月(初日から最終日まで)。 |
-| TxHash | 空。CashPilot はトランザクションハッシュを記録しません。 |
+| Description | CashPilotClub、サービス ID、そして支払い方法か、その行が対象とする月(初日から最終日まで)。 |
+| TxHash | 空。CashPilotClub はトランザクションハッシュを記録しません。 |
 
-Koinly は税務レポートの料金を、1 課税年度のトランザクション数で決めます。上限は 100、1,000、3,000、10,000 件です。[Koinly の税務プラン](https://support.koinly.io/en/articles/9856841-tax-plans) 収益の読み取り値はサービスごとにおよそ 1 日 1 回届くので、読み取り値 1 つにつき 1 行にすると、10 サービスで年に約 3,650 行になります。そのため、発生主義のファイルは、月、サービス、coin、kind の組み合わせごとに 1 行にしています。10 サービスで年に約 120 行です。各読み取り値は、CashPilot が月に合算する前に、それぞれの日の評価額を受け取ります。そのため、すべての読み取り値に評価額がある場合、その月の評価額の合計は CashPilot CSV と同じになります。その代わりに日付が変わります。Koinly からは、coin が月の最終日に届いたように見えます。受け取りをそれぞれの日ごとに申告しなければならない場合は、CashPilot CSV を使ってください。
+Koinly は税務レポートの料金を、1 課税年度のトランザクション数で決めます。上限は 100、1,000、3,000、10,000 件です。[Koinly の税務プラン](https://support.koinly.io/en/articles/9856841-tax-plans) 収益の読み取り値はサービスごとにおよそ 1 日 1 回届くので、読み取り値 1 つにつき 1 行にすると、10 サービスで年に約 3,650 行になります。そのため、発生主義のファイルは、月、サービス、coin、kind の組み合わせごとに 1 行にしています。10 サービスで年に約 120 行です。各読み取り値は、CashPilotClub が月に合算する前に、それぞれの日の評価額を受け取ります。そのため、すべての読み取り値に評価額がある場合、その月の評価額の合計は CashPilotClub CSV と同じになります。その代わりに日付が変わります。Koinly からは、coin が月の最終日に届いたように見えます。受け取りをそれぞれの日ごとに申告しなければならない場合は、CashPilotClub CSV を使ってください。
 
 発生主義のファイルには、終わった UTC の月が丸ごと含まれるだけなので、月の行は通常、インポートした後も変わりません。
 
 - 期間は月の境目に合わせられます。開始はその月の 1 日まで戻り、終了はその月の最終日まで進みます。
 - 今日の読み取り値はまだ変わるため、当月はその月が終わるまで含まれません。月が終わった後にもう一度エクスポートすると追加されます。
 - 400 日後の削除でその月の読み取り値のどれかが消える可能性がある場合も、その月は含まれません。**Income for taxes** (税金用の収入)では、ダウンロードする前に、ファイルにどの月が含まれるかが表示されます。
-- 後のエクスポートでは、各行の日付、coin、金額が同じになるので、Koinly は重複として飛ばします。[Koinly の重複検出](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) 空の Net Worth は、CashPilot がない価格を補ったときに、後から評価額が入ることがあります。Koinly は最初にインポートした行を残します。
-- 終わった月でも変わることがあります。CashPilot Desktop をペアリングすると、それ以前の読み取り値が送られてきます。また、CashPilot がない価格を後から補うこともあります。クライアントをペアリングした後や、月の合計が Koinly と違う場合は、まず新しいエクスポートをダウンロードし、その月がまだ含まれていることを確認してください(保持期間を過ぎた古い月は含まれません)。そのうえで、新しいファイルをインポートする前に、Koinly でその月の CashPilot の行を完全に削除してください。通常の削除では行に取り消し線が付くだけです。その場合、Koinly は新しいファイルの同じ行を重複として飛ばし、その収入が欠けてしまいます。[Koinly: トランザクションの削除と完全な削除](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+- 後のエクスポートでは、各行の日付、coin、金額が同じになるので、Koinly は重複として飛ばします。[Koinly の重複検出](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) 空の Net Worth は、CashPilotClub がない価格を補ったときに、後から評価額が入ることがあります。Koinly は最初にインポートした行を残します。
+- 終わった月でも変わることがあります。CashPilotClub Desktop をペアリングすると、それ以前の読み取り値が送られてきます。また、CashPilotClub がない価格を後から補うこともあります。クライアントをペアリングした後や、月の合計が Koinly と違う場合は、まず新しいエクスポートをダウンロードし、その月がまだ含まれていることを確認してください(保持期間を過ぎた古い月は含まれません)。そのうえで、新しいファイルをインポートする前に、Koinly でその月の CashPilotClub の行を完全に削除してください。通常の削除では行に取り消し線が付くだけです。その場合、Koinly は新しいファイルの同じ行を重複として飛ばし、その収入が欠けてしまいます。[Koinly: トランザクションの削除と完全な削除](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
 
-期間に終わった月が 1 つもない場合、CashPilot はエクスポートを断り、その理由を表示します。
+期間に終わった月が 1 つもない場合、CashPilotClub はエクスポートを断り、その理由を表示します。
 
 現金主義のファイルは、確認済みの支払い 1 件につき 1 行です。支払いは通常、読み取り値よりはるかに少ないので、現金主義ではトランザクション数が最も少なくなります。あなたの申告で認められる場合は、こちらを使ってください。
 
@@ -106,11 +106,11 @@ Koinly ファイルはそれぞれ 1 つの会計基準に従います。現金�
 
 一致した支払いの CSV に Net Worth Amount が入っている場合は、その金額と通貨を同期済みの入金の評価額と比較します。評価額が異なるか未設定で、CSV の評価額を使いたい場合は、CSV の通貨で入金全体の評価額を入力します。[Koinly で評価額を設定する](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-一致した行を CSV から除く前に、Koinly で同期済みの入金にタグを付け、収入として表示されることを確認します。そのうえで、一致した行だけを CSV から除きます。支払いをすでに Koinly にインポートしている場合は、重複する CashPilot の行を Koinly で削除します。
+一致した行を CSV から除く前に、Koinly で同期済みの入金にタグを付け、収入として表示されることを確認します。そのうえで、一致した行だけを CSV から除きます。支払いをすでに Koinly にインポートしている場合は、重複する CashPilotClub の行を Koinly で削除します。
 
-Koinly は、PayPal への USD の支払いのような法定通貨の入金に対するタグを受け付けないことがあります。その場合、その行は収入として数えられません。Koinly の収入レポートを確認し、Koinly が法定通貨の収入を含めていない場合は、CashPilot CSV から取ってください。
+Koinly は、PayPal への USD の支払いのような法定通貨の入金に対するタグを受け付けないことがあります。その場合、その行は収入として数えられません。Koinly の収入レポートを確認し、Koinly が法定通貨の収入を含めていない場合は、CashPilotClub CSV から取ってください。
 
-ファイルは、カスタム CSV ファイルとして Koinly のウォレットにインポートします。まだ Koinly のアカウントがない場合は、CashPilot の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録するか(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)、直接 [koinly.io](https://koinly.io) にアクセスしてください。
+ファイルは、カスタム CSV ファイルとして Koinly のウォレットにインポートします。まだ Koinly のアカウントがない場合は、CashPilotClub の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録するか(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)、直接 [koinly.io](https://koinly.io) にアクセスしてください。
 
 ## ほかのツールにインポートする { #import-into-another-tool }
 
@@ -128,7 +128,7 @@ Type を Income に、Location を external に設定します。rotki は、そ
 
 ### Koinly { #koinly }
 
-**Format** (形式)で Koinly の形式を選んでください。[Koinly ファイル](#koinly-file)を参照してください。代わりに CashPilot CSV を手で対応させる場合は、Universal テンプレートの必須の列を使います。
+**Format** (形式)で Koinly の形式を選んでください。[Koinly ファイル](#koinly-file)を参照してください。代わりに CashPilotClub CSV を手で対応させる場合は、Universal テンプレートの必須の列を使います。
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Date は UTC で YYYY-MM-DD HH:mm:ss の形式にします。Received Amount には amount を、Received Currency には coin を設定します。2 つの Sent の欄は空のままにします。値がわかっている場合は、local_value と local_currency を任意の Net Worth Amount と Net Worth Currency に対応させます。必要に応じて、Tag の列に mining または reward を使います。Description と TxHash は任意です。[Koinly Universal テンプレート](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-まだ Koinly のアカウントがない場合は、CashPilot の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録するか(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)、直接 [koinly.io](https://koinly.io) にアクセスしてください。
+まだ Koinly のアカウントがない場合は、CashPilotClub の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録するか(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)、直接 [koinly.io](https://koinly.io) にアクセスしてください。
 
 ### CoinTracking { #cointracking }
 
@@ -151,4 +151,4 @@ Type は場合に応じて Income または Mining に設定します。amount �
 
 まだ CoinTracking のアカウントがない場合は、この登録リンクですべての有料プランが 10% 割引になります:
 https://cointracking.info?ref=G962413
-これは紹介リンクです。CoinTracking は、あなたが支払う額の 20% を CashPilot プロジェクトに支払います。あなたの支払う額が増えることはありません。
+これは紹介リンクです。CoinTracking は、あなたが支払う額の 20% を CashPilotClub プロジェクトに支払います。あなたの支払う額が増えることはありません。

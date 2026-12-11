@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # 작동 방식 { #how-it-works }
 
-CashPilot은 **UI + 워커** 분리 아키텍처를 사용합니다. UI는 Docker를 절대 건드리지 않으며, 모든 컨테이너 작업은 워커를 거칩니다. 이 분리는 핵심 설계 원칙이며, 여러 서버로 된 플릿 관리를 가능하게 하는 요소입니다.
+CashPilotClub은 **UI + 워커** 분리 아키텍처를 사용합니다. UI는 Docker를 절대 건드리지 않으며, 모든 컨테이너 작업은 워커를 거칩니다. 이 분리는 핵심 설계 원칙이며, 여러 서버로 된 플릿 관리를 가능하게 하는 요소입니다.
 
 ## 구성 요소 { #components }
 
 | 구성 요소 | 이미지 | 포트 | Docker 접근 | 용도 |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | 없음 | 웹 대시보드, 수익 수집, 서비스 카탈로그, 자격 증명 저장, 일정 관리 |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy`를 통해 | Docker 컨테이너 수명 주기, 헬스 보고, UI로 보내는 하트비트 |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | 없음 | 웹 대시보드, 수익 수집, 서비스 카탈로그, 자격 증명 저장, 일정 관리 |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy`를 통해 | Docker 컨테이너 수명 주기, 헬스 보고, UI로 보내는 하트비트 |
 
 **독립 실행 모드는 없습니다**. Docker 컨테이너를 실행하는 모든 서버에는 워커가 필요합니다. UI는 순수한 대시보드/스케줄러이므로, Docker가 없는 머신을 포함해 어떤 머신에서든 실행할 수 있습니다.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

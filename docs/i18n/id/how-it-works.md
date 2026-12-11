@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Cara kerja { #how-it-works }
 
-CashPilot memakai arsitektur terpisah **UI + Worker**. UI tidak pernah menyentuh Docker -- semua operasi kontainer berjalan melalui worker. Pemisahan ini adalah prinsip desain inti dan yang memungkinkan pengelolaan armada multi-server.
+CashPilotClub memakai arsitektur terpisah **UI + Worker**. UI tidak pernah menyentuh Docker -- semua operasi kontainer berjalan melalui worker. Pemisahan ini adalah prinsip desain inti dan yang memungkinkan pengelolaan armada multi-server.
 
 ## Komponen { #components }
 
 | Komponen | Image | Port | Akses Docker | Fungsi |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Tidak | Dasbor web, pengumpulan penghasilan, katalog layanan, penyimpanan kredensial, penjadwalan |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Melalui `cashpilot-socket-proxy` | Siklus hidup kontainer Docker, pelaporan kesehatan, sinyal aktif ke UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Tidak | Dasbor web, pengumpulan penghasilan, katalog layanan, penyimpanan kredensial, penjadwalan |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Melalui `cashpilot-socket-proxy` | Siklus hidup kontainer Docker, pelaporan kesehatan, sinyal aktif ke UI |
 
 **Tidak ada mode mandiri**. Setiap server yang menjalankan kontainer Docker memerlukan worker. UI murni dasbor/penjadwal -- UI bisa berjalan di mesin apa pun, termasuk mesin tanpa Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

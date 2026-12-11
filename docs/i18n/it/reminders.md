@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Soldi in attesa: promemoria prima di perdere guadagni { #money-waiting-reminders-before-you-lose-earnings }
 
 Alcuni fornitori si riprendono i soldi che restano fermi troppo a lungo. Un saldo può scadere dopo
 mesi senza attività. Una finestra per riscuotere può chiudersi. Un fornitore può bannare un
 account, smettere di pagare o chiudere mentre il tuo saldo è ancora lì.
-CashPilot legge già quasi tutto ciò che gli serve per vederli arrivare. Il
+CashPilotClub legge già quasi tutto ciò che gli serve per vederli arrivare. Il
 pannello **Money waiting** (Soldi in attesa) sulla dashboard mostra cosa fare ed entro quando, e
 i tuoi canali di notifica ricevono una notifica push prima di ogni scadenza. Un promemoria con una
 data fissa, come una finestra per riscuotere, compare anche nella campanella della dashboard.
 
-CashPilot non riscuote né preleva mai nulla al posto tuo. Ogni promemoria porta
+CashPilotClub non riscuote né preleva mai nulla al posto tuo. Ogni promemoria porta
 alla pagina del fornitore, e sei tu ad agire lì.
 
 ## Di cosa ti avvisa { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu **More** (Altro) della riga la apre.
 | Bitping | Preleva il tuo saldo | 12 mesi dopo l'ultimo prelievo |
 | Salad | Guadagna qualche Reward Point, o spendi il tuo saldo | 12 mesi dopo l'ultima volta che il saldo è cresciuto. Spenderne una parte non azzera il conteggio. |
 
-**Prelievo.** CashPilot ti avvisa quando un saldo raggiunge il minimo del
+**Prelievo.** CashPilotClub ti avvisa quando un saldo raggiunge il minimo del
 fornitore. Questo vale per ogni servizio da cui raccoglie, tranne i servizi che
 pagano da soli. Un saldo deve anche valere almeno 5 $, così un fornitore
 con un minimo di 5 centesimi non ti assilla al primo centesimo. Quando il minimo del
-fornitore è più alto, vale il minimo del fornitore. Quando CashPilot non riesce a
+fornitore è più alto, vale il minimo del fornitore. Quando CashPilotClub non riesce a
 convertire il minimo o il saldo, non mostra nulla. Non presume mai che
 tu possa prelevare.
 
 **Scadenza delle credenziali.** Ricevi una notifica push prima che un token o un cookie salvato scada.
-CashPilot usa la data di scadenza indicata dalla credenziale stessa. Quando non ne indica
-nessuna, CashPilot usa la durata abituale di quel tipo di credenziale, contata
+CashPilotClub usa la data di scadenza indicata dalla credenziale stessa. Quando non ne indica
+nessuna, CashPilotClub usa la durata abituale di quel tipo di credenziale, contata
 dal giorno in cui l'hai salvata. I proprietari la vedono già sotto **Needs attention** (Richiede attenzione),
 con un pulsante **Renew** (Rinnova), quindi il pannello non la ripete. Solo i proprietari ricevono
 dall'API i promemoria sulle credenziali, come per il controllo di integrità delle credenziali.
 Una credenziale che il fornitore ha rifiutato è già nella campanella e ha già avuto la sua notifica push,
 quindi non viene notificata di nuovo.
 
-**Il tuo export annuale dei redditi.** Dal 1° al 31 gennaio, i proprietari ricevono un promemoria per scaricare l’export dei redditi dell’anno solare precedente se CashPilot ha registrato redditi per quell’anno.
+**Il tuo export annuale dei redditi.** Dal 1° al 31 gennaio, i proprietari ricevono un promemoria per scaricare l’export dei redditi dell’anno solare precedente se CashPilotClub ha registrato redditi per quell’anno.
 [Export dei redditi per le tasse](income-export.md#the-yearly-reminder) spiega quando scaricarlo.
 
 ## Quali servizi copre { #which-services-it-covers }
@@ -75,18 +75,18 @@ campanella.
 
 ## Date e "o prima" { #dates-and-or-earlier }
 
-I conteggi di attività partono da ciò che CashPilot ha registrato:
+I conteggi di attività partono da ciò che CashPilotClub ha registrato:
 
 - l'ultima volta che il saldo è cresciuto,
 - l'ultimo pagamento,
 - oppure la prima lettura pari o superiore al minimo.
 
-A volte il conteggio è partito prima della prima lettura di CashPilot. Allora la vera
-scadenza può essere precedente a quella che CashPilot riesce a vedere, e la riga dice
+A volte il conteggio è partito prima della prima lettura di CashPilotClub. Allora la vera
+scadenza può essere precedente a quella che CashPilotClub riesce a vedere, e la riga dice
 "entro il 3 ott 2027 o prima".
 
-CashPilot elimina lo storico dei guadagni dopo 400 giorni, e il conteggio di Honeygain
-dura 730 giorni. Per questo CashPilot salva l'inizio di ogni conteggio la prima volta che
+CashPilotClub elimina lo storico dei guadagni dopo 400 giorni, e il conteggio di Honeygain
+dura 730 giorni. Per questo CashPilotClub salva l'inizio di ogni conteggio la prima volta che
 lo vede, e lo conserva anche quando lo storico che c'era dietro è sparito. Un pagamento azzera
 il conteggio, tranne dove il fornitore conta solo i guadagni. Salad è uno di questi: un
 pagamento che lascia un saldo non azzera i suoi 12 mesi.
@@ -138,9 +138,9 @@ posto in cui compaiono.
   promemoria visto per la prima volta 5 giorni prima del suo giorno di scadenza invia una sola notifica, con 5 giorni rimasti.
 - Le notifiche push aspettano la fine delle ore di silenzio, che vanno dalle 21:00 alle 09:00 a meno che
   tu non le cambi in **Settings** (Impostazioni) > **Notifications** (Notifiche)
-  ([cosa fa ogni scelta](configuration.md#notifications)). CashPilot usa il fuso orario del primo
+  ([cosa fa ogni scelta](configuration.md#notifications)). CashPilotClub usa il fuso orario del primo
   proprietario dalle impostazioni, poi il `TZ` del container, poi UTC.
-  Al primo controllo dopo le ore di silenzio, CashPilot invia l’avviso corrente se il promemoria è ancora attivo. Se le ore di silenzio terminano dopo la data di una scadenza fissa, CashPilot rimuove il promemoria senza inviare la notifica in sospeso.
+  Al primo controllo dopo le ore di silenzio, CashPilotClub invia l’avviso corrente se il promemoria è ancora attivo. Se le ore di silenzio terminano dopo la data di una scadenza fissa, CashPilotClub rimuove il promemoria senza inviare la notifica in sospeso.
 - Quando più di 3 notifiche push sono dovute nello stesso momento, ricevi invece un solo riepilogo. Questo
   succede il giorno in cui aggiorni, quando ogni saldo oltre il suo minimo compare
   tutto insieme.
@@ -155,7 +155,7 @@ posto in cui compaiono.
 
 Le regole stanno nel file YAML di ogni servizio, sotto `obligations:`.
 `services/_schema.yml` documenta i campi. Aggiungi una regola solo quando i
-termini o la documentazione del fornitore la dichiarano, e quando CashPilot può vedere il segnale da cui
+termini o la documentazione del fornitore la dichiarano, e quando CashPilotClub può vedere il segnale da cui
 dipende. Il link di una regola deve stare sul dominio del servizio stesso, perché esistono siti di
 riscossione falsi proprio per questi servizi. La CI fallisce su una regola non valida, e
 su una regola con data scaduta da più di 30 giorni.

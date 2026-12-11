@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # 仕組み { #how-it-works }
 
-CashPilot は **UI とワーカー** に分けたアーキテクチャを採用しています。UI は Docker にまったく触れません。コンテナの操作はすべてワーカーを通じて行われます。この分離は設計の中心となる原則であり、複数サーバーのフリート管理を可能にしているものです。
+CashPilotClub は **UI とワーカー** に分けたアーキテクチャを採用しています。UI は Docker にまったく触れません。コンテナの操作はすべてワーカーを通じて行われます。この分離は設計の中心となる原則であり、複数サーバーのフリート管理を可能にしているものです。
 
 ## コンポーネント { #components }
 
 | コンポーネント | イメージ | ポート | Docker へのアクセス | 役割 |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | なし | Web ダッシュボード、収益の収集、サービスカタログ、認証情報の保管、スケジュール |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy` 経由 | Docker コンテナのライフサイクル、正常性の報告、UI へのハートビート |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | なし | Web ダッシュボード、収益の収集、サービスカタログ、認証情報の保管、スケジュール |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | `cashpilot-socket-proxy` 経由 | Docker コンテナのライフサイクル、正常性の報告、UI へのハートビート |
 
 **スタンドアロンモードはありません**。Docker コンテナを動かすすべてのサーバーにワーカーが必要です。UI は純粋なダッシュボード兼スケジューラーで、Docker のないマシンを含め、どのマシンでも動かせます。
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

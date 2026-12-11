@@ -1,17 +1,17 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # Pindah dari CashFactory { #moving-from-cashfactory }
 
-CashPilot dapat membaca `.env` milik CashFactory dan membawa login layanan Anda, sehingga
-Anda tidak perlu mengetiknya lagi. Anda memeriksa semuanya sebelum CashPilot menyimpannya.
+CashPilotClub dapat membaca `.env` milik CashFactory dan membawa login layanan Anda, sehingga
+Anda tidak perlu mengetiknya lagi. Anda memeriksa semuanya sebelum CashPilotClub menyimpannya.
 
 ## Sebelum Anda mulai { #before-you-start }
 
-Anda memerlukan akun pemilik CashPilot dan setidaknya satu worker CashPilot.
+Anda memerlukan akun pemilik CashPilotClub dan setidaknya satu worker CashPilotClub.
 
 Hentikan CashFactory di sebuah mesin sebelum Anda menerapkan layanan yang sama di sana dari
-CashPilot. Dua salinan di balik satu koneksi menghasilkan sebagai satu, dan id perangkat EarnApp
+CashPilotClub. Dua salinan di balik satu koneksi menghasilkan sebagai satu, dan id perangkat EarnApp
 yang sama tidak boleh berjalan dua kali. Jalankan `docker compose down` di folder
 CashFactory.
 [File compose](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml)-nya
@@ -25,7 +25,7 @@ Gunakan file `.env` di folder CashFactory Anda, yang Anda isi berdasarkan
 [contohnya](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env).
 
 Docker Compose membaca file itu, dan mengekspansi `$` dalam nilai yang tidak berada di dalam
-tanda kutip tunggal. Nilai seperti itu tidak sama dengan yang tampak di file, sehingga CashPilot meminta
+tanda kutip tunggal. Nilai seperti itu tidak sama dengan yang tampak di file, sehingga CashPilotClub meminta
 Anda mengetik ulang alih-alih menebak.
 
 ## Cara mengimpor { #how-to-import }
@@ -40,7 +40,7 @@ Anda mengetik ulang alih-alih menebak.
 
 ## Apa yang terbawa { #what-comes-over }
 
-| Aplikasi CashFactory | Kunci yang dibaca | Layanan CashPilot | Apa yang terbawa |
+| Aplikasi CashFactory | Kunci yang dibaca | Layanan CashPilotClub | Apa yang terbawa |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | id perangkat, sehingga perangkat yang sudah Anda tautkan tetap menghasilkan |
 | `honeygain` | `HONEYGAIN_EMAIL`, `HONEYGAIN_PASSWD` | Honeygain | email, kata sandi |
@@ -59,19 +59,19 @@ tabel.
 
 ## Apa yang tidak pernah terbawa { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot menamai setiap perangkat sesuai worker tempatnya berjalan, sehingga
+- **`DEVICE_NAME`.** CashPilotClub menamai setiap perangkat sesuai worker tempatnya berjalan, sehingga
   dua worker tidak pernah melaporkan nama yang sama. Perangkat lama Anda tetap tercantum sebagai
   offline di dasbor setiap penyedia sampai Anda menghapusnya di sana.
 - **Bitping.** CashFactory menyimpan login Bitping di volume Docker, bukan di
   `.env`, sehingga impor tidak punya apa pun untuk dibaca dan tidak menampilkan baris Bitping. Ketik
   login itu di formulir penerapan Bitping.
-- **Portainer dan Watchtower.** CashPilot mengelola dan memperbarui kontainernya
+- **Portainer dan Watchtower.** CashPilotClub mengelola dan memperbarui kontainernya
   sendiri.
 
 ## Pelacakan penghasilan { #earnings-tracking }
 
 Untuk Honeygain dan IPRoyal Pawns, login kontainer juga merupakan login akun,
-sehingga CashPilot juga mengisi kredensial penghasilannya, kecuali Anda sudah menyetelnya
+sehingga CashPilotClub juga mengisi kredensial penghasilannya, kecuali Anda sudah menyetelnya
 di **Settings** (Pengaturan). Untuk setiap layanan lain, tambahkan login penghasilan di
 **Settings > Earnings collection** (Pengaturan > Pengumpulan penghasilan).
 
@@ -79,7 +79,7 @@ di **Settings** (Pengaturan). Untuk setiap layanan lain, tambahkan login penghas
 
 - Tidak ada isi file yang dijalankan atau diekspansi, dan tidak ada alamat di dalamnya yang diambil.
 - File dibaca sekali dan tidak disimpan. Apa yang Anda simpan disimpan dalam keadaan terenkripsi, seperti
-  setiap kredensial lain di CashPilot.
+  setiap kredensial lain di CashPilotClub.
 - Rahasia hanya ditampilkan sebagai "set" (disetel) di halaman.
 - Impor yang tersimpan tetap ada di halaman impor sampai Anda menekan **Forget** (Lupakan), sehingga Anda dapat
   menerapkannya ke lebih banyak worker nanti.
