@@ -11696,8 +11696,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "在部署前先为您计划运行的提供商创建账号。按实测适配度与安全性排序，绝不按佣金排序。",
-    "source": "30827e7ed244"
+    "text": "在部署前先为您计划运行的提供商创建账号。",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "注册",

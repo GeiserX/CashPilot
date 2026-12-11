@@ -11696,8 +11696,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Gumawa ng mga account sa mga provider na balak mong patakbuhin bago mag-deploy. Nakaayos ayon sa nasukat na akma at kaligtasan, hindi kailanman sa komisyon.",
-    "source": "30827e7ed244"
+    "text": "Gumawa ng mga account sa mga provider na balak mong patakbuhin bago mag-deploy.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Mag-sign Up",
