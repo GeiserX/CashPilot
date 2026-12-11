@@ -326,8 +326,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Mesmo local → encontre <code>XSRF-TOKEN</code> → copie o Value dele (opcional)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "Os ganhos variam conforme a localização ($2-50/mês). Sem imagem Docker. É necessário o app para desktop ou o app Android."
-  source: "9c8718533f05"
+  text: "Os ganhos variam conforme a localização. Sem imagem Docker. É necessário o app para desktop ou o app Android."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
@@ -401,8 +401,8 @@ clore-ai.short_description:
   text: "Marketplace de GPUs - alugue GPUs NVIDIA, com pagamento em CLORE, BTC ou stablecoins em dólar"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Paga apenas pelos minutos alugados, ao preço que você definir. O topo da faixa, $490, é o teto da própria Clore para uma RTX 4090 anunciada por minuto ('up to ~$490/month'); placas menores ganham menos e uma placa ociosa não ganha nada. A Clore fica com 5% (sob demanda) ou 1.25% (spot) de cada aluguel, mais 15% quando o locatário paga em BTC, USDT ou USDC em vez de CLORE."
-  source: "d13b02266fce"
+  text: "Paga apenas pelos minutos alugados, ao preço que você definir. O topo da faixa é o teto da própria Clore para uma RTX 4090 anunciada por minuto; placas menores ganham menos e uma placa ociosa não ganha nada. A Clore fica com 5% (sob demanda) ou 1.25% (spot) de cada aluguel, mais 15% quando o locatário paga em BTC, USDT ou USDC em vez de CLORE."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -455,8 +455,8 @@ clore-ai.rating.cons.2.text:
   text: "Os pagamentos são só em cripto (CLORE, BTC, USDT ou USDC), e a Clore fica com 15% a mais de um aluguel que o locatário paga em BTC, USDT ou USDC, a menos que o host bloqueie CLORE para reduzir isso."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Um host recebe apenas pelos minutos alugados, e o valor da Clore para uma RTX 4090 é um teto (\"up to ~$490/month\") para uma única placa."
-  source: "7c9e0446e764"
+  text: "Um host recebe apenas pelos minutos alugados, e os ganhos que a Clore informa para uma RTX 4090 são um teto para uma única placa."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "O uso básico não exige KYC, mas a Clore pode pedir verificação de identidade para saques grandes ou casos de compliance."
   source: "273c4f99bf2e"
@@ -917,8 +917,8 @@ grass.disclosure.account_rules:
   text: "Somente IPs residenciais; a Grass distribui recompensas por meio de airdrops periódicos baseados em épocas, em vez de saques contínuos, e as alocações da Stage 2 não resgatadas expiram em 22 de janeiro de 2027."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "As recompensas vêm apenas por meio de temporadas de airdrop. Operadores de nó de longa data relataram estimativas da temporada 2 na faixa de um dígito a poucas dezenas de dólares."
-  source: "ebf2e9c97963"
+  text: "As recompensas vêm apenas por meio de temporadas de airdrop. Operadores de nó de longa data relataram estimativas pequenas da temporada 2."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "O primeiro airdrop gerou reclamações pelas pequenas recompensas por ponto, diluídas entre mais de dois milhões de usuários."
   source: "9ff2dd4985d5"
@@ -953,8 +953,8 @@ grass.rating.pros.3.text:
   text: "A Grass OpCo Ltd. é a entidade jurídica identificada do app."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "A Helium é uma rede sem fio descentralizada já consolidada. Começou com hotspots LoRaWAN e agora se expandiu para o 5G. Requer hardware dedicado ($500+). Ganha tokens HNT/MOBILE. O retorno sobre o investimento caiu muito - em geral $4-8/mês.\n"
-  source: "18a56f04dce4"
+  text: "A Helium é uma rede sem fio descentralizada já consolidada. Começou com hotspots LoRaWAN e agora se expandiu para o 5G. Requer hardware dedicado ($500+). Ganha tokens HNT/MOBILE. O retorno sobre o investimento caiu muito.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Rede sem fio descentralizada - requer hardware, tokens HNT"
   source: "d0736e0a0920"
@@ -1256,8 +1256,8 @@ ionet.short_description:
   text: "Rede descentralizada de GPUs para IA - requer GPU NVIDIA"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "Requer GPU NVIDIA com 8GB+ de VRAM. Afirmações de $500-1000/mês para uma RTX 4090 (provavelmente menos na prática)."
-  source: "758e456cefa1"
+  text: "Requer GPU NVIDIA com 8GB+ de VRAM. Os ganhos afirmados para uma RTX 4090 provavelmente são maiores do que ela ganha na prática."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Por época (epoch)"
   source: "75743e03bad2"
@@ -2393,8 +2393,8 @@ nodle.referral.bonus.referrer:
   text: "Uma recompensa em NODL para cada novo usuário ativo que entrar pelo convite (a Nodle não publica o valor)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Um avaliador relata cerca de $3 ganhos em três a quatro anos; outros relatam uma queda forte nos ganhos diários."
-  source: "70cce6bcf8bc"
+  text: "Um avaliador relata ter ganhado muito pouco em três a quatro anos; outros relatam uma queda forte nos ganhos diários."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "As recompensas são pagas apenas em tokens NODL. Resgatar recompensas pendentes exige um pouco de NODL disponível para pagar a taxa."
   source: "d8598fdc3244"
@@ -2414,14 +2414,14 @@ nodle.rating.pros.0.text:
   text: "A configuração de recompensas do app exige criar uma carteira. O fluxo documentado não menciona nenhuma verificação de identidade."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "A Nosana é um marketplace descentralizado de computação em GPU construído na Solana. Ela conecta donos de GPUs à demanda de cargas de trabalho de IA e paga em tokens NOS. Uma RTX 3060 ganha aproximadamente $0.048/h. A plataforma se concentra em cargas de trabalho de inferência de IA e usa a blockchain Solana para agendar trabalhos e liquidar pagamentos. Os nós rodam cargas de trabalho em contêineres pela Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "A Nosana é um marketplace descentralizado de computação em GPU construído na Solana. Ela conecta donos de GPUs à demanda de cargas de trabalho de IA e paga em tokens NOS. A plataforma se concentra em cargas de trabalho de inferência de IA e usa a blockchain Solana para agendar trabalhos e liquidar pagamentos. Os nós rodam cargas de trabalho em contêineres pela Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
   text: "Computação em GPU na Solana - tokens NOS"
   source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/h; GPUs mais potentes ganham mais. Os ganhos dependem da disponibilidade de trabalhos e do modelo da GPU. Requer GPU NVIDIA, Linux, Docker e a Nosana CLI. Pagamentos no token NOS na Solana."
-  source: "77a9ba8e9b73"
+  text: "GPUs mais potentes ganham mais. Os ganhos dependem da disponibilidade de trabalhos e do modelo da GPU. Requer GPU NVIDIA, Linux, Docker e a Nosana CLI. Pagamentos no token NOS na Solana."
+  source: "86aaa13b7c21"
 nosana.payment.frequency:
   text: "A cada trabalho concluído"
   source: "4d299a0eeedb"
@@ -3113,8 +3113,8 @@ salad.short_description:
   text: "Compartilhamento de GPU para IA - apenas Windows, pagamento em vale-presente ou dinheiro"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "Os ganhos dependem do modelo da GPU e da disponibilidade de trabalho. RTX 3060 ~$1-3/dia. Apenas Windows. App nativo, sem suporte a Docker. Pode ser trocado por vales-presente, jogos ou PayPal."
-  source: "7d2dd00d66b6"
+  text: "Os ganhos dependem do modelo da GPU e da disponibilidade de trabalho. Apenas Windows. App nativo, sem suporte a Docker. Pode ser trocado por vales-presente, jogos ou PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
@@ -3377,8 +3377,8 @@ srbminer-multi.docker.runtime_reason:
   text: "O gVisor não consegue repassar a GPU para ele."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Estimativa bruta, antes da eletricidade. Em 2026-11-25, o hashrate.no estimou cerca de $2.45 por dia no Pearl para uma RTX 4070 consumindo cerca de 142 W. Nós não medimos isso. O Pearl é uma moeda nova, e o preço e a dificuldade dele mudam rápido. Confira o consumo da sua GPU e o preço da sua eletricidade para ver se compensa."
-  source: "e7b856e43825"
+  text: "Estimativa bruta, antes da eletricidade. Nós não medimos isso. O Pearl é uma moeda nova, e o preço e a dificuldade dele mudam rápido. Confira o consumo da sua GPU e o preço da sua eletricidade para ver se compensa."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3611,8 +3611,8 @@ supportxmr.rating.pros.0.text:
   text: "A configuração do SupportXMR pede um endereço de pagamento Monero como nome de usuário de mineração."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "O Swarm é uma rede descentralizada de armazenamento e distribuição de conteúdo na Gnosis Chain. Rode o nó completo oficial Bee do Ethereum Swarm para guardar fragmentos criptografados e participar das rodadas de redistribuição de armazenamento em troca de recompensas em xBZZ. Você precisa fornecer um endpoint RPC da Gnosis Chain e fazer stake de pelo menos 10 xBZZ (não reembolsáveis) antes que o nó possa ganhar, e manter um pouco de xDAI na carteira do nó para pagar o gas. No relatório State of the Network do Swarm de julho de 2026, os nós ativos com stake tiveram média de 11.14 xBZZ por mês (menos de $1/mês nos preços observados)."
-  source: "c4129baebce2"
+  text: "O Swarm é uma rede descentralizada de armazenamento e distribuição de conteúdo na Gnosis Chain. Rode o nó completo oficial Bee do Ethereum Swarm para guardar fragmentos criptografados e participar das rodadas de redistribuição de armazenamento em troca de recompensas em xBZZ. Você precisa fornecer um endpoint RPC da Gnosis Chain e fazer stake de pelo menos 10 xBZZ (não reembolsáveis) antes que o nó possa ganhar, e manter um pouco de xDAI na carteira do nó para pagar o gas."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Nó de armazenamento Ethereum Swarm Bee: imagem Docker oficial, ganhe xBZZ na Gnosis Chain"
   source: "c9850d1746b0"
@@ -3677,8 +3677,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "O keystore criptografado Ethereum/Gnosis do nó, o estado do chequebook e o armazenamento local de fragmentos. Perder o keystore significa perder o acesso à carteira do nó, ao chequebook e aos xBZZ em stake."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "No relatório State of the Network do Swarm de julho de 2026, os nós ativos com stake tiveram média de 11.14 xBZZ por mês (menos de $1/mês nos preços observados). As recompensas são ganhas em rodadas probabilísticas de redistribuição de armazenamento e exigem um stake não reembolsável de 10 xBZZ."
-  source: "316aa61783bc"
+  text: "As recompensas são ganhas em rodadas probabilísticas de redistribuição de armazenamento e exigem um stake não reembolsável de 10 xBZZ. O valor delas em dólares varia com o preço do xBZZ."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Sob solicitação (rodadas de redistribuição)"
   source: "2c4965eaa578"
@@ -3941,8 +3941,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Somente cripto ou transferência bancária a partir de $1.000; o PayPal acabou, e uma solicitação paga apenas dólares inteiros."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Quatro avaliadores do Trustpilot de 2023 a 2025 relatam ganhos muito lentos, como um centavo por dia em quatro dispositivos, ou quase dois anos para chegar a $10."
-  source: "16701da2a495"
+  text: "Quatro avaliadores do Trustpilot de 2023 a 2025 relatam ganhos muito lentos, um deles em quatro dispositivos."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Os termos permitem que o Traffmonetizer suspenda contas e cancele os ganhos acumulados se suspeitar que as informações da conta são imprecisas."
   source: "9c1973b88b5e"
@@ -3992,8 +3992,8 @@ unmineable.docker.env.WALLET.description:
   text: "O seu endereço público para essa moeda. Moedas que exigem memo ou tag não são suportadas."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Estimativa bruta antes da eletricidade, paga na sua moeda pela taxa de conversão da unMineable. Em 2026-11-25, 1 kH/s de RandomX valia cerca de $1 por mês. Uma CPU de desktop usando metade dos threads pode consumir de 30 a 50 W a mais. Confira o seu uso real e o preço da sua eletricidade para ver se compensa."
-  source: "cfe83489865c"
+  text: "Estimativa bruta antes da eletricidade, paga na sua moeda pela taxa de conversão da unMineable. Os ganhos crescem com o seu hashrate de RandomX. Uma CPU de desktop usando metade dos threads pode consumir de 30 a 50 W a mais. Confira o seu uso real e o preço da sua eletricidade para ver se compensa."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "Definido por moeda pela unMineable (0.03 XMR em 2026-11-26)"
   source: "490f58bdea80"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "A URnetwork paga a taxa de rede quando resgata em seu nome as recompensas do settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "A Vast.ai é um marketplace de nuvem de GPUs onde você aluga a sua GPU NVIDIA para pesquisadores e desenvolvedores de IA/ML. É uma plataforma nativa em Docker na qual você define os seus próprios preços por hora. Uma RTX 3090 costuma ganhar $0.20-0.40/h quando alugada. Requer uma GPU NVIDIA com drivers recentes e uma conexão de internet estável. A receita depende muito do modelo da GPU, da estratégia de preços e da demanda do mercado.\n"
-  source: "27599d9c6362"
+  text: "A Vast.ai é um marketplace de nuvem de GPUs onde você aluga a sua GPU NVIDIA para pesquisadores e desenvolvedores de IA/ML. É uma plataforma nativa em Docker na qual você define os seus próprios preços por hora. A sua GPU só ganha enquanto está alugada. Requer uma GPU NVIDIA com drivers recentes e uma conexão de internet estável. A receita depende muito do modelo da GPU, da estratégia de preços e da demanda do mercado.\n"
+  source: "db5da7a9492b"
 vast-ai.short_description:
   text: "Marketplace de GPUs - defina os seus próprios preços"
   source: "ed7c99e3703b"
@@ -4181,8 +4181,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Chave de API de host da Vast.ai, obtida no painel"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/h, RTX 4090 ~$0.40-0.80/h quando alugadas. A taxa de utilização varia. Requer GPU NVIDIA, host Linux, Docker e nvidia-container-toolkit. Defina os seus próprios preços."
-  source: "feb21f77d17e"
+  text: "Uma GPU só ganha enquanto está alugada, e uma RTX 4090 ganha mais do que uma RTX 3090. A taxa de utilização varia. Requer GPU NVIDIA, host Linux, Docker e nvidia-container-toolkit. Defina os seus próprios preços."
+  source: "d8dd6846420f"
 vast-ai.payment.frequency:
   text: "Semanal (às sextas-feiras)"
   source: "08d2916f2ff6"
@@ -4307,8 +4307,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "Modo RandomX"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Estimativa bruta, antes da eletricidade. Em 2026-11-25, 1 kH/s valia cerca de $1 por mês, com o preço do XMR e a dificuldade da rede observados. Uma CPU de desktop usando metade dos threads pode consumir de 30 a 50 W a mais. Confira o seu uso real e o preço da sua eletricidade para ver se compensa."
-  source: "917ca0ef4712"
+  text: "Estimativa bruta, antes da eletricidade. Os ganhos crescem com o seu hashrate e variam com o preço do XMR e a dificuldade da rede. Uma CPU de desktop usando metade dos threads pode consumir de 30 a 50 W a mais. Confira o seu uso real e o preço da sua eletricidade para ver se compensa."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, depois que você reduzir)"
   source: "69f37901c92d"
@@ -4379,8 +4379,8 @@ antgain.docker.setup:
   text: "Copie a chave de API em Account Settings no painel do AntGain. Cada máquina precisa do seu próprio volume: o AntGain diz para nunca copiar os dados de um nó nem o volume Docker dele para outro dispositivo ativo. O CashPilotClub define ANTGAIN_DOCKER_AUTO_UPDATE como 0, então o contêiner não substitui o cliente fixado ao iniciar. O AntGain ainda pode atualizar o cliente em execução."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "O AntGain não publica nenhuma taxa por GB nem nenhum valor de ganhos. Ele diz que o tráfego exibido não é um valor em dinheiro, que os ganhos dependem da demanda e do tráfego registrado, e que um nó conectado pode passar períodos sem tráfego. O teto de $1 é um valor provisório cauteloso, não uma medição. Ainda não medido na nossa própria frota."
-  source: "060304ac1151"
+  text: "O AntGain não publica nenhuma taxa por GB nem nenhum valor de ganhos. Ele diz que o tráfego exibido não é um valor em dinheiro, que os ganhos dependem da demanda e do tráfego registrado, e que um nó conectado pode passar períodos sem tráfego. O topo da faixa é um valor provisório cauteloso, não uma medição. Ainda não medido na nossa própria frota."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
@@ -4463,8 +4463,8 @@ kryptex-etc.docker.runtime_reason:
   text: "O gVisor não consegue repassar a GPU para ele."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Estimativa nossa, não um número da Kryptex, sem contar a energia. Em 2026-12-09 a rede ETC rodava a cerca de 151 TH/s, um bloco pagava 1.6384 ETC a cada 13.75 segundos, aproximadamente, e o ETC era negociado a cerca de $4.66. Uma placa de 60 MH/s ganhava então cerca de 0.004 ETC por dia, cerca de $0.02, ou cerca de $0.57 em 30 dias, antes da taxa de pool de 1% e da taxa de minerador de 0.65%. Os ganhos crescem com o hashrate, então $1 por mês exige cerca de 100 MH/s. A Kryptex diz que minerar ETC com GPU é inútil por causa da alta dificuldade da rede. A energia normalmente vai custar mais do que as moedas ganhas."
-  source: "723d2082cb17"
+  text: "Os ganhos crescem com o hashrate e variam com o preço do ETC e a dificuldade da rede. A taxa de pool de 1% e a taxa de minerador de 0.65% são descontadas deles. A Kryptex diz que minerar ETC com GPU é inútil por causa da alta dificuldade da rede. A energia normalmente vai custar mais do que as moedas ganhas."
+  source: "c6d060020bd6"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC via Lightning (outros métodos variam)"
   source: "134616d8ae98"
@@ -4556,8 +4556,8 @@ trees-app.short_description:
   text: "Ainda não comprovado. App de compartilhamento de banda - $0.10/GB no desktop, mínimo de $5 via Tremendous"
   source: "ee2b4bdf3c23"
 trees-app.earnings.notes:
-  text: "A central de ajuda informa $0.10 por GB compartilhado em um desktop e diz que os ganhos dependem da velocidade da internet e da demanda na sua região. $3 por mês equivalem a 30 GB nessa taxa. O llms.txt do site afirma $10-30 por mês por dispositivo, o que exige 100-300 GB por mês na taxa publicada. Não medido na nossa própria frota. Alguns avaliadores do Google Play relatam mais do que esse teto, como $7 em um mês, mas os números deles podem incluir o bônus de cadastro de $2 e ganhos com indicações."
-  source: "10851ce5b7a4"
+  text: "A central de ajuda informa $0.10 por GB compartilhado em um desktop e diz que os ganhos dependem da velocidade da internet e da demanda na sua região, então o que um dispositivo ganha depende de quantos GB ele compartilha. Não medido na nossa própria frota. Os ganhos que avaliadores do Google Play relatam podem incluir o bônus de cadastro de $2 e ganhos com indicações."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
@@ -4616,8 +4616,8 @@ trees-app.rating.cons.8.text:
   text: "A política de privacidade lista dados de documento de identidade oficial e verificação de listas de sanções quando exigido."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "O llms.txt do site afirma $10-30 por mês por dispositivo. Com os $0.10/GB da central de ajuda, isso exige 100-300 GB compartilhados por mês."
-  source: "8aeacd01f0d0"
+  text: "O llms.txt do site afirma um valor de ganhos mensais por dispositivo que exige 100-300 GB compartilhados por mês com os $0.10/GB da central de ajuda."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Vários avaliadores do Google Play dizem que os ganhos caem muito depois do primeiro resgate ou perto do mínimo de $5."
   source: "d6ad2f615282"
@@ -4625,8 +4625,8 @@ trees-app.rating.cons.11.text:
   text: "O domínio trees.app foi registrado em março de 2025."
   source: "f1510b733294"
 trees-app.rating.pros.0.text:
-  text: "Vários avaliadores do Google Play dizem que fizeram resgates entre julho e dezembro de 2026, por exemplo \"já resgatei 7 dólares em um mês\" (2 de novembro) e \"ganhei $5 em três dias e resgatei\" (18 de julho)."
-  source: "1ea300be239d"
+  text: "Vários avaliadores do Google Play dizem que fizeram resgates entre julho e dezembro de 2026, por exemplo em avaliações de 18 de julho e 2 de novembro."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Os resgates começam em $5 e podem ir para PayPal, uma conta bancária ou vales-presente."
   source: "d61def561fa0"

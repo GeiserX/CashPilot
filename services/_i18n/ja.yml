@@ -326,8 +326,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "同じ場所 → <code>XSRF-TOKEN</code> を探す → その Value をコピーします(任意)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "収益は所在地によって異なります($2-50/月)。Docker イメージはありません。デスクトップアプリまたは Android アプリが必要です。"
-  source: "9c8718533f05"
+  text: "収益は所在地によって異なります。Docker イメージはありません。デスクトップアプリまたは Android アプリが必要です。"
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -401,8 +401,8 @@ clore-ai.short_description:
   text: "GPU マーケットプレイス - NVIDIA GPU を貸し出し、CLORE、BTC、USD ステーブルコインで支払い"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "支払いは貸し出された分数に対してのみで、価格は自分で設定します。範囲の上限である $490 は、分単位で出品した RTX 4090 1 枚について Clore 自身が示す上限です('up to ~$490/month')。それより小さいカードは収益が少なく、使われていないカードは何も稼ぎません。Clore は各レンタルの 5%(オンデマンド)または 1.25%(スポット)を取り、借り手が CLORE ではなく BTC、USDT、USDC で支払う場合はさらに 15% を取ります。"
-  source: "d13b02266fce"
+  text: "支払いは貸し出された分数に対してのみで、価格は自分で設定します。範囲の上限は、分単位で出品した RTX 4090 1 枚について Clore 自身が示す上限です。それより小さいカードは収益が少なく、使われていないカードは何も稼ぎません。Clore は各レンタルの 5%(オンデマンド)または 1.25%(スポット)を取り、借り手が CLORE ではなく BTC、USDT、USDC で支払う場合はさらに 15% を取ります。"
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -455,8 +455,8 @@ clore-ai.rating.cons.2.text:
   text: "支払いは暗号資産のみ(CLORE、BTC、USDT、USDC)です。借り手が BTC、USDT、USDC で支払ったレンタルについて、Clore はさらに 15% を取ります。ホストが CLORE をロックすればこれを減らせます。"
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "ホストに支払われるのは貸し出された分数だけで、RTX 4090 について Clore が示す金額は、カード 1 枚あたりの上限(\"up to ~$490/month\")です。"
-  source: "7c9e0446e764"
+  text: "ホストに支払われるのは貸し出された分数だけで、RTX 4090 について Clore が示す収益は、カード 1 枚あたりの上限です。"
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "通常の利用に KYC は不要ですが、高額の出金やコンプライアンス上の理由で、Clore が本人確認を求めることがあります。"
   source: "273c4f99bf2e"
@@ -917,8 +917,8 @@ grass.disclosure.account_rules:
   text: "住宅用 IP のみです。Grass は報酬を随時の出金ではなく、エポック単位の定期的なエアドロップで配布します。受け取られていない Stage 2 の割り当ては 2027 年 1 月 22 日に失効します。"
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "報酬はエアドロップのシーズンでしか届きません。長期のノード運営者は、シーズン 2 の見込み額を 1 桁から 2 桁前半のドルと報告しています。"
-  source: "ebf2e9c97963"
+  text: "報酬はエアドロップのシーズンでしか届きません。長期のノード運営者は、シーズン 2 の見込み額は少額だったと報告しています。"
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "最初のエアドロップは、200 万人を超えるユーザーに分散されたことでポイントあたりの報酬が少なく、反発を招きました。"
   source: "9ff2dd4985d5"
@@ -953,8 +953,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. がアプリの法人として明記されています。"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium は定評のある分散型ワイヤレスネットワークです。当初は LoRaWAN ホットスポットでしたが、現在は 5G にも広がっています。専用のハードウェア($500+)が必要です。HNT/MOBILE トークンを獲得します。ROI は大きく下がっており、一般的には $4-8/月です。\n"
-  source: "18a56f04dce4"
+  text: "Helium は定評のある分散型ワイヤレスネットワークです。当初は LoRaWAN ホットスポットでしたが、現在は 5G にも広がっています。専用のハードウェア($500+)が必要です。HNT/MOBILE トークンを獲得します。ROI は大きく下がっています。\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "分散型ワイヤレスネットワーク - ハードウェアが必要、HNT トークン"
   source: "d0736e0a0920"
@@ -1256,8 +1256,8 @@ ionet.short_description:
   text: "AI 向け分散型 GPU ネットワーク - NVIDIA GPU が必要"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "8GB+ VRAM の NVIDIA GPU が必要です。RTX 4090 で $500-1000/月とされています(実際にはおそらくもっと少ないです)。"
-  source: "758e456cefa1"
+  text: "8GB+ VRAM の NVIDIA GPU が必要です。RTX 4090 についてうたわれている収益は、実際に稼げる額よりおそらく多いです。"
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "エポックごと"
   source: "75743e03bad2"
@@ -2393,8 +2393,8 @@ nodle.referral.bonus.referrer:
   text: "招待から参加した新しいアクティブユーザー 1 人ごとに NODL の報酬(Nodle は金額を公表していません)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "あるレビューでは、3 年から 4 年で約 $3 の収益だったと報告されています。日々の収益が大きく減ったという報告もあります。"
-  source: "70cce6bcf8bc"
+  text: "あるレビューでは、3 年から 4 年でごくわずかな収益しかなかったと報告されています。日々の収益が大きく減ったという報告もあります。"
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "報酬は NODL トークンのみです。保留中の報酬を受け取るには、手数料の支払いに使える NODL が少し必要です。"
   source: "d8598fdc3244"
@@ -2414,14 +2414,14 @@ nodle.rating.pros.0.text:
   text: "アプリで報酬を設定するにはウォレットの作成が必要です。文書化された手順には本人確認の記載がありません。"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana は Solana 上に構築された分散型の GPU コンピュートマーケットプレイスです。GPU の所有者と AI ワークロードの需要を結び付け、NOS トークンで支払います。RTX 3060 の収益は約 $0.048/時間です。このプラットフォームは AI 推論のワークロードに注力しており、ジョブのスケジューリングと支払いの精算に Solana ブロックチェーンを使います。ノードは Nosana CLI でコンテナ化されたワークロードを実行します。\n"
-  source: "6767fa2885ea"
+  text: "Nosana は Solana 上に構築された分散型の GPU コンピュートマーケットプレイスです。GPU の所有者と AI ワークロードの需要を結び付け、NOS トークンで支払います。このプラットフォームは AI 推論のワークロードに注力しており、ジョブのスケジューリングと支払いの精算に Solana ブロックチェーンを使います。ノードは Nosana CLI でコンテナ化されたワークロードを実行します。\n"
+  source: "901fa66ae41f"
 nosana.short_description:
   text: "Solana 上の GPU コンピュート - NOS トークン"
   source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/時間で、上位の GPU ほど多く稼ぎます。収益はジョブの有無と GPU のモデルによって決まります。NVIDIA GPU、Linux、Docker、Nosana CLI が必要です。支払いは Solana 上の NOS トークンです。"
-  source: "77a9ba8e9b73"
+  text: "上位の GPU ほど多く稼ぎます。収益はジョブの有無と GPU のモデルによって決まります。NVIDIA GPU、Linux、Docker、Nosana CLI が必要です。支払いは Solana 上の NOS トークンです。"
+  source: "86aaa13b7c21"
 nosana.payment.frequency:
   text: "ジョブ完了ごと"
   source: "4d299a0eeedb"
@@ -3113,8 +3113,8 @@ salad.short_description:
   text: "AI 向け GPU 共有 - Windows のみ、ギフトカードまたは現金で支払い"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "収益は GPU のモデルと仕事の有無によって決まります。RTX 3060 で ~$1-3/日です。Windows のみです。ネイティブアプリで、Docker には対応していません。ギフトカード、ゲーム、PayPal に交換できます。"
-  source: "7d2dd00d66b6"
+  text: "収益は GPU のモデルと仕事の有無によって決まります。Windows のみです。ネイティブアプリで、Docker には対応していません。ギフトカード、ゲーム、PayPal に交換できます。"
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -3377,8 +3377,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor では GPU をこのサービスに渡せません。"
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "電気代を引く前の総額の見積もりです。2026-11-25 に hashrate.no は、消費電力約 142 W の RTX 4070 で、Pearl なら 1 日約 $2.45 と見積もっていました。私たちは測定していません。Pearl は新しいコインで、価格と難易度は急速に変わります。採算が取れるか判断するには、GPU の消費電力と電気料金を確認してください。"
-  source: "e7b856e43825"
+  text: "電気代を引く前の総額の見積もりです。私たちは測定していません。Pearl は新しいコインで、価格と難易度は急速に変わります。採算が取れるか判断するには、GPU の消費電力と電気料金を確認してください。"
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL(HeroMiners)"
   source: "4b77c18046d5"
@@ -3611,8 +3611,8 @@ supportxmr.rating.pros.0.text:
   text: "SupportXMR のセットアップでは、マイニングのユーザー名として Monero の支払い先アドレスを求められます。"
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm は Gnosis Chain 上の分散型ストレージ兼コンテンツ配信ネットワークです。Ethereum Swarm の公式 Bee フルノードを動かし、暗号化されたチャンクを保存して、xBZZ の報酬を得るストレージ再分配ラウンドに参加します。ノードが稼げるようになる前に、Gnosis Chain の RPC エンドポイントを用意し、最低 10 xBZZ（返金不可）をステークする必要があります。ガス代として、ノードのウォレットに少しの xDAI も用意しておいてください。Swarm の 2026 年 7 月の State of the Network レポートでは、ステーク中の稼働ノードの平均は月 11.14 xBZZ でした（観測時の価格で月 $1 未満）。"
-  source: "c4129baebce2"
+  text: "Swarm は Gnosis Chain 上の分散型ストレージ兼コンテンツ配信ネットワークです。Ethereum Swarm の公式 Bee フルノードを動かし、暗号化されたチャンクを保存して、xBZZ の報酬を得るストレージ再分配ラウンドに参加します。ノードが稼げるようになる前に、Gnosis Chain の RPC エンドポイントを用意し、最低 10 xBZZ（返金不可）をステークする必要があります。ガス代として、ノードのウォレットに少しの xDAI も用意しておいてください。"
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee ストレージノード：公式 Docker イメージ、Gnosis Chain で xBZZ を獲得"
   source: "c9850d1746b0"
@@ -3677,8 +3677,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "ノードの暗号化された Ethereum/Gnosis キーストア、チェックブックの状態、ローカルのチャンクストア。キーストアを失うと、ノードのウォレット、チェックブック、ステークした xBZZ にアクセスできなくなります。"
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Swarm の 2026 年 7 月の State of the Network レポートでは、ステーク中の稼働ノードの平均は月 11.14 xBZZ でした（観測時の価格で月 $1 未満）。報酬は確率的なストレージ再分配ラウンドで得られ、返金不可の 10 xBZZ のステークが必要です。"
-  source: "316aa61783bc"
+  text: "報酬は確率的なストレージ再分配ラウンドで得られ、返金不可の 10 xBZZ のステークが必要です。そのドル換算額は xBZZ の価格によって変動します。"
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "申請時（再分配ラウンド）"
   source: "2c4965eaa578"
@@ -3941,8 +3941,8 @@ traffmonetizer.rating.cons.2.text:
   text: "暗号資産か、$1,000 からの銀行送金のみです。PayPal はなくなり、申請ではドル単位でしか支払われません。"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "2023 年から 2025 年の Trustpilot のレビュー 4 件で、4 台のデバイスで 1 日 1 セント、$10 に達するまで 2 年近くといった、非常に遅い収益が報告されています。"
-  source: "16701da2a495"
+  text: "2023 年から 2025 年の Trustpilot のレビュー 4 件で、非常に遅い収益が報告されています。そのうち 1 件は 4 台のデバイスでのものです。"
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "利用規約では、アカウント情報が不正確だと疑われる場合、Traffmonetizer はアカウントを停止し、累積した収益を取り消すことができます。"
   source: "9c1973b88b5e"
@@ -3992,8 +3992,8 @@ unmineable.docker.env.WALLET.description:
   text: "そのコインの公開アドレスです。メモやタグが必要なコインには対応していません。"
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "電気代を引く前の総額の見積もりで、unMineable の換算レートで選んだコインで支払われます。2026-11-25 時点で、RandomX の 1 kH/s は月約 $1 相当でした。デスクトップ CPU でスレッドの半分を使うと、消費電力が 30 から 50 W 増えることがあります。採算が取れるか判断するには、実際の使用量と電気料金を確認してください。"
-  source: "cfe83489865c"
+  text: "電気代を引く前の総額の見積もりで、unMineable の換算レートで選んだコインで支払われます。収益は RandomX のハッシュレートに比例します。デスクトップ CPU でスレッドの半分を使うと、消費電力が 30 から 50 W 増えることがあります。採算が取れるか判断するには、実際の使用量と電気料金を確認してください。"
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "unMineable がコインごとに設定(2026-11-26 時点で 0.03 XMR)"
   source: "490f58bdea80"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork は、あなたに代わって settlement v2 の報酬を受け取る際に、ネットワーク手数料を負担します。"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai は、NVIDIA GPU を AI/ML の研究者や開発者に貸し出す GPU クラウドのマーケットプレイスです。Docker ネイティブのプラットフォームで、時間単価は自分で設定します。RTX 3090 は貸し出されたとき、通常 $0.20-0.40/時間を稼ぎます。最新ドライバーを入れた NVIDIA GPU と、安定したインターネット接続が必要です。収益は GPU のモデル、価格戦略、市場の需要に大きく左右されます。\n"
-  source: "27599d9c6362"
+  text: "Vast.ai は、NVIDIA GPU を AI/ML の研究者や開発者に貸し出す GPU クラウドのマーケットプレイスです。Docker ネイティブのプラットフォームで、時間単価は自分で設定します。GPU が稼ぐのは貸し出されている間だけです。最新ドライバーを入れた NVIDIA GPU と、安定したインターネット接続が必要です。収益は GPU のモデル、価格戦略、市場の需要に大きく左右されます。\n"
+  source: "db5da7a9492b"
 vast-ai.short_description:
   text: "GPU マーケットプレイス - 価格は自分で設定"
   source: "ed7c99e3703b"
@@ -4181,8 +4181,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "ダッシュボードで取得する Vast.ai のホスト API キー"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "貸し出されたとき、RTX 3090 は ~$0.20-0.40/時間、RTX 4090 は ~$0.40-0.80/時間です。稼働率は変動します。NVIDIA GPU、Linux ホスト、Docker、nvidia-container-toolkit が必要です。価格は自分で設定します。"
-  source: "feb21f77d17e"
+  text: "GPU が稼ぐのは貸し出されている間だけで、RTX 4090 は RTX 3090 より多く稼ぎます。稼働率は変動します。NVIDIA GPU、Linux ホスト、Docker、nvidia-container-toolkit が必要です。価格は自分で設定します。"
+  source: "d8dd6846420f"
 vast-ai.payment.frequency:
   text: "毎週(金曜日)"
   source: "08d2916f2ff6"
@@ -4307,8 +4307,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX モード"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "電気代を引く前の総額の見積もりです。2026-11-25 時点で、観測された XMR の価格とネットワークの難易度では、1 kH/s は月約 $1 相当でした。デスクトップ CPU でスレッドの半分を使うと、消費電力が 30 から 50 W 増えることがあります。採算が取れるか判断するには、実際の使用量と電気料金を確認してください。"
-  source: "917ca0ef4712"
+  text: "電気代を引く前の総額の見積もりです。収益はハッシュレートに比例し、XMR の価格とネットワークの難易度によって変動します。デスクトップ CPU でスレッドの半分を使うと、消費電力が 30 から 50 W 増えることがあります。採算が取れるか判断するには、実際の使用量と電気料金を確認してください。"
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR(MoneroOcean、しきい値を下げた後)"
   source: "69f37901c92d"
@@ -4379,8 +4379,8 @@ antgain.docker.setup:
   text: "AntGain のダッシュボードの Account Settings から API キーをコピーします。マシンごとに専用のボリュームが必要です: AntGain は、ノードのデータや Docker ボリュームを、稼働中の別のデバイスに決してコピーしないよう求めています。CashPilotClub は ANTGAIN_DOCKER_AUTO_UPDATE を 0 に設定するため、コンテナは起動時に固定されたクライアントを置き換えません。AntGain は実行中のクライアントを引き続き更新できます。"
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain は GB あたりのレートも収益の数字も公開していません。表示されるトラフィックは現金価値ではなく、収益は需要と記録されたトラフィックによって決まり、接続中のノードでもトラフィックがない期間があり得るとしています。$1 の上限は慎重に置いた仮の値で、測定値ではありません。まだ私たち自身のフリートでは測定していません。"
-  source: "060304ac1151"
+  text: "AntGain は GB あたりのレートも収益の数字も公開していません。表示されるトラフィックは現金価値ではなく、収益は需要と記録されたトラフィックによって決まり、接続中のノードでもトラフィックがない期間があり得るとしています。範囲の上限は慎重に置いた仮の値で、測定値ではありません。まだ私たち自身のフリートでは測定していません。"
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -4463,8 +4463,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor では GPU をこのサービスに渡せません。"
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Kryptex の数字ではなく私たちの見積もりで、電気代は含みません。2026-12-09 時点で、ETC ネットワークのハッシュレートは約 151 TH/s、ブロック報酬は約 13.75 秒ごとに 1.6384 ETC、ETC の価格は約 $4.66 でした。この条件で 60 MH/s のカードは一日に約 0.004 ETC、約 $0.02、30 日で約 $0.57 を稼ぎます。これは 1% のプール手数料と 0.65% のマイナー手数料を引く前の額です。収益はハッシュレートに比例するため、月 $1 には約 100 MH/s が必要です。Kryptex は、ネットワークの難易度が高いため GPU での ETC マイニングは無意味だとしています。通常は、電気代が得られるコインの額を上回ります。"
-  source: "723d2082cb17"
+  text: "収益はハッシュレートに比例し、ETC の価格とネットワークの難易度によって変動します。そこから 1% のプール手数料と 0.65% のマイナー手数料が差し引かれます。Kryptex は、ネットワークの難易度が高いため GPU での ETC マイニングは無意味だとしています。通常は、電気代が得られるコインの額を上回ります。"
+  source: "c6d060020bd6"
 kryptex-etc.payment.minimum_payout:
   text: "Lightning で 0.00001 BTC(他の方法は異なります)"
   source: "134616d8ae98"
@@ -4556,8 +4556,8 @@ trees-app.short_description:
   text: "まだ実証されていません。帯域共有アプリ - デスクトップで $0.10/GB、Tremendous 経由で最低 $5"
   source: "ee2b4bdf3c23"
 trees-app.earnings.notes:
-  text: "ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 とし、収益はインターネットの速度と地域の需要によって決まるとしています。このレートでは、月 $3 は 30 GB にあたります。サイトの llms.txt はデバイスごとに月 $10-30 とうたっていますが、公開レートではこれに月 100-300 GB が必要です。私たち自身のフリートでは測定していません。Google Play のレビューには、月 $7 など、この上限を超える額を報告する人もいますが、その数字には $2 の登録ボーナスや紹介収益が含まれている可能性があります。"
-  source: "10851ce5b7a4"
+  text: "ヘルプセンターでは、デスクトップで共有した場合 GB あたり $0.10 とし、収益はインターネットの速度と地域の需要によって決まるとしています。そのため、デバイスの収益は共有する GB 数によって決まります。私たち自身のフリートでは測定していません。Google Play のレビューで報告されている収益には、$2 の登録ボーナスや紹介収益が含まれている可能性があります。"
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -4616,8 +4616,8 @@ trees-app.rating.cons.8.text:
   text: "プライバシーポリシーには、必要な場合に政府発行の身分証明書の情報と制裁リストの照合を行うと記載されています。"
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "サイトの llms.txt は、デバイスごとに月 $10-30 とうたっています。ヘルプセンターの $0.10/GB では、月 100-300 GB の共有が必要です。"
-  source: "8aeacd01f0d0"
+  text: "サイトの llms.txt は、デバイスごとの月の収益額をうたっていますが、ヘルプセンターの $0.10/GB では、それには月 100-300 GB の共有が必要です。"
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Google Play の複数のレビューでは、初回の換金後や最低額の $5 に近づくと、収益の伸びが大きく落ちると書かれています。"
   source: "d6ad2f615282"
@@ -4625,8 +4625,8 @@ trees-app.rating.cons.11.text:
   text: "trees.app のドメインは 2025 年 3 月に登録されました。"
   source: "f1510b733294"
 trees-app.rating.pros.0.text:
-  text: "Google Play の複数のレビューで、2026 年 7 月から 12 月の間に換金できたと書かれています。たとえば \"already cashed out 7 bucks in one month\"(11 月 2 日)、\"made $5 in three days and cashed out\"(7 月 18 日)です。"
-  source: "1ea300be239d"
+  text: "Google Play の複数のレビューで、2026 年 7 月から 12 月の間に換金できたと書かれています。たとえば 7 月 18 日と 11 月 2 日のレビューです。"
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "換金は $5 から可能で、PayPal、銀行口座、ギフトカードで受け取れます。"
   source: "d61def561fa0"

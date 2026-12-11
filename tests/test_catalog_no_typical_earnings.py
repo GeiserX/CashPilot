@@ -82,9 +82,7 @@ def _text_fields(node: object, path: str = ""):
 
 def _entries() -> list[Path]:
     return sorted(
-        p
-        for p in SERVICES_DIR.glob("*/*.yml")
-        if not p.parent.name.startswith("_") and not p.name.startswith("_")
+        p for p in SERVICES_DIR.glob("*/*.yml") if not p.parent.name.startswith("_") and not p.name.startswith("_")
     )
 
 
@@ -118,7 +116,7 @@ def test_no_typical_or_time_based_earnings_figure(path: Path):
         "Earnings vary by location ($2-50/month).",
         "ROI has dropped significantly - typical $4-8/month.",
         "RTX 4090 claims of $500-1000/mo (likely lower in practice).",
-        "a ceiling (\"up to ~$490/month\") for a single card",
+        'a ceiling ("up to ~$490/month") for a single card',
         "hashrate.no estimated about $2.45 a day on Pearl",
         "1 kH/s was worth about $1 a month",
         "The site's llms.txt claims $10-30 a month per device.",

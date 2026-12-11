@@ -326,8 +326,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Cùng vị trí → tìm <code>XSRF-TOKEN</code> → sao chép Value của nó (không bắt buộc)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "Thu nhập thay đổi theo vị trí ($2-50/tháng). Không có image Docker. Cần ứng dụng desktop hoặc ứng dụng Android."
-  source: "9c8718533f05"
+  text: "Thu nhập thay đổi theo vị trí. Không có image Docker. Cần ứng dụng desktop hoặc ứng dụng Android."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -401,8 +401,8 @@ clore-ai.short_description:
   text: "Chợ GPU - cho thuê GPU NVIDIA, nhận CLORE, BTC hoặc stablecoin USD"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Chỉ trả cho số phút được thuê, theo giá bạn đặt. Mức cao nhất của khoảng, $490, là mức trần do chính Clore đưa ra cho một RTX 4090 cho thuê theo phút ('up to ~$490/month'); card yếu hơn kiếm ít hơn và card nhàn rỗi không kiếm được gì. Clore giữ lại 5% (theo yêu cầu) hoặc 1.25% (spot) của mỗi lượt thuê, cộng thêm 15% khi người thuê trả bằng BTC, USDT hoặc USDC thay vì CLORE."
-  source: "d13b02266fce"
+  text: "Chỉ trả cho số phút được thuê, theo giá bạn đặt. Mức cao nhất của khoảng là mức trần do chính Clore đưa ra cho một RTX 4090 cho thuê theo phút; card yếu hơn kiếm ít hơn và card nhàn rỗi không kiếm được gì. Clore giữ lại 5% (theo yêu cầu) hoặc 1.25% (spot) của mỗi lượt thuê, cộng thêm 15% khi người thuê trả bằng BTC, USDT hoặc USDC thay vì CLORE."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -455,8 +455,8 @@ clore-ai.rating.cons.2.text:
   text: "Chỉ thanh toán bằng crypto (CLORE, BTC, USDT hoặc USDC), và Clore lấy thêm 15% của lượt thuê mà người thuê trả bằng BTC, USDT hoặc USDC, trừ khi chủ máy khóa CLORE để giảm khoản này."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Chủ máy chỉ được trả cho số phút được thuê, và con số Clore đưa ra cho một RTX 4090 là mức trần (\"up to ~$490/month\") cho một card."
-  source: "7c9e0446e764"
+  text: "Chủ máy chỉ được trả cho số phút được thuê, và mức thu nhập Clore đưa ra cho một RTX 4090 là mức trần cho một card."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "Sử dụng cơ bản không cần KYC, nhưng Clore có thể yêu cầu xác minh danh tính cho các lần rút lớn hoặc trường hợp tuân thủ."
   source: "273c4f99bf2e"
@@ -917,8 +917,8 @@ grass.disclosure.account_rules:
   text: "Chỉ IP dân cư; Grass phân phát phần thưởng qua các đợt airdrop định kỳ theo epoch thay vì cho rút tiền liên tục, và các phần phân bổ Stage 2 chưa được nhận sẽ hết hạn vào ngày 22 tháng 1 năm 2027."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "Phần thưởng chỉ đến qua các mùa airdrop. Những người vận hành nút lâu năm cho biết ước tính mùa 2 chỉ ở mức vài đô la đến vài chục đô la."
-  source: "ebf2e9c97963"
+  text: "Phần thưởng chỉ đến qua các mùa airdrop. Những người vận hành nút lâu năm cho biết ước tính mùa 2 chỉ ở mức nhỏ."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "Đợt airdrop đầu tiên vấp phải phản ứng gay gắt vì phần thưởng trên mỗi điểm quá ít, bị chia nhỏ cho hơn hai triệu người dùng."
   source: "9ff2dd4985d5"
@@ -953,8 +953,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. là pháp nhân được nêu tên của ứng dụng."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium là một mạng không dây phi tập trung đã có tên tuổi. Ban đầu là các hotspot LoRaWAN, nay mở rộng sang 5G. Cần phần cứng chuyên dụng ($500+). Kiếm token HNT/MOBILE. Tỷ suất hoàn vốn đã giảm mạnh - thường $4-8/tháng.\n"
-  source: "18a56f04dce4"
+  text: "Helium là một mạng không dây phi tập trung đã có tên tuổi. Ban đầu là các hotspot LoRaWAN, nay mở rộng sang 5G. Cần phần cứng chuyên dụng ($500+). Kiếm token HNT/MOBILE. Tỷ suất hoàn vốn đã giảm mạnh.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Mạng không dây phi tập trung - cần phần cứng, token HNT"
   source: "d0736e0a0920"
@@ -1256,8 +1256,8 @@ ionet.short_description:
   text: "Mạng GPU phi tập trung cho AI - cần GPU NVIDIA"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "Cần GPU NVIDIA có 8GB+ VRAM. Có quảng cáo $500-1000/tháng cho RTX 4090 (thực tế có lẽ thấp hơn)."
-  source: "758e456cefa1"
+  text: "Cần GPU NVIDIA có 8GB+ VRAM. Thu nhập được quảng cáo cho RTX 4090 có lẽ cao hơn mức nó thực tế kiếm được."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Theo epoch"
   source: "75743e03bad2"
@@ -2393,8 +2393,8 @@ nodle.referral.bonus.referrer:
   text: "Một phần thưởng NODL cho mỗi người dùng mới hoạt động tham gia qua lời mời (Nodle không công bố số tiền)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Một người đánh giá cho biết kiếm được khoảng $3 trong ba đến bốn năm; những người khác cho biết thu nhập hằng ngày giảm mạnh."
-  source: "70cce6bcf8bc"
+  text: "Một người đánh giá cho biết kiếm được rất ít trong ba đến bốn năm; những người khác cho biết thu nhập hằng ngày giảm mạnh."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "Phần thưởng chỉ là token NODL. Để nhận thưởng đang chờ, bạn cần một ít NODL khả dụng để trả phí."
   source: "d8598fdc3244"
@@ -2414,14 +2414,14 @@ nodle.rating.pros.0.text:
   text: "Quy trình thiết lập phần thưởng của ứng dụng yêu cầu tạo ví. Quy trình được mô tả không có bước xác minh danh tính nào."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana là một chợ điện toán GPU phi tập trung xây dựng trên Solana. Nó kết nối chủ GPU với nhu cầu tác vụ AI, trả bằng token NOS. Một RTX 3060 kiếm khoảng $0.048/giờ. Nền tảng tập trung vào tác vụ suy luận AI và dùng blockchain Solana để lên lịch công việc và quyết toán thanh toán. Các nút chạy tác vụ dạng container qua Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana là một chợ điện toán GPU phi tập trung xây dựng trên Solana. Nó kết nối chủ GPU với nhu cầu tác vụ AI, trả bằng token NOS. Nền tảng tập trung vào tác vụ suy luận AI và dùng blockchain Solana để lên lịch công việc và quyết toán thanh toán. Các nút chạy tác vụ dạng container qua Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
   text: "Điện toán GPU trên Solana - token NOS"
   source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/giờ, GPU cao cấp hơn kiếm nhiều hơn. Thu nhập phụ thuộc vào lượng công việc có sẵn và mẫu GPU. Cần GPU NVIDIA, Linux, Docker và Nosana CLI. Thanh toán bằng token NOS trên Solana."
-  source: "77a9ba8e9b73"
+  text: "GPU cao cấp hơn kiếm nhiều hơn. Thu nhập phụ thuộc vào lượng công việc có sẵn và mẫu GPU. Cần GPU NVIDIA, Linux, Docker và Nosana CLI. Thanh toán bằng token NOS trên Solana."
+  source: "86aaa13b7c21"
 nosana.payment.frequency:
   text: "Mỗi khi hoàn thành công việc"
   source: "4d299a0eeedb"
@@ -3113,8 +3113,8 @@ salad.short_description:
   text: "Chia sẻ GPU cho AI - chỉ Windows, thanh toán bằng thẻ quà tặng hoặc tiền mặt"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "Thu nhập phụ thuộc vào mẫu GPU và lượng công việc có sẵn. RTX 3060 ~$1-3/ngày. Chỉ Windows. Ứng dụng gốc, không hỗ trợ Docker. Đổi được lấy thẻ quà tặng, game hoặc PayPal."
-  source: "7d2dd00d66b6"
+  text: "Thu nhập phụ thuộc vào mẫu GPU và lượng công việc có sẵn. Chỉ Windows. Ứng dụng gốc, không hỗ trợ Docker. Đổi được lấy thẻ quà tặng, game hoặc PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -3377,8 +3377,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor không thể chuyển GPU cho dịch vụ này."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Ước tính gộp trước tiền điện. Ngày 2026-11-25, hashrate.no ước tính khoảng $2.45 mỗi ngày trên Pearl cho một RTX 4070 tiêu thụ khoảng 142 W. Chúng tôi chưa đo con số này. Pearl là đồng coin mới, giá và độ khó thay đổi nhanh. Hãy kiểm tra công suất GPU và giá điện của bạn để xem có lãi không."
-  source: "e7b856e43825"
+  text: "Ước tính gộp trước tiền điện. Chúng tôi chưa đo con số này. Pearl là đồng coin mới, giá và độ khó thay đổi nhanh. Hãy kiểm tra công suất GPU và giá điện của bạn để xem có lãi không."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3611,8 +3611,8 @@ supportxmr.rating.pros.0.text:
   text: "Phần thiết lập của SupportXMR yêu cầu một địa chỉ nhận thanh toán Monero làm tên người dùng đào coin."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm là mạng lưu trữ và phân phối nội dung phi tập trung trên Gnosis Chain. Chạy nút đầy đủ Bee chính thức của Ethereum Swarm để lưu các mảnh dữ liệu đã mã hóa và tham gia các vòng phân phối lại lưu trữ để nhận thưởng xBZZ. Bạn phải cung cấp endpoint RPC của Gnosis Chain và stake ít nhất 10 xBZZ (không hoàn lại) trước khi nút có thể kiếm tiền, đồng thời giữ một ít xDAI trong ví của nút để trả phí gas. Trong báo cáo State of the Network tháng 7/2026 của Swarm, các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng (dưới $1/tháng theo giá ghi nhận)."
-  source: "c4129baebce2"
+  text: "Swarm là mạng lưu trữ và phân phối nội dung phi tập trung trên Gnosis Chain. Chạy nút đầy đủ Bee chính thức của Ethereum Swarm để lưu các mảnh dữ liệu đã mã hóa và tham gia các vòng phân phối lại lưu trữ để nhận thưởng xBZZ. Bạn phải cung cấp endpoint RPC của Gnosis Chain và stake ít nhất 10 xBZZ (không hoàn lại) trước khi nút có thể kiếm tiền, đồng thời giữ một ít xDAI trong ví của nút để trả phí gas."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Nút lưu trữ Ethereum Swarm Bee: image Docker chính thức, kiếm xBZZ trên Gnosis Chain"
   source: "c9850d1746b0"
@@ -3677,8 +3677,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "Keystore Ethereum/Gnosis đã mã hóa của nút, trạng thái chequebook và kho mảnh dữ liệu cục bộ. Mất keystore là mất quyền truy cập ví của nút, chequebook và số xBZZ đã stake."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Trong báo cáo State of the Network tháng 7/2026 của Swarm, các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng (dưới $1/tháng theo giá ghi nhận). Phần thưởng có được qua các vòng phân phối lại lưu trữ mang tính xác suất và cần stake không hoàn lại 10 xBZZ."
-  source: "316aa61783bc"
+  text: "Phần thưởng có được qua các vòng phân phối lại lưu trữ mang tính xác suất và cần stake không hoàn lại 10 xBZZ. Giá trị đô la của chúng biến động theo giá xBZZ."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Theo yêu cầu (các vòng phân phối lại)"
   source: "2c4965eaa578"
@@ -3941,8 +3941,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Chỉ crypto hoặc chuyển khoản ngân hàng từ $1.000; PayPal không còn, và mỗi yêu cầu chỉ trả số đô la chẵn."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Bốn người đánh giá trên Trustpilot từ 2023 đến 2025 cho biết thu nhập rất chậm, chẳng hạn một xu mỗi ngày trên bốn thiết bị, hoặc gần hai năm mới đạt $10."
-  source: "16701da2a495"
+  text: "Bốn người đánh giá trên Trustpilot từ 2023 đến 2025 cho biết thu nhập rất chậm, một người trong số đó trên bốn thiết bị."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Điều khoản cho phép Traffmonetizer tạm khóa tài khoản và hủy thu nhập đã tích lũy nếu họ nghi ngờ thông tin tài khoản không chính xác."
   source: "9c1973b88b5e"
@@ -3992,8 +3992,8 @@ unmineable.docker.env.WALLET.description:
   text: "Địa chỉ công khai của bạn cho đồng coin đó. Không hỗ trợ các đồng coin cần memo hoặc tag."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Ước tính gộp trước tiền điện, trả bằng đồng coin của bạn theo tỷ giá quy đổi của unMineable. Ngày 2026-11-25, 1 kH/s RandomX trị giá khoảng $1 mỗi tháng. Một CPU máy bàn chạy một nửa số luồng có thể tiêu thụ thêm 30 đến 50 W. Hãy kiểm tra mức tiêu thụ thực tế và giá điện để xem có lãi không."
-  source: "cfe83489865c"
+  text: "Ước tính gộp trước tiền điện, trả bằng đồng coin của bạn theo tỷ giá quy đổi của unMineable. Thu nhập tỷ lệ với hashrate RandomX của bạn. Một CPU máy bàn chạy một nửa số luồng có thể tiêu thụ thêm 30 đến 50 W. Hãy kiểm tra mức tiêu thụ thực tế và giá điện để xem có lãi không."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "unMineable đặt theo từng đồng coin (0.03 XMR vào ngày 2026-11-26)"
   source: "490f58bdea80"
@@ -4169,8 +4169,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork trả phí mạng khi thay bạn nhận thưởng settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai là một chợ cloud GPU, nơi bạn cho các nhà nghiên cứu và nhà phát triển AI/ML thuê GPU NVIDIA của mình. Nền tảng gốc Docker, nơi bạn tự đặt giá theo giờ. Một RTX 3090 thường kiếm $0.20-0.40/giờ khi được thuê. Cần GPU NVIDIA với driver mới và kết nối internet ổn định. Doanh thu phụ thuộc nhiều vào mẫu GPU, chiến lược giá và nhu cầu thị trường.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai là một chợ cloud GPU, nơi bạn cho các nhà nghiên cứu và nhà phát triển AI/ML thuê GPU NVIDIA của mình. Nền tảng gốc Docker, nơi bạn tự đặt giá theo giờ. GPU của bạn chỉ kiếm tiền khi đang được thuê. Cần GPU NVIDIA với driver mới và kết nối internet ổn định. Doanh thu phụ thuộc nhiều vào mẫu GPU, chiến lược giá và nhu cầu thị trường.\n"
+  source: "db5da7a9492b"
 vast-ai.short_description:
   text: "Chợ GPU - tự đặt giá"
   source: "ed7c99e3703b"
@@ -4181,8 +4181,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Khóa API chủ máy Vast.ai lấy từ bảng điều khiển"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "RTX 3090 ~$0.20-0.40/giờ, RTX 4090 ~$0.40-0.80/giờ khi được thuê. Mức sử dụng thay đổi. Cần GPU NVIDIA, máy chủ Linux, Docker và nvidia-container-toolkit. Tự đặt giá."
-  source: "feb21f77d17e"
+  text: "GPU chỉ kiếm tiền khi được thuê, và RTX 4090 kiếm nhiều hơn RTX 3090. Mức sử dụng thay đổi. Cần GPU NVIDIA, máy chủ Linux, Docker và nvidia-container-toolkit. Tự đặt giá."
+  source: "d8dd6846420f"
 vast-ai.payment.frequency:
   text: "Hằng tuần (thứ Sáu)"
   source: "08d2916f2ff6"
@@ -4307,8 +4307,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "Chế độ RandomX"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Ước tính gộp trước tiền điện. Ngày 2026-11-25, 1 kH/s trị giá khoảng $1 mỗi tháng theo giá XMR và độ khó mạng quan sát được. Một CPU máy bàn chạy một nửa số luồng có thể tiêu thụ thêm 30 đến 50 W. Hãy kiểm tra mức tiêu thụ thực tế và giá điện để xem có lãi không."
-  source: "917ca0ef4712"
+  text: "Ước tính gộp trước tiền điện. Thu nhập tỷ lệ với hashrate của bạn và biến động theo giá XMR và độ khó mạng. Một CPU máy bàn chạy một nửa số luồng có thể tiêu thụ thêm 30 đến 50 W. Hãy kiểm tra mức tiêu thụ thực tế và giá điện để xem có lãi không."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, sau khi bạn hạ ngưỡng)"
   source: "69f37901c92d"
@@ -4379,8 +4379,8 @@ antgain.docker.setup:
   text: "Sao chép khóa API từ Account Settings trên bảng điều khiển AntGain. Mỗi máy cần volume riêng: AntGain nói không bao giờ được sao chép dữ liệu hoặc volume Docker của một node sang thiết bị khác đang hoạt động. CashPilotClub đặt ANTGAIN_DOCKER_AUTO_UPDATE thành 0, nên container không thay thế client đã được ghim phiên bản khi khởi động. AntGain vẫn có thể cập nhật client đang chạy."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain không công bố mức giá theo GB hay con số thu nhập nào. AntGain nói lưu lượng hiển thị không phải giá trị tiền mặt, thu nhập phụ thuộc vào nhu cầu và lưu lượng được ghi nhận, và một node đang kết nối có thể có những khoảng thời gian không có lưu lượng. Mức trần $1 là con số tạm thận trọng, không phải số đo. Chưa được đo trên đội máy của chúng tôi."
-  source: "060304ac1151"
+  text: "AntGain không công bố mức giá theo GB hay con số thu nhập nào. AntGain nói lưu lượng hiển thị không phải giá trị tiền mặt, thu nhập phụ thuộc vào nhu cầu và lưu lượng được ghi nhận, và một node đang kết nối có thể có những khoảng thời gian không có lưu lượng. Mức cao nhất của khoảng là con số tạm thận trọng, không phải số đo. Chưa được đo trên đội máy của chúng tôi."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -4463,8 +4463,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor không thể chuyển GPU cho dịch vụ này."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Ước tính của chúng tôi, không phải con số của Kryptex, chưa tính tiền điện. Vào 2026-12-09, mạng ETC chạy ở khoảng 151 TH/s, mỗi khối trả 1.6384 ETC khoảng mỗi 13.75 giây, và ETC giao dịch ở khoảng $4.66. Khi đó một card 60 MH/s kiếm khoảng 0.004 ETC mỗi ngày, khoảng $0.02, hay khoảng $0.57 trong 30 ngày, trước phí pool 1% và phí thợ đào 0.65%. Thu nhập tỷ lệ với hashrate, nên $1 mỗi tháng cần khoảng 100 MH/s. Kryptex nói việc đào ETC bằng GPU là vô ích vì độ khó của mạng cao. Tiền điện thường sẽ cao hơn giá trị số coin kiếm được."
-  source: "723d2082cb17"
+  text: "Thu nhập tỷ lệ với hashrate và biến động theo giá ETC và độ khó của mạng. Phí pool 1% và phí thợ đào 0.65% được trừ vào đó. Kryptex nói việc đào ETC bằng GPU là vô ích vì độ khó của mạng cao. Tiền điện thường sẽ cao hơn giá trị số coin kiếm được."
+  source: "c6d060020bd6"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC qua Lightning (các phương thức khác thay đổi)"
   source: "134616d8ae98"
@@ -4556,8 +4556,8 @@ trees-app.short_description:
   text: "Chưa được chứng minh. Ứng dụng chia sẻ băng thông - $0.10/GB trên máy tính để bàn, tối thiểu $5 qua Tremendous"
   source: "ee2b4bdf3c23"
 trees-app.earnings.notes:
-  text: "Trung tâm trợ giúp đưa ra mức $0.10 cho mỗi GB chia sẻ trên máy tính để bàn, và nói thu nhập phụ thuộc vào tốc độ internet và nhu cầu ở khu vực của bạn. Với mức đó, $3 mỗi tháng tương ứng 30 GB. Tệp llms.txt của trang web tuyên bố $10-30 mỗi tháng cho mỗi thiết bị, tức cần 100-300 GB mỗi tháng theo mức đã công bố. Chưa được đo trên đội máy của chúng tôi. Một số người đánh giá trên Google Play báo cáo cao hơn mức trần này, chẳng hạn $7 trong một tháng, nhưng con số của họ có thể gồm cả thưởng đăng ký $2 và thu nhập từ giới thiệu."
-  source: "10851ce5b7a4"
+  text: "Trung tâm trợ giúp đưa ra mức $0.10 cho mỗi GB chia sẻ trên máy tính để bàn, và nói thu nhập phụ thuộc vào tốc độ internet và nhu cầu ở khu vực của bạn, nên một thiết bị kiếm được bao nhiêu phụ thuộc vào số GB nó chia sẻ. Chưa được đo trên đội máy của chúng tôi. Thu nhập mà người đánh giá trên Google Play báo cáo có thể gồm cả thưởng đăng ký $2 và thu nhập từ giới thiệu."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -4616,8 +4616,8 @@ trees-app.rating.cons.8.text:
   text: "Chính sách quyền riêng tư liệt kê thông tin giấy tờ tùy thân do nhà nước cấp và việc sàng lọc danh sách trừng phạt khi cần thiết."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "Tệp llms.txt của trang web tuyên bố $10-30 mỗi tháng cho mỗi thiết bị. Với mức $0.10/GB của trung tâm trợ giúp, con số đó cần chia sẻ 100-300 GB mỗi tháng."
-  source: "8aeacd01f0d0"
+  text: "Tệp llms.txt của trang web tuyên bố một con số thu nhập hằng tháng cho mỗi thiết bị, mà với mức $0.10/GB của trung tâm trợ giúp thì cần chia sẻ 100-300 GB mỗi tháng."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Một số người đánh giá trên Google Play nói thu nhập chậm lại rõ rệt sau lần rút tiền đầu tiên hoặc khi gần đến mức tối thiểu $5."
   source: "d6ad2f615282"
@@ -4625,8 +4625,8 @@ trees-app.rating.cons.11.text:
   text: "Tên miền trees.app được đăng ký vào tháng 3 năm 2025."
   source: "f1510b733294"
 trees-app.rating.pros.0.text:
-  text: "Một số người đánh giá trên Google Play nói họ đã rút tiền trong khoảng từ tháng 7 đến tháng 12 năm 2026, chẳng hạn \"đã rút được 7 đô trong một tháng\" (2 tháng 11) và \"kiếm được $5 trong ba ngày và đã rút\" (18 tháng 7)."
-  source: "1ea300be239d"
+  text: "Một số người đánh giá trên Google Play nói họ đã rút tiền trong khoảng từ tháng 7 đến tháng 12 năm 2026, chẳng hạn trong các đánh giá ngày 18 tháng 7 và 2 tháng 11."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Rút tiền từ $5 và có thể nhận qua PayPal, tài khoản ngân hàng hoặc thẻ quà tặng."
   source: "d61def561fa0"
