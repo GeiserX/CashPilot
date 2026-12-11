@@ -366,8 +366,13 @@ def test_verify_waits_minutes_for_the_referrers_list(tmp_path):
     assert _verify(tmp_path, signature_after=20, attestation_after=25) == 0
 
 
+def test_verify_waits_for_a_listing_eight_minutes_late(tmp_path):
+    """The second 2026-12-11 run found the provenance 8.5 min after the push; five minutes was too short."""
+    assert _verify(tmp_path, signature_after=80, attestation_after=85) == 0
+
+
 def test_verify_still_fails_when_a_bundle_never_appears(tmp_path):
-    assert _verify(tmp_path, signature_after=99, attestation_after=1) == 1
+    assert _verify(tmp_path, signature_after=999, attestation_after=1) == 1
     for f in tmp_path.glob("*.reads"):
         f.unlink()
-    assert _verify(tmp_path, signature_after=1, attestation_after=99) == 1
+    assert _verify(tmp_path, signature_after=1, attestation_after=999) == 1
