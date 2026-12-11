@@ -41,7 +41,7 @@ docker run -d --name anyone-relay \
   -p 9001:9001 \
   -v anon-data:/var/lib/anon -v anon-config:/etc/anon -v anon-run:/run/anon \
   --restart unless-stopped \
-  drumsergio/cashpilot-anyone:0.4.10.2-r2
+  drumsergio/cashpilot-anyone:0.4.11.0-r1
 ```
 
 `docker kill -s HUP <container>` reloads anonrc. `docker stop` shuts the relay down at once and cleanly.
@@ -54,8 +54,8 @@ Stop the old container and start this image on the same three volumes or directo
 
 ## Tags
 
-- `<anon version>-r<revision>`, for example `0.4.10.2-r1`: never changes once pushed. Pin this one.
-- `<anon version>`, for example `0.4.10.2`: the newest revision of that anon version.
+- `<anon version>-r<revision>`, for example `0.4.11.0-r1`: never changes once pushed. Pin this one.
+- `<anon version>`, for example `0.4.11.0`: the newest revision of that anon version.
 
 There is no `latest` tag. Platforms: `linux/amd64`, `linux/arm64`. The vendor publishes no 32-bit ARM package.
 

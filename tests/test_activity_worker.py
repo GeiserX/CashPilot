@@ -364,11 +364,39 @@ class TestRound:
         window = _round(client, ["cashpilot-x", "cashpilot-ui"])
         assert client.runs == [] and window["samples"] == []
 
-    def test_no_self_image(self):
+    def test_no_self_image(self, monkeypatch):
+        monkeypatch.delenv("CASHPILOT_HELPER_IMAGE", raising=False)
         client = FakeClient([earner("cashpilot-a", "a" * 64)])
         client.me = None
         window = _round(client, ["cashpilot-a"])
         assert window["worker_status"] == "no_image" and client.runs == []
+
+    def test_a_worker_the_proxy_hides_probes_from_the_named_image(self, monkeypatch):
+        """The Home Assistant add-on's proxy answers 403 for the worker's own
+        container. The round then probes from CASHPILOT_HELPER_IMAGE."""
+        import socket
+
+        from docker.errors import APIError
+
+        pinned = "drumsergio/cashpilot-worker:3.6.0@sha256:" + "a" * 64
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", pinned)
+        client = FakeClient([earner("cashpilot-honeygain", "b" * 64)])
+        found = client._get
+
+        def get(key):
+            if key == socket.gethostname():
+                raise APIError("403 Client Error", response=SimpleNamespace(status_code=403))
+            return found(key)
+
+        client.containers.get = get
+        with (
+            patch("app.activity._client", return_value=client),
+            patch("app.activity.orchestrator.get_status_cached", return_value=_status("cashpilot-honeygain")),
+        ):
+            window = activity.run_round(now=1_000_000.0)
+        assert window["worker_status"] == "ok"
+        assert [run["image"] for run in client.runs] == [pinned]
+        assert window["samples"][0]["status"] == "ok"
 
     def test_budget_stops_further_probes(self):
         client = FakeClient([earner(f"cashpilot-{i}", f"{i}" * 64) for i in range(6)])

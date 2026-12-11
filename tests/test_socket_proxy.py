@@ -458,6 +458,23 @@ def _api_error(status: int, body: object | None, text: str = "") -> APIError:
     return APIError(f"{status} Client Error", response=response, explanation=text or "x")
 
 
+def hidden_worker_client() -> MagicMock:
+    """A client behind a proxy that hides the worker's own container, as the Home
+    Assistant add-on's does: 403 for the hostname, 404 for the documented name."""
+    import socket
+
+    from docker.errors import NotFound
+
+    def get(name):
+        if name == socket.gethostname():
+            raise _api_error(403, {"message": "request denied by sockguard policy"})
+        raise NotFound(f"No such container: {name}")
+
+    client = MagicMock()
+    client.containers.get.side_effect = get
+    return client
+
+
 SOCKGUARD_403 = {
     "message": "request denied by sockguard policy",
     "method": "POST",
@@ -1440,7 +1457,9 @@ def raw_socket(monkeypatch):
 
 
 class TestARawSocketBesideTheProxy:
-    """A worker moved to the proxy that still mounts the raw socket is not protected by it."""
+    """A worker moved to the proxy whose user can still open the raw socket is not
+    protected by it. A raw socket its user cannot open is reported as "proxy", with
+    a note on the status page."""
 
     def test_docker_access_reports_the_mix(self, monkeypatch, raw_socket):
         _proxied_env(monkeypatch)
@@ -1460,6 +1479,64 @@ class TestARawSocketBesideTheProxy:
         assert worker_api._docker_access_text() == (
             f"socket proxy, but {raw_socket} is also mounted: remove that path from the worker"
         )
+
+    def test_a_socket_the_worker_cannot_open_is_not_a_mix(self, monkeypatch, raw_socket):
+        """A Home Assistant add-on always has the host's socket at this path, owned by a
+        group the worker is not in: the worker cannot use it, so the proxy does protect."""
+        _proxied_env(monkeypatch)
+        monkeypatch.setattr(orchestrator, "proxy_policy_fix", lambda: None)
+        monkeypatch.setattr(orchestrator.os, "access", lambda path, mode: False)
+        assert orchestrator.raw_socket_mounted()
+        assert not orchestrator.raw_socket_usable()
+        assert orchestrator.docker_access() == "proxy"
+        assert worker_api._docker_access_text() == (
+            f"socket proxy ({raw_socket} is in this container, but the worker's user cannot open it."
+            " If your install lets you, remove that path from the worker's container.)"
+        )
+
+    def test_the_note_on_a_socket_it_cannot_open_follows_a_policy_fix(self, monkeypatch, raw_socket):
+        """The fix sentence starts with "its policy", which must still follow "socket proxy"."""
+        _proxied_env(monkeypatch)
+        fix = {"kind": "unraid", "release": "v9.9.9", "command": "c", "recreate": "r", "promote": "p", "url": "u"}
+        monkeypatch.setattr(orchestrator, "proxy_policy_fix", lambda: fix)
+        monkeypatch.setattr(orchestrator.os, "access", lambda path, mode: False)
+        fix_text = orchestrator.proxy_policy_fix_text(fix)
+        assert fix_text.startswith("its policy")
+        assert worker_api._docker_access_text() == (
+            f"socket proxy: {fix_text.rstrip('.')}. Also, {raw_socket} is in this container, but the worker's"
+            " user cannot open it. If your install lets you, remove that path from the worker's container."
+        )
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root opens a socket whatever its mode")
+    def test_the_socket_mode_decides_without_mocks(self, monkeypatch, raw_socket):
+        _proxied_env(monkeypatch)
+        os.chmod(raw_socket, 0)
+        try:
+            assert orchestrator.docker_access() == "proxy"
+        finally:
+            os.chmod(raw_socket, 0o600)
+        assert orchestrator.docker_access() == "proxy_and_socket"
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root opens a socket whatever its mode")
+    def test_a_write_only_socket_still_counts(self, monkeypatch, raw_socket):
+        """connect() on a Unix socket needs only write permission: a socket the worker's
+        user may write but not read still gives it Docker, so the proxy protects nothing."""
+        import socket
+
+        _proxied_env(monkeypatch)
+        os.chmod(raw_socket, 0o200)
+        try:
+            # The stand-in does not listen: "refused" means the kernel let us in,
+            # where a missing permission would raise PermissionError instead.
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                with pytest.raises(ConnectionRefusedError):
+                    probe.connect(raw_socket)
+            finally:
+                probe.close()
+            assert orchestrator.docker_access() == "proxy_and_socket"
+        finally:
+            os.chmod(raw_socket, 0o600)
 
     def _entrypoint_grants(self, raw_socket, docker_host):
         """Run entrypoint.sh's socket block against ``raw_socket``; True if it granted a group."""
@@ -1597,3 +1674,66 @@ class TestEnvFileSource:
         # dirname("//") is "//": the climb used to loop forever there, before
         # _check_proxy_binds could refuse the path.
         assert orchestrator._env_file_source("//secrets/station.env") == "//secrets"
+
+
+class TestTheHelperImage:
+    """The fence helper and the probes run from the worker's own image. A worker
+    that cannot see its own container (the Home Assistant add-on hides it, since
+    it holds the host's raw socket) names the image in CASHPILOT_HELPER_IMAGE."""
+
+    PINNED = "drumsergio/cashpilot-worker:3.6.0@sha256:" + "a" * 64
+
+    class _Me:
+        attrs = {"Image": "sha256:" + "b" * 64}
+
+    def test_its_own_image_wins(self, monkeypatch):
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", self.PINNED)
+        monkeypatch.setattr(orchestrator, "_self_container", lambda client: self._Me())
+        assert orchestrator.helper_image(object()) == "sha256:" + "b" * 64
+
+    def test_the_named_image_when_it_cannot_see_itself(self, monkeypatch):
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", self.PINNED)
+        monkeypatch.setattr(orchestrator, "_self_container", lambda client: None)
+        assert orchestrator.helper_image(object()) == self.PINNED
+        assert orchestrator.helper_image(object(), fallback=False) == self.PINNED
+
+    def test_the_published_tag_is_the_fence_helpers_last_resort(self, monkeypatch):
+        from app import version
+
+        monkeypatch.delenv("CASHPILOT_HELPER_IMAGE", raising=False)
+        monkeypatch.setattr(orchestrator, "_self_container", lambda client: None)
+        assert orchestrator.helper_image(object()) == f"drumsergio/cashpilot-worker:{version.current()}"
+        assert orchestrator.helper_image(object(), fallback=False) is None
+
+    @pytest.mark.parametrize("bad", ["drumsergio/x; rm -rf /", "UPPER/case", "a/UPPER", " ", "a b", "a" * 256])
+    def test_a_malformed_name_is_ignored(self, monkeypatch, bad):
+        """Docker refuses an upper-case repository name, so it falls back instead."""
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", bad)
+        monkeypatch.setattr(orchestrator, "_self_container", lambda client: None)
+        assert orchestrator.helper_image(object(), fallback=False) is None
+
+    @pytest.mark.parametrize(
+        "good", ["registry.example.com:5000/x:1", "drumsergio/cashpilot-worker:3.6.0@sha256:" + "0123456789abcdef" * 4]
+    )
+    def test_a_valid_name_is_used(self, monkeypatch, good):
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", good)
+        monkeypatch.setattr(orchestrator, "_self_container", lambda client: None)
+        assert orchestrator.helper_image(object(), fallback=False) == good
+
+    def test_a_proxy_that_hides_the_worker_gives_the_named_image(self, monkeypatch):
+        """The proxy answers 403 for the worker's own container and 404 for its
+        documented name. The worker then finds no container of its own."""
+        client = hidden_worker_client()
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", self.PINNED)
+        assert orchestrator._self_container(client) is None
+        assert orchestrator.helper_image(client, fallback=False) == self.PINNED
+        monkeypatch.delenv("CASHPILOT_HELPER_IMAGE")
+        assert orchestrator.helper_image(client, fallback=False) is None
+
+    def test_the_fence_and_the_isolation_check_use_it(self, monkeypatch):
+        from app import isolation_check, lan_fence
+
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", self.PINNED)
+        monkeypatch.setattr(orchestrator, "_self_container", lambda client: None)
+        assert lan_fence._helper_image(object()) == self.PINNED
+        assert isolation_check._self_image(object()) == self.PINNED

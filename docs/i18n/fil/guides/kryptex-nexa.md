@@ -1,5 +1,5 @@
 ---
-source_hash: b5f0580df069
+source_hash: 81a67329abcc
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[Tingnan ang mga tinanggap na share sa pool page.](https://pool.kryptex.com/nexa)
+Tingnan ang mga tinanggap na share sa stats ng Kryptex Pool para sa iyong mining username.
 
 - Bayad sa miner 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Bayad sa Kryptex Pool 3% (PPS+). Minimum na payout sa katutubong coin 20000 NEXA.

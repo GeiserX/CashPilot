@@ -86,10 +86,10 @@ def test_antgain_referral_code_is_in_its_link():
     assert ref["signup_url"] == "https://link.antgain.app/L3R06636"
 
 
-def test_antgain_terms_allow_vms_and_name_no_proxy_rule():
+def test_antgain_allows_vms_and_marks_payouts_unverified():
     entry = _entry()
     assert entry["terms"]["vm"] == "allowed"
     assert entry["terms"]["url"] == "https://antgain.app/terms"
     reqs = entry["requirements"]
     assert "proxy_prohibited" not in reqs and "proxy_risk" not in reqs
-    assert "payout_unverified" not in entry
+    assert entry.get("payout_unverified") is True

@@ -104,6 +104,50 @@ class TestRun:
         )
         assert result["state"] == "red"
 
+    def test_a_worker_the_proxy_hides_probes_from_the_named_image(self, monkeypatch):
+        """The Home Assistant add-on's proxy answers 403 for the worker's own
+        container. The check then probes from CASHPILOT_HELPER_IMAGE."""
+        import socket
+
+        from docker.errors import APIError, NotFound
+
+        pinned = "drumsergio/cashpilot-worker:3.6.0@sha256:" + "a" * 64
+        monkeypatch.setenv("CASHPILOT_HELPER_IMAGE", pinned)
+
+        def get(name):
+            if name == socket.gethostname():
+                raise APIError("403 Client Error", response=MagicMock(status_code=403))
+            raise NotFound(f"No such container: {name}")
+
+        client = MagicMock()
+        client.containers.get.side_effect = get
+        images = []
+
+        def probe(client, image, runtime, network, leftovers, dns=None):
+            images.append(image)
+            return GVISOR
+
+        with (
+            patch.object(gvisor_check, "_client", return_value=client),
+            patch.object(layers, "daemon_runtimes", return_value=FACTS),
+            patch.object(gvisor_check.orchestrator, "container_dns", return_value=None),
+            patch.object(gvisor_check.orchestrator, "proxied", return_value=True),
+            patch.object(gvisor_check.lan_fence, "effective_network", return_value=("on", "cashpilot-isolated")),
+            patch.object(gvisor_check, "_probe", side_effect=probe),
+        ):
+            result = gvisor_check.run()
+        assert result["state"] == "green", result
+        assert images == [pinned, pinned]
+        monkeypatch.delenv("CASHPILOT_HELPER_IMAGE")
+        with (
+            patch.object(gvisor_check, "_client", return_value=client),
+            patch.object(layers, "daemon_runtimes", return_value=FACTS),
+            patch.object(gvisor_check.orchestrator, "proxied", return_value=True),
+            patch.object(gvisor_check.lan_fence, "effective_network", return_value=("on", "cashpilot-isolated")),
+        ):
+            result = gvisor_check.run()
+        assert result["message"] == "The worker could not find its own image to run the probe from."
+
     def test_no_gvisor_is_not_installed(self):
         result, calls = _run(layers.runtime_facts({"runc": {"path": "runc"}}), {})
         assert result["state"] == "not_installed"

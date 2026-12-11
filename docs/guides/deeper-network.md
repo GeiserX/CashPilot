@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [shop.deeper.network](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA)
+> **Website:** [Deeper shop](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -36,7 +36,7 @@ Deeper Network is a decentralized VPN and web3 infrastructure project. Primarily
 
 ### 1. Create an account
 
-Get a Deeper Connect device from the [Deeper shop](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA) (coupon `SERGIO` takes 5% off), then set it up at [deeper.network](https://deeper.network).
+Get a Deeper Connect device from the [Deeper shop](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA) (coupon `SERGIO` takes 5% off). Follow the setup instructions that came with the device.
 
 <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

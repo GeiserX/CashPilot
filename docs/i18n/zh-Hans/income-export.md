@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # 用于报税的收入导出 { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Koinly 按一个纳税年度内的交易数量为税务报告定价：最多 100
 
 Koinly 可能会拒绝给法币存入加标签，例如付款到 PayPal 的 USD。这时它不会把该行计为收入。请检查 Koinly 的收入报告，如果 Koinly 漏掉了法币收入，请从 CashPilot CSV 中获取。
 
-把该文件作为自定义 CSV 文件导入 Koinly 钱包。还没有 Koinly 账户？你可以通过 CashPilot 的[推荐链接](https://koinly.io/?via=FFF185D5)注册（不会让你多花任何钱；Koinly 会就付费方案向本项目支付佣金），或直接前往 [koinly.io](https://koinly.io)。
+把该文件作为自定义 CSV 文件导入 Koinly 钱包。还没有 Koinly 账户？你可以通过 CashPilot 的[推荐链接](https://koinly.io/?via=FFF185D5)注册（不会让你多花任何钱；Koinly 会就付费方案向本项目支付佣金）。
 
 ## 导入到其他工具 { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 把 Date 格式化为 UTC 的 YYYY-MM-DD HH:mm:ss。用 amount 填 Received Amount，用 coin 填 Received Currency。两个 Sent 字段都留空。对于已知的值，把 local_value 和 local_currency 映射到可选的 Net Worth Amount 和 Net Worth Currency。在合适的情况下，用 Tag 列标注 mining 或 reward。Description 和 TxHash 是可选的。[Koinly Universal 模板](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-还没有 Koinly 账户？你可以通过 CashPilot 的[推荐链接](https://koinly.io/?via=FFF185D5)注册（不会让你多花任何钱；Koinly 会就付费方案向本项目支付佣金），或直接前往 [koinly.io](https://koinly.io)。
+还没有 Koinly 账户？你可以通过 CashPilot 的[推荐链接](https://koinly.io/?via=FFF185D5)注册（不会让你多花任何钱；Koinly 会就付费方案向本项目支付佣金）。
 
 ### CoinTracking { #cointracking }
 

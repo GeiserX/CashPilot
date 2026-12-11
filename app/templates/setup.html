@@ -37,7 +37,7 @@
     </p>
     {% if user.r == "owner" %}
     <p class="wizard-lede">
-      {{ t('setup.categories.import_html') }}
+      {{ t('setup.categories.import_html', base=base) }}
     </p>
     {% endif %}
 
@@ -130,7 +130,7 @@
     <p class="wizard-lede" id="wizard-done-text">
       {{ t('setup.done.text') }}
     </p>
-    <a href="/" class="btn btn-primary">{{ t('setup.done.open') }}</a>
+    <a href="{{ base }}/" class="btn btn-primary">{{ t('setup.done.open') }}</a>
   </div>
 </div>
 

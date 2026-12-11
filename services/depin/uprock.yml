@@ -13,6 +13,9 @@ short_description: DePIN internet sharing - crypto payout, browser extension pri
 referral:
   signup_url: "https://link.uprock.com/i/33e8492e"
   code: "33e8492e"
+  bonus:
+    referrer: "10% of a referral's mining earnings in their first week, then 1% for as long as they mine, in UPT"
+    referee: "None published"
 
 docker:
   image: ""

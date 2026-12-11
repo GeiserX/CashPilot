@@ -57,7 +57,7 @@
   <div id="payout-critical-open">
     <h3 class="settings-section-title"><span class="attn-tag">{{ t('payouts.critical.tag') }}</span> {{ t('payouts.critical.title') }}</h3>
     <p class="settings-section-desc">
-      {{ t('payouts.critical.desc_html') }}
+      {{ t('payouts.critical.desc_html', base=base) }}
     </p>
   </div>
   <details class="payout-backup-quiet" id="payout-critical-quiet" hidden>
@@ -95,7 +95,7 @@
   </p>
   <p class="income-export-note">{{ t('payouts.income.retention') }}</p>
   <p class="income-export-note">{{ t('payouts.income.not_tax_advice_html') }}</p>
-  <form class="income-export-form" method="get" action="/api/earnings/income.csv">
+  <form class="income-export-form" method="get" action="{{ base }}/api/earnings/income.csv">
     <label>
       <span class="form-label">{{ t('payouts.income.start') }}</span>
       <input class="form-input" type="date" name="start">

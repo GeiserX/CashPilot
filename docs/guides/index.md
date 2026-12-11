@@ -38,7 +38,7 @@ Setup and configuration for every service CashPilot supports.
 |---|---|---|---|---|
 | [AntGain](antgain.md) | Residential IP preferred | Docker | $5 | beta |
 | [Bitping](bitping.md) | — | Docker | > $0.05 | active |
-| [Bytebenefit](bytebenefit.md) | Residential IP | App only | $3 | active |
+| [Bytebenefit](bytebenefit.md) | Residential IP | App only | 3 Coins | active |
 | [Bytelixir](bytelixir.md) | Residential IP | App only | $5 | active |
 | [earn.cc](earncc.md) | Residential IP | App only | — | dead |
 | [Earn.fm](earnfm.md) | Residential IP preferred | Docker | $15 | active |

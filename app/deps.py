@@ -18,7 +18,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from app import auth, database, fleet_tls, i18n, login_rate_limit, setup_token, themes, version
+from app import auth, base_path, database, fleet_tls, i18n, login_rate_limit, setup_token, themes, version
 from app.i18n import t
 
 __all__ = [
@@ -38,7 +38,17 @@ __all__ = [
 # it unless the operator asserts a trusted proxy is stripping/appending it.
 _TRUST_PROXY = os.getenv("CASHPILOT_TRUSTED_PROXY", "").strip().lower() in ("1", "true", "yes", "on")
 
-templates = Jinja2Templates(directory="app/templates")
+
+def _base_path_context(request: Request) -> dict[str, str]:
+    """``base``: the prefix a trusted proxy serves this page under, "" otherwise.
+
+    Every root-relative URL a template writes starts with ``{{ base }}``
+    (app/base_path.py; tests/test_base_path.py fails on one that does not).
+    """
+    return {"base": base_path.of(request)}
+
+
+templates = Jinja2Templates(directory="app/templates", context_processors=[_base_path_context])
 
 
 def _csp_nonce(request) -> str:
@@ -82,8 +92,8 @@ templates.env.globals["lang_dir"] = i18n.direction
 templates.env.globals["languages"] = i18n.languages
 
 
-def _login_redirect() -> RedirectResponse:
-    return RedirectResponse("/login", status_code=303)
+def _login_redirect(request: Request | None = None) -> RedirectResponse:
+    return RedirectResponse(base_path.url(request, "/login"), status_code=303)
 
 
 def _require_auth_api(request: Request) -> dict[str, Any]:

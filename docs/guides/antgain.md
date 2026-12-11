@@ -2,7 +2,7 @@
 
 > **Category:** bandwidth | **Status:** Beta
 >
-> **Website:** [antgain.app](https://link.antgain.app/L3R06636)
+> **Website:** [AntGain](https://link.antgain.app/L3R06636)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast, BEACON düğümü için bir Docker imajı ve bir Compose dosyası yayımlar."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit, PayPal ve kripto para üzerinden ödeme yapan bir bant genişliği paylaşım hizmetidir. Resmi bir Docker imajı yoktur; istemciler Windows masaüstü uygulaması ve Android uygulamasıdır. Hizmet bytebenefit.io adresindedir -- eski bytebenefit.com alan adı bırakıldı ve bir alan adı pazarında park edildi; bu yüzden burada bir zamanlar ölü olarak işaretlenmişti.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit, PayPal ve kripto para üzerinden ödeme yapan bir bant genişliği paylaşım hizmetidir. Resmi bir Docker imajı yoktur; istemciler Windows masaüstü uygulaması ve Android uygulamasıdır.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Bant genişliği paylaşımı - PayPal/kripto para ödemeleri, masaüstü/Android uygulaması"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "Docker imajı yoktur. Yalnızca Windows masaüstü ve Android uygulamaları."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit, operatör olarak Saler Pte. Ltd.'yi gösterir."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir, kullanılmayan internet bant genişliğinizi paylaşarak pasif gelir elde etmenizi sağlar. Yalnızca Windows ve Android desteklenir: resmi SSS'ye göre Linux veya Docker istemcisi planlanmamaktadır, iOS desteklenmez ve macOS sunulmaz. Kazanç büyük ölçüde konuma bağlıdır. Takip için web panosu dash.bytelixir.com adresindedir. Docker imajı yoktur.\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir, kullanılmayan internet bant genişliğinizi paylaşarak pasif gelir elde etmenizi sağlar. Yalnızca Windows ve Android desteklenir: resmi SSS'ye göre Linux veya Docker istemcisi planlanmamaktadır, iOS desteklenmez ve macOS sunulmaz. Kazanç büyük ölçüde konuma bağlıdır. Kazançlarınızı Bytelixir panelinden takip edin. Docker imajı yoktur.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Bant genişliği paylaşımı - yalnızca Windows + Android"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF Token"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "<a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a> adresinde oturum açın, F12'ye basın → Application → sol kenar çubuğunda <b>Cookies</b> öğesini genişletin → <code>https://dash.bytelixir.com</code> alt öğesine tıklayın → sağdaki çerez listesinde <code>bytelixir_session</code> çerezini bulun → Value değerini kopyalayın (eyJ ile başlayan uzun bir JWT)"
-  source: "e555d739498a"
+  text: "Bytelixir panelinde oturum açın, F12'ye basın → Application → sol kenar çubuğunda <b>Cookies</b> öğesini genişletin → Bytelixir sitesinin kaydına tıklayın → sağdaki çerez listesinde <code>bytelixir_session</code> çerezini bulun → Value değerini kopyalayın (eyJ ile başlayan uzun bir JWT)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "Aynı yerde (Cookies → <code>https://dash.bytelixir.com</code>) → <code>remember_web_...</code> adlı çerezi bulun → Value değerini kopyalayın (isteğe bağlı, oturum süresini uzatır)"
-  source: "af3d0da7126a"
+  text: "Aynı yerde (Cookies → Bytelixir sitesinin kaydı) → <code>remember_web_...</code> adlı çerezi bulun → Value değerini kopyalayın (isteğe bağlı, oturum süresini uzatır)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Aynı yerde → <code>XSRF-TOKEN</code> çerezini bulun → Value değerini kopyalayın (isteğe bağlı)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "Bakiye Bytelixir'de tutulur; cüzdan adresi her ödeme talebine yazılır, konteynerde asla saklanmaz."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> adresinde <b>Remember Me seçeneğini işaretleyerek</b> oturum açın, F12'ye basın → Application → sol kenar çubuğunda <b>Cookies</b> öğesini genişletin → <code>https://dash.bytelixir.com</code> öğesine tıklayın, ardından üç değeri kopyalayın: <b>bytelixir_session</b>, <b>remember_web_…</b> (bu önekle başlayan uzun olan) ve <b>XSRF-TOKEN</b>. Oturum çerezi tek başına, kopyaladıktan yaklaşık iki saat sonra sona erer; bu yüzden veri toplama aynı öğleden sonra durur. remember_web çerezi bir yıl geçerlidir ve çalışmaya devam etmesini sağlayan odur."
-  source: "5a3362c1c9fa"
+  text: "Bytelixir panelinde <b>Remember Me seçeneğini işaretleyerek</b> oturum açın, F12'ye basın → Application → sol kenar çubuğunda <b>Cookies</b> öğesini genişletin → Bytelixir sitesinin kaydı öğesine tıklayın, ardından üç değeri kopyalayın: <b>bytelixir_session</b>, <b>remember_web_…</b> (bu önekle başlayan uzun olan) ve <b>XSRF-TOKEN</b>. Oturum çerezi tek başına, kopyaladıktan yaklaşık iki saat sonra sona erer; bu yüzden veri toplama aynı öğleden sonra durur. remember_web çerezi bir yıl geçerlidir ve çalışmaya devam etmesini sağlayan odur."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "Kârlarının %50'si, ömür boyu"
   source: "04db04d249f2"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "Davet ettiğin kişilerin ömür boyu kazandığı ödüllerin %20’si, onların davet ettiği kişilerin ömür boyu kazandığı ödüllerin %10’u ve bir sonraki seviyedeki ödüllerin %5’i. DAWN bu oranların değişebileceğini belirtiyor."
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn'ın koşulları, doğrulayıcı puanlarının paraya çevrilmesi ya da bir token dağıtımı için garantili bir yol sunmaz."
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Düğüm UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "EarnApp düğüm kimliğiniz: 'earnapp showid' komutunun yazdırdığı gibi, sdk-node- ve ardından 32 küçük harfli onaltılık karakter. Dağıttıktan sonra, EarnApp'te oturum açıkken https://earnapp.com/r/ ve ardından bu UUID'den oluşan adresi açarak bir kez bağlayın; bağlanmamış bir düğüm kazanır, ancak bakiyenize hiçbir şey ulaşmaz"
-  source: "8338c981f36e"
+  text: "'earnapp showid' komutunun gösterdiği düğüm kimliği (sdk-node- ve ardından 32 küçük harfli onaltılık karakter). Dağıtımdan sonra EarnApp'te oturum açın ve kapsayıcı günlüğündeki cihaz bağlama adresini açın. Adresi göremiyorsanız CashPilot sahibinden düğümü bağlamasını isteyin. Düğüm bağlandıktan sonra kazançlar bakiyenize yansır."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp sunucularına ulaşmakta sürekli başarısız oluyor ve yeniden başlıyor, bu yüzden çok az kazanıyor ya da hiç kazanmıyor. Bu kopyayı yeniden başlatın; sorun devam ederse bu makinenin internet bağlantısını kontrol edin."
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "Bakiye EarnApp'te tutulur; Amazon/Wise/PayPal'a çekilir."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a> adresinde oturum açın, F12'ye basın → Application → Cookies, <b>oauth-refresh-token</b> değerini kopyalayın."
-  source: "9058ca90793f"
+  text: "EarnApp panelinde oturum açın, F12'ye basın → Application → Cookies, <b>oauth-refresh-token</b> değerini kopyalayın."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "Kazançlarının %10'u, ömür boyu, onların kazancına ek olarak ödenir"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API Anahtarı"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "<a href=\"https://app.earn.fm\">app.earn.fm</a> adresinde oturum açın → profil simgenize tıklayın (sağ üst) → Account Settings → API Key değerini kopyalayın (UUID biçiminde)"
-  source: "ffda6d89eec7"
+  text: "Earn.fm panelinde oturum açın → profil simgenize tıklayın (sağ üst) → Account Settings → API Key değerini kopyalayın (UUID biçiminde)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Görece yeni bir platform. Kazanç konuma ve bant genişliği kullanılabilirliğine göre değişir."
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "Bakiye Earn.fm'de tutulur; talep üzerine çekilir."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Earn.fm hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> girişiyle aynı)."
-  source: "cd2a625dffa6"
+  text: "Earn.fm hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "Kazançlarının %10'u, ömür boyu"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "Davet ettiğiniz her kişinin kazancının ömür boyu %8'i, onların davet ettiklerinden de %5; eBesucher bunu ayrıca öder"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Kullanım koşulları, eBesucher'e bir kural ihlali tespit ederse kazançları dondurma veya ödenmiş kredileri geri alma hakkı verir."
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Erişim Token'ı"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "<a href=\"https://app.grass.io\">app.grass.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage → <code>https://app.grass.io</code> öğesine tıklayın → <code>token</code> değerini kopyalayın"
-  source: "635dbccffc75"
+  text: "Grass panelinde oturum açın, F12'ye basın → Application → Local Storage → Grass sitesinin kaydı öğesine tıklayın → <code>token</code> değerini kopyalayın"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Dönemsel ödüllerdeki payını Grass puanları belirler. Tarayıcı uzantısıyla veya uygulamayla puan kazan."
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "Dönem (epoch) bazlı airdrop"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Ödüller, Grass panosunda talep edilen dönemsel dağıtımlar olarak gelir. Stage 2 dağıtımı (Ekim 2024 ile Haziran 2026 arasındaki etkinlik) USDC olarak ödenir: en geç 22 Ocak 2027 tarihine kadar, ya da tüm paylar daha önce talep edilirse daha erken, app.grass.io/dashboard üzerinden talep edin. Talep edilmeyen ödüller Grass'ta kalır."
-  source: "b46ff0a210b4"
+  text: "Ödüller, Grass panosunda talep edilen dönemsel dağıtımlar olarak gelir. Stage 2 dağıtımı (Ekim 2024 ile Haziran 2026 arasındaki etkinlik) USDC olarak ödenir: en geç 22 Ocak 2027 tarihine kadar, ya da tüm paylar daha önce talep edilirse daha erken, Grass paneli üzerinden talep edin. Talep edilmeyen ödüller Grass'ta kalır."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "Puanlar birikir. 2. aşama USDC ödülünü Grass panelinden talep et. Önceki dağıtımlar GRASS ile yapıldı."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage, <b>accessToken</b> değerini kopyalayın."
-  source: "67fc88ee45fb"
+  text: "Grass panelinde oturum açın, F12'ye basın → Application → Local Storage, <b>accessToken</b> değerini kopyalayın."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "Doğrudan davet ettiklerinizin çalışma süresi puanlarının %20'si, ikinci seviyede %10, üçüncü seviyede %5"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "En geç 22 Ocak 2027 tarihine kadar talep edilmeyen her Stage 2 payı Grass'ta kalır ve tüm paylar talep edildiğinde süre daha erken kapanabilir."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2'de kullandığınız hesapla app.grass.io'da oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca app.grass.io üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
-  source: "f8719e8c31fc"
+  text: "Stage 2'de kullandığınız hesapla Grass panelinde oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca app.grass.io üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Web kazıma için bant genişliği. Grass, yapay zekâ eğitimi için veri kümeleri oluşturmak amacıyla herkese açık web kazıma isteklerini ev bağlantınız üzerinden yönlendirir."
   source: "da10595ee245"
@@ -953,8 +968,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd., uygulamanın adı belirtilen tüzel kişiliğidir."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium, köklü bir merkeziyetsiz kablosuz ağdır. Başlangıçta LoRaWAN hotspot'larıydı, şimdi 5G'ye genişledi. Özel donanım gerektirir ($500+). HNT/MOBILE token kazandırır. Yatırım getirisi önemli ölçüde düştü - tipik olarak ayda $4-8.\n"
-  source: "18a56f04dce4"
+  text: "Helium, köklü bir merkeziyetsiz kablosuz ağdır. Başlangıçta LoRaWAN hotspot'larıydı, şimdi 5G'ye genişledi. Özel donanım gerektirir ($500+). HNT/MOBILE token kazandırır. Yatırım getirisi önemli ölçüde düştü.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "Merkeziyetsiz kablosuz ağ - donanım gerektirir, HNT token"
   source: "d0736e0a0920"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "Bakiye Honeygain'de tutulur; talep üzerine çekilir."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Honeygain hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a> ile aynı)."
-  source: "fd0be22aeb14"
+  text: "Honeygain hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain modunda %30"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Kayıt anahtarı"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "<a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> adresinde oturum açın (önce e-postanızı onaylayın), <b>Enrollment keys</b> alanını doldurun ve Create'e tıklayın. Anahtar <code>ipk_</code> ile başlar ve yalnızca bir kez gösterilir. Bir anahtar birden fazla makineyi bağlayabilir; her konteyner anahtarın kullanım haklarından birini kullanır. Anahtar yalnızca ilk başlatmada okunur, sonrasında oturum bilgisi birimde kalır. Hesabınız yok mu? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> üzerinden kaydolun"
-  source: "a6c0d28b15f2"
+  text: "IdlePay paneli (Cihazlar) adresinde oturum açın (önce e-postanızı onaylayın), <b>Enrollment keys</b> alanını doldurun ve Create'e tıklayın. Anahtar <code>ipk_</code> ile başlar ve yalnızca bir kez gösterilir. Bir anahtar birden fazla makineyi bağlayabilir; her konteyner anahtarın kullanım haklarından birini kullanır. Anahtar yalnızca ilk başlatmada okunur, sonrasında oturum bilgisi birimde kalır. Hesabınız yok mu? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> üzerinden kaydolun"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "IdlePay panosunda Devices altında bir kayıt anahtarı oluşturun. Her makinenin kendi birimi olmalıdır: bir birimi başka bir makineye kopyalamak aynı cihaz token'ının iki IP'den görünmesine yol açar ve IdlePay bunu klonlanmış token olarak işaretler."
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "Bakiye IdlePay'de tutulur; talep üzerine USDT olarak çekilir. Zincir her para çekme işleminde ayrıca seçilir."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın (<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> ile aynı). İki faktörlü oturum açma toplayıcı tarafından desteklenmez. Hesabınız yok mu? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> üzerinden kaydolun."
-  source: "7a7e5ea1777b"
+  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın. İki faktörlü oturum açma toplayıcı tarafından desteklenmez."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "Davet edilenin kazandığının %10'u; IdlePay tarafından ayrıca ve süre sınırı olmadan ödenir, davet edilen 3 kişinin her biri $1 kazandıktan sonra başlar"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Ek bir şey yok; bonus davet edilenin kazancını asla azaltmaz"
-  source: "b6b6374e2363"
+  text: "Kayıt bonusu yok; davet edenin payı davet edilenin kazancını hiçbir zaman azaltmaz"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay veri merkezi ve VPS adreslerini ev ücretinin yarısı olan $0.05/GB ücretle ve daha az trafikle kabul eder. Kuralları bir veri merkezi adresini ev adresi gibi göstermeyi yasaklar."
   source: "9eca7f46cada"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME} üzerindeki düğümün son beş VPN oturumunun her biri, hiç veri aktarmadan yaklaşık bir dakika sonra sona erdi; bu yüzden düğüm çevrimiçi görünürken hiçbir şey kazanmıyor. Olası neden ${WORKER_NAME} önündeki yönlendiricidir: dışarıdan bir paket bir porta ulaştığında, düğümün o porttan verdiği sonraki yanıtların kaynak portunu değiştirir ve her oturum böyle bir paketle (düğümün kendi port kontrolüyle) başlar; bu yüzden alıcılar düğümün yanıtlarını düşürür. Daha geniş bir port aralığı işe yaramaz. Rehberdeki teste ve çözümlere bakın: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Bir oturum veri taşıdığında bu uyarı kalkar."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Kazanç MYST token cinsindendir. Ev IP'leri belirgin şekilde daha çok kazanır. Yönetim için düğümün WebUI'si 4449 portundadır ve varsayılan olarak yalnızca çalıştığı makinede (127.0.0.1) yayımlanır; başka bir makineden erişmek için önce bir SSH tüneli açın (ssh -L 14449:127.0.0.1:4449 ve sonuna düğüm makinesinin adresi, ardından http://127.0.0.1:14449 adresine gidin; yerel port 14449'dur, böylece kendi makinenizdeki bir düğümle çakışmaz) ya da UI_ADDRESS'e bir adres ekleyin (Mysterium rehberindeki WebUI adresi bölümüne bakın). VPS kabul edilir. UDP 23000-23029 port yönlendirmesi (UDP_PORTS varsayılanı) şiddetle önerilir -- bu olmadan düğümler Strict NAT durumuna düşer ve birçok VPN oturumu başarısız olur, bu da geliri ciddi ölçüde azaltır. Önemli: ilk çalıştırmadan sonra, düğüm WebUI'si veya CLI üzerinden lehtar (settlement) cüzdanınızı mystnodes.com hesabınızla eşleşecek şekilde ayarlayın -- bu, zincir üstü kazançları bulut panonuza bağlar."
-  source: "d969069dbae3"
+  text: "Kazanç MYST token cinsindendir. Ev IP'leri belirgin şekilde daha çok kazanır. Yönetim için düğümün WebUI'si 4449 portundadır ve varsayılan olarak yalnızca çalıştığı makinede (127.0.0.1) yayımlanır; başka bir makineden erişmek için önce bir SSH tüneli açın (ssh -L 14449:127.0.0.1:4449 ve sonuna düğüm makinesinin adresi, ardından http://127.0.0.1:14449 adresine gidin; yerel port 14449'dur, böylece kendi makinenizdeki bir düğümle çakışmaz) ya da UI_ADDRESS'e bir adres ekleyin (Mysterium rehberindeki WebUI adresi bölümüne bakın). VPS kabul edilir. UDP 23000-23029 port yönlendirmesi (UDP_PORTS varsayılanı) şiddetle önerilir -- bu olmadan düğümler Strict NAT durumuna düşer ve birçok VPN oturumu başarısız olur, bu da geliri ciddi ölçüde azaltır. Önemli: ilk çalıştırmadan sonra, düğüm WebUI'si veya CLI üzerinden lehtar (settlement) cüzdanınızı MystNodes hesabınızla eşleşecek şekilde ayarlayın -- bu, zincir üstü kazançları bulut panonuza bağlar."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "Lehtar cüzdanı dağıtımdan SONRA, TequilAPI veya düğüm WebUI'si üzerinden ayarlanır -- bir ortam değişkeniyle değil; bu yüzden konteyner tanımından okunamaz."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "MystNodes hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> ile aynı)."
-  source: "33e956b7b9ad"
+  text: "MystNodes hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "Nitelikli arkadaşlarınızın aylık kazancının seviyeye göre %1 ile %5'i (bir arkadaş ayda 14 gün çalışınca nitelik kazanır; yalnızca konut IP'leri)"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Nodepay uygulamasını açın ve günlük check-in'i tamamlayın."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay'in güncel belgeleri, sinyal ödüllerini istemleri yanıtlamak ve sinyal paylaşmak gibi etkin katkılara bağlar."
   source: "dd770aea7b63"
@@ -2414,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "Uygulamanın ödül kurulumu bir cüzdan oluşturmayı gerektirir. Belgelenen akışta herhangi bir kimlik kontrolü yer almaz."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana, Solana üzerine kurulu merkeziyetsiz bir GPU işlem gücü pazarıdır. GPU sahiplerini yapay zekâ iş yükü talebiyle buluşturur ve NOS token ile ödeme yapar. Bir RTX 3060 saatte yaklaşık $0.048 kazanır. Platform yapay zekâ çıkarım (inference) iş yüklerine odaklanır ve iş planlaması ile ödeme mutabakatı için Solana blokzincirini kullanır. Düğümler, konteynerleştirilmiş iş yüklerini Nosana CLI ile çalıştırır.\n"
-  source: "6767fa2885ea"
+  text: "Nosana, Solana üzerine kurulu merkeziyetsiz bir GPU işlem gücü pazarıdır. GPU sahiplerini yapay zekâ iş yükü talebiyle buluşturur ve NOS token ile ödeme yapar. Platform yapay zekâ çıkarım (inference) iş yüklerine odaklanır ve iş planlaması ile ödeme mutabakatı için Solana blokzincirini kullanır. Düğümler, konteynerleştirilmiş iş yüklerini Nosana CLI ile çalıştırır.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana üzerinde GPU işlem gücü - NOS token, RTX 3060 saatte ~$0.048"
-  source: "317724b762f3"
+  text: "Solana üzerinde GPU işlem gücü - NOS token"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 saatte ~$0.048; daha üst seviye GPU'lar daha çok kazanır. Kazanç iş bulunabilirliğine ve GPU modeline bağlıdır. NVIDIA GPU, Linux, Docker ve Nosana CLI gerektirir. Ödemeler Solana üzerinde NOS token ile yapılır."
-  source: "77a9ba8e9b73"
+  text: "Kazanç iş bulunabilirliğine ve GPU modeline bağlıdır. NVIDIA GPU, Linux, Docker ve Nosana CLI gerektirir. Ödemeler Solana üzerinde NOS token ile yapılır."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Her iş tamamlandığında"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "<a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> adresinde oturum açın → kenar çubuğunda Setup'a tıklayın → CID'niz Docker komutunda gösterilir"
-  source: "98b278da2ff7"
+  text: "PacketStream panelinde oturum açın → kenar çubuğunda Setup'a tıklayın → CID'niz Docker komutunda gösterilir"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream bu kopyanın IP adresini ev IP'si olmadığı gerekçesiyle reddediyor, bu yüzden hiçbir şey kazanmıyor. Bunu internet bağlantısı bir ev hattı olan bir makinede çalıştırın veya bu kopyayı kaldırın."
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "Bakiye PacketStream'de tutulur; talep üzerine çekilir."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a> adresinde oturum açın, F12'ye basın → Application → Cookies, <b>auth</b> çerezinin değerini kopyalayın (bir JWT'dir)."
-  source: "15bae9d455f5"
+  text: "PacketStream panelinde oturum açın, F12'ye basın → Application → Cookies, <b>auth</b> çerezinin değerini kopyalayın (bir JWT'dir)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "Bant genişliği kazançlarının %20'si (sınırlı süreli Packeter bonusu)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "Koşullar, Passive App'in hatalı, güncel olmayan veya eksik hesap bilgileri nedeniyle birikmiş kazançları iptal etmesine izin verir."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Koşullar, sözleşme tarafı olarak PassiveApp.com'u gösterir ve yasal bir şirket adı vermez."
-  source: "d3b93a773e98"
+  text: "Şartlar işletmeciyi yalnızca alan adıyla tanımlıyor ve şirket adını belirtmiyor."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App, hatalı, güncel olmayan veya eksik olduğunu düşündüğü bilgiler nedeniyle bir hesabı askıya alır veya kapatırsa birikmiş kazançları iptal edebilir."
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase, kullanılmayan internet bağlantılarını paylaşan kullanıcılara kripto para ile ödeme yapan bir bant genişliği paylaşım platformudur. Eş istemcisinin kimliğini panonuzdaki bir Access Token ile doğrularsınız. En çok ev IP'leri kazanır, ancak veri merkezi IP'leri de desteklenir. Resmi çok mimarili Docker imajı (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - bant genişliği paylaşımı, kripto ödeme, Access Token ile kimlik doğrulama. Cüzdan oluşturulmaz"
-  source: "5224bb16fee4"
+  text: "ProxyBase - bant genişliği paylaşımı, kripto ödeme, Access Token ile kimlik doğrulama. Cüzdan oluşturulmaz"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "Cihaz Adı"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "<a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> adresinde oturum açın → Access Token'ınızı kopyalayın (kurulum sayfasındaki Docker komutunda gösterilir)"
-  source: "3571c2e99729"
+  text: "ProxyBase panelinde oturum açın → Access Token'ınızı kopyalayın (kurulum sayfasındaki Docker komutunda gösterilir)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Bu cihazı ProxyBase panonuzda tanımlamak için herhangi bir ad (boşluksuz)"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Kazançlar, Access Token'ın ait olduğu ProxyBase HESABINDA birikir ve talep üzerine panodan çekilir. Eş istemcisi cüzdan tutmaz ve konteyner hiçbir durum saklamaz -- docker.volumes boştur. Gerçekten yerel bir cüzdan oluşturan ve bunu kritik bir birim olarak bildiren proxybase-xyz (ProxyBase Markets, aynı kuruluş) ile karıştırılmamalıdır."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase 2026'da eş istemcisini değiştirdi ve eski arka ucu kapattı; bu yüzden eski imajdaki konteynerler çalışmaya devam etti ama kazanmayı bıraktı."
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets, yapay zekâ ajanları için oluşturulmuş bir SOCKS5 proxy pazarıdır. Satıcılar, alıcı trafiğini kendi internet bağlantıları üzerinden aktarmak için WebSocket ile bağlanan hafif bir Rust CLI daemon'ı çalıştırır ve satılan GB başına Tempo Chain üzerinde USDC kazanır. Otomatik yeniden bağlanmayla hem doğrudan (kendi bant genişliği) hem de upstream (harici proxy'leri yeniden satma) modlarını destekler. Alıcılar proxy oturumlarını ülkeye, İSS'ye ve bant genişliğine göre satın alır. Ödemeler Tempo Chain üzerindeki Machine Payments Protocol (MPP) aracılığıyla yapılır. Referans bağlantısı alıcılar içindir: konsolu bu bağlantıyla açan bir alıcı ilk yüklemesinde %10 ek kazanır.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - yapay zekâ ajanları için SOCKS5 pazarı, USDC ödeme. Bir cüzdan oluşturur; anahtarın tek kopyası onun biriminde durur"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - yapay zekâ ajanları için SOCKS5 pazarı, USDC ödeme. Bir cüzdan oluşturur; anahtarın tek kopyası onun biriminde durur"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Arka Uç API URL'si"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "Kullanıcı Kimliği"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "<a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> adresinde oturum açın → User ID'niz ana pano sayfasında e-posta adresinizin yanında gösterilir. Hesabınız yok mu? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> ile kaydolun"
-  source: "e6a7e1aa42c4"
+  text: "ProxyLite panelinde oturum açın → User ID'niz ana pano sayfasında e-posta adresinizin yanında gösterilir. Hesabınız yok mu? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> ile kaydolun"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "Ev IP'leri daha çok kazanır. VPS/veri merkezi bağlantıları daha düşük ücretlerle kabul edilir."
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "Cihaz başına benzersiz, 64 karakterlik onaltılık kimlik. Şu komutla oluşturun: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "<a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> adresinde oturum açın → API Key ana pano sayfasında gösterilir (girilirse cihazı otomatik kaydeder). Hesabınız yok mu? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> ile kaydolun"
-  source: "96df71a6ca26"
+  text: "ProxyRack panelinde oturum açın → API Key ana pano sayfasında gösterilir (girilirse cihazı otomatik kaydeder). Hesabınız yok mu? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> ile kaydolun"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Panoda cihaz için kolay anlaşılır bir ad"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "Bakiye ProxyRack'te tutulur; talep üzerine çekilir."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> adresinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın. Hesabınız yok mu? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> ile kaydolun."
-  source: "8f7aa2aa70be"
+  text: "ProxyRack panelinde oturum açın, F12'ye basın → Network, herhangi bir API isteğini bulun ve <b>Api-Key</b> başlığının değerini kopyalayın."
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack, HESAP başına 500 cihaz sınırı belgeler ve IP başına bir sınır belirtmez. Veri merkezi IP'leri kabul edilir ancak daha düşük bir ücret sınıfına alınır."
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Repocket hesabınızın e-posta adresi"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API anahtarınız: <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Bandwidth sharing sayfasında \"Use this API key with Docker\" altında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
-  source: "7e1eafc8a20f"
+  text: "Repocket API anahtarınız: Repocket panelinde oturum açın ve Bandwidth sharing sayfasında \"Use this API key with Docker\" altında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "Ev IP'leri daha çok kazanır. VPS/veri merkezi IP'leri kabul edilir ancak daha düşük ücretlerle."
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "Bakiye Repocket'te tutulur; talep üzerine çekilir."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
-  source: "a2beef19fce1"
+  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "Davet edilen kişi $7 kazandığında $2, ardından ömür boyu kazancının %5'i"
   source: "cac3b7365190"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Depolama dizini"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Ev sahibinin Siacoin cüzdanını kontrol eden BIP-39 kurtarma ifadesi. `docker run --rm ghcr.io/siafoundation/hostd seed` ile bir tane oluşturun ve yedekleyin -- kazançlara ulaşmanın TEK yolu budur"
-  source: "b6567587dec1"
+  text: "Ev sahibinin Siacoin cüzdanını kontrol eden BIP-39 kurtarma ifadesi. CashPilotClub bunu dağıtım sırasında oluşturur ve bir kez gösterir; daha eski bir istemci bunu burada ister ve `docker run --rm ghcr.io/siafoundation/hostd seed` ile bir tane oluşturabilirsiniz. Yedekleyin -- kazançlara ulaşmanın TEK yolu budur"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd web arayüzü ve yerel API için şifre (BasicAuth). Herhangi bir uzun parola"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "Spide, hesap bilgilerinin hatalı veya eksik olduğuna inanırsa birikmiş kazançları iptal edebilir."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide'ın koşulları operatörü yalnızca Spide.network olarak tanımlar."
-  source: "97624ab8758e"
+  text: "Şartlar işletmeciyi yalnızca alan adıyla tanımlıyor ve şirket adını belirtmiyor."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide'ın koşulları, uygulamasının sunucularda veya VPN ya da proxy'lerle kullanılmasını yasaklar."
   source: "dd88a607f49c"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj veri depolaması için dönen bir diskteki (HDD) ana makine yolu. En az 550GB boş alan gerekir"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "İlk çalıştırmadan önce depolama düğümü yapılandırmasını başlatın: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "İlk çalıştırmadan önce depolama düğümü yapılandırmasını başlatın: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Düğüm kimliği. Kimliği iş kanıtına (proof-of-work) bağlıdır ve yeniden oluşturulması saatler sürer; başka hiçbir şeyin yedeğinden yeniden oluşturulamaz. Kaybedilirse tutulan ödeme bakiyesi de kaybedilir."
   source: "23b24ee72d12"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "Davet ettiğin kişilerin çalışma süresi puanlarının %20’si ve onların davet ettiği kişilerin puanlarının %10’u, bu kişiler eklentiyi çalıştırdığı sürece. Ayrıca davet ettiğin biri ev interneti üzerinden eklentiyi toplam 100 saat çalıştırdığında 2.500 TNTIP."
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "Eklentiyi ev interneti üzerinden toplam 100 saat çalıştırdığında 5.000 TNTIP."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan'ın Galileo test ağı, düğüm ödüllerini TNT4 olarak ödedi. Çevrimiçi olan bir düğüm, kendisine görev atanmadığında hiçbir şey kazanmadı."
   source: "ff1b6fe92d90"
@@ -3884,11 +3923,17 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Cihaz adı"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "<a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage → <code>https://app.traffmonetizer.io</code> öğesine tıklayın → <code>authToken</code> değerini kopyalayın (yaklaşık 54 karakter: rakamlar, bir <code>|</code>, ardından harfler ve rakamlar)"
-  source: "94912e2bae8a"
+  text: "Traffmonetizer panelinde oturum açın, F12'ye basın → Application → Local Storage → Traffmonetizer sitesinin kaydı öğesine tıklayın → <code>authToken</code> değerini kopyalayın (yaklaşık 54 karakter: rakamlar, bir <code>|</code>, ardından harfler ve rakamlar)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Cihaz yönetimi için panoda gösterilen ad"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Veri klasörü"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "Aracının cihaz kimliğini sakladığı yer, veri biriminin içinde. Olduğu gibi bırakın."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "ABD/AB konumları daha çok kazanır. Her ev bağlantısı kendi ev IP'sini ekler. Koşullar VPN'leri ve proxy'leri yasaklar, bu yüzden bunlar IP eklemenin bir yolu değildir."
   source: "e770f8ea148c"
@@ -3902,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "Profilin ödeme ayarlarında kaydedilen zincirde (Solana, TON, Arbitrum veya Tron) USDT ya da banka havalesi. Adres konteynerde değil, Traffmonetizer'ın ayarlarında durur."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage → <b>authToken</b> değeri (yaklaşık 54 karakter: rakamlar, bir <code>|</code>, ardından harfler ve rakamlar)."
-  source: "8e328668bca3"
+  text: "Traffmonetizer panelinde oturum açın, F12'ye basın → Application → Local Storage → <b>authToken</b> değeri (yaklaşık 54 karakter: rakamlar, bir <code>|</code>, ardından harfler ve rakamlar)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "Talep ettikleri her ödemenin %10'u"
   source: "5f4e86916609"
@@ -4028,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "Bazı ağlar ve DNS çözümleyicileri madencilik havuzu bağlantılarını engeller."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Hesap gerekmez. Kimlik, adres ve coin'dir; herkes bunların istatistiklerini unmineable.com üzerinde görebilir."
-  source: "1e3669950a46"
+  text: "Hesap gerekmez. Kimlik, adres ve coin'dir; herkes bunların istatistiklerini unMineable üzerinde görebilir."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Madencilik veya referans ödülü olmadan geçen altı ayın ardından talep edilmemiş ödüller kaybedilebilir."
   source: "7b6fa0f071ee"
@@ -4084,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "UpRock uygulamasını her cihazda açın ve check-in yapın."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "Davet ettiğiniz kişinin ilk haftasındaki madencilik kazancının %10'u, ardından madencilik yaptığı sürece %1, UPT olarak"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Yayımlanmış bir bilgi yok"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock, sunucuların ve sanal makinelerin uygulamanın ev IP'si için geçerli temel oranını kazanmasını yasaklar."
   source: "73d4e14c0225"
@@ -4118,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Şifre"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "URnetwork hesabınızın e-posta adresi (<a href=\"https://ur.io\" target=\"_blank\">ur.io</a> adresinde kullandığınız giriş bilgisi). Google/Apple ile oturum açılarak oluşturulan hesapların önce bir şifre belirlemesi gerekir. Hesabınız yok mu? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> ile kaydolun"
-  source: "d3842d2e50db"
+  text: "URnetwork hesabınızın e-posta adresi. Google/Apple ile oturum açılarak oluşturulan hesapların önce bir şifre belirlemesi gerekir. Hesabınız yok mu? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> ile kaydolun"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "URnetwork hesabınızın şifresi (boşluksuz). Sağlayıcının auth-provide girişi tarafından kullanılır; oturum daha sonra veri biriminde saklanır."
   source: "e8c9783f68ce"
@@ -4163,11 +4214,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork, settlement v2 ödüllerini sizin adınıza talep ederken ağ ücretini kendisi öder."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai, NVIDIA GPU'nuzu AI/ML araştırmacılarına ve geliştiricilerine kiraya verdiğiniz bir GPU bulut pazarıdır. Saatlik fiyatlarınızı kendiniz belirlediğiniz, Docker tabanlı bir platformdur. Bir RTX 3090 kiralandığında tipik olarak saatte $0.20-0.40 kazanır. Güncel sürücülere sahip bir NVIDIA GPU ve sabit bir internet bağlantısı gerektirir. Gelir büyük ölçüde GPU modeline, fiyatlandırma stratejisine ve piyasa talebine bağlıdır.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai, NVIDIA GPU'nuzu AI/ML araştırmacılarına ve geliştiricilerine kiraya verdiğiniz bir GPU bulut pazarıdır. Saatlik fiyatlarınızı kendiniz belirlediğiniz, Docker tabanlı bir platformdur. Güncel sürücülere sahip bir NVIDIA GPU ve sabit bir internet bağlantısı gerektirir. Gelir büyük ölçüde GPU modeline, fiyatlandırma stratejisine ve piyasa talebine bağlıdır.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU pazarı - fiyatlarınızı kendiniz belirleyin, RTX 3090 saatte ~$0.20-0.40"
-  source: "74bf0bdf465f"
+  text: "GPU pazarı - fiyatlarınızı kendiniz belirleyin"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API Anahtarı"
   source: "23189d55f697"
@@ -4175,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Panodan alınan Vast.ai ev sahibi API anahtarı"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "Kiralandığında RTX 3090 saatte ~$0.20-0.40, RTX 4090 saatte ~$0.40-0.80. Kullanım oranı değişkendir. NVIDIA GPU, Linux ana makine, Docker ve nvidia-container-toolkit gerektirir. Fiyatlarınızı kendiniz belirleyin."
-  source: "feb21f77d17e"
+  text: "Kullanım oranı değişkendir. NVIDIA GPU, Linux ana makine, Docker ve nvidia-container-toolkit gerektirir. Fiyatlarınızı kendiniz belirleyin."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Haftalık (cuma günleri)"
   source: "08d2916f2ff6"
@@ -4229,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Vast.ai'de ev sahipliği yapan üç Trustpilot yorumcusu, Temmuz ve Ağustos 2026'da desteğin barındırdıkları bir makinedeki sorunla ilgili kendilerine yanıt verdiğini bildiriyor. Biri, ilk yanıtın biraz gidip gelme gerektirdiğini söylüyor."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Paylaşılan bant genişliği için GB başına $1'a kadar ödeme yaptığını ve minimum ödeme eşiğinin $20 olduğunu iddia eder. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
-  source: "4c6a5b747327"
+  text: "Wipter, Windows, Mac, Linux ve Android'de kullanılabilen bir bant genişliği paylaşım platformudur. Platform, geleneksel bant genişliği paylaşım uygulamalarına benzer şekilde çalışır ve meşru trafiği ev bağlantıları üzerinden yönlendirir.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Bant genişliği paylaşımı - GB başına $1'a kadar iddiası, minimum ödeme $20"
-  source: "01d7d7fa2c7d"
+  text: "Bant genişliği paylaşımı - minimum ödeme $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "GB başına $1'a kadar ödediğini iddia eder, ancak gerçek kazançlar daha düşüktür. Minimum ödeme $20. Kazanç konuma ve talebe göre büyük ölçüde değişir."
-  source: "2be529de3995"
+  text: "Minimum ödeme $20. Kazanç konuma ve talebe göre büyük ölçüde değişir."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -4364,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Başlangıçta istemciyi güncelle"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "<a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> adresinde oturum açın ve Account Settings içinde <b>API Key</b> alanını bulun. Henüz yoksa <b>Generate API Key</b>'e tıklayın, ardından anahtarı kopyalayın. Bir parola gibi gizli tutun. Anahtarı yeniden oluşturursanız her AntGain konteynerini yeni anahtarla yeniden dağıtın ve birimini koruyun. Hesabınız yok mu? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> üzerinden kaydolun"
-  source: "e7e72c801d3e"
+  text: "AntGain panelinde oturum açın ve Account Settings içinde <b>API Key</b> alanını bulun. Henüz yoksa <b>Generate API Key</b>'e tıklayın, ardından anahtarı kopyalayın. Bir parola gibi gizli tutun. Anahtarı yeniden oluşturursanız her AntGain konteynerini yeni anahtarla yeniden dağıtın ve birimini koruyun. Hesabınız yok mu? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> üzerinden kaydolun"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "0 olarak bırakın. CashPilotClub'da başlangıç güncellemesi istemciye yazamaz (konteynerde root olarak yazma izni veren bir geçersiz kılma yoktur), bu yüzden 1 yalnızca başarısız bir güncellemeyi günlüğe yazar. AntGain çalışan istemciyi yine de güncelleyebilir."
   source: "268a96979c09"
@@ -4412,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "AntGain koşullarında, gizlilik politikasında, About veya Contact sayfalarında hiçbir şirket, adres veya yargı yetkisi belirtmez. Tek iletişim yolları bir destek formu ve bir e-posta adresidir."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "antgain.app alan adı 8 Eylül 2025'te kaydedildi."
-  source: "8b97128fca38"
+  text: "AntGain alan adı 8 Eylül 2025'te kaydedildi."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "Koşullar, internet kapasitenizi kullanıma sunan bir bant genişliği paylaşım hizmetini tanımlar, ancak ne koşullar ne de yardım sayfaları bu kapasiteyi kimin, ne için kullandığını veya bu müşterilerin nasıl kontrol edildiğini söyler."
   source: "809c7cd971f4"
@@ -4544,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex, madencilik havuzlarını Ağustos 2022'de doğrudan erişime açtı."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Henüz kanıtlanmadı: bulduğumuz tek ödeme bildirimleri uygulama mağazası yorumları. Trees App, uygulaması çalışırken cihazınızın paylaştığı internet bant genişliği için ödeme yapar. Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir. Trees Research Inc. bu bant genişliğini bağlı şirketi Proxidize Ltd'ye satar; Proxidize de bunu pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme için yeniden satar. Trees Research Inc. ayrıca uygun paylaşımlardan ağaç dikimini finanse eder. Docker imajı ve Linux istemcisi yoktur, bu yüzden CashPilotClub onu dağıtamaz: Windows, macOS veya Android uygulamasını kendiniz kurarsınız. Ağ (IP adresi) başına yalnızca bir cihaz kazanç sağlar. Ödemeler $5'dan itibaren Tremendous üzerinden PayPal, Cash App, Venmo, ön ödemeli kartlar, hediye kartları veya bazı bölgelerde banka hesabına yapılır.\n"
-  source: "d79490c9e191"
+  text: "Uygulama mağazası yorumlarında ödeme aldığını bildiren kullanıcılar var ve biz henüz ödeme almadık. Trees App, uygulaması çalışırken cihazınızın paylaştığı internet bant genişliği için ödeme yapar. Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir. Trees Research Inc. bu bant genişliğini bağlı şirketi Proxidize Ltd'ye satar; Proxidize de bunu pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme için yeniden satar. Trees Research Inc. ayrıca uygun paylaşımlardan ağaç dikimini finanse eder. Docker imajı ve Linux istemcisi yoktur, bu yüzden CashPilotClub onu dağıtamaz: Windows, macOS veya Android uygulamasını kendiniz kurarsınız. Ağ (IP adresi) başına yalnızca bir cihaz kazanç sağlar. Ödemeler $5'dan itibaren Tremendous üzerinden PayPal, Cash App, Venmo, ön ödemeli kartlar, hediye kartları veya bazı bölgelerde banka hesabına yapılır.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Henüz kanıtlanmadı. Bant genişliği paylaşım uygulaması - masaüstünde $0.10/GB, Tremendous ile minimum $5"
-  source: "ee2b4bdf3c23"
+  text: "Bant genişliği paylaşım uygulaması - masaüstünde $0.10/GB, Tremendous ile minimum $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir ve kazancın internet hızına ve bölgenizdeki talebe bağlı olduğunu söyler. Bu ücretle ayda $3, 30 GB demektir. Sitenin llms.txt dosyası cihaz başına ayda $10-30 iddia eder; bu, yayımlanan ücretle ayda 100-300 GB gerektirir. Kendi filomuzda ölçülmedi. Bazı Google Play yorumcuları bu üst sınırdan fazlasını bildiriyor (örneğin bir ayda $7), ancak bu rakamlar $2 kayıt bonusunu ve referans kazançlarını içeriyor olabilir."
   source: "10851ce5b7a4"
@@ -4556,8 +4607,8 @@ trees-app.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Bakiye $5'a ulaştığında ödemeyi uygulamada veya dashboard.trees.app adresindeki Balance sayfasında talep edin. Trees App ilk ödemeyi 1-3 iş günü içinde elle inceler; sonrakiler genellikle hemen veya 24 saat içinde işlenir. Ödeme, \"Trees App via Tremendous\" göndericisinden bir Tremendous e-postası olarak gelir. Redeem'e tıklayın ve PayPal, Cash App, Venmo, ön ödemeli kart, hediye kartı veya bazı bölgelerde banka havalesini seçin. Bir işlem ücreti uygulanır; sabit değildir, yönteme ve bölgeye bağlıdır ve Tremendous onaylamadan önce bunu gösterir."
-  source: "69eeb5cf5672"
+  text: "Bakiye $5'a ulaştığında ödemeyi uygulamada veya Trees App paneli adresindeki Balance sayfasında talep edin. Trees App ilk ödemeyi 1-3 iş günü içinde elle inceler; sonrakiler genellikle hemen veya 24 saat içinde işlenir. Ödeme, \"Trees App via Tremendous\" göndericisinden bir Tremendous e-postası olarak gelir. Redeem'e tıklayın ve PayPal, Cash App, Venmo, ön ödemeli kart, hediye kartı veya bazı bölgelerde banka havalesini seçin. Bir işlem ücreti uygulanır; sabit değildir, yönteme ve bölgeye bağlıdır ve Tremendous onaylamadan önce bunu gösterir."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Bakiye Trees Research Inc. tarafından tutulur ve talep üzerine Tremendous üzerinden USD olarak ödenir. Cüzdan adresi olmadığından gösterilecek zincir üstü bakiye yoktur."
   source: "e39dffc5ab9c"
@@ -4616,17 +4667,20 @@ trees-app.rating.cons.10.text:
   text: "Birkaç Google Play yorumcusu, kazancın ilk ödemeden sonra veya $5 minimuma yaklaşıldığında belirgin şekilde yavaşladığını söylüyor."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "trees.app alan adı Mart 2025'te kaydedildi."
-  source: "f1510b733294"
+  text: "Trees App alan adı Mart 2025'te kaydedildi."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Birkaç Google Play yorumcusu Temmuz ile Aralık 2026 arasında ödeme aldığını söylüyor, örneğin \"already cashed out 7 bucks in one month\" (2 Kasım) ve \"made $5 in three days and cashed out\" (18 Temmuz)."
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "Ödemeler $5'dan başlar ve PayPal'a, bir banka hesabına veya hediye kartlarına gönderilebilir."
-  source: "d61def561fa0"
+  text: "Bölgeye bağlı olarak PayPal, banka hesabı veya hediye kartıyla ödeme alabilirsiniz."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Koşullar alıcıyı (Proxidize Ltd) ve müşterilerinin pazar araştırması, fiyat karşılaştırma ve arama sonuçlarını izleme gibi kullanımlarını belirtir."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Koşullar işletmeciyi belirtir: New York'ta adresi olan, Delaware merkezli bir şirket olan Trees Research Inc."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "$5'dan itibaren para çekebilirsiniz."
+  source: "a05ba8be0bae"

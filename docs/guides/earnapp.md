@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Website:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -83,14 +83,14 @@ This step is easy to miss, and it costs you money if you do. A node that is neve
 still runs and still carries traffic, but EarnApp credits what it earns to the device, not to
 you. Your balance does not move, so it looks as if the node earns nothing.
 
-While signed in to EarnApp in your browser, open this once for each device:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-The page should say "Device successfully linked". The container log prints the same address
-at every start (`docker logs cashpilot-earnapp`).
+After you deploy, CashPilot shows the device link in the deployment result.
+You can also find it in the container log (`docker logs cashpilot-earnapp`).
+A proxied copy has its own UUID and runs as `cashpilot-earnapp-p<proxy id>`, so
+its link is in that container's log (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker keeps each log from the container's start, so the link is still there
+after the deployment result is gone.
+Open the link once for each device while signed in to EarnApp. The page should
+say "Device successfully linked".
 
 To check, open **Passive income** in the EarnApp dashboard. Every device you run should be in
 the list. If one is missing, it is not linked yet. Linking it late is fine: what it earned

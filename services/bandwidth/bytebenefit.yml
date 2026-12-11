@@ -5,11 +5,8 @@ status: active
 priority: 3
 website: https://bytebenefit.io
 description: >
-  Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocurrency.
-  No official Docker image; the Windows desktop app and Android app are the
-  clients. The service lives at bytebenefit.io -- the old bytebenefit.com domain
-  was dropped and is parked on a marketplace, which is why it was once marked
-  dead here.
+  Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocurrency. No
+  official Docker image; the Windows desktop app and Android app are the clients.
 short_description: Bandwidth sharing - PayPal/crypto payouts, desktop/Android app
 
 referral:
@@ -36,7 +33,7 @@ requirements:
 
 payment:
   methods: [paypal, crypto]
-  minimum_payout: "$3"
+  minimum_payout: "3 Coins"
   currency: USD
   frequency: "On request"
 
@@ -51,7 +48,7 @@ cashout:
   method: redirect
   dashboard_url: "https://dashboard.bytebenefit.io"
   min_amount: 3.0
-  currency: USD
+  currency: COINS
 
 platforms: [windows, android]
 
@@ -81,7 +78,7 @@ rating:
   notes:
     payout_record: We found earlier reports of successful payouts and two newer reports of payout-page
       errors. The newer reports fall below our threshold for a recurring problem.
-    payout_terms: ByteBenefit advertises PayPal and cryptocurrency withdrawals from $3.
+    payout_terms: ByteBenefit advertises PayPal and cryptocurrency withdrawals from 3 Coins.
       Check the account dashboard for current options and thresholds. We could not verify current fees
       or the terms for earned funds.
     account_safety: No reports either way.

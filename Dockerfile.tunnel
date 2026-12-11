@@ -3,7 +3,8 @@
 # The worker starts one of these per proxied copy and runs the earner inside
 # its network namespace (network_mode container:<this>). The entrypoint closes
 # every way out except the proxy before anything else runs, so if the proxy,
-# tun2proxy or tailscaled dies, the earner has nowhere to send a packet.
+# tun2proxy or tailscaled dies, or wg0 goes, the earner has nowhere to send a
+# packet.
 #
 # Every input is pinned: the base image by digest, tun2proxy by release and
 # checksum, tailscale by tag and digest. The worker refers to this image by the
@@ -42,14 +43,17 @@ LABEL org.opencontainers.image.source="https://github.com/GeiserX/CashPilot"
 LABEL org.opencontainers.image.licenses="GPL-3.0"
 LABEL org.opencontainers.image.version="$CASHPILOT_VERSION"
 
+# wireguard-tools for wg(8) only: kernel WireGuard needs no daemon. wg-quick
+# goes, since it runs the PostUp hooks a .conf may hold; nothing here uses it.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl iproute2 nftables \
+    && apt-get install -y --no-install-recommends ca-certificates curl iproute2 nftables wireguard-tools \
+    && rm -f /usr/bin/wg-quick \
     && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man
 
 COPY --from=tun2proxy /out/tun2proxy-bin /usr/local/bin/tun2proxy-bin
 COPY --from=tailscale /usr/local/bin/tailscaled /usr/local/bin/tailscaled
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscale
-COPY tunnel/cp-tunnel tunnel/cp-probe tunnel/cp-inner tunnel/cp-watch /usr/local/bin/
-RUN chmod 0755 /usr/local/bin/cp-tunnel /usr/local/bin/cp-probe /usr/local/bin/cp-inner /usr/local/bin/cp-watch
+COPY tunnel/cp-tunnel tunnel/cp-probe tunnel/cp-inner tunnel/cp-watch tunnel/cp-wg-hold /usr/local/bin/
+RUN chmod 0755 /usr/local/bin/cp-tunnel /usr/local/bin/cp-probe /usr/local/bin/cp-inner /usr/local/bin/cp-watch /usr/local/bin/cp-wg-hold
 
 ENTRYPOINT ["/usr/local/bin/cp-tunnel"]

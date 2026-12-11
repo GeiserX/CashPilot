@@ -1,6 +1,6 @@
 # Provider ratings
 
-Every provider CashPilot can run or track gets a letter grade. The grade comes from the same ten questions, asked of every provider the same way, and each answer rests on a source you can open: the provider's own terms or help pages, its replies to users, a repeated pattern in user reports, or what happened when we ran it and cashed out.
+Every provider CashPilot can run or track gets a letter grade. We ask the same ten questions about each provider. We use its terms, help pages and replies to users, patterns in user reports, and our own experience running the service and cashing out. When the only available citation is an alternate sign-up page, we keep the evidence and omit the link.
 
 Nobody types a grade. Each provider's entry in the catalog records a verdict per question (good, fair, poor or unknown) with the cons and pros behind it, and the code turns those verdicts into the letter. The entry has no field for a grade or an override, and a catalog entry that tries is shown as not rated and fails our checks. The web app and CashPilot-Desktop both show the grade, computed from the same published method.
 
@@ -59,7 +59,7 @@ Ceilings, applied whatever the score:
 - **Capped at D.** A poor payout record or poor account safety caps the grade at D, because getting paid is the point.
 - **Capped at C.** Four or more criteria could not be checked, so the grade is capped at C for thin evidence.
 
-What a cited con or pro may rest on:
+What evidence a con or pro can use:
 
 - `terms`: The provider's own terms, help centre or documentation.
 - `provider_reply`: The provider's own reply to a user, for example on a review site.
@@ -166,13 +166,13 @@ What a cited con or pro may rest on:
 **Cons**
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-30.
-- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method. [Source](https://pool.kryptex.com/en/xmr), checked 2026-11-30.
+- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-11-30.
 - The extra electricity used by CPU mining can cost more than the XMR earned. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md), checked 2026-11-30.
 
 **Pros**
 
 - XMRig is open source and CashPilot runs a pinned, signed upstream release. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md), checked 2026-11-30.
-- The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic. [Source](https://pool.kryptex.com/en/xmr), checked 2026-11-30.
+- The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic. [Source](https://pool.kryptex.com/en/articles/how-to-mine-monero-en), checked 2026-11-30.
 - XMRig is open source, so anyone can review the miner CashPilot runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
@@ -274,14 +274,14 @@ What a cited con or pro may rest on:
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
 | Support | Good | Kryptex Pool offers direct support. It answered our message the same day. |
 | Earnings realism | Fair | Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless. Our estimate from the network hashrate, block reward and price on 2026-12-09 is about $0.02 a day for a 60 MH/s card before electricity, so earnings are small for most. |
-| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. Its terms name only Kryptex.com. |
+| Longevity | Good | Kryptex Pool has operated under its current brand since opening direct access in 2022. Its terms identify the operator only by its website domain. |
 
 **Cons**
 
 - Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's high difficulty. [Source](https://pool.kryptex.com/en/articles/how-to-mine-etc-en), checked 2026-12-09.
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-09.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-12-09.
-- Kryptex keeps 1% of Ethereum Classic rewards as its pool fee. [Source](https://pool.kryptex.com/en/etc), checked 2026-12-09.
+- Kryptex keeps 1% of Ethereum Classic rewards as its pool fee. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-09.
 - SRBMiner-Multi keeps 0.65% of hashing time on Ethereum Classic as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-12-09.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -289,7 +289,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Ethereum Classic shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/etc), checked 2026-12-09.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ethereum Classic shares to Kryptex Pool. Checked 2026-12-09.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-09.
@@ -325,7 +325,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - KRig's license permits downloading the release and running it from mining software. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-11-25.
-- KRig uses a published TLS endpoint to submit Pearl shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/prl), checked 2026-11-25.
+- KRig uses a published TLS endpoint to submit Pearl shares to Kryptex Pool. [Source](https://github.com/kryptex/krig-miner/blob/master/README.md#usage), checked 2026-11-25.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -355,14 +355,14 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-28.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-28.
-- Kryptex keeps 3% of Quantus rewards as its pool fee. [Source](https://pool.kryptex.com/en/qtc), checked 2026-11-28.
+- Kryptex keeps 3% of Quantus rewards as its pool fee. Checked 2026-11-28.
 - KRig publishes release binaries without source code in its release repository. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-12-03.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 
 **Pros**
 
 - KRig's license permits downloading the release and running it from mining software. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-11-28.
-- KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/qtc), checked 2026-11-28.
+- KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quantus.md), checked 2026-11-28.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -426,7 +426,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
-- Kryptex keeps 1% of Ergo rewards as its pool fee. [Source](https://pool.kryptex.com/en/erg), checked 2026-11-29.
+- Kryptex keeps 1% of Ergo rewards as its pool fee. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-11-29.
 - SRBMiner-Multi keeps 1% of hashing time on Ergo as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -434,7 +434,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Ergo shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/erg), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ergo shares to Kryptex Pool. Checked 2026-11-29.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -464,7 +464,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
-- Kryptex keeps 1% of Ravencoin rewards as its pool fee. [Source](https://pool.kryptex.com/en/rvn), checked 2026-11-29.
+- Kryptex keeps 1% of Ravencoin rewards as its pool fee. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-11-29.
 - SRBMiner-Multi keeps 0.85% of hashing time on Ravencoin as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -472,7 +472,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Ravencoin shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/rvn), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ravencoin shares to Kryptex Pool. Checked 2026-11-29.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -502,7 +502,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
 - Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
-- Kryptex keeps 1% of Xelis rewards as its pool fee. [Source](https://pool.kryptex.com/en/xel), checked 2026-11-29.
+- Kryptex keeps 1% of Xelis rewards as its pool fee. Checked 2026-11-29.
 - SRBMiner-Multi keeps 1.5% of hashing time on Xelis as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -510,7 +510,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/xel), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool. Checked 2026-11-29.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -684,13 +684,13 @@ What a cited con or pro may rest on:
 - Reviewers in 2025 report support on email and Discord not answering; Trustpilot notes Earn.fm has not replied to negative reviews. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-11-04.
 - Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous. [Source](https://help.earn.fm/portal/en/kb/articles/what-do-i-do-if-i-did-not-receive-my-payout), checked 2026-12-03.
 - Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access. [Source](https://help.earn.fm/portal/en/kb/articles/is-earnfm-secure), checked 2026-12-03.
-- Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
+- Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing. Checked 2026-12-03.
 
 **Pros**
 
 - Earn.fm publishes its own Docker image, earnfm/earnfm-client. [Source](https://hub.docker.com/r/earnfm/earnfm-client), checked 2026-11-04.
 - Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026. [Source](https://www.trustpilot.com/review/earn.fm), checked 2026-12-03.
-- TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023. [Source](https://apps.apple.com/us/app/earnfm/id6459364793), checked 2026-12-03.
+- TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023. [Source](https://itunes.apple.com/lookup?id=6459364793&country=us), checked 2026-12-03.
 
 <a id="ocean"></a>
 
@@ -751,7 +751,7 @@ What a cited con or pro may rest on:
 - Crypto only, as USDC on Polygon, POL or Litecoin, with no fiat method. The minimum is $0.20 and ProxyBase pays the network fee. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md), checked 2026-11-04.
 - ProxyBase Peer can take back earnings it attributes to fraudulent activity. [Source](https://peer.proxybase.org/terms.html), checked 2026-12-03.
 - ProxyBase says it vets business buyers but gives no details on how it does so. [Source](https://peer.proxybase.org/privacy.html), checked 2026-12-03.
-- ProxyBase pays less for datacenter traffic. Local demand determines how much you can share. [Source](https://peer.proxybase.org/), checked 2026-12-03.
+- ProxyBase pays less for datacenter traffic. Local demand determines how much you can share. Checked 2026-12-03.
 
 **Pros**
 
@@ -789,7 +789,7 @@ What a cited con or pro may rest on:
 
 **Pros**
 
-- Vast says the rate a host sets is the rate it receives, with no fee deducted. [Source](https://vast.ai/hosting), checked 2026-11-04.
+- Vast says the rate a host sets is the rate it receives, with no fee deducted. Checked 2026-11-04.
 - Payouts go by Wise, PayPal or Stripe from a $20 minimum, invoiced weekly; a smaller balance rolls forward to the next week. [Source](https://docs.vast.ai/host/payment), checked 2026-11-06.
 - Vast.ai documents hosting from a Linux server. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
 - Vast.ai incorporated in 2016 and launched the marketplace in 2018. [Source](https://vast.ai/about), checked 2026-12-03.
@@ -849,9 +849,9 @@ What a cited con or pro may rest on:
 **Cons**
 
 - Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
-- Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
-- Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
-- Kryptex keeps 1% of Quai rewards as its pool fee. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+- Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet. Checked 2026-11-29.
+- Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins. [Source](https://pool.kryptex.com/articles/how-pool-works-en), checked 2026-11-29.
+- Kryptex keeps 1% of Quai rewards as its pool fee. Checked 2026-11-29.
 - SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
 - The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
@@ -859,8 +859,8 @@ What a cited con or pro may rest on:
 **Pros**
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
-- SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
-- You can mine Quai on Kryptex Pool with a public address and no account. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool. Checked 2026-11-29.
+- You can mine Quai on Kryptex Pool with a public address and no account. [Source](https://pool.kryptex.com/en/articles/quai-kawpow-mining-en), checked 2026-11-29.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
 - xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing. [Source](https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3), checked 2026-12-03.
 - Kryptex opened its mining pools for direct access in August 2022. [Source](https://www.kryptex.com/en/news/kryptex-pool-en), checked 2026-12-03.
@@ -888,7 +888,7 @@ What a cited con or pro may rest on:
 
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
 - Unpaid direct-wallet earnings expire after 90 days without mining to that wallet. [Source](https://pool.kryptex.com/articles/how-long-pool-keep-coins-en), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/xtm-c29), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - lolMiner publishes release binaries without source code in its release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases), checked 2026-12-03.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
@@ -924,7 +924,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/xtm-rx), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
 
 **Pros**
@@ -1034,15 +1034,16 @@ What a cited con or pro may rest on:
 - The terms require any identity or tax information reasonably requested for payouts. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - The privacy policy lists government-ID details and sanctions screening where required. [Source](https://www.trees.app/privacy-policy), checked 2026-12-09.
 - The site's llms.txt claims $10-30 a month per device. At the help centre's $0.10/GB that needs 100-300 GB shared a month. [Source](https://www.trees.app/llms.txt), checked 2026-12-09.
-- Several Google Play reviewers say earnings slow down sharply after the first cash-out or near the $5 minimum. [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
-- The trees.app domain was registered in March 2025. [Source](https://pubapi.registry.google/rdap/domain/trees.app), checked 2026-12-09.
+- Several Google Play reviewers say earnings slow down sharply after the first cash-out or near the $5 minimum. Checked 2026-12-09.
+- The Trees App domain was registered in March 2025. [Source](https://pubapi.registry.google/rdap/domain/trees.app), checked 2026-12-09.
 
 **Pros**
 
-- Several Google Play reviewers say they cashed out between July and December 2026, for example "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out" (18 July). [Source](https://play.google.com/store/apps/details?id=com.trees.treesapp&hl=en&gl=US), checked 2026-12-09.
-- Cash-outs start at $5 and can go to PayPal, a bank account or gift cards. [Source](https://www.trees.app/), checked 2026-12-09.
+- Several Google Play reviewers say they cashed out between July and December 2026, for example "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out" (18 July). Checked 2026-12-09.
+- Cash-outs can go to PayPal, a bank account or gift cards, depending on the region. [Source](https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees), checked 2026-12-11.
 - The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price comparison and search-results monitoring. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - The terms name the operator, Trees Research Inc., a Delaware corporation with an address in New York. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
+- Cash-outs start at $5. [Source](https://help.trees.app/en/articles/12470776-when-can-i-request-my-cash-out), checked 2026-12-11.
 
 <a id="ebesucher"></a>
 
@@ -1168,7 +1169,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/cfx), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - The developer publishes lolMiner binaries without miner source code in the release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a), checked 2026-12-04.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
@@ -1204,7 +1205,7 @@ What a cited con or pro may rest on:
 
 - Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-04.
 - Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule. [Source](https://www.kryptex.com/en/fees), checked 2026-12-03.
-- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/nexa), checked 2026-12-03.
+- Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting. [Source](https://pool.kryptex.com/en/articles/mining-manual-en), checked 2026-12-03.
 - The developer publishes lolMiner binaries without miner source code in the release repository. [Source](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a), checked 2026-12-04.
 - Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics. [Source](https://www.kryptex.com/privacy_policy), checked 2026-12-03.
 - Kryptex’s terms give no guidance on running a miner on a server or in a container. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-12-03.
@@ -1315,7 +1316,7 @@ What a cited con or pro may rest on:
 - A payout needs only a saved crypto address confirmed by email; the dashboard may ask for a messenger contact. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml), checked 2026-11-04.
 - Traffmonetizer publishes its own Docker image, traffmonetizer/cli_v2. [Source](https://hub.docker.com/r/traffmonetizer/cli_v2), checked 2026-11-04.
 - Our USDT payout arrived on Arbitrum about two and a half days after we requested it. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic. [Source](https://traffmonetizer.io/), checked 2026-12-03.
+- TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic. Checked 2026-12-03.
 
 <a id="urnetwork"></a>
 
@@ -1576,7 +1577,7 @@ What a cited con or pro may rest on:
 
 **Pros**
 
-- Its own earn page is titled as needing no KYC, with a $1 payout. [Source](https://proxybase.xyz/earn/sell-internet), checked 2026-11-04.
+- Its own earn page is titled as needing no KYC, with a $1 payout. Checked 2026-11-04.
 - ProxyBase publishes its own client image and accepts datacentre connections. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase-xyz.yml), checked 2026-11-04.
 - The official CLI that sells bandwidth has publicly inspectable source code. [Source](https://github.com/proxybasehq/proxybase-cli), checked 2026-12-03.
 - The seller CLI declares the MIT license. [Source](https://raw.githubusercontent.com/proxybasehq/proxybase-cli/main/Cargo.toml), checked 2026-12-03.
@@ -1611,7 +1612,7 @@ What a cited con or pro may rest on:
 **Pros**
 
 - ProxyRack publishes its own Docker image, proxyrack/pop, and accepts datacentre IPs at a lower rate. [Source](https://hub.docker.com/r/proxyrack/pop), checked 2026-11-04.
-- ProxyRack markets residential connections for web scraping, search analysis and ad verification. [Source](https://www.proxyrack.com/), checked 2026-12-03.
+- ProxyRack markets residential connections for web scraping, search analysis and ad verification. [Source](https://www.proxyrack.com/blog/best-residential-proxies/), checked 2026-12-03.
 - ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen login details. [Source](https://help.proxyrack.com/en/articles/11325454-committed-to-ethical-and-secure-proxy-services), checked 2026-12-03.
 - ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service. [Source](https://www.proxyrack.com/terms-of-use/), checked 2026-12-03.
 - ProxyRack says it has run proxy networks since 2014. [Source](https://www.proxyrack.com/about/), checked 2026-12-03.
@@ -1707,7 +1708,7 @@ What a cited con or pro may rest on:
 - Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version. [Source](https://docs.clore.ai/legal/terms-of-service), checked 2026-11-27.
 - Clore may suspend or close an account at its sole discretion, and a prohibited use can lead to forfeiture of funds. [Source](https://docs.clore.ai/legal/terms-of-service), checked 2026-11-27.
 - Payouts are crypto only (CLORE, BTC, USDT or USDC), and Clore takes an extra 15% of a rental the renter pays in BTC, USDT or USDC, unless the host locks CLORE to cut it. [Source](https://docs.clore.ai/for-hosts/host-fees), checked 2026-11-27.
-- A host is paid only for rented minutes, and Clore's figure for an RTX 4090 is a ceiling ("up to ~$490/month") for a single card. [Source](https://clore.ai/host-4090.html), checked 2026-11-27.
+- A host is paid only for rented minutes, and Clore's figure for an RTX 4090 is a ceiling ("up to ~$490/month") for a single card. Checked 2026-11-27.
 - Basic use needs no KYC, but Clore may ask for identity verification for large withdrawals or compliance cases. [Source](https://docs.clore.ai/help/faq), checked 2026-11-27.
 - Renters run any public Docker image on your machine. The terms list forbidden uses (malware, DDoS, CSAM and more), but we found no description of how renters are checked. [Source](https://docs.clore.ai/legal/terms-of-service), checked 2026-11-27.
 
@@ -1805,7 +1806,7 @@ What a cited con or pro may rest on:
 
 - One reviewer reports about $3 earned over three to four years; others report daily earnings falling sharply. [Source](https://www.appbrain.com/app/nodle-cash-simple-earning-app/io.nodle.cash), checked 2026-11-04.
 - Rewards are NODL tokens only. Claiming pending rewards needs a little available NODL to pay the fee. [Source](https://paragraph.com/@nodle/crypto-101-or-e3-gas-fees-blobs-and-layers), checked 2026-12-03.
-- Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them. [Source](https://www.nodle.com/), checked 2026-12-03.
+- Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them. [Source](https://www.nodle.com/post/nodle-and-gozem-bring-a-phone-powered-asset-network-to-west-and-central-africa), checked 2026-12-03.
 - Its privacy policy says the app collects location data with timestamps and your device's IP and MAC addresses. [Source](https://www.nodle.com/privacy), checked 2026-12-03.
 - Nodle moved its network and token to ZKsync and ended support for its former Polkadot chain. [Source](https://paragraph.com/@nodle/nodle-bids-farewell-to-polkadot), checked 2026-12-03.
 - Its terms say nothing about running it on a server or in a container. [Source](https://www.nodle.com/eula), checked 2026-12-03.
@@ -1837,7 +1838,7 @@ What a cited con or pro may rest on:
 
 - ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law. [Source](https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf), checked 2026-12-03.
 - ProxyLite’s app agreement allows it to block accounts without explanation and keep dashboard funds if it ends the agreement over a violation. [Source](https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf), checked 2026-12-03.
-- ProxyLite says companies use the network for surveys. It does not say how it checks those companies. [Source](https://proxylite.ru/?lang=en), checked 2026-12-03.
+- ProxyLite says companies use the network for surveys. It does not say how it checks those companies. Checked 2026-12-03.
 - ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account details such as date of birth. [Source](https://proxylite.ru/privacy_policy.php?lang=en), checked 2026-12-03.
 
 **Pros**
@@ -1845,7 +1846,7 @@ What a cited con or pro may rest on:
 - A $5 minimum, by crypto or PayPal. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml), checked 2026-11-04.
 - ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections at a lower rate. [Source](https://hub.docker.com/r/proxylite/proxyservice), checked 2026-11-04.
 - ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022. [Source](https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf), checked 2026-12-03.
-- ProxyLite’s website dates the service to 2021. [Source](https://proxylite.ru/?lang=en), checked 2026-12-03.
+- ProxyLite’s website dates the service to 2021. Checked 2026-12-03.
 
 <a id="repocket"></a>
 
@@ -1907,7 +1908,7 @@ What a cited con or pro may rest on:
 
 - Titan's Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task. [Source](https://titannet.gitbook.io/titan-network-en/galileo-testnet/f.a.q./how-to-increase-node-rewards), checked 2026-11-04.
 - Titan’s terms let it keep accrued unpaid rewards when it closes an account. [Source](https://www.titannet.io/titan_terms_of_use.html), checked 2026-12-03.
-- Titan documents withdrawals in TNT to compatible crypto wallets. [Source](https://www.titannet.io/earn), checked 2026-12-03.
+- Titan documents withdrawals in TNT to compatible crypto wallets. Checked 2026-12-03.
 - Titan can close accounts and keep accrued unpaid or locked rewards. [Source](https://www.titannet.io/titan_terms_of_use.html), checked 2026-12-03.
 - Titan lists enterprise uses such as content delivery and web data collection. Its terms leave general buyer checks unexplained. [Source](https://www.titannet.io/titan_terms_of_use.html), checked 2026-12-03.
 - Titan’s app privacy notice covers device details, location, diagnostics and network activity. [Source](https://www.titannet.io/titan_privacy_notice.html), checked 2026-12-03.
@@ -1940,7 +1941,7 @@ What a cited con or pro may rest on:
 **Cons**
 
 - AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address. [Source](https://antgain.app/terms), checked 2026-12-09.
-- The antgain.app domain was registered on 8 September 2025. [Source](https://pubapi.registry.google/rdap/domain/antgain.app), checked 2026-12-09.
+- The AntGain domain was registered on 8 September 2025. [Source](https://pubapi.registry.google/rdap/domain/antgain.app), checked 2026-12-09.
 - The terms describe a bandwidth-sharing service that makes your internet capacity available, but neither they nor the help pages say who uses that capacity, what for, or how those customers are checked. [Source](https://antgain.app/terms), checked 2026-12-09.
 - AntGain pays only in crypto, with a $5 minimum per withdrawal. The networks, fees and processing times are shown only in the account, and the FAQ says availability may vary. [Source](https://docs.antgain.app/faq), checked 2026-12-09.
 - The terms say rates, payout methods, withdrawal thresholds, processing times and referral terms can change, and point to the account for the current details. [Source](https://antgain.app/terms), checked 2026-12-09.
@@ -2077,14 +2078,14 @@ What a cited con or pro may rest on:
 - Dawn's validator points have no settled monetary value. [Source](https://infrastructure.finance/terms), checked 2026-12-03.
 - Dawn can end rewards participation without settling what is outstanding if it considers the user's conduct inappropriate. [Source](https://infrastructure.finance/terms), checked 2026-12-03.
 - Dawn says the extension tests its network operators' connectivity. It does not explain how it screens those operators. [Source](https://infrastructure.finance/blog-posts/introducing-the-dawn-validator-extension), checked 2026-12-03.
-- Dawn's extension handles identifying information, authentication data and location. [Source](https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp), checked 2026-12-03.
+- Dawn's extension handles identifying information, authentication data and location. Checked 2026-12-03.
 - Dawn's privacy policy lists device, logging and network usage data. [Source](https://infrastructure.finance/privacy), checked 2026-12-03.
 - Dawn launched the validator extension in August 2024, less than three years ago. [Source](https://infrastructure.finance/blog-posts/introducing-the-dawn-validator-extension), checked 2026-12-03.
 - Dawn's terms do not address running the extension on a server or in a container. [Source](https://infrastructure.finance/terms), checked 2026-12-03.
 
 **Pros**
 
-- The extension's developer is Andrena, Inc. [Source](https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp), checked 2026-12-03.
+- The extension's developer is Andrena, Inc. Checked 2026-12-03.
 
 <a id="deeper-network"></a>
 
@@ -2143,7 +2144,7 @@ What a cited con or pro may rest on:
 - Nodepay gives examples of personal data it may collect and says it measures bandwidth shared. It does not describe the traffic it routes. [Source](https://nodepay.ai/privacy-policy), checked 2026-12-03.
 - Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet. [Source](https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc), checked 2026-12-03.
 - Nodepay relaunched with a market-signals platform and new ways to earn. [Source](https://t.me/s/nodepayannoucements?before=104), checked 2026-12-03.
-- We could not find terms that address servers or containers. [Source](https://nodepay.ai/), checked 2026-12-03.
+- We could not find terms that address servers or containers. Checked 2026-12-03.
 
 **Pros**
 
@@ -2171,16 +2172,16 @@ What a cited con or pro may rest on:
 **Cons**
 
 - The terms allow Passive App to cancel accrued earnings over inaccurate, outdated or incomplete account information. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
-- The terms name PassiveApp.com as the contracting party and give no legal company name. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
+- The terms identify the operator only by its domain name, with no company name. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
 - Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
-- Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks. [Source](https://www.passiveapp.com/), checked 2026-12-03.
+- Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks. Checked 2026-12-03.
 - PassiveApp collects device details, approximate location, payout information and app analytics. [Source](https://www.passiveapp.com/privacy-policy), checked 2026-12-03.
 - Passive App and its payment processors may ask for personal information or documents before releasing a payout. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
 - The terms require a device you own and give no guidance on servers or containers. [Source](https://www.passiveapp.com/terms-of-use), checked 2026-12-03.
 
 **Pros**
 
-- PassiveApp's site lists PayPal, crypto and gift cards from a $3 minimum. [Source](https://www.passiveapp.com/), checked 2026-11-04.
+- PassiveApp's site lists PayPal, crypto and gift cards from a $3 minimum. Checked 2026-11-04.
 
 <a id="supportxmr"></a>
 
@@ -2232,15 +2233,15 @@ What a cited con or pro may rest on:
 
 **Cons**
 
-- The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount. [Source](https://teneo-protocol.ai/beacon), checked 2026-11-27.
-- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token. [Source](https://teneo-protocol.ai/blog/the-first-step-towards-future-teneo-rewards), checked 2026-11-04.
+- The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount. Checked 2026-11-27.
+- Teneo says points will be consolidated into $AGENTIC, a non-transferable reward token, not the $TENEO token. Checked 2026-11-04.
 - No $TENEO launch date, allocation or claim process had been confirmed by November 2026, after an earlier target of the second quarter of 2026 passed. [Source](https://blog.mexc.com/crypto-knowledge/teneo-airdrop-guide/), checked 2026-11-04.
-- Teneo says the traffic comes from vetted business customers and blocks private addresses and abuse-prone ports, but does not say how it vets those customers. [Source](https://teneo-protocol.ai/beacon), checked 2026-11-27.
+- Teneo says the traffic comes from vetted business customers and blocks private addresses and abuse-prone ports, but does not say how it vets those customers. [Source](https://teneo-protocol.ai/blog/live-web-data-for-ai-agents), checked 2026-11-27.
 - Teneo describes collecting connection and device data, including metadata from jobs run by the background browser. [Source](https://legal.teneo.pro/privacy), checked 2026-12-03.
 - The ELOOP Foundation operates Teneo Beacon. [Source](https://legal.teneo.pro/terms), checked 2026-12-03.
 - Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community Node. [Source](https://teneo-protocol.ai/blog/from-community-node-1-to-community-node-2-beacon), checked 2026-12-03.
-- The Beacon help page sends operators to Discord and the FAQ. [Source](https://teneo-protocol.ai/beacon), checked 2026-12-03.
-- Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers can earn and pays those at half the Fragment rate. [Source](https://teneo-protocol.ai/beacon/cli), checked 2026-12-03.
+- The Beacon help page sends operators to Discord and the FAQ. Checked 2026-12-03.
+- Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers can earn and pays those at half the Fragment rate. Checked 2026-12-03.
 
 **Pros**
 
@@ -2317,7 +2318,7 @@ What a cited con or pro may rest on:
 | Criterion | Verdict | Note |
 |---|---|---|
 | Payout record | Unknown | We found earlier reports of successful payouts and two newer reports of payout-page errors. The newer reports fall below our threshold for a recurring problem. |
-| Payout terms | Unknown | ByteBenefit advertises PayPal and cryptocurrency withdrawals from $3. Check the account dashboard for current options and thresholds. We could not verify current fees or the terms for earned funds. |
+| Payout terms | Unknown | ByteBenefit advertises PayPal and cryptocurrency withdrawals from 3 Coins. Check the account dashboard for current options and thresholds. We could not verify current fees or the terms for earned funds. |
 | Account safety | Unknown | No reports either way. |
 | Fit with how CashPilot runs it | Fair | CashPilot does not run ByteBenefit. You install its own app. |
 | Traffic transparency | Good | ByteBenefit says its bandwidth goes to Infatica’s web-intelligence clients. |
@@ -2392,7 +2393,7 @@ What a cited con or pro may rest on:
 **Cons**
 
 - Spide can cancel accrued earnings if it believes account details are inaccurate or incomplete. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
-- Spide’s terms identify the operator only as Spide.network. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
+- The terms identify the operator only by its domain name, with no company name. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
 - Spide’s terms prohibit using its app on servers or with VPNs or proxies. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
 - Spide can close an account and cancel accrued earnings if it believes the account details are inaccurate or incomplete. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.
 - Spide names uses such as market research and brand protection. Its terms do not explain how it vets those buyers. [Source](https://www.spide.network/terms-of-use.html), checked 2026-12-03.

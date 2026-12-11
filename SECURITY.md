@@ -47,7 +47,7 @@ If you do not receive acknowledgment within 72 hours, please follow up.
 1. **Report** received via Security Advisory or email
 2. **Acknowledge** within 72 hours
 3. **Triage**: assess severity using CVSS, identify affected components
-4. **Fix**: develop and test a patch
+4. **Fix**: develop and test a patch, and type its commit `security:` (or `security(scope):`). The release notes then get a "Security" section, and every dashboard on an older version shows that release's update banner at once
 5. **Release**: publish patched Docker images
 6. **Disclose**: publish advisory with credit to reporter (if desired)
 
