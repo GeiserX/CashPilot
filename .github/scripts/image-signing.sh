@@ -15,12 +15,13 @@ verify_attestation() {
     --bundle-from-oci --signer-workflow "$GITHUB_REPOSITORY/$WORKFLOW"
 }
 
-# Docker Hub can serve a just-pushed signature or attestation a few seconds
-# late: the release run of 2026-12-04 checked 0.7 s after the push, found
-# neither, and failed although both were there. Ask again for up to a minute.
+# Docker Hub can list a just-pushed signature or attestation late: the release
+# run of 2026-12-04 checked 0.7 s after the push and found neither, and the run
+# of 2026-12-11 still found no signature 65 s after the push, although both
+# bundles were listed a few minutes later. Ask again for up to five minutes.
 eventually() {
   local _
-  for _ in 1 2 3 4 5 6; do
+  for _ in $(seq 30); do
     if "$@" > /dev/null 2>&1; then return 0; fi
     sleep "${VERIFY_RETRY_SECONDS:-10}"
   done
