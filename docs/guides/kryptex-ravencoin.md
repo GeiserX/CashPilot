@@ -39,7 +39,7 @@ host's mining policy.
 
 SRBMiner-Multi keeps 0.85% of hashing time on `kawpow` as its miner fee. See
 the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md).
-Kryptex lists a separate 1% Ravencoin PPS+ pool fee.
+Kryptex lists a separate 1% Ravencoin PPS+ pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-ravencoin) records where Kryptex states it.
 
 Check your earned balance in Kryptex. From **Request payment**, choose a payout
 method and then confirm the request by email. Bitcoin Lightning starts at

@@ -85,6 +85,10 @@ you. Your balance does not move, so it looks as if the node earns nothing.
 
 After you deploy, CashPilot shows the device link in the deployment result.
 You can also find it in the container log (`docker logs cashpilot-earnapp`).
+A proxied copy has its own UUID and runs as `cashpilot-earnapp-p<proxy id>`, so
+its link is in that container's log (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker keeps each log from the container's start, so the link is still there
+after the deployment result is gone.
 Open the link once for each device while signed in to EarnApp. The page should
 say "Device successfully linked".
 

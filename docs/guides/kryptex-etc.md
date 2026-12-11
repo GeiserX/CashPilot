@@ -64,7 +64,7 @@ If you rent the worker, check the host's mining policy. Some hosts, including He
 
 ## Fees and withdrawals
 
-SRBMiner-Multi keeps 0.65% of hashing time on `etchash` as its miner fee. See the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md). Kryptex charges a separate 1% Ethereum Classic PPS+ pool fee.
+SRBMiner-Multi keeps 0.65% of hashing time on `etchash` as its miner fee. See the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md). Kryptex charges a separate 1% Ethereum Classic PPS+ pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-etc) records where Kryptex states it.
 
 Kryptex converts the ETC you mine to Bitcoin and keeps it in your account. From **Request payment**, choose a payout method and confirm the request by email. Bitcoin Lightning takes 2% and starts at 0.00001 BTC. On-chain Bitcoin costs 0.00003 BTC and starts at 0.00025 BTC. Check the [Kryptex withdrawal limits and fees](https://www.kryptex.com/en/fees) for the method you choose.
 
