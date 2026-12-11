@@ -1379,6 +1379,8 @@ Mysterium from the dashboard. The identity stays in its data volume. Details:
 
 ---
 
+<a id="v1366-a-mysterium-node-deployed-by-cashpilot-has-to-be-redeployed-once"></a>
+
 ## v1.36.6: a Mysterium node deployed by CashPilotClub has to be redeployed once
 
 **Affects you if** you run Mysterium (MystNodes) through CashPilotClub. Check on the
@@ -1503,6 +1505,8 @@ supported: it makes the version you are running unknowable, which is what
 produced a months-old bug report against a bug that had already been fixed.
 
 ---
+
+<a id="v150-cashpilot-refuses-to-start-if-it-cannot-persist-its-encryption-key"></a>
 
 ## v1.5.0: CashPilotClub refuses to start if it cannot persist its encryption key
 

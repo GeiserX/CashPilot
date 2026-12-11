@@ -142,6 +142,8 @@ Worker URLs arrive in the fleet-key-authenticated heartbeat and are later fetche
 - **No key over plain HTTP to a public host**: the UI sends no command to a worker URL that is `http://` to a host that is not private, and the worker sends no heartbeat to such a `CASHPILOT_UI_URL`. The private hosts are the same as in CashPilotClub Desktop and the Android app: loopback, RFC1918, link-local, Tailscale `100.64.0.0/10`, IPv6 ULA and link-local, single-label names, and names under `.local`, `.lan`, `.home.arpa`, `.internal` and `.ts.net`. `https://` works with any host. See [Plain HTTP only on your own network](docs/fleet.md#plain-http-only-on-your-own-network).
 - **Opt-in `strict` mode** restricts workers to an explicit allowlist of CIDRs and hostname suffixes. See [Fleet Management](docs/fleet.md) for `CASHPILOT_WORKER_URL_POLICY`, `CASHPILOT_WORKER_ALLOWED_HOSTS`, and `CASHPILOT_WORKER_ALLOW_METADATA`.
 
+<a id="what-cashpilot-will-never-do"></a>
+
 ## What CashPilotClub will never do
 
 Three constraints are deliberate design decisions, not gaps waiting to be filled. They are recorded here because this is the file someone reads just before proposing to cross one of them.
