@@ -17,8 +17,6 @@ Repocket memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $4 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $4 ($2 setelah pembayaran pertama) |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Kartu hadiah (Tremendous), Kripto (USDT di Polygon) |

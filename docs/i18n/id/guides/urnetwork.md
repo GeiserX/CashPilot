@@ -17,8 +17,6 @@ URnetwork adalah jaringan VPN terdesentralisasi dan berbagi bandwidth. Anda memp
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $5 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | Tidak disebutkan |
 | Frekuensi pembayaran | Per epoch (mingguan), diklaim |
 | Metode pembayaran | Kripto (SN25α di Bittensor) |

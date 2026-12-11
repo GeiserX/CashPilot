@@ -37,8 +37,6 @@ EarnApp dari Bright Data memungkinkan Anda menjual bandwidth yang tidak terpakai
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $5 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $10 |
 | Frekuensi pembayaran | Atas permintaan (auto-redeem tersedia: PayPal min. $10, Wise min. $10, Amazon min. $50) |
 | Metode pembayaran | PayPal, Kartu hadiah Amazon, Wise |

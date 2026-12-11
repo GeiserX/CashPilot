@@ -17,8 +17,6 @@ Repocket cho phép bạn kiếm thu nhập thụ động bằng cách chia sẻ 
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $4 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $4 ($2 sau lần rút đầu tiên) |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | Thẻ quà tặng (Tremendous), Tiền mã hóa (USDT trên Polygon) |

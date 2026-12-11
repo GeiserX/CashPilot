@@ -17,8 +17,6 @@ MystNodes (Mysterium Network) là một mạng VPN và proxy phi tập trung xâ
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $10 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | 5 MYST |
 | Tần suất rút tiền | Tự động quyết toán on-chain mỗi khi nút có 5 MYST chưa quyết toán |
 | Phương thức thanh toán | Tiền mã hóa |

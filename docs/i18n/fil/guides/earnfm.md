@@ -17,8 +17,6 @@ Binabayaran ka ng Earn.fm para sa pagbabahagi ng iyong internet bandwidth. Nag-a
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $3 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $15 |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Crypto, Paypal, Giftcard, Bank |

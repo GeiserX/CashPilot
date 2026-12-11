@@ -17,8 +17,6 @@ Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan ma
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $3 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $3, tergantung pilihan di akun Anda |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | [PayPal, mata uang kripto](https://bytebenefit.io/paid-surveys) |

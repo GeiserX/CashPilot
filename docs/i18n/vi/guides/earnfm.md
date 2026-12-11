@@ -17,8 +17,6 @@ Earn.fm trả tiền cho bạn khi chia sẻ băng thông internet. Xác thực 
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $3 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $15 |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | Tiền mã hóa, PayPal, Thẻ quà tặng, Ngân hàng |

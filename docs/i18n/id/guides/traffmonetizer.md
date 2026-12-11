@@ -17,8 +17,6 @@ Traffmonetizer memungkinkan Anda memonetisasi lalu lintas internet dengan berbag
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $4 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $10 |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Kripto, Bank |

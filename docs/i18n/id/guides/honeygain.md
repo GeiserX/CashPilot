@@ -17,8 +17,6 @@ Bagikan bandwidth internet Anda yang tidak terpakai dan dapatkan penghasilan pas
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $5 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $20 |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | PayPal, Kripto |

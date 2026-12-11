@@ -17,8 +17,6 @@ Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và t
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $3 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $3, tùy các lựa chọn trong tài khoản của bạn |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | [PayPal, tiền mã hóa](https://bytebenefit.io/paid-surveys) |

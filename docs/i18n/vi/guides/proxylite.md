@@ -17,8 +17,6 @@ ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chi
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $3 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $5 |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | Tiền mã hóa, PayPal |

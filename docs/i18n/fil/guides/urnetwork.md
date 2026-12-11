@@ -17,8 +17,6 @@ Isang decentralized VPN at bandwidth-sharing network ang URnetwork. Kumikita ka 
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $5 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | Walang nakasaad |
 | Dalas ng payout | Bawat epoch (lingguhan), kine-claim |
 | Mga paraan ng pagbabayad | Crypto (SN25α sa Bittensor) |

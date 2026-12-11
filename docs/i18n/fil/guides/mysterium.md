@@ -17,8 +17,6 @@ Ang MystNodes (Mysterium Network) ay isang decentralized VPN at proxy network na
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $10 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | 5 MYST |
 | Dalas ng payout | Awtomatikong on-chain settlement tuwing may 5 MYST na hindi pa nase-settle ang isang node |
 | Mga paraan ng pagbabayad | Crypto |

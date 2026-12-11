@@ -34,8 +34,6 @@ Sa pamamagitan ng EarnApp ng Bright Data, maibebenta mo ang hindi mo ginagamit n
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $5 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $10 |
 | Dalas ng payout | Kapag hiniling (available ang auto-redeem: PayPal $10 min, Wise $10 min, Amazon $50 min) |
 | Mga paraan ng pagbabayad | Paypal, Amazon Giftcard, Wise |

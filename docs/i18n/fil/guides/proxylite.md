@@ -17,8 +17,6 @@ Binibigyan ka ng ProxyLite ng kita mula sa iyong internet traffic sa pamamagitan
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $3 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $5 |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Crypto, Paypal |

@@ -17,8 +17,6 @@ Binibigyan ka ng Bytelixir ng paraan para kumita nang passive sa pamamagitan ng 
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $3 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $5 |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Crypto |

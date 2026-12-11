@@ -17,8 +17,6 @@ Isang bandwidth-sharing service ang Bytebenefit na nagbabayad sa pamamagitan ng 
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $3 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $3, depende sa mga opsyon sa iyong account |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | [PayPal, cryptocurrency](https://bytebenefit.io/paid-surveys) |

@@ -17,8 +17,6 @@ MystNodes (Mysterium Network) adalah jaringan VPN dan proxy terdesentralisasi ya
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $10 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | 5 MYST |
 | Frekuensi pembayaran | Settlement on-chain otomatis setiap kali node memiliki 5 MYST yang belum di-settle |
 | Metode pembayaran | Kripto |

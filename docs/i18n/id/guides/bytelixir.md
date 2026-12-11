@@ -17,8 +17,6 @@ Bytelixir memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidt
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $3 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $5 |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Kripto |

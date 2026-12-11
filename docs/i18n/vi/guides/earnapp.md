@@ -35,8 +35,6 @@ EarnApp của Bright Data cho phép bạn bán băng thông không dùng đến 
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $5 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $10 |
 | Tần suất rút tiền | Khi có yêu cầu (có tự động đổi: PayPal tối thiểu $10, Wise tối thiểu $10, Amazon tối thiểu $50) |
 | Phương thức thanh toán | PayPal, Thẻ quà tặng Amazon, Wise |

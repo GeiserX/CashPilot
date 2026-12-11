@@ -17,8 +17,6 @@ Traffmonetizer cho phép bạn kiếm tiền từ lưu lượng internet của m
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $4 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $10 |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | Tiền mã hóa, Ngân hàng |

@@ -17,8 +17,6 @@ URnetwork là một mạng VPN phi tập trung và chia sẻ băng thông. Bạn
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $5 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | Không nêu |
 | Tần suất rút tiền | Theo epoch (hằng tuần), cần yêu cầu nhận |
 | Phương thức thanh toán | Tiền mã hóa (SN25α trên Bittensor) |

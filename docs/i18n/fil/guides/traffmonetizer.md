@@ -17,8 +17,6 @@ Binibigyan ka ng Traffmonetizer ng paraan para kumita mula sa iyong internet tra
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $4 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $10 |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Crypto, Bank |

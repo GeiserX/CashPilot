@@ -17,8 +17,6 @@ Chia sẻ băng thông internet không dùng đến và kiếm thu nhập thụ 
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Khoảng thu nhập hằng tháng | $0 đến $5 (ước tính) |
-| Tính theo | thiết bị |
 | Mức rút tối thiểu | $20 |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | PayPal, Tiền mã hóa |

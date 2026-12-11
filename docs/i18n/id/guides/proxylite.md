@@ -17,8 +17,6 @@ ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $3 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $5 |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Kripto, PayPal |

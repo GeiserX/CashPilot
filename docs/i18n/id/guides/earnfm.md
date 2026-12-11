@@ -17,8 +17,6 @@ Earn.fm membayar Anda karena berbagi bandwidth internet. Mengautentikasi melalui
 
 | Metrik | Nilai |
 |--------|-------|
-| Kisaran bulanan | $0 - $3 (perkiraan) |
-| Per | perangkat |
 | Pembayaran minimum | $15 |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Kripto, PayPal, Kartu hadiah, Bank |

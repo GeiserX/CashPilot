@@ -17,8 +17,6 @@ Binibigyan ka ng Repocket ng paraan para kumita nang passive sa pamamagitan ng p
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $4 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $4 ($2 pagkatapos ng unang payout) |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Gift card (Tremendous), Crypto (USDT sa Polygon) |

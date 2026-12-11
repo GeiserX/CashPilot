@@ -17,8 +17,6 @@ Ibahagi ang hindi mo ginagamit na internet bandwidth at kumita nang passive. Ini
 
 | Sukatan | Halaga |
 |--------|-------|
-| Buwanang saklaw | $0 - $5 (tantya) |
-| Bawat | device |
 | Pinakamababang payout | $20 |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Paypal, Crypto |
