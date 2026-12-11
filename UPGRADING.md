@@ -65,10 +65,22 @@ You can stop the migration from starting now, once it has done its work:
    CASHPILOT_MIGRATE_ON_UP=0
    ```
 
-On Runtipi, add the same line to the app's user config (`app.env`), which
-Runtipi passes to Compose. Its `cashpilot-migrate` then stops sleeping with
-the socket mounted. CasaOS has no `.env` to read it from, so its package keeps
-running the migration until 4.0.
+On Runtipi:
+
+1. Check the log as in step 1 above.
+2. Add the same line to the app's user config (`app.env`), which Runtipi
+   passes to Compose.
+3. Restart the app in Runtipi: stop it, then start it. The new value does not
+   stop a `cashpilot-migrate` that already runs. After the restart Runtipi does
+   not start it again, so nothing sleeps with the socket mounted.
+
+To run the migration again on Runtipi, set `CASHPILOT_MIGRATE_ON_UP=1` in
+`app.env` and restart the app the same way (stop, then start). The sleeping
+container does not run the migration again by itself. Then check that
+`docker logs cashpilot-migrate` ends in *Migration complete*.
+
+CasaOS has no `.env` to read it from, so its package keeps running the
+migration until 4.0.
 
 If the dashboard ever asks you to run `docker compose up -d` once to move a
 volume, run `CASHPILOT_MIGRATE_ON_UP=1 docker compose up -d` instead. A
