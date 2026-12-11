@@ -2825,7 +2825,7 @@
   "onboarding.providers.continue": "Continue",
   "onboarding.providers.disclosure": "Sign Up links may include a referral code that supports CashPilot at no cost to you.",
   "onboarding.providers.grade": "Grade {grade}",
-  "onboarding.providers.lede": "Create accounts with the providers you plan to run before deploying. Ordered by measured fit and safety, never commission.",
+  "onboarding.providers.lede": "Create accounts with the providers you plan to run before deploying.",
   "onboarding.providers.signup": "Sign Up",
   "onboarding.providers.skip": "Skip for now",
   "onboarding.providers.title": "Sign up for providers",

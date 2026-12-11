@@ -77,8 +77,7 @@ def _page_services() -> list[dict]:
 
 
 def _expected(services: list[dict]) -> list[str]:
-    key = lambda s: (*catalog.priority_key(s), s["category"], str(s["name"]).lower())  # noqa: E731
-    return [s["slug"] for s in sorted(services, key=key)]
+    return [s["slug"] for s in sorted(services, key=catalog.catalog_order_key)]
 
 
 class TestTheRealCatalog:
