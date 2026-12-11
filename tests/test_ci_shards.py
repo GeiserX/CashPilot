@@ -219,3 +219,9 @@ class TestTheWorkflow:
                 if "python-version" in (s.get("with") or {})
             }
             assert versions == {"3.15"}, name
+
+    def test_the_shards_give_the_opt_in_tests_what_they_need(self):
+        """Tests that skip without Docker or zsh would otherwise run nowhere."""
+        job = self._doc()["jobs"]["pytest"]
+        assert job["env"]["CASHPILOT_REAL_DOCKER"] == "1"
+        assert any("zsh" in str(s.get("run", "")) for s in job["steps"])
