@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Bạn nhận 20% phần thưởng trọn đời của những người bạn giới thiệu, 10% phần thưởng trọn đời của những người do họ giới thiệu và 5% phần thưởng ở cấp giới thiệu tiếp theo. Các tỷ lệ này có thể thay đổi."
-  source: "b04426a878f3"
+  text: "20% phần thưởng trọn đời của những người bạn giới thiệu, 10% phần thưởng trọn đời của những người do họ giới thiệu và 5% phần thưởng ở cấp giới thiệu tiếp theo. DAWN cho biết các tỷ lệ này có thể thay đổi."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Không công bố"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Không công bố"
-  source: "93cfc7b8043f"
+  text: "20% điểm thời gian chạy của những người bạn mời và 10% điểm của những người do họ mời, chừng nào họ còn chạy tiện ích. Thêm 2.500 TNTIP khi một người do bạn mời tích lũy đủ 100 giờ chạy tiện ích qua kết nối internet tại nhà."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Không công bố"
-  source: "93cfc7b8043f"
+  text: "5.000 TNTIP khi bạn tích lũy đủ 100 giờ chạy tiện ích qua kết nối internet tại nhà."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Mạng thử nghiệm Galileo của Titan trả thưởng cho các nút bằng TNT4. Nút đang trực tuyến không kiếm được gì nếu chưa được giao tác vụ."
   source: "ff1b6fe92d90"

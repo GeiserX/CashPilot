@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Makakakuha ka ng 20% ng mga panghabambuhay na reward ng mga taong ni-refer mo, 10% ng mga panghabambuhay na reward ng mga taong ni-refer nila, at 5% ng mga reward mula sa susunod na antas. Maaaring magbago ang mga porsiyento."
-  source: "b04426a878f3"
+  text: "20% ng mga panghabambuhay na reward ng mga taong ni-refer mo, 10% ng mga panghabambuhay na reward ng mga taong ni-refer nila, at 5% ng mga reward mula sa susunod na antas. Ayon sa DAWN, maaaring magbago ang mga porsiyentong ito."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Walang nakalathala"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Walang nakalathala"
-  source: "93cfc7b8043f"
+  text: "20% ng mga puntos sa runtime ng mga taong inimbitahan mo at 10% ng mga puntos ng mga inimbitahan nila habang pinapatakbo nila ang extension. May dagdag na 2,500 TNTIP kapag nakaipon ang isang inimbitahan mo ng 100 oras na paggamit ng extension sa koneksyon sa internet sa bahay."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Walang nakalathala"
-  source: "93cfc7b8043f"
+  text: "5,000 TNTIP kapag nakaipon ka ng 100 oras na paggamit ng extension sa koneksyon sa internet sa bahay."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "TNT4 ang ibinayad ng Galileo testnet ng Titan bilang reward sa mga node. Walang kinita ang isang online na node kung wala itong nakatalagang gawain."
   source: "ff1b6fe92d90"

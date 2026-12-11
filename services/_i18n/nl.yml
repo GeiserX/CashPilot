@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Je ontvangt 20% van de beloningen die mensen die je doorverwijst over hun hele deelname verdienen, 10% van de beloningen die hun doorverwezen deelnemers over hun hele deelname verdienen en 5% van de beloningen op het volgende niveau. Deze percentages kunnen veranderen."
-  source: "b04426a878f3"
+  text: "20% van de beloningen die mensen die je doorverwijst over hun hele deelname verdienen, 10% van de beloningen die hun doorverwezen deelnemers over hun hele deelname verdienen en 5% van de beloningen op het volgende niveau. Volgens DAWN kunnen deze percentages veranderen."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Niets gepubliceerd"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Niets gepubliceerd"
-  source: "93cfc7b8043f"
+  text: "20% van de punten die mensen die je uitnodigt voor hun draaitijd verdienen en 10% van de punten van de mensen die zij uitnodigen, zolang zij de extensie laten draaien. Daar komt 2.500 TNTIP bij zodra iemand die je hebt uitgenodigd de extensie 100 uur via een thuisverbinding heeft laten draaien."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Niets gepubliceerd"
-  source: "93cfc7b8043f"
+  text: "5.000 TNTIP zodra je de extensie 100 uur via een thuisverbinding hebt laten draaien."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Het Galileo-testnet van Titan betaalde nodebeloningen in TNT4. Een online node zonder toegewezen taak verdiende niets."
   source: "ff1b6fe92d90"

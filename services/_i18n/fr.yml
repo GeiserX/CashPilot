@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Pas encore déterminé : CashPilot n'a pas encore vérifié où ce service conserve vos gains."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Vous recevez 20 % des récompenses cumulées à vie par les personnes que vous parrainez, 10 % des récompenses à vie de leurs filleuls et 5 % des récompenses du niveau suivant. Ces taux peuvent changer."
-  source: "b04426a878f3"
+  text: "20 % des récompenses cumulées à vie par les personnes que vous parrainez, 10 % des récompenses à vie de leurs filleuls et 5 % des récompenses du niveau suivant. DAWN précise que ces taux peuvent changer."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Rien de publié"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Pas encore déterminé : CashPilot n'a pas encore vérifié où ce service conserve vos gains."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Rien de publié"
-  source: "93cfc7b8043f"
+  text: "20 % des points liés au temps de fonctionnement des personnes que vous invitez et 10 % des points des personnes qu’elles invitent, tant que ces personnes font tourner l’extension. En plus, 2 500 TNTIP lorsqu’une personne que vous avez invitée cumule 100 heures de fonctionnement de l’extension sur une connexion résidentielle."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Rien de publié"
-  source: "93cfc7b8043f"
+  text: "5 000 TNTIP après avoir cumulé 100 heures de fonctionnement de l’extension sur une connexion résidentielle."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Le réseau de test Galileo de Titan versait les récompenses des nœuds en TNT4. Un nœud en ligne sans tâche attribuée ne gagnait rien."
   source: "ff1b6fe92d90"

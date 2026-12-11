@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Aún sin determinar: CashPilot todavía no ha comprobado dónde guarda este servicio tus ganancias."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Recibes el 20 % de las recompensas que acumulen de por vida las personas a las que invites, el 10 % de las recompensas de por vida de quienes ellas inviten y el 5 % de las recompensas del siguiente nivel. Estos porcentajes pueden cambiar."
-  source: "b04426a878f3"
+  text: "El 20 % de las recompensas que acumulen de por vida las personas a las que invites, el 10 % de las recompensas de por vida de quienes ellas inviten y el 5 % de las recompensas del siguiente nivel. DAWN indica que estos porcentajes pueden cambiar."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Nada publicado"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Aún sin determinar: CashPilot todavía no ha comprobado dónde guarda este servicio tus ganancias."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Nada publicado"
-  source: "93cfc7b8043f"
+  text: "El 20 % de los puntos por tiempo de uso de las personas a las que invites y el 10 % de los puntos de quienes ellas inviten, mientras tengan la extensión en marcha. Además, 2500 TNTIP cuando alguien a quien invites acumule 100 horas de uso de la extensión con una conexión doméstica."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Nada publicado"
-  source: "93cfc7b8043f"
+  text: "5000 TNTIP al acumular 100 horas de uso de la extensión con una conexión doméstica."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "La red de pruebas Galileo de Titan pagaba las recompensas de los nodos en TNT4. Un nodo en línea no ganaba nada si no tenía una tarea asignada."
   source: "ff1b6fe92d90"

@@ -13,8 +13,8 @@ referral:
   signup_url: "https://edge.titannet.info/signup?inviteCode=2GKKJ495"
   code: "2GKKJ495"
   bonus:
-    referrer: "None published"
-    referee: "None published"
+    referrer: "20% of the runtime points of people you invite and 10% from the people they invite, for as long as they run the extension; plus 2,500 TNTIP once a friend you invite reaches 100 hours on a home connection"
+    referee: "5,000 TNTIP once you reach 100 hours of extension runtime on a home connection"
 
 docker:
   image: ""

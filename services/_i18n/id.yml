@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Anda mendapat 20% dari imbalan seumur hidup orang yang Anda referensikan, 10% dari imbalan seumur hidup orang yang mereka referensikan, dan 5% dari imbalan di tingkat berikutnya. Persentase ini dapat berubah."
-  source: "b04426a878f3"
+  text: "20% dari imbalan seumur hidup orang yang Anda referensikan, 10% dari imbalan seumur hidup orang yang mereka referensikan, dan 5% dari imbalan di tingkat berikutnya. Menurut DAWN, persentase ini bisa berubah."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Tidak ada yang dipublikasikan"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Tidak ada yang dipublikasikan"
-  source: "93cfc7b8043f"
+  text: "20% dari poin waktu aktif orang yang Anda undang dan 10% dari poin orang yang mereka undang, selama mereka menjalankan ekstensi. Tambahan 2.500 TNTIP saat salah satu orang yang Anda undang mencapai 100 jam penggunaan ekstensi melalui koneksi internet rumah."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Tidak ada yang dipublikasikan"
-  source: "93cfc7b8043f"
+  text: "5.000 TNTIP setelah Anda mencapai 100 jam penggunaan ekstensi melalui koneksi internet rumah."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Testnet Galileo milik Titan membayar imbalan node dalam TNT4. Node yang online tidak memperoleh apa pun jika tidak mendapat tugas."
   source: "ff1b6fe92d90"

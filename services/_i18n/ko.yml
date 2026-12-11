@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "직접 추천한 사람이 평생 받는 보상의 20%, 그 사람이 추천한 사람이 평생 받는 보상의 10%, 그다음 추천 단계에서 발생하는 보상의 5%를 받습니다. 이 비율은 바뀔 수 있습니다."
-  source: "b04426a878f3"
+  text: "직접 추천한 사람의 평생 보상 중 20%, 그 사람이 추천한 사람의 평생 보상 중 10%, 그다음 추천 단계 보상 중 5%. DAWN에 따르면 이 비율은 바뀔 수 있습니다."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "공개된 내용 없음"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "공개된 내용 없음"
-  source: "93cfc7b8043f"
+  text: "직접 초대한 사람이 쌓은 가동 포인트의 20%와 그 사람이 초대한 사람이 쌓은 가동 포인트의 10%. 초대받은 사람이 확장 프로그램을 실행하는 동안 적립됩니다. 직접 초대한 사람이 가정용 인터넷에서 확장 프로그램을 누적 100시간 실행하면 2,500 TNTIP를 추가로 받습니다."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "공개된 내용 없음"
-  source: "93cfc7b8043f"
+  text: "가정용 인터넷에서 확장 프로그램을 누적 100시간 실행하면 5,000 TNTIP를 받습니다."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan의 Galileo 테스트넷은 노드 보상을 TNT4로 지급했습니다. 노드가 온라인 상태여도 할당된 작업이 없으면 수익이 없었습니다."
   source: "ff1b6fe92d90"
