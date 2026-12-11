@@ -28,7 +28,7 @@ You may use the Marks without asking for:
 Please ask first before you:
 
 - Publish a changed version or fork as "CashPilotClub" or "CashPilot", or under a name close enough to confuse people, such as "CashPilotClub Pro" or "CashPilot Cloud".
-- Use the logo, icon or banner as the branding of a fork, a derived project, a paid service, or an app store listing that ships changed builds.
+- Use the logo, icon or banner as the branding of a fork, a derived project, a commercial service, or an app store listing that ships changed builds.
 - Take a domain name, social media handle, app store package id or trademark that contains either name and suggests you are the official project.
 - Use the Marks to suggest endorsement, sponsorship or partnership that does not exist.
 
