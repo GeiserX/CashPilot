@@ -2,6 +2,8 @@ import re
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
+
 from tests.referral_links import GRASS_CLAIM_HOST, links_in, other_signup_links, referral_services, split_link
 
 MARKDOWN_LINK = re.compile(r"\[([^]\n]+)\]\(<?([^>\s)]+)>?")
@@ -51,3 +53,8 @@ def test_docs_offer_only_the_referral_signup_link():
                     failures.append(f"{page.relative_to(ROOT)} ({service['slug']}): {link}")
                     reported.add(link)
     assert not failures, f"{len(failures)} alternate sign-up links:\n" + "\n".join(failures)
+
+
+@pytest.mark.parametrize("definition", ["[signup]: https://earnapp.com", "[signup]:https://earnapp.com"])
+def test_reference_definitions_are_found_with_or_without_a_space(definition):
+    assert links_in(f"[Create account][signup]\n\n{definition}\n") == ["https://earnapp.com"]
