@@ -8,8 +8,11 @@ from urllib.parse import parse_qsl, urlsplit
 from app import catalog
 
 # Match ordinary URLs and copyable hosts in Markdown, HTML, and plain text.
+# An explicit http(s) scheme may follow a colon, as in a Markdown reference
+# definition written without a space ("[signup]:https://..."). Bare hosts and
+# protocol-relative links keep the stricter boundary.
 LINK = re.compile(
-    r"""(?<![a-z0-9_@./:-])(?:https?://|//)?(?:[a-z0-9-]+\.)+[a-z]{2,}"""
+    r"""(?:(?<![a-z0-9_@./-])https?://|(?<![a-z0-9_@./:-])(?://)?)(?:[a-z0-9-]+\.)+[a-z]{2,}"""
     r"""(?::[0-9]+)?(?:[/?#][^\s<>"'\x60()[\]{}，。；、！？）]+)?""",
     re.IGNORECASE | re.ASCII,
 )
