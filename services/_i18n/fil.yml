@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Walang nakalathala"
-  source: "93cfc7b8043f"
+  text: "Makakakuha ka ng 20% ng mga panghabambuhay na reward ng mga taong ni-refer mo, 10% ng mga panghabambuhay na reward ng mga taong ni-refer nila, at 5% ng mga reward mula sa susunod na antas. Maaaring magbago ang mga porsiyento."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Walang nakalathala"
   source: "93cfc7b8043f"

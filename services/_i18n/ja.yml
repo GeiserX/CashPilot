@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "公表なし"
-  source: "93cfc7b8043f"
+  text: "自分が紹介した人が生涯に獲得する報酬の20%、その人たちが紹介した人が生涯に獲得する報酬の10%、さらに次の紹介段階の報酬の5%を受け取れます。割合は変わることがあります。"
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "公表なし"
   source: "93cfc7b8043f"

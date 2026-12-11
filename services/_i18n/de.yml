@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Noch nicht ermittelt: CashPilot hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Nichts veröffentlicht"
-  source: "93cfc7b8043f"
+  text: "Du erhältst 20 % der lebenslang gesammelten Prämien der Personen, die du wirbst, 10 % der lebenslang gesammelten Prämien der von ihnen geworbenen Personen und 5 % der Prämien auf der nächsten Empfehlungsstufe. Die Sätze können sich ändern."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Nichts veröffentlicht"
   source: "93cfc7b8043f"

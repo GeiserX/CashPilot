@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Ainda não determinado: o CashPilot ainda não verificou onde este serviço guarda os seus ganhos."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Nada publicado"
-  source: "93cfc7b8043f"
+  text: "Você ganha 20% das recompensas acumuladas ao longo da vida por quem você indicar, 10% das recompensas vitalícias de quem essas pessoas indicarem e 5% das recompensas do próximo nível. Esses percentuais podem mudar."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Nada publicado"
   source: "93cfc7b8043f"
