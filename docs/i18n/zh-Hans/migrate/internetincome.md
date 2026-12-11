@@ -1,17 +1,17 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # 从 InternetIncome 迁移 { #moving-from-internetincome }
 
-CashPilot 可以读取 InternetIncome 的 `properties.conf`，以及它
-保存你的 EarnApp 和 ProxyRack 设备 id 的文件，并把它们带过来。在 CashPilot 保存之前，
+CashPilotClub 可以读取 InternetIncome 的 `properties.conf`，以及它
+保存你的 EarnApp 和 ProxyRack 设备 id 的文件，并把它们带过来。在 CashPilotClub 保存之前，
 你会逐项检查。
 
 ## 开始之前 { #before-you-start }
 
-你需要 CashPilot 的所有者账户，以及至少一个 CashPilot 工作节点。
+你需要 CashPilotClub 的所有者账户，以及至少一个 CashPilotClub 工作节点。
 
-在一台机器上从 CashPilot 部署相同的服务之前，先在该机器上停止 InternetIncome。
+在一台机器上从 CashPilotClub 部署相同的服务之前，先在该机器上停止 InternetIncome。
 同一连接后面的两个副本只会按一个计算收益，而且同一个设备 id
 不能运行两次。在 InternetIncome 文件夹中运行：
 
@@ -35,7 +35,7 @@ Mysterium 数据文件夹。`--deleteBackup` 会把这些也一并删除
 - `proxyrack.txt`，如果你运行过 ProxyRack。每行一个设备 UUID
   （[第 817 至 827 行](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)）。
 
-CashPilot 取每个文件中的第一个设备：也就是你的主容器
+CashPilotClub 取每个文件中的第一个设备：也就是你的主容器
 使用的、你关联到账户的那个设备。其他行属于代理
 副本，页面会告诉你省略了多少行。
 
@@ -45,7 +45,7 @@ InternetIncome 会让每个值都经过 shell 处理
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 中注释的建议。不在单引号中、却含有 `$`、反引号、空格或
 其他会被 shell 改变的字符的值，并不是文件中显示的样子，所以
-CashPilot 会让你重新输入，而不是运行一个 shell 去弄清楚。
+CashPilotClub 会让你重新输入，而不是运行一个 shell 去弄清楚。
 
 ## 如何导入 { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot 会让你重新输入，而不是运行一个 shell 去弄清楚。
 
 ## 会带过来的内容 { #what-comes-over }
 
-| InternetIncome 应用 | 读取的键 | CashPilot 服务 | 会带过来的内容 |
+| InternetIncome 应用 | 读取的键 | CashPilotClub 服务 | 会带过来的内容 |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | API 密钥（需补上你的邮箱） |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | 令牌 |
@@ -81,17 +81,17 @@ CashPilot 会让你重新输入，而不是运行一个 shell 去弄清楚。
 
 | InternetIncome 应用 | 原因 |
 |---|---|
-| `urnetwork` | InternetIncome 使用会话令牌。CashPilot 用你的邮箱和密码登录 URnetwork。 |
-| `grass` | Grass 以浏览器扩展的形式运行。CashPilot 只跟踪它，使用来自 Grass 仪表板的访问令牌。 |
-| `titan`、`ebesucher`、`wipter` | CashPilot 跟踪这些服务，但没有可部署的容器。 |
+| `urnetwork` | InternetIncome 使用会话令牌。CashPilotClub 用你的邮箱和密码登录 URnetwork。 |
+| `grass` | Grass 以浏览器扩展的形式运行。CashPilotClub 只跟踪它，使用来自 Grass 仪表板的访问令牌。 |
+| `titan`、`ebesucher`、`wipter` | CashPilotClub 跟踪这些服务，但没有可部署的容器。 |
 | `peer2profit` | 已不再提供。 |
 
-CashPilot 没有的应用（antGain、Adnade 等）的设置会
+CashPilotClub 没有的应用（antGain、Adnade 等）的设置会
 按名称列出，并标为未读取。
 
 ## 永远不会带过来的内容 { #what-never-comes-over }
 
-- **`DEVICE_NAME`。** CashPilot 以设备所运行的工作节点为每个设备命名，所以
+- **`DEVICE_NAME`。** CashPilotClub 以设备所运行的工作节点为每个设备命名，所以
   两个工作节点永远不会报告相同的名称。你的旧设备会在各提供商的仪表板中
   一直显示为离线，直到你在那里删除它们。
 - **代理**（`USE_PROXIES`、`proxies.txt`）。在 **Fleet** (机群) 页面的 **Proxies** (代理)
@@ -108,13 +108,13 @@ CashPilot 没有的应用（antGain、Adnade 等）的设置会
 ## 收益跟踪 { #earnings-tracking }
 
 对于 Honeygain、IPRoyal Pawns 和 Bitping，容器登录信息同时也是
-账户登录信息，所以 CashPilot 也会填写它们的收益凭据，除非你
+账户登录信息，所以 CashPilotClub 也会填写它们的收益凭据，除非你
 已经在 **Settings** (设置) 中设置过。对于其他每个服务，请在
 **Settings > Earnings collection** (设置 > 收益采集) 中添加收益登录信息。
 
 ## Mysterium { #mysterium }
 
-导入会开启 Mysterium，但 CashPilot 会启动一个带有新
+导入会开启 Mysterium，但 CashPilotClub 会启动一个带有新
 身份的新节点。旧节点的密钥库和所有未结算的收益都留在
 InternetIncome 的 `mysterium-data` 文件夹中。请先结算它们，或者按照
 [Mysterium 指南](../guides/mysterium.md)把身份迁移过来。
@@ -123,7 +123,7 @@ InternetIncome 的 `mysterium-data` 文件夹中。请先结算它们，或者�
 
 - 文件中的任何内容都不会被运行或展开，其中的任何地址都不会被访问。
 - 文件只读取一次，不会保留。你保存的内容会加密存储，就像
-  CashPilot 中的其他所有凭据一样。
+  CashPilotClub 中的其他所有凭据一样。
 - 机密在页面上只显示为 **set** (已设置)。
 - 已保存的导入会一直留在导入页面上，直到你按下 **Forget** (忘记)，所以你之后
   还可以把它们部署到更多工作节点。

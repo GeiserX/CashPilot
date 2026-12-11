@@ -1,18 +1,18 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Cách hoạt động { #how-it-works }
 
-CashPilot dùng kiến trúc tách **UI + Worker**. UI không bao giờ chạm vào Docker -- mọi thao tác với container đều đi qua các worker. Sự tách biệt này là một nguyên tắc thiết kế cốt lõi và là điều giúp quản lý đội máy gồm nhiều máy chủ.
+CashPilotClub dùng kiến trúc tách **UI + Worker**. UI không bao giờ chạm vào Docker -- mọi thao tác với container đều đi qua các worker. Sự tách biệt này là một nguyên tắc thiết kế cốt lõi và là điều giúp quản lý đội máy gồm nhiều máy chủ.
 
 ## Thành phần { #components }
 
 | Thành phần | Image | Cổng | Truy cập Docker | Mục đích |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Không | Bảng điều khiển web, thu thập thu nhập, danh mục dịch vụ, lưu trữ thông tin đăng nhập, lập lịch |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Qua `cashpilot-socket-proxy` | Vòng đời container Docker, báo cáo sức khỏe, gửi tín hiệu hoạt động tới UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Không | Bảng điều khiển web, thu thập thu nhập, danh mục dịch vụ, lưu trữ thông tin đăng nhập, lập lịch |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Qua `cashpilot-socket-proxy` | Vòng đời container Docker, báo cáo sức khỏe, gửi tín hiệu hoạt động tới UI |
 
-CashPilot **không có chế độ độc lập**. Mọi máy chủ chạy container Docker đều cần một worker. UI chỉ là bảng điều khiển/trình lập lịch thuần túy -- nó có thể chạy trên bất kỳ máy nào, kể cả máy không có Docker.
+CashPilotClub **không có chế độ độc lập**. Mọi máy chủ chạy container Docker đều cần một worker. UI chỉ là bảng điều khiển/trình lập lịch thuần túy -- nó có thể chạy trên bất kỳ máy nào, kể cả máy không có Docker.
 
 ## Nguyên tắc thiết kế { #design-principles }
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

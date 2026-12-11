@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Số dư thanh toán on-chain { #on-chain-payout-balances }
 
 Mở **Payouts** (Thanh toán) để xem số dư tại một địa chỉ nhận thanh toán công khai. Bitcoin dùng
 [mempool.space](https://mempool.space/docs/api/rest) và Kaspa dùng
 [api.kaspa.org](https://api.kaspa.org/docs). Ethereum, Polygon và Solana dùng
-các nút RPC công khai. CashPilot có thể đọc các địa chỉ này mà không cần khóa.
+các nút RPC công khai. CashPilotClub có thể đọc các địa chỉ này mà không cần khóa.
 
 | Những gì bạn thấy | Ý nghĩa |
 |---|---|
 | Một số tiền | Trình khám phá đã báo một số dư. Số dư được báo bằng không sẽ hiện là không. Di chuột lên số tiền để xem nguồn. |
 | **Pending** (Đang chờ) | Trên Bitcoin, trình khám phá thấy một thay đổi chưa được xác nhận. Dấu cộng nghĩa là tiền đang đến. Dấu trừ nghĩa là tiền đang được chi. Số tiền đã xác nhận được hiển thị riêng. |
-| **Could not check** (Không kiểm tra được) | Trình khám phá không phản hồi hoặc gửi dữ liệu mà CashPilot không đọc được. |
-| **Address not valid** (Địa chỉ không hợp lệ) | Địa chỉ không qua được bước kiểm tra định dạng. CashPilot đã bỏ qua yêu cầu. |
-| **Private chain** (Chuỗi riêng tư) | Đọc số dư Monero cần khóa xem riêng tư (private view key) của bạn. Hãy kiểm tra số dư trong ví của bạn. CashPilot không bao giờ hỏi bạn khóa này. |
+| **Could not check** (Không kiểm tra được) | Trình khám phá không phản hồi hoặc gửi dữ liệu mà CashPilotClub không đọc được. |
+| **Address not valid** (Địa chỉ không hợp lệ) | Địa chỉ không qua được bước kiểm tra định dạng. CashPilotClub đã bỏ qua yêu cầu. |
+| **Private chain** (Chuỗi riêng tư) | Đọc số dư Monero cần khóa xem riêng tư (private view key) của bạn. Hãy kiểm tra số dư trong ví của bạn. CashPilotClub không bao giờ hỏi bạn khóa này. |
 | Một dấu gạch ngang | Hàng này không có địa chỉ hoặc trình đọc, hoặc việc tra cứu đang tắt. Khi một thiết lập tắt việc tra cứu, hãy di chuột lên dấu gạch ngang để xem đó là thiết lập nào. |
 
 Endpoint công khai của Kaspa báo một số dư duy nhất. Nó không cung cấp số tiền
@@ -30,7 +30,7 @@ pool của bạn.
 
 Bên dưới số dư, mỗi hàng còn cho biết đã từng có gì đến địa chỉ hay chưa.
 Số dư thấp không chứng minh điều gì: việc chuyển tiền của bạn đi trông đúng như vậy.
-Vì thế CashPilot đọc các khoản chuyển đến thay vào đó. Thông tin này mô tả địa chỉ.
+Vì thế CashPilotClub đọc các khoản chuyển đến thay vào đó. Thông tin này mô tả địa chỉ.
 Chỉ trong một trường hợp, trang mới đi xa hơn và cho biết một khoản thanh toán có vẻ quá hạn (xem
 bên dưới).
 
@@ -42,10 +42,10 @@ bên dưới).
 
 Bitcoin trả lời mà không cần khóa. Ethereum và Polygon cần
 [khóa API Etherscan](https://etherscan.io/apis) của riêng bạn trong `CASHPILOT_ETHERSCAN_API_KEY`,
-vì các nút RPC công khai không thể liệt kê các khoản chuyển. CashPilot không kèm khóa dùng chung nào.
+vì các nút RPC công khai không thể liệt kê các khoản chuyển. CashPilotClub không kèm khóa dùng chung nào.
 Khi đó Etherscan sẽ thấy những địa chỉ bạn kiểm tra, gắn với tài khoản của bạn.
 
-Trên Ethereum và Polygon, CashPilot đọc mọi danh sách mà Etherscan lưu cho
+Trên Ethereum và Polygon, CashPilotClub đọc mọi danh sách mà Etherscan lưu cho
 địa chỉ: các khoản chuyển token (ERC-20, ERC-721 và ERC-1155), giao dịch thường và
 giao dịch nội bộ, phần thưởng khối và, trên Ethereum, phần thưởng uncle và các khoản rút
 của validator. Một khoản chuyển từ địa chỉ đến chính nó không được tính. Có một khoản ghi có
@@ -62,7 +62,7 @@ chuỗi đó.
 
 ### Khi một khoản thanh toán có vẻ quá hạn { #when-a-payout-looks-overdue }
 
-Một hàng cũng có thể hiển thị **payout looks overdue** (khoản thanh toán có vẻ quá hạn). CashPilot chỉ hiển thị điều này khi cả
+Một hàng cũng có thể hiển thị **payout looks overdue** (khoản thanh toán có vẻ quá hạn). CashPilotClub chỉ hiển thị điều này khi cả
 bốn điều kiện sau đều đúng:
 
 - Dịch vụ tự thanh toán khi số dư của bạn vượt qua một mức thanh toán tối thiểu, và bạn không thể
@@ -72,26 +72,26 @@ bốn điều kiện sau đều đúng:
 - Chưa từng có gì đến địa chỉ nhận thanh toán, và trình khám phá đã liệt kê toàn bộ
   lịch sử của nó.
 - Trong ít nhất 7 ngày theo lịch (UTC), tính đến lần đọc mới nhất, số dư thấp nhất mà
-  CashPilot đọc được mỗi ngày đều cao hơn mức tối thiểu đó. Tức là 8 lần đọc hằng ngày
+  CashPilotClub đọc được mỗi ngày đều cao hơn mức tối thiểu đó. Tức là 8 lần đọc hằng ngày
   liên tiếp: lần đầu tiên bắt đầu việc đếm. Một ngày đúng bằng mức tối thiểu không được
   tính. Lần đọc mới nhất phải là của hôm nay hoặc hôm qua.
 - Số dư đã tăng trong những ngày đó. Một số dư chỉ đứng yên không cho thấy thu nhập mới,
-  nên CashPilot không thể biết liệu một khoản thanh toán đã đến hạn hay chưa.
+  nên CashPilotClub không thể biết liệu một khoản thanh toán đã đến hạn hay chưa.
 
-CashPilot đếm ngược từ lần đọc mới nhất. Một ngày không có lần đọc nào, một lần đọc
+CashPilotClub đếm ngược từ lần đọc mới nhất. Một ngày không có lần đọc nào, một lần đọc
 cho địa chỉ khác, một lần đọc bằng loại tiền khác, hoặc số dư giảm sẽ kết thúc việc đếm,
 và mọi thứ trước thời điểm đó không còn quan trọng. Số dư chỉ tăng cho đến khi tiền rời đi,
 nên sau một lần giảm, tuần sẽ bắt đầu lại. Chỉ các lần đọc của chính máy chủ này mới được tính:
-số dư nhập từ các worker thì không. Các lần đọc từ trước khi CashPilot ghi lại địa chỉ
+số dư nhập từ các worker thì không. Các lần đọc từ trước khi CashPilotClub ghi lại địa chỉ
 và số dư thấp nhất trong ngày cũng không được tính, nên cảnh báo chỉ có thể xuất hiện
-sau một tuần đọc mới. Điều tương tự cũng đúng sau khi bạn chạy một phiên bản CashPilot
+sau một tuần đọc mới. Điều tương tự cũng đúng sau khi bạn chạy một phiên bản CashPilotClub
 cũ hơn trên cùng dữ liệu rồi nâng cấp lại: phiên bản cũ không lưu các bản ghi này,
-nên CashPilot quên chúng và bắt đầu lại tuần.
+nên CashPilotClub quên chúng và bắt đầu lại tuần.
 
-Ngay trước khi hiển thị cảnh báo, CashPilot hỏi lại trình khám phá và bỏ qua
+Ngay trước khi hiển thị cảnh báo, CashPilotClub hỏi lại trình khám phá và bỏ qua
 bộ nhớ đệm của nó. Một khoản thanh toán đã đến vài phút trước sẽ gỡ cảnh báo ngay lập tức,
 và hàng hiển thị câu trả lời mới hơn đó. Nếu một lần đọc mới xuất hiện trong lúc trình khám phá
-đang trả lời, CashPilot bỏ cảnh báo cho đến lần kiểm tra tiếp theo. Nếu trang không thể
+đang trả lời, CashPilotClub bỏ cảnh báo cho đến lần kiểm tra tiếp theo. Nếu trang không thể
 làm mới các khoản nhận, nó gỡ mọi cảnh báo xuống cho đến khi một lần kiểm tra thành công.
 
 Cảnh báo không áp dụng nếu bạn có thỏa thuận thanh toán riêng với dịch vụ,

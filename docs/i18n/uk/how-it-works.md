@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Як це працює { #how-it-works }
 
-CashPilot використовує розділену архітектуру **UI + воркер**. UI ніколи не торкається Docker -- усі операції з контейнерами проходять через воркери. Цей поділ є основним принципом дизайну, і саме він уможливлює керування парком із кількох серверів.
+CashPilotClub використовує розділену архітектуру **UI + воркер**. UI ніколи не торкається Docker -- усі операції з контейнерами проходять через воркери. Цей поділ є основним принципом дизайну, і саме він уможливлює керування парком із кількох серверів.
 
 ## Компоненти { #components }
 
 | Компонент | Образ | Порт | Доступ до Docker | Призначення |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Немає | Вебпанель, збирання заробітку, каталог сервісів, зберігання облікових даних, розклад |
-| **Воркер CashPilot** | `drumsergio/cashpilot-worker` | 8081 | Через `cashpilot-socket-proxy` | Життєвий цикл контейнерів Docker, звіти про працездатність, сигнали активності до UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Немає | Вебпанель, збирання заробітку, каталог сервісів, зберігання облікових даних, розклад |
+| **Воркер CashPilotClub** | `drumsergio/cashpilot-worker` | 8081 | Через `cashpilot-socket-proxy` | Життєвий цикл контейнерів Docker, звіти про працездатність, сигнали активності до UI |
 
 **Автономного режиму немає**. Кожен сервер, на якому працюють контейнери Docker, потребує воркера. UI — це суто панель і планувальник -- він може працювати на будь-якій машині, зокрема без Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

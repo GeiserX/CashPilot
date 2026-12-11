@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 40a39dfb823e
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -9,7 +9,7 @@ source_hash: 53a30b122cec
 
 Chạy XMRig trên CPU để đào Tari RandomX.
 
-Trong CashPilot, mở danh mục, chọn Đào coin rồi chọn Kryptex Pool (Tari RandomX). Nhập tên người dùng đào coin và tên worker, sau đó triển khai.
+Trong CashPilotClub, mở danh mục, chọn Đào coin rồi chọn Kryptex Pool (Tari RandomX). Nhập tên người dùng đào coin và tên worker, sau đó triển khai.
 
 [Kiểm tra phần việc được chấp nhận trên trang nhóm đào.](https://pool.kryptex.com/xtm-rx)
 

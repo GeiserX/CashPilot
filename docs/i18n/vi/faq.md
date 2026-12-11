@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # Câu hỏi thường gặp { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-Hãy giữ giá trị đó trong `.env`, hoặc chuyển nó sang một file khóa ([hướng dẫn](encryption-key.md)). CashPilot không ghi khóa lấy từ biến này vào `/data`, nên một lần khởi động sau đó mà không có biến này sẽ không có khóa nào đọc được thông tin đăng nhập đã khôi phục, và nó từ chối khởi động. File trong `/data` luôn được ưu tiên hơn biến môi trường, nên việc đặt `CASHPILOT_ENCRYPTION_KEY` trên một bản cài đã có khóa không thay đổi gì và an toàn. Một khóa không giải mã được thông tin đăng nhập nào đã lưu sẽ chặn việc khởi động, nên một giá trị sai không thể lọt qua.
+Hãy giữ giá trị đó trong `.env`, hoặc chuyển nó sang một file khóa ([hướng dẫn](encryption-key.md)). CashPilotClub không ghi khóa lấy từ biến này vào `/data`, nên một lần khởi động sau đó mà không có biến này sẽ không có khóa nào đọc được thông tin đăng nhập đã khôi phục, và nó từ chối khởi động. File trong `/data` luôn được ưu tiên hơn biến môi trường, nên việc đặt `CASHPILOT_ENCRYPTION_KEY` trên một bản cài đã có khóa không thay đổi gì và an toàn. Một khóa không giải mã được thông tin đăng nhập nào đã lưu sẽ chặn việc khởi động, nên một giá trị sai không thể lọt qua.
 
 Để giữ khóa bên ngoài thư mục dữ liệu vĩnh viễn, hãy xem [Khóa mã hóa bên ngoài thư mục dữ liệu](encryption-key.md).
 
-Nếu CashPilot hoàn toàn không ghi được khóa ra đĩa, vì `/data` không ghi được hoặc chưa được mount, nó từ chối khởi động thay vì mã hóa thông tin đăng nhập của bạn bằng một khóa sẽ biến mất ở lần khởi động lại tiếp theo. Đặt `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` nếu đó thực sự là điều bạn muốn.
+Nếu CashPilotClub hoàn toàn không ghi được khóa ra đĩa, vì `/data` không ghi được hoặc chưa được mount, nó từ chối khởi động thay vì mã hóa thông tin đăng nhập của bạn bằng một khóa sẽ biến mất ở lần khởi động lại tiếp theo. Đặt `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` nếu đó thực sự là điều bạn muốn.
 
 <a id="forgot-password"></a>
 
 ### Quên mật khẩu hoặc tên người dùng { #forgot-password-or-username }
 
-CashPilot không có tính năng đặt lại qua e-mail. Người vận hành máy chủ đặt lại mật khẩu từ console của container CashPilot UI. Các dịch vụ, thu nhập và thông tin đăng nhập đã lưu của bạn không bị ảnh hưởng: chúng được mã hóa bằng `/data/.fernet_key`, không phải bằng mật khẩu của bạn.
+CashPilotClub không có tính năng đặt lại qua e-mail. Người vận hành máy chủ đặt lại mật khẩu từ console của container CashPilotClub UI. Các dịch vụ, thu nhập và thông tin đăng nhập đã lưu của bạn không bị ảnh hưởng: chúng được mã hóa bằng `/data/.fernet_key`, không phải bằng mật khẩu của bạn.
 
-Lệnh `python -m app.users` cần CashPilot 2.3 trở lên. Trên 2.2 trở về trước, nó báo lỗi `No module named app.users`. Hãy cập nhật trước: với Docker Compose, đổi tag `drumsergio/cashpilot` và `drumsergio/cashpilot-worker` thành `2.3` hoặc mới hơn (một tag ghim như `2.2` hoặc `2.2.9` sẽ ở lại bản phát hành đó), rồi chạy `docker compose up -d` ([Cập nhật CashPilot](getting-started.md#updating-cashpilot)). Trên Unraid, hãy cập nhật container.
+Lệnh `python -m app.users` cần CashPilotClub 2.3 trở lên. Trên 2.2 trở về trước, nó báo lỗi `No module named app.users`. Hãy cập nhật trước: với Docker Compose, đổi tag `drumsergio/cashpilot` và `drumsergio/cashpilot-worker` thành `2.3` hoặc mới hơn (một tag ghim như `2.2` hoặc `2.2.9` sẽ ở lại bản phát hành đó), rồi chạy `docker compose up -d` ([Cập nhật CashPilotClub](getting-started.md#updating-cashpilot)). Trên Unraid, hãy cập nhật container.
 
 1. Liệt kê các tài khoản. Việc này cũng hiển thị tên người dùng bạn đã quên. Tên người dùng phân biệt chữ hoa chữ thường.
 
@@ -68,7 +68,7 @@ Lệnh `python -m app.users` cần CashPilot 2.3 trở lên. Trên 2.2 trở v�
 3. Nếu có thể người khác đã truy cập được tài khoản, hãy khởi động lại container UI ngay bây giờ (`docker restart cashpilot-ui`). Các trình duyệt vẫn đang đăng nhập bằng người dùng đó chỉ bị đăng xuất sau khi khởi động lại. Nếu bạn chỉ quên mật khẩu, việc khởi động lại là tùy chọn.
 4. Đăng nhập bằng mật khẩu mới, rồi đổi nó từ menu ảnh đại diện (góc trên bên phải), **Change password** (Đổi mật khẩu).
 
-Tên container phụ thuộc vào cách bạn cài CashPilot:
+Tên container phụ thuộc vào cách bạn cài CashPilotClub:
 
 | Cách cài | Container UI |
 |---|---|
@@ -119,19 +119,19 @@ Một đường dẫn không có cơ sở dữ liệu sẽ báo lỗi "no databa
 
 **Đừng** xóa volume dữ liệu: việc đó xóa `/data/.fernet_key` và cùng với nó là mọi thông tin đăng nhập đã lưu. Cũng **đừng** xóa các hàng khỏi bảng `users`.
 
-**Làm sao để gỡ bỏ hoàn toàn CashPilot?**
+**Làm sao để gỡ bỏ hoàn toàn CashPilotClub?**
 
-`docker compose down -v` chỉ xóa các container của chính CashPilot. Các dịch vụ nó đã triển khai vẫn tiếp tục chạy, và dữ liệu của chúng, mạng có hàng rào và một bảng tường lửa vẫn còn đó. [Gỡ bỏ hoàn toàn CashPilot](uninstall.md) xóa tất cả những thứ đó, cho biết những gì sẽ mất vĩnh viễn, và chỉ cách kiểm tra rằng không còn gì sót lại.
+`docker compose down -v` chỉ xóa các container của chính CashPilotClub. Các dịch vụ nó đã triển khai vẫn tiếp tục chạy, và dữ liệu của chúng, mạng có hàng rào và một bảng tường lửa vẫn còn đó. [Gỡ bỏ hoàn toàn CashPilotClub](uninstall.md) xóa tất cả những thứ đó, cho biết những gì sẽ mất vĩnh viễn, và chỉ cách kiểm tra rằng không còn gì sót lại.
 
 **Còn về bảo mật thì sao?**
 
-Mọi dịch vụ CashPilot triển khai đều chạy trong container riêng với mọi capability của Linux bị loại bỏ (một vài dịch vụ chỉ thêm lại những capability mà chúng khai báo) và có đặt `--security-opt no-new-privileges`, nên một tiến trình bên trong không thể giành thêm đặc quyền. Container không thể thấy hệ thống file của máy chủ ngoài các volume mà một dịch vụ khai báo. Trên bản cài mới, worker cũng dựng hàng rào ngăn chúng khỏi LAN, máy chủ, tailnet và metadata đám mây của bạn, nên chúng chỉ ra được internet và không chạm tới gì cục bộ ([Cách ly mạng](isolation.md)). Trên Podman không có hàng rào: các ứng dụng kiếm tiền chạy trên mạng mặc định của Podman, mạng này có thể truy cập LAN của bạn, và trang **Fleet** (Đội máy) có ghi rõ điều đó ([Cách ly mạng](isolation.md) liệt kê các lựa chọn). Một bản cài được nâng cấp từ bản phát hành trước 1.70 giữ các ứng dụng kiếm tiền trên bridge mặc định của Docker, bridge này có thể truy cập LAN của bạn, cho đến khi bạn nhấn **Turn on isolation** (Bật cách ly) trên trang **Fleet** (Đội máy). Từ 2.0.7, Mysterium cũng chạy sau hàng rào; một nút được triển khai bằng 2.0.6 trở về trước vẫn ở trên mạng của máy chủ cho đến khi bạn triển khai lại nó ([Đưa nút Mysterium của bạn vào sau hàng rào](mysterium-fence.md)). [Bảo vệ mạng gia đình](home-network-security.md) trình bày cách tự dựng tường lửa cho bridge của riêng bạn thay vào đó. Thông tin đăng nhập của dịch vụ được mã hóa khi lưu trữ bằng mã hóa đối xứng Fernet. UI không có quyền truy cập Docker. Với các file compose được phát hành, worker không bao giờ được cấp Docker socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`, thành phần từ chối các container đặc quyền và các bind của `/` hoặc socket (trừ khi bạn đặt một trong số chúng, hoặc một thư mục chứa socket, vào `CASHPILOT_PROXY_BIND_MOUNTS` hoặc `CASHPILOT_COMPOSE_DIR`: proxy coi những thứ đó là đã được cho phép), và giới hạn worker trong các container, volume và mạng mang nhãn chủ sở hữu của nó ([mặc định bảo mật](security-defaults.md)). Ứng dụng TrueNAS, và một worker Unraid được cài trước template proxy, vẫn mount socket gốc vào worker, điều tương đương quyền root trên máy chủ ([kho ứng dụng](app-stores.md)).
+Mọi dịch vụ CashPilotClub triển khai đều chạy trong container riêng với mọi capability của Linux bị loại bỏ (một vài dịch vụ chỉ thêm lại những capability mà chúng khai báo) và có đặt `--security-opt no-new-privileges`, nên một tiến trình bên trong không thể giành thêm đặc quyền. Container không thể thấy hệ thống file của máy chủ ngoài các volume mà một dịch vụ khai báo. Trên bản cài mới, worker cũng dựng hàng rào ngăn chúng khỏi LAN, máy chủ, tailnet và metadata đám mây của bạn, nên chúng chỉ ra được internet và không chạm tới gì cục bộ ([Cách ly mạng](isolation.md)). Trên Podman không có hàng rào: các ứng dụng kiếm tiền chạy trên mạng mặc định của Podman, mạng này có thể truy cập LAN của bạn, và trang **Fleet** (Đội máy) có ghi rõ điều đó ([Cách ly mạng](isolation.md) liệt kê các lựa chọn). Một bản cài được nâng cấp từ bản phát hành trước 1.70 giữ các ứng dụng kiếm tiền trên bridge mặc định của Docker, bridge này có thể truy cập LAN của bạn, cho đến khi bạn nhấn **Turn on isolation** (Bật cách ly) trên trang **Fleet** (Đội máy). Từ 2.0.7, Mysterium cũng chạy sau hàng rào; một nút được triển khai bằng 2.0.6 trở về trước vẫn ở trên mạng của máy chủ cho đến khi bạn triển khai lại nó ([Đưa nút Mysterium của bạn vào sau hàng rào](mysterium-fence.md)). [Bảo vệ mạng gia đình](home-network-security.md) trình bày cách tự dựng tường lửa cho bridge của riêng bạn thay vào đó. Thông tin đăng nhập của dịch vụ được mã hóa khi lưu trữ bằng mã hóa đối xứng Fernet. UI không có quyền truy cập Docker. Với các file compose được phát hành, worker không bao giờ được cấp Docker socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`, thành phần từ chối các container đặc quyền và các bind của `/` hoặc socket (trừ khi bạn đặt một trong số chúng, hoặc một thư mục chứa socket, vào `CASHPILOT_PROXY_BIND_MOUNTS` hoặc `CASHPILOT_COMPOSE_DIR`: proxy coi những thứ đó là đã được cho phép), và giới hạn worker trong các container, volume và mạng mang nhãn chủ sở hữu của nó ([mặc định bảo mật](security-defaults.md)). Ứng dụng TrueNAS, và một worker Unraid được cài trước template proxy, vẫn mount socket gốc vào worker, điều tương đương quyền root trên máy chủ ([kho ứng dụng](app-stores.md)).
 
-Dù vậy, không có thiết lập nào là tuyệt đối an toàn. Bạn vẫn đang chạy phần mềm của bên thứ ba định tuyến lưu lượng bên ngoài qua mạng của bạn. Cách ly bằng Docker giảm đáng kể bề mặt tấn công so với chạy trực tiếp các dịch vụ này trên máy chủ, nhưng không loại bỏ mọi rủi ro. Chúng tôi khuyên bạn chạy CashPilot trên một máy hoặc VLAN riêng, cập nhật Docker và hệ điều hành của máy chủ thường xuyên, và xem mã nguồn mở của mọi dịch vụ trước khi triển khai nó.
+Dù vậy, không có thiết lập nào là tuyệt đối an toàn. Bạn vẫn đang chạy phần mềm của bên thứ ba định tuyến lưu lượng bên ngoài qua mạng của bạn. Cách ly bằng Docker giảm đáng kể bề mặt tấn công so với chạy trực tiếp các dịch vụ này trên máy chủ, nhưng không loại bỏ mọi rủi ro. Chúng tôi khuyên bạn chạy CashPilotClub trên một máy hoặc VLAN riêng, cập nhật Docker và hệ điều hành của máy chủ thường xuyên, và xem mã nguồn mở của mọi dịch vụ trước khi triển khai nó.
 
 **Điều gì xảy ra nếu một container dịch vụ bị sập?**
 
-CashPilot liên tục giám sát sức khỏe container. Nếu một container dịch vụ thoát bất ngờ, nó sẽ được tự động khởi động lại. Bảng điều khiển hiển thị thời gian hoạt động và trạng thái sức khỏe của mọi dịch vụ đang chạy.
+CashPilotClub liên tục giám sát sức khỏe container. Nếu một container dịch vụ thoát bất ngờ, nó sẽ được tự động khởi động lại. Bảng điều khiển hiển thị thời gian hoạt động và trạng thái sức khỏe của mọi dịch vụ đang chạy.
 
 **Nút Mysterium của tôi không khởi động sau khi triển khai lại. Vì sao?**
 
@@ -139,7 +139,7 @@ Nguyên nhân phổ biến nhất là một cổng trong dải UDP của nó đ�
 
 **Bản sao qua proxy của tôi đang chạy nhưng không kiếm được gì. Vì sao?**
 
-Proxy có thể từ chối kết nối tới máy chủ của ứng dụng kiếm tiền đó, hoặc chỉ cho phép cổng 80 và 443. **Test** (Kiểm tra) của CashPilot chỉ kiểm tra rằng proxy ra được internet. [Thăm dò máy chủ của một ứng dụng kiếm tiền qua proxy](proxies.md#probe-an-earners-servers-through-the-proxy) chỉ cách kiểm tra máy chủ và cổng của chính ứng dụng kiếm tiền đó.
+Proxy có thể từ chối kết nối tới máy chủ của ứng dụng kiếm tiền đó, hoặc chỉ cho phép cổng 80 và 443. **Test** (Kiểm tra) của CashPilotClub chỉ kiểm tra rằng proxy ra được internet. [Thăm dò máy chủ của một ứng dụng kiếm tiền qua proxy](proxies.md#probe-an-earners-servers-through-the-proxy) chỉ cách kiểm tra máy chủ và cổng của chính ứng dụng kiếm tiền đó.
 
 **Dịch vụ nào nặng, và nên chạy chúng ở đâu?**
 
@@ -149,7 +149,7 @@ Các nút lưu trữ, relay và điểm thoát VPN, và tác vụ GPU dùng nhi�
 
 ### Worker mất kết nối Docker sau khi cập nhật Docker { #the-worker-lost-docker-after-a-docker-update }
 
-**Những gì bạn thấy.** Worker vẫn trực tuyến trên trang **Fleet** (Đội máy), nhưng CashPilot không thể khởi động, dừng hay cập nhật các container của nó. Trang **Fleet** (Đội máy) hiển thị **Docker unreachable** (Không kết nối được Docker) cạnh worker. Sau 10 phút, healthcheck của worker thất bại (`docker ps` hiển thị worker là `unhealthy`). Sau 30 phút, chuông thông báo và các thông báo của bạn cho biết worker không thể kết nối tới Docker. `docker logs cashpilot-socket-proxy` hiển thị `upstream Docker socket unreachable`, và với file compose hiện tại, `docker ps` hiển thị proxy là `unhealthy` trong vòng khoảng 3 phút. Các ứng dụng kiếm tiền của bạn vẫn tiếp tục chạy.
+**Những gì bạn thấy.** Worker vẫn trực tuyến trên trang **Fleet** (Đội máy), nhưng CashPilotClub không thể khởi động, dừng hay cập nhật các container của nó. Trang **Fleet** (Đội máy) hiển thị **Docker unreachable** (Không kết nối được Docker) cạnh worker. Sau 10 phút, healthcheck của worker thất bại (`docker ps` hiển thị worker là `unhealthy`). Sau 30 phút, chuông thông báo và các thông báo của bạn cho biết worker không thể kết nối tới Docker. `docker logs cashpilot-socket-proxy` hiển thị `upstream Docker socket unreachable`, và với file compose hiện tại, `docker ps` hiển thị proxy là `unhealthy` trong vòng khoảng 3 phút. Các ứng dụng kiếm tiền của bạn vẫn tiếp tục chạy.
 
 **Nguyên nhân.** Các file compose được phát hành bind file socket `/var/run/docker.sock` vào `cashpilot-socket-proxy`. Một bind file giữ đúng file đó. Một lần cập nhật Docker (ví dụ `unattended-upgrades` cài một `docker-ce` mới) khởi động lại Docker, và Docker tạo một file socket mới ở cùng đường dẫn. Khi bật live-restore của Docker, proxy vẫn chạy qua lần khởi động lại đó và giữ file cũ. Không có gì trả lời trên file cũ.
 
@@ -188,4 +188,4 @@ Sau đó chạy `docker compose up -d`. Thay đổi tương tự dùng được 
 - Với Docker rootless, socket nằm trong `/run/user/<your uid>`, đây là một mount riêng. Hãy dùng thư mục đó làm `source`.
 - Trên Podman, hãy giữ bind file. Chúng tôi chưa thử nghiệm bind thư mục ở đó.
 
-Các file được phát hành giữ bind file, vì bind thư mục cần Compose 2.30 và Linux, trong khi CashPilot còn hỗ trợ các bản Compose cũ hơn và Docker Desktop. Một file compose mới hơn mà bạn tải về sẽ không có thay đổi của bạn, nên hãy làm lại thay đổi đó sau khi thay file.
+Các file được phát hành giữ bind file, vì bind thư mục cần Compose 2.30 và Linux, trong khi CashPilotClub còn hỗ trợ các bản Compose cũ hơn và Docker Desktop. Một file compose mới hơn mà bạn tải về sẽ không có thay đổi của bạn, nên hãy làm lại thay đổi đó sau khi thay file.

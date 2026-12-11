@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Zincir üstü ödeme bakiyeleri { #on-chain-payout-balances }
 
 Herkese açık bir ödeme adresindeki bakiyeyi görmek için **Payouts** (Ödemeler) sayfasını açın.
 Bitcoin [mempool.space](https://mempool.space/docs/api/rest), Kaspa ise
 [api.kaspa.org](https://api.kaspa.org/docs) kullanır. Ethereum, Polygon ve Solana herkese açık
-RPC düğümleri kullanır. CashPilot bu adresleri bir anahtar olmadan okuyabilir.
+RPC düğümleri kullanır. CashPilotClub bu adresleri bir anahtar olmadan okuyabilir.
 
 | Gördüğünüz | Anlamı |
 |---|---|
 | Bir tutar | Gezgin bir bakiye bildirdi. Bildirilen sıfır, sıfır olarak görünür. Kaynağı görmek için imleci tutarın üzerine getirin. |
 | Bekliyor | Bitcoin'de gezgin onaylanmamış bir değişiklik görüyor. Artı, gelen fon anlamına gelir. Eksi, fonların harcandığı anlamına gelir. Onaylanmış tutar ayrıca gösterilir. |
-| Kontrol edilemedi | Gezgin yanıt vermedi veya CashPilot'un okuyamadığı veriler gönderdi. |
-| Adres geçerli değil | Adres biçim kontrolünden geçemedi. CashPilot isteği atladı. |
-| Gizli zincir | Bir Monero bakiyesini okumak için özel görüntüleme anahtarınız gerekir. Bakiyeyi cüzdanınızda kontrol edin. CashPilot bu anahtarı sizden hiçbir zaman istemez. |
+| Kontrol edilemedi | Gezgin yanıt vermedi veya CashPilotClub'ın okuyamadığı veriler gönderdi. |
+| Adres geçerli değil | Adres biçim kontrolünden geçemedi. CashPilotClub isteği atladı. |
+| Gizli zincir | Bir Monero bakiyesini okumak için özel görüntüleme anahtarınız gerekir. Bakiyeyi cüzdanınızda kontrol edin. CashPilotClub bu anahtarı sizden hiçbir zaman istemez. |
 | Bir tire | Bu satır için bir adres veya okuyucu yok ya da sorgu kapalı. Sorguyu bir ayar kapattığında, hangisi olduğunu görmek için imleci tirenin üzerine getirin. |
 
 Kaspa'nın herkese açık uç noktası tek bir bakiye bildirir. Ayrı bir bekleyen
@@ -29,7 +29,7 @@ bakiyede görünmez. Bakiye ayrıca hangi transferlerin havuzunuzdan geldiğini 
 
 Bakiyenin altında her satır, adrese şimdiye kadar herhangi bir şey ulaşıp ulaşmadığını da
 söyler. Düşük bir bakiye hiçbir şey kanıtlamaz: paranızı taşımak tam da böyle görünür.
-Bu yüzden CashPilot bunun yerine gelen transferleri okur. Bu, adresi tanımlar.
+Bu yüzden CashPilotClub bunun yerine gelen transferleri okur. Bu, adresi tanımlar.
 Sayfa yalnızca tek bir durumda daha ileri gider ve bir ödemenin gecikmiş göründüğünü
 söyler (aşağıya bakın).
 
@@ -41,10 +41,10 @@ söyler (aşağıya bakın).
 
 Bitcoin bir anahtar olmadan yanıt verir. Ethereum ve Polygon, `CASHPILOT_ETHERSCAN_API_KEY`
 içinde kendi [Etherscan API anahtarınızı](https://etherscan.io/apis) gerektirir, çünkü
-herkese açık RPC düğümleri transferleri listeleyemez. CashPilot paylaşılan bir anahtarla
+herkese açık RPC düğümleri transferleri listeleyemez. CashPilotClub paylaşılan bir anahtarla
 gelmez. Bu durumda Etherscan, hangi adresleri kontrol ettiğinizi hesabınıza bağlı olarak görür.
 
-Ethereum ve Polygon'da CashPilot, Etherscan'in adres için tuttuğu her listeyi okur: token
+Ethereum ve Polygon'da CashPilotClub, Etherscan'in adres için tuttuğu her listeyi okur: token
 transferleri (ERC-20, ERC-721 ve ERC-1155), düz ve dahili işlemler, blok ödülleri ve
 Ethereum'da ayrıca uncle ödülleri ve doğrulayıcı çekimleri. Adresten kendisine yapılan bir
 transfer sayılmaz. Hiçbir gezginin listelemediği bir alacak vardır: bir token sözleşmesi,
@@ -59,7 +59,7 @@ Boş bir `CASHPILOT_ONCHAIN_URL_<CHAIN>`, o zincir için bu kontrolü de kapatı
 
 ### Bir ödeme gecikmiş göründüğünde { #when-a-payout-looks-overdue }
 
-Bir satır ayrıca **ödeme gecikmiş görünüyor** diyebilir. CashPilot bunu yalnızca aşağıdaki
+Bir satır ayrıca **ödeme gecikmiş görünüyor** diyebilir. CashPilotClub bunu yalnızca aşağıdaki
 dört koşulun tümü doğru olduğunda gösterir:
 
 - Hizmet, bakiyeniz bir minimumu geçtiğinde kendiliğinden ödeme yapar ve bu minimumu
@@ -68,26 +68,26 @@ dört koşulun tümü doğru olduğunda gösterir:
   minimumunun üzerinde kalabilir.
 - Ödeme adresine şimdiye kadar hiçbir şey ulaşmadı ve gezgin adresin tüm geçmişini
   listeledi.
-- En yeni okumaya kadar en az 7 takvim günü (UTC) boyunca, CashPilot'un her gün okuduğu en düşük
+- En yeni okumaya kadar en az 7 takvim günü (UTC) boyunca, CashPilotClub'ın her gün okuduğu en düşük
   bakiye bu minimumun üzerindeydi. Bu, art arda 8 günlük okuma demektir: ilki sayımı
   başlatır. Tam olarak minimumda olan bir gün sayılmaz. En yeni okuma bugünden veya dünden
   olmalıdır.
 - Bakiye bu günler boyunca arttı. Yalnızca olduğu yerde kalan bir bakiye yeni kazanç
-  göstermez, bu yüzden CashPilot bir ödemenin vadesinin gelip gelmediğini anlayamaz.
+  göstermez, bu yüzden CashPilotClub bir ödemenin vadesinin gelip gelmediğini anlayamaz.
 
-CashPilot en yeni okumadan geriye doğru sayar. Okuma olmayan bir gün, başka bir adres için
+CashPilotClub en yeni okumadan geriye doğru sayar. Okuma olmayan bir gün, başka bir adres için
 bir okuma, başka bir para biriminde bir okuma veya bakiyede bir düşüş sayımı bitirir ve o
 noktadan öncesinin hiçbir önemi kalmaz. Bakiye, para çıkana kadar yalnızca artar; bu yüzden
 bir düşüşten sonra hafta yeniden başlar. Yalnızca bu sunucunun kendi okumaları sayılır:
-worker'lardan içe aktarılan bakiyeler sayılmaz. CashPilot'un adresi ve günün en düşük
+worker'lardan içe aktarılan bakiyeler sayılmaz. CashPilotClub'ın adresi ve günün en düşük
 bakiyesini kaydetmeye başlamasından önceki okumalar da sayılmaz; bu yüzden uyarı ancak bir
-haftalık yeni okumadan sonra görünebilir. Aynı veriler üzerinde daha eski bir CashPilot
+haftalık yeni okumadan sonra görünebilir. Aynı veriler üzerinde daha eski bir CashPilotClub
 çalıştırıp ardından yeniden yükselttiğinizde de aynısı geçerlidir: eski sürüm bu kayıtları
-tutmaz, bu yüzden CashPilot onları unutur ve haftayı yeniden başlatır.
+tutmaz, bu yüzden CashPilotClub onları unutur ve haftayı yeniden başlatır.
 
-Uyarıyı göstermeden hemen önce CashPilot gezgine yeniden sorar ve önbelleğini atlar.
+Uyarıyı göstermeden hemen önce CashPilotClub gezgine yeniden sorar ve önbelleğini atlar.
 Birkaç dakika önce ulaşan bir ödeme uyarıyı hemen kaldırır ve satır bu daha yeni yanıtı
-gösterir. Gezgin yanıt verirken yeni bir okuma gelirse CashPilot uyarıyı bir sonraki
+gösterir. Gezgin yanıt verirken yeni bir okuma gelirse CashPilotClub uyarıyı bir sonraki
 kontrole kadar kaldırır. Sayfa gelenleri yenileyemezse, bir kontrol başarılı olana kadar
 her uyarıyı kaldırır.
 

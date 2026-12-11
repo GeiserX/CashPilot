@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Tiền đang chờ: nhắc nhở trước khi bạn mất thu nhập { #money-waiting-reminders-before-you-lose-earnings }
 
 Một số nhà cung cấp thu hồi tiền nếu nó nằm quá lâu. Một khoản số dư có thể hết hạn sau
 nhiều tháng không hoạt động. Một khoảng thời gian nhận thưởng có thể đóng lại. Một nhà cung cấp có thể cấm
 tài khoản, ngừng trả tiền hoặc đóng cửa trong khi số dư của bạn vẫn còn ở đó.
-CashPilot đã đọc được phần lớn những gì nó cần để thấy trước các trường hợp này. Bảng
+CashPilotClub đã đọc được phần lớn những gì nó cần để thấy trước các trường hợp này. Bảng
 **Money waiting** (Tiền đang chờ) trên bảng điều khiển cho biết cần làm gì và trước khi nào, và
 các kênh thông báo của bạn nhận một thông báo đẩy trước mỗi hạn chót. Một lời nhắc có
 ngày cố định, chẳng hạn một khoảng thời gian nhận thưởng, cũng hiển thị trong chuông thông báo của bảng điều khiển.
 
-CashPilot không bao giờ nhận thưởng hay rút tiền thay bạn. Mỗi lời nhắc liên kết tới
+CashPilotClub không bao giờ nhận thưởng hay rút tiền thay bạn. Mỗi lời nhắc liên kết tới
 trang của chính nhà cung cấp, và bạn thao tác ở đó.
 
 ## Những gì nó nhắc bạn { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu **More** (Thêm) của hàng sẽ mở trang đó.
 | Bitping | Rút số dư của bạn | 12 tháng sau lần rút tiền gần nhất |
 | Salad | Kiếm thêm một ít Reward Points, hoặc tiêu số dư của bạn | 12 tháng sau lần gần nhất số dư tăng. Tiêu một phần số dư không đặt lại mốc này. |
 
-**Rút tiền.** CashPilot báo cho bạn khi số dư đạt mức tối thiểu của nhà cung cấp.
+**Rút tiền.** CashPilotClub báo cho bạn khi số dư đạt mức tối thiểu của nhà cung cấp.
 Điều này áp dụng cho mọi dịch vụ mà nó thu thập dữ liệu, trừ các dịch vụ tự
 thanh toán. Số dư cũng phải có giá trị ít nhất $5, để một nhà cung cấp
 có mức tối thiểu 5 cent không làm phiền bạn ngay từ cent đầu tiên. Khi mức tối thiểu của nhà cung cấp
-cao hơn, mức tối thiểu của nhà cung cấp được áp dụng. Khi CashPilot không thể
+cao hơn, mức tối thiểu của nhà cung cấp được áp dụng. Khi CashPilotClub không thể
 quy đổi mức tối thiểu hoặc số dư, nó không hiển thị gì. Nó không bao giờ đoán rằng
 bạn có thể rút tiền.
 
 **Thông tin đăng nhập hết hạn.** Bạn nhận một thông báo đẩy trước khi token hoặc cookie đã lưu hết hạn.
-CashPilot dùng ngày hết hạn mà chính thông tin đăng nhập ghi. Khi nó không ghi
-ngày nào, CashPilot dùng thời hạn thông thường của loại thông tin đăng nhập đó, tính
+CashPilotClub dùng ngày hết hạn mà chính thông tin đăng nhập ghi. Khi nó không ghi
+ngày nào, CashPilotClub dùng thời hạn thông thường của loại thông tin đăng nhập đó, tính
 từ ngày bạn lưu nó. Chủ sở hữu đã thấy nó trong **Needs attention** (Cần chú ý),
 với nút **Renew** (Gia hạn), nên bảng này không lặp lại nó. Chỉ chủ sở hữu mới nhận
 lời nhắc về thông tin đăng nhập từ API, giống như việc kiểm tra sức khỏe thông tin đăng nhập.
 Một thông tin đăng nhập bị nhà cung cấp từ chối đã có trong chuông thông báo và đã được đẩy đi,
 nên nó không đẩy lại.
 
-**Bản xuất thu nhập hằng năm của bạn.** Từ ngày 1 đến ngày 31 tháng 1, chủ sở hữu nhận lời nhắc tải xuống bản xuất thu nhập của năm dương lịch trước nếu CashPilot có ghi nhận thu nhập trong năm đó.
+**Bản xuất thu nhập hằng năm của bạn.** Từ ngày 1 đến ngày 31 tháng 1, chủ sở hữu nhận lời nhắc tải xuống bản xuất thu nhập của năm dương lịch trước nếu CashPilotClub có ghi nhận thu nhập trong năm đó.
 [Xuất thu nhập để khai thuế](income-export.md#the-yearly-reminder) cho biết khi nào nên tải xuống.
 
 ## Những dịch vụ được áp dụng { #which-services-it-covers }
@@ -75,18 +75,18 @@ chuông thông báo.
 
 ## Ngày và "or earlier" (hoặc sớm hơn) { #dates-and-or-earlier }
 
-Các đồng hồ hoạt động đếm từ những gì CashPilot đã ghi nhận:
+Các đồng hồ hoạt động đếm từ những gì CashPilotClub đã ghi nhận:
 
 - lần gần nhất số dư tăng,
 - khoản thanh toán gần nhất,
 - hoặc lần đọc đầu tiên bằng hoặc vượt mức tối thiểu.
 
-Đôi khi đồng hồ đã bắt đầu trước lần đọc đầu tiên của CashPilot. Khi đó hạn chót
-thực tế có thể sớm hơn những gì CashPilot thấy được, và hàng sẽ ghi
+Đôi khi đồng hồ đã bắt đầu trước lần đọc đầu tiên của CashPilotClub. Khi đó hạn chót
+thực tế có thể sớm hơn những gì CashPilotClub thấy được, và hàng sẽ ghi
 "by 3 Oct 2027 or earlier" (trước 3 Oct 2027 hoặc sớm hơn).
 
-CashPilot xóa lịch sử thu nhập sau 400 ngày, còn đồng hồ của Honeygain
-chạy trong 730 ngày. Vì vậy CashPilot lưu điểm bắt đầu của mỗi đồng hồ ngay lần đầu
+CashPilotClub xóa lịch sử thu nhập sau 400 ngày, còn đồng hồ của Honeygain
+chạy trong 730 ngày. Vì vậy CashPilotClub lưu điểm bắt đầu của mỗi đồng hồ ngay lần đầu
 thấy nó, và giữ lại sau khi phần lịch sử phía sau đã bị xóa. Một khoản thanh toán đặt lại
 đồng hồ, trừ khi nhà cung cấp chỉ tính việc kiếm tiền. Salad là một ví dụ: một
 khoản thanh toán còn để lại số dư không đặt lại mốc 12 tháng của nó.
@@ -138,9 +138,9 @@ chúng hiển thị.
   lời nhắc được thấy lần đầu 5 ngày trước ngày đến hạn của nó sẽ đẩy một lần, khi còn 5 ngày.
 - Thông báo đẩy chờ đến khi hết giờ yên lặng, kéo dài từ 21:00 đến 09:00 trừ khi
   bạn thay đổi trong **Settings** (Cài đặt) > **Notifications** (Thông báo)
-  ([mỗi lựa chọn làm gì](configuration.md#notifications)). CashPilot dùng múi giờ của
+  ([mỗi lựa chọn làm gì](configuration.md#notifications)). CashPilotClub dùng múi giờ của
   chủ sở hữu đầu tiên trong **Settings** (Cài đặt), rồi đến `TZ` của container, rồi đến UTC.
-  Trong lần kiểm tra đầu tiên sau giờ yên lặng, CashPilot gửi cảnh báo hiện tại nếu lời nhắc vẫn còn hiệu lực. Nếu giờ yên lặng kết thúc sau ngày hết hạn cố định, CashPilot gỡ lời nhắc mà không gửi thông báo đẩy đang chờ.
+  Trong lần kiểm tra đầu tiên sau giờ yên lặng, CashPilotClub gửi cảnh báo hiện tại nếu lời nhắc vẫn còn hiệu lực. Nếu giờ yên lặng kết thúc sau ngày hết hạn cố định, CashPilotClub gỡ lời nhắc mà không gửi thông báo đẩy đang chờ.
 - Khi có hơn 3 thông báo đẩy đến hạn cùng lúc, bạn nhận một bản tóm tắt thay vào đó. Điều này
   xảy ra vào ngày bạn nâng cấp, khi mọi số dư vượt mức tối thiểu cùng xuất hiện
   một lúc.
@@ -155,7 +155,7 @@ chúng hiển thị.
 
 Các quy tắc nằm trong file YAML của mỗi dịch vụ, dưới `obligations:`.
 `services/_schema.yml` mô tả các trường. Chỉ thêm một quy tắc khi
-điều khoản hoặc tài liệu của chính nhà cung cấp nêu rõ nó, và khi CashPilot có thể thấy tín hiệu mà
+điều khoản hoặc tài liệu của chính nhà cung cấp nêu rõ nó, và khi CashPilotClub có thể thấy tín hiệu mà
 quy tắc đó dựa vào. Liên kết của một quy tắc phải nằm trên tên miền của chính dịch vụ, vì các trang
 nhận thưởng giả mạo tồn tại nhắm đúng vào những dịch vụ này. CI báo lỗi với một quy tắc không hợp lệ, và
 với một quy tắc có ngày đã quá hơn 30 ngày.

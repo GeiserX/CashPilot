@@ -1,20 +1,20 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # 链上付款余额 { #on-chain-payout-balances }
 
 打开 **Payouts** (付款) 即可查看某个公开付款地址上的余额。Bitcoin 使用
 [mempool.space](https://mempool.space/docs/api/rest)，Kaspa 使用
 [api.kaspa.org](https://api.kaspa.org/docs)。Ethereum、Polygon 和 Solana 使用
-公共 RPC 节点。CashPilot 无需密钥即可读取这些地址。
+公共 RPC 节点。CashPilotClub 无需密钥即可读取这些地址。
 
 | 你看到的内容 | 含义 |
 |---|---|
 | 一个金额 | 区块浏览器报告了余额。报告为零时显示为零。把鼠标悬停在金额上可以查看来源。 |
 | **Pending** (待确认) | 在 Bitcoin 上，区块浏览器看到了一笔未确认的变动。加号表示资金正在转入。减号表示资金正在被花出。已确认的金额单独显示。 |
-| **Could not check** (无法检查) | 区块浏览器没有响应，或者发送了 CashPilot 无法读取的数据。 |
-| **Address not valid** (地址无效) | 地址未通过格式检查。CashPilot 跳过了这次请求。 |
-| **Private chain** (隐私链) | 读取 Monero 余额需要你的私有查看密钥（view key）。请在你的钱包中查看余额。CashPilot 从不向你索要这个密钥。 |
+| **Could not check** (无法检查) | 区块浏览器没有响应，或者发送了 CashPilotClub 无法读取的数据。 |
+| **Address not valid** (地址无效) | 地址未通过格式检查。CashPilotClub 跳过了这次请求。 |
+| **Private chain** (隐私链) | 读取 Monero 余额需要你的私有查看密钥（view key）。请在你的钱包中查看余额。CashPilotClub 从不向你索要这个密钥。 |
 | 一条短横线 | 这一行没有地址或读取器，或者查询已关闭。当某个设置关闭了查询时，把鼠标悬停在短横线上可以看到是哪一个设置。 |
 
 Kaspa 的公共端点只报告一个余额。它不单独提供待确认
@@ -30,7 +30,7 @@ Kaspa 的公共端点只报告一个余额。它不单独提供待确认
 
 在余额下方，每一行还会说明该地址是否曾经收到过任何转入。
 余额低并不能证明什么：你把资金转走后，看起来就是这样。
-因此 CashPilot 改为读取转入的转账。这描述的是该地址。
+因此 CashPilotClub 改为读取转入的转账。这描述的是该地址。
 只有在一种情况下，页面会更进一步，说明某笔付款似乎逾期（见
 下文）。
 
@@ -42,10 +42,10 @@ Kaspa 的公共端点只报告一个余额。它不单独提供待确认
 
 Bitcoin 无需密钥即可查询。Ethereum 和 Polygon 需要你自己的
 [Etherscan API 密钥](https://etherscan.io/apis)，设置在 `CASHPILOT_ETHERSCAN_API_KEY` 中，
-因为公共 RPC 节点无法列出转账。CashPilot 不附带共享密钥。
+因为公共 RPC 节点无法列出转账。CashPilotClub 不附带共享密钥。
 这样一来，Etherscan 会看到你检查了哪些地址，并与你的账户关联。
 
-在 Ethereum 和 Polygon 上，CashPilot 会读取 Etherscan 为该地址保存的每一份列表：
+在 Ethereum 和 Polygon 上，CashPilotClub 会读取 Etherscan 为该地址保存的每一份列表：
 代币转账（ERC-20、ERC-721 和 ERC-1155）、普通交易和内部
 交易、区块奖励，以及在 Ethereum 上的叔块奖励和验证者
 提款。从该地址转给其自身的转账不计入。有一种入账
@@ -63,33 +63,33 @@ Solana 保持未检查状态：代币付款会落入一个单独的代币账户�
 ### 付款似乎逾期时 { #when-a-payout-looks-overdue }
 
 一行还可能显示 **payout looks overdue** (付款似乎逾期)。只有当以下
-四项全部成立时，CashPilot 才会显示它：
+四项全部成立时，CashPilotClub 才会显示它：
 
 - 你的余额超过某个最低付款额后，服务会自动付款，而且你无法
   更改这个最低付款额。目前只有 OCEAN 是这样的服务。由你自己选择
   付款阈值的矿池从不显示这条警告：它的余额可能一直高于目录中的最低付款额，而实际上并没有到期的付款。
 - 付款地址从未收到过任何转入，并且区块浏览器列出了它的
   完整历史。
-- 截至最新读数，至少连续 7 个日历日（UTC）内，CashPilot 每天读取到的
+- 截至最新读数，至少连续 7 个日历日（UTC）内，CashPilotClub 每天读取到的
   最低余额都高于该最低付款额。也就是连续 8 个每日读数：
   第一个读数开始计数。恰好等于最低付款额的那一天不
   计入。最新读数必须来自今天或昨天。
 - 在这些日子里余额有所增长。余额如果只是保持不变，
-  就表明没有新的收益，因此 CashPilot 无法判断是否有到期的付款。
+  就表明没有新的收益，因此 CashPilotClub 无法判断是否有到期的付款。
 
-CashPilot 从最新读数开始往回计数。某一天没有读数、读数
+CashPilotClub 从最新读数开始往回计数。某一天没有读数、读数
 属于另一个地址、读数使用另一种货币，或者余额下降，都会
 结束计数，在那之前的一切都无关紧要。在资金转出之前，余额只会增长，所以余额下降后，这一周会重新开始计算。只有这台服务器自己的读数才算数：
-从工作节点导入的余额不算。在 CashPilot 开始记录
+从工作节点导入的余额不算。在 CashPilotClub 开始记录
 地址和当天最低余额之前的读数也不算，所以这条警告
 只有在积累了一周的新读数后才可能出现。如果你在同一份数据上运行了
-较旧的 CashPilot，然后再次升级，情况也一样：旧版本
-不会保留这些记录，所以 CashPilot 会忘记它们，并重新开始计算这一周。
+较旧的 CashPilotClub，然后再次升级，情况也一样：旧版本
+不会保留这些记录，所以 CashPilotClub 会忘记它们，并重新开始计算这一周。
 
-就在显示警告之前，CashPilot 会再次询问区块浏览器，并跳过
+就在显示警告之前，CashPilotClub 会再次询问区块浏览器，并跳过
 它的缓存。几分钟前到达的付款会立即消除警告，
 该行会显示这个更新的结果。如果在区块浏览器作答期间有新的读数
-到达，CashPilot 会撤下警告，直到下一次检查。如果页面无法
+到达，CashPilotClub 会撤下警告，直到下一次检查。如果页面无法
 刷新收款情况，它会撤下所有警告，直到某次检查成功。
 
 如果你与该服务有自定义的付款协议，或者它通过 Lightning

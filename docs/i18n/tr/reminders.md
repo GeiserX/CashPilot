@@ -1,17 +1,17 @@
 ---
-source_hash: abde8791195b
+source_hash: c885add4bb7b
 ---
 # Bekleyen para: kazancınızı kaybetmeden önce hatırlatmalar { #money-waiting-reminders-before-you-lose-earnings }
 
 Bazı sağlayıcılar çok uzun süre bekleyen parayı geri alır. Bir bakiyenin süresi aylarca
 etkinlik olmadığında dolabilir. Bir talep penceresi kapanabilir. Bir sağlayıcı, bakiyeniz
 hâlâ oradayken bir hesabı yasaklayabilir, ödemeyi durdurabilir veya kapanabilir.
-CashPilot, bunları önceden görmek için gerekenlerin çoğunu zaten okur. Panodaki
+CashPilotClub, bunları önceden görmek için gerekenlerin çoğunu zaten okur. Panodaki
 **Money waiting** (Bekleyen para) paneli ne yapmanız gerektiğini ve son tarihi gösterir;
 bildirim kanallarınız da her son tarihten önce bir anlık bildirim alır. Bir talep penceresi
 gibi sabit tarihli bir hatırlatma, panodaki zil simgesinde de görünür.
 
-CashPilot sizin adınıza hiçbir zaman talep veya para çekme işlemi yapmaz. Her hatırlatma
+CashPilotClub sizin adınıza hiçbir zaman talep veya para çekme işlemi yapmaz. Her hatırlatma
 sağlayıcının kendi sayfasına bağlantı verir ve işlemi orada siz yaparsınız.
 
 ## Neleri hatırlatır { #what-it-reminds-you-about }
@@ -30,23 +30,23 @@ menüsündeki **Source** (Kaynak) bağlantısı o sayfayı açar.
 | Bitping | Bakiyenizi çekin | Son para çekme işleminden 12 ay sonra |
 | Salad | Biraz Reward Points kazanın veya bakiyenizi harcayın | Bakiyenin en son arttığı tarihten 12 ay sonra. Bir kısmını harcamak bu süreyi sıfırlamaz. |
 
-**Para çekme.** CashPilot, bir bakiye sağlayıcının minimum ödeme tutarına ulaştığında size
-haber verir. Bu, kendiliğinden ödeme yapan hizmetler dışında, CashPilot'un kazanç topladığı her
+**Para çekme.** CashPilotClub, bir bakiye sağlayıcının minimum ödeme tutarına ulaştığında size
+haber verir. Bu, kendiliğinden ödeme yapan hizmetler dışında, CashPilotClub'ın kazanç topladığı her
 hizmet için geçerlidir. Bakiyenin ayrıca en az $5 değerinde olması gerekir; böylece minimumu
 5 sent olan bir sağlayıcı ilk sentte sizi rahatsız etmez. Sağlayıcının minimumu daha yüksekse
-sağlayıcının minimumu geçerlidir. CashPilot minimumu veya bakiyeyi dönüştüremediğinde hiçbir şey
+sağlayıcının minimumu geçerlidir. CashPilotClub minimumu veya bakiyeyi dönüştüremediğinde hiçbir şey
 göstermez. Para çekebileceğinizi asla tahmin etmez.
 
 **Kimlik bilgisinin süresinin dolması.** Kaydedilmiş bir belirtecin veya çerezin süresi dolmadan
-önce bir anlık bildirim alırsınız. CashPilot, kimlik bilgisinin kendisinin belirttiği son kullanma
-tarihini kullanır. Kimlik bilgisi bir tarih belirtmiyorsa CashPilot, o tür kimlik bilgisinin olağan
+önce bir anlık bildirim alırsınız. CashPilotClub, kimlik bilgisinin kendisinin belirttiği son kullanma
+tarihini kullanır. Kimlik bilgisi bir tarih belirtmiyorsa CashPilotClub, o tür kimlik bilgisinin olağan
 ömrünü kaydettiğiniz günden itibaren sayar. Sahipler bunu zaten **Needs attention** (Dikkat gerekiyor)
 altında bir **Renew** (Yenile) düğmesiyle görür, bu yüzden panel bunu tekrarlamaz. API'den kimlik
 bilgisi hatırlatmalarını yalnızca sahipler alır; kimlik bilgisi sağlık kontrolünde olduğu gibi.
 Sağlayıcının reddettiği bir kimlik bilgisi zaten zil simgesindedir ve bildirimi zaten gönderilmiştir,
 bu yüzden yeniden bildirim gönderilmez.
 
-**Yıllık gelir dışa aktarımınız.** CashPilot önceki takvim yılı için gelir kaydettiyse sahipler 1-31 Ocak tarihleri arasında o yılın gelir dışa aktarımını indirmelerini isteyen bir hatırlatma alır.
+**Yıllık gelir dışa aktarımınız.** CashPilotClub önceki takvim yılı için gelir kaydettiyse sahipler 1-31 Ocak tarihleri arasında o yılın gelir dışa aktarımını indirmelerini isteyen bir hatırlatma alır.
 [Vergiler için gelir dışa aktarımı](income-export.md#the-yearly-reminder) ne zaman indirmeniz gerektiğini açıklar.
 
 ## Hangi hizmetleri kapsar { #which-services-it-covers }
@@ -74,18 +74,18 @@ doldururlar.
 
 ## Tarihler ve "veya daha erken" { #dates-and-or-earlier }
 
-Etkinlik sayaçları CashPilot'un kaydettiği şeylerden saymaya başlar:
+Etkinlik sayaçları CashPilotClub'ın kaydettiği şeylerden saymaya başlar:
 
 - bakiyenin en son arttığı zaman,
 - son ödeme,
 - ya da minimuma eşit veya minimumun üzerindeki ilk okuma.
 
-Bazen sayaç CashPilot'un ilk okumasından önce başlamıştır. Bu durumda gerçek son tarih
-CashPilot'un görebildiğinden daha erken olabilir ve satırda
+Bazen sayaç CashPilotClub'ın ilk okumasından önce başlamıştır. Bu durumda gerçek son tarih
+CashPilotClub'ın görebildiğinden daha erken olabilir ve satırda
 "3 Eki 2027'ye kadar veya daha erken" yazar.
 
-CashPilot kazanç geçmişini 400 gün sonra siler, Honeygain sayacı ise 730 gün işler.
-Bu yüzden CashPilot her sayacın başlangıcını ilk gördüğünde saklar ve arkasındaki geçmiş
+CashPilotClub kazanç geçmişini 400 gün sonra siler, Honeygain sayacı ise 730 gün işler.
+Bu yüzden CashPilotClub her sayacın başlangıcını ilk gördüğünde saklar ve arkasındaki geçmiş
 silindikten sonra da tutar. Bir ödeme sayacı sıfırlar; sağlayıcının yalnızca kazancı saydığı
 durumlar hariç. Salad bunlardan biridir: bakiye bırakan bir ödeme 12 aylık süresini sıfırlamaz.
 
@@ -135,10 +135,10 @@ görünür.
   gününden 5 gün önce ilk kez görülen bir hatırlatma, 5 gün kala bir kez bildirim gönderir.
 - Anlık bildirimler sessiz saatlerin bitmesini bekler; sessiz saatler, siz bunları **Settings**
   (Ayarlar) > **Notifications** (Bildirimler) içinde değiştirmediğiniz sürece 21:00 ile 09:00
-  arasıdır ([her seçeneğin ne yaptığı](configuration.md#notifications)). CashPilot, **Settings**
+  arasıdır ([her seçeneğin ne yaptığı](configuration.md#notifications)). CashPilotClub, **Settings**
   (Ayarlar) içindeki ilk sahibin saat dilimini, sonra konteynerin `TZ` değerini, sonra UTC'yi
   kullanır.
-  CashPilot, sessiz saatlerden sonraki ilk kontrolde hatırlatma hâlâ etkinse geçerli uyarıyı gönderir. Sessiz saatler sabit bir son tarih geçtikten sonra biterse CashPilot bekleyen bildirimi göndermeden hatırlatmayı kaldırır.
+  CashPilotClub, sessiz saatlerden sonraki ilk kontrolde hatırlatma hâlâ etkinse geçerli uyarıyı gönderir. Sessiz saatler sabit bir son tarih geçtikten sonra biterse CashPilotClub bekleyen bildirimi göndermeden hatırlatmayı kaldırır.
 - Aynı anda 3'ten fazla anlık bildirim gerektiğinde bunun yerine tek bir özet alırsınız. Bu,
   minimumunun üzerindeki her bakiyenin birlikte ortaya çıktığı yükseltme gününde olur.
 - Bir anlık bildirim hizmeti, ne yapılacağını, neyi kaybedeceğinizi, tarihi ve sağlayıcının
@@ -151,7 +151,7 @@ görünür.
 
 Kurallar her hizmetin YAML dosyasında, `obligations:` altında bulunur.
 `services/_schema.yml` alanları belgeler. Bir kuralı yalnızca sağlayıcının kendi koşulları
-veya belgeleri onu belirtiyorsa ve CashPilot kuralın dayandığı sinyali görebiliyorsa ekleyin.
+veya belgeleri onu belirtiyorsa ve CashPilotClub kuralın dayandığı sinyali görebiliyorsa ekleyin.
 Bir kuralın bağlantısı hizmetin kendi alan adında olmalıdır, çünkü tam da bu hizmetler için
 sahte talep siteleri vardır. CI, geçersiz bir kuralda ve tarihi 30 günden fazla geçmiş tarihli
 bir kuralda başarısız olur.

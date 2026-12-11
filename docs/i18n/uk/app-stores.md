@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Магазини застосунків { #app-stores }
 
-CashPilot можна встановити з магазину застосунків кількох систем для домашніх серверів.
+CashPilotClub можна встановити з магазину застосунків кількох систем для домашніх серверів.
 Пакунки з локальним воркером встановлюють панель (`drumsergio/cashpilot`) і воркер
 (`drumsergio/cashpilot-worker`), який запускає й зупиняє контейнери
 сервісів. Шаблони Unraid, а також пакети CasaOS і Runtipi також
@@ -111,13 +111,13 @@ Community Applications ніколи не змінює встановлений �
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot є в train **community** TrueNAS. Відкрийте Apps, потім Discover Apps,
+CashPilotClub є в train **community** TrueNAS. Відкрийте Apps, потім Discover Apps,
 і знайдіть **CashPilot**.
 
 Визначення застосунку підтримується за адресою
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot і закріплює
 точний дайджест образу. Власні боти TrueNAS переводять його на нові випуски, тому він може
-відставати на кілька випусків від найновішого CashPilot.
+відставати на кілька випусків від найновішого CashPilotClub.
 
 ## Очікує на перевірку { #waiting-for-review }
 
@@ -144,7 +144,7 @@ Docker Compose 2.23, який читає політику проксі соке�
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Пакунок CashPilot для Umbrel встановлює панель через шлюз застосунків Umbrel. Під час першого запуску використайте пароль, показаний Umbrel, як токен налаштування CashPilot. Виберіть власний пароль для облікового запису власника CashPilot. Щоб запускати сервіси, під’єднайте на сторінці Парку воркер на окремому комп’ютері з Linux або віртуальній машині.
+Пакунок CashPilotClub для Umbrel встановлює панель через шлюз застосунків Umbrel. Під час першого запуску використайте пароль, показаний Umbrel, як токен налаштування CashPilotClub. Виберіть власний пароль для облікового запису власника CashPilotClub. Щоб запускати сервіси, під’єднайте на сторінці Парку воркер на окремому комп’ютері з Linux або віртуальній машині.
 
 ## Підготовлено, ще не подано { #prepared-not-yet-submitted }
 
@@ -156,7 +156,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 застосунків GeiserX у Runtipi, у розділі **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-Його застосунок CashPilot встановлює той самий проксі сокета. Він зберігає назви сервісів
+Його застосунок CashPilotClub встановлює той самий проксі сокета. Він зберігає назви сервісів
 і папки даних своїх старіших версій, тож оновлення замінює їх на місці.
 
 ## Інші системи { #other-systems }

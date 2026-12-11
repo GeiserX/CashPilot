@@ -1,5 +1,5 @@
 ---
-source_hash: 394dce27a20d
+source_hash: bcbdbb904f57
 ---
 # Başlarken { #getting-started }
 
@@ -19,15 +19,15 @@ source_hash: 394dce27a20d
     ```
 
 - Bir Linux, macOS veya Windows ana makinesi (amd64 veya arm64)
-- CashPilot ve yönettiği hizmetler için en az 1 GB boş RAM
-- **Docker ana makinesi başına bir CashPilot.** Aşağıdaki uyarıya bakın.
+- CashPilotClub ve yönettiği hizmetler için en az 1 GB boş RAM
+- **Docker ana makinesi başına bir CashPilotClub.** Aşağıdaki uyarıya bakın.
 
-!!! warning "Docker ana makinesi başına bir CashPilot"
-    Tek bir Docker ana makinesinde iki CashPilot kurulumu çalıştırmayın. Compose dosyaları
+!!! warning "Docker ana makinesi başına bir CashPilotClub"
+    Tek bir Docker ana makinesinde iki CashPilotClub kurulumu çalıştırmayın. Compose dosyaları
     sabit konteyner adları kullanır (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), bu yüzden dosyanın ikinci bir kopyası ad
     çakışması nedeniyle başarısız olur. Bunu aşmak için adları değiştirirseniz iki kurulum yine de
-    aynı ana makineyi paylaşır. Her worker, hangi kurulum oluşturmuş olursa olsun, CashPilot'un
+    aynı ana makineyi paylaşır. Her worker, hangi kurulum oluşturmuş olursa olsun, CashPilotClub'ın
     etiketlerini taşıyan her konteyneri yönetir. Böylece her pano diğerinin kazanç
     uygulamalarını listeler, durdurur ve değiştirir. İkisi ayrıca
     `cashpilot-isolated` ağını, kazanç uygulaması adlarını (`cashpilot-<service>`),
@@ -75,7 +75,7 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
     kendi düzenlediğiniz port eşlemesini koruyun: uygulama içi güncelleme bunu da kabul eder.
 
 !!! warning "İlk çalıştırma kurulum belirteci gerekir"
-    İlk başlatmada CashPilot tek kullanımlık bir kurulum belirteci üretir ve bunu **cashpilot-ui** konteynerinin günlüklerine yazar:
+    İlk başlatmada CashPilotClub tek kullanımlık bir kurulum belirteci üretir ve bunu **cashpilot-ui** konteynerinin günlüklerine yazar:
 
     ```bash
     docker compose logs cashpilot-ui
@@ -98,7 +98,7 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
 
 ### 4. Sihirbazla hizmet ekleyin { #4-add-services-with-the-wizard }
 
-Sahip hesabı oluştuktan sonra **Add services** (Hizmet ekle) kurulum sihirbazını açar; daha sonra üst çubuktaki **+ Add service** (Hizmet ekle) düğmesi onu yeniden açar. Önce kategorileri, sonra hizmetleri seçin. Sihirbaz her hizmet için bir **Sign Up** (Kaydol) bağlantısı gösterir, yalnızca o hizmetin gerektirdiği kimlik bilgilerini (e-posta ve parola, API belirteci vb.) ister ve hizmeti çalıştıracağınız worker'ları seçmenize izin verir. **Deploy** (Dağıt) düğmesine tıklayın; CashPilot imajı çeker, konteyneri oluşturur ve izlemeye başlar.
+Sahip hesabı oluştuktan sonra **Add services** (Hizmet ekle) kurulum sihirbazını açar; daha sonra üst çubuktaki **+ Add service** (Hizmet ekle) düğmesi onu yeniden açar. Önce kategorileri, sonra hizmetleri seçin. Sihirbaz her hizmet için bir **Sign Up** (Kaydol) bağlantısı gösterir, yalnızca o hizmetin gerektirdiği kimlik bilgilerini (e-posta ve parola, API belirteci vb.) ister ve hizmeti çalıştıracağınız worker'ları seçmenize izin verir. **Deploy** (Dağıt) düğmesine tıklayın; CashPilotClub imajı çeker, konteyneri oluşturur ve izlemeye başlar.
 
 ### 5. Panoda izleyin { #5-watch-it-on-the-dashboard }
 
@@ -108,8 +108,8 @@ Pano, dağıtılan her hizmeti durumu ve bakiyesiyle gösterir; **Fleet** (Filo)
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilot UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilot Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -167,7 +167,7 @@ Arayüzün konteyner içindeki web portu `8080` olarak sabittir (konteynerin `CM
     sayfası ikisini de yapmamanızı söyler.
 
 !!! warning "Docker soketine erişim"
-    Worker hizmet konteynerlerini Docker üzerinden yönetir, ancak `/var/run/docker.sock` bağlamaz. Soketi `cashpilot-socket-proxy` konteyneri tutar ve worker'a yalnızca onun yaptığı çağrıları iletir; ayrıcalıklı konteynerleri ve listelemediğiniz ana makine klasörlerinin bağlanmasını reddeder ([neleri reddettiği](security-defaults.md#docker-socket-proxy)). Uygulama içi güncelleme isteğe bağlıdır: yalnızca compose dosyasının yanındaki `.env` içinde `CASHPILOT_COMPOSE_DIR=<this folder>` olduğunda çalışır ve bu ayar konteynerlerin o klasörü bağlamasına izin verir, bu da proxy'yi zayıflatır ([bunun bedeli](security-defaults.md#docker-socket-proxy)). Ayarı boş bırakın ve `docker compose pull && docker compose up -d` ile güncelleyin. Worker yine de ana makinedeki her konteyneri kontrol eder, bu yüzden en iyi güvenlik için CashPilot'u ayrı bir makinede veya VLAN'da çalıştırın.
+    Worker hizmet konteynerlerini Docker üzerinden yönetir, ancak `/var/run/docker.sock` bağlamaz. Soketi `cashpilot-socket-proxy` konteyneri tutar ve worker'a yalnızca onun yaptığı çağrıları iletir; ayrıcalıklı konteynerleri ve listelemediğiniz ana makine klasörlerinin bağlanmasını reddeder ([neleri reddettiği](security-defaults.md#docker-socket-proxy)). Uygulama içi güncelleme isteğe bağlıdır: yalnızca compose dosyasının yanındaki `.env` içinde `CASHPILOT_COMPOSE_DIR=<this folder>` olduğunda çalışır ve bu ayar konteynerlerin o klasörü bağlamasına izin verir, bu da proxy'yi zayıflatır ([bunun bedeli](security-defaults.md#docker-socket-proxy)). Ayarı boş bırakın ve `docker compose pull && docker compose up -d` ile güncelleyin. Worker yine de ana makinedeki her konteyneri kontrol eder, bu yüzden en iyi güvenlik için CashPilotClub'ı ayrı bir makinede veya VLAN'da çalıştırın.
 
 !!! tip "Gizli anahtarın kalıcılığı"
     Kimlik bilgileri `CASHPILOT_SECRET_KEY` ile **değil**, `CASHPILOT_ENCRYPTION_KEY` ile şifrelenir; `CASHPILOT_SECRET_KEY` yalnızca oturum açma oturumlarını imzalar. Şifreleme anahtarı ilk çalıştırmada otomatik üretilir ve `/data/.fernet_key` konumunda saklanır. **O dosyanın yedeğini alın.** Birim o dosya olmadan yeniden oluşturulursa yeni bir anahtar üretilir ve saklanan her kimlik bilgisi kalıcı olarak okunamaz hale gelir. `CASHPILOT_ENCRYPTION_KEY` ayarı o yedeği geri yüklemek içindir; anahtar dosyası her zaman önceliklidir, bu yüzden sağlıklı bir kurulumda ayarlamak hiçbir şeyi değiştirmez.
@@ -175,7 +175,7 @@ Arayüzün konteyner içindeki web portu `8080` olarak sabittir (konteynerin `CM
 !!! tip "Arayüzde parolalar ve gizli değerler"
     Kendi parolanızı istediğiniz zaman avatar menüsü -> **Change password** (Parolayı değiştir) yoluyla değiştirin (tüm rollere açıktır); bu işlem diğer oturumlarınızı kapatır. **Settings** (Ayarlar) içinde saklanan gizli değerler yalnızca yazılabilir: değiştirmek için bir değer girin ya da mevcut değeri korumak için alanı boş bırakın. Kaydedilen kimlik bilgileri tarayıcıya hiçbir zaman geri gönderilmez.
 
-## CashPilot'u güncelleme { #updating-cashpilot }
+## CashPilotClub'ı güncelleme { #updating-cashpilot }
 
 Compose dosyası `drumsergio/cashpilot:X.Y` gibi bir ana.alt sürüm serisini sabitler, bu yüzden `pull` o serinin en yeni yamasını çeker:
 
@@ -192,14 +192,14 @@ imajı değişen konteynerleri yeniden oluşturur. Birlikte gelen compose dosyal
 **Panodan.** **Settings** (Ayarlar), **About and updates** (Hakkında ve güncellemeler) aynı iki
 komutu sizin için kısa ömürlü bir yardımcı konteynerden çalıştırır. Yardımcı,
 compose dosyalarınızı ve yanlarındaki `.env` dosyasını (ya da `--env-file` ile verdiğiniz dosyaları) okur,
-CashPilot'u başlattığınız kabuğu asla okumaz. Diyelim ki CashPilot'u `CASHPILOT_UI_PORT=8088 docker compose up -d` ile başlattınız.
+CashPilotClub'ı başlattığınız kabuğu asla okumaz. Diyelim ki CashPilotClub'ı `CASHPILOT_UI_PORT=8088 docker compose up -d` ile başlattınız.
 Güncelleme panoyu yeniden 8080'e taşırdı, bu yüzden bunun yerine durur ve nedenini
 size söyler. Bu değeri `.env` içine koyun, düğme çalışır.
 
-Her sunucu **Announce only** (Yalnızca duyur) ile başlar: CashPilot yeni sürümlerini gösterir ve onu hiçbir zaman güncellemez. Düğmeyi almak için aynı kartta o sunucunun **Updates from CashPilot** (CashPilot'tan güncellemeler) ayarını **Allowed** (İzin verildi) yapın.
+Her sunucu **Announce only** (Yalnızca duyur) ile başlar: CashPilotClub yeni sürümlerini gösterir ve onu hiçbir zaman güncellemez. Düğmeyi almak için aynı kartta o sunucunun **Updates from CashPilotClub** (CashPilotClub'dan güncellemeler) ayarını **Allowed** (İzin verildi) yapın.
 
 !!! note "Yeniden derlemeniz **gerekmez**"
-    CashPilot, Docker Hub'da önceden derlenmiş çok mimarili imajlar yayımlar
+    CashPilotClub, Docker Hub'da önceden derlenmiş çok mimarili imajlar yayımlar
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` yalnızca `docker-compose.build.yml` ile
@@ -228,16 +228,16 @@ Güncellemelerle uğraşmak istemiyorsanız bir zamanlayıcıyı aynı iki komut
 0 4 * * *  cd /path/to/cashpilot && docker compose pull && docker compose up -d
 ```
 
-Ya da CashPilot konteynerlerine karşı [Watchtower](https://containrrr.dev/watchtower/)
+Ya da CashPilotClub konteynerlerine karşı [Watchtower](https://containrrr.dev/watchtower/)
 veya [Diun](https://crazymax.dev/diun/) gibi bir otomatik güncelleyici çalıştırın. Bunlar
-isteğe bağlıdır. CashPilot bir güncelleyiciyle birlikte gelmez.
+isteğe bağlıdır. CashPilotClub bir güncelleyiciyle birlikte gelmez.
 
 ### Eski imajları temizleme { #cleaning-up-old-images }
 
-CashPilot bir imajı yalnızca bir [uygulama imajı güncellemesi](image-updates.md)
+CashPilotClub bir imajı yalnızca bir [uygulama imajı güncellemesi](image-updates.md)
 onun yerini aldıktan sonra ve yalnızca ham Docker soketine sahip bir worker'da siler. Aksi halde her
 güncelleme ve her yeniden dağıtım önceki imajı diskte bırakabilir. Üç sunuculu bir test filosunda eski
-CashPilot ve kazanç uygulaması imajları toplam yaklaşık 3 GB tuttu. Bu, aynı ana makinedeki
+CashPilotClub ve kazanç uygulaması imajları toplam yaklaşık 3 GB tuttu. Bu, aynı ana makinedeki
 diğer programların genellikle geride bıraktığı miktarın yanında küçüktür, bu yüzden
 ana makinenin tamamına bakın:
 
@@ -247,7 +247,7 @@ docker system df
 
 `Images` satırındaki `RECLAIMABLE` değeri, Docker'ın boşaltabileceği alandır.
 
-**CashPilot bunu neden sizin için yapmıyor?** Worker, Docker'a
+**CashPilotClub bunu neden sizin için yapmıyor?** Worker, Docker'a
 soket proxy'si üzerinden ulaşır. Proxy, imajlar konusunda worker'ın yalnızca bir imajı çekmesine ve adıyla
 bir imajı okumasına izin verir, başka hiçbir şeye izin vermez. Worker ana makinenin imajlarını listeleyemez veya birini silemez. Bunu
 yapabilen bir worker, ana makinedeki diğer tüm programların imajlarını da görebilir ve silebilirdi.
@@ -281,7 +281,7 @@ Cron girdisinde `--force` onayı atlar.
     yerelde derlediğiniz, yeniden çekemeyeceğiniz imajlar da dahildir.
 
 **Adım 2: eski sabitlenmiş etiketleri kaldırın.** Bir sürüme sabitlenmiş imaj, daha yenisine
-geçtikten sonra etiketini korur, bu yüzden `prune` onu atlar. Şu CashPilot imajları
+geçtikten sonra etiketini korur, bu yüzden `prune` onu atlar. Şu CashPilotClub imajları
 sabitlenmiştir:
 
 | Depo | Onu ne sabitler |
@@ -331,7 +331,7 @@ Geçerli olan dizini barındıran dosya sistemindeki boş alanı kontrol edin.
 
 ## Desteklenen hizmetler { #supported-services }
 
-CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->66<!-- /n --> hizmeti** destekler:
+CashPilotClub, altı kategoride etkin veya beta durumundaki **<!-- n:live -->66<!-- /n --> hizmeti** destekler:
 
 - **Bant genişliği paylaşımı** (<!-- n:bandwidth -->19<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
 - **DePIN** (<!-- n:depin -->17<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
@@ -340,7 +340,7 @@ CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->66<!-- 
 - **Madencilik** (<!-- n:mining -->19<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
 - **Sensörler**: bir [onocoy istasyonundan](guides/onocoy.md) GNSS düzeltme verisi aktarın
 
-Bunlardan **<!-- n:docker -->32<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog ayrıca <!-- n:tracked -->31<!-- /n --> hizmeti de izler (<!-- n:extension -->20<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur. Diğer <!-- n:manual_miners -->3<!-- /n --> madencilik kaydı harici kurulum kılavuzlarına ve sağlayıcı panolarına bağlantı verir.
+Bunlardan **<!-- n:docker -->32<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog ayrıca <!-- n:tracked -->31<!-- /n --> hizmeti de izler (<!-- n:extension -->20<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilotClub, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur. Diğer <!-- n:manual_miners -->3<!-- /n --> madencilik kaydı harici kurulum kılavuzlarına ve sağlayıcı panolarına bağlantı verir.
 
 Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz atın.
 
@@ -350,4 +350,4 @@ Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz at�
 - [Filo yönetimi](fleet.md) -- Birden çok sunucuya dağıtın
 - [Ev ağınızı koruma](home-network-security.md) -- Konteynerleri LAN'ınızdan uzak tutun ve gVisor'ın ne zaman yardımcı olduğunu öğrenin
 - [Hizmet rehberleri](guides/index.md) -- Her hizmet için ayrıntılı kurulum talimatları
-- [CashPilot'u tamamen kaldırma](uninstall.md) -- Oluşturduğu her şeyi kaldırın; baştan başlamak veya ayrılmak için
+- [CashPilotClub'ı tamamen kaldırma](uninstall.md) -- Oluşturduğu her şeyi kaldırın; baştan başlamak veya ayrılmak için

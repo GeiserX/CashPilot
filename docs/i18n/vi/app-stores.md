@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Kho ứng dụng { #app-stores }
 
-Bạn có thể cài CashPilot từ kho ứng dụng của một số hệ điều hành cho máy chủ gia đình.
+Bạn có thể cài CashPilotClub từ kho ứng dụng của một số hệ điều hành cho máy chủ gia đình.
 Các gói có worker cục bộ cài bảng điều khiển (`drumsergio/cashpilot`) và worker
 (`drumsergio/cashpilot-worker`), thành phần khởi động và dừng các container
 của dịch vụ. Các template Unraid và các gói CasaOS và Runtipi cũng cài thêm
@@ -112,13 +112,13 @@ Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid cố đ�
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot có trong train **community** của TrueNAS. Mở Apps, rồi Discover Apps,
+CashPilotClub có trong train **community** của TrueNAS. Mở Apps, rồi Discover Apps,
 và tìm **CashPilot**.
 
 Định nghĩa ứng dụng được duy trì tại
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot và ghim
 một digest image chính xác. Các bot của chính TrueNAS chuyển nó sang các bản phát hành mới, nên nó có thể
-chậm vài bản so với CashPilot mới nhất.
+chậm vài bản so với CashPilotClub mới nhất.
 
 ## Đang chờ duyệt { #waiting-for-review }
 
@@ -145,7 +145,7 @@ trong file theo `main`; nếu trang trạng thái của worker báo chính sách
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Gói CashPilot cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilot. Chọn mật khẩu chủ sở hữu CashPilot của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
+Gói CashPilotClub cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilotClub. Chọn mật khẩu chủ sở hữu CashPilotClub của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
 
 ## Đã chuẩn bị, chưa gửi { #prepared-not-yet-submitted }
 
@@ -157,7 +157,7 @@ nhưng chưa có trong kho ứng dụng Runtipi. Để dùng nó ngay bây giờ
 GeiserX trong Runtipi, tại **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-Ứng dụng CashPilot trong kho đó cài cùng socket proxy này. Nó giữ tên dịch vụ
+Ứng dụng CashPilotClub trong kho đó cài cùng socket proxy này. Nó giữ tên dịch vụ
 và thư mục dữ liệu của các phiên bản cũ, nên một bản cập nhật sẽ thay thế chúng tại chỗ.
 
 ## Hệ thống khác { #other-systems }
