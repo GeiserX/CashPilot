@@ -24,7 +24,7 @@ import socket
 import time
 import urllib.parse
 import weakref
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -92,6 +92,7 @@ from app import (
     preflight,
     producer_state,
     proxies,
+    proxy_import,
     ratings,
     setup_token,
     state_backup,
@@ -100,6 +101,7 @@ from app import (
     update_check,
     usage,
     version,
+    vpn_config,
     wallet_seed,
 )
 from app.collectors.base import REGISTER_PENDING
@@ -3073,7 +3075,7 @@ _probe_hints: dict[tuple[str, int, int], list[str]] = {}
 _probe_state: dict[tuple[str, int, int], tuple[str, dict[int, tuple[bool, float]]]] = {}
 PROBE_STALE_SECONDS = 24 * 3600
 # Why a probe went unread when the worker's catalog differs from this one.
-PROBE_OTHER_VERSION = "the worker runs another version of CashPilot"
+PROBE_OTHER_VERSION = "the worker runs another version of CashPilotClub"
 
 
 _DOCKER_POOLS = ipaddress.ip_network("172.16.0.0/12")
@@ -3333,11 +3335,11 @@ async def _sweep_windowed_signals() -> None:
                     if "socket proxy" in unreadable:
                         advice = ""
                     elif unreadable.startswith(PROBE_OTHER_VERSION):
-                        advice = f" Update CashPilot on {worker_name} and here to the same version."
+                        advice = f" Update CashPilotClub on {worker_name} and here to the same version."
                     else:
                         advice = " Check that the node runs normally and look at its logs."
                     probed.append(
-                        f"CashPilot has not been able to read this node's own API on {worker_name} "
+                        f"CashPilotClub has not been able to read this node's own API on {worker_name} "
                         f"({unreadable}), so part of what it checks on the node is unchecked.{advice}"
                     )
                 if state:
@@ -6306,7 +6308,9 @@ async def _check_route(
             status_code=409,
             detail=t("api.worker_too_old_deploy_service"),
         )
+    _require_kind_feature((proxy.get("definition") or {}).get("kind"), features)
     await _require_isolation_feature(svc, features)
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=True)
 
 
 def _acknowledge_refusal(name: str, missing: list[str], *, kept: bool = False) -> HTTPException:
@@ -6378,18 +6382,20 @@ async def _deploy_routed(
     # All under the copy's lock, which a removal takes too (_remove_copy): one
     # that starts meanwhile waits, so it can never finish first and leave the
     # earner this deploy makes running without its record.
-    async with _proxy_copy_lock(proxy_id, worker_id, slug):
+    async with _proxy_copy_lock(proxy_id, worker_id, slug), _routing_now(proxy_id, worker_id, slug):
         async with _proxy_state_lock(proxy_id):
             fresh = await _proxy_or_404(proxy_id)
             if fresh["state"].get("capped_at"):
                 raise HTTPException(
                     status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
                 )
+            # Again under the lock the adds save under (_check_route ran before it).
+            await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=True)
             definition = fresh["definition"]
             had_record = any(
                 c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
             )
-            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged, runs_alone=True)
         # As on the direct path: the ids are held before the worker can start
         # anything, and a hold that cannot be written sends nothing.
         try:
@@ -9166,7 +9172,7 @@ async def _send_worker_deploy(
             key = str(instance) if proxy_id is None else f"p{proxy_id}"
             if current != "none" and expected == "none":
                 await _ask_deploy_confirmation(worker_id, slug, {key: current}, old=True)
-            product = "CashPilot-Desktop" if await _worker_is_desktop(worker_id) else "the worker"
+            product = "CashPilotClub Desktop" if await _worker_is_desktop(worker_id) else "the worker"
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -9432,12 +9438,135 @@ async def _proxy_worker_call(
         raise HTTPException(status_code=exc.status_code, detail=_mask(exc.detail, proxies.secret_values(definition)))
 
 
-async def _require_proxy_feature(worker_id: int) -> None:
-    if "proxy_tunnel" not in await _worker_features(worker_id):
+async def _require_proxy_feature(worker_id: int, kind: str | None = None) -> None:
+    features = await _worker_features(worker_id)
+    if "proxy_tunnel" not in features:
         raise HTTPException(
             status_code=409,
             detail=t("api.worker_too_old_run_copies"),
         )
+    _require_kind_feature(kind, features)
+
+
+#: Routed deploys on their way (proxy id, worker id, slug). Their copy record
+#: goes in before the worker is asked, and the route in the deployment record
+#: only once it answered: meanwhile the copy runs alone all the same.
+_ROUTING_NOW: set[tuple[int, int, str]] = set()
+
+
+@contextlib.asynccontextmanager
+async def _routing_now(proxy_id: int, worker_id: int, slug: str) -> AsyncIterator[None]:
+    key = (int(proxy_id), int(worker_id), slug)
+    _ROUTING_NOW.add(key)
+    try:
+        yield
+    finally:
+        _ROUTING_NOW.discard(key)
+
+
+async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
+    """Each recorded copy through ``proxy_id`` as (worker id, slug, runs alone),
+    for proxies.wireguard_tunnels."""
+    out = []
+    for c in await database.list_proxied_copies(proxy_id):
+        svc = catalog.get_service(c["slug"]) or await _custom_service(c["slug"], reveal=False) or {}
+        recorded = await database.get_deployment_spec(c["slug"], worker_id=c["worker_id"])
+        # What the copy was built as (save_proxied_copy), and what its record
+        # says now: a direct redeploy changes the record, not the copy.
+        alone = (
+            bool(c.get("runs_alone"))
+            or proxies.runs_alone(recorded, svc)
+            or proxies.route_of(recorded) == proxy_id
+            or (int(proxy_id), int(c["worker_id"]), c["slug"]) in _ROUTING_NOW
+        )
+        out.append((c["worker_id"], c["slug"], alone))
+    return out
+
+
+#: WireGuard proxies a Test runs for now (api_test_proxy): its throwaway tunnel
+#: holds the key, so no copy starts meanwhile.
+_WG_TESTING: set[int] = set()
+#: After a Test that got no answer, how long the key stays held: the worker
+#: removes its throwaway tunnel when its own wait ends (proxy_tunnel.test).
+_WG_TEST_GRACE = 30.0
+
+
+def _release_wireguard_test(proxy_id: int, after: float) -> None:
+    if after <= 0:
+        _WG_TESTING.discard(proxy_id)
+        return
+    asyncio.get_running_loop().call_later(after, _WG_TESTING.discard, proxy_id)
+
+
+#: Orders the WireGuard file checks of creates and edits (_require_own_wireguard_file).
+_WG_FILE_LOCK = asyncio.Lock()
+
+
+def _wireguard_key(definition: dict[str, Any] | None) -> str:
+    """The private key of a WireGuard definition, or "" for any other kind."""
+    if (definition or {}).get("kind") != "wireguard":
+        return ""
+    try:
+        return vpn_config.parse_wireguard(str((definition or {}).get("wg_config") or "")).private_key
+    except vpn_config.VpnConfigError:
+        return ""
+
+
+async def _require_own_wireguard_file(definition: dict[str, Any], proxy_id: int | None = None) -> None:
+    """One file is one tunnel, across proxies too: a second proxy with the same
+    private key would run a second tunnel with it. Run under _WG_FILE_LOCK."""
+    if definition.get("kind") != "wireguard":
+        return
+    mine = vpn_config.parse_wireguard(str(definition.get("wg_config") or "")).private_key
+    for other in await database.list_proxies():
+        theirs = other.get("definition") or {}
+        if other["id"] == proxy_id or theirs.get("kind") != "wireguard":
+            continue
+        try:
+            key = vpn_config.parse_wireguard(str(theirs.get("wg_config") or "")).private_key
+        except vpn_config.VpnConfigError:
+            continue
+        if hmac.compare_digest(key.encode(), mine.encode()):
+            raise HTTPException(
+                status_code=409,
+                detail=t("api.wireguard_file_in_use", proxy=theirs.get("name") or f"#{other['id']}"),
+            )
+
+
+async def _require_one_wireguard_tunnel(
+    proxy: dict[str, Any],
+    worker_id: int,
+    slug: str,
+    svc: dict[str, Any],
+    *,
+    routed: bool,
+    recorded: dict[str, Any] | None = None,
+) -> None:
+    """One WireGuard file is one peer on the VPN server. Two tunnels with its
+    key knock each other off: the server answers only the last one it heard.
+    So a WireGuard proxy carries the copies of one tunnel: those that share
+    it on one box, or one copy that runs alone."""
+    if (proxy.get("definition") or {}).get("kind") != "wireguard":
+        return
+    if int(proxy["id"]) in _WG_TESTING:
+        raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+    copies = [c for c in await _wireguard_copy_tunnels(proxy["id"]) if (c[0], c[1]) != (worker_id, slug)]
+    copies.append((worker_id, slug, routed or proxies.runs_alone(recorded, svc)))
+    if len(proxies.wireguard_tunnels(copies)) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail=t(
+                "api.wireguard_one_tunnel",
+                name=svc.get("name") or slug,
+                proxy=(proxy.get("definition") or {}).get("name") or f"#{proxy['id']}",
+            ),
+        )
+
+
+def _require_kind_feature(kind: str | None, features: list[str] | set[str]) -> None:
+    """A worker older than a proxy kind refuses it only as an unknown type: say why instead."""
+    if kind == "wireguard" and "proxy_wireguard" not in features:
+        raise HTTPException(status_code=409, detail=t("api.worker_too_old_wireguard"))
 
 
 @app.get("/api/proxies")
@@ -9475,12 +9604,80 @@ async def api_create_proxy(request: Request, _auth: dict[str, Any] = Depends(_re
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError:
         raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
-    proxy_id = await database.create_proxy(definition)
+    async with _WG_FILE_LOCK:
+        await _require_own_wireguard_file(definition)
+        proxy_id = await database.create_proxy(definition)
     if definition.get("reset_day"):
         # The first period starts now; with no start the first hourly sweep
         # would take it for a missed reset and zero what was counted so far.
         await database.update_proxy_state(proxy_id, proxies.reset_state({}, datetime.now(UTC).date()))
     return proxies.public_view(await _proxy_or_404(proxy_id))
+
+
+#: Settings one paste shares across its proxies; the rest come from each line.
+_IMPORT_SHARED = ("rotating", "cap_gb", "cap_threshold_pct", "reset_day")
+_IMPORT_LOCK = asyncio.Lock()
+
+
+@app.post("/api/proxies/import")
+async def api_import_proxies(request: Request, _auth: dict[str, Any] = Depends(_require_owner)) -> dict[str, Any]:
+    """Read a pasted list of proxies (app/proxy_import.py) and, unless it is a
+    dry run, add every line that is ready in one transaction.
+
+    A dry run is the default, so a client that leaves ``dry_run`` out gets the
+    preview, never a list of proxies it did not confirm. The answer never holds
+    a user, a password or a line's text: only what the preview table shows."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
+    if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+        raise HTTPException(status_code=400, detail=t("api.proxy_import.send_text"))
+    try:
+        lines = proxy_import.parse(body["text"], str(body.get("default_kind") or "socks5"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    shared = {k: body[k] for k in _IMPORT_SHARED if k in body}
+    # The shared settings are checked once, on a stand-in, so a bad cap is one
+    # error for the request rather than the same error on every line.
+    try:
+        proxies.clean_definition({**shared, "name": "x", "kind": "socks5", "host": "example.net", "port": 1})
+    except proxies.ProxyInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    # One import at a time: two Adds that overlapped would each read the stored
+    # list before the other wrote it, and both would add every line.
+    async with _IMPORT_LOCK:
+        stored = {p["id"]: p["definition"] for p in await database.list_proxies()}
+        proxy_import.mark_stored(lines, proxy_import.existing_keys(stored))
+        taken = {str(d.get("name") or "") for d in stored.values()}
+        names = proxy_import.names(lines, str(body.get("name_prefix") or ""), taken)
+        ready: list[tuple[proxy_import.Line, dict[str, Any]]] = []
+        for line in lines:
+            if not line.ok:
+                continue
+            try:
+                ready.append(
+                    (line, proxies.clean_definition(proxy_import.definition(line, names[line.number], shared)))
+                )
+            except proxies.ProxyInputError as exc:
+                line.error = str(exc)
+        added: list[dict[str, int]] = []
+        if body.get("dry_run", True) is False and ready:
+            today = datetime.now(UTC).date()
+            # As for one proxy: a reset day starts its first period now.
+            items = [(d, proxies.reset_state({}, today) if d.get("reset_day") else {}) for _, d in ready]
+            ids = await database.create_proxies(items)
+            added = [{"line": line.number, "id": pid} for (line, _), pid in zip(ready, ids, strict=True)]
+    return {
+        "lines": [line.view() for line in lines],
+        "added": added,
+        "counts": {
+            "ok": len(ready),
+            "duplicate": sum(1 for x in lines if x.duplicate_of_line or x.duplicate_of_proxy),
+            "error": sum(1 for x in lines if x.error),
+            "added": len(added),
+        },
+    }
 
 
 @app.patch("/api/proxies/{proxy_id}")
@@ -9500,7 +9697,26 @@ async def api_update_proxy(
             definition = proxies.clean_definition(body if isinstance(body, dict) else {}, current["definition"])
         except proxies.ProxyInputError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
-        await database.update_proxy_definition(proxy_id, definition)
+        # The copies' tunnels run the old key until each is started again, so
+        # the key stays this proxy's while it has copies: no new key, and no
+        # other kind, which would free the old one for another proxy.
+        if (
+            _wireguard_key(current["definition"])
+            and _wireguard_key(current["definition"]) != _wireguard_key(definition)
+            and await database.list_proxied_copies(proxy_id)
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_key_in_use"))
+        # A proxy made WireGuard keeps its copies: they must already fit in one
+        # tunnel (_require_one_wireguard_tunnel).
+        if (
+            definition.get("kind") == "wireguard"
+            and (current["definition"] or {}).get("kind") != "wireguard"
+            and len(proxies.wireguard_tunnels(await _wireguard_copy_tunnels(proxy_id))) > 1
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_one_tunnel_edit"))
+        async with _WG_FILE_LOCK:
+            await _require_own_wireguard_file(definition, proxy_id)
+            await database.update_proxy_definition(proxy_id, definition)
         # A cap turned on starts a fresh period; one turned off or raised above
         # this period's use lifts the stop and starts the copies it stopped.
         state, release = proxies.cap_change(
@@ -9539,10 +9755,23 @@ async def api_test_proxy(
     """Bring up a throwaway tunnel on a worker and report the exit IP and country it gets."""
     proxy = await _proxy_or_404(proxy_id)
     worker_id = await _resolve_worker_id(worker_id)
-    await _require_proxy_feature(worker_id)
     definition = proxy["definition"]
+    await _require_proxy_feature(worker_id, definition.get("kind"))
+    # A test is a second tunnel with the same WireGuard key. The VPN server
+    # answers only the last peer it heard, so the copies would lose theirs.
+    # Checked and reserved under the lock the adds check under, so no copy
+    # starts while the test runs, and no second test either.
     worker = await database.get_worker(worker_id) or {}
     box = str(worker.get("name") or f"worker {worker_id}")
+    wireguard = definition.get("kind") == "wireguard"
+    if wireguard:
+        async with _proxy_state_lock(proxy_id):
+            if await database.list_proxied_copies(proxy_id):
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_in_use"))
+            if proxy_id in _WG_TESTING:
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+            _WG_TESTING.add(proxy_id)
+    settled = False
     try:
         result = await _proxy_worker_call(
             worker_id,
@@ -9552,7 +9781,12 @@ async def api_test_proxy(
             json={"proxy": proxies.worker_proxy_spec(definition)},
             timeout=90,
         )
+        # The worker answered, so its throwaway tunnel is gone (proxy_tunnel.test).
+        settled = True
     except HTTPException as exc:
+        # The worker said why, so it removed its tunnel too. A timeout or no
+        # answer may leave it running for a while yet.
+        settled = exc.status_code < 500
         # Kept on the proxy, so the reason outlives the toast that showed it.
         await _patch_proxy_state(
             proxy_id,
@@ -9566,6 +9800,9 @@ async def api_test_proxy(
             },
         )
         raise
+    finally:
+        if wireguard:
+            _release_wireguard_test(proxy_id, 0 if settled else _WG_TEST_GRACE)
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
     exit_ip = egress.public_ip(result.get("exit_ip"))
     country = str(result.get("country") or "") or None
@@ -9740,8 +9977,13 @@ async def _refresh_proxied_copies(
                 raise ValueError(
                     f"it now needs an acknowledgement it does not have ({', '.join(missing)}); add it again"
                 )
-            if "proxied_if_running" not in await _worker_features(worker_id):
+            features = await _worker_features(worker_id)
+            if "proxied_if_running" not in features:
                 raise ValueError(t("api.worker_too_old_rebuild_without"))
+            try:
+                _require_kind_feature(((await _proxy_or_404(pid))["definition"] or {}).get("kind"), features)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from None
             earner = await _proxied_earner(recorded, docker_conf, worker_id, pid)
             # Its new ids are held from the shared-id check until the ledger row is
             # written, and taken before the copy lock, as a deploy takes them.
@@ -9779,6 +10021,8 @@ async def _refresh_proxied_copies(
                 approved = (expected or {}).get(f"p{pid}", "none")
                 if approved == "none":
                     raise ValueError(t("api.current_container_needs_replacement_approval"))
+                # Built from the new record, the copy may need a tunnel of its own now.
+                await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
                 await _send_worker_deploy(
                     worker_id,
                     slug,
@@ -9800,6 +10044,8 @@ async def _refresh_proxied_copies(
                 # is still the record; a newer one means this rebuild left
                 # the copy on the old name, and it is marked.
                 await database.settle_proxied_copy_rename_pending(pid, worker_id, slug, recorded)
+                if proxies.runs_alone(recorded, svc):
+                    await database.mark_proxied_copy_alone(pid, worker_id, slug)
                 # The copy runs its new device name now: the ledger retires the old
                 # one. Under the lock, so a later deploy of this copy writes after it.
                 try:
@@ -9899,7 +10145,7 @@ async def api_add_proxied_copy(
     # Only what this service needs is kept: a stale tick from another service never travels.
     acknowledged = [key for key in proxies.acknowledgements(svc) if key in set(body.acknowledged)]
     worker_id = await _resolve_worker_id(body.worker_id)
-    await _require_proxy_feature(worker_id)
+    await _require_proxy_feature(worker_id, definition.get("kind"))
     await _require_isolation_feature(svc, await _worker_features(worker_id))
     recorded = await database.get_deployment_spec(slug, worker_id=worker_id)
     if not recorded:
@@ -9907,6 +10153,7 @@ async def api_add_proxied_copy(
             status_code=409,
             detail=t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug),
         )
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
     if proxies.route_of(recorded) == proxy_id:
         raise HTTPException(
             status_code=409, detail=t("api.already_runs_through_proxy_worker", name=svc.get("name") or slug)
@@ -9943,10 +10190,15 @@ async def api_add_proxied_copy(
                 status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
             )
         definition = fresh["definition"]
+        # Again under the lock the other adds and routed deploys save under, so
+        # two at once cannot both pass on the same list.
+        await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=False, recorded=recorded)
         had_record = any(
             c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
         )
-        await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+        await database.save_proxied_copy(
+            proxy_id, worker_id, slug, acknowledged, runs_alone=proxies.runs_alone(recorded, svc)
+        )
     # Under the copy's lock, as a rename's rebuild of it: whichever deploy
     # reaches the worker last also sets the mark last. Built from the record
     # read above, so a copy a rename left on the old device name is on the new
@@ -10398,6 +10650,9 @@ async def _start_proxied_copy(
     pid = proxy["id"]
     if expected is not None and expected != "none" and not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise HTTPException(status_code=422, detail=t("api.expected_full_docker_container_id"))
+    # Start, a cap reset and a release all come here: a proxy edited to
+    # WireGuard after its copies were added must not reach an older worker.
+    _require_kind_feature(proxy["definition"].get("kind"), await _worker_features(worker_id))
     body: dict[str, Any] = {"proxy": proxies.worker_proxy_spec(proxy["definition"]), "expected_container": expected}
     if expected_containers is not None:
         body["expected_containers"] = expected_containers
@@ -17509,6 +17764,7 @@ from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
 app.include_router(activity_router.router)
@@ -17523,6 +17779,7 @@ app.include_router(claims_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
+app.include_router(supporter_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.

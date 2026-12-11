@@ -1793,7 +1793,7 @@ const CP = (() => {
           <div class="deploy-risk-body-text">${mining.payout_model === 'internal'
             ? t('app.risk.pool_internal')
             : t('app.risk.pool_external')}</div>
-          <div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>
+          ${mining.dev_fee_source ? `<div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>` : ''}
         </div>`;
     }
     card.style.display = '';
@@ -4797,18 +4797,10 @@ const CP = (() => {
   }
 
   function renderServiceSetupForm(svc, workers) {
-    const isDeployed = svc.deployed || false;
     const accountRequired = hasAccount(svc);
-    const dashboardUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
     const signupUrl = svc.referral && svc.referral.signup_url
       ? svc.referral.signup_url
       : svc.website || '#';
-    // Sign Up stays on a deployed service: a deploy does not prove an account
-    // (a MystNodes node runs before anyone signs up), and the referral only
-    // counts through this link. The dashboard sits beside it.
-    const dashboardLink = isDeployed && dashboardUrl
-      ? `<a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.dashboard')}</a>`
-      : '';
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
@@ -4828,7 +4820,6 @@ const CP = (() => {
             ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
-          ${dashboardLink}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -4860,7 +4851,6 @@ const CP = (() => {
             ${manualBtnLabel}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
-          ${dashboardLink}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -4889,7 +4879,6 @@ const CP = (() => {
             ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
-          ${dashboardLink}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -5633,8 +5622,14 @@ const CP = (() => {
       return `<div class="sd-block sd-rating"><h4 class="sd-h">${t('app.rating.title')}</h4>
         <p class="muted">${t('app.rating.not_yet')} <a href="https://geiserx.github.io/CashPilot/ratings/" target="_blank" rel="noopener">${t('app.rating.how')}</a></p></div>`;
     }
-    const cited = (item) => `<li>${escapeHtml(item.text)}
-        <span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span></li>`;
+    const cited = (item) => {
+      const source = item.source
+        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
+        : item.checked_on
+          ? `<span class="sd-rating-src">${t('app.rating.checked', { date: escapeHtml(item.checked_on) })}</span>`
+          : '';
+      return `<li>${escapeHtml(item.text)} ${source}</li>`;
+    };
     const caps = (r.caps || []).map(c => `<li>${escapeHtml(c.reason)}</li>`).join('');
     const cons = (r.top_cons || []).map(cited).join('');
     const pros = (r.pros || []).map(cited).join('');
@@ -5908,7 +5903,6 @@ const CP = (() => {
     const earning = detailEstimate(svc);
 
     const isDeployed = svc.deployed || false;
-    const dashboardUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
     const signupUrl = svc.referral && svc.referral.signup_url
       ? svc.referral.signup_url
       : svc.website || '#';
@@ -5967,15 +5961,7 @@ const CP = (() => {
         ${t('app.wiz.setup_guide')}
       </a>`;
 
-    // --- Provider dashboard for deployed services, and Sign Up always ---
-    // A deploy does not prove an account (a MystNodes node runs before anyone
-    // signs up), and the referral only counts through this link.
-    if (isDeployed && dashboardUrl) {
-      html += `
-        <a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-          ${t('app.detail.provider_dashboard')}
-        </a>`;
-    }
+    // A deployed service may still need a signup link (for example, MystNodes).
     html += `
         <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
           ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
@@ -8194,6 +8180,62 @@ const CP = (() => {
     }
   }
 
+  // Settings > About: the optional supporter key. It is checked on the server,
+  // offline (app/supporter_key.py), and only shows a thank-you mark here.
+  let _supporterKeyReads = 0;
+
+  function renderSupporterKey(st, note) {
+    const mark = document.getElementById('supporter-mark');
+    const remove = document.getElementById('supporter-key-remove');
+    const status = document.getElementById('supporter-key-status');
+    if (mark) {
+      mark.hidden = !st.supporter;
+      mark.textContent = st.supporter
+        ? (st.name ? t('app.supporter.mark_named', { name: st.name }) : t('app.supporter.mark'))
+        : '';
+    }
+    if (remove) remove.hidden = !st.stored;
+    if (status) status.textContent = note || (st.stored && !st.supporter ? t('app.supporter.stored_invalid') : '');
+  }
+
+  async function loadSupporterKey() {
+    if (!document.getElementById('supporter-key')) return;
+    const read = ++_supporterKeyReads;
+    try {
+      const st = await api('/api/supporter-key');
+      if (read === _supporterKeyReads) renderSupporterKey(st);
+    } catch (err) {
+      if (read !== _supporterKeyReads) return;
+      const status = document.getElementById('supporter-key-status');
+      if (status) status.textContent = t('app.supporter.load_failed', { error: err.message });
+    }
+  }
+
+  async function saveSupporterKey() {
+    const input = document.getElementById('supporter-key-input');
+    const status = document.getElementById('supporter-key-status');
+    if (!input) return;
+    const key = input.value;
+    _supporterKeyReads++;
+    try {
+      const st = await api('/api/supporter-key', { method: 'PUT', body: { key } });
+      if (input.value === key) input.value = '';
+      renderSupporterKey(st, t('app.supporter.saved'));
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
+  }
+
+  async function removeSupporterKey() {
+    const status = document.getElementById('supporter-key-status');
+    _supporterKeyReads++;
+    try {
+      renderSupporterKey(await api('/api/supporter-key', { method: 'DELETE' }), t('app.supporter.removed'));
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
+  }
+
   function selectUpdateWorker(sel) {
     updateCardWorkerId = parseInt(sel.value, 10);
     loadUpdateCard();
@@ -9478,6 +9520,7 @@ const CP = (() => {
         // Once, here, not in loadSettings: a credential save or clear calls
         // loadSettings again, and that must not redraw unsaved Notifications edits.
         loadNotifications();
+        loadSupporterKey();
         const restoreFile = document.getElementById('restore-file');
         if (restoreFile) restoreFile.addEventListener('change', restoreFileChanged);
         // Auto-open collector section if ?highlight= param present
@@ -9587,6 +9630,8 @@ const CP = (() => {
     copyEncryptionKey,
     hideEncryptionKey,
     removeEncryptionKeyCopy,
+    saveSupporterKey,
+    removeSupporterKey,
     encryptionKeyStatusHtml,
     loadEarnerSecrets,
     earnerSecretsHtml,

@@ -1431,6 +1431,10 @@
     "text": "代理副本已停止。",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "请以 JSON 发送列表，并包含 \"text\" 字段。",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "此代理已达到其上限",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} 仍在 {names} 上运行。请改为在那里移除它。",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "这不是有效的支持者密钥。请粘贴收到的完整密钥。",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilot 不会通过代理运行它。",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} 通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点。",
-    "source": "a29d1e7f242c"
+    "text": "{name} 通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点或 WireGuard VPN。",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "未知架构“{value}”：请使用以下之一：{families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "任何看到助记词的人都可以花掉这个钱包里的资金。请输入你的密码以查看。",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} 已在使用此 WireGuard 文件。一个文件就是一条隧道，使用同一文件的两个代理会互相挤掉连接。请从 VPN 提供商处为此代理下载另一个文件。",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "此代理有副本，在每个副本重新启动前，它们的隧道都使用当前的 WireGuard 文件。请先删除其副本，再为它换新文件或其他类型，或将新文件添加为新的代理。新名称或其他设置现在即可保存。",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} 无法通过 {proxy} 运行：一个 WireGuard 文件就是一条隧道，而这条隧道已在别处使用，或者 {name} 需要自己的隧道。请为它添加第二个 WireGuard 代理，使用 VPN 提供商给你的另一个文件。",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "此代理无法改为 WireGuard VPN：它的副本运行在不止一条隧道中，而一个 WireGuard 文件就是一条隧道。请删除副本，直到它们共用一台设备且没有单独运行的副本，或添加一个新的 WireGuard 代理。",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "此 VPN 已有副本，测试会用同一个 WireGuard 文件启动第二条隧道，而 VPN 服务器只保留一条：副本会断开连接。每个副本的行会显示它获得的出口。",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "此 VPN 的测试正在运行。请在结束后重试：现在再开一条隧道会使用同一个 WireGuard 文件，而 VPN 服务器只保留一条。",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "工作节点的回应中没有备份。",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "此工作节点版本太旧，无法将一个服务运行多次。请先更新工作节点。",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "此工作节点版本太旧，无法使用 WireGuard VPN。请先将其更新到最新版本。",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "工作节点 URL 没有主机",
@@ -3211,10 +3247,6 @@
     "text": "{methods}（最低 {min}）",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "提供商仪表板",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "从这台机器移除",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "正在使用缓存的 {currency} 汇率——上次刷新失败，因此换算后的数字可能已过时。",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "检查于 {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">来源</a>，检查于 {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "它需要 UDP，因此只有 Tailscale 出口节点能承载它。SOCKS5 或 HTTP 代理不能。",
-    "source": "104b6eac7d93"
+    "text": "它需要 UDP，因此只有 Tailscale 出口节点或 WireGuard VPN 能承载它。SOCKS5 或 HTTP 代理不能。",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "经由代理",
@@ -5295,6 +5331,30 @@
     "text": "请输入你的密码以继续。",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "无法读取支持者密钥：{error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "支持者 — 谢谢你！",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "支持者 — 谢谢你，{name}！",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "密钥已移除。",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "密钥已保存。感谢你的支持。",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "已保存的密钥无效。请重新粘贴或移除它。",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {重启失败：{error}} stop {停止失败：{error}} start {启动失败：{error}} other {{action} 失败：{error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "上面的凭据用于运行该服务。如果还想在仪表板上看到它的<strong>余额</strong>，请在部署后于<a {attrs}>设置 → 收益采集</a>中添加用于跟踪收益的凭据。这是可选的——无论如何，该服务都会产生收益。",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "仪表板",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "部署 {name}",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "类型必须是 socks5、http 或 tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "类型必须是 socks5、http、tailscale 或 wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "粘贴 VPN 提供商给你的 WireGuard 文件，或在“或选择 .conf 文件”中选取。",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub 无法区分这一行中的主机和用户名。请写成 URL：socks5://user:password@host:port。",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "主机既不是主机名，也不是 IPv4 地址。",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "请为未注明类型的行选择 SOCKS5 或 HTTP 作为类型。",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "不支持 https:// 代理。请使用提供商的 SOCKS5 或 HTTP 地址。",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "不支持 IPv6 地址，因为隧道运行在 IPv4 上。请使用提供商的 IPv4 地址或主机名。",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "未找到端口。请将这一行写成 host:port。",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "这一行有密码，但没有用户名。",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "代理地址到端口为止：端口后面不能有路径、查询或片段。",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "不支持 SOCKS4。请使用提供商的 SOCKS5 地址。",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "列表太长。每次最多粘贴 {n} 个字符。",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "列表中的代理超过 {n} 个。每次最多添加 {n} 个。",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "未知的代理类型。请使用 socks5://、socks5h:// 或 http://。",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub 无法读取这一行。请使用 host:port、host:port:user:password、user:password@host:port 或 URL。",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "对此代理隧道的另一项更改已在 {leftover} 秒前开始，可能仍在进行。请过几分钟再试。",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "回复中没有发行标签",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address 行中的地址无法使用（环回、链路本地、组播或广播地址）。请使用 VPN 提供商给你的文件。",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint 行必须是主机名或 IPv4 地址，后接冒号和 1 到 65535 之间的端口。",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive 必须为 off，或 0 到 600 之间的秒数。",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} 不是 WireGuard 密钥。密钥是 44 个 base64 字符，以 = 结尾。",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "第 {line} 行既不是节名称，也不是 Key = value 行。",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU 必须是 1280 到 1500 之间的数字。",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "粘贴 WireGuard 文件，或在“或选择 .conf 文件”中选取。",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint 是 IPv6 地址。隧道运行在 IPv4 上：请向 VPN 提供商索取 Endpoint 为 IPv4 地址或主机名的文件。",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address 行中没有 IPv4 地址。隧道运行在 IPv4 上：请向 VPN 提供商索取包含 IPv4 地址的文件。",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs 必须让所有流量都经过隧道（0.0.0.0/0）。此文件只让部分流量经过隧道，因此收益应用可能会从你自己的线路出去。",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "文件必须恰好有一个 [Interface] 节。",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "文件必须恰好有一个 [Peer] 节。请在 VPN 提供商的应用中选择一台服务器，然后下载其文件。",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} 会在工作节点上运行命令。CashPilotClub 不会运行 VPN 文件中的命令：请删除 {key} 行。",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub 会自行设置 {key}：请删除 {key} 行。",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "文件超过 {n} 字节。WireGuard 文件远小于 1 KB：请检查你是否选对了文件。",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "第 {line} 行包含 CashPilotClub 不认识的键，因此它不会猜测其作用。请删除该行，或向 VPN 提供商索取普通的 WireGuard 文件。",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "第 {line} 行指定了 WireGuard 没有的节。只允许 [Interface] 和 [Peer]。",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "此部署未在 {folder} 挂载任何内容，而节点将钱包保存在那里。未部署任何内容。",
@@ -9807,6 +9987,14 @@
     "text": "Tailscale 出口节点",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "一个代理就是一台 VPN 服务器。CashPilotClub 自行读取文件，从不运行其中的命令：带有 PostUp 或其他钩子的文件会被拒绝，只让部分流量经过 VPN 的文件也会被拒绝。",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "主机",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "留空则保留，除非登录服务器发生变化",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "留空则保留；新文件会替换它",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "类型",
@@ -9831,9 +10023,17 @@
     "text": "传输 TCP 和 UDP。",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "传输 TCP 和 UDP，加密直达 VPN 服务器。",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale 出口节点",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "登录服务器",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "已存储用户。",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "经 VPN 使用 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "已存储：服务器 {endpoint}，隧道地址 {address}，解析器 {dns}，MTU {mtu}，服务器密钥 {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard 文件",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "粘贴 VPN 提供商为某台服务器提供的 .conf 文件，或在下方选择。它会加密存储，且不会再次显示。",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "已存储 WireGuard 文件。",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "或选择 .conf 文件",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {添加 # 个代理}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {已添加 # 个代理}}。请先逐个测试，再通过它们运行副本。",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "粘贴列表",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "检查列表",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "检查",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "类型",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "未注明类型的行所用的类型",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "与第 {line} 行相同",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "已添加为 {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "或读取文件",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "每行一个代理：socks5://、socks5h:// 或 http:// URL，user:password@host:port，host:port，host:port:user:password，user:password:host:port，或用逗号或制表符分隔的主机、端口、用户和密码。以 # 开头的行会被跳过。",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "粘贴代理卖家给你的列表，或其他工具的 proxies.txt。CashPilotClub 会先检查每一行，在你确认之前不会添加任何内容。",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "无",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "没有可添加的内容",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "名称",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "每个代理以此名称加编号命名：isp 1、isp 2。留空则以各自的主机和端口命名。",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "就绪",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "用户和密码会加密存储，且不会再次显示。",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "已设置",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "适用于列表中的每个代理",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} 个就绪，{dup} 个已存在，{bad} 个需要修复。",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "某些服务在其条款中禁止使用代理和 VPN。CashPilotClub 会拒绝为这些服务创建副本；对于可能暂停你账户的服务，会请你先接受账户风险。",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "代理",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "批量添加代理",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "它会从这里的机群中移除，并停止报告。它不会自行重新加入：在那台电脑上打开“设置”，选择“全部在这里运行”，然后选择“加入我的 CashPilot”。",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilot。每个包含推荐码的提供商旁也提供普通链接。",
-    "source": "c3767ade47c9"
+    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilot。",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "评级 {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "适用于这些文件的加密货币税务工具，部分有折扣：<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">工具与优惠</a>。",
-    "source": "bbf7b6daccfb"
+    "text": "适用于此文件的加密货币税务工具：<a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>、<a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a>（使用代码 <code>CRYPTOTAX10</code> 可享 10% 折扣）、<a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a>（使用代码 <code>G962413</code> 可享 10% 折扣）以及<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">更多</a>。推荐链接：CashPilotClub 会就付费方案获得佣金，不会让你多花任何钱。",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "目录中的每个服务、运行它的机器以及它付款的地址。<em>运行于</em>来自每台机器自己的报告，而不是 CashPilot 曾经部署过什么。地址读取自每台机器<em>实际部署</em>时使用的规格，如果地址是在容器内部设置的，则读取自正在运行的容器，因此你在这里看到的就是你的机器真正在使用的。你尚未部署的服务折叠在底部：了解一个服务需要钱包的时机，是在你部署它<em>之前</em>。",
@@ -12095,6 +12419,10 @@
     "text": "用户名",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard 文件",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "此主机上的局域网隔离墙不完整，因此在工作节点将其重新建立之前，该节点保持停止",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "使用普通链接",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "不带推荐码打开服务商网站",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "API 参考",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "每台服务器运行的版本，以及一个替你更新的按钮。",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "喜欢 CashPilotClub？欢迎通过 <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> 或 <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a> 支持它。",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "如果你支持 CashPilotClub，请把收到的密钥粘贴到这里。它只会在此页面加上一个感谢标记。CashPilotClub 的任何功能都不需要它，此服务器会离线校验它。",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "密钥",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "移除密钥",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "保存密钥",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "支持者密钥",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "关于与更新",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "此服务通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点。",
-    "source": "b6571eb4920c"
+    "text": "此服务通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点或 WireGuard VPN。",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "代理副本的卷必须是它自己的（名为 …-p{proxy_id}），绝不能是直连服务的卷",

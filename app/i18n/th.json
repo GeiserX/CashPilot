@@ -1431,6 +1431,10 @@
     "text": "สำเนาผ่านพร็อกซีหยุดอยู่",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "ส่งรายการเป็น JSON ที่มีฟิลด์ \"text\"",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "พร็อกซีนี้ถึงขีดจำกัดแล้ว",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} ยังทำงานอยู่บน {names} โปรดลบที่นั่นแทน",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "นี่ไม่ใช่คีย์ผู้สนับสนุนที่ถูกต้อง วางคีย์ที่ได้รับมาทั้งหมด",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "ข้อกำหนดของ {name} ห้ามเรียกใช้ใน Docker เครื่องเสมือน หรือบริการโฮสติ้ง CashPilot จึงไม่เรียกใช้ผ่านพร็อกซี",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale แทน",
-    "source": "a29d1e7f242c"
+    "text": "{name} ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale หรือ WireGuard VPN แทน",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "ไม่รู้จักสถาปัตยกรรม “{value}”: โปรดใช้ค่าใดค่าหนึ่งใน {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "ผู้ที่เห็นวลีกู้คืนจะใช้เงินในกระเป๋าเงินนี้ได้ โปรดป้อนรหัสผ่านเพื่อดู",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} มีไฟล์ WireGuard นี้อยู่แล้ว ไฟล์หนึ่งไฟล์คือหนึ่งอุโมงค์ และพร็อกซีสองตัวที่ใช้ไฟล์เดียวกันจะตัดการเชื่อมต่อของกันและกัน ให้ดาวน์โหลดไฟล์อื่นจากผู้ให้บริการ VPN สำหรับพร็อกซีนี้",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "พร็อกซีนี้มีสำเนา และอุโมงค์ของสำเนาใช้ไฟล์ WireGuard ปัจจุบันจนกว่าแต่ละสำเนาจะเริ่มใหม่ ให้ลบสำเนาก่อนเปลี่ยนเป็นไฟล์ใหม่หรือประเภทอื่น หรือเพิ่มไฟล์ใหม่เป็นพร็อกซีใหม่ ชื่อใหม่หรือการตั้งค่าอื่นบันทึกได้ทันที",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} ไม่สามารถทำงานผ่าน {proxy} ได้: ไฟล์ WireGuard หนึ่งไฟล์คือหนึ่งอุโมงค์ และอุโมงค์นั้นถูกใช้อยู่ที่อื่นแล้ว หรือ {name} ต้องการอุโมงค์ของตัวเอง ให้เพิ่มพร็อกซี WireGuard ตัวที่สองสำหรับมัน ด้วยไฟล์อื่นจากผู้ให้บริการ VPN ของคุณ",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "พร็อกซีนี้เปลี่ยนเป็น WireGuard VPN ไม่ได้: สำเนาของมันทำงานอยู่ในอุโมงค์มากกว่าหนึ่งอุโมงค์ และไฟล์ WireGuard หนึ่งไฟล์คือหนึ่งอุโมงค์ ให้ลบสำเนาจนกว่าจะใช้เครื่องเดียวกันและไม่มีสำเนาใดทำงานแยก หรือเพิ่มพร็อกซี WireGuard ใหม่",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "VPN นี้มีสำเนาอยู่ การทดสอบจึงจะเริ่มอุโมงค์ที่สองด้วยไฟล์ WireGuard เดียวกัน และเซิร์ฟเวอร์ VPN เก็บไว้เพียงหนึ่งเดียว: สำเนาจะขาดการเชื่อมต่อ แถวของแต่ละสำเนาแสดงทางออกที่ได้รับ",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "กำลังทดสอบ VPN นี้อยู่ ลองอีกครั้งเมื่อเสร็จ: อุโมงค์อื่นในตอนนี้จะใช้ไฟล์ WireGuard เดียวกัน และเซิร์ฟเวอร์ VPN เก็บไว้เพียงหนึ่งเดียว",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "เวิร์กเกอร์ตอบกลับโดยไม่มีข้อมูลสำรอง",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "เวิร์กเกอร์นี้เก่าเกินไปที่จะรันบริการมากกว่าหนึ่งครั้ง โปรดอัปเดตเวิร์กเกอร์ก่อน",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "เวิร์กเกอร์นี้เก่าเกินไปสำหรับ WireGuard VPN โปรดอัปเดตเป็นเวอร์ชันล่าสุดก่อน",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "URL ของเวิร์กเกอร์ไม่มีโฮสต์",
@@ -3211,10 +3247,6 @@
     "text": "{methods} (ขั้นต่ำ {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "แดชบอร์ดของผู้ให้บริการ",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "ลบออกจากเครื่องนี้",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "กำลังใช้อัตราแลกเปลี่ยน {currency} ที่แคชไว้ — การรีเฟรชครั้งล่าสุดล้มเหลว ตัวเลขที่แปลงค่าจึงอาจไม่เป็นปัจจุบัน",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "ตรวจสอบเมื่อ {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">แหล่งที่มา</a> ตรวจสอบเมื่อ {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "บริการนี้ต้องใช้ UDP จึงมีเพียง exit node ของ Tailscale ที่ส่งผ่านได้ พร็อกซี SOCKS5 หรือ HTTP ทำไม่ได้",
-    "source": "104b6eac7d93"
+    "text": "บริการนี้ต้องใช้ UDP จึงมีเพียง exit node ของ Tailscale หรือ WireGuard VPN ที่ส่งผ่านได้ พร็อกซี SOCKS5 หรือ HTTP ทำไม่ได้",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "ผ่านพร็อกซี",
@@ -5295,6 +5331,30 @@
     "text": "โปรดป้อนรหัสผ่านเพื่อดำเนินการต่อ",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "อ่านคีย์ผู้สนับสนุนไม่ได้: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "ผู้สนับสนุน — ขอบคุณ!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "ผู้สนับสนุน — ขอบคุณ {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "ลบคีย์แล้ว",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "บันทึกคีย์แล้ว ขอบคุณสำหรับการสนับสนุน",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "คีย์ที่บันทึกไว้ไม่ถูกต้อง วางใหม่อีกครั้งหรือลบออก",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {รีสตาร์ตไม่สำเร็จ: {error}} stop {หยุดไม่สำเร็จ: {error}} start {เริ่มไม่สำเร็จ: {error}} other {{action} ไม่สำเร็จ: {error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "ข้อมูลรับรองด้านบนใช้รันบริการ หากต้องการดู<strong>ยอดคงเหลือ</strong>บนแดชบอร์ดด้วย ให้เพิ่มข้อมูลรับรองสำหรับติดตามรายได้ใน<a {attrs}>การตั้งค่า → การเก็บข้อมูลรายได้</a>หลังติดตั้งใช้งาน ขั้นตอนนี้ไม่บังคับ — บริการสร้างรายได้ได้ทั้งสองแบบ",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "แดชบอร์ด",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "ติดตั้งใช้งาน {name}",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "ประเภทต้องเป็น socks5, http หรือ tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "ประเภทต้องเป็น socks5, http, tailscale หรือ wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "วางไฟล์ WireGuard ที่ผู้ให้บริการ VPN ให้มา หรือเลือกที่ \"หรือเลือกไฟล์ .conf\"",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub แยกโฮสต์ออกจากชื่อผู้ใช้ในบรรทัดนี้ไม่ได้ ให้เขียนเป็น URL: socks5://user:password@host:port",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "โฮสต์ไม่ใช่ชื่อโฮสต์หรือที่อยู่ IPv4",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "เลือก SOCKS5 หรือ HTTP เป็นประเภทสำหรับบรรทัดที่ไม่ได้ระบุประเภท",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "ไม่รองรับพร็อกซี https:// ให้ใช้ที่อยู่ SOCKS5 หรือ HTTP ของผู้ให้บริการ",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "ไม่รองรับที่อยู่ IPv6 เพราะทันเนลทำงานบน IPv4 ให้ใช้ที่อยู่ IPv4 หรือชื่อโฮสต์ของผู้ให้บริการ",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "ไม่พบพอร์ต ให้เขียนบรรทัดเป็น host:port",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "บรรทัดนี้มีรหัสผ่านแต่ไม่มีชื่อผู้ใช้",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "ที่อยู่พร็อกซีจบที่พอร์ต: ต้องไม่มีพาธ คิวรี หรือแฟรกเมนต์ต่อท้าย",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "ไม่รองรับ SOCKS4 ให้ใช้ที่อยู่ SOCKS5 ของผู้ให้บริการ",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "รายการยาวเกินไป วางได้ครั้งละไม่เกิน {n} อักขระ",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "รายการมีพร็อกซีมากกว่า {n} รายการ เพิ่มได้ครั้งละไม่เกิน {n} รายการ",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "ไม่รู้จักประเภทพร็อกซีนี้ ให้ใช้ socks5://, socks5h:// หรือ http://",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub อ่านบรรทัดนี้ไม่ได้ ให้ใช้ host:port, host:port:user:password, user:password@host:port หรือ URL",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "มีการเปลี่ยนแปลงทันเนลของพร็อกซีนี้อีกรายการที่เริ่มเมื่อ {leftover} วินาทีที่แล้ว และอาจยังทำงานอยู่ โปรดลองอีกครั้งในอีกไม่กี่นาที",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "ไม่มีแท็กรุ่นเผยแพร่ในการตอบกลับ",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "บรรทัด Address มีที่อยู่ที่ใช้งานไม่ได้ (loopback, link-local, multicast หรือ broadcast) ให้ใช้ไฟล์ที่ได้จากผู้ให้บริการ VPN",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "บรรทัด Endpoint ต้องเป็นชื่อโฮสต์หรือที่อยู่ IPv4 ตามด้วยโคลอนและพอร์ตตั้งแต่ 1 ถึง 65535",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive ต้องเป็น off หรือจำนวนวินาทีตั้งแต่ 0 ถึง 600",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} ไม่ใช่คีย์ WireGuard คีย์คือ base64 ยาว 44 อักขระ ลงท้ายด้วย =",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "บรรทัด {line} ไม่ใช่ชื่อส่วนหรือบรรทัดแบบ Key = value",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU ต้องเป็นตัวเลขตั้งแต่ 1280 ถึง 1500",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "วางไฟล์ WireGuard หรือเลือกที่ \"หรือเลือกไฟล์ .conf\"",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint เป็นที่อยู่ IPv6 ทันเนลทำงานบน IPv4: ให้ขอไฟล์ที่มี endpoint เป็น IPv4 หรือชื่อโฮสต์จากผู้ให้บริการ VPN",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "บรรทัด Address ไม่มีที่อยู่ IPv4 ทันเนลทำงานบน IPv4: ให้ขอไฟล์ที่มีที่อยู่ดังกล่าวจากผู้ให้บริการ VPN",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs ต้องส่งทราฟฟิกทั้งหมดผ่านทันเนล (0.0.0.0/0) ไฟล์นี้ส่งเพียงบางส่วน แอปหารายได้จึงอาจออกผ่านการเชื่อมต่อของเครื่องเองได้",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "ไฟล์ต้องมีส่วน [Interface] เพียงหนึ่งส่วนเท่านั้น",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "ไฟล์ต้องมีส่วน [Peer] เพียงหนึ่งส่วนเท่านั้น ให้เลือกเซิร์ฟเวอร์หนึ่งเครื่องในแอปของผู้ให้บริการ VPN แล้วดาวน์โหลดไฟล์ของเซิร์ฟเวอร์นั้น",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} จะรันคำสั่งบนเวิร์กเกอร์ CashPilotClub ไม่รันคำสั่งจากไฟล์ VPN: ให้ลบบรรทัด {key}",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub ตั้งค่า {key} เอง: ให้ลบบรรทัด {key}",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "ไฟล์ยาวเกิน {n} ไบต์ ไฟล์ WireGuard มีขนาดต่ำกว่า 1 KB มาก: ตรวจสอบว่าเลือกไฟล์ถูกต้อง",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "บรรทัด {line} มีคีย์ที่ CashPilotClub ไม่รู้จัก จึงไม่เดาว่าคีย์นั้นทำอะไร ให้ลบบรรทัดนั้น หรือขอไฟล์ WireGuard แบบธรรมดาจากผู้ให้บริการ VPN",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "บรรทัด {line} ระบุส่วนที่ WireGuard ไม่มี อนุญาตเฉพาะ [Interface] และ [Peer]",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "การติดตั้งใช้งานนี้ไม่ได้เมานต์สิ่งใดที่ {folder} ซึ่งเป็นที่ที่โหนดเก็บกระเป๋าเงิน ไม่ได้ติดตั้งใช้งานสิ่งใด",
@@ -9807,6 +9987,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "พร็อกซีหนึ่งรายการคือเซิร์ฟเวอร์ VPN หนึ่งเครื่อง CashPilotClub อ่านไฟล์เองและไม่รันคำสั่งในไฟล์เลย: ไฟล์ที่มี PostUp หรือ hook อื่นจะถูกปฏิเสธ รวมถึงไฟล์ที่ส่งทราฟฟิกผ่าน VPN เพียงบางส่วนด้วย",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "โฮสต์",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "หากเว้นว่างจะใช้ค่าเดิม เว้นแต่เซิร์ฟเวอร์ล็อกอินเปลี่ยนไป",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "หากเว้นว่างจะใช้ค่าเดิม ไฟล์ใหม่จะแทนที่ไฟล์เดิม",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "ประเภท",
@@ -9831,9 +10023,17 @@
     "text": "รับส่งทั้ง TCP และ UDP",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "รับส่งทั้ง TCP และ UDP โดยเข้ารหัสไปจนถึงเซิร์ฟเวอร์ VPN",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "เซิร์ฟเวอร์ล็อกอิน",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "มีผู้ใช้บันทึกไว้แล้ว",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 ผ่าน VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "จัดเก็บไว้: เซิร์ฟเวอร์ {endpoint}, ที่อยู่ทันเนล {address}, รีโซลเวอร์ {dns}, MTU {mtu}, คีย์เซิร์ฟเวอร์ {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "ไฟล์ WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "วางไฟล์ .conf ที่ผู้ให้บริการ VPN ให้มาสำหรับเซิร์ฟเวอร์หนึ่งเครื่อง หรือเลือกไฟล์ด้านล่าง ไฟล์จะจัดเก็บแบบเข้ารหัส และจะไม่แสดงอีก",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "มีไฟล์ WireGuard จัดเก็บไว้แล้ว",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "หรือเลือกไฟล์ .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {เพิ่มพร็อกซี # รายการ}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {เพิ่มพร็อกซี # รายการแล้ว}} ทดสอบแต่ละรายการก่อนเรียกใช้สำเนาผ่านพร็อกซีนั้น",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "วางรายการ",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "ตรวจสอบรายการ",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "ผลตรวจสอบ",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "ประเภท",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "ประเภทสำหรับบรรทัดที่ไม่ได้ระบุ",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "ซ้ำกับบรรทัด {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "เพิ่มไว้แล้วในชื่อ {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "หรืออ่านจากไฟล์",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "หนึ่งพร็อกซีต่อหนึ่งบรรทัด: URL แบบ socks5://, socks5h:// หรือ http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port หรือโฮสต์ พอร์ต ผู้ใช้ และรหัสผ่านที่คั่นด้วยจุลภาคหรือแท็บ บรรทัดที่ขึ้นต้นด้วย # จะถูกข้าม",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "วางรายการที่ได้จากผู้ขายพร็อกซี หรือไฟล์ proxies.txt ของเครื่องมืออื่น CashPilotClub จะตรวจสอบแต่ละบรรทัดก่อน และจะไม่เพิ่มอะไรจนกว่าจะยืนยัน",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "ไม่มี",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "ไม่มีรายการที่จะเพิ่ม",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "ชื่อ",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "พร็อกซีแต่ละรายการจะตั้งชื่อตามชื่อนี้ต่อด้วยตัวเลข: isp 1, isp 2 หากเว้นว่าง แต่ละรายการจะตั้งชื่อตามโฮสต์และพอร์ตของตัวเอง",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "พร้อม",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "ผู้ใช้และรหัสผ่านจะจัดเก็บแบบเข้ารหัส และจะไม่แสดงอีก",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "ตั้งไว้แล้ว",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "สำหรับทุกพร็อกซีในรายการ",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "พร้อม {ok}, มีอยู่แล้ว {dup}, ต้องแก้ไข {bad}",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "บางบริการห้ามใช้พร็อกซีและ VPN ในเงื่อนไข CashPilotClub จะปฏิเสธสำเนาของบริการเหล่านั้น และจะขอให้ยอมรับความเสี่ยงต่อบัญชีสำหรับบริการที่อาจระงับบัญชี",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "พร็อกซี",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "เพิ่มพร็อกซีหลายรายการ",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "เครื่องนี้จะถูกนำออกจากกลุ่มเครื่องที่นี่และหยุดรายงาน และจะไม่เข้าร่วมใหม่เอง: บนคอมพิวเตอร์เครื่องนั้น ให้เปิด “การตั้งค่า” เลือก “รันทุกอย่างที่นี่” แล้วเลือก “เข้าร่วม CashPilot ของฉัน”",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "ลิงก์สมัครอาจมีรหัสแนะนำที่ช่วยสนับสนุน CashPilot โดยไม่มีค่าใช้จ่ายเพิ่มเติมสำหรับคุณ และทุกผู้ให้บริการที่มีลิงก์แนะนำจะมีลิงก์ปกติอยู่ข้างกันด้วย",
-    "source": "c3767ade47c9"
+    "text": "ลิงก์สมัครอาจมีรหัสแนะนำที่ช่วยสนับสนุน CashPilot โดยไม่มีค่าใช้จ่ายเพิ่มเติมสำหรับคุณ",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "เกรด {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "เครื่องมือภาษีคริปโตสำหรับไฟล์เหล่านี้ บางรายการมีส่วนลด: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">เครื่องมือและส่วนลด</a>",
-    "source": "bbf7b6daccfb"
+    "text": "เครื่องมือภาษีคริปโตสำหรับไฟล์นี้: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (ลด 10% ด้วยโค้ด <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (ลด 10% ด้วยโค้ด <code>G962413</code>) และ<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">อื่น ๆ</a> ลิงก์แนะนำ: CashPilotClub ได้รับค่าคอมมิชชันจากแพ็กเกจแบบชำระเงิน โดยไม่มีค่าใช้จ่ายเพิ่มสำหรับคุณ",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "ทุกบริการในแคตตาล็อก เครื่องที่รันบริการนั้น และที่อยู่ที่บริการจ่ายเงินให้ <em>ทำงานบน</em> มาจากรายงานของแต่ละเครื่องเอง ไม่ได้มาจากสิ่งที่ CashPilot เคยติดตั้งใช้งาน ที่อยู่อ่านจากข้อกำหนดที่ใช้ <em>ติดตั้งใช้งานจริง</em> บนแต่ละเครื่อง หรือจากคอนเทนเนอร์ที่กำลังทำงานเมื่อที่อยู่ตั้งค่าไว้ภายในคอนเทนเนอร์ สิ่งที่เห็นที่นี่จึงเป็นสิ่งที่เครื่องของคุณใช้อยู่จริง บริการที่คุณยังไม่ได้ติดตั้งใช้งานจะถูกพับไว้ที่ด้านล่าง: เวลาที่ควรรู้ว่าบริการต้องใช้กระเป๋าเงินคือ <em>ก่อน</em> ติดตั้งใช้งาน",
@@ -12095,6 +12419,10 @@
     "text": "ชื่อผู้ใช้",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "ไฟล์ WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "รั้วกั้น LAN บนโฮสต์นี้ไม่สมบูรณ์ โหนดจึงหยุดอยู่จนกว่าเวิร์กเกอร์จะสร้างรั้วกั้นกลับคืนมา",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "ใช้ลิงก์ปกติ",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "เปิดเว็บไซต์ผู้ให้บริการโดยไม่ใช้รหัสแนะนำ",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "ข้อมูลอ้างอิง API",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "เวอร์ชันที่แต่ละเซิร์ฟเวอร์ใช้งาน และปุ่มที่อัปเดตให้คุณ",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "ชอบ CashPilotClub ไหม สนับสนุนได้ทาง <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> หรือ <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "หากสนับสนุน CashPilotClub ให้วางคีย์ที่ได้รับไว้ที่นี่ คีย์นี้เพียงเพิ่มเครื่องหมายขอบคุณในหน้านี้ ไม่มีสิ่งใดใน CashPilotClub ถูกล็อกไว้หากไม่มีคีย์ และเซิร์ฟเวอร์นี้ตรวจสอบคีย์แบบออฟไลน์",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "คีย์",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "ลบคีย์",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "บันทึกคีย์",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "คีย์ผู้สนับสนุน",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "เกี่ยวกับและการอัปเดต",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "บริการนี้ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale แทน",
-    "source": "b6571eb4920c"
+    "text": "บริการนี้ส่งทราฟฟิกผ่าน UDP ซึ่งพร็อกซี SOCKS5 หรือ HTTP ส่งผ่านไม่ได้ ให้ใช้ exit node ของ Tailscale หรือ WireGuard VPN แทน",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "วอลุ่มของสำเนาผ่านพร็อกซีต้องเป็นของตัวเอง (ชื่อ …-p{proxy_id}) ไม่ใช่ของบริการที่ทำงานโดยตรง",

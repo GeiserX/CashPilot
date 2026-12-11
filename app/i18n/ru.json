@@ -1431,6 +1431,10 @@
     "text": "Копия через прокси остановлена.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Отправьте список как JSON с полем \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Этот прокси достиг своего лимита",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} всё ещё работает на {names}. Удалите его там.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Это недействительный ключ поддержки. Вставьте полученный ключ целиком.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Условия {name} запрещают запускать его в Docker, в виртуальной машине или на хостинге, поэтому CashPilot не запускает его через прокси.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale или WireGuard VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Неизвестная архитектура «{value}»: используйте одну из {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Любой, кто увидит сид-фразу, может тратить средства этого кошелька. Введите пароль, чтобы увидеть её.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "У {proxy} уже есть этот файл WireGuard. Один файл — это один туннель, и два прокси с ним выбивали бы друг друга. Скачайте для этого прокси другой файл у вашего VPN-провайдера.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "У этого прокси есть копии, и их туннели используют его текущий файл WireGuard, пока каждая не перезапустится. Удалите его копии, прежде чем задать новый файл или другой тип, или добавьте новый файл как новый прокси. Новое имя или другие настройки можно сохранить сейчас.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} не может работать через {proxy}: один файл WireGuard — это один туннель, и этот туннель уже используется в другом месте, или {name} нужен свой туннель. Добавьте для него второй прокси WireGuard с другим файлом от вашего VPN-провайдера.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Этот прокси не может стать VPN WireGuard: его копии работают в нескольких туннелях, а один файл WireGuard — это один туннель. Удалите копии, пока они не будут на одной машине и ни одна не будет работать отдельно, или добавьте новый прокси WireGuard.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "У этого VPN есть копии, поэтому тест запустил бы второй туннель с тем же файлом WireGuard, а VPN-сервер держит только один: копии потеряли бы соединение. В строке каждой копии виден выход, который она получает.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Идёт тест этого VPN. Повторите, когда он закончится: ещё один туннель сейчас использовал бы тот же файл WireGuard, а VPN-сервер держит только один.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Воркер ответил без резервной копии.",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "Этот воркер слишком старый, чтобы запускать сервис более одного раза. Сначала обновите воркер.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Этот воркер слишком старый для WireGuard VPN. Сначала обновите его до последней версии.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "В URL воркера нет хоста",
@@ -3211,10 +3247,6 @@
     "text": "{methods} (мин. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Панель провайдера",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Удалить с этой машины",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "Используются кэшированные курсы {currency} — последнее обновление не удалось, поэтому пересчитанные суммы могут быть устаревшими.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "проверено {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">источник</a>, проверен {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Ему нужен UDP, поэтому передавать его трафик может только выходной узел Tailscale. Прокси SOCKS5 или HTTP этого не может.",
-    "source": "104b6eac7d93"
+    "text": "Ему нужен UDP, поэтому передавать его трафик может только выходной узел Tailscale или WireGuard VPN. Прокси SOCKS5 или HTTP этого не может.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "через прокси",
@@ -5295,6 +5331,30 @@
     "text": "Введите пароль, чтобы продолжить.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Не удалось прочитать ключ поддержки: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Сторонник — спасибо!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Сторонник — спасибо, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Ключ удалён.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Ключ сохранён. Спасибо за поддержку.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Сохранённый ключ недействителен. Вставьте его снова или удалите.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {Не удалось перезапустить: {error}} stop {Не удалось остановить: {error}} start {Не удалось запустить: {error}} other {Не удалось выполнить {action}: {error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Учётные данные выше запускают сервис. Чтобы также видеть его <strong>баланс</strong> на панели, после развёртывания добавьте учётные данные для отслеживания заработка в разделе <a {attrs}>«Настройки» → «Сбор заработка»</a>. Это необязательно — сервис зарабатывает в любом случае.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Панель",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Развернуть {name}",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Тип должен быть socks5, http или tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Тип должен быть socks5, http, tailscale или wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Вставьте файл WireGuard от вашего VPN-провайдера или выберите его в поле «Или выберите файл .conf».",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub не может отличить хост от имени пользователя в этой строке. Запишите её как URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Хост не является ни именем хоста, ни адресом IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Выберите SOCKS5 или HTTP как тип для строк, где он не указан.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Прокси https:// не поддерживается. Используйте адрес SOCKS5 или HTTP провайдера.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Адреса IPv6 не поддерживаются, потому что туннель работает по IPv4. Используйте адрес IPv4 или имя хоста провайдера.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Порт не найден. Запишите строку как host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "В этой строке есть пароль, но нет имени пользователя.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Адрес прокси заканчивается портом: после него не должно быть пути, запроса или фрагмента.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 не поддерживается. Используйте адрес SOCKS5 провайдера.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Список слишком длинный. Вставляйте не более {n} символов за раз.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "В списке больше {n} прокси. Добавляйте не более {n} за раз.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Неизвестный тип прокси. Используйте socks5://, socks5h:// или http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub не может прочитать эту строку. Используйте host:port, host:port:user:password, user:password@host:port или URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Другое изменение туннеля этого прокси началось {leftover} с назад и, возможно, ещё выполняется. Повторите попытку через несколько минут.",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "в ответе нет тега выпуска",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "В строке Address указан адрес, который ничто не может использовать (loopback, link-local, multicast или broadcast). Используйте файл, который дал вам VPN-провайдер.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Строка Endpoint должна содержать имя хоста или адрес IPv4, затем двоеточие и порт от 1 до 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive должен быть off или числом секунд от 0 до 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} не является ключом WireGuard. Ключ — это 44 символа base64, заканчивающиеся на =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Строка {line} не является ни названием секции, ни строкой вида Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU должен быть числом от 1280 до 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Вставьте файл WireGuard или выберите его в поле «Или выберите файл .conf».",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint — это адрес IPv6. Туннель работает по IPv4: попросите VPN-провайдера дать файл, где endpoint — адрес IPv4 или имя хоста.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "В строке Address нет адреса IPv4. Туннель работает по IPv4: попросите VPN-провайдера дать файл с таким адресом.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs должен направлять весь трафик через туннель (0.0.0.0/0). Этот файл направляет только часть трафика, поэтому приложение для заработка может выйти в сеть через ваше собственное подключение.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "В файле должна быть ровно одна секция [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "В файле должна быть ровно одна секция [Peer]. Выберите один сервер в приложении VPN-провайдера и скачайте его файл.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} запускает команду на воркере. CashPilotClub не запускает команды из VPN-файла: удалите строку {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub сам задаёт {key}: удалите строку {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Файл больше {n} байт. Файл WireGuard намного меньше 1 KB: проверьте, тот ли файл вы выбрали.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "В строке {line} есть ключ, который CashPilotClub не знает, поэтому он не гадает, что этот ключ делает. Удалите строку или попросите VPN-провайдера дать обычный файл WireGuard.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Строка {line} называет секцию, которой нет в WireGuard. Разрешены только [Interface] и [Peer].",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Это развёртывание ничего не монтирует в {folder}, где узел хранит свой кошелёк. Ничего не развёрнуто.",
@@ -9807,6 +9987,14 @@
     "text": "Выходной узел Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Один прокси — это один VPN-сервер. CashPilotClub сам читает файл и никогда не выполняет его команды: файл с PostUp или другим хуком отклоняется, как и файл, который направляет через VPN только часть трафика.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Хост",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "если оставить пустым, сохраняется, пока не изменится сервер входа",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "если оставить пустым, сохраняется; новый файл заменяет его",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Тип",
@@ -9831,9 +10023,17 @@
     "text": "Передаёт TCP и UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Передаёт TCP и UDP с шифрованием до VPN-сервера.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Выходной узел Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Сервер входа",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "Пользователь сохранён.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 через VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Сохранено: сервер {endpoint}, адрес в туннеле {address}, резолвер {dns}, MTU {mtu}, ключ сервера {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "Файл WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Вставьте файл .conf, который VPN-провайдер даёт вам для одного сервера, или выберите его ниже. Он хранится в зашифрованном виде и больше никогда не показывается.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Файл WireGuard сохранён.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Или выберите файл .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Добавить # прокси} few {Добавить # прокси} many {Добавить # прокси} other {Добавить # прокси}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {Добавлен # прокси} few {Добавлено # прокси} many {Добавлено # прокси} other {Добавлено # прокси}}. Проверьте каждый, прежде чем запускать через него копии.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Вставить список",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Проверить список",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Проверка",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Тип",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Тип для строк без типа",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Совпадает со строкой {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Уже добавлен как {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Или прочитать из файла",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Один прокси на строку: URL вида socks5://, socks5h:// или http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port или хост, порт, пользователь и пароль через запятую или табуляцию. Строки, начинающиеся с #, пропускаются.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Вставьте список, который дал вам продавец прокси, или proxies.txt из другой программы. CashPilotClub сначала проверяет каждую строку и ничего не добавляет, пока вы не подтвердите.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "нет",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Нечего добавить",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Имя",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Каждый прокси получает это имя с номером: isp 1, isp 2. Если поле пустое, каждый называется по своему хосту и порту.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Готово",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Пользователи и пароли хранятся в зашифрованном виде и больше никогда не показываются.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "задан",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Для всех прокси в списке",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "Готово: {ok}, уже есть: {dup}, нужно исправить: {bad}.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Некоторые сервисы запрещают прокси и VPN в своих условиях. CashPilotClub отклоняет копии таких сервисов, а для тех, что могут приостановить ваш аккаунт, просит вас принять риск для аккаунта.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Прокси",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Добавить много прокси",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Он удаляется из парка здесь и перестаёт отправлять отчёты. Сам он заново не подключится: на том компьютере откройте «Настройки», выберите «Всё запускать здесь», затем «Подключиться к моему CashPilot».",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Ссылки регистрации могут содержать реферальный код, поддерживающий CashPilot без затрат для вас. Рядом с каждой реферальной ссылкой есть обычная ссылка.",
-    "source": "c3767ade47c9"
+    "text": "Ссылки регистрации могут содержать реферальный код, поддерживающий CashPilot без затрат для вас.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Оценка {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Налоговые инструменты для криптовалют, подходящие для этих файлов, некоторые со скидкой: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Инструменты и скидки</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Налоговые инструменты для криптовалют, подходящие для этого файла: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (скидка 10% по коду <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (скидка 10% по коду <code>G962413</code>) и <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">другие</a>. Реферальные ссылки: CashPilotClub получает комиссию с платных тарифов, без дополнительных затрат для вас.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Каждый сервис из каталога, машины, на которых он работает, и адрес, на который он платит. <em>Где работает</em> берётся из собственного отчёта каждой машины, а не из того, что CashPilot когда-то развернул. Адреса читаются из спецификации, с которой каждая машина была <em>действительно развёрнута</em>, или из работающего контейнера, если адрес задан внутри него, поэтому здесь вы видите то, что ваши машины на самом деле используют. Сервисы, которые вы не развернули, свёрнуты внизу: узнавать, что сервису нужен кошелёк, нужно <em>до</em> развёртывания.",
@@ -12095,6 +12419,10 @@
     "text": "имя пользователя",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "Файл WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "барьер для локальной сети на этом хосте не завершён, поэтому узел остаётся остановленным, пока воркер его не восстановит",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Обычная ссылка",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Открыть сайт провайдера без реферального кода",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "Справочник API",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "Версия, которую запускает каждый сервер, и кнопка, которая обновит её за вас.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Нравится CashPilotClub? Поддержите проект через <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> или <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Если вы поддерживаете CashPilotClub, вставьте сюда полученный ключ. Он только добавляет на эту страницу знак благодарности. Ничего в CashPilotClub не закрыто без него, и этот сервер проверяет его офлайн.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ваш ключ",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Удалить ключ",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Сохранить ключ",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Ключ поддержки",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "О программе и обновления",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Этот сервис передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Этот сервис передаёт трафик по UDP, а прокси SOCKS5 или HTTP его не пропускает. Используйте вместо этого выходной узел Tailscale или WireGuard VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Том копии через прокси должен быть её собственным (с именем …-p{proxy_id}), а не томом прямого сервиса",

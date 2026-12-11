@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast अपने BEACON नोड के लिए एक Docker इमेज और एक Compose फ़ाइल प्रकाशित करता है।"
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और क्रिप्टोकरेंसी से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और क्रिप्टोकरेंसी से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं।\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "बैंडविड्थ शेयरिंग - PayPal/क्रिप्टोकरेंसी भुगतान, डेस्कटॉप/Android ऐप"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "कोई Docker इमेज उपलब्ध नहीं। सिर्फ़ Windows डेस्कटॉप और Android ऐप।"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit, Saler Pte. Ltd. को अपना ऑपरेटर बताता है।"
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करके निष्क्रिय आय कमाने देता है। सिर्फ़ Windows और Android समर्थित हैं — आधिकारिक FAQ कहता है कि कोई Linux या Docker क्लाइंट लाने की योजना नहीं है, iOS समर्थित नहीं है, और macOS उपलब्ध नहीं है। कमाई काफ़ी हद तक लोकेशन पर निर्भर करती है। ट्रैकिंग के लिए वेब डैशबोर्ड dash.bytelixir.com पर है। कोई Docker इमेज उपलब्ध नहीं।\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir आपकी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करके निष्क्रिय आय कमाने देता है। सिर्फ़ Windows और Android समर्थित हैं — आधिकारिक FAQ कहता है कि कोई Linux या Docker क्लाइंट लाने की योजना नहीं है, iOS समर्थित नहीं है, और macOS उपलब्ध नहीं है। कमाई काफ़ी हद तक लोकेशन पर निर्भर करती है। Bytelixir डैशबोर्ड में अपनी कमाई देखें। कोई Docker इमेज उपलब्ध नहीं।\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "बैंडविड्थ शेयरिंग - सिर्फ़ Windows + Android"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF टोकन"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "<a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a> पर लॉग इन करें, F12 दबाएँ → Application → बाईं साइडबार में <b>Cookies</b> खोलें → उप-आइटम <code>https://dash.bytelixir.com</code> पर क्लिक करें → दाईं ओर की कुकी सूची में <code>bytelixir_session</code> ढूँढें → उसकी Value कॉपी करें (eyJ से शुरू होने वाला एक लंबा JWT)"
-  source: "e555d739498a"
+  text: "Bytelixir डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → बाईं साइडबार में <b>Cookies</b> खोलें → Bytelixir साइट की एंट्री पर क्लिक करें → दाईं ओर की कुकी सूची में <code>bytelixir_session</code> ढूँढें → उसकी Value कॉपी करें (eyJ से शुरू होने वाला एक लंबा JWT)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "उसी जगह (Cookies → <code>https://dash.bytelixir.com</code>) → <code>remember_web_...</code> नाम की कुकी ढूँढें → उसकी Value कॉपी करें (वैकल्पिक, सेशन की अवधि बढ़ाती है)"
-  source: "af3d0da7126a"
+  text: "उसी जगह (Cookies → Bytelixir साइट की एंट्री) → <code>remember_web_...</code> नाम की कुकी ढूँढें → उसकी Value कॉपी करें (वैकल्पिक, सेशन की अवधि बढ़ाती है)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "उसी जगह → <code>XSRF-TOKEN</code> ढूँढें → उसकी Value कॉपी करें (वैकल्पिक)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "बैलेंस Bytelixir के पास रहता है; वॉलेट पता हर भुगतान अनुरोध में टाइप किया जाता है, कंटेनर पर कभी सहेजा नहीं जाता।"
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> पर <b>Remember Me पर टिक करके</b> लॉग इन करें, F12 दबाएँ → Application → बाईं साइडबार में <b>Cookies</b> खोलें → <code>https://dash.bytelixir.com</code> पर क्लिक करें, फिर तीन मान कॉपी करें: <b>bytelixir_session</b>, <b>remember_web_…</b> (इसी उपसर्ग से शुरू होने वाला लंबा वाला) और <b>XSRF-TOKEN</b>। अकेली सेशन कुकी कॉपी करने के लगभग दो घंटे बाद समाप्त हो जाती है, इसलिए उसी दोपहर डेटा संग्रह रुक जाता है; remember_web कुकी एक साल चलती है और वही इसे चालू रखती है।"
-  source: "5a3362c1c9fa"
+  text: "Bytelixir डैशबोर्ड पर <b>Remember Me पर टिक करके</b> लॉग इन करें, F12 दबाएँ → Application → बाईं साइडबार में <b>Cookies</b> खोलें → Bytelixir साइट की एंट्री पर क्लिक करें, फिर तीन मान कॉपी करें: <b>bytelixir_session</b>, <b>remember_web_…</b> (इसी उपसर्ग से शुरू होने वाला लंबा वाला) और <b>XSRF-TOKEN</b>। अकेली सेशन कुकी कॉपी करने के लगभग दो घंटे बाद समाप्त हो जाती है, इसलिए उसी दोपहर डेटा संग्रह रुक जाता है; remember_web कुकी एक साल चलती है और वही इसे चालू रखती है।"
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "उनके मुनाफ़े का 50% जीवन भर"
   source: "04db04d249f2"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "आप जिन लोगों को रेफ़र करते हैं, उनके जीवनभर के रिवॉर्ड का 20%, उनके रेफ़र किए गए लोगों के जीवनभर के रिवॉर्ड का 10% और अगले रेफ़रल स्तर के रिवॉर्ड का 5%। DAWN के मुताबिक ये दरें बदल सकती हैं।"
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn की शर्तें वैलिडेटर पॉइंट को भुनाने या टोकन वितरण का कोई गारंटीशुदा रास्ता नहीं देतीं।"
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "नोड UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "आपकी EarnApp नोड ID: sdk-node- के बाद 32 छोटे अक्षरों वाले hex वर्ण, जैसे 'earnapp showid' दिखाता है। डिप्लॉय करने के बाद, EarnApp में साइन इन रहते हुए https://earnapp.com/r/ के बाद यह UUID लगाकर बना पता खोलकर इसे एक बार लिंक करें; बिना लिंक वाला नोड कमाता है, पर आपके बैलेंस तक कुछ नहीं पहुँचता"
-  source: "8338c981f36e"
+  text: "'earnapp showid' से मिला नोड ID (sdk-node- के बाद 32 लोअरकेस हेक्साडेसिमल अंक)। डिप्लॉय करने के बाद EarnApp में साइन इन करें और कंटेनर लॉग में दिया गया डिवाइस जोड़ने का पता खोलें। अगर आपको पता नहीं दिखता, तो CashPilot के मालिक से नोड जोड़ने को कहें। नोड जुड़ने के बाद कमाई आपके बैलेंस में जुड़ती है।"
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp बार-बार अपने सर्वरों तक पहुँचने में विफल होकर रीस्टार्ट हो रहा है, इसलिए यह बहुत कम या कुछ नहीं कमाता। इस कॉपी को रीस्टार्ट करें; अगर ऐसा होता रहे, तो इस मशीन का इंटरनेट कनेक्शन जाँचें।"
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "बैलेंस EarnApp के पास रहता है; Amazon/Wise/PayPal में रिडीम होता है।"
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "<a href='https://earnapp.com' target='_blank'>earnapp.com</a> पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>oauth-refresh-token</b> का मान कॉपी करें।"
-  source: "9058ca90793f"
+  text: "EarnApp डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>oauth-refresh-token</b> का मान कॉपी करें।"
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "उनकी कमाई का 10% जीवन भर, उनकी कमाई के ऊपर से दिया जाता है"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API कुंजी"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "<a href=\"https://app.earn.fm\">app.earn.fm</a> पर लॉग इन करें → अपने प्रोफ़ाइल आइकन पर क्लिक करें (ऊपर दाईं ओर) → Account Settings → API Key कॉपी करें (UUID फ़ॉर्मेट)"
-  source: "ffda6d89eec7"
+  text: "Earn.fm डैशबोर्ड पर लॉग इन करें → अपने प्रोफ़ाइल आइकन पर क्लिक करें (ऊपर दाईं ओर) → Account Settings → API Key कॉपी करें (UUID फ़ॉर्मेट)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "अपेक्षाकृत नया प्लेटफ़ॉर्म। कमाई लोकेशन और बैंडविड्थ उपलब्धता के अनुसार बदलती है।"
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "बैलेंस Earn.fm के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "अपने Earn.fm खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> लॉगिन वाले ही)।"
-  source: "cd2a625dffa6"
+  text: "अपने Earn.fm खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "उनकी कमाई का 10% जीवन भर"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "हर रेफ़रल की कमाई का 8%, जीवन भर, और उनके रेफ़र किए लोगों से 5%; eBesucher इसे ऊपर से देता है"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "अगर eBesucher को किसी नियम का उल्लंघन मिलता है, तो शर्तें उसे कमाई रोकने या भुगतान किए गए क्रेडिट वापस लेने की अनुमति देती हैं।"
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "एक्सेस टोकन"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "<a href=\"https://app.grass.io\">app.grass.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <code>https://app.grass.io</code> पर क्लिक करें → <code>token</code> का मान कॉपी करें"
-  source: "635dbccffc75"
+  text: "Grass डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → Grass साइट की एंट्री पर क्लिक करें → <code>token</code> का मान कॉपी करें"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Grass Points से तय होता है कि समय-समय पर मिलने वाले इनाम में आपका कितना हिस्सा है। ब्राउज़र एक्सटेंशन या ऐप से पॉइंट कमाएँ।"
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "एपॉक-आधारित एयरड्रॉप"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "इनाम समय-समय पर होने वाले वितरण के रूप में आते हैं जिन्हें Grass डैशबोर्ड पर क्लेम किया जाता है। Stage 2 वितरण (अक्टूबर 2024 से जून 2026 तक की गतिविधि) का भुगतान USDC में होता है: इसे ज़्यादा से ज़्यादा 22 जनवरी 2027 तक app.grass.io/dashboard पर क्लेम करें, या उससे पहले, अगर सारे आवंटन पहले ही क्लेम हो जाएँ। बिना क्लेम किए इनाम Grass रख लेता है।"
-  source: "b46ff0a210b4"
+  text: "इनाम समय-समय पर होने वाले वितरण के रूप में आते हैं जिन्हें Grass डैशबोर्ड पर क्लेम किया जाता है। Stage 2 वितरण (अक्टूबर 2024 से जून 2026 तक की गतिविधि) का भुगतान USDC में होता है: इसे ज़्यादा से ज़्यादा 22 जनवरी 2027 तक Grass डैशबोर्ड पर क्लेम करें, या उससे पहले, अगर सारे आवंटन पहले ही क्लेम हो जाएँ। बिना क्लेम किए इनाम Grass रख लेता है।"
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "पॉइंट जमा होते हैं। Grass डैशबोर्ड पर चरण 2 के USDC का दावा करें। पिछले वितरणों में GRASS दिया गया था।"
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage, <b>accessToken</b> का मान कॉपी करें।"
-  source: "67fc88ee45fb"
+  text: "Grass डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Local Storage, <b>accessToken</b> का मान कॉपी करें।"
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "सीधे रेफ़रल के अपटाइम पॉइंट का 20%, दूसरे स्तर पर 10%, तीसरे पर 5%"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "ज़्यादा से ज़्यादा 22 जनवरी 2027 तक क्लेम न किया गया हर Stage 2 आवंटन Grass रख लेता है, और सारे आवंटन क्लेम हो जाने पर यह अवधि पहले भी बंद हो सकती है।"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2 में इस्तेमाल किए गए खाते से app.grass.io पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ app.grass.io पर ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
-  source: "f8719e8c31fc"
+  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ app.grass.io पर ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "वेब स्क्रैपिंग के लिए बैंडविड्थ। Grass AI ट्रेनिंग के लिए डेटासेट बनाने हेतु सार्वजनिक वेब-स्क्रैपिंग अनुरोध आपके आवासीय कनेक्शन के ज़रिए भेजता है।"
   source: "da10595ee245"
@@ -953,8 +968,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. ऐप की नामित कानूनी इकाई है।"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium एक स्थापित विकेंद्रीकृत वायरलेस नेटवर्क है। शुरुआत में LoRaWAN हॉटस्पॉट, अब 5G तक फैला हुआ। समर्पित हार्डवेयर ($500+) ज़रूरी है। HNT/MOBILE टोकन कमाता है। ROI काफ़ी गिर गया है - आमतौर पर $4-8/माह।\n"
-  source: "18a56f04dce4"
+  text: "Helium एक स्थापित विकेंद्रीकृत वायरलेस नेटवर्क है। शुरुआत में LoRaWAN हॉटस्पॉट, अब 5G तक फैला हुआ। समर्पित हार्डवेयर ($500+) ज़रूरी है। HNT/MOBILE टोकन कमाता है। ROI काफ़ी गिर गया है।\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "विकेंद्रीकृत वायरलेस नेटवर्क - हार्डवेयर ज़रूरी, HNT टोकन"
   source: "d0736e0a0920"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "बैलेंस Honeygain के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "अपने Honeygain खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a> वाले ही)।"
-  source: "fd0be22aeb14"
+  text: "अपने Honeygain खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "Honeygain मोड में 30%"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "नामांकन कुंजी"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "<a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> पर साइन इन करें (पहले अपने ईमेल की पुष्टि करें), <b>Enrollment keys</b> भरें और Create पर क्लिक करें। कुंजी <code>ipk_</code> से शुरू होती है और सिर्फ़ एक बार दिखाई जाती है। एक कुंजी कई मशीनों को जोड़ सकती है; हर कंटेनर इसका एक उपयोग खर्च करता है। कुंजी सिर्फ़ पहली बार शुरू होने पर पढ़ी जाती है, और उसके बाद साइन-इन वॉल्यूम पर रहता है। खाता चाहिए? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> से साइन अप करें"
-  source: "a6c0d28b15f2"
+  text: "IdlePay डैशबोर्ड (डिवाइस) पर साइन इन करें (पहले अपने ईमेल की पुष्टि करें), <b>Enrollment keys</b> भरें और Create पर क्लिक करें। कुंजी <code>ipk_</code> से शुरू होती है और सिर्फ़ एक बार दिखाई जाती है। एक कुंजी कई मशीनों को जोड़ सकती है; हर कंटेनर इसका एक उपयोग खर्च करता है। कुंजी सिर्फ़ पहली बार शुरू होने पर पढ़ी जाती है, और उसके बाद साइन-इन वॉल्यूम पर रहता है। खाता चाहिए? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> से साइन अप करें"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "IdlePay डैशबोर्ड में Devices के अंतर्गत एक नामांकन कुंजी बनाएँ। हर मशीन को अपना वॉल्यूम चाहिए: किसी वॉल्यूम को दूसरी मशीन पर कॉपी करने से वही डिवाइस टोकन दो IP से दिखता है, जिसे IdlePay क्लोन किए गए टोकन के रूप में चिह्नित करता है।"
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "बैलेंस IdlePay के पास रहता है; अनुरोध पर USDT में निकाला जाता है। चेन हर निकासी के लिए चुनी जाती है।"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "अपने IdlePay खाते का ईमेल और पासवर्ड इस्तेमाल करें (वही जो <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> पर है)। कलेक्टर दो-चरणीय साइन-इन का समर्थन नहीं करता। खाता चाहिए? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> से साइन अप करें।"
-  source: "7a7e5ea1777b"
+  text: "अपने IdlePay खाते का ईमेल और पासवर्ड इस्तेमाल करें। कलेक्टर दो-चरणीय साइन-इन का समर्थन नहीं करता।"
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति की कमाई का 10%, IdlePay द्वारा अलग से दिया जाता है, बिना किसी समाप्ति तिथि के, जब 3 रेफ़र किए गए लोगों में से हर एक $1 कमा ले"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "कुछ अतिरिक्त नहीं; यह बोनस रेफ़र किए गए व्यक्ति की कमाई कभी कम नहीं करता"
-  source: "b6b6374e2363"
+  text: "कोई साइन-अप बोनस नहीं; रेफ़र करने वाले का हिस्सा रेफ़र किए गए व्यक्ति की कमाई कभी कम नहीं करता"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay डेटासेंटर और VPS पतों को $0.05/GB पर स्वीकार करता है, जो घरेलू दर का आधा है, और कम ट्रैफ़िक के साथ। इसके नियम डेटासेंटर पते को घरेलू पते के रूप में पेश करने से मना करते हैं।"
   source: "9eca7f46cada"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME} पर चल रहे नोड के पिछले पाँच VPN सेशन लगभग एक मिनट बाद बिना कोई डेटा भेजे खत्म हो गए, इसलिए ऑनलाइन दिखते हुए भी यह कुछ नहीं कमाता। संभावित कारण ${WORKER_NAME} के आगे का राउटर है: बाहर से कोई पैकेट किसी पोर्ट तक पहुँचते ही, वह उस पोर्ट से नोड के बाद के जवाबों का सोर्स पोर्ट बदल देता है, और हर सेशन ऐसे ही एक पैकेट से शुरू होता है (नोड की अपनी पोर्ट जाँच), इसलिए खरीदार नोड के जवाब छोड़ देते हैं। चौड़ी पोर्ट रेंज से मदद नहीं मिलती। गाइड में जाँच और समाधान देखें: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports कोई सेशन डेटा ले जाते ही यह हट जाता है।"
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "कमाई MYST टोकन में। आवासीय IP काफ़ी ज़्यादा कमाते हैं। प्रबंधन के लिए नोड WebUI पोर्ट 4449 पर है, जो डिफ़ॉल्ट रूप से सिर्फ़ उसी मशीन (127.0.0.1) पर प्रकाशित होता है जिस पर नोड चलता है; दूसरी मशीन से पहले एक SSH टनल खोलें (ssh -L 14449:127.0.0.1:4449 और उसके बाद नोड की मशीन का पता, फिर http://127.0.0.1:14449 ब्राउज़ करें; लोकल पोर्ट 14449 ताकि यह आपकी अपनी मशीन के किसी नोड से न टकराए), या UI_ADDRESS में एक पता जोड़ें (Mysterium गाइड में WebUI पता देखें)। VPS स्वीकार। UDP 23000-23029 (UDP_PORTS डिफ़ॉल्ट) का पोर्ट फ़ॉरवर्डिंग ज़ोरदार तरीके से सुझाया जाता है -- इसके बिना नोड को Strict NAT स्थिति मिलती है और कई VPN सेशन विफल होते हैं, जिससे आय बहुत घट जाती है। ज़रूरी: पहली बार चलाने के बाद, नोड WebUI या CLI से अपना beneficiary (settlement) वॉलेट अपने mystnodes.com खाते से मेल खाता सेट करें -- इससे ऑन-चेन कमाई आपके क्लाउड डैशबोर्ड से जुड़ती है।"
-  source: "d969069dbae3"
+  text: "कमाई MYST टोकन में। आवासीय IP काफ़ी ज़्यादा कमाते हैं। प्रबंधन के लिए नोड WebUI पोर्ट 4449 पर है, जो डिफ़ॉल्ट रूप से सिर्फ़ उसी मशीन (127.0.0.1) पर प्रकाशित होता है जिस पर नोड चलता है; दूसरी मशीन से पहले एक SSH टनल खोलें (ssh -L 14449:127.0.0.1:4449 और उसके बाद नोड की मशीन का पता, फिर http://127.0.0.1:14449 ब्राउज़ करें; लोकल पोर्ट 14449 ताकि यह आपकी अपनी मशीन के किसी नोड से न टकराए), या UI_ADDRESS में एक पता जोड़ें (Mysterium गाइड में WebUI पता देखें)। VPS स्वीकार। UDP 23000-23029 (UDP_PORTS डिफ़ॉल्ट) का पोर्ट फ़ॉरवर्डिंग ज़ोरदार तरीके से सुझाया जाता है -- इसके बिना नोड को Strict NAT स्थिति मिलती है और कई VPN सेशन विफल होते हैं, जिससे आय बहुत घट जाती है। ज़रूरी: पहली बार चलाने के बाद, नोड WebUI या CLI से अपना beneficiary (settlement) वॉलेट अपने MystNodes खाते से मेल खाता सेट करें -- इससे ऑन-चेन कमाई आपके क्लाउड डैशबोर्ड से जुड़ती है।"
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "beneficiary वॉलेट डिप्लॉय के बाद TequilAPI या नोड WebUI से सेट किया जाता है -- किसी env var से नहीं, इसलिए इसे कंटेनर स्पेसिफ़िकेशन से नहीं पढ़ा जा सकता।"
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "अपने MystNodes खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> वाले ही)।"
-  source: "33e956b7b9ad"
+  text: "अपने MystNodes खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "आपके योग्य दोस्तों की मासिक कमाई का 1% से 5%, लेवल के अनुसार (महीने में 14 दिन चालू रहने पर दोस्त योग्य होता है; केवल आवासीय IP)"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Nodepay ऐप खोलें और रोज़ाना चेक-इन पूरा करें।"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay के मौजूदा दस्तावेज़ सिग्नल इनाम को सक्रिय योगदान से जोड़ते हैं, जैसे प्रॉम्प्ट के जवाब देना और सिग्नल शेयर करना।"
   source: "dd770aea7b63"
@@ -2414,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "ऐप के इनाम सेटअप के लिए वॉलेट बनाना ज़रूरी है। दस्तावेज़ों में बताए गए तरीके में किसी पहचान जाँच का ज़िक्र नहीं है।"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana, Solana पर बना एक विकेंद्रीकृत GPU कंप्यूट मार्केटप्लेस है। यह GPU मालिकों को AI वर्कलोड की माँग से जोड़ता है और NOS टोकन में भुगतान करता है। एक RTX 3060 लगभग $0.048/घंटा कमाता है। प्लेटफ़ॉर्म का ध्यान AI इनफ़रेंस वर्कलोड पर है और यह जॉब शेड्यूलिंग और भुगतान सेटलमेंट के लिए Solana ब्लॉकचेन इस्तेमाल करता है। नोड Nosana CLI के ज़रिए कंटेनर वाले वर्कलोड चलाते हैं।\n"
-  source: "6767fa2885ea"
+  text: "Nosana, Solana पर बना एक विकेंद्रीकृत GPU कंप्यूट मार्केटप्लेस है। यह GPU मालिकों को AI वर्कलोड की माँग से जोड़ता है और NOS टोकन में भुगतान करता है। प्लेटफ़ॉर्म का ध्यान AI इनफ़रेंस वर्कलोड पर है और यह जॉब शेड्यूलिंग और भुगतान सेटलमेंट के लिए Solana ब्लॉकचेन इस्तेमाल करता है। नोड Nosana CLI के ज़रिए कंटेनर वाले वर्कलोड चलाते हैं।\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana पर GPU कंप्यूट - NOS टोकन, RTX 3060 ~$0.048/घंटा"
-  source: "317724b762f3"
+  text: "Solana पर GPU कंप्यूट - NOS टोकन"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 ~$0.048/घंटा, ऊँचे दर्जे के GPU ज़्यादा कमाते हैं। कमाई जॉब की उपलब्धता और GPU मॉडल पर निर्भर करती है। NVIDIA GPU, Linux, Docker और Nosana CLI ज़रूरी। भुगतान Solana पर NOS टोकन में।"
-  source: "77a9ba8e9b73"
+  text: "कमाई जॉब की उपलब्धता और GPU मॉडल पर निर्भर करती है। NVIDIA GPU, Linux, Docker और Nosana CLI ज़रूरी। भुगतान Solana पर NOS टोकन में।"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "हर जॉब पूरा होने पर"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "<a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> पर लॉग इन करें → साइडबार में Setup पर क्लिक करें → आपका CID Docker कमांड में दिखता है"
-  source: "98b278da2ff7"
+  text: "PacketStream डैशबोर्ड पर लॉग इन करें → साइडबार में Setup पर क्लिक करें → आपका CID Docker कमांड में दिखता है"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream इस कॉपी के IP पते को आवासीय न मानकर अस्वीकार करता है, इसलिए यह कुछ नहीं कमाती। इसे ऐसी मशीन पर चलाएँ जिसका इंटरनेट कनेक्शन घरेलू लाइन हो, या इस कॉपी को हटा दें।"
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "बैलेंस PacketStream के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "<a href='https://packetstream.io' target='_blank'>packetstream.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>auth</b> कुकी का मान कॉपी करें (यह एक JWT है)।"
-  source: "15bae9d455f5"
+  text: "PacketStream डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Cookies, <b>auth</b> कुकी का मान कॉपी करें (यह एक JWT है)।"
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "उनकी बैंडविड्थ कमाई का 20% (सीमित समय का Packeter बोनस)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "शर्तें Passive App को गलत, पुरानी या अधूरी खाता जानकारी के आधार पर जमा हुई कमाई रद्द करने की छूट देती हैं।"
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "शर्तें PassiveApp.com को अनुबंध करने वाले पक्ष के रूप में नामित करती हैं और कंपनी का कोई कानूनी नाम नहीं देतीं।"
-  source: "d3b93a773e98"
+  text: "शर्तों में संचालक की पहचान सिर्फ़ उसके डोमेन नाम से होती है। कंपनी का नाम नहीं दिया गया है।"
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "अगर Passive App किसी खाते को ऐसी जानकारी के कारण निलंबित या बंद करता है जिसे वह गलत, पुरानी या अधूरी मानता है, तो वह जमा हुई कमाई रद्द कर सकता है।"
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो उपयोगकर्ताओं को उनका इस्तेमाल न हुआ इंटरनेट कनेक्शन शेयर करने के लिए क्रिप्टोकरेंसी में भुगतान करता है। आप पीयर क्लाइंट को अपने डैशबोर्ड के Access Token से प्रमाणित करते हैं। आवासीय IP सबसे ज़्यादा कमाते हैं, लेकिन डेटासेंटर IP भी समर्थित हैं। आधिकारिक मल्टी-आर्क Docker इमेज (amd64/arm64/armv7)।\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - बैंडविड्थ शेयरिंग, क्रिप्टो भुगतान, Access Token प्रमाणीकरण। कोई वॉलेट नहीं बनाया जाता"
-  source: "5224bb16fee4"
+  text: "ProxyBase - बैंडविड्थ शेयरिंग, क्रिप्टो भुगतान, Access Token प्रमाणीकरण। कोई वॉलेट नहीं बनाया जाता"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "डिवाइस का नाम"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "<a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> पर लॉग इन करें → अपना Access Token कॉपी करें (सेटअप पेज पर Docker कमांड में दिखता है)"
-  source: "3571c2e99729"
+  text: "ProxyBase डैशबोर्ड पर लॉग इन करें → अपना Access Token कॉपी करें (सेटअप पेज पर Docker कमांड में दिखता है)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "अपने ProxyBase डैशबोर्ड में इस डिवाइस को पहचानने के लिए कोई भी नाम (बिना स्पेस)"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "कमाई उस ProxyBase खाते में जमा होती है जिसका Access Token है, और अनुरोध पर डैशबोर्ड से निकाली जाती है। पीयर क्लाइंट कोई वॉलेट नहीं रखता और कंटेनर कोई स्थिति नहीं रखता -- docker.volumes खाली है। इसे proxybase-xyz (ProxyBase Markets, वही संगठन) से न मिलाएँ, जो सच में एक लोकल वॉलेट बनाता है और उसे एक ज़रूरी वॉल्यूम घोषित करता है।"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase ने 2026 में पीयर क्लाइंट बदला और पुराना बैकएंड बंद कर दिया, इसलिए पुरानी इमेज वाले कंटेनर चलते रहे पर कमाई बंद हो गई।"
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets, AI एजेंटों के लिए बना एक SOCKS5 प्रॉक्सी मार्केटप्लेस है। विक्रेता एक हल्का Rust CLI डेमन चलाते हैं जो WebSocket से जुड़कर खरीदारों का ट्रैफ़िक अपने इंटरनेट कनेक्शन से रिले करता है, और बेचे गए हर GB पर Tempo Chain पर USDC कमाता है। ऑटो-रीकनेक्ट के साथ डायरेक्ट (अपनी बैंडविड्थ) और अपस्ट्रीम (बाहरी प्रॉक्सी दोबारा बेचना) दोनों मोड समर्थित हैं। खरीदार देश, ISP और बैंडविड्थ के अनुसार प्रॉक्सी सेशन खरीदते हैं। भुगतान Tempo Chain पर Machine Payments Protocol (MPP) से होते हैं। रेफ़रल लिंक खरीदारों के लिए है: जो खरीदार इसके ज़रिए कंसोल खोलता है, उसे पहले डिपॉज़िट पर 10% अतिरिक्त मिलता है।\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - AI एजेंटों के लिए SOCKS5 मार्केटप्लेस, USDC भुगतान। एक वॉलेट बनाता है जिसकी कुंजी की इकलौती कॉपी उसके वॉल्यूम में रहती है"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - AI एजेंटों के लिए SOCKS5 मार्केटप्लेस, USDC भुगतान। एक वॉलेट बनाता है जिसकी कुंजी की इकलौती कॉपी उसके वॉल्यूम में रहती है"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "बैकएंड API URL"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "यूज़र ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "<a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> पर लॉग इन करें → आपकी यूज़र ID मुख्य डैशबोर्ड पेज पर आपके ईमेल के बगल में दिखती है। खाता चाहिए? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> से साइन अप करें"
-  source: "e6a7e1aa42c4"
+  text: "ProxyLite डैशबोर्ड पर लॉग इन करें → आपकी यूज़र ID मुख्य डैशबोर्ड पेज पर आपके ईमेल के बगल में दिखती है। खाता चाहिए? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> से साइन अप करें"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "आवासीय IP ज़्यादा कमाते हैं। VPS/डेटासेंटर कनेक्शन कम दरों पर स्वीकार।"
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "हर डिवाइस के लिए अनोखी 64-वर्ण की hex ID। इससे बनाएँ: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "<a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> पर लॉग इन करें → API Key मुख्य डैशबोर्ड पेज पर दिखती है (दी गई हो तो डिवाइस अपने-आप पंजीकृत होता है)। खाता चाहिए? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> से साइन अप करें"
-  source: "96df71a6ca26"
+  text: "ProxyRack डैशबोर्ड पर लॉग इन करें → API Key मुख्य डैशबोर्ड पेज पर दिखती है (दी गई हो तो डिवाइस अपने-आप पंजीकृत होता है)। खाता चाहिए? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> से साइन अप करें"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "डैशबोर्ड में डिवाइस का पहचानने लायक नाम"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "बैलेंस ProxyRack के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "<a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें। खाता चाहिए? <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> से साइन अप करें।"
-  source: "8f7aa2aa70be"
+  text: "ProxyRack डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Network, कोई भी API अनुरोध ढूँढें और <b>Api-Key</b> हेडर का मान कॉपी करें।"
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack प्रति खाता 500 डिवाइस की सीमा बताता है और कोई प्रति-IP सीमा नहीं। डेटासेंटर IP स्वीकार किए जाते हैं पर उन्हें कम दर वाली श्रेणी में रखा जाता है।"
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "आपके Repocket खाते का ईमेल"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "आपकी Repocket API कुंजी — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> पर लॉग इन करें और Bandwidth sharing पेज पर \"Use this API key with Docker\" के नीचे दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
-  source: "7e1eafc8a20f"
+  text: "आपकी Repocket API कुंजी — Repocket डैशबोर्ड पर लॉग इन करें और Bandwidth sharing पेज पर \"Use this API key with Docker\" के नीचे दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "आवासीय IP ज़्यादा कमाते हैं। VPS/डेटासेंटर IP स्वीकार, पर कम दरों पर।"
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "बैलेंस Repocket के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> वाले ही)। खाता चाहिए? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> से साइन अप करें।"
-  source: "a2beef19fce1"
+  text: "अपने Repocket खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "रेफ़र किए गए व्यक्ति के $7 कमाने पर $2, फिर उनकी कमाई का 5% जीवन भर"
   source: "cac3b7365190"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "स्टोरेज डायरेक्टरी"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "BIP-39 सीड फ़्रेज़ जो होस्ट के Siacoin वॉलेट को नियंत्रित करता है। `docker run --rm ghcr.io/siafoundation/hostd seed` से एक बनाएँ और उसका बैकअप रखें -- कमाई तक पहुँचने का यही इकलौता तरीका है"
-  source: "b6567587dec1"
+  text: "BIP-39 सीड फ़्रेज़ जो होस्ट के Siacoin वॉलेट को नियंत्रित करता है। CashPilotClub डिप्लॉय करते समय इसे बनाता है और एक बार दिखाता है; पुराना क्लाइंट इसे यहीं माँगता है, और आप `docker run --rm ghcr.io/siafoundation/hostd seed` से एक बना सकते हैं। इसका बैकअप रखें -- कमाई तक पहुँचने का यही इकलौता तरीका है"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd वेब UI और लोकल API (BasicAuth) का पासवर्ड। कोई भी लंबा पासफ़्रेज़"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "अगर Spide को लगे कि खाते का विवरण गलत या अधूरा है, तो वह जमा हुई कमाई रद्द कर सकता है।"
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide की शर्तें ऑपरेटर की पहचान सिर्फ़ Spide.network के रूप में बताती हैं।"
-  source: "97624ab8758e"
+  text: "शर्तों में संचालक की पहचान सिर्फ़ उसके डोमेन नाम से होती है। कंपनी का नाम नहीं दिया गया है।"
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide की शर्तें इसके ऐप को सर्वर पर या VPN या प्रॉक्सी के साथ इस्तेमाल करने पर रोक लगाती हैं।"
   source: "dd88a607f49c"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj डेटा स्टोरेज के लिए घूमने वाली डिस्क (HDD) पर होस्ट का पाथ। कम से कम 550GB खाली जगह चाहिए"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "पहली बार चलाने से पहले, स्टोरेज नोड कॉन्फ़िग शुरू करें: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "पहली बार चलाने से पहले, स्टोरेज नोड कॉन्फ़िग शुरू करें: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "नोड की पहचान। इसकी ID proof-of-work से बँधी है और दोबारा बनाने में घंटों लगते हैं, और इसे किसी और चीज़ के बैकअप से फिर से नहीं बनाया जा सकता। इसे खोने पर रोका गया भुगतान बैलेंस ज़ब्त हो जाता है।"
   source: "23b24ee72d12"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "जिन्हें आप आमंत्रित करते हैं उनके रनटाइम पॉइंट का 20% और वे जिन्हें आमंत्रित करते हैं उनके रनटाइम पॉइंट का 10%, जब तक वे एक्सटेंशन चलाते हैं। साथ ही, आपके किसी आमंत्रित व्यक्ति के घरेलू इंटरनेट कनेक्शन पर एक्सटेंशन चलाने के 100 घंटे पूरे होने पर 2,500 TNTIP।"
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "घरेलू इंटरनेट कनेक्शन पर एक्सटेंशन चलाने के कुल 100 घंटे पूरे होने पर 5,000 TNTIP।"
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan के Galileo टेस्टनेट ने नोड के पुरस्कार TNT4 में दिए। किसी ऑनलाइन नोड को कोई कार्य नहीं सौंपा गया तो उसकी कोई कमाई नहीं हुई।"
   source: "ff1b6fe92d90"
@@ -3884,8 +3923,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "डिवाइस का नाम"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "<a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <code>https://app.traffmonetizer.io</code> पर क्लिक करें → <code>authToken</code> का मान कॉपी करें (लगभग 54 वर्ण: अंक, एक <code>|</code>, फिर अक्षर और अंक)"
-  source: "94912e2bae8a"
+  text: "Traffmonetizer डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → Traffmonetizer साइट की एंट्री पर क्लिक करें → <code>authToken</code> का मान कॉपी करें (लगभग 54 वर्ण: अंक, एक <code>|</code>, फिर अक्षर और अंक)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "डिवाइस प्रबंधन के लिए डैशबोर्ड में दिखने वाला नाम"
   source: "89a674907060"
@@ -3908,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "प्रोफ़ाइल की भुगतान सेटिंग्स में सहेजी गई चेन (Solana, TON, Arbitrum या Tron) पर USDT, या बैंक ट्रांसफ़र। पता Traffmonetizer की सेटिंग्स में रहता है, कंटेनर पर नहीं।"
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "<a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a> पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <b>authToken</b> का मान (लगभग 54 वर्ण: अंक, एक <code>|</code>, फिर अक्षर और अंक)।"
-  source: "8e328668bca3"
+  text: "Traffmonetizer डैशबोर्ड पर लॉग इन करें, F12 दबाएँ → Application → Local Storage → <b>authToken</b> का मान (लगभग 54 वर्ण: अंक, एक <code>|</code>, फिर अक्षर और अंक)।"
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "उनके हर भुगतान अनुरोध का 10%"
   source: "5f4e86916609"
@@ -4034,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "कोई खाता नहीं चाहिए। पता और कॉइन ही पहचान हैं, और कोई भी unmineable.com पर उनके आँकड़े पढ़ सकता है।"
-  source: "1e3669950a46"
+  text: "कोई खाता नहीं चाहिए। पता और कॉइन ही पहचान हैं, और कोई भी unMineable पर उनके आँकड़े पढ़ सकता है।"
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "बिना किसी माइनिंग या रेफ़रल इनाम के छह महीने बीतने पर बिना क्लेम किए इनाम ज़ब्त हो सकते हैं।"
   source: "7b6fa0f071ee"
@@ -4090,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "हर डिवाइस पर UpRock ऐप खोलें और चेक-इन करें।"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "रेफ़रल की पहले हफ़्ते की माइनिंग कमाई का 10%, फिर जब तक वे माइन करें तब तक 1%, UPT में"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "कुछ प्रकाशित नहीं"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock सर्वर और वर्चुअल मशीनों को ऐप की आवासीय बेस दर कमाने से रोकता है।"
   source: "73d4e14c0225"
@@ -4124,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "पासवर्ड"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "आपके URnetwork खाते का ईमेल (वह लॉगिन जो आप <a href=\"https://ur.io\" target=\"_blank\">ur.io</a> पर इस्तेमाल करते हैं)। Google/Apple साइन-इन से बने खातों के लिए पहले पासवर्ड सेट करना होगा। खाता चाहिए? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> से साइन अप करें"
-  source: "d3842d2e50db"
+  text: "आपके URnetwork खाते का ईमेल। Google/Apple साइन-इन से बने खातों के लिए पहले पासवर्ड सेट करना होगा। खाता चाहिए? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> से साइन अप करें"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "आपके URnetwork खाते का पासवर्ड (बिना स्पेस)। प्रदाता के auth-provide लॉगिन में इस्तेमाल होता है; इसके बाद सेशन डेटा वॉल्यूम में सहेजा रहता है।"
   source: "e8c9783f68ce"
@@ -4169,11 +4214,11 @@ urnetwork.rating.pros.4.text:
   text: "जब URnetwork आपकी ओर से settlement v2 रिवॉर्ड क्लेम करता है, तो नेटवर्क शुल्क वह खुद चुकाता है।"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai एक GPU क्लाउड मार्केटप्लेस है जहाँ आप अपना NVIDIA GPU AI/ML शोधकर्ताओं और डेवलपर्स को किराए पर देते हैं। Docker पर आधारित प्लेटफ़ॉर्म जहाँ आप अपनी प्रति घंटा कीमत खुद तय करते हैं। किराए पर होने पर एक RTX 3090 आमतौर पर $0.20-0.40/घंटा कमाता है। हाल के ड्राइवर वाला NVIDIA GPU और स्थिर इंटरनेट कनेक्शन ज़रूरी है। आय काफ़ी हद तक GPU मॉडल, कीमत की रणनीति और बाज़ार की माँग पर निर्भर करती है।\n"
-  source: "27599d9c6362"
+  text: "Vast.ai एक GPU क्लाउड मार्केटप्लेस है जहाँ आप अपना NVIDIA GPU AI/ML शोधकर्ताओं और डेवलपर्स को किराए पर देते हैं। Docker पर आधारित प्लेटफ़ॉर्म जहाँ आप अपनी प्रति घंटा कीमत खुद तय करते हैं। हाल के ड्राइवर वाला NVIDIA GPU और स्थिर इंटरनेट कनेक्शन ज़रूरी है। आय काफ़ी हद तक GPU मॉडल, कीमत की रणनीति और बाज़ार की माँग पर निर्भर करती है।\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU मार्केटप्लेस - अपनी कीमत खुद तय करें, RTX 3090 ~$0.20-0.40/घंटा"
-  source: "74bf0bdf465f"
+  text: "GPU मार्केटप्लेस - अपनी कीमत खुद तय करें"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API कुंजी"
   source: "23189d55f697"
@@ -4181,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "डैशबोर्ड से Vast.ai होस्ट API कुंजी"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "किराए पर होने पर RTX 3090 ~$0.20-0.40/घंटा, RTX 4090 ~$0.40-0.80/घंटा। इस्तेमाल कितना होगा, यह बदलता रहता है। NVIDIA GPU, Linux होस्ट, Docker और nvidia-container-toolkit ज़रूरी। अपनी कीमत खुद तय करें।"
-  source: "feb21f77d17e"
+  text: "इस्तेमाल कितना होगा, यह बदलता रहता है। NVIDIA GPU, Linux होस्ट, Docker और nvidia-container-toolkit ज़रूरी। अपनी कीमत खुद तय करें।"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "साप्ताहिक (शुक्रवार)"
   source: "08d2916f2ff6"
@@ -4235,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Vast.ai पर होस्ट करने वाले तीन Trustpilot समीक्षक जुलाई और अगस्त 2026 में बताते हैं कि सपोर्ट ने होस्ट की गई मशीन की किसी समस्या पर उन्हें जवाब दिया। एक का कहना है कि पहला जवाब आने में कुछ बार बातचीत आगे-पीछे करनी पड़ी।"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो Windows, Mac, Linux और Android पर उपलब्ध है। यह शेयर की गई बैंडविड्थ के लिए $1/GB तक देने का दावा करता है, न्यूनतम भुगतान सीमा $20 के साथ। प्लेटफ़ॉर्म पारंपरिक बैंडविड्थ शेयरिंग ऐप की तरह काम करता है, जो वैध ट्रैफ़िक को आवासीय कनेक्शन से भेजता है।\n"
-  source: "4c6a5b747327"
+  text: "Wipter एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो Windows, Mac, Linux और Android पर उपलब्ध है। प्लेटफ़ॉर्म पारंपरिक बैंडविड्थ शेयरिंग ऐप की तरह काम करता है, जो वैध ट्रैफ़िक को आवासीय कनेक्शन से भेजता है।\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "बैंडविड्थ शेयरिंग - $1/GB तक का दावा, न्यूनतम भुगतान $20"
-  source: "01d7d7fa2c7d"
+  text: "बैंडविड्थ शेयरिंग - न्यूनतम भुगतान $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "$1/GB तक का दावा करता है, पर असली कमाई कम होती है। न्यूनतम भुगतान $20। कमाई लोकेशन और माँग के अनुसार बहुत बदलती है।"
-  source: "2be529de3995"
+  text: "न्यूनतम भुगतान $20। कमाई लोकेशन और माँग के अनुसार बहुत बदलती है।"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
@@ -4370,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "शुरू होने पर क्लाइंट अपडेट करें"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "<a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> पर साइन इन करें और Account Settings में <b>API Key</b> ढूँढें। अगर अभी कोई कुंजी नहीं है तो <b>Generate API Key</b> पर क्लिक करें, फिर उसे कॉपी करें। इसे पासवर्ड की तरह निजी रखें। अगर आप इसे फिर से बनाते हैं, तो हर AntGain कंटेनर को नई कुंजी के साथ फिर से डिप्लॉय करें और उसका वॉल्यूम रखें। खाता चाहिए? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> से साइन अप करें"
-  source: "e7e72c801d3e"
+  text: "AntGain डैशबोर्ड पर साइन इन करें और Account Settings में <b>API Key</b> ढूँढें। अगर अभी कोई कुंजी नहीं है तो <b>Generate API Key</b> पर क्लिक करें, फिर उसे कॉपी करें। इसे पासवर्ड की तरह निजी रखें। अगर आप इसे फिर से बनाते हैं, तो हर AntGain कंटेनर को नई कुंजी के साथ फिर से डिप्लॉय करें और उसका वॉल्यूम रखें। खाता चाहिए? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> से साइन अप करें"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "0 पर ही रहने दें। CashPilotClub में स्टार्ट-अप अपडेट क्लाइंट को लिख नहीं सकता (कंटेनर के पास root के रूप में लिखने की अनुमति नहीं है), इसलिए 1 सिर्फ़ एक असफल अपडेट लॉग करता है। AntGain फिर भी चल रहे क्लाइंट को अपडेट कर सकता है।"
   source: "268a96979c09"
@@ -4418,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "AntGain अपनी शर्तों, गोपनीयता नीति, About या Contact पेजों में किसी कंपनी, पते या क्षेत्राधिकार का नाम नहीं देता। संपर्क के एकमात्र साधन एक सपोर्ट फ़ॉर्म और एक ईमेल पता हैं।"
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "antgain.app डोमेन 8 सितंबर 2025 को पंजीकृत हुआ था।"
-  source: "8b97128fca38"
+  text: "AntGain डोमेन 8 सितंबर 2025 को पंजीकृत हुआ था।"
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "शर्तें एक बैंडविड्थ शेयरिंग सेवा का वर्णन करती हैं जो आपकी इंटरनेट क्षमता उपलब्ध कराती है, लेकिन न वे और न सहायता पेज बताते हैं कि उस क्षमता का इस्तेमाल कौन करता है, किस लिए, या उन ग्राहकों की जाँच कैसे होती है।"
   source: "809c7cd971f4"
@@ -4550,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex ने अगस्त 2022 में अपने माइनिंग पूल सीधे इस्तेमाल के लिए खोले।"
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "अभी साबित नहीं: भुगतान की जो रिपोर्टें हमें मिलीं, वे सिर्फ़ ऐप स्टोर की समीक्षाएँ हैं। Trees App उस इंटरनेट बैंडविड्थ के लिए भुगतान करता है जो आपका डिवाइस इसका ऐप चलते समय शेयर करता है। इसका सहायता केंद्र डेस्कटॉप पर शेयर किए गए हर GB के लिए $0.10 बताता है। Trees Research Inc. यह बैंडविड्थ अपनी सहयोगी कंपनी Proxidize Ltd को बेचती है, जो इसे बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी के लिए आगे बेचती है, और Trees Research Inc. योग्य शेयरिंग से पेड़ लगाने का ख़र्च उठाती है। कोई Docker इमेज और कोई Linux क्लाइंट नहीं है, इसलिए CashPilotClub इसे डिप्लॉय नहीं कर सकता: Windows, macOS या Android ऐप आपको खुद इंस्टॉल करना होगा। हर नेटवर्क (IP पता) पर सिर्फ़ एक डिवाइस कमाता है। भुगतान Tremendous के ज़रिए $5 से होते हैं, PayPal, Cash App, Venmo, प्रीपेड कार्ड, गिफ़्ट कार्ड या, कुछ क्षेत्रों में, बैंक खाते में।\n"
-  source: "d79490c9e191"
+  text: "ऐप स्टोर की समीक्षाओं में उपयोगकर्ताओं ने भुगतान मिलने की बात कही है, और हमें खुद अभी तक कोई भुगतान नहीं मिला है। Trees App उस इंटरनेट बैंडविड्थ के लिए भुगतान करता है जो आपका डिवाइस इसका ऐप चलते समय शेयर करता है। इसका सहायता केंद्र डेस्कटॉप पर शेयर किए गए हर GB के लिए $0.10 बताता है। Trees Research Inc. यह बैंडविड्थ अपनी सहयोगी कंपनी Proxidize Ltd को बेचती है, जो इसे बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी के लिए आगे बेचती है, और Trees Research Inc. योग्य शेयरिंग से पेड़ लगाने का ख़र्च उठाती है। कोई Docker इमेज और कोई Linux क्लाइंट नहीं है, इसलिए CashPilotClub इसे डिप्लॉय नहीं कर सकता: Windows, macOS या Android ऐप आपको खुद इंस्टॉल करना होगा। हर नेटवर्क (IP पता) पर सिर्फ़ एक डिवाइस कमाता है। भुगतान Tremendous के ज़रिए $5 से होते हैं, PayPal, Cash App, Venmo, प्रीपेड कार्ड, गिफ़्ट कार्ड या, कुछ क्षेत्रों में, बैंक खाते में।\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "अभी साबित नहीं। बैंडविड्थ शेयरिंग ऐप - डेस्कटॉप पर $0.10/GB, Tremendous के ज़रिए न्यूनतम $5"
-  source: "ee2b4bdf3c23"
+  text: "बैंडविड्थ शेयरिंग ऐप - डेस्कटॉप पर $0.10/GB, Tremendous के ज़रिए न्यूनतम $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "सहायता केंद्र डेस्कटॉप पर शेयर किए गए हर GB के लिए $0.10 बताता है, और कहता है कि कमाई इंटरनेट स्पीड और आपके इलाक़े की माँग पर निर्भर करती है। उस दर पर महीने के $3 का मतलब 30 GB है। साइट की llms.txt प्रति डिवाइस महीने में $10-30 का दावा करती है, जिसके लिए प्रकाशित दर पर महीने में 100-300 GB चाहिए। हमारी अपनी फ़्लीट पर मापा नहीं गया। Google Play के कुछ समीक्षक इस ऊपरी सीमा से ज़्यादा बताते हैं, जैसे एक महीने में $7, लेकिन उनके आँकड़ों में $2 का साइन-अप बोनस और रेफ़रल कमाई शामिल हो सकती है।"
   source: "10851ce5b7a4"
@@ -4562,8 +4607,8 @@ trees-app.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "बैलेंस $5 तक पहुँचने पर ऐप में या dashboard.trees.app के Balance पेज पर कैश-आउट का अनुरोध करें। Trees App पहले कैश-आउट की हाथ से समीक्षा करता है, 1-3 कार्यदिवसों में; बाद वाले आम तौर पर तुरंत या 24 घंटे के भीतर प्रोसेस होते हैं। भुगतान \"Trees App via Tremendous\" की ओर से Tremendous ईमेल के रूप में आता है। Redeem पर क्लिक करें और PayPal, Cash App, Venmo, प्रीपेड कार्ड, गिफ़्ट कार्ड या, कुछ क्षेत्रों में, बैंक ट्रांसफ़र चुनें। एक प्रोसेसिंग शुल्क लगता है; यह तय नहीं है, तरीके और क्षेत्र पर निर्भर करता है, और Tremendous इसे आपकी पुष्टि से पहले दिखाता है।"
-  source: "69eeb5cf5672"
+  text: "बैलेंस $5 तक पहुँचने पर ऐप में या Trees App डैशबोर्ड के Balance पेज पर कैश-आउट का अनुरोध करें। Trees App पहले कैश-आउट की हाथ से समीक्षा करता है, 1-3 कार्यदिवसों में; बाद वाले आम तौर पर तुरंत या 24 घंटे के भीतर प्रोसेस होते हैं। भुगतान \"Trees App via Tremendous\" की ओर से Tremendous ईमेल के रूप में आता है। Redeem पर क्लिक करें और PayPal, Cash App, Venmo, प्रीपेड कार्ड, गिफ़्ट कार्ड या, कुछ क्षेत्रों में, बैंक ट्रांसफ़र चुनें। एक प्रोसेसिंग शुल्क लगता है; यह तय नहीं है, तरीके और क्षेत्र पर निर्भर करता है, और Tremendous इसे आपकी पुष्टि से पहले दिखाता है।"
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "बैलेंस Trees Research Inc. के पास रहता है और अनुरोध पर Tremendous के ज़रिए USD में दिया जाता है। कोई वॉलेट पता नहीं है, इसलिए दिखाने के लिए कोई ऑन-चेन बैलेंस नहीं है।"
   source: "e39dffc5ab9c"
@@ -4622,17 +4667,20 @@ trees-app.rating.cons.10.text:
   text: "Google Play के कई समीक्षक कहते हैं कि पहले कैश-आउट के बाद या $5 न्यूनतम के पास कमाई बहुत धीमी हो जाती है।"
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "trees.app डोमेन मार्च 2025 में पंजीकृत हुआ था।"
-  source: "f1510b733294"
+  text: "Trees App डोमेन मार्च 2025 में पंजीकृत हुआ था।"
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Google Play के कई समीक्षक कहते हैं कि उन्होंने जुलाई और दिसंबर 2026 के बीच कैश-आउट किया, उदाहरण के लिए \"already cashed out 7 bucks in one month\" (2 नवंबर) और \"made $5 in three days and cashed out\" (18 जुलाई)।"
   source: "1ea300be239d"
 trees-app.rating.pros.1.text:
-  text: "कैश-आउट $5 से शुरू होते हैं और PayPal, बैंक खाते या गिफ़्ट कार्ड में जा सकते हैं।"
-  source: "d61def561fa0"
+  text: "क्षेत्र के आधार पर, निकासी PayPal, बैंक खाते या गिफ़्ट कार्ड के ज़रिए की जा सकती है।"
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "शर्तें ख़रीदार, Proxidize Ltd, का नाम और उसके ग्राहकों के इस्तेमाल बताती हैं, जैसे बाज़ार अनुसंधान, कीमतों की तुलना और सर्च नतीजों की निगरानी।"
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "शर्तें ऑपरेटर का नाम Trees Research Inc. बताती हैं, जो Delaware की एक कॉरपोरेशन है और जिसका पता New York में है।"
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "निकासी $5 से शुरू होती है।"
+  source: "a05ba8be0bae"

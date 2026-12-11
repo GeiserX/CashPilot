@@ -1431,6 +1431,10 @@
     "text": "La copia via proxy è arrestata.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Invia l'elenco come JSON con un campo \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Questo proxy ha raggiunto il suo limite",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} funziona ancora su {names}. Rimuovilo da lì.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Questa non è una chiave sostenitore valida. Incolla l'intera chiave che hai ricevuto.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "I termini di {name} vietano di eseguirlo in Docker, in una macchina virtuale o in un servizio di hosting, quindi CashPilot non lo esegue tramite un proxy.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} trasmette il suo traffico via UDP, che un proxy SOCKS5 o HTTP non lascia passare. Usa invece un nodo di uscita Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} trasmette il suo traffico via UDP, che un proxy SOCKS5 o HTTP non lascia passare. Usa invece un nodo di uscita Tailscale o una VPN WireGuard.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Architettura sconosciuta ''{value}'': usa una tra {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Chiunque veda la frase seed può spendere i fondi di questo wallet. Inserisci la tua password per vederla.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} ha già questo file WireGuard. Un file è un tunnel, e due proxy con lo stesso file si scollegherebbero a vicenda. Scarica un altro file dal tuo provider VPN per questo proxy.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "Questo proxy ha delle copie, e i loro tunnel usano il suo file WireGuard attuale finché ciascuna non si riavvia. Rimuovi le sue copie prima di dargli un nuovo file o un altro tipo, oppure aggiungi il nuovo file come nuovo proxy. Un nuovo nome o altre impostazioni si possono salvare subito.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} non può passare per {proxy}: un file WireGuard è un tunnel, e quel tunnel è già usato altrove, oppure {name} ha bisogno di un tunnel tutto suo. Aggiungi per questo un secondo proxy WireGuard, con un altro file del tuo provider VPN.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Questo proxy non può diventare una VPN WireGuard: le sue copie girano in più di un tunnel, e un file WireGuard è un tunnel. Rimuovi copie finché condividono un solo box e nessuna gira da sola, oppure aggiungi un nuovo proxy WireGuard.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Questa VPN ha delle copie, quindi un test avvierebbe un secondo tunnel con lo stesso file WireGuard, e il server VPN ne tiene uno solo: le copie perderebbero la connessione. La riga di ogni copia mostra l'uscita che ottiene.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "È in corso un test di questa VPN. Riprova quando finisce: un altro tunnel ora userebbe lo stesso file WireGuard, e il server VPN ne tiene uno solo.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Il worker ha risposto senza un backup.",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "Questo worker è troppo vecchio per eseguire un servizio più di una volta. Aggiorna prima il worker.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Questo worker è troppo vecchio per una VPN WireGuard. Prima aggiornalo all'ultima versione.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "L'URL del worker non ha un host",
@@ -3211,10 +3247,6 @@
     "text": "{methods} (min {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dashboard del fornitore",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Rimuovi da questa macchina",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "Vengono usati tassi di cambio {currency} in cache — l'ultimo aggiornamento non è riuscito, quindi le cifre convertite potrebbero non essere aggiornate.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "verificato il {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">fonte</a>, verificata il {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Ha bisogno di UDP, quindi solo un nodo di uscita Tailscale può trasportarlo. Un proxy SOCKS5 o HTTP non può.",
-    "source": "104b6eac7d93"
+    "text": "Ha bisogno di UDP, quindi solo un nodo di uscita Tailscale o una VPN WireGuard può trasportarlo. Un proxy SOCKS5 o HTTP non può.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -5295,6 +5331,30 @@
     "text": "Inserisci la tua password per continuare.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Impossibile leggere la chiave sostenitore: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Sostenitore — grazie!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Sostenitore — grazie, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Chiave rimossa.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Chiave salvata. Grazie per il tuo sostegno.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "La chiave salvata non è valida. Incollala di nuovo o rimuovila.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {riavvio non riuscito: {error}} stop {arresto non riuscito: {error}} start {avvio non riuscito: {error}} other {{action} non riuscito: {error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Le credenziali qui sopra eseguono il servizio. Per vedere anche il suo <strong>saldo</strong> sulla dashboard, aggiungi le credenziali per il monitoraggio dei guadagni in <a {attrs}>Impostazioni → Raccolta dei guadagni</a> dopo la distribuzione. È facoltativo — il servizio guadagna in ogni caso.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Dashboard",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Distribuisci {name}",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Il tipo deve essere socks5, http o tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Il tipo deve essere socks5, http, tailscale o wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Incolla il file WireGuard che ti ha dato il tuo provider VPN, oppure sceglilo in «Oppure scegli il file .conf».",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub non riesce a distinguere l'host dal nome utente in questa riga. Scrivila come URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "L'host non è un nome host né un indirizzo IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Scegli SOCKS5 o HTTP come tipo per le righe che non ne indicano uno.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "I proxy https:// non sono supportati. Usa l'indirizzo SOCKS5 o HTTP del fornitore.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Gli indirizzi IPv6 non sono supportati, perché il tunnel funziona su IPv4. Usa l'indirizzo IPv4 o il nome host del fornitore.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Nessuna porta trovata. Scrivi la riga come host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Questa riga ha una password ma nessun nome utente.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Un indirizzo proxy finisce alla porta: nessun percorso, query o frammento dopo.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 non è supportato. Usa l'indirizzo SOCKS5 del fornitore.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "L'elenco è troppo lungo. Incolla al massimo {n} caratteri alla volta.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "L'elenco contiene più di {n} proxy. Aggiungine al massimo {n} alla volta.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Tipo di proxy sconosciuto. Usa socks5://, socks5h:// o http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub non riesce a leggere questa riga. Usa host:port, host:port:user:password, user:password@host:port o un URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Un'altra modifica al tunnel di questo proxy è iniziata {leftover} s fa e potrebbe essere ancora in corso. Riprova tra qualche minuto.",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "nessun tag di rilascio nella risposta",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "La riga Address contiene un indirizzo che non si può usare (loopback, link-local, multicast o broadcast). Usa il file che ti ha dato il tuo fornitore VPN.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "La riga Endpoint deve essere un nome host o un indirizzo IPv4, seguito da due punti e da una porta da 1 a 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive deve essere off o un numero di secondi da 0 a 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} non è una chiave WireGuard. Una chiave è formata da 44 caratteri in base64 e termina con =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "La riga {line} non è un nome di sezione né una riga Chiave = valore.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "L'MTU deve essere un numero da 1280 a 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Incolla il file WireGuard, oppure sceglilo in «Oppure scegli il file .conf».",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "L'Endpoint è un indirizzo IPv6. Il tunnel funziona su IPv4: chiedi al tuo fornitore VPN un file con un endpoint IPv4 o con un nome host.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "La riga Address non ha alcun indirizzo IPv4. Il tunnel funziona su IPv4: chiedi al tuo fornitore VPN un file che ne abbia uno.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs deve mandare tutto il traffico attraverso il tunnel (0.0.0.0/0). Questo file ne manda solo una parte, quindi un'app di guadagno potrebbe uscire dalla tua connessione.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Il file deve avere esattamente una sezione [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Il file deve avere esattamente una sezione [Peer]. Scegli un server nell'app del tuo fornitore VPN e scarica il suo file.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} esegue un comando sul worker. CashPilotClub non esegue comandi da un file VPN: elimina la riga {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub imposta {key} da solo: elimina la riga {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Il file supera i {n} byte. Un file WireGuard è ben sotto 1 KB: controlla di aver scelto il file giusto.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "La riga {line} ha una chiave che CashPilotClub non conosce, quindi non prova a indovinare cosa fa. Elimina la riga o chiedi al tuo fornitore VPN un file WireGuard semplice.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "La riga {line} indica una sezione che WireGuard non ha. Sono consentite solo [Interface] e [Peer].",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Questa distribuzione non monta nulla in {folder}, dove il nodo tiene il suo wallet. Non è stato distribuito nulla.",
@@ -9807,6 +9987,14 @@
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Un proxy è un server VPN. CashPilotClub legge il file da solo e non ne esegue mai i comandi: un file con PostUp o un altro hook viene rifiutato, e così uno che manda solo una parte del traffico attraverso la VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "mantenuto se vuoto, a meno che non cambi il server di login",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "mantenuto se vuoto; un nuovo file lo sostituisce",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Tipo",
@@ -9831,9 +10023,17 @@
     "text": "Trasporta TCP e UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Trasporta TCP e UDP, cifrati fino al server VPN.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Server di login",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "È memorizzato un utente.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 attraverso la VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Salvato: server {endpoint}, indirizzo del tunnel {address}, resolver {dns}, MTU {mtu}, chiave del server {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "File WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Incolla il file .conf che il tuo fornitore VPN ti dà per un server, oppure selezionalo qui sotto. Viene memorizzato cifrato e non viene più mostrato.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "È salvato un file WireGuard.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Oppure scegli il file .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Aggiungi # proxy} many {Aggiungi # proxy} other {Aggiungi # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# proxy aggiunto} many {# proxy aggiunti} other {# proxy aggiunti}}. Testa ciascuno prima di farci passare delle copie.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Incolla un elenco",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Controlla l'elenco",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Controllo",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Tipo",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Tipo per le righe senza tipo",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Uguale alla riga {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Già aggiunto come {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Oppure leggi un file",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Un proxy per riga: URL socks5://, socks5h:// o http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, oppure host, porta, utente e password separati da virgole o tabulazioni. Le righe che iniziano con # vengono saltate.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Incolla l'elenco che ti dà il tuo venditore di proxy, o il proxies.txt di un altro strumento. CashPilotClub controlla prima ogni riga e non aggiunge nulla finché non confermi.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "no",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Niente da aggiungere",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Nome",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Ogni proxy prende questo nome seguito da un numero: isp 1, isp 2. Se lo lasci vuoto, ognuno prende il nome dal suo host e dalla sua porta.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Pronto",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Utenti e password vengono memorizzati cifrati e non vengono più mostrati.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "sì",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Per ogni proxy dell'elenco",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} pronti, {dup} già presenti, {bad} da correggere.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Alcuni servizi vietano proxy e VPN nei loro termini. CashPilotClub rifiuta le copie di questi servizi e, per quelli che possono sospenderti l'account, ti chiede di accettarne il rischio.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Aggiungi molti proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Viene rimosso dalla flotta qui e smette di inviare rapporti. Non si unisce di nuovo da solo: su quel computer, apri Impostazioni, scegli Esegui tutto qui, poi Unisciti al mio CashPilot.",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "I link di registrazione possono includere un codice referral che sostiene CashPilot senza costi per te. Accanto a ogni link referral c'è anche un link diretto.",
-    "source": "c3767ade47c9"
+    "text": "I link di registrazione possono includere un codice referral che sostiene CashPilot senza costi per te.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Voto {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Strumenti fiscali per le cripto adatti a questi file, alcuni scontati: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Strumenti e sconti</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Strumenti fiscali per le cripto adatti a questo file: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% di sconto con il codice <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% di sconto con il codice <code>G962413</code>) e <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">altri</a>. Link referral: CashPilotClub riceve una commissione sui piani a pagamento, senza costi aggiuntivi per te.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Ogni servizio del catalogo, le macchine che lo eseguono e l'indirizzo su cui paga. <em>Funziona su</em> proviene dal rapporto di ciascuna macchina, non da ciò che CashPilot ha distribuito in passato. Gli indirizzi sono letti dalla specifica con cui ogni macchina è stata <em>effettivamente distribuita</em>, oppure dal container in esecuzione quando l'indirizzo è impostato al suo interno, quindi quello che vedi qui è ciò che le tue macchine usano davvero. I servizi che non hai distribuito sono raccolti in fondo: il momento di scoprire che un servizio richiede un wallet è <em>prima</em> di distribuirlo.",
@@ -12095,6 +12419,10 @@
     "text": "il nome utente",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "File WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "la barriera LAN non è completa su questo host, quindi il nodo resta arrestato finché il worker non la ripristina",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Usa link diretto",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Apri il sito del provider senza codice referral",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "Riferimento API",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "La versione eseguita da ogni server e un pulsante che la aggiorna per te.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Ti piace CashPilotClub? Sostienilo su <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> o <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Se sostieni CashPilotClub, incolla qui la chiave che hai ricevuto. Aggiunge solo un segno di ringraziamento a questa pagina. Niente in CashPilotClub è bloccato senza di essa, e questo server la verifica offline.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "La tua chiave",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Rimuovi chiave",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Salva chiave",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Chiave sostenitore",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Informazioni e aggiornamenti",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Questo servizio trasmette il suo traffico via UDP, che un proxy SOCKS5 o HTTP non lascia passare. Usa invece un nodo di uscita Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Questo servizio trasmette il suo traffico via UDP, che un proxy SOCKS5 o HTTP non lascia passare. Usa invece un nodo di uscita Tailscale o una VPN WireGuard.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Il volume di una copia via proxy deve essere solo suo (chiamato …-p{proxy_id}), mai quello del servizio diretto",

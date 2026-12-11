@@ -349,6 +349,22 @@ services:
     <a class="btn btn-secondary btn-sm" href="{{ base }}/api/docs">{{ t('settings.about.api_link') }}</a>
     <span class="muted">{{ t('settings.about.api_note') }}</span>
   </div>
+  {#- Optional and checked offline (app/supporter_key.py): a valid key only
+      shows the thank-you mark. Nothing on any page depends on it. -#}
+  <p class="supporter-mark" id="supporter-mark" hidden></p>
+  <details class="learn" id="supporter-key"><summary>{{ t('settings.about.supporter.summary') }}</summary>
+    <div class="learn-body">
+      <p>{{ t('settings.about.supporter.body') }}</p>
+      <label class="form-label" for="supporter-key-input">{{ t('settings.about.supporter.label') }}</label>
+      <textarea id="supporter-key-input" class="form-input supporter-key-input" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      <div class="s-toolbar"><div class="grp">
+        <button type="button" class="btn btn-primary btn-sm" data-action="saveSupporterKey">{{ t('settings.about.supporter.save') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="removeSupporterKey" id="supporter-key-remove" hidden>{{ t('settings.about.supporter.remove') }}</button>
+      </div></div>
+      <p class="form-hint" id="supporter-key-status" role="status" aria-live="polite"></p>
+    </div>
+  </details>
+  <div class="s-foot"><p class="s-sum" id="about-support">{{ t('settings.about.support_html') }}</p></div>
   <details class="learn"><summary>{{ t('settings.about.learn') }}</summary>
     <div class="learn-body">{{ t('settings.about.learn_body_html') }}</div>
   </details>

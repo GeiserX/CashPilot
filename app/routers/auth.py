@@ -364,7 +364,7 @@ async def do_logout(request: Request):
     return auth_module.clear_session_cookie(response, request)
 
 
-def onboarding_signup_providers() -> list[dict[str, object]]:
+def onboarding_signup_providers(locale: str | None = None) -> list[dict[str, object]]:
     """Active/beta account-based providers for first-run onboarding, ordered by
     measured fit and safety (rating grade, score, fewer unknowns, name) — never
     by referral commission or catalog priority.
@@ -395,10 +395,11 @@ def onboarding_signup_providers() -> list[dict[str, object]]:
         unknowns = int(rating.get("unknown_count") or 0)
 
         has_referral = bool(ref.get("code") and ref.get("signup_url"))
-        website = str(svc.get("website") or "")
-        plain_url = website if (has_referral and website and website != signup_url) else ""
         bonus = ref.get("bonus") if isinstance(ref.get("bonus"), dict) else {}
-        referee_bonus = str(bonus.get("referee") or "").strip() if has_referral else ""
+        referee_bonus = str(bonus.get("referee") or "") if has_referral else ""
+        if referee_bonus:
+            key = f"{svc.get('slug')}.referral.bonus.referee"
+            referee_bonus = catalog.translate(key, referee_bonus, locale).strip()
 
         sort_key = (not rated, grade_idx, -score, unknowns, str(svc.get("name") or svc.get("slug") or "").lower())
         ranked.append(
@@ -410,8 +411,6 @@ def onboarding_signup_providers() -> list[dict[str, object]]:
                     "category": svc.get("category") or "",
                     "grade": grade if rated else "",
                     "signup_url": signup_url,
-                    "plain_url": plain_url,
-                    "has_referral": has_referral,
                     "referee_bonus": referee_bonus,
                     "code_entry": str(ref.get("code_entry") or "").strip(),
                 },
@@ -428,5 +427,5 @@ async def page_onboarding(request: Request):
     return deps.templates.TemplateResponse(
         request,
         "onboarding.html",
-        {"providers": onboarding_signup_providers()},
+        {"providers": onboarding_signup_providers(i18n.current())},
     )

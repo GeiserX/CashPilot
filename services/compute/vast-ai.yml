@@ -6,10 +6,10 @@ website: https://vast.ai
 description: >
   Vast.ai is a GPU cloud marketplace where you rent out your NVIDIA GPU to
   AI/ML researchers and developers. Docker-native platform where you set your
-  own hourly prices. An RTX 3090 typically earns $0.20-0.40/hr when rented.
+  own hourly prices.
   Requires an NVIDIA GPU with recent drivers and a stable internet connection.
   Revenue depends heavily on GPU model, pricing strategy, and market demand.
-short_description: GPU marketplace - set your own prices, RTX 3090 ~$0.20-0.40/hr
+short_description: GPU marketplace - set your own prices
 
 referral:
   signup_url: "https://cloud.vast.ai/?ref_id=452772"
@@ -51,7 +51,7 @@ earnings:
   monthly_high: 300
   currency: USD
   per: "GPU"
-  notes: "RTX 3090 ~$0.20-0.40/hr, RTX 4090 ~$0.40-0.80/hr when rented. Utilization varies. Requires NVIDIA GPU, Linux host, Docker, and nvidia-container-toolkit. Set your own pricing."
+  notes: "Utilization varies. Requires NVIDIA GPU, Linux host, Docker, and nvidia-container-toolkit. Set your own pricing."
 
 cashout:
   method: redirect
@@ -139,7 +139,6 @@ rating:
   - text: Vast says the rate a host sets is the rate it receives, with no fee deducted.
     criterion: payout_terms
     kind: terms
-    source: https://vast.ai/hosting
     checked_on: "2026-11-04"
   - text: Payouts go by Wise, PayPal or Stripe from a $20 minimum, invoiced weekly; a smaller balance
       rolls forward to the next week.

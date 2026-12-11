@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [ebesucher.com](https://www.ebesucher.com/?ref=geiserx)
+> **Website:** [eBesucher](https://www.ebesucher.com/?ref=geiserx)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

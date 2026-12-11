@@ -19,12 +19,13 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
-from app import egress, gpu, orchestrator
+from app import egress, gpu, orchestrator, vpn_config
 from app.constants import PROXIED_FORBIDDEN_CAPS, PROXIED_ISOLATED_CAPS, PROXIED_ISOLATED_DEVICES
 from app.i18n import join_and, t
 
-KINDS = ("socks5", "http", "tailscale")
-SECRET_FIELDS = ("username", "password", "auth_key")
+KINDS = ("socks5", "http", "tailscale", "wireguard")
+#: wg_config is a WireGuard .conf, kept whole: it holds the private key.
+SECRET_FIELDS = ("username", "password", "auth_key", "wg_config")
 DEFAULT_THRESHOLD_PCT = 90
 #: The smallest cap accepted: 1 MB.
 MIN_CAP_GB = 0.001
@@ -97,7 +98,21 @@ def clean_definition(body: dict[str, Any], existing: dict[str, Any] | None = Non
         if out["login_server"] and not valid_login_server(out["login_server"]):
             raise ProxyInputError(t("err.proxies.login_server_must_https_url"))
         out["host"], out["port"] = "", 0
-        out["username"] = out["password"] = ""
+        out["username"] = out["password"] = out["wg_config"] = ""
+    elif kind == "wireguard":
+        if not out["wg_config"]:
+            raise ProxyInputError(t("err.proxies.wireguard_needs_file"))
+        try:
+            wg = vpn_config.parse_wireguard(out["wg_config"])
+        except vpn_config.VpnConfigError as exc:
+            # Ours, and it names a key or a line, never a value.
+            raise ProxyInputError(str(exc)) from None
+        # The server comes from the file, so a kept file keeps its server and
+        # a new server always comes with a new file (_target).
+        out["host"], out["port"] = wg.endpoint_host, wg.endpoint_port
+        out["wg"] = wg.summary()
+        out["exit_node"] = out["login_server"] = ""
+        out["username"] = out["password"] = out["auth_key"] = ""
     else:
         out["host"] = _text(body.get("host", base.get("host")))
         try:
@@ -109,7 +124,7 @@ def clean_definition(body: dict[str, Any], existing: dict[str, Any] | None = Non
         if not 1 <= out["port"] <= 65535:
             raise ProxyInputError(t("err.proxies.port_must_between_1_65535"))
         out["exit_node"] = out["login_server"] = ""
-        out["auth_key"] = ""
+        out["auth_key"] = out["wg_config"] = ""
 
     if existing is not None:
         _refuse_retargeted_secret(existing, out, kept)
@@ -155,6 +170,12 @@ def _target(definition: dict[str, Any]) -> tuple[str, str, int, str]:
     kind = str(definition.get("kind") or "")
     if kind == "tailscale":
         return (kind, "", 0, str(definition.get("login_server") or ""))
+    if kind == "wireguard":
+        try:
+            port = int(definition.get("port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        return (kind, str(definition.get("host") or "").lower(), port, "")
     try:
         port = int(definition.get("port") or 0)
     except (TypeError, ValueError):
@@ -168,11 +189,16 @@ def _secret_label(field: str) -> str:
         return t("proxies.secret.user")
     if field == "password":
         return t("proxies.secret.password")
+    if field == "wg_config":
+        return t("proxies.secret.wg_config")
     return t("proxies.secret.auth_key")
 
 
 def _refuse_retargeted_secret(existing: dict[str, Any], out: dict[str, Any], kept: list[str]) -> None:
     """Refuse an edit that would carry a stored secret to a new server."""
+    # A WireGuard file names its own server, so a kept file never moves.
+    if out["kind"] == "wireguard":
+        return
     # Only the fields the new kind uses: a kind change already wiped the rest.
     carried = [f for f in kept if out.get(f)]
     if not carried or _target(existing) == _target(out):
@@ -199,6 +225,8 @@ def public_view(proxy: dict[str, Any], copies: list[dict[str, Any]] | None = Non
         "port": d.get("port", 0),
         "exit_node": d.get("exit_node", ""),
         "login_server": d.get("login_server", ""),
+        # A WireGuard file's summary (vpn_config.WireGuard.summary): no key in it.
+        "wg": dict(d.get("wg") or {}) if d.get("kind") == "wireguard" else None,
         "rotating": bool(d.get("rotating")),
         "secrets": {field: bool(d.get(field)) for field in SECRET_FIELDS},
         "cap": cap_view(d, state),
@@ -232,11 +260,16 @@ def worker_proxy_spec(definition: dict[str, Any]) -> dict[str, Any]:
         "auth_key": definition.get("auth_key") or None,
         "exit_node": definition.get("exit_node") or "",
         "login_server": definition.get("login_server") or "",
+        "wg_config": definition.get("wg_config") or None,
     }
 
 
 def secret_values(definition: dict[str, Any]) -> list[str]:
-    return [str(definition.get(f) or "") for f in SECRET_FIELDS if definition.get(f)]
+    """Every value a message must never show: each secret field, and each key
+    inside a WireGuard file, so a message quoting one line of it is masked too."""
+    found = [str(definition.get(f) or "") for f in SECRET_FIELDS if definition.get(f)]
+    found += vpn_config.secret_values(str(definition.get("wg_config") or ""))[1:]
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -483,6 +516,24 @@ def routed_spec(spec: dict[str, Any]) -> dict[str, Any]:
     if spec.get("moved_mounts"):
         out["moved_mounts"] = list(spec["moved_mounts"])
     return out
+
+
+def runs_alone(recorded: dict[str, Any] | None, svc: dict[str, Any]) -> bool:
+    """Whether a copy gets a tunnel of its own, behind a gate. The worker
+    decides it from the copy's own spec (proxy_tunnel.needs_isolation): an
+    isolated capability or any device. So the deployment record decides here
+    too, and the catalog's definition only when there is no record yet. The
+    other copies through a proxy on a box share one tunnel."""
+    conf = recorded if recorded is not None else (svc.get("docker") or {})
+    caps = {str(c).upper().removeprefix("CAP_") for c in conf.get("cap_add") or []}
+    return bool(caps & PROXIED_ISOLATED_CAPS) or bool(conf.get("devices"))
+
+
+def wireguard_tunnels(copies: list[tuple[int, str, bool]]) -> set[tuple[int, str]]:
+    """The tunnels a WireGuard proxy's copies run in: one per box for those
+    that share, and one each for a copy that runs alone (an isolated copy, a
+    routed service). ``copies``: (worker id, slug, runs alone)."""
+    return {(worker_id, slug if alone else "") for worker_id, slug, alone in copies}
 
 
 def route_of(spec: dict[str, Any] | None) -> int | None:

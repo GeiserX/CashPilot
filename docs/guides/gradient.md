@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Broken
 >
-> **Website:** [gradient.network](https://app.gradient.network/signup?referralCode=YSKMY7)
+> **Website:** [Gradient Network](https://app.gradient.network/signup?referralCode=YSKMY7)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 >

@@ -1431,6 +1431,10 @@
     "text": "Nakahinto ang proxied copy.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Ipadala ang listahan bilang JSON na may field na \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Naabot na ng proxy na ito ang limit nito",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "Tumatakbo pa ang {slug} sa {names}. Doon na lang ito alisin.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Hindi ito valid na supporter key. I-paste ang buong key na ipinadala sa iyo.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
-    "source": "a29d1e7f242c"
+    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node o WireGuard VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Hindi kilalang architecture na ''{value}'': gumamit ng isa sa {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Ang sinumang makakita ng seed phrase ay makakagastos ng wallet na ito. Ilagay ang password mo para makita ito.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "Nasa {proxy} na ang WireGuard file na ito. Ang isang file ay isang tunnel, at magtatanggalan ng koneksyon ang dalawang proxy na gumagamit nito. Mag-download ng ibang file mula sa VPN provider mo para sa proxy na ito.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "May mga kopya ang proxy na ito, at ginagamit ng mga tunnel nila ang kasalukuyang WireGuard file nito hanggang magsimula ulit ang bawat isa. Alisin muna ang mga kopya nito bago bigyan ng bagong file o ibang uri, o idagdag ang bagong file bilang bagong proxy. Maaaring i-save ngayon ang bagong pangalan o ibang setting.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "Hindi maaaring tumakbo ang {name} sa {proxy}: ang isang WireGuard file ay isang tunnel, at ginagamit na ang tunnel na iyon sa ibang lugar, o kailangan ng {name} ng sariling tunnel. Magdagdag ng pangalawang WireGuard proxy para dito, gamit ang ibang file mula sa VPN provider mo.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Hindi maaaring maging WireGuard VPN ang proxy na ito: tumatakbo ang mga kopya nito sa higit sa isang tunnel, at ang isang WireGuard file ay isang tunnel. Mag-alis ng mga kopya hanggang magkakasama sila sa iisang box at walang tumatakbong mag-isa, o magdagdag ng bagong WireGuard proxy.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "May mga kopya ang VPN na ito, kaya magsisimula ang test ng pangalawang tunnel gamit ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server: mawawalan ng koneksyon ang mga kopya. Ipinapakita ng row ng bawat kopya ang exit na nakukuha nito.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "May tumatakbong test ng VPN na ito. Subukan ulit kapag tapos na: gagamitin ng isa pang tunnel ngayon ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Sumagot ang worker nang walang backup.",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "Masyadong luma ang worker na ito para patakbuhin ang isang serbisyo nang higit sa isang beses. I-update muna ang worker.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Masyadong luma ang worker na ito para sa WireGuard VPN. I-update muna ito sa pinakabagong bersyon.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "Walang host ang URL ng worker",
@@ -3211,10 +3247,6 @@
     "text": "{methods} (min {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dashboard ng provider",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Alisin sa makinang ito",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "Gumagamit ng naka-cache na exchange rate ng {currency} — nabigo ang huling pag-refresh, kaya maaaring luma na ang mga na-convert na halaga.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "nasuri noong {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">pinagmulan</a>, nasuri noong {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Kailangan nito ng UDP, kaya Tailscale exit node lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
-    "source": "104b6eac7d93"
+    "text": "Kailangan nito ng UDP, kaya Tailscale exit node o WireGuard VPN lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "sa pamamagitan ng proxy",
@@ -5295,6 +5331,30 @@
     "text": "Ilagay ang password mo para magpatuloy.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Hindi mabasa ang supporter key: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Supporter — salamat!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Supporter — salamat, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Naalis ang key.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Na-save ang key. Salamat sa suporta mo.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Hindi valid ang naka-save na key. I-paste ulit o alisin ito.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {nabigo ang restart: {error}} stop {nabigo ang paghinto: {error}} start {nabigo ang pagsisimula: {error}} other {nabigo ang {action}: {error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Ang mga credential sa itaas ang nagpapatakbo ng serbisyo. Para makita rin ang <strong>balanse</strong> nito sa dashboard, magdagdag ng mga credential sa pagsubaybay ng kita sa <a {attrs}>Settings → Pangongolekta ng kita</a> pagkatapos mag-deploy. Opsyonal ito — kumikita ang serbisyo alinman ang piliin mo.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Dashboard",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "I-deploy ang {name}",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Dapat socks5, http o tailscale ang uri",
-    "source": "8b3fd9a59e1b"
+    "text": "Dapat socks5, http, tailscale o wireguard ang uri",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "I-paste ang WireGuard file na ibinigay ng VPN provider mo, o piliin ito sa \"O piliin ang .conf file\".",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "Hindi matukoy ng CashPilotClub kung alin ang host at alin ang user name sa linyang ito. Isulat ito bilang URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Hindi host name o IPv4 address ang host.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Pumili ng SOCKS5 o HTTP bilang uri para sa mga linyang walang nakasaad na uri.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Hindi suportado ang https:// proxy. Gamitin ang SOCKS5 o HTTP address ng provider.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Hindi suportado ang mga IPv6 address, dahil tumatakbo sa IPv4 ang tunnel. Gamitin ang IPv4 address o host name ng provider.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Walang nakitang port. Isulat ang linya bilang host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "May password ang linyang ito pero walang user name.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Nagtatapos sa port ang proxy address: walang path, query o fragment pagkatapos nito.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "Hindi suportado ang SOCKS4. Gamitin ang SOCKS5 address ng provider.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Masyadong mahaba ang listahan. Mag-paste ng hanggang {n} character lang bawat beses.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Mahigit {n} proxy ang nasa listahan. Magdagdag ng hanggang {n} lang bawat beses.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Hindi kilalang uri ng proxy. Gumamit ng socks5://, socks5h:// o http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "Hindi mabasa ng CashPilotClub ang linyang ito. Gumamit ng host:port, host:port:user:password, user:password@host:port o URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "May ibang pagbabago sa tunnel ng proxy na ito na nagsimula {leftover} s na ang nakalipas at maaaring tumatakbo pa. Subukang muli pagkalipas ng ilang minuto.",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "walang release tag sa sagot",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "May address ang linyang Address na walang makagagamit (loopback, link-local, multicast o broadcast). Gamitin ang file na ibinigay ng VPN provider mo.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Dapat host name o IPv4 address ang linyang Endpoint, kasunod ang colon at port mula 1 hanggang 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "Dapat off o bilang ng segundo mula 0 hanggang 600 ang PersistentKeepalive.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "Hindi WireGuard key ang {key}. Ang key ay 44 na character ng base64, na nagtatapos sa =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Hindi pangalan ng section o linyang Key = value ang linya {line}.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "Dapat numero mula 1280 hanggang 1500 ang MTU.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "I-paste ang WireGuard file, o piliin ito sa \"O piliin ang .conf file\".",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "IPv6 address ang Endpoint. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na IPv4 o host name ang endpoint.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Walang IPv4 address ang linyang Address. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na mayroon nito.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "Dapat ipadaan ng AllowedIPs ang lahat ng trapiko sa tunnel (0.0.0.0/0). Bahagi lang ang ipinapadaan ng file na ito, kaya maaaring lumabas ang isang earner app sa sarili mong linya.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Dapat eksaktong isa ang [Interface] section ng file.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Dapat eksaktong isa ang [Peer] section ng file. Pumili ng isang server sa app ng VPN provider mo at i-download ang file nito.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "Nagpapatakbo ng command sa worker ang {key}. Hindi nagpapatakbo ang CashPilotClub ng mga command mula sa VPN file: burahin ang linyang {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "Ang CashPilotClub mismo ang nagse-set ng {key}: burahin ang linyang {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Mas mahaba sa {n} byte ang file. Mas maliit nang malayo sa 1 KB ang isang WireGuard file: tingnan kung tama ang file na pinili mo.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "May key ang linya {line} na hindi kilala ng CashPilotClub, kaya hindi nito hinuhulaan kung ano ang ginagawa nito. Burahin ang linya o humingi sa VPN provider mo ng simpleng WireGuard file.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "May section ang linya {line} na wala sa WireGuard. [Interface] at [Peer] lang ang pinapayagan.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Walang mina-mount ang deploy na ito sa {folder}, kung saan iniingatan ng node ang wallet nito. Walang na-deploy.",
@@ -9807,6 +9987,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Ang isang proxy ay isang VPN server. Ang CashPilotClub mismo ang nagbabasa ng file at hindi kailanman pinapatakbo ang mga command nito: tinatanggihan ang file na may PostUp o ibang hook, pati ang file na bahagi lang ng trapiko ang ipinapadaan sa VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "pinapanatili kung blangko, maliban kung magbago ang login server",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "pinapanatili kung blangko; papalitan ito ng bagong file",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Uri",
@@ -9831,9 +10023,17 @@
     "text": "Dinadala ang TCP at UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Dinadala ang TCP at UDP, naka-encrypt hanggang sa VPN server.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Login server",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "May naka-save na user.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 sa pamamagitan ng VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Naka-store: server {endpoint}, tunnel address {address}, resolver {dns}, MTU {mtu}, server key {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard file",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "I-paste ang .conf file na ibinibigay ng VPN provider mo para sa isang server, o piliin ito sa ibaba. Naka-encrypt itong sine-save at hindi na muling ipapakita.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "May naka-store na WireGuard file.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "O piliin ang .conf file",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Magdagdag ng # proxy} other {Magdagdag ng # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {Nagdagdag ng # proxy} other {Nagdagdag ng # proxy}}. I-test ang bawat isa bago ka magpatakbo ng mga kopya sa pamamagitan nito.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Mag-paste ng listahan",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Suriin ang listahan",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Pagsusuri",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Uri",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Uri para sa mga linyang wala nito",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Kapareho ng linya {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Naidagdag na bilang {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "O magbasa ng file",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Isang proxy bawat linya: mga socks5://, socks5h:// o http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, o host, port, user at password na pinaghihiwalay ng mga kuwit o tab. Nilalaktawan ang mga linyang nagsisimula sa #.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "I-paste ang listahang ibinigay sa iyo ng nagbebenta ng proxy mo, o ang proxies.txt ng ibang tool. Sinusuri muna ng CashPilotClub ang bawat linya at walang idinadagdag hangga't hindi mo kinukumpirma.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "wala",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Walang maidadagdag",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Pangalan",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Ipapangalan ang bawat proxy dito kasama ang isang numero: isp 1, isp 2. Kapag blangko, ipapangalan ang bawat isa sa host at port nito.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Handa",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Naka-encrypt na sine-save ang mga user at password at hindi na muling ipapakita.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "naka-set",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Para sa bawat proxy sa listahan",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} handa na, {dup} naroon na, {bad} kailangang ayusin.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Ipinagbabawal ng ilang serbisyo ang mga proxy at VPN sa kanilang mga tuntunin. Tinatanggihan ng CashPilotClub ang mga kopya ng mga iyon, at hinihiling sa iyong tanggapin ang panganib sa account para sa mga maaaring mag-suspend sa iyo.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Mga proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Magdagdag ng maraming proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilot ko.",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilot nang walang dagdag na gastos sa iyo. May plain link din sa tabi ng bawat referral link.",
-    "source": "c3767ade47c9"
+    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilot nang walang dagdag na gastos sa iyo.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Marka {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Mga crypto tax tool para sa mga file na ito, may ilan na may diskwento: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Mga tool at diskwento</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Mga crypto tax tool para sa file na ito: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% diskwento gamit ang code na <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% diskwento gamit ang code na <code>G962413</code>) at <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">iba pa</a>. Mga referral link: kumikita ang CashPilotClub ng komisyon sa mga bayad na plan, nang walang dagdag na gastos sa iyo.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Bawat serbisyo sa katalogo, ang mga makinang nagpapatakbo nito at ang address na pinagbabayaran nito. Ang <em>Tumatakbo sa</em> ay galing sa sariling ulat ng bawat makina, hindi sa minsang na-deploy ng CashPilot. Binabasa ang mga address mula sa spec na <em>talagang ginamit</em> sa pag-deploy sa bawat makina, o mula sa tumatakbong container kapag sa loob nito naka-set ang address, kaya ang nakikita mo rito ay ang talagang ginagamit ng mga makina mo. Nakatiklop sa ibaba ang mga serbisyong hindi mo pa na-deploy: ang oras para malaman na kailangan ng wallet ang isang serbisyo ay <em>bago</em> mo ito i-deploy.",
@@ -12095,6 +12419,10 @@
     "text": "user",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard file",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "hindi kumpleto ang bakod sa LAN sa host na ito, kaya mananatiling nakahinto ang node hanggang maibalik ito ng worker",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Gumamit ng plain link",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Buksan ang website ng provider nang walang referral code",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "Sanggunian ng API",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "Ang version na pinapatakbo ng bawat server, at isang button na nag-a-update nito para sa iyo.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Gusto mo ba ang CashPilotClub? Suportahan ito sa <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> o <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Kung sinusuportahan mo ang CashPilotClub, i-paste dito ang key na ipinadala sa iyo. Nagdadagdag lang ito ng marka ng pasasalamat sa page na ito. Walang naka-lock sa CashPilotClub kung wala ito, at offline itong sinusuri ng server na ito.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ang key mo",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Alisin ang key",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "I-save ang key",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Supporter key",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Tungkol at mga update",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
-    "source": "b6571eb4920c"
+    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node o WireGuard VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Dapat sarili ng isang proxied copy ang volume nito (may pangalang …-p{proxy_id}), hindi kailanman ang sa direktang serbisyo",

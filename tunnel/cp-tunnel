@@ -14,7 +14,8 @@
 #      in one transaction.
 #   1. nftables first: the output policy is drop, and the only packets allowed
 #      onto the real interface are the tunnel's own (to the proxy, or marked by
-#      tailscaled). From here on nothing leaks, whatever happens below.
+#      tailscaled or by kernel WireGuard). From here on nothing leaks,
+#      whatever happens below.
 #   2. DNS to Docker's resolver (127.0.0.11) is redirected into the tunnel, and
 #      every other packet to 127.0.0.11 is dropped, so no lookup leaves from the
 #      box's own address.
@@ -60,6 +61,11 @@ nft -f /run/cp-tunnel-closed.nft || {
 
 S=/run/cashpilot-secret
 DNS_TARGET=1.1.1.1
+# Set for WireGuard only; empty, never from the environment, for the others.
+DNS_ALL=
+DNS_SRC=
+DNS_OUT=
+DNS_GUARD=
 
 read_key() {
     [ -f "$S/$1" ] && cat "$S/$1" || true
@@ -68,6 +74,24 @@ read_key() {
 die() {
     echo "cp-tunnel: $*" >&2
     exit 1
+}
+
+# Four decimal octets of 0 to 255, outside 0/8, 127/8, 169.254/16, 224/4
+# and 240/4: an address something can answer from.
+unicast_v4() {
+    case "$1" in *[!0-9.]* | *..* | .* | *.) return 1 ;; esac
+    old_ifs=$IFS
+    IFS=.
+    # shellcheck disable=SC2086 # split on the dots
+    set -- $1
+    IFS=$old_ifs
+    [ "$#" -eq 4 ] || return 1
+    for octet in "$@"; do
+        case "$octet" in 0?*) return 1 ;; esac
+        [ "${#octet}" -le 3 ] && [ "$octet" -le 255 ] || return 1
+    done
+    [ "$1" -ge 1 ] && [ "$1" -le 223 ] && [ "$1" -ne 127 ] || return 1
+    [ "$1" -ne 169 ] || [ "$2" -ne 254 ] || return 1
 }
 
 # The earner's side of an isolated copy: no proxy of its own, a route to its gate.
@@ -149,6 +173,84 @@ tailscale)
     TUN_DENY="oifname \"$TUN\" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop
         oifname \"$TUN\" ip6 daddr { fd7a:115c:a1e0::/48, fc00::/7, fe80::/10 } drop"
     ;;
+wireguard)
+    PROXY_IP=$(read_key proxy_ip)
+    PROXY_PORT=$(read_key proxy_port)
+    WG_ADDRESS=$(read_key wg_address)
+    WG_MTU=$(read_key wg_mtu)
+    WG_DNS=$(read_key wg_dns)
+    WG_PEER=$(read_key wg_peer_pub)
+    case "$PROXY_IP" in *[!0-9.]* | "") die "proxy_ip is not an IPv4 address" ;; esac
+    case "$PROXY_PORT" in *[!0-9]* | "") die "proxy_port is not a number" ;; esac
+    case "$WG_ADDRESS" in *[!0-9./]* | "" | */*/* | */) die "wg_address is not an IPv4 address" ;; */32) ;; *) die "wg_address is not a /32" ;; esac
+    case "$WG_MTU" in *[!0-9]* | "") die "wg_mtu is not a number" ;; esac
+    [ "$WG_MTU" -ge 1280 ] && [ "$WG_MTU" -le 1500 ] || die "wg_mtu is not between 1280 and 1500"
+    # 44 characters of base64: a key, never anything the shell would read.
+    case "$WG_PEER" in *[!A-Za-z0-9+/=]* | "") die "wg_peer_pub is not a WireGuard key" ;; esac
+    [ "${#WG_PEER}" -eq 44 ] || die "wg_peer_pub is not a WireGuard key"
+    [ -s "$S/wg_conf" ] || die "wg_conf is missing"
+    # The worker checked the resolver (app/vpn_config.py), and it is checked
+    # again here, before it goes into the firewall: a unicast IPv4 address, not
+    # in 0/8, 127/8, 169.254/16, 224/4 or 240/4. Anything else is no resolver.
+    if [ -n "$WG_DNS" ]; then
+        unicast_v4 "$WG_DNS" || die "wg_dns is not a unicast IPv4 address"
+        # Two resolvers the VPN cannot carry a lookup to. The server's own
+        # address is routed outside the tunnel for WireGuard's packets, and an
+        # address on this box's own network (no gateway on the way, as Docker's
+        # bridge gateway) is reached on the real interface. dns_guard would
+        # drop the lookups there: no leak, but no answers. So 1.1.1.1 answers
+        # them through the VPN instead.
+        if [ "$WG_DNS" = "$PROXY_IP" ]; then
+            echo "cp-tunnel: the file's resolver is the VPN server's own address, which the tunnel cannot send lookups to; lookups go to $DNS_TARGET through the VPN" >&2
+            WG_DNS=
+        elif ! ip -4 route get "$WG_DNS" 2>/dev/null | grep -q " via "; then
+            echo "cp-tunnel: the file's resolver is on this box's own network, outside the VPN; lookups go to $DNS_TARGET through the VPN" >&2
+            WG_DNS=
+        else
+            DNS_TARGET=$WG_DNS
+        fi
+    fi
+    TUN=wg0
+    # Kernel WireGuard sends from a kernel socket, so no cgroup can name it.
+    # It marks its packets with this fwmark (wg set wg0 fwmark, below) instead.
+    # Only those may use the real interface, and only to the VPN server: the
+    # earner cannot set a mark, because it has no CAP_NET_ADMIN here (one that
+    # holds it, or CAP_NET_RAW, runs behind a gate).
+    WG_MARK=0x43500
+    # Every lookup goes to the VPN's resolver, not only those sent to
+    # Docker's 127.0.0.11: on the default bridge the container's resolver is
+    # the host's, often on the LAN, which the rules below drop. WireGuard's
+    # own packets are left alone, so a server on port 53 still works.
+    DNS_ALL="meta mark != $WG_MARK meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET"
+    # A lookup sent to an address on the bridge (the gateway, the host's
+    # resolver) took the bridge address as its source before the DNAT turned
+    # it into wg0. The VPN server drops any source but the tunnel's own, so it
+    # gets wg0's address on the way out.
+    DNS_SRC="oifname \"$TUN\" ip daddr $DNS_TARGET meta l4proto { tcp, udp } th dport 53 masquerade"
+    # The output hooks all see the device the packet was first routed to, also
+    # after the DNAT routed it again: a lookup sent to the bridge still reads
+    # as eth0 there, so it is let out by what it now is. The postrouting hook
+    # sees the real device, and drops any such lookup that does not leave by
+    # wg0 (a resolver in the file that sits on the bridge's own network).
+    DNS_OUT="ct status dnat ip daddr $DNS_TARGET meta l4proto { tcp, udp } th dport 53 accept"
+    DNS_GUARD="
+    chain dns_guard {
+        type filter hook postrouting priority 0; policy accept;
+        ct status dnat meta l4proto { tcp, udp } th dport 53 oifname != \"$TUN\" drop
+    }"
+    EGRESS_RULE="oifname \"$DEV\" meta mark $WG_MARK ip daddr $PROXY_IP udp dport $PROXY_PORT accept"
+    # The VPN carries every address. Private and tailnet ones would reach the
+    # VPN server's own network, so they stay closed, IPv6 too. The one
+    # exception is the VPN's own resolver, which providers put at a private
+    # address inside the tunnel: port 53 there, and nothing else.
+    TUN_DENY="oifname \"$TUN\" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop
+        oifname \"$TUN\" meta nfproto ipv6 drop"
+    [ -n "$WG_DNS" ] && TUN_DENY="oifname \"$TUN\" ip daddr $WG_DNS meta l4proto { tcp, udp } th dport 53 accept
+        $TUN_DENY"
+    # wg0's MTU is smaller than the real interface's: a TCP connection learns
+    # it from this clamp instead of losing its large packets.
+    TUN_CLAMP="oifname \"$TUN\" tcp flags syn tcp option maxseg size set rt mtu"
+    ;;
 *)
     die "unknown tunnel kind"
     ;;
@@ -164,6 +266,7 @@ table inet cashpilot {
         type nat hook output priority -150; policy accept;
         ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET
         ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET
+        ${DNS_ALL:-}
     }
     # A lookup sent to 127.0.0.11 keeps its loopback source after the DNAT
     # above. The container is created with route_localnet=1 so the kernel
@@ -171,10 +274,13 @@ table inet cashpilot {
     chain dns_src {
         type nat hook postrouting priority 100; policy accept;
         oifname "$TUN" ip saddr 127.0.0.0/8 masquerade
+        ${DNS_SRC:-}
     }
+${DNS_GUARD:-}
     chain out {
         type filter hook output priority 0; policy drop;
         ip daddr 127.0.0.11 drop
+        ${DNS_OUT:-}
         # Before loopback: on a tailnet the node's own 100.x address is local, so
         # a connection to it goes over lo and would reach tailscaled's PeerAPI
         # as the node itself. Nothing in the tunnel needs it. Only on lo: a
@@ -184,6 +290,7 @@ table inet cashpilot {
         oifname "lo" ip6 daddr fd7a:115c:a1e0::/48 drop
         oifname "lo" accept
         ${TUN_DENY:-}
+        ${TUN_CLAMP:-}
         oifname "$TUN" accept
         ${GATE_OUT:-}
         $EGRESS_RULE
@@ -206,14 +313,28 @@ nft -f /run/cp-tunnel.nft
 GATE_CHAINS=
 GATE_OUT=
 if [ -n "$INNER" ]; then
-    # tailscale0 takes only this node's tailnet address as a source, so the
-    # copy's packets take it too. tun2proxy answers any source, and its own
-    # address on tun0 would turn the replies into local traffic, so no NAT there.
+    # tailscale0 takes only this node's tailnet address as a source, and a VPN
+    # server only its tunnel address, so the copy's packets take it too.
+    # tun2proxy answers any source, and its own address on tun0 would turn the
+    # replies into local traffic, so no NAT there.
     GATE_NAT=
-    [ "$KIND" = tailscale ] && GATE_NAT="
+    case "$KIND" in tailscale | wireguard) GATE_NAT="
     chain gate_nat {
         type nat hook postrouting priority 100; policy accept;
         iifname \"$INNER\" oifname \"$TUN\" masquerade
+    }" ;;
+    esac
+    # The copy sends each lookup to the resolver it read from the file
+    # (cp-inner). When this gate gave that one up for 1.1.1.1 (the server's own
+    # address, or one on this box's own network), the copy's lookups would be
+    # routed to the real interface, which gate_forward drops. So the gate sends
+    # them on to its own choice: one resolver for the gate and its copy.
+    # dns_guard still drops any such lookup that does not leave by wg0.
+    GATE_DNS=
+    [ "$KIND" != wireguard ] || GATE_DNS="
+    chain gate_dns {
+        type nat hook prerouting priority -100; policy accept;
+        iifname \"$INNER\" meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_TARGET
     }"
     INNER_DENY=$(printf '%s\n' "${TUN_DENY:-}" | sed "s/^ *oifname/        iifname \"$INNER\" oifname/")
     GATE_CHAINS="    chain gate_forward {
@@ -223,7 +344,8 @@ if [ -n "$INNER" ]; then
 $INNER_DENY
         iifname \"$INNER\" oifname \"$TUN\" accept
     }
-${GATE_NAT:-}"
+${GATE_NAT:-}
+${GATE_DNS:-}"
     GATE_OUT="oifname \"$INNER\" ip protocol icmp accept"
 fi
 
@@ -246,7 +368,7 @@ if [ -n "${CG_RULES:-}" ]; then
         load_rules || die "could not load the firewall rules; refusing to start"
     fi
 else
-    [ "$KIND" = tailscale ] || echo "cp-tunnel: no cgroup v2 on this host, so the earner can reach the proxy directly too" >&2
+    case "$KIND" in socks5 | http) echo "cp-tunnel: no cgroup v2 on this host, so the earner can reach the proxy directly too" >&2 ;; esac
     load_rules || die "could not load the firewall rules; refusing to start"
 fi
 
@@ -288,6 +410,9 @@ leave() {
         timeout 5 tailscale --socket=/run/ts/ts.sock logout >/dev/null 2>&1 ||
             echo "cp-tunnel: could not log out of the tailnet; Tailscale removes this ephemeral device once it has been offline a while" >&2
     fi
+    # Kernel WireGuard has no process to stop: wg0 carries the earner's
+    # traffic for as long as it exists, so it goes before this run ends.
+    [ "$KIND" != wireguard ] || ip link del wg0 2>/dev/null || true
     # Under set -e a failed kill (the watchdog's trip has already stopped it) would end here.
     [ -z "${TPID:-}" ] || kill "$TPID" 2>/dev/null || true
     [ -f /run/tripped ] && exit 86
@@ -328,6 +453,28 @@ if [ "$KIND" = tailscale ]; then
         [ -n "$INNER_NET" ] || die "no route to the copy's network on $INNER"
         ip rule add to "$INNER_NET" lookup main priority 5200 || die "could not route the copy's replies to its network"
     fi
+elif [ "$KIND" = wireguard ]; then
+    # Never wg-quick: it would run hooks and write resolv.conf. The keys come
+    # from a file that holds keys only (app/vpn_config.py WireGuard.setconf),
+    # and the server's address from proxy_ip, which the worker resolves again
+    # before each start, so a server that moved needs no new file.
+    # Whatever ends this run, wg0 goes with it (leave() and cp-wg-hold do it
+    # too): a WireGuard interface outlives every process in the namespace.
+    trap 'ip link del wg0 2>/dev/null || true' EXIT
+    ip link add wg0 type wireguard 2>/dev/null ||
+        die "this host cannot make a WireGuard interface. Load the wireguard module on the host (modprobe wireguard), or run this copy through a SOCKS5 or HTTP proxy"
+    # wg prints a key it refuses; its message would land in this container's log.
+    wg setconf wg0 "$S/wg_conf" 2>/dev/null || die "wg setconf refused the WireGuard keys"
+    wg set wg0 fwmark "$WG_MARK" peer "$WG_PEER" endpoint "$PROXY_IP:$PROXY_PORT" || die "could not point WireGuard at its server"
+    ip addr add "$WG_ADDRESS" dev wg0
+    # No IPv6 on wg0: the container is created with
+    # net.ipv6.conf.default.disable_ipv6=1, which a new interface takes.
+    ip link set wg0 mtu "$WG_MTU" up
+    ip route replace "$PROXY_IP/32" via "$GW" dev "$DEV"
+    ip route del default
+    ip route add default dev wg0
+    cp-wg-hold &
+    TPID=$!
 else
     ip route replace "$PROXY_IP/32" via "$GW" dev "$DEV"
     ip route del default

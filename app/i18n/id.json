@@ -1431,6 +1431,10 @@
     "text": "Salinan via proxy sedang berhenti.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Kirim daftar sebagai JSON dengan kolom \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Proxy ini sudah mencapai batasnya",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} masih berjalan di {names}. Hapus di sana saja.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Ini bukan kunci pendukung yang valid. Tempel seluruh kunci yang Anda terima.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilot tidak menjalankannya melalui proxy.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale atau VPN WireGuard.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Arsitektur ''{value}'' tidak dikenal: gunakan salah satu dari {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Siapa pun yang melihat frasa pemulihan dapat membelanjakan isi dompet ini. Masukkan kata sandi Anda untuk melihatnya.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} sudah memakai file WireGuard ini. Satu file adalah satu tunnel, dan dua proxy dengan file itu akan saling memutus. Unduh file lain dari penyedia VPN Anda untuk proxy ini.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "Proxy ini punya salinan, dan tunnel-nya memakai file WireGuard saat ini sampai tiap salinan dimulai ulang. Hapus salinannya sebelum memberinya file baru atau tipe lain, atau tambahkan file baru sebagai proxy baru. Nama baru atau pengaturan lain bisa disimpan sekarang.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} tidak bisa berjalan lewat {proxy}: satu file WireGuard adalah satu tunnel, dan tunnel itu sudah dipakai di tempat lain, atau {name} butuh tunnel sendiri. Tambahkan proxy WireGuard kedua untuknya, dengan file lain dari penyedia VPN Anda.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Proxy ini tidak bisa menjadi VPN WireGuard: salinannya berjalan di lebih dari satu tunnel, dan satu file WireGuard adalah satu tunnel. Hapus salinan sampai semuanya berbagi satu box dan tidak ada yang berjalan sendiri, atau tambahkan proxy WireGuard baru.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "VPN ini punya salinan, jadi tes akan memulai tunnel kedua dengan file WireGuard yang sama, dan server VPN hanya menyimpan satu: salinannya akan kehilangan koneksi. Baris tiap salinan menunjukkan jalur keluar yang didapatnya.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Tes VPN ini sedang berjalan. Coba lagi setelah selesai: tunnel lain sekarang akan memakai file WireGuard yang sama, dan server VPN hanya menyimpan satu.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Worker menjawab tanpa cadangan.",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "Worker ini terlalu lama untuk menjalankan satu layanan lebih dari sekali. Perbarui worker terlebih dahulu.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Worker ini terlalu lama untuk VPN WireGuard. Perbarui ke versi terbaru terlebih dahulu.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "URL worker tidak memiliki host",
@@ -3211,10 +3247,6 @@
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dasbor penyedia",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Hapus dari mesin ini",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "Memakai kurs {currency} dari cache — pembaruan terakhir gagal, sehingga angka hasil konversi mungkin sudah tidak terkini.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "diperiksa {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">sumber</a>, diperiksa {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Layanan ini memerlukan UDP, jadi hanya exit node Tailscale yang dapat membawanya. Proxy SOCKS5 atau HTTP tidak bisa.",
-    "source": "104b6eac7d93"
+    "text": "Layanan ini memerlukan UDP, jadi hanya exit node Tailscale atau VPN WireGuard yang dapat membawanya. Proxy SOCKS5 atau HTTP tidak bisa.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -5295,6 +5331,30 @@
     "text": "Masukkan kata sandi Anda untuk melanjutkan.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Tidak dapat membaca kunci pendukung: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Pendukung — terima kasih!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Pendukung — terima kasih, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Kunci dihapus.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Kunci disimpan. Terima kasih atas dukungan Anda.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Kunci yang tersimpan tidak valid. Tempel lagi atau hapus.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {gagal memulai ulang: {error}} stop {gagal menghentikan: {error}} start {gagal memulai: {error}} other {{action} gagal: {error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Kredensial di atas menjalankan layanan. Untuk juga melihat <strong>saldo</strong>-nya di dasbor, tambahkan kredensial pelacakan penghasilan di <a {attrs}>Pengaturan → Pengumpulan penghasilan</a> setelah penerapan. Ini opsional — layanan tetap menghasilkan.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Dasbor",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "Terapkan {name}",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Jenisnya harus socks5, http, atau tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Jenisnya harus socks5, http, tailscale, atau wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Tempel file WireGuard dari penyedia VPN Anda, atau pilih di \"Atau pilih file .conf\".",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub tidak dapat membedakan host dari nama pengguna di baris ini. Tulis sebagai URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Host bukan nama host atau alamat IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Pilih SOCKS5 atau HTTP sebagai jenis untuk baris yang tidak menyebutkan jenisnya.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Proxy https:// tidak didukung. Gunakan alamat SOCKS5 atau HTTP dari penyedia.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Alamat IPv6 tidak didukung, karena terowongan berjalan di IPv4. Gunakan alamat IPv4 atau nama host dari penyedia.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Port tidak ditemukan. Tulis baris sebagai host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Baris ini memiliki kata sandi tetapi tidak memiliki nama pengguna.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Alamat proxy berakhir di port: tidak boleh ada path, query, atau fragment setelahnya.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 tidak didukung. Gunakan alamat SOCKS5 dari penyedia.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Daftar terlalu panjang. Tempel paling banyak {n} karakter sekaligus.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Daftar berisi lebih dari {n} proxy. Tambahkan paling banyak {n} sekaligus.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Jenis proxy tidak dikenal. Gunakan socks5://, socks5h://, atau http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub tidak dapat membaca baris ini. Gunakan host:port, host:port:user:password, user:password@host:port, atau URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Perubahan lain pada terowongan proxy ini dimulai {leftover} detik lalu dan mungkin masih berjalan. Coba lagi dalam beberapa menit.",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "tidak ada tag rilis dalam balasan",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Baris Address berisi alamat yang tidak dapat digunakan (loopback, link-local, multicast, atau broadcast). Gunakan file yang diberikan penyedia VPN Anda.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Baris Endpoint harus berupa nama host atau alamat IPv4, lalu titik dua dan port dari 1 sampai 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive harus off atau jumlah detik dari 0 sampai 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} bukan kunci WireGuard. Kunci terdiri dari 44 karakter base64, diakhiri =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Baris {line} bukan nama bagian atau baris Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU harus berupa angka dari 1280 sampai 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Tempel file WireGuard, atau pilih di \"Atau pilih file .conf\".",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint berupa alamat IPv6. Terowongan berjalan di IPv4: minta file dengan endpoint berupa IPv4 atau nama host kepada penyedia VPN Anda.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Baris Address tidak memiliki alamat IPv4. Terowongan berjalan di IPv4: minta file yang memilikinya kepada penyedia VPN Anda.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs harus mengirim semua lalu lintas melalui terowongan (0.0.0.0/0). File ini hanya mengirim sebagian, sehingga aplikasi penghasil bisa keluar lewat koneksi Anda sendiri.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "File harus memiliki tepat satu bagian [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "File harus memiliki tepat satu bagian [Peer]. Pilih satu server di aplikasi penyedia VPN Anda dan unduh file-nya.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} menjalankan perintah di worker. CashPilotClub tidak menjalankan perintah dari file VPN: hapus baris {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub mengatur {key} sendiri: hapus baris {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "File lebih panjang dari {n} byte. File WireGuard jauh di bawah 1 KB: periksa apakah Anda memilih file yang benar.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "Baris {line} memiliki kunci yang tidak dikenal CashPilotClub, jadi CashPilotClub tidak menebak fungsinya. Hapus baris itu atau minta file WireGuard biasa kepada penyedia VPN Anda.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Baris {line} menyebut bagian yang tidak ada di WireGuard. Hanya [Interface] dan [Peer] yang diizinkan.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Penerapan ini tidak me-mount apa pun di {folder}, tempat node menyimpan dompetnya. Tidak ada yang diterapkan.",
@@ -9807,6 +9987,14 @@
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Satu proxy adalah satu server VPN. CashPilotClub membaca file itu sendiri dan tidak pernah menjalankan perintahnya: file dengan PostUp atau hook lain ditolak, begitu pula file yang hanya mengirim sebagian lalu lintas melalui VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "dipertahankan jika kosong, kecuali server login berubah",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "dipertahankan jika kosong; file baru akan menggantikannya",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Jenis",
@@ -9831,9 +10023,17 @@
     "text": "Meneruskan TCP dan UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Meneruskan TCP dan UDP, terenkripsi sampai server VPN.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Exit node Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "VPN WireGuard",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Server login",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "Pengguna tersimpan.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 melalui VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Tersimpan: server {endpoint}, alamat terowongan {address}, resolver {dns}, MTU {mtu}, kunci server {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "File WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Tempel file .conf yang diberikan penyedia VPN Anda untuk satu server, atau pilih di bawah. File ini disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "File WireGuard tersimpan.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Atau pilih file .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, other {Tambahkan # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, other {# proxy ditambahkan}}. Uji masing-masing sebelum Anda menjalankan salinan melaluinya.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Tempel daftar",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Periksa daftar",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Pemeriksaan",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Jenis",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Jenis untuk baris tanpa jenis",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Sama dengan baris {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Sudah ditambahkan sebagai {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Atau baca dari file",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Satu proxy per baris: URL socks5://, socks5h://, atau http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port, atau host, port, pengguna, dan kata sandi yang dipisahkan koma atau tab. Baris yang diawali # dilewati.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Tempel daftar dari penjual proxy Anda, atau proxies.txt dari alat lain. CashPilotClub memeriksa setiap baris terlebih dahulu dan tidak menambahkan apa pun sampai Anda mengonfirmasi.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "tidak ada",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Tidak ada yang bisa ditambahkan",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Nama",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Setiap proxy diberi nama ini diikuti nomor: isp 1, isp 2. Jika kosong, setiap proxy diberi nama sesuai host dan port-nya.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Siap",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Pengguna dan kata sandi disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "diisi",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Untuk setiap proxy dalam daftar",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} siap, {dup} sudah ada, {bad} perlu diperbaiki.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Beberapa layanan melarang proxy dan VPN dalam ketentuannya. CashPilotClub menolak salinan layanan tersebut, dan meminta Anda menerima risiko akun untuk layanan yang dapat menangguhkan akun Anda.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Tambahkan banyak proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Komputer itu dihapus dari armada di sini dan berhenti melapor. Komputer itu tidak bergabung lagi dengan sendirinya: di komputer itu, buka Pengaturan, pilih Jalankan semuanya di sini, lalu Gabung ke CashPilot saya.",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilot tanpa biaya bagi Anda. Setiap penyedia dengan tautan rujukan juga memiliki tautan biasa di sebelahnya.",
-    "source": "c3767ade47c9"
+    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilot tanpa biaya bagi Anda.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Nilai {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Alat pajak kripto untuk file ini, sebagian dengan diskon: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Alat &amp; diskon</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Alat pajak kripto untuk file ini: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (diskon 10% dengan kode <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (diskon 10% dengan kode <code>G962413</code>) dan <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">lainnya</a>. Tautan referal: CashPilotClub mendapat komisi dari paket berbayar, tanpa biaya tambahan bagi Anda.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Setiap layanan di katalog, mesin yang menjalankannya, dan alamat tujuan pembayarannya. <em>Berjalan di</em> berasal dari laporan masing-masing mesin, bukan dari apa yang pernah diterapkan CashPilot. Alamat dibaca dari spesifikasi yang <em>benar-benar dipakai</em> saat setiap mesin diterapkan, atau dari kontainer yang berjalan jika alamat diatur di dalamnya, jadi yang Anda lihat di sini adalah yang benar-benar dipakai mesin Anda. Layanan yang belum Anda terapkan dilipat di bagian bawah: saat yang tepat untuk mengetahui bahwa sebuah layanan memerlukan dompet adalah <em>sebelum</em> Anda menerapkannya.",
@@ -12095,6 +12419,10 @@
     "text": "pengguna",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "File WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "pagar LAN di host ini belum lengkap, jadi node tetap berhenti sampai worker memulihkannya",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Gunakan tautan biasa",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Buka situs penyedia tanpa kode referral",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "Referensi API",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "Versi yang dijalankan setiap server, dan tombol yang memperbaruinya untuk Anda.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Suka CashPilotClub? Dukung lewat <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> atau <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Jika Anda mendukung CashPilotClub, tempel kunci yang Anda terima di sini. Kunci ini hanya menambahkan tanda terima kasih di halaman ini. Tidak ada di CashPilotClub yang terkunci tanpanya, dan server ini memeriksanya secara offline.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Kunci Anda",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Hapus kunci",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Simpan kunci",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Kunci pendukung",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Tentang dan pembaruan",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Layanan ini mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Layanan ini mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale atau VPN WireGuard.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Volume salinan via proxy harus miliknya sendiri (bernama …-p{proxy_id}), tidak pernah milik layanan langsung",

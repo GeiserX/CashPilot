@@ -39,8 +39,7 @@ host's mining policy.
 
 SRBMiner-Multi keeps 1% of hashing time on `autolykos2` as its miner fee. See
 the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md).
-Kryptex lists a separate 1% Ergo PPS+ pool fee. See the
-[Ergo pool configuration and fees](https://pool.kryptex.com/en/erg).
+Kryptex lists a separate 1% Ergo PPS+ pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-ergo) records where Kryptex states it.
 
 Check your earned balance in Kryptex. From **Request payment**, choose a payout
 method and then confirm the request by email. Bitcoin Lightning starts at

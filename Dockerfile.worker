@@ -103,6 +103,8 @@ COPY app/owner_migrate.py ./app/
 COPY app/lan_fence.py ./app/
 # Proxied copies: the tunnel sidecar and the earner inside it (docs/proxies.md).
 COPY app/proxy_tunnel.py ./app/
+# A WireGuard proxy's file, read again here: the worker trusts no shape from the UI.
+COPY app/vpn_config.py ./app/
 # Activity: per-container socket tables and counters, read by a short-lived
 # probe in each earner's network namespace (docs/activity.md).
 COPY app/activity.py ./app/

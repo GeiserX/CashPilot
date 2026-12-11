@@ -2030,6 +2030,16 @@ a.svc-name:hover { text-decoration: underline; }
 .badge-unknown, .badge-available, .badge-category, .badge-residential, .badge-docker { color: var(--text-muted); background: none; }
 .badge-external { color: var(--text-secondary); background: none; }
 .badge-warning { color: var(--warning); background: none; }
+/* A pasted list's check column holds a sentence when a line is refused. */
+.import-table .badge { white-space: normal; }
+/* .form-input fixes a 30px height; the list needs its rows. */
+#proxy-import-text { width: 100%; height: auto; padding: 8px; resize: vertical; }
+/* Wide screens: the short columns never break mid-word; the check wraps instead. */
+@media (min-width: 769px) {
+  .import-table td:not(:last-child) { white-space: nowrap; overflow-wrap: normal; }
+}
+/* .form-input fixes a 30px height; a WireGuard file needs its rows. */
+#proxy-wgconf { width: 100%; height: auto; padding: 8px; resize: vertical; font-size: var(--fs-2); }
 /* Two words that may wrap: kept on one line they widen a 320 px catalog table. */
 .badge-third-party { margin-left: 6px; font-weight: 600; white-space: normal; }
 .third-party-ack { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--radius); font-size: 0.85rem; }
@@ -3108,6 +3118,10 @@ body.gate { display: flex; flex-direction: column; }
 .about-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-color); margin-bottom: 4px; }
 .about-grid > div { padding: 8px 12px; border-right: 1px solid var(--border-color); min-width: 0; }
 .about-grid > div:last-child { border-right: none; }
+/* Settings > About: the optional supporter key's thank-you mark (app/supporter_key.py). */
+.supporter-mark { margin: 8px 0 0; color: var(--success); font-size: var(--fs-2); }
+.supporter-key-input { width: 100%; font-family: var(--font-mono, monospace); font-size: var(--fs-2); margin-bottom: 8px; resize: vertical; }
+#supporter-key-remove[hidden] { display: none; }
 .about-k { font-size: var(--fs-1); color: var(--text-muted); }
 .about-v { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--text-primary); margin-top: 2px; overflow-wrap: anywhere; }
 #key-status { overflow-wrap: anywhere; }

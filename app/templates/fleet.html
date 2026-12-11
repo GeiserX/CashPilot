@@ -86,6 +86,7 @@
       <span class="block-meta">{{ t('fleet.proxies.meta_html') }}</span>
       <button class="btn btn-link explain-show" type="button" id="copy-explain-show" aria-controls="copy-explain" aria-expanded="false" hidden>{{ t('fleet.copy.explain.show') }}</button>
       <button class="btn btn-ghost btn-sm" type="button" id="proxy-add-open">{{ t('fleet.proxy.add_button') }}</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="proxy-import-open">{{ t('fleet.proxy_import.button') }}</button>
     </span>
   </div>
 
@@ -110,10 +111,11 @@
               <div><label class="form-label" for="proxy-name">{{ t('fleet.proxy.name') }}</label><input class="form-input" id="proxy-name" required maxlength="80"></div>
               <div><label class="form-label" for="proxy-kind">{{ t('fleet.proxy.kind') }}</label>
                 <select class="form-input" id="proxy-kind" aria-describedby="proxy-kind-help">
-                  <option value="socks5">SOCKS5</option><option value="http">HTTP CONNECT</option><option value="tailscale">{{ t('fleet.proxy.kind_tailscale') }}</option>
+                  <option value="socks5">SOCKS5</option><option value="http">HTTP CONNECT</option><option value="tailscale">{{ t('fleet.proxy.kind_tailscale') }}</option><option value="wireguard">{{ t('fleet.proxy.kind_wireguard') }}</option>
                 </select>
                 <p class="form-hint proxy-net" id="proxy-kind-help">{{ t('fleet.proxy.kind_help.net') }}</p>
-                <p class="form-hint proxy-ts" id="proxy-kind-help-ts" style="display:none;">{{ t('fleet.proxy.kind_help.tailscale') }}</p></div>
+                <p class="form-hint proxy-ts" id="proxy-kind-help-ts" style="display:none;">{{ t('fleet.proxy.kind_help.tailscale') }}</p>
+                <p class="form-hint proxy-wg" id="proxy-kind-help-wg" style="display:none;">{{ t('fleet.proxy.kind_help.wireguard') }}</p></div>
             </div>
           </fieldset>
           <fieldset class="fs"><legend>{{ t('fleet.proxy.fs.connection') }}</legend>
@@ -127,6 +129,11 @@
               <div class="proxy-ts span-2" style="display:none;"><label class="form-label" for="proxy-authkey">{{ t('fleet.proxy.authkey') }} <span class="stored" id="proxy-authkey-stored" hidden>{{ t('fleet.proxy.authkey_stored') }}</span></label><input class="form-input" id="proxy-authkey" type="password"></div>
               <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-exitnode">{{ t('fleet.proxy.exitnode') }}</label><input class="form-input" id="proxy-exitnode" placeholder="{{ t('fleet.proxy.exitnode_hint') }}"></div>
               <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-login">{{ t('fleet.proxy.login') }}</label><input class="form-input" id="proxy-login" placeholder="{{ t('fleet.proxy.login_hint') }}"></div>
+              <div class="proxy-wg span-2" style="display:none;"><label class="form-label" for="proxy-wgconf">{{ t('fleet.proxy.wgconf') }} <span class="stored" id="proxy-wgconf-stored" hidden>{{ t('fleet.proxy.wgconf_stored') }}</span></label>
+                <textarea class="form-input mono" id="proxy-wgconf" rows="7" spellcheck="false" autocapitalize="off" aria-describedby="proxy-wgconf-hint"></textarea>
+                <p class="form-hint" id="proxy-wgconf-hint">{{ t('fleet.proxy.wgconf_hint') }}</p>
+                <p class="form-hint" id="proxy-wg-summary" hidden></p></div>
+              <div class="proxy-wg span-2" style="display:none;"><label class="form-label" for="proxy-wgfile">{{ t('fleet.proxy.wgfile') }}</label><input class="form-input" id="proxy-wgfile" type="file" accept=".conf,text/plain"></div>
             </div>
           </fieldset>
           <fieldset class="fs"><legend>{{ t('fleet.proxy.fs.traffic') }}</legend>
@@ -143,11 +150,44 @@
           <dt class="proxy-net">{{ t('fleet.proxy.help.net_title') }}</dt><dd class="proxy-net">{{ t('fleet.proxy.help.net') }}</dd>
           <dt class="proxy-net">{{ t('fleet.proxy.help.stored_title') }}</dt><dd class="proxy-net">{{ t('fleet.proxy.help.stored') }}</dd>
           <dt class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.tailscale_title') }}</dt><dd class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.tailscale') }}</dd>
+          <dt class="proxy-wg" style="display:none;">{{ t('fleet.proxy.help.wireguard_title') }}</dt><dd class="proxy-wg" style="display:none;">{{ t('fleet.proxy.help.wireguard') }}</dd>
           <dt class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.own_box_title') }}</dt><dd class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.own_box') }}</dd>
           <dt>{{ t('fleet.proxy.help.rotating_title') }}</dt><dd>{{ t('fleet.proxy.help.rotating') }}</dd>
           <dt>{{ t('fleet.proxy.help.cap_title') }}</dt><dd>{{ t('fleet.proxy.help.cap') }}</dd>
         </dl>
       </div>
+    </div>
+  </details>
+
+  {# Many proxies at once (app/proxy_import.py). The list is read in the
+     browser and sent as text; the answer never holds a user or a password,
+     so the preview shows only whether each line has one. #}
+  <details class="add-worker" id="proxy-import-box">
+    <summary>{{ t('fleet.proxy_import.title') }}</summary>
+    <div class="add-worker-body wide">
+      <p class="add-worker-text">{{ t('fleet.proxy_import.lead') }}</p>
+      <form id="proxy-import-form" autocomplete="off">
+        <label class="form-label" for="proxy-import-text">{{ t('fleet.proxy_import.text') }}</label>
+        <textarea class="form-input mono" id="proxy-import-text" rows="8" spellcheck="false" placeholder="socks5://user:password@gate.example.net:7000&#10;203.0.113.20:8080:user:password" aria-describedby="proxy-import-help"></textarea>
+        <p class="form-hint" id="proxy-import-help">{{ t('fleet.proxy_import.help') }}</p>
+        <div class="form-grid">
+          <div><label class="form-label" for="proxy-import-file">{{ t('fleet.proxy_import.file') }}</label><input class="form-input" id="proxy-import-file" type="file" accept=".txt,.csv,text/plain"></div>
+          <div><label class="form-label" for="proxy-import-kind">{{ t('fleet.proxy_import.default_kind') }}</label>
+            <select class="form-input" id="proxy-import-kind"><option value="socks5">SOCKS5</option><option value="http">HTTP CONNECT</option></select></div>
+          <div><label class="form-label" for="proxy-import-prefix">{{ t('fleet.proxy_import.prefix') }}</label><input class="form-input" id="proxy-import-prefix" maxlength="60" aria-describedby="proxy-import-prefix-hint">
+            <p class="form-hint" id="proxy-import-prefix-hint">{{ t('fleet.proxy_import.prefix_hint') }}</p></div>
+        </div>
+        <fieldset class="fs"><legend>{{ t('fleet.proxy_import.shared') }}</legend>
+          <div class="form-grid">
+            <div><label class="form-label" for="proxy-import-cap">{{ t('fleet.proxy.cap') }}</label><input class="form-input" id="proxy-import-cap" type="number" min="0" step="0.1" placeholder="{{ t('fleet.proxy.cap_none') }}"></div>
+            <div><label class="form-label" for="proxy-import-pct">{{ t('fleet.proxy.pct') }}</label><input class="form-input" id="proxy-import-pct" type="number" min="10" max="100" value="90"></div>
+            <div><label class="form-label" for="proxy-import-reset">{{ t('fleet.proxy.reset') }}</label><input class="form-input" id="proxy-import-reset" type="number" min="1" max="28" placeholder="{{ t('fleet.proxy.reset_hand') }}"></div>
+            <div class="field-check"><label class="check" for="proxy-import-rotating"><input type="checkbox" id="proxy-import-rotating"> {{ t('fleet.proxy.rotating') }}</label></div>
+          </div>
+        </fieldset>
+        <div class="form-actions"><button class="btn btn-ghost" type="submit">{{ t('fleet.proxy_import.check') }}</button></div>
+      </form>
+      <div id="proxy-import-preview" aria-live="polite"></div>
     </div>
   </details>
 
@@ -2164,8 +2204,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   // The boxes that can run copies: a worker with the tunnel feature (not a phone).
-  function copyBoxes() {
-    return _workers.filter((w) => (w.system_info && (w.system_info.features || []).includes('proxy_tunnel')));
+  // A WireGuard proxy needs a worker that knows the kind (proxy_wireguard).
+  function copyBoxes(kind) {
+    const need = kind === 'wireguard' ? ['proxy_tunnel', 'proxy_wireguard'] : ['proxy_tunnel'];
+    return _workers.filter((w) => { const f = (w.system_info && w.system_info.features) || []; return need.every((x) => f.includes(x)); });
   }
 
   function capLine(p) {
@@ -2266,7 +2308,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   function proxyCard(p) {
-    const target = p.kind === 'tailscale' ? esc(t('fleet.proxy.tailscale_exit', { node: p.exit_node })) : `${esc(p.kind)} ${esc(p.host)}:${esc(p.port)}`;
+    const target = p.kind === 'tailscale' ? esc(t('fleet.proxy.tailscale_exit', { node: p.exit_node }))
+      : p.kind === 'wireguard' ? esc(t('fleet.proxy.wireguard_server', { server: `${p.host}:${p.port}` }))
+      : `${esc(p.kind)} ${esc(p.host)}:${esc(p.port)}`;
     const ipq = p.ip_quality && p.ip_quality.ip_type && p.ip_quality.ip_type !== 'unknown'
       ? ` <span class="flag${p.ip_quality.quality === 'poor' ? ' flag-warn' : ''}">${esc(p.ip_quality.ip_type)}</span>` : '';
     const exit = p.last_exit_ip ? `<span class="px-v">${exitText(p.last_exit_ip, p.last_country)}${p.rotating ? esc(t('fleet.proxy.rotating_suffix')) : ''}${ipq}</span>`
@@ -2280,7 +2324,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const meter = capMeter(p);
     const reset = p.cap.enabled || p.cap.capped_at
       ? `<button class="btn btn-ghost btn-sm" type="button" data-proxy="${p.id}" data-act="reset" aria-label="${esc(t('fleet.proxy.action_label', { action: t('fleet.proxy.reset_usage'), proxy: p.name }))}">${t('fleet.proxy.reset_usage')}</button>` : '';
-    const boxes = copyBoxes();
+    const boxes = copyBoxes(p.kind);
     const testOn = _testOn[p.id];
     const options = boxes.map((w) => `<option value="${w.id}"${String(w.id) === testOn ? ' selected' : ''}>${esc(w.name)}</option>`).join('')
       || `<option value="">${t('fleet.proxy.default_box')}</option>`;
@@ -2406,15 +2450,21 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   function fillCopyForm() {
-    const ws = document.getElementById('copy-worker');
     const ps = document.getElementById('copy-proxy');
-    const keep = ws.value;
-    ws.innerHTML = copyBoxes().map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('') || `<option value="">${t('fleet.copy.no_box')}</option>`;
-    if (keep && [...ws.options].some((o) => o.value === keep)) ws.value = keep;
     // The 60 s refresh keeps what the owner chose (and fillNeeds their ticks).
     const keepProxy = ps.value;
     ps.innerHTML = _proxies.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     if (keepProxy && _proxies.some((p) => String(p.id) === keepProxy)) ps.value = keepProxy;
+    fillCopyWorkers();
+  }
+
+  // The boxes that can run the chosen proxy: a WireGuard one needs a newer worker.
+  function fillCopyWorkers() {
+    const ws = document.getElementById('copy-worker');
+    const proxy = _proxies.find((p) => String(p.id) === document.getElementById('copy-proxy').value);
+    const keep = ws.value;
+    ws.innerHTML = copyBoxes(proxy && proxy.kind).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('') || `<option value="">${t('fleet.copy.no_box')}</option>`;
+    if (keep && [...ws.options].some((o) => o.value === keep)) ws.value = keep;
     fillSlugs();
   }
 
@@ -2629,10 +2679,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   function showKind() {
-    const ts = document.getElementById('proxy-kind').value === 'tailscale';
-    document.querySelectorAll('#proxy-form-box .proxy-ts').forEach((el) => { el.style.display = ts ? '' : 'none'; });
-    document.querySelectorAll('#proxy-form-box .proxy-net').forEach((el) => { el.style.display = ts ? 'none' : ''; });
-    document.getElementById('proxy-kind').setAttribute('aria-describedby', ts ? 'proxy-kind-help-ts' : 'proxy-kind-help');
+    const kind = document.getElementById('proxy-kind').value;
+    const group = kind === 'tailscale' ? 'ts' : kind === 'wireguard' ? 'wg' : 'net';
+    ['net', 'ts', 'wg'].forEach((g) => {
+      document.querySelectorAll(`#proxy-form-box .proxy-${g}`).forEach((el) => { el.style.display = g === group ? '' : 'none'; });
+    });
+    document.getElementById('proxy-kind').setAttribute('aria-describedby', group === 'net' ? 'proxy-kind-help' : `proxy-kind-help-${group}`);
   }
 
   // Opens a form block and brings it into view.
@@ -2642,23 +2694,33 @@ CASHPILOT_WORKER_NAME=server-name</code>
     el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
+  // Raised each time the form is filled for a proxy, the WireGuard text is
+  // edited or another file is picked, so a file still being read never lands
+  // over what came after it: the next proxy's form, a paste or a newer file.
+  let _editRev = 0;
   function editForm(p) {
+    _editRev += 1;
     const f = (id, v) => { document.getElementById(id).value = v == null ? '' : v; };
     f('proxy-id', p ? p.id : '');
     f('proxy-name', p ? p.name : '');
     f('proxy-kind', p ? p.kind : 'socks5');
     f('proxy-host', p ? p.host : '');
     f('proxy-port', p && p.port ? p.port : '');
-    ['proxy-username', 'proxy-password', 'proxy-authkey'].forEach((id) => f(id, ''));
+    ['proxy-username', 'proxy-password', 'proxy-authkey', 'proxy-wgconf', 'proxy-wgfile'].forEach((id) => f(id, ''));
     ['proxy-clear-username', 'proxy-clear-password'].forEach((id) => { document.getElementById(id).checked = false; });
     // "Kept if empty" holds only for a secret that is stored: a new proxy has none.
     const stored = (p && p.secrets) || {};
-    const kept = {username: t('fleet.proxy.kept_host'), password: t('fleet.proxy.kept_host'), auth_key: t('fleet.proxy.kept_login')};
-    [['proxy-username', 'username'], ['proxy-password', 'password'], ['proxy-authkey', 'auth_key']].forEach(([id, field]) => {
+    const kept = {username: t('fleet.proxy.kept_host'), password: t('fleet.proxy.kept_host'), auth_key: t('fleet.proxy.kept_login'), wg_config: t('fleet.proxy.kept_wg')};
+    [['proxy-username', 'username'], ['proxy-password', 'password'], ['proxy-authkey', 'auth_key'], ['proxy-wgconf', 'wg_config']].forEach(([id, field]) => {
       document.getElementById(id).placeholder = stored[field] ? kept[field] : '';
       document.getElementById(`${id}-stored`).hidden = !stored[field];
     });
     document.querySelectorAll('#proxy-form .proxy-clear').forEach((el) => { el.hidden = !p; });
+    // What tells two WireGuard files apart; never a key (proxies.public_view).
+    const wg = p && p.wg;
+    const summary = document.getElementById('proxy-wg-summary');
+    summary.hidden = !wg;
+    summary.textContent = wg ? t('fleet.proxy.wg_summary', { endpoint: wg.endpoint, address: wg.address, dns: wg.dns || t('fleet.proxy.wg_no_dns'), mtu: wg.mtu, peer: wg.peer }) : '';
     f('proxy-exitnode', p ? p.exit_node : '');
     f('proxy-login', p ? p.login_server : '');
     f('proxy-cap', p && p.cap.cap_bytes ? p.cap.cap_bytes / 1e9 : '');
@@ -2671,10 +2733,21 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   document.getElementById('proxy-kind').addEventListener('change', showKind);
+  document.getElementById('proxy-wgfile').addEventListener('change', async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    // Read here and sent as text with the form; never uploaded as a file.
+    const rev = ++_editRev;
+    const text = await file.text();
+    if (rev !== _editRev) return;
+    ev.target.value = '';
+    document.getElementById('proxy-wgconf').value = text;
+  });
+  document.getElementById('proxy-wgconf').addEventListener('input', () => { _editRev += 1; });
   document.getElementById('copy-worker').addEventListener('change', fillSlugs);
   document.getElementById('copy-slug').addEventListener('change', fillNeeds);
   // Another proxy changes which services already have a copy through it.
-  document.getElementById('copy-proxy').addEventListener('change', fillSlugs);
+  document.getElementById('copy-proxy').addEventListener('change', fillCopyWorkers);
   document.getElementById('copy-needs').addEventListener('change', (ev) => { if (ev.target.matches('input[data-ack]')) syncTicks(); });
   document.getElementById('copy-explain-hide').addEventListener('click', () => setExplainHidden(true));
   ['copy-explain-show', 'copy-explain-show-lead'].forEach((id) => document.getElementById(id).addEventListener('click', () => setExplainHidden(false)));
@@ -2684,6 +2757,109 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (ev.target.dataset.testOn) _testOn[ev.target.dataset.testOn] = ev.target.value;
   });
 
+  // Paste a list: Check asks for a dry run, Add sends the body it checked for
+  // real. The server reads that list again on Add, so what is added is what
+  // was shown. Any change to the form takes the preview away, and raises the
+  // form's revision: an answer for an older revision is dropped.
+  let _importChecked = null;
+  let _importRev = 0;
+  function clearImport() {
+    _importRev += 1;
+    _importChecked = null;
+    document.getElementById('proxy-import-preview').innerHTML = '';
+  }
+  function importBody(dryRun) {
+    const v = (id) => document.getElementById(id).value;
+    const body = {
+      text: v('proxy-import-text'), default_kind: v('proxy-import-kind'), name_prefix: v('proxy-import-prefix'),
+      rotating: document.getElementById('proxy-import-rotating').checked,
+      cap_threshold_pct: v('proxy-import-pct'), dry_run: dryRun,
+    };
+    if (v('proxy-import-cap')) body.cap_gb = v('proxy-import-cap');
+    if (v('proxy-import-reset')) body.reset_day = v('proxy-import-reset');
+    return body;
+  }
+
+  function importCheck(line) {
+    if (line.error) return `<span class="badge badge-error">${esc(line.error)}</span>`;
+    if (line.duplicate_of_line) return `<span class="badge badge-warning">${esc(t('fleet.proxy_import.dup_line', { line: line.duplicate_of_line }))}</span>`;
+    if (line.duplicate_of_proxy) {
+      const p = _proxies.find((x) => x.id === line.duplicate_of_proxy);
+      return `<span class="badge badge-warning">${esc(t('fleet.proxy_import.dup_proxy', { name: p ? p.name : `#${line.duplicate_of_proxy}` }))}</span>`;
+    }
+    return `<span class="badge badge-running">${esc(t('fleet.proxy_import.ready'))}</span>`;
+  }
+
+  function renderImport(out) {
+    const box = document.getElementById('proxy-import-preview');
+    const set = (v) => esc(v ? t('fleet.proxy_import.set') : t('fleet.proxy_import.none'));
+    // data-label: the stacked phone layout shows each cell's column name.
+    const col = {
+      type: esc(t('fleet.proxy_import.col.type')), host: esc(t('fleet.proxy.host')), port: esc(t('fleet.proxy.port')),
+      user: esc(t('fleet.proxy.user')), password: esc(t('fleet.proxy.password')), check: esc(t('fleet.proxy_import.col.check')),
+    };
+    const rows = out.lines.map((x) => `<tr><td data-label="#">${x.line}</td><td data-label="${col.type}">${esc(x.kind ? x.kind.toUpperCase() : '')}</td><td class="mono" data-label="${col.host}">${esc(x.host)}</td><td data-label="${col.port}">${x.port || ''}</td><td data-label="${col.user}">${set(x.has_user)}</td><td data-label="${col.password}">${set(x.has_password)}</td><td data-label="${col.check}">${importCheck(x)}</td></tr>`).join('');
+    const c = out.counts;
+    box.innerHTML = `
+      <p class="form-hint">${esc(t('fleet.proxy_import.summary', { ok: c.ok, dup: c.duplicate, bad: c.error }))}</p>
+      <div class="table-scroll"><table class="fleet-table tidy import-table">
+        <thead><tr><th scope="col">#</th><th scope="col">${esc(t('fleet.proxy_import.col.type'))}</th><th scope="col">${esc(t('fleet.proxy.host'))}</th><th scope="col">${esc(t('fleet.proxy.port'))}</th><th scope="col">${esc(t('fleet.proxy.user'))}</th><th scope="col">${esc(t('fleet.proxy.password'))}</th><th scope="col">${esc(t('fleet.proxy_import.col.check'))}</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <p class="form-hint">${esc(t('fleet.proxy_import.secrets_note'))} ${esc(t('fleet.proxy_import.terms_note'))}</p>
+      <div class="form-actions"><button class="btn btn-primary" type="button" id="proxy-import-add"${c.ok ? '' : ' disabled'}>${esc(c.ok ? t('fleet.proxy_import.add', { n: c.ok }) : t('fleet.proxy_import.nothing'))}</button></div>`;
+  }
+
+  document.getElementById('proxy-import-open').addEventListener('click', () => reveal('proxy-import-box'));
+  document.getElementById('proxy-import-file').addEventListener('change', async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    // Read here, never uploaded as a file: the server takes the text only.
+    document.getElementById('proxy-import-text').value = await file.text();
+    ev.target.value = '';
+    clearImport();
+  });
+  for (const type of ['input', 'change']) {
+    document.getElementById('proxy-import-form').addEventListener(type, (ev) => {
+      if (ev.target.id !== 'proxy-import-file') clearImport();
+    });
+  }
+  document.getElementById('proxy-import-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    // A new Check makes any earlier one still on its way stale too.
+    clearImport();
+    const rev = _importRev;
+    const body = importBody(true);
+    try {
+      const out = await CP.api('/api/proxies/import', {method: 'POST', body});
+      if (rev !== _importRev) return;
+      renderImport(out);
+      _importChecked = body;
+    } catch (err) {
+      if (rev === _importRev) CP.toast(err.message, 'error');
+    }
+  });
+  document.getElementById('proxy-import-preview').addEventListener('click', async (ev) => {
+    const button = ev.target.closest('#proxy-import-add');
+    if (!button || !_importChecked || button.disabled) return;
+    // Disabled until the answer comes, so a double click adds the list once.
+    button.disabled = true;
+    const rev = _importRev;
+    try {
+      const out = await CP.api('/api/proxies/import', {method: 'POST', body: {..._importChecked, dry_run: false}});
+      CP.toast(t('fleet.proxy_import.added', { n: out.counts.added }), 'success');
+      // Text typed or pasted while Add ran is the owner's next list: kept.
+      if (rev === _importRev) {
+        document.getElementById('proxy-import-text').value = '';
+        clearImport();
+        document.getElementById('proxy-import-box').open = false;
+      }
+      load();
+    } catch (err) {
+      button.disabled = false;
+      CP.toast(err.message, 'error');
+    }
+  });
+
   document.getElementById('proxy-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const v = (id) => document.getElementById(id).value;
@@ -2691,7 +2867,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const body = {
       name: v('proxy-name'), kind: v('proxy-kind'), host: v('proxy-host'), port: v('proxy-port'),
       username: v('proxy-username'), password: v('proxy-password'), auth_key: v('proxy-authkey'),
-      exit_node: v('proxy-exitnode'), login_server: v('proxy-login'),
+      exit_node: v('proxy-exitnode'), login_server: v('proxy-login'), wg_config: v('proxy-wgconf'),
       cap_gb: v('proxy-cap'), cap_threshold_pct: v('proxy-pct'), reset_day: v('proxy-reset'),
       rotating: document.getElementById('proxy-rotating').checked,
       clear_username: document.getElementById('proxy-clear-username').checked,
@@ -2731,7 +2907,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (btn.dataset.act === 'add-proxy') { editForm(null); reveal('proxy-form-box'); return; }
     if (btn.dataset.act === 'add-copy') {
       document.getElementById('copy-proxy').value = btn.dataset.proxy;
-      fillSlugs();
+      fillCopyWorkers();
       reveal('proxy-copy-box');
       return;
     }

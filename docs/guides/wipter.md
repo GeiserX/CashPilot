@@ -2,13 +2,13 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [wipter.com](https://wipter.com/register?via=FB1373FBDA)
+> **Website:** [Wipter](https://wipter.com/register?via=FB1373FBDA)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ## Description
 
-Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and Android. It claims to pay up to $1/GB of shared bandwidth with a minimum payout threshold of $20. The platform operates similarly to traditional bandwidth sharing apps, routing legitimate traffic through residential connections.
+Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and Android. The platform operates similarly to traditional bandwidth sharing apps, routing legitimate traffic through residential connections.
 
 ## Earning Estimates
 
@@ -20,7 +20,7 @@ Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and And
 | Payout frequency | On request |
 | Payment methods | Crypto (USDT on BEP20) |
 
-> Claims up to $1/GB but real-world earnings are lower. Minimum payout $20. Earnings vary heavily by location and demand.
+> Minimum payout $20. Earnings vary heavily by location and demand.
 
 ## Requirements
 
@@ -42,7 +42,7 @@ Sign up at [Wipter](https://wipter.com/register?via=FB1373FBDA).
 
 ### 2. Install the app
 
-Create the account with the link in step 1 before you open the app. Download the Wipter app for Windows, macOS, Linux or Android from [wipter.com](https://wipter.com), and sign in with your account. The app shares your bandwidth while it runs.
+Create the account with the link in step 1 before you open the app. Use **Download** on the Wipter website to get the app for Windows, macOS, Linux or Android. Then sign in with your account. The app shares your bandwidth while it runs.
 
 ### 3. CashPilot
 

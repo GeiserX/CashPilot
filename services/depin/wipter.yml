@@ -5,10 +5,9 @@ status: active
 website: https://wipter.com
 description: >
   Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and
-  Android. It claims to pay up to $1/GB of shared bandwidth with a minimum payout
-  threshold of $20. The platform operates similarly to traditional bandwidth
+  Android. The platform operates similarly to traditional bandwidth
   sharing apps, routing legitimate traffic through residential connections.
-short_description: Bandwidth sharing - claims up to $1/GB, min payout $20
+short_description: Bandwidth sharing - min payout $20
 
 referral:
   signup_url: "https://wipter.com/register?via=FB1373FBDA"
@@ -44,7 +43,7 @@ earnings:
   monthly_high: 10
   currency: USD
   per: "device"
-  notes: "Claims up to $1/GB but real-world earnings are lower. Minimum payout $20. Earnings vary heavily by location and demand."
+  notes: "Minimum payout $20. Earnings vary heavily by location and demand."
 
 cashout:
   method: manual

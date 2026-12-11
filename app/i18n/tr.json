@@ -1431,6 +1431,10 @@
     "text": "Proxy kopyası durdurulmuş durumda.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Listeyi \"text\" alanı olan bir JSON olarak gönderin.",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Bu proxy sınırına ulaştı",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} hâlâ {names} üzerinde çalışıyor. Bunun yerine oradan kaldırın.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Bu geçerli bir destekçi anahtarı değil. Size gönderilen anahtarın tamamını yapıştırın.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "{name} hizmetinin koşulları, onu Docker'da, bir sanal makinede veya bir barındırma hizmetinde çalıştırmayı yasaklar; bu yüzden CashPilot onu bir proxy üzerinden çalıştırmaz.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} hizmeti trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü kullanın.",
-    "source": "a29d1e7f242c"
+    "text": "{name} hizmeti trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü veya bir WireGuard VPN kullanın.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Bilinmeyen mimari “{value}”: şunlardan birini kullanın: {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Kurtarma ifadesini gören herkes bu cüzdandaki parayı harcayabilir. Görmek için parolanızı girin.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} bu WireGuard dosyasına zaten sahip. Bir dosya bir tüneldir ve bu dosyayla iki proxy birbirinin bağlantısını koparır. Bu proxy için VPN sağlayıcınızdan başka bir dosya indirin.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "Bu proxy'nin kopyaları var ve tünelleri her biri yeniden başlayana kadar mevcut WireGuard dosyasını kullanıyor. Ona yeni bir dosya veya başka bir tür vermeden önce kopyalarını kaldırın ya da yeni dosyayı yeni bir proxy olarak ekleyin. Yeni bir ad veya diğer ayarlar şimdi kaydedilebilir.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name}, {proxy} üzerinden çalışamaz: bir WireGuard dosyası bir tüneldir ve bu tünel zaten başka yerde kullanılıyor ya da {name} kendi tünelini istiyor. Bunun için VPN sağlayıcınızdan başka bir dosyayla ikinci bir WireGuard proxy ekleyin.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Bu proxy WireGuard VPN olamaz: kopyaları birden fazla tünelde çalışıyor ve bir WireGuard dosyası bir tüneldir. Kopyalar tek bir kutuyu paylaşana ve hiçbiri tek başına çalışmayana kadar kopya kaldırın ya da yeni bir WireGuard proxy ekleyin.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Bu VPN'in kopyaları var; bir test aynı WireGuard dosyasıyla ikinci bir tünel başlatır ve VPN sunucusu yalnızca birini tutar: kopyalar bağlantılarını kaybeder. Her kopyanın satırı aldığı çıkışı gösterir.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Bu VPN'in testi sürüyor. Bittiğinde tekrar deneyin: şimdi başka bir tünel aynı WireGuard dosyasını kullanır ve VPN sunucusu yalnızca birini tutar.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Worker yedek olmadan yanıt verdi.",
@@ -1850,6 +1882,10 @@
   "api.worker_too_old_run_service": {
     "text": "Bu worker bir hizmeti birden fazla kez çalıştırmak için çok eski. Önce worker'ı güncelleyin.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Bu worker bir WireGuard VPN için çok eski. Önce onu en son sürüme güncelleyin.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "Worker URL'sinde ana bilgisayar yok",
@@ -3211,10 +3247,6 @@
     "text": "{methods} (min. {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Sağlayıcı panosu",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Bu makineden kaldır",
     "source": "b28ddc016f02"
@@ -4359,6 +4391,10 @@
     "text": "Önbelleğe alınmış {currency} döviz kurları kullanılıyor — son yenileme başarısız oldu, bu yüzden dönüştürülen rakamlar güncel olmayabilir.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "{date} tarihinde kontrol edildi",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">kaynak</a>, {date} tarihinde kontrol edildi",
     "source": "5b1efa632ea7"
@@ -4632,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "UDP gerektirir, bu yüzden onu yalnızca bir Tailscale çıkış düğümü taşıyabilir. Bir SOCKS5 veya HTTP proxy'si taşıyamaz.",
-    "source": "104b6eac7d93"
+    "text": "UDP gerektirir, bu yüzden onu yalnızca bir Tailscale çıkış düğümü veya bir WireGuard VPN taşıyabilir. Bir SOCKS5 veya HTTP proxy'si taşıyamaz.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "proxy üzerinden",
@@ -5295,6 +5331,30 @@
     "text": "Devam etmek için parolanızı girin.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Destekçi anahtarı okunamadı: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Destekçi — teşekkürler!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Destekçi — teşekkürler, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Anahtar kaldırıldı.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Anahtar kaydedildi. Desteğiniz için teşekkürler.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Kayıtlı anahtar geçerli değil. Yeniden yapıştırın veya kaldırın.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {yeniden başlatma başarısız oldu: {error}} stop {durdurma başarısız oldu: {error}} start {başlatma başarısız oldu: {error}} other {{action} başarısız oldu: {error}}}",
     "source": "721ae9495264"
@@ -5734,10 +5794,6 @@
   "app.wiz.collector_notice_html": {
     "text": "Yukarıdaki giriş bilgileri hizmeti çalıştırır. Hizmetin <strong>bakiyesini</strong> de panoda görmek için, dağıttıktan sonra <a {attrs}>Ayarlar → Kazanç toplama</a> altında kazanç takibi giriş bilgilerini ekleyin. Bu isteğe bağlıdır — hizmet her koşulda kazanır.",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "Pano",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "{name} dağıt",
@@ -7712,8 +7768,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Tür socks5, http veya tailscale olmalıdır",
-    "source": "8b3fd9a59e1b"
+    "text": "Tür socks5, http, tailscale veya wireguard olmalıdır",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "VPN sağlayıcınızın verdiği WireGuard dosyasını yapıştırın ya da \"Ya da .conf dosyasını seçin\" altından seçin.",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub bu satırda ana makineyi kullanıcı adından ayırt edemiyor. Satırı URL olarak yazın: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Ana makine, bir ana makine adı veya IPv4 adresi değil.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Tür belirtmeyen satırlar için tür olarak SOCKS5 veya HTTP seçin.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "https:// proxy'si desteklenmez. Sağlayıcının SOCKS5 veya HTTP adresini kullanın.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Tünel IPv4 üzerinde çalıştığı için IPv6 adresleri desteklenmez. Sağlayıcının IPv4 adresini veya ana makine adını kullanın.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Bağlantı noktası bulunamadı. Satırı host:port olarak yazın.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "Bu satırda parola var ama kullanıcı adı yok.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Bir proxy adresi bağlantı noktasında biter: ardından yol, sorgu veya parça gelmez.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 desteklenmez. Sağlayıcının SOCKS5 adresini kullanın.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Liste çok uzun. Tek seferde en fazla {n} karakter yapıştırın.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Listede {n} taneden fazla proxy var. Tek seferde en fazla {n} tane ekleyin.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Bilinmeyen proxy türü. socks5://, socks5h:// veya http:// kullanın.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub bu satırı okuyamıyor. host:port, host:port:user:password, user:password@host:port veya bir URL kullanın.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Bu proxy'nin tünelinde başka bir değişiklik {leftover} sn önce başladı ve hâlâ sürüyor olabilir. Birkaç dakika sonra yeniden deneyin.",
@@ -8078,6 +8190,74 @@
   "err.update_check.no_release_tag_reply": {
     "text": "yanıtta sürüm etiketi yok",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "Address satırı hiçbir şeyin kullanamayacağı bir adres içeriyor (loopback, link-local, multicast veya broadcast). VPN sağlayıcınızın verdiği dosyayı kullanın.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Endpoint satırı bir ana makine adı veya IPv4 adresi, ardından iki nokta üst üste ve 1 ile 65535 arasında bir bağlantı noktası olmalıdır.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive off ya da 0 ile 600 arasında bir saniye sayısı olmalıdır.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} bir WireGuard anahtarı değil. Bir anahtar, = ile biten 44 karakterlik base64'tür.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "{line}. satır ne bir bölüm adı ne de Key = value biçiminde bir satır.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU, 1280 ile 1500 arasında bir sayı olmalıdır.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "WireGuard dosyasını yapıştırın ya da \"Ya da .conf dosyasını seçin\" altından seçin.",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint bir IPv6 adresi. Tünel IPv4 üzerinde çalışır: VPN sağlayıcınızdan endpoint'i IPv4 adresi veya ana makine adı olan bir dosya isteyin.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Address satırında IPv4 adresi yok. Tünel IPv4 üzerinde çalışır: VPN sağlayıcınızdan IPv4 adresi olan bir dosya isteyin.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs tüm trafiği tünelden geçirmelidir (0.0.0.0/0). Bu dosya trafiğin yalnızca bir kısmını geçiriyor, bu yüzden bir kazanç uygulaması sizin kendi hattınız üzerinden çıkabilir.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Dosyada tam olarak bir [Interface] bölümü olmalıdır.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Dosyada tam olarak bir [Peer] bölümü olmalıdır. VPN sağlayıcınızın uygulamasında bir sunucu seçin ve onun dosyasını indirin.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} worker üzerinde bir komut çalıştırır. CashPilotClub bir VPN dosyasındaki komutları çalıştırmaz: {key} satırını silin.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub {key} değerini kendisi ayarlar: {key} satırını silin.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Dosya {n} bayttan uzun. Bir WireGuard dosyası 1 KB'tan çok küçüktür: doğru dosyayı seçtiğinizi kontrol edin.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "{line}. satırda CashPilotClub'ın bilmediği bir anahtar var, bu yüzden ne yaptığını tahmin etmez. Satırı silin veya VPN sağlayıcınızdan sade bir WireGuard dosyası isteyin.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "{line}. satır, WireGuard'da olmayan bir bölümü adlandırıyor. Yalnızca [Interface] ve [Peer] kullanılabilir.",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Bu dağıtım, düğümün cüzdanını tuttuğu {folder} konumuna hiçbir şey bağlamıyor. Hiçbir şey dağıtılmadı.",
@@ -9807,6 +9987,14 @@
     "text": "Tailscale çıkış düğümü",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Bir proxy, bir VPN sunucusudur. CashPilotClub dosyayı kendisi okur ve komutlarını asla çalıştırmaz: PostUp veya başka bir hook içeren bir dosya reddedilir; trafiğin yalnızca bir kısmını VPN'den geçiren bir dosya da reddedilir.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Ana makine",
     "source": "4a823118b9ba"
@@ -9818,6 +10006,10 @@
   "fleet.proxy.kept_login": {
     "text": "boşsa korunur, oturum açma sunucusu değişmedikçe",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "boşsa korunur; yeni bir dosya onun yerini alır",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Tür",
@@ -9831,9 +10023,17 @@
     "text": "TCP ve UDP taşır.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "TCP ve UDP taşır, VPN sunucusuna kadar şifrelidir.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale çıkış düğümü",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Oturum açma sunucusu",
@@ -9966,6 +10166,130 @@
   "fleet.proxy.user_stored": {
     "text": "Bir kullanıcı kayıtlı.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "VPN üzerinden 1.1.1.1",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Kayıtlı: sunucu {endpoint}, tünel adresi {address}, çözümleyici {dns}, MTU {mtu}, sunucu anahtarı {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard dosyası",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "VPN sağlayıcınızın tek bir sunucu için verdiği .conf dosyasını yapıştırın veya aşağıdan seçin. Şifrelenmiş olarak saklanır ve bir daha asla gösterilmez.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Bir WireGuard dosyası kayıtlı.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Ya da .conf dosyasını seçin",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {# proxy ekle} other {# proxy ekle}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {# proxy eklendi} other {# proxy eklendi}}. Kopyaları üzerinden çalıştırmadan önce her birini test edin.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Liste yapıştır",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Listeyi kontrol et",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Kontrol",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Tür",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Türü olmayan satırlar için tür",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "{line}. satırla aynı",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Zaten {name} olarak eklendi",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Ya da bir dosyadan okuyun",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Her satıra bir proxy: socks5://, socks5h:// veya http:// URL'leri, user:password@host:port, host:port, host:port:user:password, user:password:host:port ya da virgül veya sekmeyle ayrılmış ana makine, bağlantı noktası, kullanıcı ve parola. # ile başlayan satırlar atlanır.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Proxy satıcınızın verdiği listeyi veya başka bir aracın proxies.txt dosyasını yapıştırın. CashPilotClub önce her satırı kontrol eder ve siz onaylayana kadar hiçbir şey eklemez.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "yok",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Eklenecek bir şey yok",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Ad",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Her proxy'ye bu ad ve bir numara verilir: isp 1, isp 2. Boş bırakılırsa her biri kendi ana makinesi ve bağlantı noktasıyla adlandırılır.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Hazır",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Kullanıcılar ve parolalar şifrelenmiş olarak saklanır ve bir daha asla gösterilmez.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "ayarlı",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Listedeki her proxy için",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} hazır, {dup} zaten var, {bad} düzeltilmeli.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Bazı hizmetler koşullarında proxy ve VPN kullanımını yasaklar. CashPilotClub bunların kopyalarını reddeder; hesabınızı askıya alabilecek olanlar için ise hesap riskini kabul etmenizi ister.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Proxy'ler",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Çok sayıda proxy ekle",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Burada filodan kaldırılır ve bildirim göndermeyi bırakır. Kendiliğinden yeniden katılmaz: o bilgisayarda Ayarlar'ı açın, Her şeyi burada çalıştır'ı, ardından CashPilot'uma katıl'ı seçin.",
@@ -11364,8 +11688,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilot'ı destekleyen bir referans kodu içerebilir. Referans bağlantısı olan her sağlayıcının yanında düz bir bağlantı da bulunur.",
-    "source": "c3767ade47c9"
+    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilot'ı destekleyen bir referans kodu içerebilir.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Not {grade}",
@@ -11780,8 +12104,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Bu dosyalar için kripto vergi araçları, bazıları indirimli: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Araçlar ve indirimler</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Bu dosya için kripto vergi araçları: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (<code>CRYPTOTAX10</code> koduyla %10 indirim), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (<code>G962413</code> koduyla %10 indirim) ve <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">diğerleri</a>. Referans bağlantıları: CashPilotClub ücretli planlardan komisyon kazanır, size ek maliyeti yoktur.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Katalogdaki her hizmet, onu çalıştıran makineler ve ödeme yaptığı adres. <em>Çalıştığı yer</em>, CashPilot'un bir zamanlar neyi dağıttığından değil, her makinenin kendi bildiriminden gelir. Adresler, her makinenin <em>gerçekten dağıtıldığı</em> belirtimden ya da adres konteynerin içinde ayarlıysa çalışan konteynerden okunur; yani burada gördüğünüz, makinelerinizin gerçekten kullandığı şeydir. Dağıtmadığınız hizmetler en altta katlanmış durur: bir hizmetin cüzdan gerektirdiğini öğrenmenin zamanı, onu dağıtmadan <em>önce</em>dir.",
@@ -12095,6 +12419,10 @@
     "text": "kullanıcı",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard dosyası",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "LAN bariyeri bu ana makinede tamamlanmamış, bu yüzden düğüm, worker bariyeri onarana kadar durdurulmuş kalır",
     "source": "c1feb875836a"
@@ -12375,14 +12703,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Düz bağlantı kullan",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Sağlayıcı web sitesini referans kodu olmadan aç",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "API başvurusu",
     "source": "484ee9bb6e51"
@@ -12402,6 +12722,30 @@
   "settings.about.sum": {
     "text": "Her sunucunun çalıştırdığı sürüm ve onu sizin için güncelleyen bir düğme.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "CashPilotClub'ı beğendiniz mi? <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> veya <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a> üzerinden destekleyin.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "CashPilotClub'ı destekliyorsanız, size gönderilen anahtarı buraya yapıştırın. Bu sayfaya yalnızca bir teşekkür işareti ekler. CashPilotClub'da hiçbir şey ona bağlı değildir ve bu sunucu onu çevrimdışı doğrular.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Anahtarınız",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Anahtarı kaldır",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Anahtarı kaydet",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Destekçi anahtarı",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Hakkında ve güncellemeler",
@@ -13396,8 +13740,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Bu hizmet trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü kullanın.",
-    "source": "b6571eb4920c"
+    "text": "Bu hizmet trafiğini UDP üzerinden taşır; bir SOCKS5 veya HTTP proxy'si UDP'yi geçirmez. Bunun yerine bir Tailscale çıkış düğümü veya bir WireGuard VPN kullanın.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Bir proxy kopyasının birimi kendine ait olmalıdır (adı …-p{proxy_id}), asla doğrudan çalışan hizmetin birimi olmamalıdır",

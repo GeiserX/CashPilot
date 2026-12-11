@@ -143,6 +143,10 @@ stray_packets_eth0() {
 STRAY_LOG=$(mktemp)
 
 open_namespace() { # the positive control: undo the sidecar's protection
+    # The watchdog trips on a firewall change within 5 s and takes the
+    # namespace down, which would let a later control pass on nothing. Frozen
+    # first, it cannot; tun2proxy is left running.
+    docker exec "$P-tun" sh -c 'for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in cp-tunnel | cp-watch) kill -STOP "${p#/proc/}" ;; esac; done'
     docker exec "$P-tun" sh -c "nft delete table inet cashpilot; ip route replace default via $GW dev eth0"
 }
 
