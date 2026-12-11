@@ -7,11 +7,11 @@ description: >-
   Blockcast BEACON is an outbound-only telemetry and reachability node for the
   Blockcast broadcast CDN network. It earns points only — Blockcast's docs
   state that earning and tracking rewards are coming soon and no token has
-  launched. CashPilot lists BEACON only (never RELAY, which requires a stake
-  and inbound ports 53, 80, 443, and 2268 that break the LAN fence). CashPilot
+  launched. CashPilotClub lists BEACON only (never RELAY, which requires a stake
+  and inbound ports 53, 80, 443, and 2268 that break the LAN fence). CashPilotClub
   does not deploy Blockcast directly because its official Docker Compose stack
   mounts /var/run/docker.sock as root to spawn sibling containers, which
-  conflicts with CashPilot's socket-proxy security baseline.
+  conflicts with CashPilotClub's socket-proxy security baseline.
 short_description: Outbound-only DePIN beacon node (points only, self-managed; no RELAY)
 
 referral:
@@ -39,7 +39,7 @@ requirements:
     BEACON only (outbound-only, no inbound ports; NEVER enable RELAY mode).
     Self-managed via Blockcast/beacon-docker-compose because blockcastd mounts
     /var/run/docker.sock as root to launch beacond and control-proxy, which
-    conflicts with CashPilot's unprivileged container baseline. Requires a
+    conflicts with CashPilotClub's unprivileged container baseline. Requires a
     one-time browser registration with the Hardware ID and Challenge Key from
     `blockcastd init`.
 
@@ -82,7 +82,7 @@ disclosure:
     outbound network measurement telemetry sent to Blockcast's controller.
   isp_risk: >-
     Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens
-    ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilot refuses it.
+    ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilotClub refuses it.
   account_rules: >-
     Register each BEACON in app.blockcast.network using the Hardware ID and
     Challenge Key printed by `blockcastd init`. Points start after 24 hours

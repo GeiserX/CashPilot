@@ -59,7 +59,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -82,7 +82,7 @@ rating:
     payout_terms: Standard node work earns TFUEL. Staking is optional and applies to Elite nodes.
     account_safety: We checked the Edge Node setup and searched operator reports. We found no clear current
       evidence about account closures and unpaid earnings.
-    terms_fit: CashPilot does not run Theta Edge Node. Theta Labs offers its own desktop app and Linux
+    terms_fit: CashPilotClub does not run Theta Edge Node. Theta Labs offers its own desktop app and Linux
       container.
     traffic_transparency: Theta describes video relaying, transcoding and rendering jobs. The Edge Node
       release gives no details about screening the buyers of that work.

@@ -5,7 +5,7 @@ status: beta
 website: https://kaspa.herominers.com/
 description: >
   Track the unpaid Kaspa balance HeroMiners holds for your public payout
-  address. Run your own Kaspa miner and point it at the pool. CashPilot reads
+  address. Run your own Kaspa miner and point it at the pool. CashPilotClub reads
   the pool balance and asks you to confirm payouts when the balance drops.
 short_description: Kaspa mining pool, tracked by your payout address
 
@@ -63,7 +63,7 @@ payout:
   address_source: collector
   notes: >
     The balance is accrued at HeroMiners. Check your wallet for the amount you
-    received before confirming a payout in CashPilot.
+    received before confirming a payout in CashPilotClub.
 
 disclosure:
   sells: compute
@@ -91,7 +91,7 @@ rating:
       of 1 KAS.
     account_safety: The terms define ways to release pool-hopping and botnet holds. For other abuse, release
       is at the pool’s discretion.
-    terms_fit: You run the miner and CashPilot tracks it. The pool documents conditions for using rented
+    terms_fit: You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented
       GPU fleets.
     traffic_transparency: HeroMiners describes how its mining pool uses and verifies work. Its terms set
       rules against pool hopping and botnet mining.

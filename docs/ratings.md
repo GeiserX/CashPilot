@@ -35,7 +35,7 @@ If a con is wrong or out of date, open an issue at https://github.com/GeiserX/Ca
 | Payout record | Do payouts arrive, and on time? | Payouts arrive, shown by our own payout or by many matching user reports, and reports of late or missing ones are rare. | Payouts arrive, but there is a repeated pattern of delays or of payouts held for review. | Repeated, specific reports of payouts that never arrived, or the provider stopped paying. |
 | Payout terms | How high is the minimum, which methods are there, what are the fees, and does a balance expire? | A low minimum, a common method such as PayPal or bank transfer, small fees and no expiry. | One of these is a real obstacle, such as a high minimum, crypto only, a large fee or an expiring balance. | Several of them at once, or terms that let the provider keep a balance you earned. |
 | Account safety | Do accounts get banned, and is the balance confiscated, especially at cash-out? | Bans are rare and follow a stated rule; a banned account keeps or is paid its balance. | The terms let the provider keep the balance of a banned account, but there is no repeated pattern of it. | A repeated pattern of accounts banned at or near cash-out with the balance kept. |
-| Fit with how CashPilot runs it | Do the terms allow running it the way CashPilot does, in a container on a home server? | Containers or servers are allowed, or the official client is a container image. | The terms allow containers with conditions such as one device per IP, or the provider gives no clear guidance on servers or containers. | The terms forbid containers, virtual machines or servers. |
+| Fit with how CashPilotClub runs it | Do the terms allow running it the way CashPilotClub does, in a container on a home server? | Containers or servers are allowed, or the official client is a container image. | The terms allow containers with conditions such as one device per IP, or the provider gives no clear guidance on servers or containers. | The terms forbid containers, virtual machines or servers. |
 | Traffic transparency | Does the provider say who buys the traffic or the work, and how buyers are vetted? | It names the kind of buyers, states what they may not do, and describes how it checks them. | It names the use in general terms, without saying how buyers are checked. | It does not say who uses your connection or machine. |
 | Privacy | What leaves your machine, and can anyone check what the client does? | The client is open source, or the provider publishes exactly what it collects and it is little. | A privacy policy covers it, but the client is closed and the data collected is broad. | The data collected is excessive, or the provider has had a data incident it handled badly. |
 | Identity checks | What do you hand over to get paid, such as a phone number, an ID document or tax details? | An email address and a payout address are enough. | A phone number, a payment processor's own checks, or a tax form for larger amounts. | A government ID or selfie is required before any payout. |
@@ -55,7 +55,7 @@ Each verdict scores points: good 2, fair 1, poor 0, unknown 0. Unknown scores th
 
 Ceilings, applied whatever the score:
 
-- **Capped at B.** The provider forbids running its software in a container, so CashPilot has to run it another way. That caps the grade at B.
+- **Capped at B.** The provider forbids running its software in a container, so CashPilotClub has to run it another way. That caps the grade at B.
 - **Capped at D.** A poor payout record or poor account safety caps the grade at D, because getting paid is the point.
 - **Capped at C.** Four or more criteria could not be checked, so the grade is capped at C for thin evidence.
 
@@ -74,7 +74,7 @@ What a cited con or pro may rest on:
 | Provider | Grade | Score | Unchecked | Worst con | Reviewed |
 |---|:---:|:---:|:---:|---|---|
 | <a href="#kryptex-xmr">Kryptex Pool (Monero)</a> | B | 15 of 20 | 1 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
-| <a href="#earnapp">EarnApp</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.</span> | 2026-12-03 |
+| <a href="#earnapp">EarnApp</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilotClub runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilotClub runs it.</span> | 2026-12-03 |
 | <a href="#honeygain">Honeygain</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.">The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.</span> | 2026-12-03 |
 | <a href="#kryptex-etc">Kryptex Pool (Ethereum Classic)</a> | C | 13 of 20 | 1 | <span class="ratings-con" title="Kryptex says mining Ethereum Classic on graphics cards is useless because of the network&#x27;s high difficulty.">Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's high difficulty.</span> | 2026-12-09 |
 | <a href="#kryptex-pearl">Kryptex Pool (Pearl)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
@@ -155,7 +155,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex charges a 1% PPS+ pool fee and withdrawal fees vary by method. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Good | CashPilot runs its own pinned XMRig image against Kryptex Pool's published endpoint. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub runs its own pinned XMRig image against Kryptex Pool's published endpoint. |
 | Traffic transparency | Good | Kryptex documents the pool endpoint where XMRig submits Monero shares. |
 | Privacy | Good | The pool docs list XMRig and its connection settings. Kryptex also publishes a separate website privacy policy. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -171,9 +171,9 @@ What a cited con or pro may rest on:
 
 **Pros**
 
-- XMRig is open source and CashPilot runs a pinned, signed upstream release. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md), checked 2026-11-30.
+- XMRig is open source and CashPilotClub runs a pinned, signed upstream release. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md), checked 2026-11-30.
 - The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic. [Source](https://pool.kryptex.com/en/xmr), checked 2026-11-30.
-- XMRig is open source, so anyone can review the miner CashPilot runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
+- XMRig is open source, so anyone can review the miner CashPilotClub runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -191,7 +191,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | Both PayPal auto-redeems arrived in about two days or less. |
 | Payout terms | Good | $10 minimum for PayPal and Wise, with auto-redeem |
 | Account safety | Fair | We found no repeated pattern of accounts banned at cash-out with the balance kept. Trustpilot withholds EarnApp's rating for a breach of its guidelines and says it removed fake reviews, so we did not count its reviews either way. |
-| Fit with how CashPilot runs it | Poor | Help centre strictly prohibits Docker, VMs and home servers |
+| Fit with how CashPilotClub runs it | Poor | Help centre strictly prohibits Docker, VMs and home servers |
 | Traffic transparency | Good | Bright Data names its buyers and describes verification and use restrictions. The terms also disclose managed compute work. |
 | Privacy | Fair | Closed-source client. Bright Data describes broad collection in EarnApp’s privacy policy. |
 | Identity checks | Fair | PayPal may ask for identity and address documents if it limits the account. |
@@ -201,7 +201,7 @@ What a cited con or pro may rest on:
 
 **Cons**
 
-- EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it. [Source](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers), checked 2026-11-04.
+- EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilotClub runs it. [Source](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers), checked 2026-11-04.
 - The same help article says an account found running that way is terminated without notice and its pending payments are cancelled. [Source](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers), checked 2026-11-04.
 - EarnApp’s privacy policy covers device usage, billing information and possible identity documents. [Source](https://earnapp.com/privacy), checked 2026-12-03.
 - PayPal may ask for proof of identity and address if it limits the account. [Source](https://help.earnapp.com/hc/en-us/articles/14472767354897-Where-is-my-PayPal-payment), checked 2026-12-03.
@@ -229,7 +229,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | Our two PayPal payouts arrived in about a day each. |
 | Payout terms | Poor | Unpaid earnings can be written off after 24 months |
 | Account safety | Fair | Can suspend accounts and withhold or write off earnings |
-| Fit with how CashPilot runs it | Good | Own Docker image, honeygain/honeygain |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, honeygain/honeygain |
 | Traffic transparency | Good | Honeygain names buyer categories and says it screens business clients before giving access. |
 | Privacy | Fair | The privacy policy covers device telemetry and app analytics. |
 | Identity checks | Fair | Tipalti needs SMS, name, address and date of birth before PayPal |
@@ -268,7 +268,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Kryptex's ETC payout address sent 1.13015325 ETC to a pool miner on 2026-12-07 (https://etc.blockscout.com/tx/0x089be5d4a772bdab67d6b1e3e0035c54aae7dd3baf890d23654c5d24e8a11e7d), and that miner's pool page lists confirmed payouts every four hours up to 2026-12-09. That shows wallet payouts in ETC only. We found no verifiable report of a Bitcoin withdrawal from account mining of ETC, the mode CashPilotClub runs, and no payout of our own. |
 | Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. Kryptex keeps 1% of rewards as its pool fee, and the miner keeps 0.65% of hashing time. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Fair | The Kryptex terms say nothing about virtual machines, servers or containers. CashPilotClub runs the miner on an owned machine. Check hosting terms before using a VPS. |
+| Fit with how CashPilotClub runs it | Fair | The Kryptex terms say nothing about virtual machines, servers or containers. CashPilotClub runs the miner on an owned machine. Check hosting terms before using a VPS. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ethereum Classic shares. |
 | Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -307,7 +307,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Good | The KRig release license permits downloads and use by mining software. |
+| Fit with how CashPilotClub runs it | Good | The KRig release license permits downloads and use by mining software. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where KRig submits Pearl shares. |
 | Privacy | Fair | Kryptex lists KRig among the tools for mining this coin. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -343,7 +343,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Good | The KRig release license permits downloads and use by mining software. |
+| Fit with how CashPilotClub runs it | Good | The KRig release license permits downloads and use by mining software. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where KRig submits Quantus shares. |
 | Privacy | Fair | Kryptex lists KRig among the tools for mining this coin. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -380,7 +380,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Swarm reports network-wide staking payouts. We checked the November report and payout docs but could not verify our own receipt or a pattern in individual payout experiences. |
 | Payout terms | Fair | Pays xBZZ on Gnosis Chain; you swap and off-ramp yourself, and the 10 xBZZ stake is non-refundable. |
 | Account safety | Fair | Permissionless protocol, but the 10 xBZZ stake is non-refundable and can be frozen/slashed on misbehavior. |
-| Fit with how CashPilot runs it | Good | Ethereum Swarm publishes official multi-arch Docker images for Bee. |
+| Fit with how CashPilotClub runs it | Good | Ethereum Swarm publishes official multi-arch Docker images for Bee. |
 | Traffic transparency | Fair | Encrypted chunk storage with no IP proxying, though uploaders are permissionless and unvetted. |
 | Privacy | Good | Bee is open source under the BSD-3-Clause licence. |
 | Identity checks | Good | Permissionless node; no signup, account, or KYC required. |
@@ -414,7 +414,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 1% of hashing time. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ergo shares. |
 | Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -452,7 +452,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 0.85% of hashing time. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ravencoin shares. |
 | Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -490,7 +490,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 1.5% of hashing time. |
 | Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
-| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Xelis shares. |
 | Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -528,7 +528,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | One of our nodes completed eight automatic settlements between September and November 2026. |
 | Payout terms | Fair | About 21% of each settlement goes in fees, paid in MYST |
 | Account safety | Unknown | The node terms let MystNodes end an account. We found no rule on what happens to unsettled traffic earnings. |
-| Fit with how CashPilot runs it | Good | Own Docker image, mysteriumnetwork/myst |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, mysteriumnetwork/myst |
 | Traffic transparency | Fair | Operators can limit traffic to vetted business partners. Public traffic is open to anyone if enabled. |
 | Privacy | Good | Open-source node software (GPL-3.0) |
 | Identity checks | Good | Paid to your own wallet, no phone or ID needed |
@@ -561,7 +561,7 @@ What a cited con or pro may rest on:
 | Payout record | Fair | We received our PayPal payout the same day. Several other users reported delayed or missing payouts. |
 | Payout terms | Fair | PayPal only, 3% cashout fee |
 | Account safety | Fair | Earnings tied to fraud can be withheld or reversed |
-| Fit with how CashPilot runs it | Good | Own Docker image, packetstream/psclient |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, packetstream/psclient |
 | Traffic transparency | Fair | Proxy customers route traffic, no vetting described |
 | Privacy | Fair | The Packeter privacy policy lists operating, device and network data. |
 | Identity checks | Good | No identity check, a PayPal address is enough |
@@ -600,7 +600,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Sia's contract settlement docs and public host accounts. We have no first-hand payout or enough independent reports to establish a record. |
 | Payout terms | Fair | Siacoin to your own wallet, you sell on an exchange |
 | Account safety | Fair | Collateral burned if the host misses storage proofs |
-| Fit with how CashPilot runs it | Good | Published as a container image by the Sia Foundation |
+| Fit with how CashPilotClub runs it | Good | Published as a container image by the Sia Foundation |
 | Traffic transparency | Fair | Encrypted fragments, no IP routing, renters not described |
 | Privacy | Good | Open-source hostd (MIT) |
 | Identity checks | Good | Permissionless, no signup or account |
@@ -633,7 +633,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | Our November USDC payout arrived in about four minutes. |
 | Payout terms | Fair | Crypto only, minimum $5 (USDT) to $250 (Bitcoin) |
 | Account safety | Fair | The app license lets ByteLixir delete an account and its credits for rule violations. |
-| Fit with how CashPilot runs it | Poor | CashPilot tracks earnings. You set up the ByteLixir app yourself. The FAQ describes server installs. The app license prohibits them. |
+| Fit with how CashPilotClub runs it | Poor | CashPilotClub tracks earnings. You set up the ByteLixir app yourself. The FAQ describes server installs. The app license prohibits them. |
 | Traffic transparency | Good | ByteLixir lists allowed uses and verifies businesses before access. |
 | Privacy | Fair | The closed-source app has a privacy policy that covers usage and verification records. |
 | Identity checks | Fair | Every withdrawal requires phone verification. Larger withdrawals also require identity verification. |
@@ -669,7 +669,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | Multiple reviewers report receiving payouts, including in 2026. We found isolated reports of a late or missing payout. |
 | Payout terms | Fair | The minimum withdrawal is $15. Earn.fm’s help describes redeeming approved payouts through Tremendous. |
 | Account safety | Unknown | We checked Earn.fm’s suspension guide, terms and reviewer reports. We found no rule on what happens to earned funds after a ban or repeated reports of confiscation. |
-| Fit with how CashPilot runs it | Good | Own Docker image, earnfm/earnfm-client |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, earnfm/earnfm-client |
 | Traffic transparency | Fair | Earn.fm says data scientists use the bandwidth. The help page does not explain how it checks who can buy access. |
 | Privacy | Fair | Earn.fm’s iOS privacy disclosure lists contact details and diagnostics. |
 | Identity checks | Fair | Billing profile with legal name and address first |
@@ -703,7 +703,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | OCEAN’s published payment rules and public block data do not establish whether miners routinely get paid on time. |
 | Payout terms | Fair | Bitcoin only, a 2% fee, and 0.01048576 BTC before an on-chain payout. Lightning payouts are opt-in. |
 | Account safety | Fair | The pool uses payout addresses and reserves a right to redistribute rewards tied to a termination reason. |
-| Fit with how CashPilot runs it | Good | CashPilot reads OCEAN balances. You run the miner yourself. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub reads OCEAN balances. You run the miner yourself. |
 | Traffic transparency | Good | OCEAN lists prohibited uses in its terms and documents how it accepts and counts work. |
 | Privacy | Good | The gateway is open source. The pool describes mining and connection logs in its terms. |
 | Identity checks | Good | OCEAN needs only the Bitcoin address it pays. There is no account. |
@@ -737,7 +737,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The dashboard marked our October withdrawal complete. We checked for a matching on-chain transfer and independent payout reports. Receipt remains unverified. |
 | Payout terms | Fair | Crypto only (USDC, POL, Litecoin), $0.20 minimum |
 | Account safety | Fair | The Peer terms allow earnings forfeiture for fraud. |
-| Fit with how CashPilot runs it | Good | Own peer client image, supports datacentre IPs |
+| Fit with how CashPilotClub runs it | Good | Own peer client image, supports datacentre IPs |
 | Traffic transparency | Fair | ProxyBase names business buyers and says it vets them. It gives no screening details. |
 | Privacy | Good | The Peer privacy policy lists limited account, network, device and payout data. |
 | Identity checks | Good | Only an address typed into the request |
@@ -770,7 +770,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The payout guide gives the invoicing schedule. We could not verify how regularly funds arrive on time. |
 | Payout terms | Good | No fee, Wise, PayPal or Stripe from $20, smaller balances roll forward |
 | Account safety | Unknown | The filed hosting agreement allows withholding for breaches and preserves accrued payment obligations after termination. We did not find a matching pattern of cash-out bans. |
-| Fit with how CashPilot runs it | Good | Install Vast.ai’s host software separately. |
+| Fit with how CashPilotClub runs it | Good | Install Vast.ai’s host software separately. |
 | Traffic transparency | Fair | Vast.ai describes how customers rent GPUs. Its marketplace guide does not explain how it screens renters. |
 | Privacy | Fair | Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code. |
 | Identity checks | Fair | Verification requirements depend on the payout provider and country. |
@@ -806,7 +806,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Flux publishes its on-chain reward schedule. We found too few reports to verify whether eligible nodes are consistently paid on time. |
 | Payout terms | Fair | Smallest node tier locks 1,000 FLUX as collateral |
 | Account safety | Unknown | Flux documents automatic deactivation for nodes below the availability or performance threshold. We did not establish how often it happens. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Flux. Operators set up their own FluxNode. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Flux. Operators set up their own FluxNode. |
 | Traffic transparency | Fair | Flux describes what customers deploy. We found no published description of screening customers. |
 | Privacy | Good | Open-source daemon (MIT) |
 | Identity checks | Good | The FluxNode setup uses a Flux wallet and node credentials. |
@@ -838,7 +838,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Poor | Quai pays only to a Quai wallet after confirmation. A wallet with no mining activity for 90 days loses unpaid earnings. |
 | Account safety | Unknown | Quai uses direct wallet payouts. We checked the inactive-wallet policy and public reviews for how the pool handles restrictions at cash-out. |
-| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS. |
 | Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Quai shares. |
 | Privacy | Fair | The miner is closed source. Kryptex sees your Quai address, worker name and IP address. |
 | Identity checks | Good | Kryptex Pool accepts a public Quai address with no account. |
@@ -876,7 +876,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Fair | Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums vary. Direct payout starts at 200 XTM. |
 | Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot tracks Tari Cuckaroo29 on Kryptex Pool. You set up its miner separately. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub tracks Tari Cuckaroo29 on Kryptex Pool. You set up its miner separately. |
 | Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Tari Cuckaroo29 shares. |
 | Privacy | Fair | Kryptex lists lolMiner among the tools for mining this coin. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -912,7 +912,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Poor | This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary, and funds can be lost if the account is deleted for inactivity. |
 | Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig. |
 | Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Tari RandomX shares. |
 | Privacy | Good | The pool docs list XMRig and its connection settings. Kryptex also publishes a separate website privacy policy. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -929,7 +929,7 @@ What a cited con or pro may rest on:
 
 **Pros**
 
-- XMRig is open source, so anyone can review the miner CashPilot runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
+- XMRig is open source, so anyone can review the miner CashPilotClub runs. [Source](https://github.com/xmrig/xmrig), checked 2026-12-03.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
@@ -947,7 +947,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | Late-2026 reviews report quick PayPal cash-outs, one failed |
 | Payout terms | Fair | PayPal is available through Tremendous in supported countries. |
 | Account safety | Fair | Salad blocks redemptions when an account is suspended or terminated. |
-| Fit with how CashPilot runs it | Poor | Run Salad’s desktop app separately. CashPilot can collect its earnings. |
+| Fit with how CashPilotClub runs it | Poor | Run Salad’s desktop app separately. CashPilotClub can collect its earnings. |
 | Traffic transparency | Fair | Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers. |
 | Privacy | Fair | Salad collects a persistent device identifier, hardware details, workloads, and performance data. |
 | Identity checks | Fair | Salad can require a mobile number or text verification before redemption. |
@@ -982,7 +982,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Sentinel documents hourly rewards. We searched for node-operator payout reports and found too few to assess reliability. |
 | Payout terms | Fair | Paid in P2P token, 20% of each payment goes to stakers |
 | Account safety | Unknown | No signup is required. Nodes can lose future subscription traffic after a failed health check. We found no evidence that Sentinel keeps accrued payouts. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Sentinel. Use the provider’s node software. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Sentinel. Use the provider’s node software. |
 | Traffic transparency | Fair | Subscribers and users of Sentinel-based VPN apps use the node. The earnings guide leaves user screening unexplained. |
 | Privacy | Good | Node source code published under its own licence |
 | Identity checks | Good | Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments. |
@@ -1014,7 +1014,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | We read the Google Play and App Store listings and searched Reddit, Trustpilot, AppBrain and review sites. More than ten Google Play reviewers between July and December 2026 say they cashed out. Three describe a problem with a cash-out (one cancelled, one held in review for over a week, one missing until support fixed it), which is rare next to the reports of payouts. We have no payout of our own. Reddit and Trustpilot did not load. |
 | Payout terms | Fair | A $5 minimum and PayPal through Tremendous, but the processing fee is not fixed and the first cash-out waits for a manual review. |
 | Account safety | Fair | The terms let Trees App withhold, reverse or forfeit rewards for invalid activity or breaches. We found no pattern of bans at cash-out. |
-| Fit with how CashPilot runs it | Fair | CashPilotClub does not run Trees App. There is no Docker image and no Linux client, so you install its own Windows, macOS or Android app. The terms name virtual machines and emulators among banned means to misrepresent a device, and only one device per IP earns. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Trees App. There is no Docker image and no Linux client, so you install its own Windows, macOS or Android app. The terms name virtual machines and emulators among banned means to misrepresent a device, and only one device per IP earns. |
 | Traffic transparency | Fair | Names the buyer, Proxidize Ltd, and its uses, and says customers are verified, but not how. |
 | Privacy | Fair | Closed-source app. It collects device identifiers and the MAC address, and passes your IP to Proxidize. |
 | Identity checks | Fair | Sign-in by email code, Google or Apple. The terms reserve identity and tax checks for payouts. |
@@ -1055,7 +1055,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | Four reviewers describe prompt payouts, including one in June 2026. |
 | Payout terms | Poor | PayPal starts at €2. The terms allow eBesucher to freeze funds or reclaim credits after a rule breach. |
 | Account safety | Fair | Repeated rule violations can lead to closure and loss of earnings. |
-| Fit with how CashPilot runs it | Poor | CashPilot does not run eBesucher. You set up the Surfbar in a browser. |
+| Fit with how CashPilotClub runs it | Poor | CashPilotClub does not run eBesucher. You set up the Surfbar in a browser. |
 | Traffic transparency | Good | The Surfbar shows advertisers’ websites and campaigns are reviewed against content rules. |
 | Privacy | Fair | The policy describes collection for both the account and optional Tasks. |
 | Identity checks | Fair | eBesucher documents phone checks. Its payout help advises verifying your PayPal account. |
@@ -1092,7 +1092,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Payments are on-chain per task; we have no provider of our own to report. |
 | Payout terms | Fair | Golem jobs pay in GLM on Polygon or Ethereum. |
 | Account safety | Unknown | There is no account to ban. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Golem. Operators set up their own provider node. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Golem. Operators set up their own provider node. |
 | Traffic transparency | Fair | Golem explains how customers send workloads to providers. The public network is open to anyone. |
 | Privacy | Good | Open-source provider agent, yagna (GPL-3.0) |
 | Identity checks | Good | No account, just a payout wallet |
@@ -1125,7 +1125,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The pool publishes a payout schedule. We found dated reports of delays but too few current, specific Kaspa receipts or failures to establish a pattern. |
 | Payout terms | Fair | HeroMiners lists a 0.9% pool fee, an hourly payment interval, and a minimum threshold of 1 KAS. |
 | Account safety | Fair | The terms define ways to release pool-hopping and botnet holds. For other abuse, release is at the pool’s discretion. |
-| Fit with how CashPilot runs it | Fair | You run the miner and CashPilot tracks it. The pool documents conditions for using rented GPU fleets. |
+| Fit with how CashPilotClub runs it | Fair | You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented GPU fleets. |
 | Traffic transparency | Good | HeroMiners describes how its mining pool uses and verifies work. Its terms set rules against pool hopping and botnet mining. |
 | Privacy | Good | The published policy identifies mining and browser data and optional alert identifiers. It requires no personal identity information. |
 | Identity checks | Good | The pool sends mining rewards directly to the configured payout address. |
@@ -1156,7 +1156,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Poor | This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary, and funds can be lost if the account is deleted for inactivity. |
 | Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot tracks Conflux on Kryptex Pool. You set up its miner separately. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub tracks Conflux on Kryptex Pool. You set up its miner separately. |
 | Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Conflux shares. |
 | Privacy | Fair | This setup uses lolMiner. The developer publishes binaries, and we found no miner source code in the release repository. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -1192,7 +1192,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Kryptex Pool’s payout guide and public reports. They did not establish a pattern of on-time payouts. |
 | Payout terms | Poor | This setup credits auto-converted Bitcoin to a Kryptex account. Account withdrawal fees vary, and funds can be lost if the account is deleted for inactivity. |
 | Account safety | Unknown | We checked the account suspension and inactivity terms and found no policy on paying the balance of a banned account. |
-| Fit with how CashPilot runs it | Fair | CashPilot tracks Nexa on Kryptex Pool. You set up its miner separately. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub tracks Nexa on Kryptex Pool. You set up its miner separately. |
 | Traffic transparency | Fair | Kryptex publishes its Stratum endpoints for Nexa shares. |
 | Privacy | Fair | This setup uses lolMiner. The developer publishes binaries, and we found no miner source code in the release repository. |
 | Identity checks | Good | A direct wallet payout does not require a Kryptex account. Account withdrawals use email confirmation. |
@@ -1228,7 +1228,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the claim guide and public on-chain reporting. We found no pattern of timely or delayed payouts for individual stations. |
 | Payout terms | Fair | Claims are paid in ONO to a Solana wallet. |
 | Account safety | Fair | Fraudulent correction streams can cost the operator their unclaimed rewards. |
-| Fit with how CashPilot runs it | Fair | onocoy specifies how to send data and leaves container use unaddressed. |
+| Fit with how CashPilotClub runs it | Fair | onocoy specifies how to send data and leaves container use unaddressed. |
 | Traffic transparency | Fair | onocoy describes the users of its data in broad categories. |
 | Privacy | Good | The client scripts and Dockerfile are public. |
 | Identity checks | Unknown | The reward guide requires a wallet and a validated station. We did not find a payout identity-check policy. |
@@ -1246,7 +1246,7 @@ What a cited con or pro may rest on:
 
 **Pros**
 
-- The RTKLIB wrapper used by CashPilot publishes its Dockerfile and scripts for forwarding receiver data. [Source](https://github.com/simeononsecurity/docker-rtklib-onocoy-rtkdirect), checked 2026-11-30.
+- The RTKLIB wrapper used by CashPilotClub publishes its Dockerfile and scripts for forwarding receiver data. [Source](https://github.com/simeononsecurity/docker-rtklib-onocoy-rtkdirect), checked 2026-11-30.
 - The onocoy Association was founded in Switzerland in 2021. [Source](https://onocoy.com/team), checked 2026-11-30.
 
 <a id="srbminer-multi"></a>
@@ -1260,7 +1260,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the miner's documentation and the HeroMiners Pearl pool guide. We have no verified payout for this setup. |
 | Payout terms | Fair | The pool sets its payout threshold and fee. The miner keeps a share of hashing time. |
 | Account safety | Unknown | We checked the miner's licence and the Pearl pool guide. The pool handles payments and we did not verify a pattern of balance forfeiture. |
-| Fit with how CashPilot runs it | Fair | CashPilot runs the upstream miner release in its own container. The miner licence leaves container use unaddressed. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub runs the upstream miner release in its own container. The miner licence leaves container use unaddressed. |
 | Traffic transparency | Good | The miner submits work to the pool over an outbound connection. |
 | Privacy | Fair | The miner is closed source. The pool sees your payout address, worker name and IP address. |
 | Identity checks | Good | HeroMiners lets a miner connect with a public Pearl address. |
@@ -1292,7 +1292,7 @@ What a cited con or pro may rest on:
 | Payout record | Poor | We received our USDT payout. Users have reported withdrawals that did not arrive. |
 | Payout terms | Fair | Crypto, or bank wire from $1,000, PayPal gone |
 | Account safety | Fair | The terms permit suspension and forfeit of accrued earnings. |
-| Fit with how CashPilot runs it | Fair | Terms allow only a residential IP and forbid servers, VPNs and proxies |
+| Fit with how CashPilotClub runs it | Fair | Terms allow only a residential IP and forbid servers, VPNs and proxies |
 | Traffic transparency | Good | TraffMonetizer names marketing and advertising buyers and says it checks buyers and destinations before allowing traffic. |
 | Privacy | Fair | The privacy policy lists device data and analytics and says customers may receive location and network information. |
 | Identity checks | Good | Only a crypto address confirmed by email |
@@ -1328,7 +1328,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the current Bittensor settlement documentation and public payout discussions. The reports we found describe the old USDC system, and we found no repeated payout reports for settlement v2. |
 | Payout terms | Fair | Provider rewards are crypto only. Settlement v2 credit does not expire, and URnetwork can pay the claim fee. |
 | Account safety | Unknown | We checked URnetwork’s account terms and payout documentation. We found no rule or repeated reports on how a ban affects provider rewards. |
-| Fit with how CashPilot runs it | Good | Own Docker image, works on VPS and residential connections |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, works on VPS and residential connections |
 | Traffic transparency | Fair | The network carries traffic for members and documents exit filtering. We did not find how it vets users before they join. |
 | Privacy | Good | Provider client source code is published |
 | Identity checks | Good | A claim needs only a Bittensor wallet you control |
@@ -1361,7 +1361,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the miner's documentation and pool configuration. The selected pool handles payouts, and we have no confirmed payout for this setup. |
 | Payout terms | Fair | The pool sets its payout threshold and any payout fee. |
 | Account safety | Unknown | We checked XMRig's pool documentation. Enforcement and forfeiture depend on the pool you choose. |
-| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub can run the miner on an owned machine. Check hosting terms before using a VPS. |
 | Traffic transparency | Good | The miner submits shares to pools over outbound connections. |
 | Privacy | Good | The source is public. The pool sees your payout address, worker name and IP address. |
 | Identity checks | Good | MoneroOcean and SupportXMR let workers connect with a public Monero address. |
@@ -1392,7 +1392,7 @@ What a cited con or pro may rest on:
 | Payout record | Fair | Anyone reported distributing delayed relay rewards. It later reported a separate claim backlog. |
 | Payout terms | Poor | Earns nothing without 100 ANYONE locked for 180 days |
 | Account safety | Unknown | The protocol uses relay identities. We found too little evidence about what happens to earned rewards if a relay is removed. |
-| Fit with how CashPilot runs it | Good | CashPilot builds its own image from published relay software |
+| Fit with how CashPilotClub runs it | Good | CashPilot builds its own image from published relay software |
 | Traffic transparency | Poor | Relays other people's traffic unvetted, exits draw abuse |
 | Privacy | Good | Open-source fork of Tor, under Tor's licence |
 | Identity checks | Good | No account to sign up for, only a wallet |
@@ -1427,7 +1427,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the node payout help, the Solana transition and user discussions. We found too few reports of cashing out under the current system. |
 | Payout terms | Poor | Crypto only, and unclaimed earnings can expire after 12 months. |
 | Account safety | Unknown | The terms allow withholding rewards obtained through a breach. We found no pattern of bans at cash-out or a rule guaranteeing payment of the remaining earnings. |
-| Fit with how CashPilot runs it | Good | Help says servers and Docker containers are supported |
+| Fit with how CashPilotClub runs it | Good | Help says servers and Docker containers are supported |
 | Traffic transparency | Good | Bitping identifies its customers’ uses and explains its checks and restrictions. |
 | Privacy | Fair | The node privacy policy covers a broad set of device data and diagnostics. |
 | Identity checks | Good | Only a Solana address per withdrawal |
@@ -1461,7 +1461,7 @@ What a cited con or pro may rest on:
 | Payout record | Good | First airdrop reached nearly 1.5 million claiming addresses |
 | Payout terms | Poor | Stage 2 pays in USDC and unclaimed rewards expire. |
 | Account safety | Fair | We did not establish a recurring pattern of forfeitures at cash-out. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run Grass. Use the app or browser extension. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Grass. Use the app or browser extension. |
 | Traffic transparency | Good | Grass's network policy limits traffic to approved uses and bans unlawful activity. |
 | Privacy | Fair | Grass's privacy policy allows collection of account data, device identifiers, usage details and crash analytics. |
 | Identity checks | Unknown | Grass describes on-chain claims and checks by third-party cash-out services. We did not confirm what checks Grass itself requires for a claim. |
@@ -1498,7 +1498,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet. |
 | Payout terms | Fair | Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published |
 | Account safety | Unknown | There is no account in the usual sense; the identity is a wallet. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless. |
 | Traffic transparency | Fair | Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked |
 | Privacy | Fair | Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default |
 | Identity checks | Good | No account, the app generates a wallet |
@@ -1530,7 +1530,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Nosana’s launch and rewards documentation and searched host reports. We could not establish how regularly payouts arrive on time. |
 | Payout terms | Fair | Each host locks a NOS stake sized to its GPU price |
 | Account safety | Unknown | Nosana’s terms list grounds for suspension. We found no matching host reports or clear evidence on earned rewards after suspension. |
-| Fit with how CashPilot runs it | Good | Set up the GPU host separately. Nosana now recommends its host service, which replaces the standalone container setup. |
+| Fit with how CashPilotClub runs it | Good | Set up the GPU host separately. Nosana now recommends its host service, which replaces the standalone container setup. |
 | Traffic transparency | Fair | Nosana describes how customers submit GPU jobs. Its terms do not explain how it screens clients. |
 | Privacy | Unknown | We checked the privacy policy and the public host agent and node repositories. We could review the source, but could not verify the licenses for the current host agent and node. |
 | Identity checks | Good | Nosana describes Solana wallet payments and says it does not currently verify identities. |
@@ -1561,7 +1561,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The marketplace advertises on-chain withdrawals. We found no independent confirmation of a seller payout. |
 | Payout terms | Fair | USDC on Tempo Chain, to an EVM address whose key you hold |
 | Account safety | Unknown | There is no account to create. The seller CLI creates a wallet. The buyer terms discuss suspending access, but we found no policy on what happens to a seller’s earnings. |
-| Fit with how CashPilot runs it | Good | Own client image, accepts datacentre connections |
+| Fit with how CashPilotClub runs it | Good | Own client image, accepts datacentre connections |
 | Traffic transparency | Fair | Sold as a SOCKS5 proxy, no buyer checks described |
 | Privacy | Good | The official bandwidth-seller CLI publishes its Rust source under the MIT license. |
 | Identity checks | Good | Earn page says no KYC, $1 payout |
@@ -1592,7 +1592,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the Peer help, peer-specific reviews and a GitHub payout thread. One peer reported a late payout. Reports about the proxy sales business do not establish the Peer Program’s payout record. |
 | Payout terms | Poor | Peer Program rules let ProxyRack keep accrued earnings for device-limit or account-rule violations. |
 | Account safety | Fair | ProxyRack can suspend or terminate a Peer Program account and keep accrued earnings for policy violations. |
-| Fit with how CashPilot runs it | Good | Own Docker image, proxyrack/pop, datacentre IPs accepted |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, proxyrack/pop, datacentre IPs accepted |
 | Traffic transparency | Good | ProxyRack describes buyer uses, identity checks and restrictions on abusive traffic. |
 | Privacy | Unknown | We checked the website privacy policy and the Peer help. The policy covers the website, and the help does not list what data the Peer client collects. |
 | Identity checks | Fair | Tremendous fulfills Peer Program payouts. Its PayPal option in India requires account verification. |
@@ -1627,7 +1627,7 @@ What a cited con or pro may rest on:
 | Payout record | Fair | Storj reported completing September payouts. July operator payments remained on hold in November. |
 | Payout terms | Fair | 75%, 50%, 25% held over nine months, half back in month 16 |
 | Account safety | Fair | Disqualified nodes forfeit the held portion of their fees. |
-| Fit with how CashPilot runs it | Fair | Storj publishes a Docker image. Its operator terms allow one node per public internet address. |
+| Fit with how CashPilotClub runs it | Fair | Storj publishes a Docker image. Its operator terms allow one node per public internet address. |
 | Traffic transparency | Fair | Encrypted fragments, no IP routing, customers not described |
 | Privacy | Good | Open-source node software (AGPL-3.0) |
 | Identity checks | Fair | Storj can require tax documentation before paying some node operators. |
@@ -1662,7 +1662,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Theta documents monthly distributions. We found beta-era reports of delayed or partial transfers, but not enough current reports to grade the production client. |
 | Payout terms | Fair | Standard node work earns TFUEL. Staking is optional and applies to Elite nodes. |
 | Account safety | Unknown | We checked the Edge Node setup and searched operator reports. We found no clear current evidence about account closures and unpaid earnings. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Theta Edge Node. Theta Labs offers its own desktop app and Linux container. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Theta Edge Node. Theta Labs offers its own desktop app and Linux container. |
 | Traffic transparency | Fair | Theta describes video relaying, transcoding and rendering jobs. The Edge Node release gives no details about screening the buyers of that work. |
 | Privacy | Unknown | Theta documents its local wallet. We did not find a data policy specific to Edge Node or published source for the client. |
 | Identity checks | Good | Theta’s setup and wallet documentation show how node operators send TFUEL to another wallet. |
@@ -1694,7 +1694,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Clore’s host fee guide and user reports. The reports we found concerned deposits or staking, with too little evidence about withdrawals of host earnings. |
 | Payout terms | Fair | Crypto only, low minimums, an extra 15% fee on non-CLORE rentals |
 | Account safety | Fair | Sole-discretion termination; forfeiture on prohibited use; no pattern of reports found |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Clore.ai. Install Clore’s hosting agent on your GPU server. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Clore.ai. Install Clore’s hosting agent on your GPU server. |
 | Traffic transparency | Fair | Forbidden uses listed; how renters are checked is not described |
 | Privacy | Unknown | Clore’s public agent repository describes hardware monitoring. We could not verify an open-source licence or a complete list of data the agent collects. |
 | Identity checks | Fair | No KYC for basic use; identity checks possible for large withdrawals |
@@ -1727,7 +1727,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Rewards are paid on-chain; we found no pattern of missing rewards. |
 | Payout terms | Fair | Network rewards are paid in HNT. Claiming them is a Solana transaction with a small fee. |
 | Account safety | Unknown | Helium's terms say a Hotspot suspected of gaming can be put on a ban list that stops it earning rewards. They do not say what happens to rewards earned before; we found no pattern of balances kept. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Helium. Set up hotspot hardware yourself. Helium also documents a server that manages multiple IoT gateways. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Helium. Set up hotspot hardware yourself. Helium also documents a server that manages multiple IoT gateways. |
 | Traffic transparency | Fair | Helium names LoRaWAN and mobile carrier offload. It documents how mobile clients authenticate, with less detail on vetting IoT buyers. |
 | Privacy | Good | Open-source gateway software (Apache-2.0) |
 | Identity checks | Unknown | The wallet docs describe self-custody. Helium Plus can request identification and tax forms, and we did not verify a single rule for all hotspot payouts. |
@@ -1758,7 +1758,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked IdlePay’s payout docs and looked for user reports. We found no independently verified payout. |
 | Payout terms | Poor | IdlePay pays in USDT. Its processor deducts a fee that varies by network. |
 | Account safety | Fair | The terms let IdlePay keep the balance in some breaches |
-| Fit with how CashPilot runs it | Good | Official Docker image, datacenter addresses accepted |
+| Fit with how CashPilotClub runs it | Good | Official Docker image, datacenter addresses accepted |
 | Traffic transparency | Fair | Names the uses, not how customers are vetted |
 | Privacy | Fair | Closed-source client, destination metadata collected |
 | Identity checks | Fair | ID and selfie may be asked at any time |
@@ -1793,7 +1793,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | App Store reports describe trouble bridging tokens already credited on Polkadot. We found no repeated pattern of delayed or missing payouts under the current ZKsync system. |
 | Payout terms | Fair | Crypto only (NODL on ZKsync Era); the claim fee is paid in available NODL; no minimum published |
 | Account safety | Unknown | No reports found. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run Nodle; you use its own phone app. Its EULA says nothing about servers or containers. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Nodle; you use its own phone app. Its EULA says nothing about servers or containers. |
 | Traffic transparency | Fair | Names the uses (asset tags, fleets, logistics) in general terms; no customer checks described |
 | Privacy | Fair | A privacy policy covers it; it collects location, IP and MAC address |
 | Identity checks | Good | Nodle documents a wallet-only setup for app rewards. |
@@ -1825,7 +1825,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked ProxyLite’s payout FAQ, user agreement and public reports. The published processing times differ, and we found no repeated confirmation of actual payouts. |
 | Payout terms | Poor | The published app agreement allows forfeiture of dashboard funds when ProxyLite ends the agreement over a violation. |
 | Account safety | Fair | The app agreement allows ProxyLite to block an account and keep its funds if it terminates the agreement for a violation. |
-| Fit with how CashPilot runs it | Good | Own Docker image, accepts datacentre connections |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, accepts datacentre connections |
 | Traffic transparency | Fair | ProxyLite says partners use the connection for surveys. It does not explain how it screens partners. One third-party installer warns of spam traffic. We could not corroborate that warning. |
 | Privacy | Fair | ProxyLite’s mobile privacy policy lists device identifiers, traffic and account data. |
 | Identity checks | Unknown | We checked ProxyLite’s payout FAQ and privacy policy. They do not establish the checks required for the currently available withdrawal methods. |
@@ -1858,7 +1858,7 @@ What a cited con or pro may rest on:
 | Payout record | Poor | Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment. |
 | Payout terms | Poor | Earnings can be forfeited on suspicion, PayPal removed |
 | Account safety | Poor | Reviewers report cancelled payouts and balances reset to zero |
-| Fit with how CashPilot runs it | Good | Own Docker image, terms allow containers you own |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, terms allow containers you own |
 | Traffic transparency | Fair | Partners use your capacity, who they are is not said |
 | Privacy | Fair | The privacy policy lists device, session, routing and diagnostic data. |
 | Identity checks | Fair | Verification can be required at any time, payouts depend on it |
@@ -1895,7 +1895,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Titan’s reward guide and looked for confirmed withdrawals. We found no pattern of timely or missed payments. |
 | Payout terms | Poor | Titan lists token withdrawals to compatible wallets. Its terms also allow unpaid rewards to be forfeited. |
 | Account safety | Fair | Titan can keep unpaid or locked rewards when it terminates an account. |
-| Fit with how CashPilot runs it | Good | CashPilot does not run Titan. Set up the official app or node yourself. |
+| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Titan. Set up the official app or node yourself. |
 | Traffic transparency | Fair | Titan’s whitepaper describes checks for distributed crawler applications. The published general buyer checks are incomplete. |
 | Privacy | Fair | Titan’s app privacy notice lists hardware details, location, usage and network activity. |
 | Identity checks | Unknown | Titan’s terms permit risk-based identity checks. We could not verify what a standard withdrawal requires. |
@@ -1929,7 +1929,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We searched for AntGain payout proof, withdrawal reports, reviews and scam reports on Reddit, Trustpilot, YouTube, Telegram and X. We found only AntGain's own pages and one Docker setup blog whose author had not withdrawn yet. |
 | Payout terms | Fair | Crypto only, from $5. The networks, fees and times show only in the account. |
 | Account safety | Unknown | The terms let AntGain suspend participation to investigate abuse and do not say what happens to the balance. We found no reports of banned accounts either way. |
-| Fit with how CashPilot runs it | Good | Official multi-arch Docker image, servers documented, hosting IPs accepted |
+| Fit with how CashPilotClub runs it | Good | Official multi-arch Docker image, servers documented, hosting IPs accepted |
 | Traffic transparency | Poor | Does not say who uses the connection, or what for |
 | Privacy | Fair | Closed-source client, node data not listed in the privacy policy |
 | Identity checks | Good | Email sign-up and a wallet address; no ID check published |
@@ -1963,7 +1963,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Trustpilot has both reports of payments arriving and older missing-payment reports. We did not find a consistent current pattern for the address-based pool. |
 | Payout terms | Poor | The coin’s threshold still applies. The terms allow unMineable to clear rewards after six months without a new credit. |
 | Account safety | Unknown | The terms permit account suspensions and payout reviews. We did not find terms or repeated reports showing what happens to earned funds after a ban. |
-| Fit with how CashPilot runs it | Fair | CashPilot runs XMRig on Linux. unMineable’s Linux setup guide lists XMRig as supported. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub runs XMRig on Linux. unMineable’s Linux setup guide lists XMRig as supported. |
 | Traffic transparency | Good | The miner submits shares to unMineable over one outbound connection. |
 | Privacy | Fair | XMRig is open source. The pool’s published policy covers mining records, monitoring, and site analytics. |
 | Identity checks | Fair | Address-based mining is available. Payouts can require additional checks under the platform terms. |
@@ -1997,7 +1997,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The FAQ describes monthly payouts. Public reports did not establish a reliable timing pattern. |
 | Payout terms | Poor | The terms describe requesting a payout once you reach the minimum. The FAQ describes automatic monthly payouts. |
 | Account safety | Fair | Wipter can keep unpaid earnings when it terminates an account for suspected violations. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run Wipter. Its FAQ says it accepts hosting connections. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Wipter. Its FAQ says it accepts hosting connections. |
 | Traffic transparency | Fair | Wipter describes uses such as website testing. Its terms leave customer checks unexplained. |
 | Privacy | Fair | Wipter’s privacy policy lists account details, device information and location. |
 | Identity checks | Unknown | Wipter’s terms describe account registration and a payout wallet. We could not verify whether extra checks apply at withdrawal. |
@@ -2032,7 +2032,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The ETC FAQ describes automatic payouts. We found too few specific, recent ETC receipt or failure reports to grade actual payouts. |
 | Payout terms | Poor | The ETC pool applies a threshold. Its terms let it keep inactive miners’ unpaid rewards. |
 | Account safety | Unknown | The pool terms cover inactive balances. Recent reviews did not show a repeated pattern of ETC miners blocked at cash-out with their rewards kept. |
-| Fit with how CashPilot runs it | Fair | You run your own miner. The pool’s ETC setup guide supports rented hashpower. |
+| Fit with how CashPilotClub runs it | Fair | You run your own miner. The pool’s ETC setup guide supports rented hashpower. |
 | Traffic transparency | Fair | The pool uses mining shares to find Ethereum Classic blocks and allocate block rewards. |
 | Privacy | Fair | The privacy statement lists mining data, browser logs, and analytics services. |
 | Identity checks | Good | The pool identifies miners and processes payouts by wallet address. |
@@ -2063,7 +2063,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Dawn's validator documentation and rewards terms do not establish that validator points have been paid out. |
 | Payout terms | Poor | Validator rewards are points with no guaranteed redemption. |
 | Account safety | Fair | We did not establish a pattern of account closures with rewards withheld. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run Dawn. Use the browser extension. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Dawn. Use the browser extension. |
 | Traffic transparency | Fair | Dawn says the extension tests its network operators' connectivity. It does not explain how it screens those operators. |
 | Privacy | Fair | Dawn's privacy policy lists device, logging and network usage data. |
 | Identity checks | Unknown | Dawn's general terms describe feature-specific verification. We did not find a published validator cash-out process to check. |
@@ -2097,7 +2097,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The hardware wallet documentation describes daily DPR deposits. We did not find first-hand evidence or a repeated user pattern of deposits arriving as expected. |
 | Payout terms | Fair | Deeper Connect earns DPR tokens. Converting them to cash requires an exchange. |
 | Account safety | Unknown | The device terms permit account closure. We did not find what happens to unpaid rewards or a repeated pattern of cash-out bans. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run Deeper Network. Use a Deeper Connect device. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Deeper Network. Use a Deeper Connect device. |
 | Traffic transparency | Fair | Deeper Network says other users can use your connection. The terms do not explain how those users are screened. |
 | Privacy | Unknown | The device terms and security FAQ describe no central traffic logs and separate local logs. We did not confirm exactly what the mining client sends. |
 | Identity checks | Unknown | The wallet documentation explains DPR transfers. It does not establish what identity checks are required for hardware mining or first cash-out. |
@@ -2128,7 +2128,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The NC token launched in January 2025; we found no pattern of reports about claims either way. |
 | Payout terms | Fair | Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the pool. |
 | Account safety | Fair | Removed 300,000+ bot accounts, cancelled 17 billion points |
-| Fit with how CashPilot runs it | Fair | Nodepay V2 runs on the web, Android, and iOS. CashPilot cannot deploy or update it. We could not find current terms covering servers or containers. |
+| Fit with how CashPilotClub runs it | Fair | Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it. We could not find current terms covering servers or containers. |
 | Traffic transparency | Unknown | The privacy policy mentions bandwidth shared, and the docs say Node Collect gathers public market and social data, but neither says who uses your connection. |
 | Privacy | Fair | The privacy policy gives examples of personal data and reports bandwidth collected as a usage measure. We found no public source for the client. |
 | Identity checks | Unknown | Claims go to a Solana wallet. The reward docs refer to monthly verification, and the relaunch mentions Verification Pro. We did not confirm what identification claiming requires. |
@@ -2160,7 +2160,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked the payout terms and searched for independent reports. We found no consistent account of payouts arriving. |
 | Payout terms | Poor | The terms set a $5 withdrawal minimum. The home page advertises a $3 minimum. |
 | Account safety | Fair | Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run PassiveApp. Use the provider’s app. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run PassiveApp. Use the provider’s app. |
 | Traffic transparency | Fair | Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks. |
 | Privacy | Fair | PassiveApp collects device details, approximate location, payout information and app analytics. |
 | Identity checks | Fair | Passive App and its payment processors may ask for personal information or documents before releasing a payout. |
@@ -2193,7 +2193,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The help page describes payouts and the pool lists payment activity. We found no repeated reports of completed or failed requests that could establish a current track record. |
 | Payout terms | Fair | Monero only, a 0.6% pool fee, and 0.1 XMR before an automatic payout (0.01 XMR on request, for a 0.001 XMR fee). |
 | Account safety | Unknown | The pool matches work to a payout address. We found neither written balance-hold terms nor a repeated pattern of confiscation. |
-| Fit with how CashPilot runs it | Fair | CashPilot tracks the pool balance. You run the miner yourself. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub tracks the pool balance. You run the miner yourself. |
 | Traffic transparency | Fair | The pool uses miners’ work to mine Monero and allocates resulting payouts to contributors. |
 | Privacy | Unknown | The operator publishes the dashboard source. We found no policy on logging or retention that covers the live pool. |
 | Identity checks | Good | The setup uses the payout address as the mining username. |
@@ -2222,7 +2222,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | Teneo describes seasonal prizes. We found too few independent payout reports to assess payment timing. |
 | Payout terms | Poor | USDC only as seasonal draw prizes; points become non-transferable $AGENTIC |
 | Account safety | Unknown | The terms allow Teneo to suspend access. We found no terms or recurring reports about whether confirmed prizes are kept after suspension. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run Teneo. Use the Beacon app or the Beacon CLI. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run Teneo. Use the Beacon app or the Beacon CLI. |
 | Traffic transparency | Fair | Vetted business customers, vetting not described |
 | Privacy | Fair | Teneo describes collecting connection and device data, including metadata from jobs run by the background browser. |
 | Identity checks | Unknown | The Beacon page documents a wallet for prizes. We did not verify what personal information each winner must provide. |
@@ -2257,7 +2257,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked UpRock’s withdrawal guide and public reports. We found no consistent evidence of current payout timing. |
 | Payout terms | Fair | UPT tokens to a Solana wallet only, 250 UPT minimum |
 | Account safety | Unknown | UpRock describes when it can suspend accounts. We could not verify what happens to unpaid earnings after a ban. |
-| Fit with how CashPilot runs it | Poor | CashPilot does not run UpRock’s residential app. UpRock also offers a separate headless client for servers. |
+| Fit with how CashPilotClub runs it | Poor | CashPilotClub does not run UpRock’s residential app. UpRock also offers a separate headless client for servers. |
 | Traffic transparency | Good | UpRock names business customers and tells them how it checks some requests. |
 | Privacy | Fair | The privacy policy lists activity logs, device details and location. |
 | Identity checks | Unknown | The withdrawal guide describes a wallet, authenticator and confirmation code. It gives no general policy on document checks. |
@@ -2289,7 +2289,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The BEACON guide still lists rewards as coming soon. We found no verified cash-out record. |
 | Payout terms | Poor | The BEACON documentation does not list methods or a redemption schedule. |
 | Account safety | Unknown | We looked for BEACON terms and reports of bans or withheld rewards. We found no clear policy or matching reports. |
-| Fit with how CashPilot runs it | Good | Set up Blockcast’s official Compose stack separately. It mounts the host Docker socket. |
+| Fit with how CashPilotClub runs it | Good | Set up Blockcast’s official Compose stack separately. It mounts the host Docker socket. |
 | Traffic transparency | Fair | BEACON monitors network performance and verifies delivery metrics. |
 | Privacy | Unknown | The BEACON FAQ describes coarse location collection. We could not verify the node’s full data collection and retention. |
 | Identity checks | Unknown | We checked the node registration and rewards documentation. Registration details are published, but requirements for future reward redemptions remain unclear. |
@@ -2319,7 +2319,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We found earlier reports of successful payouts and two newer reports of payout-page errors. The newer reports fall below our threshold for a recurring problem. |
 | Payout terms | Unknown | ByteBenefit advertises PayPal and cryptocurrency withdrawals from $3. Check the account dashboard for current options and thresholds. We could not verify current fees or the terms for earned funds. |
 | Account safety | Unknown | No reports either way. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run ByteBenefit. You install its own app. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run ByteBenefit. You install its own app. |
 | Traffic transparency | Good | ByteBenefit says its bandwidth goes to Infatica’s web-intelligence clients. |
 | Privacy | Unknown | The client is closed source; we did not review the privacy policy. |
 | Identity checks | Unknown | Not documented on pages we read. |
@@ -2350,7 +2350,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | The rewards guide describes withdrawals. We found too few matching reports to verify whether suppliers are paid on time. |
 | Payout terms | Fair | Paid in IO token, payout model changed in 2026 |
 | Account safety | Unknown | The support centre lists reasons workers can be blocked. We did not verify how blocks affect rewards already earned. |
-| Fit with how CashPilot runs it | Fair | CashPilot does not run io.net. Operators install the IO Worker launcher. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not run io.net. Operators install the IO Worker launcher. |
 | Traffic transparency | Fair | io.net describes customers and workloads. We found no published explanation of how it checks customers. |
 | Privacy | Unknown | Not reviewed. |
 | Identity checks | Unknown | io.net lists the wallet requirements. We did not verify which identity checks apply to worker payouts. |
@@ -2381,7 +2381,7 @@ What a cited con or pro may rest on:
 | Payout record | Unknown | We checked Spide’s terms and Trustpilot. We found no confirmed payout and no pattern of missing payments. |
 | Payout terms | Poor | The terms let Spide cancel earned funds. Its published payout methods differ between pages. |
 | Account safety | Fair | The terms allow account closure and loss of earnings for disputed account details. |
-| Fit with how CashPilot runs it | Poor | CashPilot does not run Spide. You use Spide’s own app. |
+| Fit with how CashPilotClub runs it | Poor | CashPilotClub does not run Spide. You use Spide’s own app. |
 | Traffic transparency | Fair | The terms describe buyer uses such as market research and brand protection. We found no details on screening. |
 | Privacy | Fair | Spide’s privacy policy lists device, location, and usage data. |
 | Identity checks | Fair | Cash-out checks vary by payment method. |

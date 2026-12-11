@@ -60,7 +60,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -83,7 +83,7 @@ rating:
     payout_terms: Paid in IO token, payout model changed in 2026
     account_safety: The support centre lists reasons workers can be blocked. We did not verify how blocks
       affect rewards already earned.
-    terms_fit: CashPilot does not run io.net. Operators install the IO Worker launcher.
+    terms_fit: CashPilotClub does not run io.net. Operators install the IO Worker launcher.
     traffic_transparency: io.net describes customers and workloads. We found no published explanation
       of how it checks customers.
     privacy: Not reviewed.

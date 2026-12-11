@@ -68,7 +68,7 @@ payout:
   model: minted
   chain: zksync-era
   address_source: app
-  notes: "Your NODL sits in the Nodle app's own wallet on ZKsync Era. CashPilot cannot see that wallet's address."
+  notes: "Your NODL sits in the Nodle app's own wallet on ZKsync Era. CashPilotClub cannot see that wallet's address."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -91,7 +91,7 @@ rating:
     payout_terms: Crypto only (NODL on ZKsync Era); the claim fee is paid in available NODL; no minimum
       published
     account_safety: No reports found.
-    terms_fit: CashPilot does not run Nodle; you use its own phone app. Its EULA says nothing about servers
+    terms_fit: CashPilotClub does not run Nodle; you use its own phone app. Its EULA says nothing about servers
       or containers.
     traffic_transparency: Names the uses (asset tags, fleets, logistics) in general terms; no customer
       checks described

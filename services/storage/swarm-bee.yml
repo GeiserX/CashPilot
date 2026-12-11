@@ -152,7 +152,7 @@ collector:
   type: manual
   notes: >-
     Bee's HTTP API is published on host loopback at 127.0.0.1:1633
-    (/wallet, /stake, /chequebook/balance). No CashPilot collector yet.
+    (/wallet, /stake, /chequebook/balance). No CashPilotClub collector yet.
 
 payout:
   model: minted

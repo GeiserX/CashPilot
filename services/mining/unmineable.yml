@@ -5,15 +5,15 @@ status: beta
 website: https://unmineable.com
 description: >-
   Mine with your CPU and get paid in the coin you choose, such as SHIB, DOGE or
-  XMR. CashPilot runs XMRig against unMineable's RandomX pool, and unMineable
+  XMR. CashPilotClub runs XMRig against unMineable's RandomX pool, and unMineable
   converts the Monero your CPU mines into your coin. It pays your public
   address once your balance reaches the coin's payment threshold. Every worker
-  CashPilot deploys carries CashPilot's unMineable referral code, which lowers
+  CashPilotClub deploys carries CashPilotClub's unMineable referral code, which lowers
   your platform fee from 1% to 0.75%. Electricity can cost more than you earn.
 short_description: Mine with your CPU and get paid in the coin you choose
 
 # Every worker logs in as COIN:ADDRESS.WORKER#cashpilot-club. The code after the
-# "#" is the CashPilot referral: the user pays a 0.75% platform fee instead of
+# "#" is the CashPilotClub referral: the user pays a 0.75% platform fee instead of
 # 1%, and unMineable pays the code owner 0.25% of the user's mining rewards.
 # The site stores ?ref= from the link and adds it to the setup it generates.
 referral:
@@ -109,9 +109,9 @@ mining:
   dev_fee_percent: 1
   dev_fee_source: https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h
   pool_fee_note: >-
-    unMineable charges a 1% platform fee. CashPilot adds its referral code
+    unMineable charges a 1% platform fee. CashPilotClub adds its referral code
     (#cashpilot-club) after every worker name, which lowers your fee to 0.75%.
-    unMineable then pays CashPilot's maintainer 0.25% of your mining rewards;
+    unMineable then pays CashPilotClub's maintainer 0.25% of your mining rewards;
     you keep 99.25%. Each coin has its own payment threshold, for example
     0.03 XMR.
 
@@ -142,7 +142,7 @@ cashout:
   dashboard_url: https://unmineable.com/addresses
   notes: >-
     unMineable pays your address once your balance reaches the coin's payment
-    threshold. Thresholds differ by coin and network; CashPilot reads the one
+    threshold. Thresholds differ by coin and network; CashPilotClub reads the one
     unMineable reports for your address.
 payout:
   model: external
@@ -200,7 +200,7 @@ rating:
       six months without a new credit.
     account_safety: The terms permit account suspensions and payout reviews. We did not find terms or
       repeated reports showing what happens to earned funds after a ban.
-    terms_fit: CashPilot runs XMRig on Linux. unMineable’s Linux setup guide lists XMRig as supported.
+    terms_fit: CashPilotClub runs XMRig on Linux. unMineable’s Linux setup guide lists XMRig as supported.
     traffic_transparency: The miner submits shares to unMineable over one outbound connection.
     privacy: XMRig is open source. The pool’s published policy covers mining records, monitoring, and
       site analytics.

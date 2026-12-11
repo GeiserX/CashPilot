@@ -5,7 +5,7 @@ status: beta
 website: https://ocean.xyz
 description: >
   OCEAN is a Bitcoin mining pool with no account: your miner logs in with your
-  Bitcoin address as its username, and the pool pays that address. CashPilot
+  Bitcoin address as its username, and the pool pays that address. CashPilotClub
   does not run a miner here. It reads the unpaid balance OCEAN holds for your
   address, so you see what your ASIC (a Bitaxe, an Antminer) has earned next to
   your other income. The unpaid balance is earned but not received: OCEAN pays
@@ -53,7 +53,7 @@ cashout:
   currency: BTC
   notes: >-
     OCEAN pays on-chain to your address once your unpaid balance reaches the
-    threshold. Lightning payouts (opt-in, BOLT12) are not detected by CashPilot.
+    threshold. Lightning payouts (opt-in, BOLT12) are not detected by CashPilotClub.
 
 platforms: []
 
@@ -115,7 +115,7 @@ rating:
       are opt-in.
     account_safety: The pool uses payout addresses and reserves a right to redistribute rewards tied to
       a termination reason.
-    terms_fit: CashPilot reads OCEAN balances. You run the miner yourself.
+    terms_fit: CashPilotClub reads OCEAN balances. You run the miner yourself.
     traffic_transparency: OCEAN lists prohibited uses in its terms and documents how it accepts and counts
       work.
     privacy: The gateway is open source. The pool describes mining and connection logs in its terms.

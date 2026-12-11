@@ -7,7 +7,7 @@ website: https://idlepay.io
 description: >
   Not verified yet: we have found no independent proof that IdlePay pays out,
   the company is young (its domain dates from May 2025), and it also sells
-  proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay
+  proxies and an app SDK. CashPilotClub runs only the bandwidth client. IdlePay
   pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB
   on a home connection and $0.05/GB on a datacenter or VPS address. The
   official Docker image links itself to your account with an enrollment key
@@ -96,7 +96,7 @@ platforms: [docker, windows, macos, linux]
 disclosure:
   sells: >-
     Bandwidth, routed for IdlePay's business customers. IdlePay also sells
-    static and rotating proxies and an SDK for app developers; CashPilot runs
+    static and rotating proxies and an SDK for app developers; CashPilotClub runs
     only the bandwidth client.
   third_party_traffic: >-
     Yes. IdlePay's business customers route traffic through your connection,

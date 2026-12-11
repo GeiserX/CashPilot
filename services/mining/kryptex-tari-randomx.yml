@@ -113,7 +113,7 @@ rating:
       and funds can be lost if the account is deleted for inactivity.
     account_safety: We checked the account suspension and inactivity terms and found no policy on paying
       the balance of a banned account.
-    terms_fit: CashPilot runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig.
+    terms_fit: CashPilotClub runs XMRig for Tari RandomX. Kryptex publishes the pool settings for XMRig.
     traffic_transparency: Kryptex publishes its Stratum endpoints for Tari RandomX shares.
     privacy: The pool docs list XMRig and its connection settings. Kryptex also publishes a separate website
       privacy policy.
@@ -147,7 +147,7 @@ rating:
     source: https://www.kryptex.com/terms-and-conditions
     checked_on: "2026-12-03"
   pros:
-  - text: XMRig is open source, so anyone can review the miner CashPilot runs.
+  - text: XMRig is open source, so anyone can review the miner CashPilotClub runs.
     criterion: privacy
     kind: terms
     source: https://github.com/xmrig/xmrig

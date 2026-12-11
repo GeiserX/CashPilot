@@ -61,7 +61,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -85,7 +85,7 @@ rating:
       Check the account dashboard for current options and thresholds. We could not verify current fees
       or the terms for earned funds.
     account_safety: No reports either way.
-    terms_fit: CashPilot does not run ByteBenefit. You install its own app.
+    terms_fit: CashPilotClub does not run ByteBenefit. You install its own app.
     traffic_transparency: ByteBenefit says its bandwidth goes to Infatica’s web-intelligence clients.
     privacy: The client is closed source; we did not review the privacy policy.
     identity_checks: Not documented on pages we read.

@@ -59,7 +59,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -81,7 +81,7 @@ rating:
     payout_terms: PayPal starts at €2. The terms allow eBesucher to freeze funds or reclaim credits after
       a rule breach.
     account_safety: Repeated rule violations can lead to closure and loss of earnings.
-    terms_fit: CashPilot does not run eBesucher. You set up the Surfbar in a browser.
+    terms_fit: CashPilotClub does not run eBesucher. You set up the Surfbar in a browser.
     traffic_transparency: The Surfbar shows advertisers’ websites and campaigns are reviewed against content
       rules.
     privacy: The policy describes collection for both the account and optional Tasks.

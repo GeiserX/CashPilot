@@ -76,7 +76,7 @@ platforms: [windows, android]
 
 collector:
   type: scrape
-  notes: "CashPilot reads earnings from the signed-in ByteLixir dashboard using browser session cookies."
+  notes: "CashPilotClub reads earnings from the signed-in ByteLixir dashboard using browser session cookies."
   credential_hint: "Log in at <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>ticking Remember Me</b>, press F12 → Application → expand <b>Cookies</b> in the left sidebar → click <code>https://dash.bytelixir.com</code>, then copy three values: <b>bytelixir_session</b>, <b>remember_web_…</b> (the long one starting with that prefix) and <b>XSRF-TOKEN</b>. The session cookie alone expires about two hours after you copy it, so collection stops the same afternoon; the remember_web cookie lasts a year and is what keeps it working."
 
 payout:
@@ -123,7 +123,7 @@ rating:
     payout_record: Our November USDC payout arrived in about four minutes.
     payout_terms: Crypto only, minimum $5 (USDT) to $250 (Bitcoin)
     account_safety: The app license lets ByteLixir delete an account and its credits for rule violations.
-    terms_fit: CashPilot tracks earnings. You set up the ByteLixir app yourself. The FAQ describes server
+    terms_fit: CashPilotClub tracks earnings. You set up the ByteLixir app yourself. The FAQ describes server
       installs. The app license prohibits them.
     traffic_transparency: ByteLixir lists allowed uses and verifies businesses before access.
     privacy: The closed-source app has a privacy policy that covers usage and verification records.

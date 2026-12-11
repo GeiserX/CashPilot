@@ -8,9 +8,9 @@ description: >-
   with your Kryptex account email credits rewards to your Kryptex balance so
   you can withdraw in BTC, USDT, or gift cards from $1 (or mine XMR with a
   0.01 XMR pool minimum). XMRig spends 1% of hashing time supporting its
-  developers, and Kryptex Pool charges a 1% PPS+ pool fee. CashPilot keeps
+  developers, and Kryptex Pool charges a 1% PPS+ pool fee. CashPilotClub keeps
   unMineable as the default CPU mining option (0.75% platform fee with
-  CashPilot's referral code). Electricity can cost more than you earn.
+  CashPilotClub's referral code). Electricity can cost more than you earn.
 short_description: Mine Monero on your CPU with XMRig pointed at Kryptex Pool
 
 referral:
@@ -89,8 +89,8 @@ mining:
     XMRig uses a 1% miner developer fee. Kryptex Pool charges a separate 1%
     PPS+ pool fee (1% for SOLO). Minimum payout is 0.01 XMR directly, or from
     $1 via Kryptex account withdrawals (BTC, USDT, or gift cards; fees vary by
-    method). unMineable remains CashPilot's default CPU option at a 0.75%
-    platform fee with CashPilot's referral code.
+    method). unMineable remains CashPilotClub's default CPU option at a 0.75%
+    platform fee with CashPilotClub's referral code.
 
 requirements:
   residential_ip: false
@@ -161,7 +161,7 @@ rating:
       pattern of on-time payouts.
     payout_terms: Kryptex charges a 1% PPS+ pool fee and withdrawal fees vary by method.
     account_safety: The terms give six months before Kryptex can suspend an inactive account.
-    terms_fit: CashPilot runs its own pinned XMRig image against Kryptex Pool's published endpoint.
+    terms_fit: CashPilotClub runs its own pinned XMRig image against Kryptex Pool's published endpoint.
     traffic_transparency: Kryptex documents the pool endpoint where XMRig submits Monero shares.
     privacy: The pool docs list XMRig and its connection settings. Kryptex also publishes a separate website
       privacy policy.
@@ -188,7 +188,7 @@ rating:
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md
     checked_on: "2026-11-30"
   pros:
-  - text: XMRig is open source and CashPilot runs a pinned, signed upstream release.
+  - text: XMRig is open source and CashPilotClub runs a pinned, signed upstream release.
     criterion: terms_fit
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
@@ -199,7 +199,7 @@ rating:
     kind: terms
     source: https://pool.kryptex.com/en/xmr
     checked_on: "2026-11-30"
-  - text: XMRig is open source, so anyone can review the miner CashPilot runs.
+  - text: XMRig is open source, so anyone can review the miner CashPilotClub runs.
     criterion: privacy
     kind: terms
     source: https://github.com/xmrig/xmrig

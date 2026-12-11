@@ -488,7 +488,7 @@ class TestTheRealCatalog:
     @pytest.mark.parametrize("slug", ["spide", "theta-edge", "wipter"])
     def test_self_managed_setup_is_explained_in_the_fit_note(self, slug):
         rating = catalog.get_service(slug)["rating"]
-        assert "CashPilot does not run" in rating["notes"]["terms_fit"]
+        assert "CashPilotClub does not run" in rating["notes"]["terms_fit"]
         assert all(
             "CashPilot" not in item["text"] for item in rating.get("cons", []) if item["criterion"] == "terms_fit"
         )

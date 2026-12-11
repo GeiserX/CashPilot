@@ -55,7 +55,7 @@ rating:
       and funds can be lost if the account is deleted for inactivity.
     account_safety: We checked the account suspension and inactivity terms and found no policy on paying
       the balance of a banned account.
-    terms_fit: CashPilot tracks Nexa on Kryptex Pool. You set up its miner separately.
+    terms_fit: CashPilotClub tracks Nexa on Kryptex Pool. You set up its miner separately.
     traffic_transparency: Kryptex publishes its Stratum endpoints for Nexa shares.
     privacy: This setup uses lolMiner. The developer publishes binaries, and we found no miner source code
       in the release repository.

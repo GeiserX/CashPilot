@@ -56,7 +56,7 @@ docker:
     # never this line. 120 lines is half an hour of retries. The client asks
     # for a relay once, at its start; when that ask fails it falls back to a
     # default relay that no longer answers and never asks again, and a
-    # restart is what clears it, so CashPilot restarts the copy (restart).
+    # restart is what clears it, so CashPilotClub restarts the copy (restart).
     - pattern: "retrying in 5 seconds"
       unless: "Balance: \\$"
       window_hours: 1
