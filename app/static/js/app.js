@@ -425,6 +425,25 @@ const CP = (() => {
     if (e.key === 'Escape') closeAllModals();
   });
 
+  // While a dialog is open, Tab and Shift+Tab stay inside it; the page behind
+  // it was still in the Tab order. The native <dialog> of askConfirm keeps the
+  // focus itself (showModal), so it is left alone.
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), '
+    + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || document.querySelector('dialog[open]')) return;
+    const open = document.querySelectorAll('.modal-overlay.open');
+    const top = open[open.length - 1];
+    if (!top) return;
+    const items = [...top.querySelectorAll(FOCUSABLE)].filter(el => el.getClientRects().length);
+    const at = document.activeElement;
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0], last = items[items.length - 1];
+    if (!top.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+  });
+
   // -----------------------------------------------------------
   // Keyboard navigation
   //

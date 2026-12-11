@@ -676,10 +676,11 @@ async function checkSortKeyboard() {
   await send("Page.navigate", { url: `${BASE}/` });
   await waitFor("document.readyState === 'complete' && !!document.querySelector('#services-table-container .breakdown-table')");
   const key = async (name) => {
-    const keys = { Tab: ["Tab", 9, ""], Enter: ["Enter", 13, "\r"], Space: [" ", 32, " "] };
-    const [k, code, text] = keys[name];
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: name, windowsVirtualKeyCode: code, text });
-    await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: name, windowsVirtualKeyCode: code });
+    const keys = { Tab: ["Tab", 9, "", 0], ShiftTab: ["Tab", 9, "", 8], Enter: ["Enter", 13, "\r", 0], Space: [" ", 32, " ", 0] };
+    const [k, code, text, modifiers] = keys[name];
+    const physical = name === "ShiftTab" ? "Tab" : name;
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: physical, windowsVirtualKeyCode: code, text, modifiers });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: physical, windowsVirtualKeyCode: code, modifiers });
   };
   const focused = `(() => {
     const th = document.activeElement && document.activeElement.closest && document.activeElement.closest('#services-table-container th.sortable');
@@ -741,6 +742,18 @@ async function checkSortKeyboard() {
       if (hit) hits.add(hit);
     }
     if (hits.size) throw new Error(`focus went into ${[...hits].slice(0, 5).join(", ")}`);
+  });
+  await step("Tab and Shift+Tab stay inside an open dialog", async () => {
+    await evaluate("document.activeElement && document.activeElement.blur(), CP.openModal('password-modal')");
+    await waitFor("document.getElementById('password-modal').classList.contains('open')");
+    const inside = "document.getElementById('password-modal').contains(document.activeElement)";
+    const left = [];
+    for (let i = 0; i < 12; i++) {
+      await key(i < 8 ? "Tab" : "ShiftTab");
+      if (!(await evaluate(inside))) left.push(await evaluate("document.activeElement?.outerHTML.slice(0, 60) || 'body'"));
+    }
+    await evaluate("CP.closeModal('password-modal')");
+    if (left.length) throw new Error(`focus left the open dialog: ${left.slice(0, 3).join(" | ")}`);
   });
   return failures;
 }
