@@ -21,8 +21,6 @@ import re
 from collections import Counter
 from pathlib import Path
 
-import pytest
-
 SHARD_ENV = "CASHPILOT_TEST_SHARD"
 REPORT_ENV = "CASHPILOT_TEST_SHARD_REPORT"
 
@@ -108,6 +106,10 @@ def keep_this_shard(config, items) -> None:
     value = os.environ.get(SHARD_ENV)
     if not value:
         return
+    # Imported here: the check script reads this module on a Python with
+    # only the standard library, where pytest is not installed.
+    import pytest
+
     try:
         index, count = parse_shard(value)
     except ValueError as exc:
