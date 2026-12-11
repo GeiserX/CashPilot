@@ -21,7 +21,7 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
-## After 3.6.0: the proxy's policy moves to a file next to the compose file
+## After 3.7.0: the proxy's policy moves to a file next to the compose file
 
 **Affects you if** you download a new `docker-compose.yml`,
 `docker-compose.fleet.yml` or `docker-compose.worker.yml`. If you keep your
