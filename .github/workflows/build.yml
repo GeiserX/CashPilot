@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: "3.14"
       # The lockfile's ruff, not whatever released today. This job gates
       # build-ui/build-worker/retag-*, so a floating ruff that adds a default
       # rule turns the RELEASE red on a commit that changed nothing -- in the
@@ -118,7 +118,7 @@ jobs:
       # `.` here too; `app/` alone let a scripts/ or tests/ violation pass one
       # gate and fail another.
       - uses: ./.github/actions/setup-uv
-      - run: uv sync --frozen --extra dev
+      - run: uv sync --frozen --extra dev --no-build
       - run: uv run ruff check . && uv run ruff format --check .
 
   # Build each multi-arch index once. Push it by digest, scan each runnable
