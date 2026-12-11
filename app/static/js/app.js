@@ -361,6 +361,11 @@ const CP = (() => {
 
   function capFirst(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 
+  // A catalog platform id as people write it: macos is macOS and ios is iOS,
+  // which capitalising the first letter gets wrong.
+  const PLATFORM_NAMES = { macos: 'macOS', ios: 'iOS', 'browser-extension': 'Browser extension' };
+  function platformName(p) { return PLATFORM_NAMES[p] || capFirst(p); }
+
   // A container status as a label. The states Docker names are translated; any
   // other status shows as it came, capitalised.
   function statusLabelOf(s) {
@@ -4303,7 +4308,7 @@ const CP = (() => {
       // A pool tracked by payout address: there is no app to install.
       manualNotice = `<div class="manual-notice">${t('app.wiz.pool_notice')}</div>`;
     } else if (isManual) {
-      const platforms = (svc.platforms || []).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('/');
+      const platforms = (svc.platforms || []).map(platformName).join('/');
       manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
@@ -4473,7 +4478,7 @@ const CP = (() => {
 
     // Manual-only services: show signup link + earnings tracking notice + any env fields
     if (svc.manual_only) {
-      const platforms = (svc.platforms || []).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ');
+      const platforms = (svc.platforms || []).map(platformName).join(', ');
       const manualEnvFields = envInputFields(svc, svc.docker && svc.docker.env);
       const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
       return `
