@@ -114,10 +114,13 @@ docker compose -f docker-compose.fleet.yml up -d
 ### Adding remote workers
 
 On each additional server, deploy only a worker pointing back to the UI, with
-its Docker socket proxy. `docker-compose.worker.yml` is that file:
+its Docker socket proxy. `docker-compose.worker.yml` is that file. It reads the
+proxy's policy from `cashpilot-socket-policy.yaml`, so download both into the
+same folder:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.worker.yml
+curl -fsSL -O https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.worker.yml \
+          -O https://raw.githubusercontent.com/GeiserX/CashPilot/main/cashpilot-socket-policy.yaml
 cat > .env <<EOF
 CASHPILOT_UI_URL=http://main-server:8080
 CASHPILOT_API_KEY=your-shared-api-key
@@ -166,7 +169,7 @@ box** and fill in **New server, with a one-time token**:
 **Make the command** shows a block to paste into a shell on the new server, in
 the folder that should hold CashPilot. It creates a `cashpilot-worker` folder,
 downloads the worker compose file of this dashboard's release (of `main` for
-a development build), writes the
+a development build) and the socket proxy policy file it reads, writes the
 `.env` with the token and starts the worker. It stops before it changes
 anything when a `cashpilot-worker` container already runs on that server. The
 panel then follows the new server: its first heartbeat, its first heartbeat

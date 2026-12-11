@@ -2,9 +2,11 @@
 
 ## Prerequisites
 
-- **Docker** with the **Compose v2 plugin, version 2.23.1 or newer**. Check
-  with `docker compose version`. Older versions cannot read the inline config
-  in the compose file. Docker Desktop includes the plugin. On a bare Docker
+- **Docker** with the **Compose v2 plugin, version 2.20.1 or newer**. Check
+  with `docker compose version`. We test 2.20.1, the version Synology
+  Container Manager ships; older versions are untested. A release whose
+  `docker-compose.yml` still carries the socket proxy's policy inline needs
+  2.23.1 or newer. Docker Desktop includes the plugin. On a bare Docker
   Engine on Linux, install it from Docker's package repository
   (<https://docs.docker.com/compose/install/linux/>). On macOS with Colima,
   install it with Homebrew and link it as a Docker plugin:
@@ -162,6 +164,11 @@ The UI's web port inside the container is fixed at `8080` (set via the container
     hand-copied version of it published the worker's Docker-socket API on every
     interface and pinned `:latest`, both of which the
     [security defaults](security-defaults.md) page tells you not to do.
+
+    The file reads the socket proxy's policy from `cashpilot-socket-policy.yaml`
+    in the same folder. If you copy the compose file by hand, download that file
+    of the same release next to it, or `docker compose up` stops at the proxy
+    with `bind source path does not exist`.
 
 !!! warning "Docker Socket Access"
     The worker manages service containers through Docker, but it does not mount `/var/run/docker.sock`. The `cashpilot-socket-proxy` container holds the socket and passes the worker only the calls it makes, refusing privileged containers and binds of host folders you have not listed ([what it refuses](security-defaults.md#docker-socket-proxy)). The in-app update is opt-in: it runs only with `CASHPILOT_COMPOSE_DIR=<this folder>` in the `.env` next to the compose file, and that setting lets containers bind the folder, which weakens the proxy ([what that costs](security-defaults.md#docker-socket-proxy)). Leave it unset and update with `docker compose pull && docker compose up -d`. The worker still controls every container on the host, so run CashPilot on a dedicated machine or VLAN for best security.

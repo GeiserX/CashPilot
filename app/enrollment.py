@@ -34,6 +34,9 @@ MAX_LIVE_TOKENS = 20
 WORKER_PORT = 8081
 #: Where the bootstrap takes docker-compose.worker.yml from.
 RAW_BASE = "https://raw.githubusercontent.com/GeiserX/CashPilot"
+#: The socket proxy's policy file next to docker-compose.worker.yml
+#: (app/socket_policy.py POLICY_FILE; tests/test_enrollment_tokens.py holds them equal).
+POLICY_FILE = "cashpilot-socket-policy.yaml"
 
 #: The shape app/worker_api.py gives a new worker's client id: uuid4().hex.
 #: A token enrols nothing else: not a name, not the legacy name-as-id of an
@@ -208,12 +211,19 @@ def build_command(
         ]
     lines += [
         # Downloaded before the folder exists, so a failed download leaves
-        # nothing behind and the same block runs again.
+        # nothing behind and the same block runs again. A compose file that
+        # reads the proxy's policy from POLICY_FILE gets that file from the
+        # same ref; an older one carries the policy inline and has none.
         "tmp=$(mktemp)",
-        f'curl -fsSL -o "$tmp" {RAW_BASE}/{ref}/docker-compose.worker.yml || {{ rm -f "$tmp"; exit 1; }}',
-        'mkdir cashpilot-worker || { rm -f "$tmp"; exit 1; }',
+        "pol=$(mktemp)",
+        f'curl -fsSL -o "$tmp" {RAW_BASE}/{ref}/docker-compose.worker.yml || {{ rm -f "$tmp" "$pol"; exit 1; }}',
+        f'if grep -q "file: ./{POLICY_FILE}" "$tmp"; then',
+        f'  curl -fsSL -o "$pol" {RAW_BASE}/{ref}/{POLICY_FILE} || {{ rm -f "$tmp" "$pol"; exit 1; }}',
+        "fi",
+        'mkdir cashpilot-worker || { rm -f "$tmp" "$pol"; exit 1; }',
         "cd cashpilot-worker",
         'mv "$tmp" docker-compose.worker.yml',
+        f'if [ -s "$pol" ]; then mv "$pol" {POLICY_FILE}; else rm -f "$pol"; fi',
         # The .env holds the token until the worker claims it: owner only.
         "umask 077",
         "cat > .env <<'EOF'",

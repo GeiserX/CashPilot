@@ -31,6 +31,13 @@ store, https://github.com/GeiserX/umbrel-app-store.
   exited service as a stopped app. It runs with no network or added
   capabilities. `scripts/socket_proxy_policy.py` writes the proxy's policy
   into these files along with the shipped compose files.
+- The policy stays inline here (`configs.content`), while the shipped compose
+  files read it from `cashpilot-socket-policy.yaml`. A CasaOS import takes the
+  compose file alone, so it has nowhere to put a second file. Neither store
+  needs the file form: both run their own Compose, never the host's (CasaOS
+  0.4.5 and later build on Compose 2.23, and Runtipi's image ships a current
+  one), and both read inline content. One file per app also keeps each store
+  package to the files its store expects.
 - CasaOS interpolates its file twice (on import, then again when Compose loads
   what it saved). So the CasaOS file writes each `$` in the policy as `$$$$`,
   and uses no `${VAR:-default}`: CasaOS turns an unset variable into an empty
