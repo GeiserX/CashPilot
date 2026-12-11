@@ -489,13 +489,7 @@ def test_verify_rejects_wrong_signer_even_with_local_signature_bundle(tmp_path):
 
 def test_sign_step_does_not_publish_bundle_output_when_upload_fails(tmp_path):
     """cosign writes --bundle before uploading to the registry; a failed upload must not pass that file to verify."""
-    script = (
-        'while [ "$#" -gt 0 ]; do\n'
-        '  if [ "$1" = "--bundle" ]; then echo "{}" > "$2"; fi\n'
-        "  shift\n"
-        "done\n"
-        "exit 1"
-    )
+    script = 'while [ "$#" -gt 0 ]; do\n  if [ "$1" = "--bundle" ]; then echo "{}" > "$2"; fi\n  shift\ndone\nexit 1'
     proc, output = _run_sign_step(tmp_path, script)
     assert proc.returncode != 0
     assert output == ""
