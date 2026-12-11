@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Davet ettiğin kişilerin ömür boyu kazandığı ödüllerin %20’sini, onların davet ettiği kişilerin ömür boyu kazandığı ödüllerin %10’unu ve bir sonraki seviyedeki ödüllerin %5’ini alırsın. Bu oranlar değişebilir."
-  source: "b04426a878f3"
+  text: "Davet ettiğin kişilerin ömür boyu kazandığı ödüllerin %20’si, onların davet ettiği kişilerin ömür boyu kazandığı ödüllerin %10’u ve bir sonraki seviyedeki ödüllerin %5’i. DAWN bu oranların değişebileceğini belirtiyor."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Yayımlanmış bir bilgi yok"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Yayımlanmış bir bilgi yok"
-  source: "93cfc7b8043f"
+  text: "Davet ettiğin kişilerin çalışma süresi puanlarının %20’si ve onların davet ettiği kişilerin puanlarının %10’u, bu kişiler eklentiyi çalıştırdığı sürece. Ayrıca davet ettiğin biri ev interneti üzerinden eklentiyi toplam 100 saat çalıştırdığında 2.500 TNTIP."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Yayımlanmış bir bilgi yok"
-  source: "93cfc7b8043f"
+  text: "Eklentiyi ev interneti üzerinden toplam 100 saat çalıştırdığında 5.000 TNTIP."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan'ın Galileo test ağı, düğüm ödüllerini TNT4 olarak ödedi. Çevrimiçi olan bir düğüm, kendisine görev atanmadığında hiçbir şey kazanmadı."
   source: "ff1b6fe92d90"

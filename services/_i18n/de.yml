@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Noch nicht ermittelt: CashPilot hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Du erhältst 20 % der lebenslang gesammelten Prämien der Personen, die du wirbst, 10 % der lebenslang gesammelten Prämien der von ihnen geworbenen Personen und 5 % der Prämien auf der nächsten Empfehlungsstufe. Die Sätze können sich ändern."
-  source: "b04426a878f3"
+  text: "20 % der lebenslang gesammelten Prämien der Personen, die du wirbst, 10 % der lebenslang gesammelten Prämien der von ihnen geworbenen Personen und 5 % der Prämien auf der nächsten Empfehlungsstufe. Laut DAWN können sich diese Sätze ändern."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Nichts veröffentlicht"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Noch nicht ermittelt: CashPilot hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Nichts veröffentlicht"
-  source: "93cfc7b8043f"
+  text: "20 % der Laufzeitpunkte der Personen, die du einlädst, und 10 % der Laufzeitpunkte der von ihnen eingeladenen Personen, solange sie die Erweiterung laufen lassen. Dazu kommen 2.500 TNTIP, sobald eine von dir eingeladene Person 100 Stunden Laufzeit über einen Heimanschluss erreicht."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Nichts veröffentlicht"
-  source: "93cfc7b8043f"
+  text: "5.000 TNTIP, sobald du die Erweiterung 100 Stunden über einen Heimanschluss laufen lässt."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Im Galileo-Testnetz von Titan wurden Node-Belohnungen in TNT4 ausgezahlt. Ein Online-Node ohne zugewiesene Aufgabe erzielte keine Einnahmen."
   source: "ff1b6fe92d90"

@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "自分が紹介した人が生涯に獲得する報酬の20%、その人たちが紹介した人が生涯に獲得する報酬の10%、さらに次の紹介段階の報酬の5%を受け取れます。割合は変わることがあります。"
-  source: "b04426a878f3"
+  text: "自分が紹介した人の生涯報酬の20%、その人たちが紹介した人の生涯報酬の10%、さらに次の紹介段階の報酬の5%。DAWNによると、これらの割合は変わることがあります。"
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "公表なし"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "公表なし"
-  source: "93cfc7b8043f"
+  text: "直接招待した人の稼働ポイントの20%と、その人たちが招待した人の稼働ポイントの10%。各自が拡張機能を稼働させている間が対象です。さらに、直接招待した人が自宅の回線で拡張機能を累計100時間稼働させると、2,500 TNTIPを受け取れます。"
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "公表なし"
-  source: "93cfc7b8043f"
+  text: "自宅の回線で拡張機能を累計100時間稼働させると、5,000 TNTIPを受け取れます。"
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan の Galileo テストネットでは、ノードの報酬は TNT4 で支払われました。ノードがオンラインでも、タスクが割り当てられなければ報酬は得られませんでした。"
   source: "ff1b6fe92d90"

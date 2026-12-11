@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "你可以获得直接推荐用户终身所得奖励的 20%、他们推荐的用户终身所得奖励的 10%，以及下一级推荐用户所得奖励的 5%。这些比例可能会变动。"
-  source: "b04426a878f3"
+  text: "直接推荐用户终身所得奖励的 20%、他们推荐的用户终身所得奖励的 10%，以及下一级推荐用户所得奖励的 5%。DAWN 表示这些比例可能会变动。"
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "未公布"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "未公布"
-  source: "93cfc7b8043f"
+  text: "直接邀请的用户运行扩展所得积分的 20%，以及他们邀请的用户运行扩展所得积分的 10%。只要这些用户运行扩展，就会持续获得佣金。你直接邀请的用户在家庭网络上累计运行扩展满 100 小时后，你还可获得 2,500 TNTIP。"
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "未公布"
-  source: "93cfc7b8043f"
+  text: "在家庭网络上累计运行扩展满 100 小时后，可获得 5,000 TNTIP。"
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan 的 Galileo 测试网以 TNT4 支付节点奖励。在线节点如果没有分配到任务，就没有收益。"
   source: "ff1b6fe92d90"

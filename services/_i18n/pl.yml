@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Otrzymujesz 20% nagród, które polecone przez Ciebie osoby zdobędą przez cały okres uczestnictwa, 10% nagród zdobytych przez osoby, które one polecą, przez cały okres ich uczestnictwa oraz 5% nagród z kolejnego poziomu poleceń. Stawki mogą się zmienić."
-  source: "b04426a878f3"
+  text: "20% nagród, które polecone przez ciebie osoby zdobędą przez cały okres uczestnictwa, 10% nagród zdobytych przez osoby, które one polecą, przez cały okres ich uczestnictwa oraz 5% nagród z kolejnego poziomu poleceń. DAWN podaje, że stawki mogą się zmienić."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Brak opublikowanych informacji"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Brak opublikowanych informacji"
-  source: "93cfc7b8043f"
+  text: "20% punktów za czas działania rozszerzenia osób, które zaprosisz, i 10% takich punktów od osób zaproszonych przez nie, dopóki używają rozszerzenia. Dodatkowo 2500 TNTIP, gdy zaproszona przez ciebie osoba uzbiera 100 godzin działania rozszerzenia przez domowe łącze."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Brak opublikowanych informacji"
-  source: "93cfc7b8043f"
+  text: "5000 TNTIP po zebraniu 100 godzin działania rozszerzenia przez domowe łącze."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Sieć testowa Galileo firmy Titan wypłacała nagrody dla węzłów w TNT4. Węzeł online bez przydzielonego zadania nic nie zarabiał."
   source: "ff1b6fe92d90"

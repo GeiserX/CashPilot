@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Ricevi il 20% delle ricompense guadagnate nel corso della vita dalle persone che inviti, il 10% delle ricompense a vita delle persone che invitano a loro volta e il 5% delle ricompense del livello successivo. Le percentuali possono cambiare."
-  source: "b04426a878f3"
+  text: "Il 20% delle ricompense a vita delle persone che inviti, il 10% delle ricompense a vita di chi viene invitato da loro e il 5% delle ricompense del livello successivo. DAWN indica che queste percentuali possono cambiare."
+  source: "2f2c4dcfe01c"
 dawn.referral.bonus.referee:
   text: "Nulla di pubblicato"
   source: "93cfc7b8043f"
@@ -3878,11 +3878,11 @@ titan.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
-  text: "Nulla di pubblicato"
-  source: "93cfc7b8043f"
+  text: "Il 20% dei punti maturati durante l’attività dell’estensione dalle persone che inviti e il 10% dei punti delle persone invitate da loro, finché tengono attiva l’estensione. In più, 2.500 TNTIP quando una persona che hai invitato raggiunge 100 ore di attività dell’estensione su una connessione domestica."
+  source: "322c22bd4697"
 titan.referral.bonus.referee:
-  text: "Nulla di pubblicato"
-  source: "93cfc7b8043f"
+  text: "5.000 TNTIP quando raggiungi 100 ore di attività dell’estensione su una connessione domestica."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "La rete di test Galileo di Titan pagava le ricompense dei nodi in TNT4. Un nodo online senza un'attività assegnata non guadagnava nulla."
   source: "ff1b6fe92d90"
