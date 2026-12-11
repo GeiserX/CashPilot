@@ -7817,6 +7817,8 @@ const CP = (() => {
 
   // Settings > About: the optional supporter key. It is checked on the server,
   // offline (app/supporter_key.py), and only shows a thank-you mark here.
+  let _supporterKeyReads = 0;
+
   function renderSupporterKey(st, note) {
     const mark = document.getElementById('supporter-mark');
     const remove = document.getElementById('supporter-key-remove');
@@ -7833,9 +7835,12 @@ const CP = (() => {
 
   async function loadSupporterKey() {
     if (!document.getElementById('supporter-key')) return;
+    const read = ++_supporterKeyReads;
     try {
-      renderSupporterKey(await api('/api/supporter-key'));
+      const st = await api('/api/supporter-key');
+      if (read === _supporterKeyReads) renderSupporterKey(st);
     } catch (err) {
+      if (read !== _supporterKeyReads) return;
       const status = document.getElementById('supporter-key-status');
       if (status) status.textContent = t('app.supporter.load_failed', { error: err.message });
     }
@@ -7845,9 +7850,11 @@ const CP = (() => {
     const input = document.getElementById('supporter-key-input');
     const status = document.getElementById('supporter-key-status');
     if (!input) return;
+    const key = input.value;
+    _supporterKeyReads++;
     try {
-      const st = await api('/api/supporter-key', { method: 'PUT', body: { key: input.value } });
-      input.value = '';
+      const st = await api('/api/supporter-key', { method: 'PUT', body: { key } });
+      if (input.value === key) input.value = '';
       renderSupporterKey(st, t('app.supporter.saved'));
     } catch (err) {
       if (status) status.textContent = err.message;
@@ -7856,6 +7863,7 @@ const CP = (() => {
 
   async function removeSupporterKey() {
     const status = document.getElementById('supporter-key-status');
+    _supporterKeyReads++;
     try {
       renderSupporterKey(await api('/api/supporter-key', { method: 'DELETE' }), t('app.supporter.removed'));
     } catch (err) {

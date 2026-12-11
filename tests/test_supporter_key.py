@@ -13,7 +13,7 @@ import json
 import re
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -280,6 +280,30 @@ class TestRoutes:
             res = self._client().delete("/api/supporter-key")
         assert res.json()["supporter"] is False
         assert asyncio.run(database.get_config(supporter_key.CONFIG_KEY)) is None
+
+    @pytest.mark.parametrize("method", ["PUT", "DELETE"])
+    def test_audit_failure_keeps_the_committed_change_successful(self, private, caplog, method):
+        key = issue.sign(private, "t1", DAY, "Ada")
+        normalized = supporter_key.normalize(key)
+        client = self._client()
+        with _as("owner"):
+            if method == "DELETE":
+                assert client.put("/api/supporter-key", json={"key": key}).status_code == 200
+            audit = AsyncMock(side_effect=RuntimeError(normalized))
+            with patch.object(database, "add_audit_event", audit):
+                response = (
+                    client.put("/api/supporter-key", json={"key": key})
+                    if method == "PUT"
+                    else client.delete("/api/supporter-key")
+                )
+
+        audit.assert_awaited_once()
+        stored = method == "PUT"
+        assert asyncio.run(database.get_config(supporter_key.CONFIG_KEY)) == (normalized if stored else None)
+        assert response.status_code == 200
+        assert response.json()["stored"] is stored
+        assert "Could not write supporter key audit event" in caplog.text
+        assert normalized not in caplog.text
 
     def test_a_stored_key_that_no_longer_verifies_shows_no_mark_but_can_be_removed(self, private):
         asyncio.run(database.set_config(supporter_key.CONFIG_KEY, "CPC1GARBAGE"))
