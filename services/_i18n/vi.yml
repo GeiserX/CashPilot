@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Không công bố"
-  source: "93cfc7b8043f"
+  text: "Bạn nhận 20% phần thưởng trọn đời của những người bạn giới thiệu, 10% phần thưởng trọn đời của những người do họ giới thiệu và 5% phần thưởng ở cấp giới thiệu tiếp theo. Các tỷ lệ này có thể thay đổi."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Không công bố"
   source: "93cfc7b8043f"

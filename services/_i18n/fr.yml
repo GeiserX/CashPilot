@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Pas encore déterminé : CashPilot n'a pas encore vérifié où ce service conserve vos gains."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Rien de publié"
-  source: "93cfc7b8043f"
+  text: "Vous recevez 20 % des récompenses cumulées à vie par les personnes que vous parrainez, 10 % des récompenses à vie de leurs filleuls et 5 % des récompenses du niveau suivant. Ces taux peuvent changer."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Rien de publié"
   source: "93cfc7b8043f"

@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Niets gepubliceerd"
-  source: "93cfc7b8043f"
+  text: "Je ontvangt 20% van de beloningen die mensen die je doorverwijst over hun hele deelname verdienen, 10% van de beloningen die hun doorverwezen deelnemers over hun hele deelname verdienen en 5% van de beloningen op het volgende niveau. Deze percentages kunnen veranderen."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Niets gepubliceerd"
   source: "93cfc7b8043f"

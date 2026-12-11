@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Brak opublikowanych informacji"
-  source: "93cfc7b8043f"
+  text: "Otrzymujesz 20% nagród, które polecone przez Ciebie osoby zdobędą przez cały okres uczestnictwa, 10% nagród zdobytych przez osoby, które one polecą, przez cały okres ich uczestnictwa oraz 5% nagród z kolejnego poziomu poleceń. Stawki mogą się zmienić."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Brak opublikowanych informacji"
   source: "93cfc7b8043f"

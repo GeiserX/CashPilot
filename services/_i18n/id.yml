@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Tidak ada yang dipublikasikan"
-  source: "93cfc7b8043f"
+  text: "Anda mendapat 20% dari imbalan seumur hidup orang yang Anda referensikan, 10% dari imbalan seumur hidup orang yang mereka referensikan, dan 5% dari imbalan di tingkat berikutnya. Persentase ini dapat berubah."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Tidak ada yang dipublikasikan"
   source: "93cfc7b8043f"

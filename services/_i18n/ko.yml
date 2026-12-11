@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "아직 정해지지 않았습니다. CashPilot이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "공개된 내용 없음"
-  source: "93cfc7b8043f"
+  text: "직접 추천한 사람이 평생 받는 보상의 20%, 그 사람이 추천한 사람이 평생 받는 보상의 10%, 그다음 추천 단계에서 발생하는 보상의 5%를 받습니다. 이 비율은 바뀔 수 있습니다."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "공개된 내용 없음"
   source: "93cfc7b8043f"

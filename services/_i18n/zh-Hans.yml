@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "未公布"
-  source: "93cfc7b8043f"
+  text: "你可以获得直接推荐用户终身所得奖励的 20%、他们推荐的用户终身所得奖励的 10%，以及下一级推荐用户所得奖励的 5%。这些比例可能会变动。"
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "未公布"
   source: "93cfc7b8043f"

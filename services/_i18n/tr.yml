@@ -491,8 +491,8 @@ dawn.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
-  text: "Yayımlanmış bir bilgi yok"
-  source: "93cfc7b8043f"
+  text: "Davet ettiğin kişilerin ömür boyu kazandığı ödüllerin %20’sini, onların davet ettiği kişilerin ömür boyu kazandığı ödüllerin %10’unu ve bir sonraki seviyedeki ödüllerin %5’ini alırsın. Bu oranlar değişebilir."
+  source: "b04426a878f3"
 dawn.referral.bonus.referee:
   text: "Yayımlanmış bir bilgi yok"
   source: "93cfc7b8043f"
