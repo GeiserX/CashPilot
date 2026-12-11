@@ -194,9 +194,26 @@ def _queue_ip_quality(ip: str | None) -> None:
         logger.debug("Could not queue an IP quality lookup: %s", type(exc).__name__)
         return
     if addr:
-        _spawn(ipgeo.classify_ip_in_thread(addr))
+        _spawn(ipgeo.classify_ip_in_thread(addr, require_online=True))
     # The per-egress score's own sources (app/ip_quality.py).
     ip_quality.queue(ip)
+
+
+_custom_rep_sem: asyncio.Semaphore | None = None
+
+
+async def _run_custom_reputation_batch(addrs: list[str]) -> None:
+    """Run claimed custom-URL reputation lookups with bounded concurrency off the request path."""
+    global _custom_rep_sem
+    if _custom_rep_sem is None:
+        _custom_rep_sem = asyncio.Semaphore(4)
+    sem = _custom_rep_sem
+
+    async def _one(addr: str) -> None:
+        async with sem:
+            await ipgeo.classify_ip_in_thread(addr, require_online=True)
+
+    await asyncio.gather(*(_one(a) for a in addrs), return_exceptions=True)
 
 
 # Login rate limiting moved to app.login_rate_limit (bead sux) — it was the last
@@ -3668,6 +3685,12 @@ async def lifespan(app: FastAPI):
     captcha.check_startup()
     await database.init_db()
     await database.connect_shared()
+    # Initialize the IP-check mode before accepting requests so one-shot proxy
+    # tests can trigger custom lookups immediately; stays fail-closed on error.
+    try:
+        await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config at startup: %s", type(exc).__name__)
     await _restore_background_locale()
     await _load_notification_prefs()
     # Warm the per-user session-epoch cache (password changes + delete/demote
@@ -9429,14 +9452,34 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
         view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
         views.append(view)
     # The exit as seen inside the tunnel, never the box's own line. A rotating
-    # proxy's is the exit of its last test.
-    found = await _ip_scores({v["last_exit_ip"]: None for v in views if egress.public_ip(v.get("last_exit_ip"))})
-    for view in views:
-        score = found.get(view.get("last_exit_ip") or "")
+    # proxy is scored from its last test exit only (cache-only, no auto-queue).
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    static_items: dict[str, str | None] = {}
+    rotating_items: dict[str, str | None] = {}
+    target_ips: list[str | None] = []
+    for p, view in zip(items, views, strict=True):
+        if p["id"] in rotating:
+            tip = egress.public_ip((p.get("state") or {}).get("last_test_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                rotating_items[tip] = None
+        else:
+            tip = egress.public_ip(view.get("last_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                static_items[tip] = None
+    for tip in static_items:
+        rotating_items.pop(tip, None)
+    found = await _ip_scores(static_items, config, config_ver=ver)
+    if rotating_items:
+        rot_found = await _ip_scores(rotating_items, config, refresh=False, config_ver=ver)
+        found = {**rot_found, **found}
+    for view, tip in zip(views, target_ips, strict=True):
+        score = found.get(tip or "")
         view["ip_score"] = score
-        view["ip_quality"] = (
-            ip_quality.legacy(score) if score else egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
-        )
+        view["ip_quality"] = ip_quality.legacy(score) if score else _fallback_ip_quality(tip, current_mode)
     return {
         "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
@@ -9553,6 +9596,7 @@ async def api_test_proxy(
         proxy_id,
         {
             "last_exit_ip": exit_ip,
+            "last_test_exit_ip": exit_ip,
             "last_country": country,
             "last_checked_at": now_iso,
             "last_test": {"ok": True, "at": now_iso, "worker": box, "error": ""},
@@ -10488,10 +10532,12 @@ async def _account_proxy_traffic(worker_id: int, entries: list[Any]) -> None:
                 continue
             state, crossed = proxies.account(proxy["state"], proxy["definition"], worker_id, counted, now)
             await database.update_proxy_state(proxy_id, state)
-        # A proxy's exit, seen from inside its tunnel. A rotating proxy has a new
-        # one on every reading, so it is looked up only when tested.
+        # A proxy's exit, seen from inside its tunnel. Derived from reported exits
+        # on recorded copies independently of traffic counters. A rotating proxy has
+        # a new exit on every reading, so it is looked up only when tested.
         if not (proxy["definition"] or {}).get("rotating"):
-            _queue_ip_quality(state.get("last_exit_ip"))
+            for exit_ip in dict.fromkeys(ip for e in counted if (ip := egress.public_ip(e.get("exit_ip")))):
+                _queue_ip_quality(exit_ip)
         if not state.get("capped_at"):
             # A reset whose start failed leaves the copy marked as the cap's and
             # down; while the proxy stays uncapped, every heartbeat tries again.
@@ -11529,14 +11575,26 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
     _require_auth_api(request)
     workers = [_decoded_worker(w) for w in await database.list_workers()]
     groups = egress.group_by_egress(workers)
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    # Exclude phone-only egress groups from scoring and lookups; a group shared
+    # with any non-phone worker remains eligible using non-phone hints.
+    eligible: dict[str, str | None] = {}
+    for g in groups:
+        ip = g["egress_ip"]
+        if not ip:
+            continue
+        non_phone = [w for w in g["workers"] if not _is_phone(w.get("system_info") or {})]
+        if non_phone:
+            eligible[ip] = ip_quality.shared_hint({egress.network_type_of(w) for w in non_phone})
     # The operator's own URL gets an address only when IP checks are online.
-    if check_ip_quality and ip_quality.mode(config) == "online":
-        # Off the event loop: each lookup can take seconds. The verdicts land in
-        # the cache, which classify_egress_ip reads below.
-        claimed = [a for a in {ipgeo.claim_lookup(g["egress_ip"]) for g in groups} if a]
-        await asyncio.gather(*(ipgeo.classify_ip_in_thread(a) for a in claimed))
-    found = await _ip_scores({g["egress_ip"]: g["network_type"] for g in groups if g["egress_ip"]}, config)
+    # Run claimed lookups in bounded background work without delaying the response.
+    if check_ip_quality and current_mode == "online":
+        claimed = [a for a in {ipgeo.claim_lookup(ip) for ip in eligible} if a]
+        if claimed:
+            _spawn(_run_custom_reputation_batch(claimed))
+    found = await _ip_scores(eligible, config, config_ver=ver)
     return {
         "groups": [
             {
@@ -11546,7 +11604,7 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
                 "ip_quality": (
                     ip_quality.legacy(found[g["egress_ip"]])
                     if g["egress_ip"] in found
-                    else egress.classify_egress_ip(g["egress_ip"], fallback_network_type=g["network_type"])
+                    else _fallback_ip_quality(g["egress_ip"], current_mode, fallback_network_type=g["network_type"])
                 ),
                 "ip_score": found.get(g["egress_ip"] or ""),
                 "shared": g["shared"],
@@ -14258,7 +14316,7 @@ async def api_set_config(
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
     if any(k == ip_quality.CONFIG_KEY or k in ip_quality.KEY_CONFIG.values() for k in sanitized):
-        ip_quality.note_config(stored)
+        ip_quality.note_config(stored, is_save=True)
     return response
 
 
@@ -15259,24 +15317,35 @@ async def _run_activity_hourly() -> None:
 async def _run_ip_checks_hourly() -> None:
     """Refresh the IP-check lists and the network table when due; purge old answers. Never raises."""
     try:
-        config = await database.get_config() or {}
+        config = await ip_quality.read_config()
     except Exception as exc:  # noqa: BLE001
         logger.warning("IP checks could not read the config: %s", type(exc).__name__)
         return
-    ip_quality.note_config(config)
-    if ip_quality.mode(config) == "off":
-        return
+    if ip_quality.mode(config) != "off":
+
+        def _refresh_lists_if_due() -> dict[str, Any]:
+            due = ip_quality.lists_due()
+            return ip_quality.refresh_lists(due) if due else {}
+
+        def _refresh_ipgeo_if_due() -> int | None:
+            return ipgeo.download() if ipgeo.needs_refresh() else None
+
+        try:
+            done = await asyncio.to_thread(_refresh_lists_if_due)
+            if done:
+                logger.info("IP checks: lists refreshed %s", done)
+            rows = await asyncio.to_thread(_refresh_ipgeo_if_due)
+            if rows is not None:
+                logger.info("IP checks: network table refreshed (%d ranges)", rows)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("IP checks: refresh failed (%s)", type(exc).__name__)
+    # Retention cleanup runs independently of mode (30-day deletion guarantee),
+    # while keeping answers for egresses that are still active in the fleet.
     try:
-        due = ip_quality.lists_due()
-        if due:
-            done = await asyncio.to_thread(ip_quality.refresh_lists, due)
-            logger.info("IP checks: lists refreshed %s", done)
-        if ipgeo.needs_refresh():
-            rows = await asyncio.to_thread(ipgeo.download)
-            logger.info("IP checks: network table refreshed (%d ranges)", rows)
-        await asyncio.to_thread(ip_quality.purge)
+        known = await ip_checks_router.known_egresses()
+        await asyncio.to_thread(ip_quality.purge, None, list(known))
     except Exception as exc:  # noqa: BLE001
-        logger.warning("IP checks: refresh failed (%s)", type(exc).__name__)
+        logger.warning("IP checks: cache purge failed (%s)", type(exc).__name__)
 
 
 @app.get("/api/workers")
@@ -15284,6 +15353,7 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     """List all registered workers."""
     user = _require_auth_api(request)
     workers = await database.list_workers()
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
     ui_version = version.current()
     for w in workers:
@@ -15342,22 +15412,45 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         si = w.get("system_info") or {}
         if not _is_phone(si) and (ip := egress.egress_of(w)):
             lines.setdefault(ip, set()).add(egress.network_type_of(w))
-    found = await _ip_scores({ip: ip_quality.shared_hint(hints) for ip, hints in lines.items()}, config)
+    found = await _ip_scores({ip: ip_quality.shared_hint(hints) for ip, hints in lines.items()}, config, config_ver=ver)
     for w in workers:
         ip = None if _is_phone(w.get("system_info") or {}) else egress.egress_of(w)
         w["egress_score"] = found.get(ip) if ip else None
     return workers
 
 
-async def _ip_scores(items: dict[str, str | None], config: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+async def _ip_scores(
+    items: dict[str, str | None],
+    config: dict[str, Any] | None = None,
+    *,
+    refresh: bool = True,
+    config_ver: int | None = None,
+) -> dict[str, dict[str, Any]]:
     """ip_quality.scores, never raising: a broken list file must not break a page."""
     if not items:
         return {}
     try:
-        return await ip_quality.scores(items, config)
+        return await ip_quality.scores(items, config, refresh=refresh, config_ver=config_ver)
     except Exception as exc:  # noqa: BLE001
         logger.warning("IP checks: could not score egresses (%s)", type(exc).__name__)
         return {}
+
+
+def _fallback_ip_quality(
+    ip: str | None,
+    current_mode: str,
+    *,
+    fallback_network_type: str = egress.UNKNOWN,
+) -> dict[str, Any]:
+    """Fallback legacy ip_quality that respects the selected IP-check mode."""
+    if current_mode == "off":
+        return ip_quality.legacy(ip_quality.score(ip, local=None, answers=None, current_mode="off"))
+    return egress.classify_egress_ip(
+        ip,
+        fallback_network_type=fallback_network_type,
+        lookup=False,
+        allow_remote=(current_mode == "online"),
+    )
 
 
 def _public_worker_miners(info: dict[str, Any], *, show_pool_user: bool) -> None:

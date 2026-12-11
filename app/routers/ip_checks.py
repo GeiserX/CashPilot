@@ -38,8 +38,16 @@ def _is_phone(info: dict[str, Any]) -> bool:
     return info.get("device_type") == "android" or str(info.get("os") or "").strip().lower() == "android"
 
 
-async def known_egresses() -> dict[str, str | None]:
-    """Every egress the UI knows: each box's own line (with its hint) and each proxy's exit."""
+async def known_egresses_split(*, include_proxies: bool = True) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """Return ``(auto_items, cache_only_items)`` of known fleet egresses.
+
+    ``auto_items`` contains each non-phone box's own line (with its shared hint)
+    and (when ``include_proxies`` is True) each static proxy's ``last_exit_ip``.
+    ``cache_only_items`` contains (when ``include_proxies`` is True) each
+    rotating proxy's ``last_test_exit_ip`` that is not already in ``auto_items``:
+    rotating proxies are scored from their last test result without auto-queueing
+    heartbeat exits.
+    """
     hints: dict[str, set[str]] = {}
     for w in await database.list_workers():
         info = _info(w.get("system_info"))
@@ -49,19 +57,41 @@ async def known_egresses() -> dict[str, str | None]:
         if ip:
             hints.setdefault(ip, set()).add(egress.normalise_network_type(info.get("egress_network_type")))
     # Boxes on one address that disagree about it: no hint, not the last one read.
-    items: dict[str, str | None] = {ip: ip_quality.shared_hint(found) for ip, found in hints.items()}
-    for p in await database.list_proxies():
-        ip = egress.public_ip((p.get("state") or {}).get("last_exit_ip"))
-        if ip and ip not in items:
-            items[ip] = None
-    return items
+    auto_items: dict[str, str | None] = {ip: ip_quality.shared_hint(found) for ip, found in hints.items()}
+    cache_only_items: dict[str, str | None] = {}
+    if include_proxies:
+        for p in await database.list_proxies():
+            state = p.get("state") or {}
+            if (p.get("definition") or {}).get("rotating"):
+                ip = egress.public_ip(state.get("last_test_exit_ip"))
+                if ip and ip not in auto_items and ip not in cache_only_items:
+                    cache_only_items[ip] = None
+            else:
+                ip = egress.public_ip(state.get("last_exit_ip"))
+                if ip and ip not in auto_items:
+                    auto_items[ip] = None
+                    cache_only_items.pop(ip, None)
+    return auto_items, cache_only_items
+
+
+async def known_egresses(*, include_proxies: bool = True) -> dict[str, str | None]:
+    """Every egress the UI knows: each box's own line (with its hint) and each proxy's exit."""
+    auto_items, cache_only_items = await known_egresses_split(include_proxies=include_proxies)
+    return {**cache_only_items, **auto_items}
 
 
 @router.get("/api/ip-scores")
 async def api_ip_scores(request: Request) -> dict[str, Any]:
-    deps._require_auth_api(request)
+    user = deps._require_auth_api(request)
+    # Proxy-only exit addresses follow GET /api/proxies visibility (owner only).
+    is_owner = isinstance(user, dict) and user.get("r") == "owner"
+    auto_items, cache_only_items = await known_egresses_split(include_proxies=is_owner)
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
-    found = await ip_quality.scores(await known_egresses(), config)
+    found = await ip_quality.scores(auto_items, config, config_ver=ver)
+    if cache_only_items:
+        rot_found = await ip_quality.scores(cache_only_items, config, refresh=False, config_ver=ver)
+        found = {**rot_found, **found}
     return {"scores": found, "mode": ip_quality.mode(config)}
 
 
@@ -83,10 +113,11 @@ async def api_ip_scores_refresh(request: Request, body: RefreshBody) -> dict[str
     # UI send any address someone types to a third party.
     if ip is None or ip not in known:
         raise HTTPException(status_code=404, detail=t("api.ipq.unknown_egress"))
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
-    ip_quality.note_config(config)
+    ip_quality.note_config(config, version=ver)
     ip_quality.queue(ip, force=True)
-    found = await ip_quality.scores({ip: known[ip]}, config, refresh=False)
+    found = await ip_quality.scores({ip: known[ip]}, config, refresh=False, config_ver=ver)
     return found[ip]
 
 
