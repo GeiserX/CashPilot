@@ -17,8 +17,6 @@ Bytebenefit est un service de partage de bande passante qui paie par PayPal et e
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 3 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 3 $, selon les options de votre compte |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | [PayPal, cryptomonnaies](https://bytebenefit.io/paid-surveys) |

@@ -34,8 +34,6 @@ EarnApp di Bright Data ti permette di vendere la banda inutilizzata per ottenere
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 5 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 10 $ |
 | Frequenza dei pagamenti | Su richiesta (riscossione automatica disponibile: PayPal minimo 10 $, Wise minimo 10 $, Amazon minimo 50 $) |
 | Metodi di pagamento | PayPal, buono regalo Amazon, Wise |

@@ -17,8 +17,6 @@ Earn.fm betaalt je voor het delen van je internetbandbreedte. De authenticatie v
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $3 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $15 |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Crypto, Paypal, cadeaukaart, bank |

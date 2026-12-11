@@ -17,8 +17,6 @@ Traffmonetizer lässt dich deinen Internetverkehr zu Geld machen, indem du Bandb
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $4 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $10 |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | Krypto, Bank |

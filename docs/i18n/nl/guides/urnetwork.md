@@ -17,8 +17,6 @@ URnetwork is een gedecentraliseerd netwerk voor VPN en bandbreedte delen. Je ver
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $5 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | Niet vermeld |
 | Uitbetalingsfrequentie | Per epoch (wekelijks), te claimen |
 | Uitbetalingsmethoden | Crypto (SN25α op Bittensor) |

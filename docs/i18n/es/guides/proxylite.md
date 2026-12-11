@@ -17,8 +17,6 @@ ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organ
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $3 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $5 |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | Cripto, PayPal |

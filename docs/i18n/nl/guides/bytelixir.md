@@ -17,8 +17,6 @@ Met Bytelixir verdien je passief inkomen door ongebruikte internetbandbreedte te
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $3 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $5 |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Crypto |

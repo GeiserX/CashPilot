@@ -17,8 +17,6 @@ Bytebenefit is een dienst voor bandbreedte delen die via PayPal en cryptocurrenc
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $3 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $3, afhankelijk van de opties in je account |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | [PayPal, cryptocurrency](https://bytebenefit.io/paid-surveys) |

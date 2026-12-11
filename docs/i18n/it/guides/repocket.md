@@ -17,8 +17,6 @@ Repocket ti permette di ottenere un reddito passivo condividendo la banda intern
 
 | Metrica | Valore |
 |--------|-------|
-| Intervallo mensile | 0 - 4 $ (stima) |
-| Per | dispositivo |
 | Pagamento minimo | 4 $ (2 $ dopo il primo pagamento) |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | Buono regalo (Tremendous), criptovalute (USDT su Polygon) |

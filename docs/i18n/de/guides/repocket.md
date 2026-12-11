@@ -17,8 +17,6 @@ Mit Repocket kannst du durch das Teilen deiner ungenutzten Internetbandbreite pa
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $4 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $4 ($2 nach der ersten Auszahlung) |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | Geschenkkarte (Tremendous), Krypto (USDT auf Polygon) |

@@ -17,8 +17,6 @@ Bytebenefit to usługa udostępniania przepustowości, która wypłaca zarobki p
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–3 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | 3 $, zależnie od opcji na twoim koncie |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | [PayPal, kryptowaluty](https://bytebenefit.io/paid-surveys) |

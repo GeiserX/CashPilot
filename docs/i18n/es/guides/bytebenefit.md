@@ -17,8 +17,6 @@ Bytebenefit es un servicio para compartir ancho de banda que paga mediante PayPa
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $3 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $3, sujeto a las opciones de tu cuenta |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | [PayPal, criptomonedas](https://bytebenefit.io/paid-surveys) |

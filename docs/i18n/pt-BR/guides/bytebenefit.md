@@ -17,8 +17,6 @@ O Bytebenefit é um serviço de compartilhamento de largura de banda que paga po
 
 | Métrica | Valor |
 |--------|-------|
-| Faixa mensal | $0 - $3 (estimativa) |
-| Por | dispositivo |
 | Pagamento mínimo | $3, sujeito às opções da sua conta |
 | Frequência de pagamento | Sob solicitação |
 | Métodos de pagamento | [PayPal, criptomoeda](https://bytebenefit.io/paid-surveys) |

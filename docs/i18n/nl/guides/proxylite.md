@@ -17,8 +17,6 @@ Met ProxyLite kun je geld verdienen met je internetverkeer door bandbreedte te d
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Maandelijks bereik | $0 - $3 (schatting) |
-| Per | apparaat |
 | Minimale uitbetaling | $5 |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Crypto, Paypal |

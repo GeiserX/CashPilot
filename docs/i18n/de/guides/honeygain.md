@@ -17,8 +17,6 @@ Teile deine ungenutzte Internetbandbreite und erziele passives Einkommen. Honeyg
 
 | Kennzahl | Wert |
 |--------|-------|
-| Monatliche Spanne | $0 bis $5 (Schätzung) |
-| Pro | Gerät |
 | Mindestauszahlung | $20 |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | PayPal, Krypto |

@@ -17,8 +17,6 @@ Bytelixir vous permet de gagner un revenu passif en partageant votre bande passa
 
 | Mesure | Valeur |
 |--------|-------|
-| Fourchette mensuelle | 0 à 3 $ (estimation) |
-| Par | appareil |
 | Retrait minimum | 5 $ |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | Crypto |

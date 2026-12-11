@@ -17,8 +17,6 @@ URnetwork to zdecentralizowana sieć VPN i udostępniania przepustowości. Zarab
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Miesięczny zakres | 0–5 $ (szacunkowo) |
-| Na | urządzenie |
 | Minimalna wypłata | Nie podano |
 | Częstotliwość wypłat | Co epokę (tygodniowo), odbiór przez użytkownika |
 | Metody płatności | Kryptowaluty (SN25α w Bittensor) |

@@ -17,8 +17,6 @@ Traffmonetizer te permite monetizar tu tráfico de internet compartiendo ancho d
 
 | Métrica | Valor |
 |--------|-------|
-| Rango mensual | $0 - $4 (estimación) |
-| Por | dispositivo |
 | Pago mínimo | $10 |
 | Frecuencia de pago | A solicitud |
 | Métodos de pago | Cripto, banco |
