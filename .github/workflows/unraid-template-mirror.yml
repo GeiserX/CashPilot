@@ -2,7 +2,9 @@ name: Unraid template mirror
 
 on:
   schedule:
-    - cron: '14 7 * * *'
+    # A schedule runs as the account that last changed its cron line. The
+    # first one came from an account that no longer exists, so it never ran.
+    - cron: '17 7 * * *'
   workflow_dispatch:
 
 permissions:

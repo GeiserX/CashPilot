@@ -2,15 +2,16 @@
 <html lang="{{ lang() }}" dir="{{ lang_dir() }}" data-theme="{{ theme_default }}" data-theme-fallback>
 <head>
   <meta charset="UTF-8">
+  {% include "_base_path.html" %}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
   <title>{{ t('onboarding.title') }}</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" data-async-style>
   <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="{{ base }}/static/css/style.css">
   <script nonce="{{ csp_nonce(request) }}">
     {% include "_theme_prepaint.html" %}
     document.querySelectorAll('link[data-async-style]').forEach((link) => {
@@ -147,9 +148,6 @@
             </div>
             <div class="onboarding-provider-actions">
               <a href="{{ p.signup_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">{{ t('onboarding.providers.signup') }}</a>
-              {% if p.has_referral and p.plain_url %}
-              <a href="{{ p.plain_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="{{ t('service_detail.plain_link_title') }}">{{ t('service_detail.plain_link') }}</a>
-              {% endif %}
             </div>
           </div>
           {% endfor %}
@@ -173,7 +171,7 @@
         <h1 class="gate-title">{{ t('onboarding.done.title') }}</h1>
         <p class="gate-lede">{{ t('onboarding.done.lede') }}</p>
         <div class="gate-actions">
-          <a href="/setup" class="btn btn-primary btn-lg">{{ t('onboarding.done.add') }}</a>
+          <a href="{{ base }}/setup" class="btn btn-primary btn-lg">{{ t('onboarding.done.add') }}</a>
         </div>
       </div>
     </div>
@@ -265,6 +263,6 @@
     }
   </script>
   {% include "_i18n_scripts.html" %}
-  <script src="/static/js/delegate.js"></script>
+  <script src="{{ base }}/static/js/delegate.js"></script>
 </body>
 </html>

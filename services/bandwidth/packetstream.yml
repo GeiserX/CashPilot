@@ -30,7 +30,7 @@ docker:
       label: "Client ID"
       required: true
       secret: false
-      description: "Log in at <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → click Setup in the sidebar → your CID is displayed in the Docker command"
+      description: "Sign in to your PacketStream dashboard → click Setup in the sidebar → your CID is displayed in the Docker command"
   ports: []
   volumes: []
   command: ""
@@ -98,7 +98,7 @@ platforms: [docker, windows, linux, android]
 collector:
   type: scrape
   notes: "Dashboard is CAPTCHA-protected. May need manual JWT from browser session for API access."
-  credential_hint: "Log in at <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, press F12 → Application → Cookies, copy the <b>auth</b> cookie value (it’s a JWT)."
+  credential_hint: "Sign in to your PacketStream dashboard, press F12 → Application → Cookies, copy the <b>auth</b> cookie value (it’s a JWT)."
 
 payout:
   model: internal
@@ -230,3 +230,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

@@ -1,11 +1,11 @@
 ---
-source_hash: 6ecd980dc2a9
+source_hash: ab8a6e8a02ce
 ---
 # Repocket { #repocket }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [repocket.com](https://link.repocket.com/b1zM)
+> **Website:** [Repocket](https://link.repocket.com/b1zM)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -48,7 +48,7 @@ Meld je aan bij [Repocket](https://link.repocket.com/b1zM).
 
 ### 2. Haal je API-sleutel op { #2-get-your-api-key }
 
-Log in en open [Bandwidth sharing](https://app.repocket.com/dashboard/share-internet) (Bandbreedte delen). Kopieer de **API key** (API-sleutel) die onder **Use this API key with Docker** (Gebruik deze API-sleutel met Docker) staat. De Docker-container gebruikt deze API-sleutel en niet je accountwachtwoord om te authenticeren.
+Log in bij Repocket en open **Bandwidth sharing** (Bandbreedte delen). Kopieer de **API key** (API-sleutel) die onder **Use this API key with Docker** (Gebruik deze API-sleutel met Docker) staat. De Docker-container gebruikt deze API-sleutel en niet je accountwachtwoord om te authenticeren.
 
 ### 3. Rol uit met CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -59,7 +59,7 @@ Open in de web-UI van CashPilotClub **Catalog** (Catalogus) en klik op **Add** (
 Een Repocket-container die met een wachtwoord of een andere onjuiste waarde in `RP_API_KEY` is gestart, logt een 403-fout `Access denined.` (die typefout is van Repocket), stopt en wordt door Docker opnieuw gestart. De CashPilotClub-image wijzigen of de container herstarten verandert zijn omgeving niet, dus de enige uitweg is een nieuwe container:
 
 1. Open Repocket op het dashboard en klik op **Remove** (Verwijderen). Er gaat niets verloren: Repocket bewaart je saldo en apparaten aan zijn kant.
-2. Rol Repocket opnieuw uit en vul de API-sleutel in van de [Bandwidth sharing-pagina](https://app.repocket.com/dashboard/share-internet). CashPilotClub wijst de oude opgeslagen waarde nu af, dus opnieuw uitrollen kan die niet terugbrengen.
+2. Rol Repocket opnieuw uit en vul de API-sleutel in van de pagina **Bandwidth sharing** in je Repocket-dashboard. CashPilotClub wijst de oude opgeslagen waarde nu af, dus opnieuw uitrollen kan die niet terugbrengen.
 3. Controleer na een minuut de logboeken en het aantal herstarts van de container om te bevestigen dat hij verbinding maakt.
 
 ## Docker-configuratie { #docker-configuration }

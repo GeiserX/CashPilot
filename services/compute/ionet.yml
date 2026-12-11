@@ -122,3 +122,8 @@ rating:
     kind: terms
     source: https://support.io.net/en/support/solutions/articles/156000093905-io-worker-automatically-deleting-docker-containers
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

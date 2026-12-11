@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Kategoria:** Udostępnianie przepustowości | **Stan:** Aktywna
 >
-> **Strona internetowa:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Strona internetowa:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Link polecający: opiekun projektu CashPilotClub może otrzymać z niego prowizję.</small>
 
@@ -84,14 +84,14 @@ Ten krok łatwo pominąć, a kosztuje cię to pieniądze. Węzeł, który nigdy 
 nadal działa i przesyła ruch, ale EarnApp przypisuje jego zarobki urządzeniu, a nie
 tobie. Twoje saldo nie rośnie, więc wygląda to tak, jakby węzeł nic nie zarabiał.
 
-Będąc zalogowanym do EarnApp w przeglądarce, otwórz raz dla każdego urządzenia:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Strona powinna pokazać „Device successfully linked” (Urządzenie zostało połączone). Log kontenera wypisuje ten sam adres
-przy każdym starcie (`docker logs cashpilot-earnapp`).
+Po wdrożeniu CashPilot pokazuje link urządzenia w wyniku wdrożenia.
+Znajdziesz go też w logu kontenera (`docker logs cashpilot-earnapp`).
+Kopia za proxy ma własny UUID i działa jako `cashpilot-earnapp-p<proxy id>`, więc
+jej link jest w logu tego kontenera (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker przechowuje każdy log od startu kontenera, więc link nadal tam jest,
+gdy wynik wdrożenia już zniknie.
+Otwórz link raz dla każdego urządzenia, będąc zalogowanym do EarnApp. Strona powinna
+pokazać „Device successfully linked” (Urządzenie zostało połączone).
 
 Aby sprawdzić połączenie, otwórz **Passive income** (Dochód pasywny) w panelu EarnApp. Każde uruchamiane urządzenie powinno znajdować się na
 liście. Jeśli któregoś brakuje, nie zostało jeszcze połączone. Późniejsze połączenie nie stanowi problemu: zarobki z okresu

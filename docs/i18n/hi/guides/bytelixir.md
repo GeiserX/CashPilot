@@ -1,17 +1,17 @@
 ---
-source_hash: b93d255af9e6
+source_hash: 1d01c2a4d63d
 ---
 # Bytelixir { #bytelixir }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **वेबसाइट:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
 ## विवरण { #description }
 
-Bytelixir से आप बिना इस्तेमाल वाली इंटरनेट बैंडविड्थ साझा करके निष्क्रिय आय कमा सकते हैं। केवल Windows और Android समर्थित हैं: आधिकारिक FAQ के अनुसार Linux या Docker क्लाइंट की कोई योजना नहीं है, iOS समर्थित नहीं है, और macOS उपलब्ध नहीं है। कमाई काफ़ी हद तक स्थान पर निर्भर करती है। नज़र रखने के लिए dash.bytelixir.com पर वेब डैशबोर्ड है। कोई Docker इमेज उपलब्ध नहीं है।
+Bytelixir से आप बिना इस्तेमाल वाली इंटरनेट बैंडविड्थ साझा करके निष्क्रिय आय कमा सकते हैं। केवल Windows और Android समर्थित हैं: आधिकारिक FAQ के अनुसार Linux या Docker क्लाइंट की कोई योजना नहीं है, iOS समर्थित नहीं है, और macOS उपलब्ध नहीं है। कमाई काफ़ी हद तक स्थान पर निर्भर करती है। अपनी कमाई पर अपने Bytelixir डैशबोर्ड में नज़र रखें। कोई Docker इमेज उपलब्ध नहीं है।
 
 ## कमाई के अनुमान { #earning-estimates }
 
@@ -47,14 +47,13 @@ Bytelixir से आप बिना इस्तेमाल वाली इ�
 
 ### 2. ऐप इंस्टॉल करें { #2-install-the-app }
 
-[dash.bytelixir.com](https://dash.bytelixir.com) पर अपने डैशबोर्ड के **Download** (डाउनलोड) सेक्शन से
-Windows या Android ऐप डाउनलोड करें; यही एकमात्र समर्थित प्लेटफ़ॉर्म हैं,
-और आधिकारिक FAQ के अनुसार Linux या Docker क्लाइंट की कोई योजना नहीं है।
+Windows या Android ऐप पाने के लिए अपने Bytelixir डैशबोर्ड में **Download** (डाउनलोड) खोलें।
+आधिकारिक FAQ कहता है कि Bytelixir की Linux या Docker क्लाइंट की कोई योजना नहीं है।
 
 ### 3. CashPilotClub में कमाई पर नज़र रखें { #3-track-earnings-in-cashpilot }
 
 डिप्लॉय करने के लिए कोई कंटेनर नहीं है; CashPilotClub आपके
-डैशबोर्ड सेशन के ज़रिए Bytelixir की कमाई पर नज़र रखता है। **Remember Me** (मुझे याद रखें) चुनकर dash.bytelixir.com पर लॉग इन करें, F12 →
+डैशबोर्ड सेशन के ज़रिए Bytelixir की कमाई पर नज़र रखता है। **Remember Me** (मुझे याद रखें) चुनकर Bytelixir में लॉग इन करें, F12 →
 Application → Cookies दबाएँ, और **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में तीन मान पेस्ट करें:
 `bytelixir_session`, `remember_web_…` और `XSRF-TOKEN`। अकेला session cookie कॉपी करने के
 लगभग दो घंटे बाद समाप्त हो जाता है; `remember_web` cookie लगभग एक साल चलता है और

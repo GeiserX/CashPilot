@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Categoria:** Compartilhamento de largura de banda | **Status:** Ativo
 >
-> **Site:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Site:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Link de indicação: o mantenedor do CashPilotClub pode ganhar uma comissão com ele.</small>
 
@@ -43,7 +43,7 @@ Cadastre-se na [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Obtenha suas credenciais { #2-get-your-credentials }
 
-O provedor entra com sua conta normal da URnetwork: o e-mail e a senha que você usa em [ur.io](https://ur.io). Precisa de uma conta? Cadastre-se pelo [ur.io](https://ur.io/c?bonus=1Q3G19). Se você criou a conta com login do Google ou da Apple, defina uma senha nela primeiro: o provedor headless não tem um navegador para executar um fluxo de SSO.
+O provedor entra com o e-mail e a senha da sua conta URnetwork. Precisa de uma conta? Cadastre-se pela [URnetwork](https://ur.io/c?bonus=1Q3G19). Se você criou a conta com login do Google ou da Apple, defina uma senha nela primeiro: o provedor headless não tem um navegador para executar um fluxo de SSO.
 
 ### 3. Implante com o CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ Na interface web do CashPilotClub, abra **Catalog** (Catálogo) e clique em **Ad
 
 A URnetwork paga os provedores em SN25α, o token da subnet 25 da Bittensor. Os créditos de liquidação v2 se acumulam sem expirar.
 
-1. Entre em [ur.io/app/account/earnings](https://ur.io/app/account/earnings). O portal pay.ur.io é para assinaturas, não para pagamentos.
+1. Entre na sua conta URnetwork e abra **Earnings** (Ganhos). O portal de assinaturas cuida dos pagamentos de assinaturas.
 2. Vincule sua coldkey da Bittensor e dê consentimento para o pagamento.
 3. Aguarde um pagamento automático ou use **Claim now** (Reivindicar agora) quando a página mostrar que você está apto. A URnetwork cobre a taxa de rede nas duas opções.
 
@@ -70,5 +70,5 @@ Para reivindicar diretamente, use uma chave de gas EVM com saldo em TAO. O SN25�
 
 | Variável | Rótulo | Obrigatória | Secreto | Descrição |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Sim | Não | O e-mail da sua conta URnetwork (login no ur.io) |
+| `UR_USER_AUTH` | Email | Sim | Não | O e-mail da sua conta URnetwork |
 | `UR_PASSWORD` | Password | Sim | Sim | A senha da sua conta URnetwork (sem espaços); usada pelo `auth-provide`, a sessão persiste no volume |

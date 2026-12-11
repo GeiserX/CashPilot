@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Categoría:** Compartir ancho de banda | **Estado:** Activo
 >
-> **Sitio web:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Sitio web:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Enlace de referido: el mantenedor de CashPilotClub puede ganar una comisión con él.</small>
 
@@ -43,7 +43,7 @@ Regístrate en [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Obtén tus credenciales { #2-get-your-credentials }
 
-El proveedor inicia sesión con tu cuenta normal de URnetwork: el correo electrónico y la contraseña que usas en [ur.io](https://ur.io). ¿Necesitas una cuenta? Regístrate con [ur.io](https://ur.io/c?bonus=1Q3G19). Si creaste la cuenta mediante el inicio de sesión de Google o Apple, configúrale primero una contraseña: el proveedor sin interfaz gráfica no tiene un navegador en el que completar un flujo de SSO.
+El proveedor inicia sesión con el correo electrónico y la contraseña de tu cuenta de URnetwork. ¿Necesitas una cuenta? Regístrate con [URnetwork](https://ur.io/c?bonus=1Q3G19). Si creaste la cuenta mediante el inicio de sesión de Google o Apple, configúrale primero una contraseña: el proveedor sin interfaz gráfica no tiene un navegador en el que completar un flujo de SSO.
 
 ### 3. Despliega con CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ En la interfaz web de CashPilotClub, abre **Catalog** (Catálogo) y haz clic en 
 
 URnetwork paga a los proveedores en SN25α, el token de la subred 25 de Bittensor. Los créditos de Settlement v2 se acumulan sin caducidad.
 
-1. Inicia sesión en [ur.io/app/account/earnings](https://ur.io/app/account/earnings). El portal pay.ur.io es para suscripciones, no para pagos.
+1. Inicia sesión en tu cuenta de URnetwork y abre **Earnings** (Ganancias). El portal de suscripciones gestiona los pagos de las suscripciones.
 2. Vincula tu coldkey de Bittensor y da tu consentimiento para los pagos.
 3. Espera a un pago automático o usa **Claim now** (Reclamar ahora) cuando la página indique que cumples los requisitos. URnetwork cubre la comisión de red en ambas opciones.
 
@@ -70,5 +70,5 @@ Para reclamar directamente, usa una clave de gas EVM con saldo de TAO. SN25α se
 
 | Variable | Etiqueta | Obligatoria | Secreto | Descripción |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Sí | No | El correo electrónico de tu cuenta de URnetwork (inicio de sesión en ur.io) |
+| `UR_USER_AUTH` | Email | Sí | No | El correo electrónico de tu cuenta de URnetwork |
 | `UR_PASSWORD` | Password | Sí | Sí | La contraseña de tu cuenta de URnetwork (sin espacios); la usa `auth-provide` y la sesión persiste en el volumen |

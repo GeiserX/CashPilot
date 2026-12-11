@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Categorie:** Bandbreedte delen | **Status:** Actief
 >
-> **Website:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Website:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) is een gedecentraliseerd VPN- en proxynetwerk dat 
 | Uitbetalingsfrequentie | Automatische on-chain afwikkeling telkens wanneer een node 5 MYST aan openstaande tegoeden heeft |
 | Uitbetalingsmethoden | Crypto |
 
-> Inkomsten in MYST-tokens. Residentiële IP-adressen leveren aanzienlijk meer op. Node-WebUI op poort 4449 voor beheer, alleen gepubliceerd op de machine waarop hij draait (127.0.0.1); open vanaf een andere machine eerst een SSH-tunnel (`ssh -L 4449:127.0.0.1:4449 <host>`, ga daarna in je browser naar `http://127.0.0.1:4449`), of zet er een reverse proxy voor (zie **WebUI-adres** hieronder). VPS toegestaan. Belangrijk: stel na de eerste keer draaien de wallet van de begunstigde (settlementwallet) via de WebUI of CLI van de node zo in dat die overeenkomt met je mystnodes.com-account -- dit koppelt on-chain inkomsten aan je clouddashboard.
+> Inkomsten in MYST-tokens. Residentiële IP-adressen leveren aanzienlijk meer op. Node-WebUI op poort 4449 voor beheer, alleen gepubliceerd op de machine waarop hij draait (127.0.0.1); open vanaf een andere machine eerst een SSH-tunnel (`ssh -L 4449:127.0.0.1:4449 <host>`, ga daarna in je browser naar `http://127.0.0.1:4449`), of zet er een reverse proxy voor (zie **WebUI-adres** hieronder). VPS toegestaan. Belangrijk: stel na de eerste keer draaien de wallet van de begunstigde (settlementwallet) via de WebUI of CLI van de node zo in dat die overeenkomt met je MystNodes-account -- dit koppelt on-chain inkomsten aan je clouddashboard.
 
 > **Eén node per openbaar IP-adres.** Mysterium handhaaft strikt één actieve node per openbaar IP-adres. Extra nodes op hetzelfde IP-adres worden als offline weergegeven en verdienen niets. Draai niet op een telefoon als er al een Docker-node op hetzelfde netwerk draait. Gebruik aparte openbare IP-adressen (bijvoorbeeld dual WAN of verschillende locaties) voor extra nodes. De vloot waarschuwt voordat een tweede node wordt uitgerold achter een adres dat er al een heeft.
 
@@ -438,7 +438,7 @@ daar wel is gepubliceerd, kan een firewall op het pad het nog steeds blokkeren: 
 `DOCKER-USER`-chain of schakel het door op de hypervisor. De SSH-tunnel
 (`ssh -L 4449:127.0.0.1:4449 <host>`, ga daarna in je browser naar `http://127.0.0.1:4449`) omzeilt beide.
 
-De knop **Node settings** op my.mystnodes.com verwijst naar het lokale IP-adres dat de node meldt. Voor
+De knop **Node settings** in het MystNodes-dashboard verwijst naar het lokale IP-adres dat de node meldt. Voor
 een node op de bridge van CashPilotClub is dat normaal het interne adres van de container, dus de knop
 kan de WebUI niet openen. Gebruik in plaats daarvan de SSH-tunnel
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

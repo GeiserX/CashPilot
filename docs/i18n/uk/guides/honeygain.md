@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Категорія:** Поширення трафіку | **Стан:** Активний
 >
-> **Сайт:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Сайт:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Реферальне посилання: супровідник CashPilotClub може отримувати з нього комісію.</small>
 
@@ -49,7 +49,7 @@ source_hash: f6f89c71889f
 
 ### 2. Отримайте облікові дані { #2-get-your-credentials }
 
-Контейнер входить за email і паролем, які ви використовуєте на dashboard.honeygain.com. Збирач заробітку CashPilotClub використовує ті самі два значення в розділі **Settings → Earnings collection** (Налаштування → Збирання заробітку).
+Контейнер входить за email і паролем вашого облікового запису Honeygain. Збирач заробітку CashPilotClub використовує ті самі два значення в розділі **Settings → Earnings collection** (Налаштування → Збирання заробітку).
 
 ### 3. Розгорніть за допомогою CashPilotClub { #3-deploy-with-cashpilot }
 

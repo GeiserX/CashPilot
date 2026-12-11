@@ -598,7 +598,7 @@ const env = {
     }
     return scenario.deployAnswer || {};
   },
-  window: { confirm: (text) => { confirms.push(text); return scenario.answer; } },
+  askConfirm: async (asked) => { confirms.push(typeof asked === 'string' ? asked : asked.text); return scenario.answer; },
   document: { getElementById: () => null, querySelectorAll: () => [] },
   console: { warn() {} },
   toast(text, kind) { toasts.push({ text, kind }); }, _showDeviceLink() {}, _imageChoice: () => undefined, _instancesFor: () => undefined,

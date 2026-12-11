@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **वेबसाइट:** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -29,17 +29,17 @@ Traffmonetizer से आप सत्यापित कारोबारो�
 
 न्यूनतम $10। PayPal अब उपलब्ध नहीं है। पहले प्रोफ़ाइल में भुगतान का एक तरीका सहेजें: Solana या TON पर USDT (सबसे कम शुल्क), Arbitrum (कम शुल्क) या Tron TRC20 (ज़्यादा नेटवर्क शुल्क), या $1,000 से बैंक ट्रांसफ़र। पहला सहेजा गया पता तुरंत लागू होता है; बाद में उसे बदलने के लिए ईमेल से पुष्टि करनी होती है। पहली निकासी से पहले डैशबोर्ड मैसेंजर संपर्क (WhatsApp, Telegram या Skype) माँग सकता है। अनुरोध में पूरे डॉलर का भुगतान होता है और सेंट बैलेंस में रह जाते हैं।
 
-## traffmonetizer.io पर डोमेन का स्थानांतरण (नवंबर 2026) { #domain-move-to-traffmonetizerio-november-2026 }
+## डोमेन का स्थानांतरण (नवंबर 2026) { #domain-move-to-traffmonetizerio-november-2026 }
 
-2 नवंबर 2026 को traffmonetizer.com का रिज़ॉल्व होना बंद हो गया: रजिस्ट्रार ने डोमेन होल्ड पर रख दिया था। Traffmonetizer ने वेबसाइट, डैशबोर्ड और API को traffmonetizer.io पर ले जाया, 3 नवंबर को ईमेल से इसकी घोषणा की, और उसी दिन नई `traffmonetizer/cli_v2` इमेज प्रकाशित की। पुरानी इमेज वाले कंटेनर `Status: [any ip] - disconnected` लॉग करते रहते हैं और कुछ नहीं कमाते।
+2 नवंबर 2026 को पुराना डोमेन resolve होना बंद हो गया: registrar ने डोमेन को hold पर रख दिया। Traffmonetizer ने वेबसाइट, डैशबोर्ड और API को एक नए डोमेन पर ले जाया, 3 नवंबर को ईमेल से इसकी घोषणा की और उसी दिन नई `traffmonetizer/cli_v2` इमेज प्रकाशित की। पुरानी इमेज वाले कंटेनर `Status: [any ip] - disconnected` लॉग करते रहते हैं और कुछ नहीं कमाते।
 
 अगर आपने स्थानांतरण से पहले Traffmonetizer चलाया था:
 
 1. **VPS और सर्वरों से कंटेनर हटाएँ।** Traffmonetizer को VPS या सर्वर पर न चलाएँ। अगर वह वहाँ पहले से चल रहा है, तो CashPilotClub में कंटेनर हटाएँ।
 2. **केवल आवासीय IP वाले वर्करों पर फिर से डिप्लॉय करें।** आवासीय IP वाले हर वर्कर पर CashPilotClub में Traffmonetizer की पंक्ति खोलें और कुछ बदले बिना फिर से डिप्लॉय करें। डिप्लॉय नई इमेज खींचता है और आपका टोकन तथा डिवाइस नाम रखता है। इसके बाद `docker logs cashpilot-traffmonetizer` में `connected` दिखना चाहिए। आपका मौजूदा टोकन कंटेनर के लिए काम करता रहता है।
-3. **कमाई कलेक्टर का टोकन अस्वीकार होने पर बदलें।** app.traffmonetizer.com से कॉपी किए गए हमारे टोकन को नए API ने `401 Unauthorized` दिया, और नए डैशबोर्ड का नया टोकन तुरंत काम कर गया। अगर CashPilotClub आपके Traffmonetizer टोकन को अस्वीकार बताता है, तो [app.traffmonetizer.io](https://app.traffmonetizer.io) पर लॉग इन करें, सेटअप के चरण 2 की तरह `authToken` कॉपी करें, और उसे **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में पेस्ट करें।
+3. **अगर कमाई कलेक्टर का टोकन अस्वीकार हो, तो उसे बदलें।** पुराने डैशबोर्ड से कॉपी किए हमारे टोकन को नए API से `401 Unauthorized` मिला, जबकि नए डैशबोर्ड से लिया नया टोकन तुरंत चल गया। अगर CashPilotClub बताए कि आपका Traffmonetizer टोकन अस्वीकार हुआ है, तो अपने Traffmonetizer डैशबोर्ड में साइन इन करें, सेटअप के चरण 2 की तरह `authToken` कॉपी करें और उसे **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में पेस्ट करें।
 
-खाता, बैलेंस और डिवाइस बिना बदलाव के आगे चले गए। पुराने डोमेन के साथ आपके पुराने रेफ़रल लिंक काम करना बंद कर देते हैं; `https://traffmonetizer.io/?aff=<your code>` उसी तरह काम करता है।
+खाता, बैलेंस और डिवाइस बिना बदलाव के आ गए। पुराने डोमेन वाले रेफ़रल लिंक काम करना बंद कर चुके हैं। अगर आप अपना Traffmonetizer रेफ़रल लिंक साझा करते हैं, तो अपना `?aff=<your code>` हिस्सा रखें और सिर्फ़ डोमेन को मौजूदा डोमेन से बदलें, वही डोमेन जो नीचे साइन-अप लिंक में है।
 
 ## ज़रूरतें { #requirements }
 
@@ -62,7 +62,7 @@ Traffmonetizer से आप सत्यापित कारोबारो�
 
 ### 2. अपने क्रेडेंशियल पाएँ { #2-get-your-credentials }
 
-[app.traffmonetizer.io](https://app.traffmonetizer.io) पर लॉग इन करें, F12 दबाएँ, **Application → Local Storage → https://app.traffmonetizer.io** खोलें और `authToken` का मान कॉपी करें। CashPilotClub का कमाई कलेक्टर **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में इसी टोकन का उपयोग करता है।
+अपने Traffmonetizer डैशबोर्ड में साइन इन करें, F12 दबाएँ, **Application → Local Storage → Traffmonetizer डैशबोर्ड की एंट्री** खोलें और `authToken` का मान कॉपी करें। CashPilotClub का कमाई कलेक्टर **Settings → Earnings collection** (सेटिंग्स → कमाई संग्रह) में यही टोकन इस्तेमाल करता है।
 
 ### 3. CashPilotClub से डिप्लॉय करें { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Traffmonetizer से आप सत्यापित कारोबारो�
 
 | वेरिएबल | लेबल | ज़रूरी | गोपनीय | विवरण |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | हाँ | हाँ | app.traffmonetizer.io पर आपके ब्राउज़र के Local Storage में `authToken` का मान |
+| `TRAFFMONETIZER_TOKEN` | Token | हाँ | हाँ | मौजूदा डैशबोर्ड पर आपके ब्राउज़र के Local Storage में `authToken` का मान |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | नहीं | नहीं | डिवाइस प्रबंधन के लिए डैशबोर्ड में दिखने वाला नाम (डिफ़ॉल्ट: `cashpilot-{hostname}`) |
+| `HOME` | Data folder | नहीं | नहीं | डेटा वॉल्यूम के अंदर वह जगह जहाँ एजेंट अपनी डिवाइस ID रखता है। इसे जैसा है वैसा ही रहने दें (डिफ़ॉल्ट: `/var/lib/tm`) |
+
+### डिवाइस ID { #device-id }
+
+एजेंट अपनी डिवाइस ID `$HOME/.config/traffmonetizer/cli_device_ids.json` में रखता है। CashPilotClub `HOME=/var/lib/tm` सेट करता है और वहाँ `traffmonetizer-data` वॉल्यूम माउंट करता है, जैसा Traffmonetizer का अपना [Docker Hub पेज](https://hub.docker.com/r/traffmonetizer/cli_v2) करता है, इसलिए इमेज अपडेट और redeploy के बाद भी डिवाइस की ID वही रहती है। किसी worker पर हर अतिरिक्त कॉपी को अपना वॉल्यूम (`traffmonetizer-data-2`, `-3`, ...) और अपनी डिवाइस ID मिलती है। कॉपी हटाने से उसका वॉल्यूम भी हट जाता है।
+
+वॉल्यूम बनने से पहले डिप्लॉय की गई कॉपियाँ ID को कंटेनर के अंदर ही रखती थीं, इसलिए हर अपडेट एक नया डिवाइस रजिस्टर करता था। अपग्रेड के बाद पहला redeploy वॉल्यूम बनाता है, और हर कॉपी एक बार नए डिवाइस के रूप में रजिस्टर होती है। उसके बाद वह अपनी ID बनाए रखती है। अगर आप साफ़ सूची चाहते हैं, तो Traffmonetizer डैशबोर्ड में पुराने offline डिवाइस हटा दें।

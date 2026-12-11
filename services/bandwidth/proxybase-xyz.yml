@@ -12,7 +12,7 @@ description: >
   Payments flow through the Machine Payments Protocol (MPP) on Tempo Chain.
   The referral link is for buyers: a buyer who opens the console through it gets
   10% extra on their first deposit.
-short_description: proxybase.xyz - SOCKS5 marketplace for AI agents, USDC payout. Generates a wallet whose volume holds the only copy of the key
+short_description: ProxyBase Markets - SOCKS5 marketplace for AI agents, USDC payout. Generates a wallet whose volume holds the only copy of the key
 
 referral:
   # The buyer console referral (proxybase.xyz/referrals): the code is saved when the
@@ -160,7 +160,6 @@ rating:
   - text: Its own earn page is titled as needing no KYC, with a $1 payout.
     criterion: identity_checks
     kind: terms
-    source: https://proxybase.xyz/earn/sell-internet
     checked_on: "2026-11-04"
   - text: ProxyBase publishes its own client image and accepts datacentre connections.
     criterion: terms_fit

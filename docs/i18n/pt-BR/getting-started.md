@@ -330,16 +330,16 @@ Verifique o espaço livre no sistema de arquivos que contém o diretório aplic�
 
 ## Serviços compatíveis { #supported-services }
 
-O CashPilot oferece suporte a **<!-- n:live -->63<!-- /n --> serviços** ativos ou em beta, em seis categorias:
+O CashPilot oferece suporte a **<!-- n:live -->66<!-- /n --> serviços** ativos ou em beta, em seis categorias:
 
-- **Compartilhamento de largura de banda** (<!-- n:bandwidth -->18<!-- /n -->): compartilhe a sua largura de banda de internet para obter renda passiva
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): redes descentralizadas de infraestrutura física
+- **Compartilhamento de largura de banda** (<!-- n:bandwidth -->19<!-- /n -->): compartilhe a sua largura de banda de internet para obter renda passiva
+- **DePIN** (<!-- n:depin -->17<!-- /n -->): redes descentralizadas de infraestrutura física
 - **Computação com GPU** (<!-- n:compute -->7<!-- /n -->): alugue a sua GPU para cargas de trabalho de IA e computação
 - **Armazenamento** (<!-- n:storage -->3<!-- /n -->): compartilhe espaço em disco em redes de armazenamento descentralizadas
-- **Mineração** (<!-- n:mining -->18<!-- /n -->): implante um minerador ou acompanhe um pool pelo endereço de pagamento ([Mineração](mining.md))
+- **Mineração** (<!-- n:mining -->19<!-- /n -->): implante um minerador ou acompanhe um pool pelo endereço de pagamento ([Mineração](mining.md))
 - **Sensores**: transmita dados de correção GNSS a partir de uma [estação onocoy](guides/onocoy.md)
 
-Desses, **<!-- n:docker -->30<!-- /n -->** podem ser implantados e gerenciados automaticamente pelo Docker. O catálogo também acompanha <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> extensões de navegador, apps ou nós autogerenciados, <!-- n:gpu -->7<!-- /n --> nós de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de mineração). O CashPilot lê os saldos deles onde existe um coletor. Outras <!-- n:manual_miners -->3<!-- /n --> entradas de mineração encaminham para guias de configuração externa e painéis dos provedores.
+Desses, **<!-- n:docker -->32<!-- /n -->** podem ser implantados e gerenciados automaticamente pelo Docker. O catálogo também acompanha <!-- n:tracked -->31<!-- /n --> (<!-- n:extension -->20<!-- /n --> extensões de navegador, apps ou nós autogerenciados, <!-- n:gpu -->7<!-- /n --> nós de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de mineração). O CashPilot lê os saldos deles onde existe um coletor. Outras <!-- n:manual_miners -->3<!-- /n --> entradas de mineração encaminham para guias de configuração externa e painéis dos provedores.
 
 Veja o catálogo completo na seção [Guias de serviços](guides/index.md).
 

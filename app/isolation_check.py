@@ -861,8 +861,7 @@ def ipv6_findings(client: Any, earners: list[Any], network: str) -> list[dict[st
 
 
 def _self_image(client: Any) -> str | None:
-    me = orchestrator._self_container(client)
-    return ((me.attrs or {}).get("Image") or None) if me is not None else None
+    return orchestrator.helper_image(client, fallback=False)
 
 
 def run() -> dict[str, Any]:

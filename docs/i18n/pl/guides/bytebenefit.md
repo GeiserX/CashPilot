@@ -1,17 +1,17 @@
 ---
-source_hash: 90bb2f04fe49
+source_hash: 738488ddfe7a
 ---
 # Bytebenefit { #bytebenefit }
 
 > **Kategoria:** Udostępnianie przepustowości | **Stan:** Aktywna
 >
-> **Strona internetowa:** [bytebenefit.io](https://bytebenefit.io/invited?ref=Brl4z3)
+> **Strona internetowa:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
 > <small>Link polecający: opiekun projektu CashPilotClub może otrzymać z niego prowizję.</small>
 
 ## Opis { #description }
 
-Bytebenefit to usługa udostępniania przepustowości, która wypłaca zarobki przez PayPal i w kryptowalutach. Nie ma oficjalnego obrazu Dockera; klientami są aplikacja desktopowa na Windows i aplikacja na Androida. Usługa działa pod adresem bytebenefit.io. Porzucono starą domenę bytebenefit.com, która jest teraz zaparkowana w serwisie handlu domenami, dlatego ten przewodnik kiedyś wymieniał usługę jako nieaktywną.
+Bytebenefit to usługa udostępniania przepustowości, która wypłaca zarobki przez PayPal i w kryptowalutach. Nie ma oficjalnego obrazu Dockera; klientami są aplikacja desktopowa na Windows i aplikacja na Androida.
 
 ## Szacowane zarobki { #earning-estimates }
 
@@ -19,9 +19,9 @@ Bytebenefit to usługa udostępniania przepustowości, która wypłaca zarobki p
 |--------|-------|
 | Minimalna wypłata | 3 $, zależnie od opcji na twoim koncie |
 | Częstotliwość wypłat | Na żądanie |
-| Metody płatności | [PayPal, kryptowaluty](https://bytebenefit.io/paid-surveys) |
+| Metody płatności | PayPal, kryptowaluty |
 
-[Informacje o wypłatach Bytebenefit](https://bytebenefit.io/payouts) kierują do panelu, gdzie znajdują się aktualne opcje i progi.
+Jak działają wypłaty, opisuje [przewodnik po wypłatach Bytebenefit](https://bytebenefit.io/payouts). Aktualne opcje i progi sprawdzisz w swoim panelu.
 
 > Obraz Dockera nie jest dostępny. Wyłącznie aplikacja desktopowa na Windows i aplikacja na Androida.
 

@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Kategorie:** Bandbreite teilen | **Status:** Aktiv
 >
-> **Website:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Website:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Empfehlungslink: Der Maintainer von CashPilotClub kann damit eine Provision verdienen.</small>
 
@@ -84,14 +84,14 @@ Dieser Schritt wird leicht übersehen, und das kostet dich Geld. Ein Node, der n
 läuft und überträgt trotzdem Verkehr, aber EarnApp schreibt seine Einnahmen dem Gerät gut, nicht
 dir. Dein Guthaben verändert sich nicht, sodass es aussieht, als verdiene der Node nichts.
 
-Öffne, während du im Browser bei EarnApp angemeldet bist, einmal für jedes Gerät Folgendes:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Die Seite sollte „Device successfully linked“ (Gerät erfolgreich verknüpft) anzeigen. Das Container-Log gibt dieselbe Adresse
-bei jedem Start aus (`docker logs cashpilot-earnapp`).
+Nach dem Deployment zeigt CashPilot den Geräte-Link im Ergebnis des Deployments.
+Du findest ihn auch im Container-Log (`docker logs cashpilot-earnapp`).
+Eine Kopie hinter einem Proxy hat ihre eigene UUID und läuft als `cashpilot-earnapp-p<proxy id>`, daher
+steht ihr Link im Log dieses Containers (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker behält jedes Log ab dem Start des Containers, daher ist der Link noch da,
+wenn das Ergebnis des Deployments nicht mehr angezeigt wird.
+Öffne den Link einmal für jedes Gerät, während du bei EarnApp angemeldet bist. Die Seite sollte
+„Device successfully linked“ (Gerät erfolgreich verknüpft) anzeigen.
 
 Öffne zur Kontrolle **Passive income** (Passives Einkommen) im EarnApp-Dashboard. Jedes von dir betriebene Gerät sollte in
 der Liste stehen. Fehlt eines, ist es noch nicht verknüpft. Eine nachträgliche Verknüpfung ist kein Problem: Die Einnahmen

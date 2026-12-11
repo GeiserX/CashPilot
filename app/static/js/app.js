@@ -43,11 +43,11 @@ const CP = (() => {
         // the same deploy again, saying the owner saw it.
         if (asked && asked.error === 'identity_in_use' && !opts.sharedOk
             && opts.body && typeof opts.body === 'object'
-            && window.confirm(prompt(`${asked.message}\n\n${t('app.api.deploy_anyway')}`))) {
+            && await askConfirm({ text: prompt(`${asked.message}\n\n${t('app.api.deploy_anyway')}`), danger: true })) {
           return api(path, { ...opts, sharedOk: true, body: { ...opts.body, allow_shared_identity: true } });
         }
         if (asked && asked.error === 'confirm_deploy_targets' && opts.body
-            && !opts.body.expected_containers && window.confirm(prompt(asked.message))) {
+            && !opts.body.expected_containers && await askConfirm(prompt(asked.message))) {
           return api(path, { ...opts, body: { ...opts.body, expected_containers: asked.expected_containers } });
         }
         // detail can be a structured refusal ({error, message, ...}); surface
@@ -111,6 +111,132 @@ const CP = (() => {
       input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(input.value || null); } };
       overlay.classList.add('open');
       setTimeout(() => input.focus(), 50);
+    });
+  }
+
+  // -----------------------------------------------------------
+  // The one yes/no question of the app, in place of the browser's own dialog.
+  //
+  // A native <dialog> opened with showModal(): it sits above every open
+  // .modal-overlay, the page behind it is inert and the focus stays inside.
+  // Resolves true on the OK button and false on Cancel, Escape or close.
+  //   danger: red OK button, and Cancel gets the focus, so a reflex Enter
+  //           answers no.
+  //   typed:  a word (the service's slug) to type before OK unlocks. For a
+  //           delete of data that cannot be made again (a node identity, a
+  //           wallet): Enter in the box does nothing until the word matches.
+  // One question at a time: one asked while another is open waits its turn.
+  // -----------------------------------------------------------
+  let askQueue = Promise.resolve();
+  let _askDialog = null;
+
+  function askConfirm(options) {
+    const opts = typeof options === 'string' ? { text: options } : (options || {});
+    const turn = askQueue.then(() => showAsk(opts));
+    askQueue = turn.catch(() => false);
+    return turn;
+  }
+
+  function _askDialogEl() {
+    if (_askDialog && _askDialog.isConnected) return _askDialog;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'ask-dialog';
+    dlg.id = 'ask-dialog';
+    dlg.setAttribute('aria-labelledby', 'ask-dialog-title');
+    dlg.setAttribute('aria-describedby', 'ask-dialog-text');
+    dlg.innerHTML = `<form method="dialog" class="ask-form">
+        <h2 class="ask-title" id="ask-dialog-title"></h2>
+        <p class="ask-text" id="ask-dialog-text"></p>
+        <div class="ask-typed" hidden>
+          <label class="ask-typed-label" for="ask-dialog-input"></label>
+          <input type="text" class="form-input ask-typed-input" id="ask-dialog-input"
+            autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <div class="ask-actions">
+          <button type="button" class="btn btn-ghost" data-ask="no"></button>
+          <button type="button" class="btn btn-primary" data-ask="yes"></button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+    _askDialog = dlg;
+    return dlg;
+  }
+
+  function showAsk({ text = '', title = '', ok, danger = false, typed = '' }) {
+    const dlg = _askDialogEl();
+    const titleEl = dlg.querySelector('.ask-title');
+    const textEl = dlg.querySelector('.ask-text');
+    const typedBox = dlg.querySelector('.ask-typed');
+    const label = dlg.querySelector('.ask-typed-label');
+    const input = dlg.querySelector('.ask-typed-input');
+    const yes = dlg.querySelector('[data-ask="yes"]');
+    const no = dlg.querySelector('[data-ask="no"]');
+    const word = String(typed || '');
+    // Without a title the question itself names the dialog.
+    titleEl.textContent = title;
+    titleEl.hidden = !title;
+    textEl.textContent = text;
+    dlg.setAttribute('aria-labelledby', title ? 'ask-dialog-title' : 'ask-dialog-text');
+    if (title) dlg.setAttribute('aria-describedby', 'ask-dialog-text');
+    else dlg.removeAttribute('aria-describedby');
+    dlg.setAttribute('role', danger || word ? 'alertdialog' : 'dialog');
+    dlg.classList.toggle('ask-danger', !!(danger || word));
+    no.textContent = t('app.cancel');
+    yes.textContent = ok || (word ? t('app.ask.delete') : t('app.ask.ok'));
+    yes.className = `btn ${danger || word ? 'btn-danger' : 'btn-primary'}`;
+    typedBox.hidden = !word;
+    input.value = '';
+    if (word) {
+      // The word as code, so it reads as the exact text to type.
+      label.innerHTML = escapeHtml(t('app.ask.type_label', { name: '\u0000' }))
+        .replace('\u0000', `<code>${escapeHtml(word)}</code>`);
+    }
+    const matches = () => !word || input.value.trim() === word;
+    yes.disabled = !matches();
+    const opener = document.activeElement;
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (answer) => {
+        if (done) return;
+        done = true;
+        dlg.removeEventListener('keydown', onKey);
+        dlg.removeEventListener('cancel', onCancel);
+        dlg.removeEventListener('close', onClose);
+        input.removeEventListener('input', onInput);
+        yes.onclick = null;
+        no.onclick = null;
+        if (dlg.open) dlg.close();
+        input.value = '';
+        if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+        resolve(answer);
+      };
+      const onInput = () => { yes.disabled = !matches(); };
+      // Every key stays in the dialog: Escape here must not also close the
+      // modal under it (the page's Escape closes every .modal-overlay), and
+      // the page's shortcuts ("/", "r") must not run behind it.
+      const onKey = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); return; }
+        if (e.key === 'Enter' && e.target === input) {
+          // Enter in the box answers yes only when the word matches.
+          e.preventDefault();
+          if (word && matches()) finish(true);
+        }
+      };
+      const onCancel = (e) => { e.preventDefault(); finish(false); };
+      // The close event is queued: the one from the question before this
+      // one can arrive after this one opened. Only a close that left the
+      // dialog shut is this question's.
+      const onClose = () => { if (!dlg.open) finish(false); };
+      dlg.addEventListener('keydown', onKey);
+      dlg.addEventListener('cancel', onCancel);
+      dlg.addEventListener('close', onClose);
+      input.addEventListener('input', onInput);
+      yes.onclick = () => { if (matches()) finish(true); };
+      no.onclick = () => finish(false);
+      dlg.showModal();
+      // A dangerous question starts on Cancel: Enter, Enter by reflex answers no.
+      (danger || word ? no : yes).focus();
     });
   }
 
@@ -1229,7 +1355,7 @@ const CP = (() => {
     }
     card.querySelectorAll('[data-remove-payout]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!window.confirm(t('app.cashout.remove_confirm'))) return;
+        if (!await askConfirm({ text: t('app.cashout.remove_confirm'), ok: t('app.cashout.remove'), danger: true })) return;
         try {
           await api(`/api/earnings/payouts/${encodeURIComponent(btn.dataset.removePayout)}`, { method: 'DELETE' });
           await Promise.all([loadPayoutProgress(), loadDashboardStats()]);
@@ -1309,7 +1435,7 @@ const CP = (() => {
           <div class="deploy-risk-body-text">${mining.payout_model === 'internal'
             ? t('app.risk.pool_internal')
             : t('app.risk.pool_external')}</div>
-          <div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>
+          ${mining.dev_fee_source ? `<div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>` : ''}
         </div>`;
     }
     card.style.display = '';
@@ -1330,7 +1456,7 @@ const CP = (() => {
 
   async function rejectPayout(payoutId, platform) {
     // Rejection DELETES the row, and there is no undo, so it asks first.
-    if (!window.confirm(t('app.payq.reject_confirm', { platform: platform || '' }))) return;
+    if (!await askConfirm({ text: t('app.payq.reject_confirm', { platform: platform || '' }), danger: true })) return;
     try {
       await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/reject`, { method: 'POST' });
       toast(t('app.payq.rejected'), 'success');
@@ -1715,7 +1841,7 @@ const CP = (() => {
     const text = hidden > 0
       ? t('fleet.unreachable_note', { hidden, w })
       : t('fleet.unreachable_note_unknown', { w });
-    return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="/fleet">${t('app.services.check_fleet')}</a></div>`;
+    return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="${globalThis.CP_BASE || ''}/fleet">${t('app.services.check_fleet')}</a></div>`;
   }
 
   async function loadServicesTable() {
@@ -1776,7 +1902,7 @@ const CP = (() => {
           <div class="empty-state empty-state-first">
             <div class="empty-state-title">${t('app.services.empty_title')}</div>
             <div class="empty-state-text">${t('app.services.empty_text')}</div>
-            <a href="/setup" class="btn btn-primary">${t('app.services.add')}</a>
+            <a href="${globalThis.CP_BASE || ''}/setup" class="btn btn-primary">${t('app.services.add')}</a>
           </div>`;
           return;
         }
@@ -1786,7 +1912,7 @@ const CP = (() => {
           <div class="empty-state">
             <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: escapeHtml(String(unreachable)) }) : t('app.services.unreachable_all')}</div>
             <div class="empty-state-text">${unreachable > 0 ? t('app.services.unreachable_text', { n: unreachable }) : t('app.services.unreachable_text_all')}</div>
-            <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
+            <a href="${globalThis.CP_BASE || ''}/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`);
         }
         if (lockedOut > 0) {
@@ -1794,7 +1920,7 @@ const CP = (() => {
           <div class="empty-state">
             <div class="empty-state-title">${t('app.services.locked_out_n', { n: escapeHtml(String(lockedOut)) })}</div>
             <div class="empty-state-text">${t('app.services.locked_out_text', { n: lockedOut })}</div>
-            <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
+            <a href="${globalThis.CP_BASE || ''}/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`);
         }
         container.innerHTML = notices.join('');
@@ -1986,13 +2112,13 @@ const CP = (() => {
       // A proxied copy or its tunnel gone or down: the per-service rows
       // never list proxied copies, so without this the list says nothing is wrong.
       if (a.kind === 'proxied') {
-        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/fleet">${t('app.attn.open_fleet')}</a>` });
         continue;
       }
       // A box that reports in but cannot reach Docker: it looks online and manages nothing.
       // The message is cut at 200 characters, so the doc link is a button of its own.
       if (a.kind === 'docker') {
-        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
         continue;
       }
       // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
@@ -2046,7 +2172,7 @@ const CP = (() => {
       if (w.status !== 'online') {
         const info = w.system_info || {};
         const phone = info.device_type === 'android' || String(info.os || '').trim().toLowerCase() === 'android';
-        items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/fleet">${t('app.attn.open_fleet')}</a>` });
       }
     }
     for (const svc of services) {
@@ -2579,7 +2705,10 @@ const CP = (() => {
       if (!deployed || routed) allDeployed = false;
       let instancesBox = '';
       if (maxInstances) {
-        const capable = ((w.system_info || {}).features || []).includes('instances');
+        const features = (w.system_info || {}).features || [];
+        // Copies with a volume each run only on a worker that gives each its own.
+        const capable = features.includes('instances')
+          && (!svc.copies_need_volumes || features.includes('copy_volumes'));
         const locked = maxInstances <= 1 || !capable;
         const why = maxInstances <= 1 ? ''
           : (isDesktopWorker(w) ? ` title="${t('app.dep.desktop_one_copy')}"`
@@ -3128,7 +3257,7 @@ const CP = (() => {
   async function openCredentialModal(slug) {
     if (slug === 'collection') {
       document.getElementById('notify-dropdown')?.classList.remove('open');
-      location.href = '/settings#set-collection';
+      location.href = (globalThis.CP_BASE || '') + '/settings#set-collection';
       return;
     }
     if (!document.getElementById('cred-modal')) {
@@ -3148,7 +3277,7 @@ const CP = (() => {
           return;
         }
         if (_collectorMetaCache.some(c => c.slug === slug)) {
-          location.href = `/settings#collector-${encodeURIComponent(slug)}`;
+          location.href = (globalThis.CP_BASE || '') + `/settings#collector-${encodeURIComponent(slug)}`;
         }
       }
       return;
@@ -3565,7 +3694,7 @@ const CP = (() => {
     }
     const copies = svc ? stoppableCopies(svc) : [];
     if (!copies.length) { toast(t('app.svc.not_running', { slug }), 'success'); return; }
-    if (!confirm(t('app.svc.stop_all_confirm', { name: svc.name, n: copies.length }))) return;
+    if (!await askConfirm(t('app.svc.stop_all_confirm', { name: svc.name, n: copies.length }))) return;
     const failed = [];
     const warnings = [];
     for (const inst of copies) {
@@ -3597,7 +3726,7 @@ const CP = (() => {
   }
 
   async function forgetDeployment(slug, workerId) {
-    if (!confirm(workerId != null ? t('app.svc.forget_box_confirm', { slug }) : t('app.svc.forget_confirm', { slug }))) return;
+    if (!await askConfirm(workerId != null ? t('app.svc.forget_box_confirm', { slug }) : t('app.svc.forget_confirm', { slug }))) return;
     const q = workerId != null ? `?worker_id=${encodeURIComponent(workerId)}` : '';
     try {
       await api(`/api/deployments/${encodeURIComponent(slug)}${q}`, { method: 'DELETE' });
@@ -3614,7 +3743,7 @@ const CP = (() => {
   // password. Their yes returns that set as a query parameter, which the
   // approval binds: the box deletes those or nothing, never a volume mounted or
   // made again since. Null when the owner cancels.
-  function confirmCriticalVolumes(slug, place, refusal) {
+  async function confirmCriticalVolumes(slug, place, refusal) {
     const reviewed = String(refusal?.critical_set || '');
     const made = new Map(reviewed.split(',').filter(Boolean).map((entry) => {
       const at = entry.lastIndexOf('@');
@@ -3623,7 +3752,7 @@ const CP = (() => {
     const when = (at) => (at === '' ? t('app.vol.gone') : at === '?' || at == null ? t('app.vol.no_time') : t('app.vol.made', { at }));
     const lines = (Array.isArray(refusal?.blocked) ? refusal.blocked : []).map((b) =>
       t('app.vol.line', { volume: b.volume, when: when(made.get(b.volume)), holds: b.holds }));
-    if (!confirm(t('app.vol.confirm', { slug, place, lines: lines.join('\n') }))) return null;
+    if (!await askConfirm({ text: t('app.vol.confirm', { slug, place, lines: lines.join('\n') }), danger: true })) return null;
     return `critical_set=${encodeURIComponent(reviewed)}`;
   }
 
@@ -3686,7 +3815,7 @@ const CP = (() => {
   async function removeService(slug, workerId, boxName, leftover) {
     const pinned = workerId != null && workerId !== '';
     const fromBox = boxName || t('app.svc.worker_n', { id: workerId });
-    if (!confirm(pinned ? t('app.svc.remove_from_confirm', { slug, box: fromBox }) : t('app.svc.remove_confirm', { slug }))) return;
+    if (!await askConfirm({ text: pinned ? t('app.svc.remove_from_confirm', { slug, box: fromBox }) : t('app.svc.remove_confirm', { slug }), ok: pinned ? t('app.detail.remove_box') : undefined, danger: true })) return;
     const box = (id) => `?worker_id=${encodeURIComponent(id)}`;
     // Its data goes only when the owner says so, never by default: the same
     // owner-only, audited delete a custom service's Remove offers. It is the
@@ -3694,7 +3823,9 @@ const CP = (() => {
     // row: the service page names no box, and the server would pick the one
     // online box, which may not be the one the owner means.
     const params = pinned ? [`worker_id=${encodeURIComponent(workerId)}`] : [];
-    const withData = pinned && _isOwner && confirm(t('app.svc.remove_data_confirm', { slug, box: fromBox }));
+    // Typed: the slug must be typed before the data goes, so Enter, Enter by
+    // reflex removes the container and keeps a node identity or wallet.
+    const withData = pinned && _isOwner && await askConfirm({ text: t('app.svc.remove_data_confirm', { slug, box: fromBox }), typed: slug });
     if (withData) params.push('delete_volumes=true');
     // That row was drawn for a partial restore: a restore that finished since,
     // in another tab, is not what was meant, with its data or without, by the
@@ -3713,7 +3844,7 @@ const CP = (() => {
         // those or nothing, never one mounted since.
         if (withData && err.code === 'critical_volume') {
           if (_desktopKeepsCriticalData(slug, workerId, fromBox, leftover === 'leftover')) return;
-          const reviewed = confirmCriticalVolumes(slug, fromBox, err.refusal);
+          const reviewed = await confirmCriticalVolumes(slug, fromBox, err.refusal);
           if (!reviewed) return;
           return removed(await api(path([...params, 'allow_delete_critical=true', reviewed]), { method: 'DELETE', body: {} }));
         }
@@ -3727,7 +3858,7 @@ const CP = (() => {
         const refused = pinned ? workerId : err.refusal.worker_id;
         if (refused == null) throw err;
         const name = err.refusal.worker_name || boxName || t('app.svc.worker_n', { id: refused });
-        if (!confirm(t('app.svc.partial_confirm', { slug, name }))) return;
+        if (!await askConfirm({ text: t('app.svc.partial_confirm', { slug, name }), typed: slug })) return;
         // Only while that partial restore is still there: one restored since,
         // in another tab, is not what the owner agreed to delete. The box first
         // names the volumes it finds critical (the partial restore's always),
@@ -3738,7 +3869,7 @@ const CP = (() => {
         } catch (again) {
           if (again.code !== 'critical_volume') throw again;
           if (_desktopKeepsCriticalData(slug, refused, name, true)) return;
-          const reviewed = confirmCriticalVolumes(slug, name, again.refusal);
+          const reviewed = await confirmCriticalVolumes(slug, name, again.refusal);
           if (!reviewed) return;
           result = await api(`${retry}&allow_delete_critical=true&${reviewed}`, { method: 'DELETE', body: {} });
         }
@@ -4176,16 +4307,23 @@ const CP = (() => {
       manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
+    // A real checkbox inside the card, as on the categories step: Tab reaches
+    // each card in order, Space ticks it, and a screen reader reads the name
+    // and whether it is picked. The card's own click stays the mouse's way in;
+    // Space on the box clicks it too, so both go through toggleWizardService.
+    const id = `wiz-svc-${escapeHtml(svc.slug)}`;
     return `
-    <div class="${classes.join(' ')}" data-slug="${svc.slug}" data-action="toggleWizardService" data-a1="${svc.slug}">
+    <div class="${classes.join(' ')}" data-slug="${escapeHtml(svc.slug)}" data-action="toggleWizardService" data-a1="${escapeHtml(svc.slug)}">
+      <input type="checkbox" class="wizard-service-cb" value="${escapeHtml(svc.slug)}"${isSelected ? ' checked' : ''}
+        aria-labelledby="${id}-name" aria-describedby="${id}-desc">
       <div class="service-card-header">
-        <div class="service-icon">${(svc.name || '?')[0]}</div>
+        <div class="service-icon" aria-hidden="true">${escapeHtml((svc.name || '?')[0])}</div>
         <div>
-          <div class="service-name">${escapeHtml(svc.name)}</div>
+          <div class="service-name" id="${id}-name">${escapeHtml(svc.name)}</div>
           <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
         </div>
       </div>
-      <div class="service-desc">${escapeHtml(svc.short_description || '')}</div>
+      <div class="service-desc" id="${id}-desc">${escapeHtml(svc.short_description || '')}</div>
       ${manualNotice}
       <div class="service-meta">
         ${svc.requirements && svc.requirements.residential_ip ? `<span class="badge badge-residential">${svc.requirements.vps_ip === true ? t('app.wiz.residential_preferred') : t('app.wiz.residential')}</span>` : ''}
@@ -4216,6 +4354,10 @@ const CP = (() => {
       wizardState.selectedServices.push(slug);
       card?.classList.add('selected');
     }
+    // The card's checkbox says the same, for the keyboard and a screen reader.
+    // Space on it has already flipped it; a click on the card has not.
+    const box = card?.querySelector('.wizard-service-cb');
+    if (box) box.checked = idx < 0;
   }
 
   async function loadWizardSetupForms() {
@@ -4297,18 +4439,10 @@ const CP = (() => {
   }
 
   function renderServiceSetupForm(svc, workers) {
-    const isDeployed = svc.deployed || false;
     const accountRequired = hasAccount(svc);
-    const dashboardUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
     const signupUrl = svc.referral && svc.referral.signup_url
       ? svc.referral.signup_url
       : svc.website || '#';
-    // Sign Up stays on a deployed service: a deploy does not prove an account
-    // (a MystNodes node runs before anyone signs up), and the referral only
-    // counts through this link. The dashboard sits beside it.
-    const dashboardLink = isDeployed && dashboardUrl
-      ? `<a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.dashboard')}</a>`
-      : '';
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
@@ -4323,12 +4457,11 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.pool_html')}
           </p>
-          <a href="/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
+          <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
           <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
-          ${dashboardLink}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -4360,7 +4493,6 @@ const CP = (() => {
             ${manualBtnLabel}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
-          ${dashboardLink}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -4389,7 +4521,6 @@ const CP = (() => {
             ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
-          ${dashboardLink}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -4485,9 +4616,7 @@ const CP = (() => {
     if (!serious.length) return true;
 
     const lines = serious.map(s => `• ${s.message}`).join('\n\n');
-    return window.confirm(
-      t('app.dep.preflight_confirm', { slug, lines })
-    );
+    return askConfirm({ text: t('app.dep.preflight_confirm', { slug, lines }), danger: true });
   }
 
   // The device names a deploy of `slug` with `env` would rename, one line per
@@ -4538,7 +4667,7 @@ const CP = (() => {
       return false;
     }
     if (!lines.length) return false;
-    return window.confirm(skipped.length
+    return askConfirm(skipped.length
       ? t('app.dep.rename_confirm_skipped', { slug, lines: lines.join('\n'), skipped: skipped.join('\n') })
       : t('app.dep.rename_confirm', { slug, lines: lines.join('\n') }));
   }
@@ -5058,7 +5187,7 @@ const CP = (() => {
     // deploy, so only the owner gets it. Details opens the modal (description,
     // payouts, deploy risk, custom image, instances), as Deploy used to.
     const addLink = (title) => _isOwner
-      ? `<a href="/setup?service=${encodeURIComponent(svc.slug)}" class="btn btn-ghost btn-sm" title="${escapeHtml(title)}">${t('app.cat.add')}</a>`
+      ? `<a href="${globalThis.CP_BASE || ''}/setup?service=${encodeURIComponent(svc.slug)}" class="btn btn-ghost btn-sm" title="${escapeHtml(title)}">${t('app.cat.add')}</a>`
       : '';
     const detailsBtn = `<button class="btn btn-link btn-sm" data-action="openServiceDetail" data-a1="${svc.slug}">${t('app.cat.details')}</button>`;
     if (isDeployed) {
@@ -5135,8 +5264,14 @@ const CP = (() => {
       return `<div class="sd-block sd-rating"><h4 class="sd-h">${t('app.rating.title')}</h4>
         <p class="muted">${t('app.rating.not_yet')} <a href="https://geiserx.github.io/CashPilot/ratings/" target="_blank" rel="noopener">${t('app.rating.how')}</a></p></div>`;
     }
-    const cited = (item) => `<li>${escapeHtml(item.text)}
-        <span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span></li>`;
+    const cited = (item) => {
+      const source = item.source
+        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
+        : item.checked_on
+          ? `<span class="sd-rating-src">${t('app.rating.checked', { date: escapeHtml(item.checked_on) })}</span>`
+          : '';
+      return `<li>${escapeHtml(item.text)} ${source}</li>`;
+    };
     const caps = (r.caps || []).map(c => `<li>${escapeHtml(c.reason)}</li>`).join('');
     const cons = (r.top_cons || []).map(cited).join('');
     const pros = (r.pros || []).map(cited).join('');
@@ -5246,7 +5381,7 @@ const CP = (() => {
   // For a container changed on purpose. The server ties the mute to the
   // catalog as it is now, so a later catalog fix to this service shows again.
   async function ignoreDrift(slug, workerId) {
-    if (!window.confirm(t('app.drift.ignore_confirm', { slug }))) return;
+    if (!await askConfirm(t('app.drift.ignore_confirm', { slug }))) return;
     try {
       await api(`/api/services/${slug}/drift/ignore?worker_id=${workerId}`, { method: 'POST' });
       toast(t('app.drift.ignored', { slug }), 'success');
@@ -5307,7 +5442,7 @@ const CP = (() => {
       return;
     }
     const base = ids.length && await _confirmDeviceRenames(slug, ids, {});
-    const copies = copyIds.length && window.confirm(t('app.rename.copies_confirm', { slug, lines: copyLines.join('\n') }));
+    const copies = copyIds.length && await askConfirm(t('app.rename.copies_confirm', { slug, lines: copyLines.join('\n') }));
     if (!base && !copies) return;
     let ok = 0;
     // A box with only copies left: rebuild those, never its renamed original.
@@ -5347,7 +5482,7 @@ const CP = (() => {
   }
 
   async function redeployOnWorker(slug, workerId) {
-    if (!window.confirm(t('app.redeploy.confirm', { slug }))) return;
+    if (!await askConfirm(t('app.redeploy.confirm', { slug }))) return;
     const body = { env: {}, replace_existing: true };
     if (await _confirmDeviceRenames(slug, [workerId], {})) body.rename_devices = true;
     try {
@@ -5373,7 +5508,7 @@ const CP = (() => {
     const workers = (await api('/api/workers')).filter(w => w.status === 'online' && runsOn(w, slug));
     if (!workers.length) { toast(t('app.image.none_running'), 'warning'); return; }
     const what = image || t('app.image.catalog');
-    if (!window.confirm(t('app.image.confirm', { slug, boxes: workers.map(w => w.name).join(', '), image: what }))) return;
+    if (!await askConfirm(t('app.image.confirm', { slug, boxes: workers.map(w => w.name).join(', '), image: what }))) return;
     const renameDevices = await _confirmDeviceRenames(slug, workers.map(w => w.id), {});
     if (statusEl) statusEl.textContent = t('app.image.redeploying');
     let ok = 0, fail = 0;
@@ -5409,7 +5544,6 @@ const CP = (() => {
     const earning = detailEstimate(svc);
 
     const isDeployed = svc.deployed || false;
-    const dashboardUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
     const signupUrl = svc.referral && svc.referral.signup_url
       ? svc.referral.signup_url
       : svc.website || '#';
@@ -5462,15 +5596,7 @@ const CP = (() => {
         ${t('app.wiz.setup_guide')}
       </a>`;
 
-    // --- Provider dashboard for deployed services, and Sign Up always ---
-    // A deploy does not prove an account (a MystNodes node runs before anyone
-    // signs up), and the referral only counts through this link.
-    if (isDeployed && dashboardUrl) {
-      html += `
-        <a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-          ${t('app.detail.provider_dashboard')}
-        </a>`;
-    }
+    // A deployed service may still need a signup link (for example, MystNodes).
     html += `
         <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
           ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
@@ -5795,7 +5921,7 @@ const CP = (() => {
   async function redeployCustomService(slug) {
     const workers = (await api('/api/workers')).filter(w => w.status === 'online' && (w.containers || []).some(c => c.slug === slug));
     if (!workers.length) { toast(t('app.image.none_running'), 'warning'); return; }
-    if (!window.confirm(t('app.custom.redeploy_confirm', { slug, boxes: workers.map(w => w.name).join(', ') }))) return;
+    if (!await askConfirm(t('app.custom.redeploy_confirm', { slug, boxes: workers.map(w => w.name).join(', ') }))) return;
     let ok = 0;
     for (const w of workers) {
       try {
@@ -5811,7 +5937,7 @@ const CP = (() => {
   }
 
   async function deleteCustomService(slug) {
-    if (!window.confirm(t('app.custom.delete_confirm', { slug }))) return;
+    if (!await askConfirm({ text: t('app.custom.delete_confirm', { slug }), ok: t('app.custom.delete'), danger: true })) return;
     try {
       await api(`/api/custom-services/${encodeURIComponent(slug)}`, { method: 'DELETE' });
     } catch (err) {
@@ -5830,9 +5956,9 @@ const CP = (() => {
   // owner-only on the server too and asks for the owner's password (api()
   // shows the prompt) after the owner reviewed that set.
   async function removeCustomFromBox(slug, workerId, boxName) {
-    if (!window.confirm(t('app.custom.remove_confirm', { slug, box: boxName }))) return;
+    if (!await askConfirm({ text: t('app.custom.remove_confirm', { slug, box: boxName }), ok: t('app.detail.remove_box'), danger: true })) return;
     let query = `?worker_id=${encodeURIComponent(workerId)}`;
-    const withData = _isOwner && window.confirm(t('app.custom.remove_data_confirm', { box: boxName }));
+    const withData = _isOwner && await askConfirm({ text: t('app.custom.remove_data_confirm', { box: boxName }), typed: slug });
     if (withData) query += '&delete_volumes=true';
     const path = `/api/services/${encodeURIComponent(slug)}${query}`;
     try {
@@ -5844,7 +5970,7 @@ const CP = (() => {
         // this service): the owner reviews exactly those, then the password.
         if (!withData || err.code !== 'critical_volume') throw err;
         if (_desktopKeepsCriticalData(slug, workerId, boxName)) return;
-        const reviewed = confirmCriticalVolumes(slug, boxName, err.refusal);
+        const reviewed = await confirmCriticalVolumes(slug, boxName, err.refusal);
         if (!reviewed) return;
         result = await api(`${path}&allow_delete_critical=true&${reviewed}`, { method: 'DELETE', body: {} });
       }
@@ -5864,7 +5990,7 @@ const CP = (() => {
     // never through a changed Instances count (route 0 would go with it).
     const switchable = _selectedWorkerIds(`.deploy-worker-cb[data-slug="${slug}"][data-routed]:not(:disabled)`);
     const rescaled = _rescaledWorkerIds(slug).filter((id) => !fresh.includes(id) && !switchable.includes(id));
-    if (rescaled.length && !window.confirm(t('app.dep.rescale_confirm', { slug }))) return;
+    if (rescaled.length && !await askConfirm(t('app.dep.rescale_confirm', { slug }))) return;
     const again = [...switching, ...rescaled];
     // Only nodes that already run the service: their recorded credentials are
     // reused, so the empty credential boxes are not missing.
@@ -6008,7 +6134,7 @@ const CP = (() => {
       const name = (names && names[row.service]) || row.service;
       const key = pollKey(row.service, row.field);
       const action = disabled
-        ? `<a class="btn btn-secondary btn-sm" href="/#${disabledAccountAnchor(row.service)}" data-poll-key="${key}">${t('app.es.open_dashboard')}</a>`
+        ? `<a class="btn btn-secondary btn-sm" href="${globalThis.CP_BASE || ''}/#${disabledAccountAnchor(row.service)}" data-poll-key="${key}">${t('app.es.open_dashboard')}</a>`
         : needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-poll-key="${key}">${t('app.credh.update')}</button>`
         : '';
       return `<tr>
@@ -6357,7 +6483,10 @@ const CP = (() => {
   function settingsAttentionHtml(rows) {
     return rows.map(r => {
       const run = r.run ? ` data-action="${escapeHtml(r.run)}"` : (r.open ? ` data-action="openCollectorSection" data-a1="${escapeHtml(r.open)}" data-prevent="1"` : '');
-      const action = r.href ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(r.href)}"${run}>${escapeHtml(r.label)}</a>` : '';
+      // A row's href may be a page from the app's root ('/fleet'): CP_URL adds
+      // a proxy's prefix (base-path.js). The harness has no CP_URL.
+      const href = (globalThis.CP_URL || (p => p))(r.href);
+      const action = r.href ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(href)}"${run}>${escapeHtml(r.label)}</a>` : '';
       return `<div class="attn-row attn-${escapeHtml(r.tone)}" data-poll-key="${pollKey(...r.key)}">
         <span class="attn-tag">${escapeHtml(r.tag)}</span>
         <span class="attn-what">${escapeHtml(r.what)}${r.where ? `<span class="attn-where">${escapeHtml(r.where)}</span>` : ''}</span>
@@ -6526,7 +6655,7 @@ const CP = (() => {
     const opener = document.activeElement;
     if (_closeInlineConfirm) _closeInlineConfirm(false);
     const at = typeof anchor === 'string' ? document.querySelector(anchor) : anchor;
-    if (!at) return Promise.resolve(window.confirm(text ? `${title}\n\n${text}` : title));
+    if (!at) return askConfirm({ title: text ? title : '', text: text || title, ok, danger: true });
     return new Promise(resolve => {
       const box = document.createElement('div');
       box.className = 'confirm';
@@ -7061,7 +7190,7 @@ const CP = (() => {
     const input = document.getElementById(`identity-change-value-${id}`);
     const value = input ? input.value.trim() : '';
     if (!row || !value) { toast(t('app.ids.type_first'), 'warning'); return; }
-    if (!window.confirm(t('app.ids.change_confirm', { label: row.label, service: row.service, box: row.worker }))) return;
+    if (!await askConfirm({ text: t('app.ids.change_confirm', { label: row.label, service: row.service, box: row.worker }), danger: true })) return;
     try {
       const res = await api(`/api/identities/${encodeURIComponent(id)}/change`, { method: 'POST', body: { value, replace_existing: true } });
       // The notes a redeploy shows: what it kept, a proxied copy left on its old
@@ -7267,7 +7396,7 @@ const CP = (() => {
     const step3 = allDone
       ? `<li class="done"><span class="st-t">${t('app.es.step3', { box })} ${done}</span></li>`
       : `<li><span class="st-t">${fileOn && counted ? t('app.es.step3_left', { box, n: left }) : t('app.es.step3', { box })}</span>${escapeHtml(t('app.es.step3_text'))}
-          <div class="s-foot"><a class="btn btn-secondary btn-sm" href="/">${escapeHtml(t('app.es.open_dashboard'))}</a></div></li>`;
+          <div class="s-foot"><a class="btn btn-secondary btn-sm" href="${globalThis.CP_BASE || ''}/">${escapeHtml(t('app.es.open_dashboard'))}</a></div></li>`;
     const head = !counted ? '' : (fileOn ? t('app.es.left', { n: left }) : t('app.es.to_redeploy', { n: left }));
     return `<div class="steps-head"><h3>${t('app.es.steps_title', { box })}</h3><span class="status-line">${escapeHtml(head)}</span></div>
       <ol class="steps">${step1}${step2}${step3}</ol>
@@ -7450,10 +7579,12 @@ const CP = (() => {
   const _identityChoice = {};
 
   async function useIdentity(slug, key, id, inUseOn) {
-    if (inUseOn && !window.confirm(t('app.ids.use_confirm', { boxes: inUseOn }))) return;
     const field = `${slug}\n${key}`;
     const turn = (_identityChoice[field] || 0) + 1;
+    // Before the question: the dialog does not block the page, so an earlier
+    // reveal that answers while it is open must already be stale.
     _identityChoice[field] = turn;
+    if (inUseOn && !await askConfirm({ text: t('app.ids.use_confirm', { boxes: inUseOn }), danger: true })) return;
     const inputs = () => [...document.querySelectorAll('input[data-slug][data-key]')]
       .filter(input => input.dataset.slug === slug && input.dataset.key === key);
     // What each field held at the click: one the owner typed into while the
@@ -7684,6 +7815,62 @@ const CP = (() => {
     }
   }
 
+  // Settings > About: the optional supporter key. It is checked on the server,
+  // offline (app/supporter_key.py), and only shows a thank-you mark here.
+  let _supporterKeyReads = 0;
+
+  function renderSupporterKey(st, note) {
+    const mark = document.getElementById('supporter-mark');
+    const remove = document.getElementById('supporter-key-remove');
+    const status = document.getElementById('supporter-key-status');
+    if (mark) {
+      mark.hidden = !st.supporter;
+      mark.textContent = st.supporter
+        ? (st.name ? t('app.supporter.mark_named', { name: st.name }) : t('app.supporter.mark'))
+        : '';
+    }
+    if (remove) remove.hidden = !st.stored;
+    if (status) status.textContent = note || (st.stored && !st.supporter ? t('app.supporter.stored_invalid') : '');
+  }
+
+  async function loadSupporterKey() {
+    if (!document.getElementById('supporter-key')) return;
+    const read = ++_supporterKeyReads;
+    try {
+      const st = await api('/api/supporter-key');
+      if (read === _supporterKeyReads) renderSupporterKey(st);
+    } catch (err) {
+      if (read !== _supporterKeyReads) return;
+      const status = document.getElementById('supporter-key-status');
+      if (status) status.textContent = t('app.supporter.load_failed', { error: err.message });
+    }
+  }
+
+  async function saveSupporterKey() {
+    const input = document.getElementById('supporter-key-input');
+    const status = document.getElementById('supporter-key-status');
+    if (!input) return;
+    const key = input.value;
+    _supporterKeyReads++;
+    try {
+      const st = await api('/api/supporter-key', { method: 'PUT', body: { key } });
+      if (input.value === key) input.value = '';
+      renderSupporterKey(st, t('app.supporter.saved'));
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
+  }
+
+  async function removeSupporterKey() {
+    const status = document.getElementById('supporter-key-status');
+    _supporterKeyReads++;
+    try {
+      renderSupporterKey(await api('/api/supporter-key', { method: 'DELETE' }), t('app.supporter.removed'));
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
+  }
+
   function selectUpdateWorker(sel) {
     updateCardWorkerId = parseInt(sel.value, 10);
     loadUpdateCard();
@@ -7830,7 +8017,7 @@ const CP = (() => {
     const question = workerOnly
       ? t('app.update.confirm_worker')
       : t('app.update.confirm');
-    if (!confirm(question)) return;
+    if (!await askConfirm(question)) return;
     const status = document.getElementById('update-run-status');
     if (status) status.textContent = t('app.update.starting');
     try {
@@ -8237,7 +8424,7 @@ const CP = (() => {
     const foot = document.querySelector(`#collector-${CSS.escape(slug)} .coll-foot`);
     const asked = foot
       ? await inlineConfirm(foot, { title: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear') })
-      : confirm(t('app.coll.clear_confirm', { name }));
+      : await askConfirm({ text: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear'), danger: true });
     if (!asked) return;
     const sent = cardSnapshot(slug);
     try {
@@ -8446,13 +8633,25 @@ const CP = (() => {
 
   // A newer release is available (CashPilot-w0ss).
   //
-  // Three rules, and they are what keep this from being unwelcome:
+  // Four rules, and they are what keep this from being unwelcome:
   //   * SILENT when unknown. Offline, disabled, never-run, or a dev build all
   //     produce `known: false`, and an unknown state renders NOTHING -- never a
   //     spinner, an error, or a reassuring "up to date" it has not earned.
   //   * NEVER auto-updates. It tells you; you decide.
-  //   * Dismissible PER VERSION. Dismiss 1.20.1 and it stays gone until 1.20.2
-  //     exists, so it cannot become wallpaper.
+  //   * Paused for a WEEK after a dismissal (issue #715). Releases came up to
+  //     seven a day, and a banner for each teaches the operator to dismiss it
+  //     unread. A dismissal hides it for UPDATE_PAUSE_MS whatever new releases
+  //     come, and a version once dismissed stays dismissed.
+  //   * A SECURITY release shows at once, pause or not, until that release has
+  //     itself been dismissed. The server marks it (state.security_latest) from
+  //     a "### Security" section in the release notes, and only for a release
+  //     build, so it shows even when the newest tag is unknown (a refused
+  //     /releases/latest on a cold start).
+  //   * The two dismissals are kept apart: the ordinary release and the
+  //     security release each have their own key, and a version dismissed
+  //     under either stays dismissed under both. They share one pause.
+  const UPDATE_PAUSE_MS = 7 * 24 * 60 * 60 * 1000;
+
   async function checkForUpdate() {
     const banner = document.getElementById('update-banner');
     if (!banner) return;
@@ -8462,31 +8661,56 @@ const CP = (() => {
     } catch (err) {
       return; // Unknown. Say nothing at all.
     }
-    if (!state || !state.known || !state.behind || !state.latest) return;
+    if (!state) return;
+    const security = state.security && state.security_latest ? state.security_latest : null;
+    const ordinary = Boolean(state.known && state.latest && state.behind);
+    if (!ordinary && !security) return;
 
-    // Per-version dismissal. Keyed on the version so a NEW release re-appears.
     let dismissed = null;
+    let dismissedAt = 0;
+    let dismissedSecurity = null;
     try {
       dismissed = localStorage.getItem('cp-update-dismissed');
+      dismissedAt = Number(localStorage.getItem('cp-update-dismissed-at')) || 0;
+      dismissedSecurity = localStorage.getItem('cp-update-dismissed-security');
     } catch (err) {
-      dismissed = null; // private mode / storage disabled: just show it
+      // private mode / storage disabled: just show it
     }
-    if (dismissed === state.latest) return;
+    // The newest security release only grows while this version runs, so one
+    // that is not the dismissed one is newer than it. A release dismissed as an
+    // ordinary one before the list named it a security fix stays dismissed.
+    const showSecurity = Boolean(security) && security !== dismissedSecurity && security !== dismissed;
+    if (!showSecurity) {
+      if (!ordinary) return; // only a security patch, and it was dismissed
+      if (dismissed === state.latest || dismissedSecurity === state.latest) return;
+      // A stamp in the future (the clock moved back) does not pause anything.
+      const age = Date.now() - dismissedAt;
+      if (dismissedAt && age >= 0 && age < UPDATE_PAUSE_MS) return;
+    }
 
+    const shown = showSecurity ? security : state.latest;
     const text = document.getElementById('update-banner-text');
     const link = document.getElementById('update-banner-link');
     if (text) {
-      text.textContent = t('app.banner.update', { latest: state.latest, current: state.current });
+      text.textContent = showSecurity
+        ? t('app.banner.update_security', { version: security, current: state.current })
+        : t('app.banner.update', { latest: state.latest, current: state.current });
     }
     if (link) {
-      link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(state.latest)}`;
+      link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(shown)}`;
     }
+    banner.classList.toggle('update-banner-security', showSecurity);
     const dismiss = document.getElementById('update-banner-dismiss');
     if (dismiss) {
       dismiss.onclick = () => {
         banner.hidden = true;
         try {
-          localStorage.setItem('cp-update-dismissed', state.latest);
+          // Mark the release the banner named, under its own key: an older
+          // security release dismissed here must not hide the newest plain
+          // release for good, only for the week, and must not replace the
+          // plain release the owner dismissed before.
+          localStorage.setItem(showSecurity ? 'cp-update-dismissed-security' : 'cp-update-dismissed', shown);
+          localStorage.setItem('cp-update-dismissed-at', String(Date.now()));
         } catch (err) {
           /* storage disabled: it will reappear next load, which is acceptable */
         }
@@ -8692,12 +8916,12 @@ const CP = (() => {
           </div>
           ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
-          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
+          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
           ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
-          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}
+          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}
           ${isDocker ? `<a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` : ''}
-          ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
+          ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>
       `;
       }).join('') + unavailableHtml);
@@ -8927,6 +9151,7 @@ const CP = (() => {
         // Once, here, not in loadSettings: a credential save or clear calls
         // loadSettings again, and that must not redraw unsaved Notifications edits.
         loadNotifications();
+        loadSupporterKey();
         const restoreFile = document.getElementById('restore-file');
         if (restoreFile) restoreFile.addEventListener('change', restoreFileChanged);
         // Auto-open collector section if ?highlight= param present
@@ -9036,6 +9261,8 @@ const CP = (() => {
     copyEncryptionKey,
     hideEncryptionKey,
     removeEncryptionKeyCopy,
+    saveSupporterKey,
+    removeSupporterKey,
     encryptionKeyStatusHtml,
     loadEarnerSecrets,
     earnerSecretsHtml,
@@ -9047,6 +9274,8 @@ const CP = (() => {
     // index, and its Forget asks in place like the other removals there.
     settingsNote,
     inlineConfirm,
+    // The one yes/no dialog, for the templates' own scripts (fleet, activity).
+    askConfirm,
     checkRestoreFile,
     submitRestore,
     pickPreviousIdentity,

@@ -190,9 +190,9 @@ async function runApi(answers, confirmAnswer) {
     const [status, body] = answers[Math.min(calls.length - 1, answers.length - 1)];
     return {ok: status < 400, status, json: async () => body};
   };
-  const window = {confirm: () => { asked++; return confirmAnswer; }};
+  const askConfirm = async () => { asked++; return confirmAnswer; };
   const askStepUp = async () => null;
-  const api = new Function('fetch', 'window', 'askStepUp', `${apiFn}; return api;`)(fetch, window, askStepUp);
+  const api = new Function('fetch', 'askConfirm', 'askStepUp', `${apiFn}; return api;`)(fetch, askConfirm, askStepUp);
   let error = null;
   try {
     await api('/api/deploy/earnapp?worker_id=2', {method: 'POST', body: {env: {EARNAPP_UUID: 'x'}}});
@@ -223,8 +223,8 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
   const document = {querySelectorAll: (sel) => (sel.startsWith('input') ? [input] : [])};
   const pending = {};
   const reveal = (id) => new Promise(resolve => { pending[id] = resolve; });
-  const useIdentity = new Function('document', 'window', '_revealIdentity', 'toast', '_identityPicks',
-    `${useFn}; return useIdentity;`)(document, {confirm: () => true}, reveal, () => {}, () => []);
+  const useIdentity = new Function('document', 'askConfirm', '_revealIdentity', 'toast', '_identityPicks',
+    `${useFn}; return useIdentity;`)(document, async () => true, reveal, () => {}, () => []);
   const first = useIdentity('earnapp', 'EARNAPP_UUID', 7, '');
   const second = useIdentity('earnapp', 'EARNAPP_UUID', 8, '');
   pending[8]('id-of-8');
@@ -245,6 +245,30 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
   pending[10]('id-of-10');
   await fourth;
   check('a reveal into an untouched field fills it', input.value === 'id-of-10', input.value);
+}
+
+// --- a Use that asks first makes the earlier reveal stale before it asks -------
+// askConfirm is an in-app dialog and does not block the page, so an earlier
+// reveal could answer while the second Use's question was open (PR #1253 review).
+{
+  const input = {dataset: {slug: 'earnapp', key: 'EARNAPP_UUID'}, value: ''};
+  const document = {querySelectorAll: (sel) => (sel.startsWith('input') ? [input] : [])};
+  const pending = {};
+  const reveal = (id) => new Promise((resolve, reject) => { pending[id] = {resolve, reject}; });
+  let answer;
+  const ask = () => new Promise(resolve => { answer = resolve; });
+  const useIdentity = new Function('document', 'askConfirm', '_revealIdentity', 'toast', '_identityPicks',
+    `${useFn}; return useIdentity;`)(document, ask, reveal, () => {}, () => []);
+  const first = useIdentity('earnapp', 'EARNAPP_UUID', 7, '');
+  const second = useIdentity('earnapp', 'EARNAPP_UUID', 8, 'box-c');
+  pending[7].resolve('id-of-7');
+  await first;
+  check('an earlier reveal does not fill the field while a later Use asks', input.value === '', input.value);
+  answer(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  pending[8].reject(new Error('502'));
+  await second;
+  check('a later Use whose reveal fails leaves no stale earlier id', input.value === '', input.value);
 }
 
 // --- the Settings list loads even when /api/config fails ----------------------

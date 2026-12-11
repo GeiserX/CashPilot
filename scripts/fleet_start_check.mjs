@@ -41,8 +41,8 @@ async function start(responses, decisions = []) {
         return next;
       },
       toast: (...args) => { toasts.push(args); },
+      askConfirm: async message => { prompts.push(message); return decisions.shift() ?? true; },
     },
-    confirm: message => { prompts.push(message); return decisions.shift() ?? true; },
     workerName: () => 'example worker',
     load: () => {},
   });

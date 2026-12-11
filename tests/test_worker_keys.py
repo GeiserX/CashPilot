@@ -682,8 +682,8 @@ class TestTheRecoveryIsDocumentedWhereItIsNeeded:
         start = html.index("  async function removeWorker(")
         body = html[start : html.index("\n  }\n", start) + 4]
         harness = (
-            "const asked = []; const confirm = m => { asked.push(m); return false; };"
-            f"const fn = new Function('confirm', {json.dumps(body)} + '; return removeWorker;')(confirm);"
+            "const asked = []; const CP = { askConfirm: async (m) => { asked.push(m.text); return false; } };"
+            f"const fn = new Function('CP', {json.dumps(body)} + '; return removeWorker;')(CP);"
             "(async () => { await fn(1, 'mac', 'c1', true); await fn(2, 'srv', 'c2', false);"
             "console.log(JSON.stringify(asked)); })();"
         )

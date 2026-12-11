@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Website:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -42,7 +42,7 @@ Sign up at [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Open the link, then si
 
 ### 2. Get your credentials
 
-After signing up in step 1, your User ID is visible in the dashboard at `lk.proxylite.ru`. It's a numeric ID (e.g. `521465`).
+After signing up in step 1, your User ID is visible in your ProxyLite dashboard. It's a numeric ID (e.g. `521465`).
 
 ### 3. Deploy with CashPilot
 
@@ -57,4 +57,4 @@ In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyLite**
 
 | Variable | Label | Required | Secret | Description |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | Yes | No | Your ProxyLite account ID (found in dashboard at lk.proxylite.ru after registration) |
+| `USER_ID` | User ID | Yes | No | Your ProxyLite account ID (shown in your ProxyLite dashboard after registration) |

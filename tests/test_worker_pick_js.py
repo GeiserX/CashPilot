@@ -68,3 +68,37 @@ def test_with_two_boxes_the_owner_still_picks():
 def test_a_box_that_runs_it_stays_locked():
     workers = [{"id": 1, "name": "local", "containers": [{"slug": "mysterium"}]}]
     assert _boxes(workers) == [{"checked": True, "disabled": True}]
+
+
+_INSTANCES = _HARNESS.replace(
+    'const boxes = [...rows.matchAll(/<input type="checkbox"[^>]*>/g)].map(m => m[0]);\n'
+    "console.log(JSON.stringify(boxes.map(b => ({ checked: / checked/.test(b), disabled: / disabled/.test(b) }))));",
+    'const boxes = [...rows.matchAll(/<input class="form-input instances-input"[^>]*>/g)].map(m => m[0]);\n'
+    "console.log(JSON.stringify(boxes.map(b => / disabled/.test(b))));",
+)
+
+
+def _instances_locked(svc: dict, features: list[str]) -> list[bool]:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    workers = [{"id": 1, "name": "box", "system_info": {"features": features}}]
+    out = subprocess.run(
+        [node, *NODE_T, "-e", _INSTANCES, str(APP_JS), json.dumps({"svc": svc, "workers": workers})],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return json.loads(out.stdout)
+
+
+def test_copies_with_their_own_volume_stay_locked_on_a_worker_without_copy_volumes():
+    svc = {"slug": "traffmonetizer", "max_instances": 10, "copies_need_volumes": True}
+    assert _instances_locked(svc, ["instances"]) == [True]
+    assert _instances_locked(svc, ["instances", "copy_volumes"]) == [False]
+
+
+def test_copies_without_a_volume_need_only_instances():
+    svc = {"slug": "demo", "max_instances": 10}
+    assert _instances_locked(svc, ["instances"]) == [False]

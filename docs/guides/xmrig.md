@@ -32,7 +32,7 @@ Monero address. Keep your wallet keys and recovery phrase in your wallet.
    current fees and threshold in the [SupportXMR guide](supportxmr.md).
    For another XMR option, add the [unMineable](unmineable.md) entry instead of
    XMRig. It runs XMRig against
-   [unMineable](https://unmineable.com/?ref=awk6-j1z0), can pay you in XMR or
+   [unMineable](https://unmineable.com/?ref=cashpilot-club), can pay you in XMR or
    another coin, and charges a 0.75% fee with CashPilot's referral code.
    <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 5. Set **Max CPU threads (%)**. CashPilot starts that share of the machine's

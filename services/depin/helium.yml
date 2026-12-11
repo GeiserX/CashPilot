@@ -6,7 +6,7 @@ website: https://helium.com
 description: >
   Helium is an established decentralized wireless network. Originally LoRaWAN
   hotspots, now expanded to 5G. Requires dedicated hardware ($500+). Earns
-  HNT/MOBILE tokens. ROI has dropped significantly - typical $4-8/month.
+  HNT/MOBILE tokens. ROI has dropped significantly.
 short_description: Decentralized wireless network - requires hardware, HNT tokens
 
 referral:
@@ -132,3 +132,8 @@ rating:
     kind: terms
     source: https://docs.helium.com/iot/onboard-a-hotspot/server/
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

@@ -33,7 +33,7 @@ docker:
       label: "Node UUID"
       required: true
       secret: false
-      description: "Your EarnApp node ID: sdk-node- followed by 32 lowercase hex characters, as 'earnapp showid' prints it. After deploying, link it once by opening https://earnapp.com/r/ followed by this UUID while signed in to EarnApp; an unlinked node earns, but nothing reaches your balance"
+      description: "Node ID from 'earnapp showid' (sdk-node- followed by 32 lowercase hex digits). After deploying, sign in to EarnApp and open the device-link address from the container log. If you cannot see the address, ask the CashPilot owner to link the node. Earnings reach your balance after the node is linked."
       # The image refuses any other form at start, so check it here instead of
       # letting a typo deploy and then exit on every restart.
       pattern: 'sdk-node-[0-9a-f]{32}'
@@ -103,7 +103,7 @@ platforms: [docker, windows, macos, linux, android]
 collector:
   type: api
   notes: "Dashboard API at /dashboard/api/money/. Auth via OAuth refresh token cookie. Returns balance in USD."
-  credential_hint: "Log in at <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, press F12 → Application → Cookies, copy the <b>oauth-refresh-token</b> value."
+  credential_hint: "Sign in to your EarnApp dashboard, press F12 → Application → Cookies, copy the <b>oauth-refresh-token</b> value."
 
 payout:
   model: internal
@@ -231,3 +231,8 @@ rating:
     kind: terms
     source: https://earnapp.com/user-agreement
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

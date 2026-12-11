@@ -1,11 +1,11 @@
 ---
-source_hash: f6f89c71889f
+source_hash: c24ed8405a61
 ---
 # Honeygain { #honeygain }
 
 > **Catégorie :** Partage de bande passante | **État :** Actif
 >
-> **Site web :** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Site web :** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Lien de parrainage : le mainteneur de CashPilotClub peut toucher une commission grâce à lui.</small>
 
@@ -49,7 +49,7 @@ Inscrivez-vous sur [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Obtenir vos identifiants { #2-get-your-credentials }
 
-Le conteneur se connecte avec l’e-mail et le mot de passe que vous utilisez sur dashboard.honeygain.com. Le collecteur de gains de CashPilotClub utilise les deux mêmes identifiants, sous **Settings → Earnings collection** (Paramètres → Collecte des gains).
+Le conteneur se connecte avec l’e-mail et le mot de passe de votre compte Honeygain. Le collecteur de gains de CashPilotClub utilise les deux mêmes identifiants, sous **Settings → Earnings collection** (Paramètres → Collecte des gains).
 
 ### 3. Déployer avec CashPilotClub { #3-deploy-with-cashpilot }
 

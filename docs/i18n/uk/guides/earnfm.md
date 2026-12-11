@@ -1,11 +1,11 @@
 ---
-source_hash: 2f856c71e097
+source_hash: 114b6eb639b6
 ---
 # Earn.fm { #earnfm }
 
 > **Категорія:** Поширення трафіку | **Стан:** Активний
 >
-> **Сайт:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Сайт:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Реферальне посилання: супровідник CashPilotClub може отримувати з нього комісію.</small>
 
@@ -48,7 +48,7 @@ Earn.fm платить вам за поширення пропускної зд�
 
 ### 2. Отримайте свій API-ключ { #2-get-your-api-key }
 
-Після реєстрації перейдіть на [app.earn.fm](https://app.earn.fm) > Account Settings (Налаштування облікового запису) і скопіюйте свій API-ключ UUID.
+Після реєстрації відкрийте **Account Settings** (Налаштування облікового запису) у своїй панелі Earn.fm і скопіюйте свій API-ключ UUID.
 
 ### 3. Розгорніть за допомогою CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -69,4 +69,4 @@ Earn.fm також пропонує окремий рівень для пост�
 
 | Змінна | Назва поля | Обов'язкова | Секрет | Опис |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Так | Так | API-ключ UUID із app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Так | Так | API-ключ UUID із **Account Settings** у вашій панелі Earn.fm |

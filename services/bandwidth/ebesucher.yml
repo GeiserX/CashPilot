@@ -13,6 +13,9 @@ short_description: Traffic exchange surfbar - browser extension
 referral:
   signup_url: "https://www.ebesucher.com/?ref=geiserx"
   code: "geiserx"
+  bonus:
+    referrer: "8% of what each referral earns, for life, plus 5% from the people they refer; eBesucher pays it on top"
+    referee: "None published"
 
 docker:
   image: ""
@@ -157,3 +160,8 @@ rating:
     kind: terms
     source: https://www.ebesucher.com/terms
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

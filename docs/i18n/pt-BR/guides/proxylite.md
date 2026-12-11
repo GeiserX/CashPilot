@@ -1,11 +1,11 @@
 ---
-source_hash: b9821f4054b3
+source_hash: 79f8b7ceae37
 ---
 # ProxyLite { #proxylite }
 
 > **Categoria:** Compartilhamento de largura de banda | **Status:** Ativo
 >
-> **Site:** [proxylite.ru](https://proxylite.ru/?r=KMUPRZIZ)
+> **Site:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
 > <small>Link de indicação: o mantenedor do CashPilotClub pode ganhar uma comissão com ele.</small>
 
@@ -43,7 +43,7 @@ Cadastre-se no [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Abra o link e depo
 
 ### 2. Obtenha suas credenciais { #2-get-your-credentials }
 
-Depois de se cadastrar no passo 1, seu User ID fica visível no painel em `lk.proxylite.ru`. É um ID numérico (por exemplo, `521465`).
+Depois de se cadastrar no passo 1, seu User ID fica visível no seu painel do ProxyLite. É um ID numérico (por exemplo, `521465`).
 
 ### 3. Implante com o CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -58,4 +58,4 @@ Na interface web do CashPilotClub, abra **Catalog** (Catálogo) e clique em **Ad
 
 | Variável | Rótulo | Obrigatória | Secreto | Descrição |
 |----------|-------|:--------:|:------:|-------------|
-| `USER_ID` | User ID | Sim | Não | O ID da sua conta ProxyLite (encontrado no painel em lk.proxylite.ru após o cadastro) |
+| `USER_ID` | User ID | Sim | Não | O ID da sua conta ProxyLite (exibido no seu painel do ProxyLite após o cadastro) |

@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **वेबसाइट:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -84,14 +84,14 @@ CashPilotClub वेब UI में **Catalog** (कैटलॉग) खोल�
 फिर भी चलता है और ट्रैफ़िक ले जाता है, पर EarnApp उसकी कमाई डिवाइस को जोड़ता है, आपको
 नहीं। आपका बैलेंस नहीं बढ़ता, इसलिए ऐसा लगता है मानो node कुछ नहीं कमा रहा।
 
-ब्राउज़र में EarnApp में साइन इन रहते हुए, हर डिवाइस के लिए यह एक बार खोलें:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-पेज पर "Device successfully linked" लिखना चाहिए। कंटेनर लॉग हर शुरुआत पर यही पता
-छापता है (`docker logs cashpilot-earnapp`)।
+डिप्लॉय के बाद CashPilotClub डिप्लॉयमेंट के नतीजे में डिवाइस लिंक दिखाता है।
+आप इसे कंटेनर लॉग में भी पा सकते हैं (`docker logs cashpilot-earnapp`)।
+proxy वाली कॉपी का अपना UUID होता है और वह `cashpilot-earnapp-p<proxy id>` नाम से चलती है, इसलिए
+उसका लिंक उसी कंटेनर के लॉग में है (`docker logs cashpilot-earnapp-p<proxy id>`)।
+Docker हर लॉग कंटेनर की शुरुआत से रखता है, इसलिए डिप्लॉयमेंट का नतीजा हट जाने के बाद भी
+लिंक वहीं रहता है।
+EarnApp में साइन इन रहते हुए हर डिवाइस के लिए लिंक एक बार खोलें। पेज पर
+"Device successfully linked" लिखना चाहिए।
 
 जाँचने के लिए EarnApp डैशबोर्ड में **Passive income** (निष्क्रिय आय) खोलें। आपके चलाए हर डिवाइस को
 सूची में होना चाहिए। कोई एक न दिखे तो वह अभी लिंक नहीं है। देर से लिंक करना ठीक है: लिंक न होने के दौरान

@@ -4,7 +4,7 @@
 
 Setup and configuration for every service CashPilot supports.
 
-**75 services** across 6 categories. The table is sortable — click a heading to reorder it.
+**78 services** across 6 categories. The table is sortable — click a heading to reorder it.
 
 !!! tip "Choosing what to run"
 
@@ -36,8 +36,9 @@ Setup and configuration for every service CashPilot supports.
 
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
+| [AntGain](antgain.md) | Residential IP preferred | Docker | $5 | beta |
 | [Bitping](bitping.md) | — | Docker | > $0.05 | active |
-| [Bytebenefit](bytebenefit.md) | Residential IP | App only | $3 | active |
+| [Bytebenefit](bytebenefit.md) | Residential IP | App only | 3 Coins | active |
 | [Bytelixir](bytelixir.md) | Residential IP | App only | $5 | active |
 | [earn.cc](earncc.md) | Residential IP | App only | — | dead |
 | [Earn.fm](earnfm.md) | Residential IP preferred | Docker | $15 | active |
@@ -85,6 +86,7 @@ Setup and configuration for every service CashPilot supports.
 | [Teneo Protocol](teneo.md) | Residential IP | App only | — | active |
 | [Theta Edge Node](theta-edge.md) | — | App only | — | active |
 | [Titan Network](titan.md) | Residential IP | App only | — | active |
+| [Trees App](trees-app.md) | Residential IP | App only | $5 | beta |
 | [Uprock](uprock.md) | Residential IP | App only | 250 UPT | active |
 | [Wipter](wipter.md) | Residential IP | App only | $20 | active |
 
@@ -116,6 +118,7 @@ Setup and configuration for every service CashPilot supports.
 | [HeroMiners Kaspa](herominers-kas.md) | — | Tracked pool | 1 KAS (adjustable) | beta |
 | [Kryptex Pool (Conflux)](kryptex-conflux.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | beta |
 | [Kryptex Pool (Ergo)](kryptex-ergo.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
+| [Kryptex Pool (Ethereum Classic)](kryptex-etc.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
 | [Kryptex Pool (Monero)](kryptex-xmr.md) | — | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
 | [Kryptex Pool (Nexa)](kryptex-nexa.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | beta |
 | [Kryptex Pool (Pearl)](kryptex-pearl.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |

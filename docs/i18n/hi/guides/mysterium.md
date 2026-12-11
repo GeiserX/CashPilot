@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **श्रेणी:** बैंडविड्थ साझा करना | **स्थिति:** सक्रिय
 >
-> **वेबसाइट:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **वेबसाइट:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) blockchain तकनीक पर बना वि
 | भुगतान की आवृत्ति | हर बार node के पास 5 MYST unsettled होने पर on-chain settlement अपने आप |
 | भुगतान के तरीके | क्रिप्टो |
 
-> कमाई MYST tokens में होती है। आवासीय IP पर काफ़ी ज़्यादा कमाई होती है। प्रबंधन के लिए node WebUI पोर्ट 4449 पर है, केवल उस मशीन पर प्रकाशित जिस पर वह चलता है (127.0.0.1); दूसरी मशीन से पहले SSH tunnel खोलें (`ssh -L 4449:127.0.0.1:4449 <host>`, फिर `http://127.0.0.1:4449` खोलें), या आगे reverse proxy लगाएँ (नीचे **WebUI address** देखें)। VPS स्वीकार है। ज़रूरी: पहली बार चलने के बाद node WebUI या CLI से अपना beneficiary (settlement) wallet सेट करें ताकि वह आपके mystnodes.com खाते से मेल खाए -- इससे on-chain कमाई आपके cloud डैशबोर्ड से जुड़ती है।
+> कमाई MYST tokens में होती है। आवासीय IP पर काफ़ी ज़्यादा कमाई होती है। प्रबंधन के लिए node WebUI पोर्ट 4449 पर है, केवल उस मशीन पर प्रकाशित जिस पर वह चलता है (127.0.0.1); दूसरी मशीन से पहले SSH tunnel खोलें (`ssh -L 4449:127.0.0.1:4449 <host>`, फिर `http://127.0.0.1:4449` खोलें), या आगे reverse proxy लगाएँ (नीचे **WebUI address** देखें)। VPS स्वीकार है। ज़रूरी: पहली बार चलने के बाद node WebUI या CLI से अपना beneficiary (settlement) wallet सेट करें ताकि वह आपके MystNodes खाते से मेल खाए -- इससे on-chain कमाई आपके cloud डैशबोर्ड से जुड़ती है।
 
 > **हर सार्वजनिक IP पर एक node।** Mysterium हर सार्वजनिक IP पते पर एक active node सख्ती से लागू करता है। उसी IP पर अतिरिक्त nodes offline दिखते हैं और कुछ नहीं कमाते। अगर उसी नेटवर्क पर Docker node पहले से चल रहा है तो फ़ोन पर न चलाएँ। अतिरिक्त nodes के लिए अलग सार्वजनिक IP इस्तेमाल करें (जैसे dual WAN, अलग स्थान)। किसी ऐसे पते के पीछे दूसरा node डिप्लॉय होने से पहले Fleet चेतावनी देता है जिस पर पहले से एक node है।
 
@@ -422,7 +422,7 @@ firewall। browser timeout तक प्रतीक्षा करता ह�
 SSH tunnel (`ssh -L 4449:127.0.0.1:4449 <host>`, फिर `http://127.0.0.1:4449` खोलें)
 दोनों से बचता है।
 
-my.mystnodes.com का **Node settings** बटन node द्वारा बताए local IP से लिंक करता है।
+MystNodes डैशबोर्ड का **Node settings** बटन node द्वारा बताए local IP से लिंक करता है।
 CashPilotClub के bridge वाले node के लिए यह आम तौर पर कंटेनर का internal पता होता है,
 इसलिए बटन WebUI नहीं खोल सकता। इसके बजाय SSH tunnel इस्तेमाल करें
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535))।

@@ -72,4 +72,4 @@ payout:
   model: external
   chain: ethereum
   address_source: app
-  notes: "Requires staking 4,000 PRE from the user's own wallet. Staking lives entirely on presearch.com and is out of reach of the container."
+  notes: "Requires staking 4,000 PRE from the user's own wallet. Staking lives entirely in the Presearch account and is out of reach of the container."

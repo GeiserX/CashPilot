@@ -1,5 +1,5 @@
 ---
-source_hash: d4716a4f2307
+source_hash: 8b82fc3cb2ac
 ---
 # Servicios descontinuados y rotos { #discontinued-and-broken-services }
 
@@ -16,9 +16,9 @@ Servicios que evaluamos pero que ya no están en el catálogo porque murieron, e
 | Koii Network | Muerto | El dominio ahora sirve un sitio de casino en línea sin relación | nov. 2026 |
 | Network3 | Muerto | network3.io redirige a un sitio sin relación y network3.ai ya no responde | nov. 2026 |
 | GagaNode | Muerto | El dominio está aparcado y el panel ya no responde | nov. 2026 |
+| IPRoyal Pawns | Muerto | Pawns.app dejó de ofrecer el uso compartido de ancho de banda en 2026 ([fuente](https://pawns.app/llm-info/)). Su CLI ya no tiene nada con qué ganar, así que el catálogo lo marca como muerto y lo oculta | dic. 2026 |
 | BlockMesh (Perceptron) | Retirado | Cambió de marca, exige el modo de desarrollador del navegador, poco fiable | mar. 2026 |
 | Filecoin | No viable | Solo para empresas (mínimo 10 TiB, exige infraestructura de centro de datos) | mar. 2026 |
-| AntGain | No incluido (activo) | Activo, con la imagen oficial `pinors/antgain-cli`; se mantiene fuera del catálogo hasta verificar las condiciones del referido y confirmar los pagos | nov. 2026 |
 | Bearshare | Muerto | `bearshare.app` muestra una página de verificación WHOIS de Namecheap; la imagen no se actualiza desde sep. 2024 | nov. 2026 |
 | Nockpool | Cerrado | Cerrado según el sitio oficial ("NockPool is closed") | nov. 2026 |
 | ProHashing | Clausurado | El pool de minería se clausuró según el sitio oficial ("PROHASHING is now shutdown") | nov. 2026 |

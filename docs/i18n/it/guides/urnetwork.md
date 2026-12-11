@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Categoria:** Condivisione di banda | **Stato:** Attivo
 >
-> **Sito web:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Sito web:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
 
@@ -43,7 +43,7 @@ Registrati su [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
 ### 2. Recupera le credenziali { #2-get-your-credentials }
 
-Il provider accede con il tuo normale account URnetwork: l’email e la password che usi su [ur.io](https://ur.io). Ti serve un account? Registrati con [ur.io](https://ur.io/c?bonus=1Q3G19). Se hai creato l’account con l’accesso Google o Apple, imposta prima una password: il provider senza interfaccia grafica non ha un browser in cui completare una procedura SSO.
+Il provider accede con l’email e la password del tuo account URnetwork. Ti serve un account? Registrati con [URnetwork](https://ur.io/c?bonus=1Q3G19). Se hai creato l’account con l’accesso Google o Apple, imposta prima una password: il provider senza interfaccia grafica non ha un browser in cui completare una procedura SSO.
 
 ### 3. Distribuisci con CashPilotClub { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ Nell’interfaccia web di CashPilotClub, apri **Catalog** (Catalogo) e fai clic 
 
 URnetwork paga i provider in SN25α, il token della subnet 25 di Bittensor. I crediti di Settlement v2 si accumulano senza scadenza.
 
-1. Accedi a [ur.io/app/account/earnings](https://ur.io/app/account/earnings). Il portale pay.ur.io è per gli abbonamenti, non per i pagamenti.
+1. Accedi al tuo account URnetwork e apri **Earnings** (Guadagni). Il portale degli abbonamenti gestisce i pagamenti degli abbonamenti.
 2. Collega la tua coldkey di Bittensor e dai il consenso al pagamento.
 3. Attendi un pagamento automatico oppure usa **Claim now** (Riscuoti ora) quando la pagina indica che ne hai diritto. In entrambi i casi, URnetwork copre la commissione di rete.
 
@@ -70,5 +70,5 @@ Per riscuotere direttamente, usa una chiave EVM per il gas con TAO disponibili. 
 
 | Variabile | Etichetta | Obbligatoria | Segreto | Descrizione |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Sì | No | L’email del tuo account URnetwork (accesso a ur.io) |
+| `UR_USER_AUTH` | Email | Sì | No | L’email del tuo account URnetwork |
 | `UR_PASSWORD` | Password | Sì | Sì | La password del tuo account URnetwork (senza spazi); usata da `auth-provide`, la sessione persiste nel volume |

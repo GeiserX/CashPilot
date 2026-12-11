@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Web sitesi:** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -83,14 +83,14 @@ Bu adımı gözden kaçırmak kolaydır ve kaçırırsanız size para kaybettiri
 yine çalışır ve trafik taşır, ancak EarnApp kazandığını size değil cihaza yazar. Bakiyeniz
 değişmez; bu yüzden düğüm hiçbir şey kazandırmıyormuş gibi görünür.
 
-Tarayıcınızda EarnApp oturumunuz açıkken her cihaz için bunu bir kez açın:
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-Sayfada "Device successfully linked" (Cihaz başarıyla bağlandı) yazmalıdır. Konteyner günlüğü
-her başlatmada aynı adresi yazdırır (`docker logs cashpilot-earnapp`).
+Dağıtımdan sonra CashPilotClub cihaz bağlantısını dağıtım sonucunda gösterir.
+Bağlantıyı konteyner günlüğünde de bulabilirsiniz (`docker logs cashpilot-earnapp`).
+Proxy'li bir kopyanın kendi UUID'si vardır ve `cashpilot-earnapp-p<proxy id>` olarak çalışır; bu yüzden
+onun bağlantısı o konteynerin günlüğündedir (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker her günlüğü konteynerin başlangıcından itibaren tutar, bu yüzden dağıtım sonucu
+kaybolduktan sonra da bağlantı oradadır.
+EarnApp oturumunuz açıkken bağlantıyı her cihaz için bir kez açın. Sayfada
+"Device successfully linked" (Cihaz başarıyla bağlandı) yazmalıdır.
 
 Kontrol etmek için EarnApp panosunda **Passive income** (Pasif gelir) sayfasını açın. Çalıştırdığınız
 her cihaz listede olmalıdır. Biri eksikse henüz bağlı değildir. Sonradan bağlamak sorun değildir:

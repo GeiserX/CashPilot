@@ -2,14 +2,15 @@
 <html lang="{{ lang() }}" dir="{{ lang_dir() }}" data-theme="{{ theme_default }}" data-theme-fallback>
 <head>
   <meta charset="UTF-8">
+  {% include "_base_path.html" %}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
   <title>{{ title }} - CashPilot</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="{{ base }}/static/css/style.css">
   <script nonce="{{ csp_nonce(request) }}">
     {% include "_theme_prepaint.html" %}
   </script>
@@ -62,7 +63,7 @@
       <div class="gate-note">{{ t('auth.first_owner') }}</div>
       {% endif %}
 
-      <form method="POST" action="{{ action }}">
+      <form method="POST" action="{{ base }}{{ action }}">
         {% if mode == "register" and is_first %}
         <div class="form-group">
           <label class="form-label" for="setup_token">{{ t('auth.setup_token') }}</label>
@@ -100,7 +101,7 @@
         <p>{{ t('auth.forgot.text_html') }}</p>
       </details>
       {% elif mode == "register" and not is_first %}
-      <p class="gate-foot-note">{{ t('auth.have_account_html') }}</p>
+      <p class="gate-foot-note">{{ t('auth.have_account_html', base=base) }}</p>
       {% endif %}
     </div>
   </main>
@@ -110,7 +111,7 @@
     <a href="https://github.com/GeiserX/CashPilot/issues" target="_blank" rel="noopener">{{ t('base.foot.report') }}</a>
   </footer>
   {% include "_i18n_scripts.html" %}
-  <script src="/static/js/delegate.js"></script>
+  <script src="{{ base }}/static/js/delegate.js"></script>
   {%- if mode == "login" and captcha %}
   <script src="{{ captcha.provider.script_url }}" nonce="{{ csp_nonce(request) }}" async defer></script>
   {%- endif %}

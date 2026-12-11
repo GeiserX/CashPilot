@@ -39,6 +39,7 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_SECURE_COOKIE` | auto | `true` forces the `Secure` cookie flag on, `false` forces it off. Unset, it is on when `CASHPILOT_BASE_URL` is `https` or a trusted proxy reports HTTPS. | - |
 | `CASHPILOT_SESSION_EPOCH` | `0` | A Unix timestamp: sessions issued before it are rejected. Set it to the current time to sign everyone out. | - |
 | `CASHPILOT_TRUSTED_PROXY` | off | Set to `1` (or `true`) only when the UI sits behind exactly one reverse proxy you control. CashPilot then trusts `X-Forwarded-For` for the client address and `X-Forwarded-Proto` for the `Secure` cookie flag. Whatever this is set to, the proxy must pass the original `Host` header or send `X-Forwarded-Host`: a signed-in browser's changes are refused with 403 when its page address matches neither. | - |
+| `CASHPILOT_BASE_PATH_PROXIES` | unset | IP addresses or CIDR ranges, comma-separated, of reverse proxies that serve the dashboard under a path prefix and name it in `X-Ingress-Path` or `X-Forwarded-Prefix` (Home Assistant's ingress proxy is `172.30.32.2`). A request from one of them gets the prefix in every link, redirect and cookie, and may be framed by a page of the same origin. Its session cookie is `cashpilot_session_ingress`, so a sign-in on the dashboard's own address does not count under the prefix. The header from any other client is ignored, and so is a prefix that is also the start of one of the dashboard's own paths, such as `/api`, `/fleet` or `/api/services/honeygain`. A proxy that reaches the dashboard from `127.0.0.1` (a sidecar in its network namespace) and sends `X-Forwarded-For` is not matched, because Uvicorn puts the forwarded client's address in its place: the prefix is then ignored, never trusted for the client. It does not change what `CASHPILOT_TRUSTED_PROXY` trusts. | - |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Minutes between earnings collections. | - |
 | `CASHPILOT_COLLECT_TIMEOUT` | auto | Timeout in seconds for one earnings collection run. An unset or non-positive value uses the smaller of 600 seconds and 80% of the collection interval. A positive value is capped at 90% of the interval. | - |
 | `CASHPILOT_HOSTNAME_PREFIX` | `cashpilot` | Starts the `{hostname}` part of a service's device name when a deploy names no host. Each worker adds its own 8-character code, so two boxes never register one name: `cashpilot-{hostname}` becomes `cashpilot-cashpilot-1a2b3c4d`. Only `a-z`, `0-9` and `-` are kept. A service deployed before this keeps its old name until you agree to the new one: its service page offers "Give each box its own device name", and a deploy or redeploy asks first. Container names are `cashpilot-<service>`, with `-2`, `-3` and so on for extra copies on the same box. | - |
@@ -61,6 +62,22 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_IP_REPUTATION_URL` | `https://api.ipapi.is/?q={ip}` | HTTPS URL template used by the UI to classify worker and proxy egress IPs (residential, hosting/datacenter, or proxy/VPN) with a 6-hour in-memory cache. Must use `https://`; set empty to disable remote lookups and fall back to local signals. | - |
 | `CASHPILOT_ONCHAIN_URL_<CHAIN>` | Chain's public explorer or RPC | Base URL for a [Payouts lookup](onchain.md). Set an empty value in the UI container to turn off the chain. | - |
 | `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
+
+### The API schema
+
+The UI publishes no schema to anonymous callers: `/docs`, `/redoc` and `/openapi.json` answer 404. The owner gets it in two places instead:
+
+- **`/api/openapi.json`**, the OpenAPI schema of every endpoint, for scripts and agents. It answers an owner session or the `CASHPILOT_ADMIN_API_KEY` bearer. Any other caller gets 401 (no credentials) or 403 (another role or key, including `CASHPILOT_READONLY_API_KEY` and the fleet key).
+- **`/api/docs`**, the same schema as a page in the app's theme: each endpoint with its method, parameters and request body. Open it from **Settings → About and updates → API reference**.
+
+The key in the UI container's environment (Compose's `.env` or `environment:`) does not reach the shell you type `curl` in. Without it, `$CASHPILOT_ADMIN_API_KEY` expands to nothing and the request gets 401. Put it in the shell first without writing it to the screen or the shell history, for example with `read -rs`, then paste the key and press Enter:
+
+```sh
+read -rs CASHPILOT_ADMIN_API_KEY && export CASHPILOT_ADMIN_API_KEY
+curl -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/openapi.json
+```
+
+A script reads it from a file only its user can read, or from a secret store, never from its own source.
 
 ## Worker
 
@@ -88,6 +105,7 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_EARNER_SECRETS` | `env` | `file` creates each catalog earner without its secret values in Docker's container config: they reach it through a file the worker writes before the start. See [Earner credentials outside Docker](earner-secrets.md). | - |
 | `CASHPILOT_SHIM_BINARY` | `/usr/local/lib/cashpilot/cashpilot-env` | Where the worker finds the start program of `CASHPILOT_EARNER_SECRETS=file`. Set by the image; change it only for development. | - |
 | `CASHPILOT_MINERS` | empty | Comma-separated AxeOS and cgminer addresses on the worker's network. See [LAN miner readings](mining-devices.md). | - |
+| `CASHPILOT_HELPER_IMAGE` | the worker's own image | The image the LAN fence's helper and the isolation, gVisor and activity probes run from when the worker cannot see its own container. The Home Assistant add-on sets it to the worker image pinned by digest, because it hides its own container from the worker on purpose. Without it, the fence helper uses `drumsergio/cashpilot-worker:<worker version>` and the probes report that they have no image. | - |
 | `CASHPILOT_FENCE_BACKEND` | `auto` | For testing only: `legacy` makes the fence use `iptables-legacy` on a host that has nf_tables, `nft` forces nf_tables. `auto` picks nf_tables when the kernel has it. | - |
 | `CASHPILOT_CONTAINER_NETWORK` | unset | A bridge network you created, which containers that would land on Docker's default bridge join instead, so your own host firewall rules can confine them. Setting it turns off CashPilot's own fence on that worker, including its drops of your public IPs. Host-networked services are unaffected. The worker never creates it; a deploy is refused while it is missing. See [Protecting your home network](home-network-security.md). | - |
 | `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | DNS servers, IP addresses separated by commas, for containers on CashPilot's isolated network or on `CASHPILOT_CONTAINER_NETWORK`. Other containers and the host keep the Docker daemon's list. Set it empty to give the isolated containers the daemon's list too. Applies when a container is next deployed. See [name lookups](home-network-security.md#name-lookups-need-a-resolver-the-rules-allow). | - |
@@ -236,12 +254,17 @@ device name the catalog derives from the host name gets `-2`, `-3` added.
   allows several per IP (Traffmonetizer and Mysterium document that). Where a provider allows one
   device per IP, the box is locked at 1; add workers on other connections instead.
 - A service that keeps data in a host directory or publishes a host port runs once per worker,
-  because its copies would share the directory and fight over the port.
+  because its copies would share the directory and fight over the port. Traffmonetizer is the
+  exception for data: each copy gets its own named volume (`traffmonetizer-data`, then
+  `traffmonetizer-data-2`, ...), so each copy keeps its own device id. Removing a copy removes its
+  volume; removing the service keeps them unless you delete its data.
 - The count is saved per worker and kept by every redeploy. Lowering it removes the highest copies
   first; removing the service from a worker removes all of them.
 - Each copy has its own Restart, Stop and Logs under **Deployed on** in the service's details and on the dashboard.
 - A worker runs more than one copy only once it is on a release that supports it; older workers
-  keep the box locked until they are updated.
+  keep the box locked until they are updated. The same goes for copies with their own volume: a
+  worker too old to give each copy its own volume is refused more than one copy, never sent copies
+  that share one.
 
 ## A service's image
 
@@ -288,9 +311,11 @@ Three things it deliberately does not do:
 - **It never says "up to date".** Offline, firewalled, disabled, or simply not
   run yet all produce *unknown*, and unknown renders nothing at all: no error,
   no spinner, and no reassurance it has not earned.
-- **It sends nothing about you.** One unauthenticated `GET` to the public
-  releases endpoint. No request body, no identifier, and your version is not
-  reported upstream. GitHub learns that an IP asked what the latest release is.
+- **It sends nothing about you.** A few unauthenticated `GET`s a day to the
+  public releases endpoints: the newest release, and the list of releases back
+  to the one you run, to learn which fix a security problem. No request body, no identifier, and your
+  version is not reported upstream. GitHub learns that an IP asked which
+  releases exist.
 
 Turn it off entirely and no connection is made:
 
@@ -299,8 +324,26 @@ environment:
   - CASHPILOT_UPDATE_CHECK=off
 ```
 
-The banner is dismissible per version. Dismiss `v1.20.1` and it stays gone until
-there is a `v1.20.2`, so it cannot become wallpaper.
+Releases can come daily, so the banner cannot be allowed to become wallpaper.
+When you dismiss it, it stays hidden for a week, whatever new releases come out
+in that week. A version you dismissed stays dismissed.
+
+A release that fixes a security problem is the exception: its banner shows at
+once, with a red edge, even inside that week, and it names the security release
+even when a newer plain one exists. It also shows for a patch in the series you
+run, which a plain patch never does. Dismiss it and it stays hidden until a
+newer security release comes out. It shows even when the newest release could
+not be read, because the release list already proved the fix. A release counts as a security release when
+its notes have a "Security" section, which a `security:` commit gives it (see
+[Contributing](#for-contributors-security-releases) below).
+
+### For contributors: security releases
+
+Type a commit that fixes a security problem `security:` (or `security(scope):`).
+git-cliff puts it under a `### Security` heading in that release's notes, the
+dashboard reads the heading, and every install that runs an older version shows
+that release's banner at once. Any other release shows at most once a week after
+a dismissal. `fix(security):` does not count: the type, not the scope, decides.
 
 ## Notifications
 

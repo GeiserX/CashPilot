@@ -1,11 +1,11 @@
 ---
-source_hash: d6cbae817f72
+source_hash: e04d55e88082
 ---
 # MystNodes { #mystnodes }
 
 > **Categoria:** Condivisione di banda | **Stato:** Attivo
 >
-> **Sito web:** [mystnodes.com](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+> **Sito web:** [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 >
 > <small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link.</small>
 
@@ -21,7 +21,7 @@ MystNodes (Mysterium Network) è una rete decentralizzata di VPN e proxy basata 
 | Frequenza dei pagamenti | Regolamento automatico on-chain ogni volta che un nodo detiene 5 MYST non regolati |
 | Metodi di pagamento | Criptovalute |
 
-> Guadagni in token MYST. Gli IP residenziali guadagnano molto di più. WebUI del nodo sulla porta 4449 per la gestione, pubblicata solo sulla macchina in cui viene eseguito (127.0.0.1); da un’altra macchina apri prima un tunnel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, poi visita `http://127.0.0.1:4449`), oppure metti davanti un reverse proxy (vedi **WebUI address** più avanti). VPS accettati. Importante: dopo il primo avvio, imposta il tuo wallet beneficiario (di regolamento) tramite la WebUI o la CLI del nodo in modo che corrisponda al tuo account mystnodes.com: questo collega i guadagni on-chain alla tua dashboard cloud.
+> Guadagni in token MYST. Gli IP residenziali guadagnano molto di più. WebUI del nodo sulla porta 4449 per la gestione, pubblicata solo sulla macchina in cui viene eseguito (127.0.0.1); da un’altra macchina apri prima un tunnel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, poi visita `http://127.0.0.1:4449`), oppure metti davanti un reverse proxy (vedi **WebUI address** più avanti). VPS accettati. Importante: dopo il primo avvio, imposta il tuo wallet beneficiario (di regolamento) tramite la WebUI o la CLI del nodo in modo che corrisponda al tuo account MystNodes: questo collega i guadagni on-chain alla tua dashboard cloud.
 
 > **Un nodo per IP pubblico.** Mysterium applica rigorosamente il limite di un nodo attivo per indirizzo IP pubblico. Altri nodi sullo stesso IP risultano offline e non guadagnano nulla. Non eseguirlo su un telefono se un nodo Docker è già in esecuzione sulla stessa rete. Per altri nodi usa IP pubblici separati (ad esempio doppia WAN o località diverse). La flotta avvisa prima che un secondo nodo venga distribuito dietro un indirizzo che ne ha già uno.
 
@@ -465,7 +465,7 @@ catena `DOCKER-USER` oppure inoltrala sull’hypervisor. Il tunnel SSH
 (`ssh -L 4449:127.0.0.1:4449 <host>`, poi visita `http://127.0.0.1:4449`)
 evita entrambi i problemi.
 
-Il pulsante **Node settings** (Impostazioni del nodo) su my.mystnodes.com rimanda all’IP locale che il nodo
+Il pulsante **Node settings** (Impostazioni del nodo) nella dashboard di MystNodes rimanda all’IP locale che il nodo
 segnala. Per un nodo sul bridge di CashPilotClub, normalmente è l’indirizzo interno del container,
 quindi il pulsante non può aprire la WebUI. Usa invece il tunnel SSH
 ([mysteriumnetwork/node#3535](https://github.com/mysteriumnetwork/node/issues/3535)).

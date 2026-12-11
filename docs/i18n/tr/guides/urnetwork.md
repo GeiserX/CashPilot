@@ -1,11 +1,11 @@
 ---
-source_hash: b7929b6eae57
+source_hash: ecda2aba3925
 ---
 # URnetwork { #urnetwork }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [ur.io](https://ur.io/c?bonus=1Q3G19)
+> **Web sitesi:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -43,7 +43,7 @@ URnetwork, merkeziyetsiz bir VPN ve bant genişliği paylaşım ağıdır. Toplu
 
 ### 2. Kimlik bilgilerinizi alın { #2-get-your-credentials }
 
-Sağlayıcı, normal URnetwork hesabınızla, yani [ur.io](https://ur.io) adresinde kullandığınız e-posta ve parolayla oturum açar. Hesabınız yok mu? [ur.io](https://ur.io/c?bonus=1Q3G19) üzerinden kaydolun. Hesabı Google veya Apple ile oturum açarak oluşturduysanız önce bir parola belirleyin: arayüzsüz sağlayıcının bir SSO akışı yürütebileceği tarayıcısı yoktur.
+Sağlayıcı, URnetwork hesabınızın e-postası ve parolasıyla oturum açar. Hesabınız yok mu? [URnetwork](https://ur.io/c?bonus=1Q3G19) üzerinden kaydolun. Hesabı Google veya Apple ile oturum açarak oluşturduysanız önce bir parola belirleyin: arayüzsüz sağlayıcının bir SSO akışı yürütebileceği tarayıcısı yoktur.
 
 ### 3. CashPilotClub ile dağıtın { #3-deploy-with-cashpilot }
 
@@ -53,7 +53,7 @@ CashPilotClub web arayüzünde **Catalog** (Katalog) sayfasını açın ve **URn
 
 URnetwork, sağlayıcılara Bittensor alt ağı 25'in token'ı olan SN25α ile ödeme yapar. Settlement v2 kredileri son kullanma tarihi olmadan birikir.
 
-1. [ur.io/app/account/earnings](https://ur.io/app/account/earnings) adresinde oturum açın. pay.ur.io portalı abonelikler içindir, ödemeler için değil.
+1. URnetwork hesabınızda oturum açın ve **Earnings** (Kazançlar) bölümünü açın. Abonelik portalı, aboneliklerin ödemelerini yönetir.
 2. Bittensor coldkey'inizi bağlayın ve ödeme onayı verin.
 3. Otomatik ödemeyi bekleyin ya da sayfa uygun olduğunuzu gösterdiğinde **Claim now** (Şimdi talep et) seçeneğini kullanın. URnetwork her iki seçeneğin de ağ ücretini karşılar.
 
@@ -70,5 +70,5 @@ Doğrudan talep etmek için TAO bulunan bir EVM gas anahtarı kullanın. SN25α 
 
 | Değişken | Etiket | Gerekli | Gizli | Açıklama |
 |----------|-------|:--------:|:------:|-------------|
-| `UR_USER_AUTH` | Email | Evet | Hayır | URnetwork hesabınızın e-postası (ur.io oturum açma) |
+| `UR_USER_AUTH` | Email | Evet | Hayır | URnetwork hesabınızın e-postası |
 | `UR_PASSWORD` | Password | Evet | Evet | URnetwork hesabınızın parolası (boşluksuz); `auth-provide` tarafından kullanılır, oturum birimde kalıcıdır |

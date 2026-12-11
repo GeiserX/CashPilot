@@ -19,6 +19,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from itsdangerous import BadData, URLSafeTimedSerializer
 
+from app import base_path
 from app import fleet_key as _fleet_key_mod
 from app.users import KNOWN_DEFAULT_SECRET_KEYS as _KNOWN_DEFAULTS
 
@@ -69,6 +70,18 @@ def _resolve_secret_key() -> str:
 
 SECRET_KEY = _resolve_secret_key()
 SESSION_COOKIE = "cashpilot_session"
+#: The session cookie's name under a proxy's prefix (Home Assistant's ingress).
+#: Cookies ignore the port, so a cookie from the dashboard's own address
+#: (Path=/) is also sent under the prefix. A separate name keeps that one from
+#: standing in for the prefix's own session.
+SESSION_COOKIE_PREFIXED = SESSION_COOKIE + "_ingress"
+
+
+def session_cookie_name(request=None) -> str:
+    """The session cookie's name for this request: its own name under a proxy's prefix."""
+    return SESSION_COOKIE_PREFIXED if base_path.of(request) else SESSION_COOKIE
+
+
 SESSION_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
 
 _serializer = URLSafeTimedSerializer(SECRET_KEY)
@@ -172,7 +185,7 @@ def get_current_user(request: Request) -> dict[str, Any] | None:
             return {"uid": 0, "u": "fleet", "r": "fleet"}
 
     # Fall back to session cookie
-    token = request.cookies.get(SESSION_COOKIE)
+    token = request.cookies.get(session_cookie_name(request))
     if not token:
         return None
     return decode_session_token(token)
@@ -213,18 +226,21 @@ def set_session_cookie(response: RedirectResponse, token: str, request=None) -> 
         if not use_secure and request is not None and _TRUST_PROXY:
             use_secure = request.headers.get("x-forwarded-proto", "").lower() == "https"
     response.set_cookie(
-        SESSION_COOKIE,
+        session_cookie_name(request),
         token,
         max_age=SESSION_MAX_AGE,
         httponly=True,
         samesite="lax",
         secure=use_secure,
+        # Under a proxy's prefix (Home Assistant's ingress) the cookie is for
+        # that prefix only, not for every page of the proxy's origin.
+        path=base_path.cookie_path(request),
     )
     return response
 
 
-def clear_session_cookie(response: RedirectResponse) -> RedirectResponse:
-    response.delete_cookie(SESSION_COOKIE)
+def clear_session_cookie(response: RedirectResponse, request=None) -> RedirectResponse:
+    response.delete_cookie(session_cookie_name(request), path=base_path.cookie_path(request))
     return response
 
 

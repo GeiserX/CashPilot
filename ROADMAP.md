@@ -61,7 +61,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Per-service breakdown view with progress bars toward minimum payout
   - [ ] Total portfolio value over time
 - [x] **Manual claim buttons**: per-service payout with eligibility checking
-  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->75<!-- /n --> today)
+  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->78<!-- /n --> today)
   - [x] Breakdown table shows balance vs. threshold with progress bars
   - [x] Claim modal checks eligibility, shows balance/threshold, then redirects to service dashboard
   - [x] Supports different payout methods: redirect to external dashboard, API, or manual instructions
@@ -227,7 +227,7 @@ Transform CashPilot into a passive income operating system.
 - **Backup/restore**: export and import CashPilot configuration + credentials
 - **Home Assistant add-on**: deploy CashPilot as an HA Supervisor add-on
 - **P2P fleet management**: one image runs on every box, and control is distributed across the fleet, so managing it does not depend on one central UI
-- **Supporter key**: an optional key for people who want to fund the project. Nothing in CashPilot is locked behind it. The price is not set
+- **Supporter key** (built; how supporters get one is not set yet): an optional key for people who want to fund the project. Pasted in Settings > About, it shows a thank-you mark and nothing else, and CashPilotClub checks it offline. Nothing in CashPilotClub is locked behind it
 
 ---
 

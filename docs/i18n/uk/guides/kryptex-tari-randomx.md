@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ source_hash: 53a30b122cec
 
 У CashPilot відкрийте каталог, виберіть Майнінг, а потім Kryptex Pool (Tari RandomX). Введіть ім’я майнера й ім’я воркера та запустіть майнер.
 
-[Перевірте прийняті шари на сторінці пулу.](https://pool.kryptex.com/xtm-rx)
+Перевірте прийняті шари у статистиці Kryptex Pool за своїм іменем користувача для майнінгу.
 
 - Комісія майнера 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Комісія пулу Kryptex 2% (PROP). Мінімальна виплата у видобутій монеті 200 XTM.

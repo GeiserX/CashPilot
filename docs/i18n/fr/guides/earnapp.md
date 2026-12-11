@@ -1,11 +1,11 @@
 ---
-source_hash: d18c867d6b60
+source_hash: 2fa66f4dfa01
 ---
 # EarnApp { #earnapp }
 
 > **Catégorie :** Partage de bande passante | **État :** Actif
 >
-> **Site web :** [earnapp.com](https://earnapp.com/i/TSMD9wSm)
+> **Site web :** [EarnApp](https://earnapp.com/i/TSMD9wSm)
 >
 > <small>Lien de parrainage : le mainteneur de CashPilotClub peut toucher une commission grâce à lui.</small>
 
@@ -85,14 +85,14 @@ Cette étape est facile à oublier, et elle vous coûte de l’argent si vous l�
 continue de fonctionner et de transporter du trafic, mais EarnApp crédite ses gains à l’appareil, et non à
 vous. Votre solde ne bouge pas, ce qui donne l’impression que le nœud ne rapporte rien.
 
-Tout en étant connecté à EarnApp dans votre navigateur, ouvrez cette adresse une fois pour chaque appareil :
-
-```text
-https://earnapp.com/r/<your UUID>
-```
-
-La page devrait afficher « Device successfully linked » (Appareil associé avec succès). Le journal du conteneur affiche la même adresse
-à chaque démarrage (`docker logs cashpilot-earnapp`).
+Après le déploiement, CashPilot affiche le lien de l’appareil dans le résultat du déploiement.
+Vous le trouvez aussi dans le journal du conteneur (`docker logs cashpilot-earnapp`).
+Une copie derrière un proxy a son propre UUID et tourne sous le nom `cashpilot-earnapp-p<proxy id>` ; son
+lien se trouve donc dans le journal de ce conteneur (`docker logs cashpilot-earnapp-p<proxy id>`).
+Docker conserve chaque journal depuis le démarrage du conteneur, donc le lien y reste
+après la disparition du résultat du déploiement.
+Ouvrez le lien une fois pour chaque appareil en étant connecté à EarnApp. La page devrait
+afficher « Device successfully linked » (Appareil associé avec succès).
 
 Pour vérifier, ouvrez **Passive income** (Revenu passif) dans le tableau de bord d’EarnApp. Chaque appareil que vous exécutez devrait figurer
 dans la liste. S’il en manque un, il n’est pas encore associé. Vous pouvez l’associer plus tard sans problème : les gains obtenus

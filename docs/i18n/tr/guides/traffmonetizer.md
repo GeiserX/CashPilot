@@ -1,11 +1,11 @@
 ---
-source_hash: d1a9cc40119b
+source_hash: 2c949a64d766
 ---
 # Traffmonetizer { #traffmonetizer }
 
 > **Kategori:** Bant Genişliği Paylaşımı | **Durum:** Etkin
 >
-> **Web sitesi:** [traffmonetizer.io](https://traffmonetizer.io/?aff=2111758)
+> **Web sitesi:** [Traffmonetizer](https://traffmonetizer.io/?aff=2111758)
 >
 > <small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
@@ -29,17 +29,17 @@ Traffmonetizer, doğrulanmış işletmelerle bant genişliği paylaşarak intern
 
 Asgari tutar $10'dur. PayPal artık sunulmuyor. Önce profilde tek bir ödeme yöntemi kaydedin: Solana veya TON üzerinde USDT (en düşük ücretler), Arbitrum (düşük ücretler) veya Tron TRC20 (yüksek ağ ücretleri) ya da $1.000'dan başlayan banka havalesi. Kaydettiğiniz ilk adres hemen geçerli olur; sonradan değiştirmek e-posta onayı gerektirir. Pano ilk para çekmeden önce bir mesajlaşma uygulaması iletişim bilgisi (WhatsApp, Telegram veya Skype) isteyebilir. Bir talep tam dolar tutarında ödenir ve sentler bakiyede kalır.
 
-## Kasım 2026'da alan adının traffmonetizer.io'ya taşınması { #domain-move-to-traffmonetizerio-november-2026 }
+## Alan adı taşıması (Kasım 2026) { #domain-move-to-traffmonetizerio-november-2026 }
 
-2 Kasım 2026'da traffmonetizer.com alan adı çözümlenmeyi bıraktı: kayıt kuruluşu alan adını askıya aldı. Traffmonetizer web sitesini, panoyu ve API'yi traffmonetizer.io'ya taşıdı, 3 Kasım'da e-postayla duyurdu ve aynı gün yeni bir `traffmonetizer/cli_v2` imajı yayımladı. Eski imajdaki konteynerler `Status: [any ip] - disconnected` günlüğü kaydetmeye devam eder ve hiçbir şey kazandırmaz.
+2 Kasım 2026'da eski alan adı çözümlenmez oldu: kayıt kuruluşu alan adını askıya aldı. Traffmonetizer web sitesini, panoyu ve API'yi yeni bir alan adına taşıdı, bunu 3 Kasım'da e-postayla duyurdu ve aynı gün yeni bir `traffmonetizer/cli_v2` imajı yayımladı. Eski imajdaki konteynerler `Status: [any ip] - disconnected` kaydetmeye devam eder ve hiçbir şey kazanmaz.
 
 Taşımadan önce Traffmonetizer çalıştırdıysanız:
 
 1. **Konteyneri VPS'lerden ve sunuculardan kaldırın.** Traffmonetizer'ı bir VPS veya sunucuda çalıştırmayın. Zaten orada çalışıyorsa konteyneri CashPilotClub'dan kaldırın.
 2. **Yalnızca konut IP'si olan worker'larda yeniden dağıtın.** Konut IP'si olan her worker'da CashPilotClub'daki Traffmonetizer satırını açın ve hiçbir şeyi değiştirmeden yeniden dağıtın. Dağıtım yeni imajı çeker, belirtecinizi ve cihaz adınızı korur. Ardından `docker logs cashpilot-traffmonetizer` `connected` göstermelidir. Mevcut belirteciniz konteyner için çalışmaya devam eder.
-3. **Reddedilirse kazanç toplayıcı belirtecini değiştirin.** app.traffmonetizer.com'dan kopyaladığımız belirteç yeni API'den `401 Unauthorized` aldı; yeni panodan alınan yeni bir belirteç hemen çalıştı. CashPilotClub Traffmonetizer belirtecinizin reddedildiğini bildirirse [app.traffmonetizer.io](https://app.traffmonetizer.io) adresinde oturum açın, kurulumun 2. adımındaki gibi `authToken` değerini kopyalayın ve **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altına yapıştırın.
+3. **Reddedilirse kazanç toplayıcı jetonunu değiştirin.** Eski panodan kopyaladığımız jeton yeni API'den `401 Unauthorized` aldı, yeni panodan alınan yeni bir jeton ise hemen çalıştı. CashPilotClub Traffmonetizer jetonunuzun reddedildiğini bildirirse Traffmonetizer panonuzda oturum açın, kurulumun 2. adımındaki gibi `authToken` değerini kopyalayın ve **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altına yapıştırın.
 
-Hesap, bakiye ve cihazlar değişmeden taşındı. Eski referans bağlantılarınız eski alan adıyla çalışmayı bırakır; `https://traffmonetizer.io/?aff=<your code>` aynı şekilde çalışır.
+Hesap, bakiye ve cihazlar değişmeden taşındı. Eski alan adındaki yönlendirme bağlantıları çalışmaz oldu. Kendi Traffmonetizer yönlendirme bağlantınızı paylaşıyorsanız `?aff=<your code>` kısmınızı koruyun ve yalnızca alan adını güncel olanla, aşağıdaki kayıt bağlantısındaki alan adıyla değiştirin.
 
 ## Gereksinimler { #requirements }
 
@@ -62,7 +62,7 @@ Hesap, bakiye ve cihazlar değişmeden taşındı. Eski referans bağlantıları
 
 ### 2. Kimlik bilgilerinizi alın { #2-get-your-credentials }
 
-[app.traffmonetizer.io](https://app.traffmonetizer.io) adresinde oturum açın, F12'ye basın, **Application → Local Storage → https://app.traffmonetizer.io** yolunu açın ve `authToken` değerini kopyalayın. CashPilotClub'ın kazanç toplayıcısı aynı belirteci **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altında kullanır.
+Traffmonetizer panonuzda oturum açın, F12'ye basın, **Application → Local Storage → Traffmonetizer panosu girdisi** yolunu açın ve `authToken` değerini kopyalayın. CashPilotClub'ın kazanç toplayıcısı aynı jetonu **Settings → Earnings collection** (Ayarlar → Kazanç toplama) altında kullanır.
 
 ### 3. CashPilotClub ile dağıtın { #3-deploy-with-cashpilot }
 
@@ -77,5 +77,12 @@ Konut IP'si olan bir worker seçin. CashPilotClub web arayüzünde **Catalog** (
 
 | Değişken | Etiket | Gerekli | Gizli | Açıklama |
 |----------|-------|:--------:|:------:|-------------|
-| `TRAFFMONETIZER_TOKEN` | Token | Evet | Evet | Tarayıcınızın app.traffmonetizer.io Local Storage alanındaki `authToken` değeri |
+| `TRAFFMONETIZER_TOKEN` | Token | Evet | Evet | Tarayıcınızın güncel panodaki Local Storage alanında bulunan `authToken` değeri |
 | `TRAFFMONETIZER_DEVICE_NAME` | Device name | Hayır | Hayır | Cihaz yönetimi için panoda gösterilen ad (varsayılan: `cashpilot-{hostname}`) |
+| `HOME` | Data folder | Hayır | Hayır | Ajanın cihaz kimliğini veri biriminin içinde tuttuğu yer. Olduğu gibi bırakın (varsayılan: `/var/lib/tm`) |
+
+### Cihaz kimliği { #device-id }
+
+Ajan cihaz kimliğini `$HOME/.config/traffmonetizer/cli_device_ids.json` içinde tutar. CashPilotClub, Traffmonetizer'ın kendi [Docker Hub sayfasının](https://hub.docker.com/r/traffmonetizer/cli_v2) yaptığı gibi `HOME=/var/lib/tm` ayarlar ve `traffmonetizer-data` birimini oraya bağlar; böylece cihaz, imaj güncellemelerinde ve yeniden dağıtımlarda kimliğini korur. Bir worker üzerindeki her ek kopya kendi birimini (`traffmonetizer-data-2`, `-3`, ...) ve kendi cihaz kimliğini alır. Bir kopyayı kaldırmak birimini de kaldırır.
+
+Birim var olmadan önce dağıtılan kopyalar kimliği konteynerin kendisinde tutuyordu, bu yüzden her güncelleme yeni bir cihaz kaydediyordu. Yükseltmeden sonraki ilk yeniden dağıtım birimleri oluşturur ve her kopya bir kez yeni cihaz olarak kaydolur. Bundan sonra kimliğini korur. Düzenli bir liste istiyorsanız eski çevrimdışı cihazları Traffmonetizer panosundan kaldırın.
