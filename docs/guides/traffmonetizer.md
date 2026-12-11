@@ -28,7 +28,7 @@ Traffmonetizer lets you monetize your internet traffic by sharing bandwidth with
 
 Minimum $10. PayPal is no longer offered. Save one payout method in the profile first: USDT on Solana or TON (lowest fees), Arbitrum (low fees) or Tron TRC20 (high network fees), or a bank transfer from $1,000. The first address you save applies at once; changing it later needs an email confirmation. The dashboard may ask for a messenger contact (WhatsApp, Telegram or Skype) before the first withdrawal. A request pays whole dollars and the cents stay in the balance.
 
-## Traffmonetizer domain move (November 2026) { #domain-move-to-traffmonetizerio-november-2026 }
+## Domain move (November 2026) { #domain-move-to-traffmonetizerio-november-2026 }
 
 On 2 November 2026 the old domain stopped resolving: the registrar put the domain on hold. Traffmonetizer moved the website, the dashboard and the API to a new domain, announced it by email on 3 November, and published a new `traffmonetizer/cli_v2` image the same day. Containers on the older image keep logging `Status: [any ip] - disconnected` and earn nothing.
 
