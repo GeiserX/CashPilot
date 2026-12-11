@@ -28,16 +28,54 @@ verify_attestation() {
   fi
 }
 
-# Retry up to about a minute for transient registry or transparency-log hiccups.
-# Just-pushed bundles are verified directly via SIGNATURE_BUNDLE / ATTESTATION_BUNDLE
-# so verification does not wait on Docker Hub's eventually-consistent referrers API.
+# Retry up to $1 intervals (default 10 s each) for transient registry or
+# transparency-log hiccups. Just-pushed bundles use the ~1 min fast path;
+# the referrers fallback (resumed runs) uses ~2 min.
 eventually() {
+  local tries="$1"
+  shift
   local _
-  for _ in 1 2 3 4 5 6; do
+  for _ in $(seq "$tries"); do
     if "$@" > /dev/null 2>&1; then return 0; fi
     sleep "${VERIFY_RETRY_SECONDS:-10}"
   done
   "$@" > /dev/null
+}
+
+sign_image() {
+  local max_attempts="${SIGN_MAX_ATTEMPTS:-3}"
+  local -a delays
+  read -ra delays <<< "${SIGN_RETRY_DELAYS:-15 45}"
+  local bundle="$RUNNER_TEMP/cosign-signature-${DIGEST#sha256:}.sigstore.json"
+  local attempt delay idx
+  for attempt in $(seq "$max_attempts"); do
+    if (( attempt > 1 )); then
+      idx=$((attempt - 2))
+      if (( ${#delays[@]} == 0 )); then
+        delay=0
+      elif (( idx < ${#delays[@]} )); then
+        delay="${delays[$idx]}"
+      else
+        delay="${delays[$((${#delays[@]} - 1))]}"
+      fi
+      if [[ "$delay" != "0" ]]; then
+        sleep "$delay"
+      fi
+      # Re-check the registry before retrying so we do not double-sign if the
+      # earlier attempt actually landed before returning an error.
+      if SIGNATURE_BUNDLE="" verify_signature "$signer" > /dev/null 2>&1; then
+        rm -f "$bundle"
+        return 0
+      fi
+    fi
+    rm -f "$bundle"
+    if cosign sign --yes --bundle "$bundle" "$ref"; then
+      echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
+      return 0
+    fi
+    rm -f "$bundle"
+  done
+  return 1
 }
 
 case "$1" in
@@ -50,14 +88,63 @@ case "$1" in
       echo "attest=$attest"
     } >> "$GITHUB_OUTPUT"
     ;;
+  sign)
+    sign_image
+    ;;
+  check-attest)
+    if [[ -n "${RETRY_DELAY:-}" && "${RETRY_DELAY}" != "0" ]]; then
+      sleep "$RETRY_DELAY"
+    fi
+    attest=true
+    if ATTESTATION_BUNDLE="" verify_attestation > /dev/null 2>&1; then
+      attest=false
+    fi
+    echo "attest=$attest" >> "$GITHUB_OUTPUT"
+    ;;
   verify)
+    failed=0
+    if [[ "${PLAN_OUTCOME:-}" == "failure" ]]; then
+      echo "::error::signing plan failed (step: plan); skipping verification wait for $ref"
+      failed=1
+    fi
+    if [[ "${SIGN_OUTCOME:-}" == "failure" ]]; then
+      echo "::error::image signing failed after retries (step: sign); skipping verification wait for $ref"
+      failed=1
+    fi
+    if [[ "${ATTEST_OUTCOME:-}" == "failure" ]] \
+      && [[ "${ATTEST_RETRY_2_OUTCOME:-}" != "success" ]] \
+      && [[ "${ATTEST_CHECK_2_NEEDED:-}" != "false" ]] \
+      && [[ "${ATTEST_RETRY_3_OUTCOME:-}" != "success" ]] \
+      && [[ "${ATTEST_CHECK_3_NEEDED:-}" != "false" ]]; then
+      failed_step="attest"
+      if [[ "${ATTEST_RETRY_3_OUTCOME:-}" == "failure" ]]; then
+        failed_step="attest-retry-3"
+      elif [[ "${ATTEST_RETRY_2_OUTCOME:-}" == "failure" ]]; then
+        failed_step="attest-retry-2"
+      fi
+      echo "::error::provenance attestation failed after retries (step: $failed_step); skipping verification wait for $ref"
+      failed=1
+    fi
+    if (( failed )); then
+      exit 1
+    fi
+
+    sig_tries=12
+    if [[ -n "${SIGNATURE_BUNDLE:-}" && -s "$SIGNATURE_BUNDLE" ]]; then
+      sig_tries=6
+    fi
+    att_tries=12
+    if [[ -n "${ATTESTATION_BUNDLE:-}" && -s "$ATTESTATION_BUNDLE" ]]; then
+      att_tries=6
+    fi
+
     status=0
-    eventually verify_signature "$signer" || status=1
+    eventually "$sig_tries" verify_signature "$signer" || status=1
     if verify_signature "$signer-not" > /dev/null 2>&1; then
       echo "::error::cosign accepted a signer that did not sign $ref"
       status=1
     fi
-    eventually verify_attestation || status=1
+    eventually "$att_tries" verify_attestation || status=1
     exit "$status"
     ;;
   *) exit 2 ;;
