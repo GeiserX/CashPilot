@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilot
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->30<!-- /n --> services, and tracks <!-- n:tracked -->30<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->32<!-- /n --> services, and tracks <!-- n:tracked -->31<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
 
 ## Tech Stack
 
@@ -49,9 +49,9 @@ Three long-running containers in `docker-compose.yml`: `cashpilot-ui` (port 8080
 
 ### Adding a New Service
 
-1. Create `services/{category}/{slug}.yml` following `_schema.yml`
+1. Run `python scripts/new_service.py {category} {slug} --name "Name" [--image name:semver@sha256:digest]`. It writes the entry with every required field marked `TODO(scaffold)`, a guide stub and a test stub. Fill every marker, then `python scripts/check_catalog_intake.py`: CI fails a new entry with a floating or `:latest` image, a referral programme but no code, or no `terms` block with its VM verdict
 2. **Include a `cashout` section** in the YAML — every service must define how users can cash out (API endpoint, redirect URL, or manual instructions). This is mandatory.
-3. Write `docs/guides/{slug}.md` (`scripts/new_service_stub.py {slug}` drafts it), then run `scripts/generate_readme_tables.py` and `scripts/sync_docs_nav.py`: they regenerate the README lists, every service count in the docs, and the guide nav
+3. Redraw the guide stub from the filled entry with `scripts/new_service_stub.py {slug} --force` first (it replaces the whole file), then write `docs/guides/{slug}.md` on top of it, then run `scripts/generate_readme_tables.py` and `scripts/sync_docs_nav.py`: they regenerate the README lists, every service count in the docs, and the guide nav
 4. Add a collector in `app/collectors/{slug}.py` and register it in `__init__.py`
 5. Submit a PR (one service per PR)
 
@@ -82,11 +82,11 @@ cashpilot/
       js/app.js         # Vanilla JS, CP namespace, Chart.js, wizard state machine
   services/             # YAML service definitions (SINGLE SOURCE OF TRUTH)
     _schema.yml         # Schema documentation
-    bandwidth/          # <!-- n:bandwidth -->18<!-- /n --> live services (honeygain, earnapp, etc.)
-    depin/              # <!-- n:depin -->16<!-- /n --> live services (grass, teneo, nodepay, etc.)
+    bandwidth/          # <!-- n:bandwidth -->19<!-- /n --> live services (honeygain, earnapp, etc.)
+    depin/              # <!-- n:depin -->17<!-- /n --> live services (grass, teneo, nodepay, etc.)
     storage/            # <!-- n:storage -->3<!-- /n --> live services (storj, sia-hostd)
     compute/            # <!-- n:compute -->7<!-- /n --> live services (vast-ai, salad, nosana, golem, etc.)
-    mining/             # <!-- n:mining -->18<!-- /n --> live services (xmrig, unmineable, kryptex-pearl, etc.)
+    mining/             # <!-- n:mining -->19<!-- /n --> live services (xmrig, unmineable, kryptex-pearl, etc.)
   docs/guides/          # Per-service setup guides (manually maintained)
   unraid/               # Unraid-specific deployment templates
   Dockerfile            # UI image: multi-stage python:3.15-alpine, su-exec, non-root
@@ -104,7 +104,7 @@ cashpilot/
 - **Container naming:** All managed containers are `cashpilot-{slug}` with labels `cashpilot.managed=true` and `cashpilot.service={slug}`.
 - **Data directory:** `/data` volume holds SQLite DB and persistent config. Never write outside `/data` at runtime.
 - **Credentials:** Encrypted at rest with Fernet using a key at `/data/.fernet_key`, auto-generated when absent and overridable via `CASHPILOT_ENCRYPTION_KEY_FILE` (wins over everything, never falls back) and `CASHPILOT_ENCRYPTION_KEY` (the data file wins over it; the env key is used when no key file exists and is never persisted). Startup refuses a key that decrypts none of the stored credentials (`verify_encryption_key_matches`, override `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS`). Earner secrets reach the container through `app/secret_env.py` when the worker runs with `CASHPILOT_EARNER_SECRETS=file`. This is NOT `CASHPILOT_SECRET_KEY`, which signs sessions (`/data/.secret_key`).
-- **README lists and doc counts are generated.** Never type a service count by hand: write `<!-- n:docker -->30<!-- /n -->` and `scripts/generate_readme_tables.py` fills it in (CI runs it with `--check`).
+- **README lists and doc counts are generated.** Never type a service count by hand: write `<!-- n:docker -->32<!-- /n -->` and `scripts/generate_readme_tables.py` fills it in (CI runs it with `--check`).
 
 ## UI + Worker Architecture
 
@@ -218,6 +218,8 @@ filtered on `service` silently matched nothing in production. Use
 ### `release.yml` — Auto Release
 
 Runs once a day (03:17 UTC), not on each merge, and releases everything merged since the last tag in one version. It ends early when nothing a release is built from changed (`app/`, `services/`, `tunnel/`, `Dockerfile*`, `entrypoint.sh`, `pyproject.toml`, `uv.lock`). An urgent fix does not wait for the daily run: `gh workflow run release.yml` releases `main` as it is. Chooses the version bump from conventional-commit markers since the last tag — **major** on a `BREAKING CHANGE` footer or `type!:` subject, **minor** on `feat:`, else **patch** — then creates an annotated git tag + GitHub Release.
+
+Type a commit that fixes a security problem `security:` (or `security(scope):`; `fix(security):` does not count). Its release notes then carry a `### Security` section, and the dashboard shows that release's update banner at once, also inside the week a dismissal pauses it and also for a patch in the running series (`app/update_check.py`). Any other release shows at most once a week after a dismissal.
 
 The release also renders CHANGELOG.md from commit subjects with git-cliff (`cliff.toml`) and pushes it to `main`. The commit title is the changelog entry, and the changelog drops the `(scope)`, so the description must name the component on its own. Never edit CHANGELOG.md by hand and never add `changelog.d/` fragments: nothing reads them.
 

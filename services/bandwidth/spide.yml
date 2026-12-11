@@ -106,7 +106,7 @@ rating:
     kind: terms
     source: https://www.spide.network/terms-of-use.html
     checked_on: "2026-12-03"
-  - text: Spide’s terms identify the operator only as Spide.network.
+  - text: "The terms identify the operator only by its domain name, with no company name."
     criterion: longevity
     kind: terms
     source: https://www.spide.network/terms-of-use.html
@@ -138,3 +138,8 @@ rating:
     kind: terms
     source: https://www.spide.network/terms-of-use.html
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

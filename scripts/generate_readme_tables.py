@@ -178,7 +178,12 @@ def counts() -> dict[str, int]:
 
     run = _selected(DOCKER) + [s for s in mining if _is_dockerable(s)]
     out["pinned"] = sum(_is_pinned(s["docker"]["image"]) for s in run)
+    # The README says how many of them are pinned by digest, which a version
+    # tag is not: a tag can be moved to other code, a digest cannot.
+    out["digest_pinned"] = sum("@sha256:" in s["docker"]["image"] for s in run)
     out["noproxy"] = sum(proxies.refusal(s) is not None for s in run)
+    # How many category groups the live earners fall into, for the README.
+    out["groups"] = len({s.get("category") for s in live})
     for category in CATEGORIES:
         out[category] = sum(s.get("category") == category for s in live)
     return out

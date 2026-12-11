@@ -1431,6 +1431,10 @@
     "text": "Копію через проксі зупинено.",
     "source": "af37637b5585"
   },
+  "api.proxy_import.send_text": {
+    "text": "Надішліть список як JSON із полем \"text\".",
+    "source": "cd7c7a5cac55"
+  },
   "api.proxy_reached_cap": {
     "text": "Цей проксі досяг свого ліміту",
     "source": "7196fa5008fe"
@@ -1635,6 +1639,10 @@
     "text": "{slug} досі працює на {names}. Видаліть його там.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Це недійсний ключ підтримки. Вставте отриманий ключ повністю.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Умови {name} забороняють запускати його в Docker, у віртуальній машині чи на хостингу, тож CashPilot не запускає його через проксі.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1684,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "{name} передає свій трафік через UDP, який проксі SOCKS5 чи HTTP не пропускає. Натомість використайте вихідний вузол Tailscale.",
-    "source": "a29d1e7f242c"
+    "text": "{name} передає свій трафік через UDP, який проксі SOCKS5 чи HTTP не пропускає. Натомість використайте вихідний вузол Tailscale або WireGuard VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Невідома архітектура «{value}»: використовуйте одну з {families}",
@@ -1742,6 +1750,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Будь-хто, хто бачить сід-фразу, може витрачати кошти з цього гаманця. Введіть пароль, щоб її побачити.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "{proxy} уже має цей файл WireGuard. Один файл — це один тунель, і два проксі з ним вибивали б один одного. Завантажте для цього проксі інший файл у вашого VPN-провайдера.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "Цей проксі має копії, і їхні тунелі використовують його поточний файл WireGuard, доки кожна не перезапуститься. Видаліть його копії, перш ніж дати йому новий файл або інший тип, або додайте новий файл як новий проксі. Нову назву чи інші налаштування можна зберегти зараз.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "{name} не може працювати через {proxy}: один файл WireGuard — це один тунель, і цей тунель уже використовується деінде, або {name} потрібен власний тунель. Додайте для нього другий проксі WireGuard з іншим файлом від вашого VPN-провайдера.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Цей проксі не може стати VPN WireGuard: його копії працюють у кількох тунелях, а один файл WireGuard — це один тунель. Видаліть копії, доки вони не будуть на одній машині й жодна не працюватиме окремо, або додайте новий проксі WireGuard.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "Цей VPN має копії, тому тест запустив би другий тунель із тим самим файлом WireGuard, а VPN-сервер тримає лише один: копії втратили б з'єднання. Рядок кожної копії показує вихід, який вона отримує.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "Триває тест цього VPN. Спробуйте ще раз, коли він завершиться: ще один тунель зараз використовував би той самий файл WireGuard, а VPN-сервер тримає лише один.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Воркер відповів без резервної копії.",
@@ -1851,6 +1883,10 @@
     "text": "Цей воркер застарий, щоб запускати сервіс більше одного разу. Спершу оновіть воркер.",
     "source": "b9fabe787de5"
   },
+  "api.worker_too_old_wireguard": {
+    "text": "Цей воркер застарий для WireGuard VPN. Спершу оновіть його до останньої версії.",
+    "source": "ba80e9654e49"
+  },
   "api.worker_url_has_no_host": {
     "text": "В URL воркера немає хоста",
     "source": "5363fd27a9e2"
@@ -1875,6 +1911,50 @@
     "text": "URL воркера вказує на loopback/link-local/невизначену адресу",
     "source": "3ee058d1ac72"
   },
+  "apidocs.body": {
+    "text": "Тіло запиту",
+    "source": "a9b31e3716c0"
+  },
+  "apidocs.count": {
+    "text": "{count, plural, one {# операція.} few {# операції.} many {# операцій.} other {# операції.}}",
+    "source": "a54fa14d8965"
+  },
+  "apidocs.download": {
+    "text": "Завантажити openapi.json",
+    "source": "f34c42f9a657"
+  },
+  "apidocs.fetch": {
+    "text": "Скрипти й агенти отримують ту саму схему з адміністративним API-ключем:",
+    "source": "20fe6ab8d95d"
+  },
+  "apidocs.group.pages": {
+    "text": "Сторінки та вхід",
+    "source": "eced04ecad5a"
+  },
+  "apidocs.heading": {
+    "text": "Довідник API",
+    "source": "484ee9bb6e51"
+  },
+  "apidocs.index_aria": {
+    "text": "Групи ендпоінтів",
+    "source": "78a648d86e3d"
+  },
+  "apidocs.lede": {
+    "text": "Усі ендпоінти, на які відповідає цей сервер CashPilotClub, прочитані з його схеми OpenAPI. Відкрити цю сторінку та схему можуть лише власник і адміністративний API-ключ.",
+    "source": "0f91470bb2b5"
+  },
+  "apidocs.params": {
+    "text": "Параметри",
+    "source": "e68b36b17cbd"
+  },
+  "apidocs.required": {
+    "text": "обов'язково",
+    "source": "d0a3630555bb"
+  },
+  "apidocs.title": {
+    "text": "Довідник API - CashPilotClub",
+    "source": "9fd56e449b96"
+  },
   "app.api.deploy_anyway": {
     "text": "Усе одно розгорнути?",
     "source": "816a7b90cc85"
@@ -1886,6 +1966,18 @@
   "app.api.network_error": {
     "text": "Помилка мережі — чи працює сервер?",
     "source": "6b2c8bc4f145"
+  },
+  "app.ask.delete": {
+    "text": "Видалити",
+    "source": "e2d0a54968ea"
+  },
+  "app.ask.ok": {
+    "text": "OK",
+    "source": "565339bc4d33"
+  },
+  "app.ask.type_label": {
+    "text": "Для підтвердження введіть {name}",
+    "source": "7051305c311e"
   },
   "app.attn.boxes": {
     "text": "Машини",
@@ -2110,6 +2202,10 @@
   "app.banner.update": {
     "text": "Доступна версія CashPilot {latest} — у вас запущено {current}.",
     "source": "01ecf4f8c665"
+  },
+  "app.banner.update_security": {
+    "text": "CashPilotClub {version} виправляє проблему безпеки. У вас {current}.",
+    "source": "ed5f18e0a423"
   },
   "app.bell.add_to_account": {
     "text": "Додати до акаунта",
@@ -3150,10 +3246,6 @@
   "app.detail.payout_value": {
     "text": "{methods} (мін. {min})",
     "source": "d4f887d9d0c7"
-  },
-  "app.detail.provider_dashboard": {
-    "text": "Панель провайдера",
-    "source": "42638bec8a54"
   },
   "app.detail.remove_box": {
     "text": "Видалити з цієї машини",
@@ -4299,6 +4391,10 @@
     "text": "Використовуються кешовані курси {currency} — останнє оновлення не вдалося, тому перераховані суми можуть бути застарілими.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "перевірено {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">джерело</a>, перевірено {date}",
     "source": "5b1efa632ea7"
@@ -4572,8 +4668,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Йому потрібен UDP, тож передавати його трафік може лише вихідний вузол Tailscale. Проксі SOCKS5 чи HTTP цього не може.",
-    "source": "104b6eac7d93"
+    "text": "Йому потрібен UDP, тож передавати його трафік може лише вихідний вузол Tailscale або WireGuard VPN. Проксі SOCKS5 чи HTTP цього не може.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "через проксі",
@@ -5235,6 +5331,30 @@
     "text": "Введіть пароль, щоб продовжити.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Не вдалося прочитати ключ підтримки: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Прихильник — дякуємо!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Прихильник — дякуємо, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Ключ видалено.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Ключ збережено. Дякуємо за підтримку.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Збережений ключ недійсний. Вставте його знову або видаліть.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {не вдалося перезапустити: {error}} stop {не вдалося зупинити: {error}} start {не вдалося запустити: {error}} other {не вдалося виконати {action}: {error}}}",
     "source": "721ae9495264"
@@ -5675,10 +5795,6 @@
     "text": "Наведені вище облікові дані запускають сервіс. Щоб також бачити його <strong>баланс</strong> на панелі, після розгортання додайте облікові дані для відстеження заробітку в <a {attrs}>«Налаштування» → «Збирання заробітку»</a>. Це необов'язково — сервіс заробляє в будь-якому разі.",
     "source": "f8762bd4a0c2"
   },
-  "app.wiz.dashboard": {
-    "text": "Панель",
-    "source": "67b696468610"
-  },
   "app.wiz.deploy_name": {
     "text": "Розгорнути {name}",
     "source": "a004503a50fe"
@@ -5880,8 +5996,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "Уже маєте акаунт? <a href=\"/login\">Увійти</a>",
-    "source": "e625f802c68e"
+    "text": "Уже маєте акаунт? <a href=\"{base}/login\">Увійти</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Увійдіть у свій екземпляр CashPilot",
@@ -7292,8 +7408,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Тип має бути socks5, http або tailscale",
-    "source": "8b3fd9a59e1b"
+    "text": "Тип має бути socks5, http, tailscale або wireguard",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "Вставте файл WireGuard від вашого VPN-провайдера або виберіть його в полі «Або виберіть файл .conf».",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "CashPilotClub не може відрізнити хост від імені користувача в цьому рядку. Запишіть його як URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Хост не є ні іменем хоста, ні адресою IPv4.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Виберіть SOCKS5 або HTTP як тип для рядків, де його не вказано.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Проксі https:// не підтримується. Використайте адресу SOCKS5 або HTTP провайдера.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Адреси IPv6 не підтримуються, бо тунель працює на IPv4. Використайте адресу IPv4 або ім'я хоста провайдера.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Порт не знайдено. Запишіть рядок як host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "У цьому рядку є пароль, але немає імені користувача.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Адреса проксі закінчується портом: після нього не має бути шляху, запиту чи фрагмента.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "SOCKS4 не підтримується. Використайте адресу SOCKS5 провайдера.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Список задовгий. Вставляйте щонайбільше {n} символів за раз.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "У списку понад {n} проксі. Додавайте щонайбільше {n} за раз.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Невідомий тип проксі. Використайте socks5://, socks5h:// або http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "CashPilotClub не може прочитати цей рядок. Використайте host:port, host:port:user:password, user:password@host:port або URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "Інша зміна тунелю цього проксі почалася {leftover} с тому й, можливо, ще виконується. Спробуйте ще раз за кілька хвилин.",
@@ -7651,9 +7823,81 @@
     "text": "app/themes.json: типова тема має бути однією з тем, а id мають бути унікальними",
     "source": "15a7b35c2e44"
   },
+  "err.update_check.no_release_list_reply": {
+    "text": "у відповіді немає списку релізів",
+    "source": "2681a7c1d6f4"
+  },
   "err.update_check.no_release_tag_reply": {
     "text": "у відповіді немає тегу випуску",
     "source": "ad97e8480d94"
+  },
+  "err.vpn_config.bad_address": {
+    "text": "У рядку Address указано адресу, яку ніщо не може використати (loopback, link-local, multicast або broadcast). Використайте файл, який дав вам VPN-провайдер.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Рядок Endpoint має містити ім'я хоста або адресу IPv4, потім двокрапку і порт від 1 до 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "PersistentKeepalive має бути off або кількістю секунд від 0 до 600.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "{key} не є ключем WireGuard. Ключ — це 44 символи base64, що закінчуються на =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Рядок {line} не є ні назвою секції, ні рядком виду Key = value.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "MTU має бути числом від 1280 до 1500.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "Вставте файл WireGuard або виберіть його в полі «Або виберіть файл .conf».",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "Endpoint — це адреса IPv6. Тунель працює на IPv4: попросіть VPN-провайдера дати файл, де endpoint — адреса IPv4 або ім'я хоста.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "У рядку Address немає адреси IPv4. Тунель працює на IPv4: попросіть VPN-провайдера дати файл із такою адресою.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "AllowedIPs має спрямовувати весь трафік через тунель (0.0.0.0/0). Цей файл спрямовує лише частину трафіку, тож застосунок для заробітку може вийти в мережу через ваше власне з'єднання.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Файл має містити рівно одну секцію [Interface].",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Файл має містити рівно одну секцію [Peer]. Виберіть один сервер у застосунку VPN-провайдера і завантажте його файл.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "{key} запускає команду на воркері. CashPilotClub не запускає команд із VPN-файлу: видаліть рядок {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "CashPilotClub сам задає {key}: видаліть рядок {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Файл більший за {n} байтів. Файл WireGuard значно менший за 1 KB: перевірте, чи ви вибрали правильний файл.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "Рядок {line} містить ключ, якого CashPilotClub не знає, тож він не вгадує, що цей ключ робить. Видаліть рядок або попросіть VPN-провайдера дати звичайний файл WireGuard.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "Рядок {line} називає секцію, якої у WireGuard немає. Дозволено лише [Interface] і [Peer].",
+    "source": "30c18b92d46f"
   },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Це розгортання нічого не монтує в {folder}, де вузол зберігає свій гаманець. Нічого не розгорнуто.",
@@ -7790,6 +8034,10 @@
   "fleet.add.title": {
     "text": "Додати машину",
     "source": "a4ebd0524e22"
+  },
+  "fleet.add.via_prefix_html": {
+    "text": "Цю сторінку відкрито під префіксом шляху проксі, наприклад на бічній панелі Home Assistant, і воркер не може використати цю адресу. Вкажіть у <code>CASHPILOT_UI_URL</code> адресу цього сервера в локальній мережі або Tailscale і власний порт панелі, і зробіть цей порт доступним. У Home Assistant відкрийте його на вкладці «Конфігурація» доповнення. Інсталяція через Docker Compose типово слухає лише 127.0.0.1, тому спершу задайте <code>CASHPILOT_BIND_ADDR</code> (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">як</a>).",
+    "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
     "text": "Комп'ютер із CashPilot Desktop",
@@ -9379,6 +9627,14 @@
     "text": "Вихідний вузол Tailscale",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Один проксі — це один VPN-сервер. CashPilotClub сам читає файл і ніколи не виконує його команд: файл із PostUp чи іншим хуком відхиляється, як і файл, що спрямовує через VPN лише частину трафіку.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Хост",
     "source": "4a823118b9ba"
@@ -9390,6 +9646,10 @@
   "fleet.proxy.kept_login": {
     "text": "якщо порожньо, зберігається, якщо не змінено сервер входу",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "якщо порожньо, зберігається; новий файл його замінює",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Тип",
@@ -9403,9 +9663,17 @@
     "text": "Передає TCP і UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Передає TCP і UDP, зашифровані до VPN-сервера.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Вихідний вузол Tailscale",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Сервер входу",
@@ -9538,6 +9806,130 @@
   "fleet.proxy.user_stored": {
     "text": "Користувача збережено.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 через VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Збережено: сервер {endpoint}, адреса в тунелі {address}, резолвер {dns}, MTU {mtu}, ключ сервера {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "Файл WireGuard",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "Вставте файл .conf, який VPN-провайдер дає вам для одного сервера, або виберіть його нижче. Він зберігається зашифрованим і більше ніколи не показується.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "Файл WireGuard збережено.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "Або виберіть файл .conf",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Додати # проксі} few {Додати # проксі} many {Додати # проксі} other {Додати # проксі}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {Додано # проксі} few {Додано # проксі} many {Додано # проксі} other {Додано # проксі}}. Перевірте кожен, перш ніж запускати через нього копії.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Вставити список",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Перевірити список",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Перевірка",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Тип",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Тип для рядків без типу",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Збігається з рядком {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Уже додано як {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "Або прочитати з файлу",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Один проксі на рядок: URL socks5://, socks5h:// або http://, user:password@host:port, host:port, host:port:user:password, user:password:host:port або хост, порт, користувач і пароль, розділені комами чи табуляцією. Рядки, що починаються з #, пропускаються.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "Вставте список, який дав вам продавець проксі, або proxies.txt з іншого інструмента. CashPilotClub спершу перевіряє кожен рядок і нічого не додає, доки ви не підтвердите.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "немає",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Нічого додавати",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Назва",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Кожен проксі отримує цю назву з номером: isp 1, isp 2. Якщо поле порожнє, кожен називається за своїм хостом і портом.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Готово",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Користувачі й паролі зберігаються зашифрованими і більше ніколи не показуються.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "задано",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Для кожного проксі у списку",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "Готово: {ok}, уже є: {dup}, треба виправити: {bad}.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Деякі сервіси забороняють проксі та VPN у своїх умовах. CashPilotClub відхиляє копії таких сервісів, а для тих, що можуть призупинити ваш акаунт, просить вас прийняти ризик для акаунта.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Проксі",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Додати багато проксі",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Його буде видалено з парку тут, і він перестане надсилати звіти. Сам він не приєднається знову: на тому комп'ютері відкрийте «Налаштування», виберіть «Запускати все тут», а потім «Приєднатися до мого CashPilot».",
@@ -10936,8 +11328,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Посилання реєстрації можуть містити реферальний код, який підтримує CashPilot без витрат для вас. Поруч із кожним реферальним посиланням є звичайне посилання.",
-    "source": "c3767ade47c9"
+    "text": "Посилання реєстрації можуть містити реферальний код, який підтримує CashPilot без витрат для вас.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Оцінка {grade}",
@@ -11184,8 +11576,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Ці сервіси зберігають на диску ідентифікатор вузла, сховище ключів або гаманець, і ніде більше немає їхньої копії. CashPilot відмовляється видаляти ці томи, але не може захистити їх від стертого диска, перевстановленої машини чи <code>docker volume rm</code>. Збережіть копію деінде, а потім позначте кожну машину як таку, що має резервну копію. Сторінка запитає знову, коли том зміниться, і через шість місяців. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Як відновити</a> або <a href=\"/settings#set-restore\">відновити з «Налаштувань»</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Ці сервіси зберігають на диску ідентифікатор вузла, сховище ключів або гаманець, і ніде більше немає їхньої копії. CashPilot відмовляється видаляти ці томи, але не може захистити їх від стертого диска, перевстановленої машини чи <code>docker volume rm</code>. Збережіть копію деінде, а потім позначте кожну машину як таку, що має резервну копію. Сторінка запитає знову, коли том зміниться, і через шість місяців. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Як відновити</a> або <a href=\"{base}/settings#set-restore\">відновити з «Налаштувань»</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "Створіть резервні копії",
@@ -11352,8 +11744,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Податкові інструменти для криптовалют для цих файлів, деякі зі знижкою: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Інструменти та знижки</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Податкові інструменти для криптовалют для цього файлу: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (знижка 10% з кодом <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (знижка 10% з кодом <code>G962413</code>) та <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">інші</a>. Реферальні посилання: CashPilotClub отримує комісію з платних тарифів, без додаткових витрат для вас.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Кожен сервіс у каталозі, машини, на яких він працює, і адреса, на яку він платить. <em>Працює на</em> береться з власного звіту кожної машини, а не з того, що CashPilot колись розгорнув. Адреси читаються зі специфікації, з якою кожну машину <em>справді розгорнуто</em>, або із запущеного контейнера, якщо адресу задано всередині нього, тож тут ви бачите те, що ваші машини справді використовують. Сервіси, які ви не розгорнули, згорнуто внизу: дізнатися, що сервісу потрібен гаманець, слід <em>до</em> його розгортання.",
@@ -11667,6 +12059,10 @@
     "text": "ім'я користувача",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "Файл WireGuard",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "бар'єр LAN на цьому хості неповний, тож вузол залишається зупиненим, доки воркер його не відновить",
     "source": "c1feb875836a"
@@ -11851,6 +12247,10 @@
     "text": "Два воркери називаються {name}. Перейменуйте один із них, щоб Secure VM могла визначити, який комп'ютер є її хостом.",
     "source": "34e8f02bdb7d"
   },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Secure VM не може підключитися до UI через Home Assistant. Відкрийте CashPilotClub за його власною адресою (типово порт 8080), щоб отримати команду встановлення.",
+    "source": "f24202e6b001"
+  },
   "secure_vm.docs": {
     "text": "Як працює Secure VM",
     "source": "32dc3fc87f22"
@@ -11943,13 +12343,13 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Звичайне посилання",
-    "source": "c2c166d3b1f9"
+  "settings.about.api_link": {
+    "text": "Довідник API",
+    "source": "484ee9bb6e51"
   },
-  "service_detail.plain_link_title": {
-    "text": "Відкрити сайт постачальника без реферального коду",
-    "source": "799ad0268d41"
+  "settings.about.api_note": {
+    "text": "Усі ендпоінти та схема OpenAPI, яку скрипти отримують з адміністративним API-ключем.",
+    "source": "830804355239"
   },
   "settings.about.learn": {
     "text": "Докладніше: що робить кнопка оновлення",
@@ -11962,6 +12362,30 @@
   "settings.about.sum": {
     "text": "Версія, яку запущено на кожному сервері, і кнопка, що оновлює її за вас.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Подобається CashPilotClub? Підтримайте проєкт через <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> або <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Якщо ви підтримуєте CashPilotClub, вставте сюди отриманий ключ. Він лише додає на цю сторінку знак подяки. Нічого в CashPilotClub не закрито без нього, і цей сервер перевіряє його офлайн.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ваш ключ",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Видалити ключ",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "Зберегти ключ",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Ключ підтримки",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Про програму й оновлення",
@@ -12524,8 +12948,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Переходите з money4band, CashFactory або InternetIncome? <a href=\"/import\">Перенесіть свої налаштування</a>, а не вводьте їх знову.",
-    "source": "88f175d3c7cf"
+    "text": "Переходите з money4band, CashFactory або InternetIncome? <a href=\"{base}/import\">Перенесіть свої налаштування</a>, а не вводьте їх знову.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Виберіть одну або кілька. На наступному кроці буде перелічено відповідні сервіси.",
@@ -12956,8 +13380,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Цей сервіс передає свій трафік через UDP, який проксі SOCKS5 чи HTTP не пропускає. Натомість використайте вихідний вузол Tailscale.",
-    "source": "b6571eb4920c"
+    "text": "Цей сервіс передає свій трафік через UDP, який проксі SOCKS5 чи HTTP не пропускає. Натомість використайте вихідний вузол Tailscale або WireGuard VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Том копії через проксі має бути її власним (з назвою …-p{proxy_id}), ніколи не томом прямого сервісу",

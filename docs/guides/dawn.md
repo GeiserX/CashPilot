@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [infrastructure.finance/validator-extension](https://infrastructure.finance/validator-extension?code=2QLQV97F)
+> **Website:** [DAWN Validator](https://infrastructure.finance/validator-extension?code=2QLQV97F)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 >
@@ -38,7 +38,7 @@ DAWN runs a validator network that checks bandwidth and coverage for the AI infr
 
 ### 1. Install the extension and create an account
 
-Install the [DAWN Validator extension](https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp) and create your account in it. When it asks **Do you have any referral code?**, enter `2QLQV97F`. The [DAWN website](https://infrastructure.finance/validator-extension?code=2QLQV97F) does not pass the code on, so type it in the extension.
+Install the DAWN Validator extension from the page linked above and create your account in it. When it asks **Do you have any referral code?**, enter `2QLQV97F`. The [DAWN website](https://infrastructure.finance/validator-extension?code=2QLQV97F) does not pass the code on, so type it in the extension.
 
 <small>Referral code and link: the CashPilot maintainer may earn a commission from it.</small>
 

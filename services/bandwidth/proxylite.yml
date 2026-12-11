@@ -35,7 +35,7 @@ docker:
       label: "User ID"
       required: true
       secret: false
-      description: "Log in at <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → your User ID is shown on the main dashboard page next to your email. Need an account? Sign up with <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+      description: "Sign in to your ProxyLite dashboard → your User ID is shown on the main dashboard page next to your email. Need an account? Sign up with <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
   ports: []
   volumes: []
   command: ""
@@ -127,7 +127,6 @@ rating:
   - text: ProxyLite says companies use the network for surveys. It does not say how it checks those companies.
     criterion: traffic_transparency
     kind: terms
-    source: https://proxylite.ru/?lang=en
     checked_on: "2026-12-03"
   - text: ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account
       details such as date of birth.
@@ -155,5 +154,21 @@ rating:
   - text: ProxyLite’s website dates the service to 2021.
     criterion: longevity
     kind: terms
-    source: https://proxylite.ru/?lang=en
     checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Daily gift: every 24 hours, open the gift for a random prize of coins, referrals or a discount."
+  how: "Open the bonus page, click the gift twice, then press Activate."
+  window: rolling
+  hours: 24
+  claim: dashboard
+  url: https://proxylite.ru/bonus.php
+  source: https://proxylite.ru/bonus.php?lang=en
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: unknown
+    source: https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf
+    clause: "5.13. Воздерживаться от других действий, не предусмотренных настоящим Договором"
+    checked: "2026-12-09"

@@ -66,7 +66,7 @@ async def api_encryption_key_reveal(request: Request) -> JSONResponse:
     deps._require_owner(request)
     password = await _password(
         request,
-        "The key decrypts every credential CashPilot stores. Enter your password to show it.",
+        "The key decrypts every credential CashPilotClub stores. Enter your password to show it.",
     )
     user = await deps.require_step_up(
         request, password, action=step_up.ACTION_REVEAL_ENCRYPTION_KEY, target=AUDIT_TARGET
@@ -83,7 +83,7 @@ async def api_encryption_key_remove_copy(request: Request) -> dict[str, Any]:
     if not database.encryption_key_status()["removable"]:
         raise HTTPException(
             status_code=409,
-            detail="The key file in the data folder is the only copy of a key CashPilot needs, so it was not deleted.",
+            detail="The key file in the data folder is the only copy of a key CashPilotClub needs, so it was not deleted.",
         )
     password = await _password(
         request,

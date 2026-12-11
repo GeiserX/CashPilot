@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [teneo.pro](https://hub.teneo.pro/signup?ref=PSA3BHPJ)
+> **Website:** [Teneo](https://hub.teneo.pro/signup?ref=PSA3BHPJ)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -29,7 +29,7 @@ Teneo Protocol gives AI agents access to the live web through a network of Beaco
 | You, when you sign up with the link or the code | +100 Fragments at signup, then +150 Fragments once you reach 480 Fragments |
 | The person who referred you | 8% of your Fragments, and 2% of the Fragments of the people you refer. Teneo starts this reward once you sign up within 7 days and earn 480 Fragments. |
 
-The bonus never reduces your own earnings. Datacentre machines get no referral bonus. Sources: [Teneo Beacon](https://teneo-protocol.ai/beacon) and the referral page of the [Expedition Hub](https://hub.teneo.pro/quests/referral).
+The bonus never reduces your own earnings. Datacentre machines get no referral bonus. Source: The referral page in Teneo's Expedition Hub.
 
 ## Requirements
 
@@ -42,7 +42,7 @@ The bonus never reduces your own earnings. Datacentre machines get no referral b
 | Minimum storage | None |
 | Supported platforms | Android, iOS (TestFlight), macOS, Windows, Linux |
 
-A machine in a datacentre earns only on hosting providers Teneo has enabled, at half the Fragments, with no points and no referral bonus. A VPN connection never earns. Source: [Beacon CLI](https://teneo-protocol.ai/beacon/cli).
+A machine in a datacentre earns only on hosting providers Teneo has enabled, at half the Fragments, with no points and no referral bonus. A VPN connection never earns. Source: Teneo's Beacon CLI setup guide.
 
 ## Setup Instructions
 
@@ -54,13 +54,13 @@ Open the [Expedition Hub sign-up page](https://hub.teneo.pro/signup?ref=PSA3BHPJ
 
 ### 2. Install the Beacon and sign in
 
-Download the Beacon for your device from [teneo-protocol.ai/beacon](https://teneo-protocol.ai/beacon). Android gets it from Google Play and iOS from TestFlight. macOS gets a DMG, Windows an installer, and Linux DEB or RPM packages. Sign in with the account from step 1, accept the consent screen and go online.
+After creating your account, open **Teneo Beacon** under **Earn** on Teneo's website. Pick your desktop platform under **See all downloads**. Android gets it from Google Play and iOS from TestFlight. macOS gets a DMG, Windows an installer, and Linux DEB or RPM packages. Sign in with the account from step 1, accept the consent screen and go online.
 
-For a Raspberry Pi or a home server, use the [Beacon CLI](https://teneo-protocol.ai/beacon/cli) instead. Run `teneo-beacon`, scan the QR code with your phone while you are signed in at the Hub, and confirm.
+For a Raspberry Pi or a home server, install the Beacon CLI with the [install command in its README](https://github.com/TeneoProtocolAI/teneo-beacon-cli#install) instead. Run `teneo-beacon`, scan the QR code with your phone while you are signed in at the Hub, and confirm.
 
 ### 3. Run it outside CashPilot
 
-CashPilot cannot deploy Teneo Protocol. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. CashPilot does not read Teneo Protocol earnings either, so check your Points and Fragments in the [Expedition Hub](https://hub.teneo.pro).
+CashPilot cannot deploy Teneo Protocol. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. CashPilot does not read Teneo Protocol earnings either, so check your Points and Fragments in your Expedition Hub account.
 
 ### 4. Bind a wallet for the USDC prizes
 

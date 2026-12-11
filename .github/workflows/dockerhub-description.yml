@@ -22,7 +22,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: drumsergio/cashpilot
-          short-description: "Every earner, every box, one view. Self-hosted dashboard for bandwidth, DePIN and mining earners"
+          short-description: "CashPilotClub: self-hosted dashboard for bandwidth, DePIN, GPU and mining earners, LAN-fenced"
 
       - name: Sync worker Docker Hub description
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
@@ -30,4 +30,4 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: drumsergio/cashpilot-worker
-          short-description: "CashPilot worker: starts and watches the earners on one box for the CashPilot dashboard"
+          short-description: "CashPilotClub worker: starts, fences and watches the earners on one box for the dashboard"

@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [honeygain.com](https://dashboard.honeygain.com/ref/SERGIB4014)
+> **Website:** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -48,7 +48,7 @@ Sign up at [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014).
 
 ### 2. Get your credentials
 
-The container logs in with the email and password you use at dashboard.honeygain.com. CashPilot's earnings collector uses the same two, under **Settings → Earnings collection**.
+The container logs in with your Honeygain account email and password. CashPilot's earnings collector uses the same two, under **Settings → Earnings collection**.
 
 ### 3. Deploy with CashPilot
 

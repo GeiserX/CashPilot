@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 163a6b8b48f2
 ---
 # money4band에서 옮겨 오기 { #moving-from-money4band }
 
@@ -86,7 +86,7 @@ money4band에서 끈 앱은 체크되지 않은 상태로 표시됩니다. 꺼�
 
 | money4band 앱 | 이유 |
 |---|---|
-| `proxybase` | money4band는 사용자 id로 ProxyBase의 이전 클라이언트를 실행합니다. CashPilot은 현재 클라이언트를 실행하며, 여기에는 proxybase.org의 Access Token이 필요합니다. |
+| `proxybase` | money4band는 사용자 id로 ProxyBase의 이전 클라이언트를 실행합니다. CashPilot은 현재 클라이언트를 실행하며, 여기에는 ProxyBase 대시보드의 Access Token이 필요합니다. |
 | `urnetwork` | money4band는 세션 토큰을 보관합니다. CashPilot은 이메일과 비밀번호로 URnetwork에 로그인합니다. |
 | `grass` | Grass는 브라우저 확장 프로그램으로 실행됩니다. CashPilot은 Grass 대시보드의 액세스 토큰으로 추적만 합니다. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | CashPilot은 이들을 추적하지만, 배포할 컨테이너가 없습니다. |

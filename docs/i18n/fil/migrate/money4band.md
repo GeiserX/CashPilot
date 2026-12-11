@@ -1,5 +1,5 @@
 ---
-source_hash: 5a764f1d0f5a
+source_hash: 163a6b8b48f2
 ---
 # Paglipat mula sa money4band { #moving-from-money4band }
 
@@ -88,7 +88,7 @@ Nakalista ang mga app na ito pero hindi inililipat:
 
 | App sa money4band | Bakit |
 |---|---|
-| `proxybase` | Pinapatakbo ng money4band ang lumang client ng ProxyBase gamit ang user id. Pinapatakbo ng CashPilot ang kasalukuyan, na nangangailangan ng Access Token mula sa proxybase.org. |
+| `proxybase` | Pinapatakbo ng money4band ang lumang client ng ProxyBase gamit ang user id. Pinapatakbo ng CashPilot ang kasalukuyan, na nangangailangan ng Access Token mula sa dashboard ng ProxyBase. |
 | `urnetwork` | Nagtatago ang money4band ng session token. Sina-sign in ng CashPilot ang URnetwork gamit ang iyong email at password. |
 | `grass` | Tumatakbo ang Grass bilang browser extension. Sinusubaybayan lang ito ng CashPilot, gamit ang access token mula sa dashboard ng Grass. |
 | `gradient`, `dawn`, `teneo`, `titan`, `spide`, `wipter` | Sinusubaybayan ng CashPilot ang mga ito, pero walang container na ide-deploy. |

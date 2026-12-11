@@ -39,7 +39,7 @@ docker:
       label: "Wallet seed phrase"
       required: true
       secret: true
-      description: "BIP-39 seed phrase that controls the host's Siacoin wallet. Generate one with `docker run --rm ghcr.io/siafoundation/hostd seed` and back it up -- it is the ONLY way to reach the earnings"
+      description: "BIP-39 seed phrase that controls the host's Siacoin wallet. CashPilotClub creates it when you deploy and shows it once; an older client asks for it here instead, and you can make one with `docker run --rm ghcr.io/siafoundation/hostd seed`. Back it up -- it is the ONLY way to reach the earnings"
       # Where the seed lives instead of this variable. A client that reads this
       # block never stores the seed and never passes it as a variable: the
       # worker that runs hostd writes it to this file in hostd's own data
@@ -248,3 +248,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/sia-hostd.yml
     checked_on: "2026-11-04"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

@@ -252,6 +252,8 @@ class TestGeneratedCounts:
         assert 0 <= c["pinned"] <= c["docker"]
         assert 0 <= c["noproxy"] <= c["docker"]
         assert 0 < c["collectors_live"] <= c["collectors"]
+        assert 0 < c["digest_pinned"] <= c["pinned"] <= c["docker"]
+        assert c["groups"] == len({s.get("category") for s in gen._live()})
 
     def test_a_collector_for_a_dead_provider_is_not_counted_as_live(self, monkeypatch):
         from app.collectors import COLLECTOR_MAP

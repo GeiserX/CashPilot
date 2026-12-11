@@ -361,8 +361,30 @@ def test_verify_waits_for_bundles_the_registry_shows_late(tmp_path):
     assert _verify(tmp_path, signature_after=3, attestation_after=4) == 0
 
 
+def test_verify_waits_minutes_for_the_referrers_list(tmp_path):
+    """The 2026-12-11 release signed the UI index, but Docker Hub listed the bundles more than a minute later."""
+    assert _verify(tmp_path, signature_after=20, attestation_after=25) == 0
+
+
+def test_verify_waits_for_a_listing_eight_minutes_late(tmp_path):
+    """The second 2026-12-11 run found the provenance 8.5 min after the push; five minutes was too short."""
+    assert _verify(tmp_path, signature_after=80, attestation_after=85) == 0
+
+
+def test_every_signing_job_outlasts_the_verify_wait():
+    """verify can wait 20 min for the signature, then 20 min for the provenance: a 10-minute job dies first."""
+    seen = 0
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text()) or {}).get("jobs", {}).items():
+            if any("sign-image" in str(step.get("uses", "")) for step in job.get("steps") or []):
+                seen += 1
+                timeout = job.get("timeout-minutes")
+                assert timeout is None or timeout >= 45, f"{path.name} {name}: timeout-minutes {timeout}"
+    assert seen >= 5, seen
+
+
 def test_verify_still_fails_when_a_bundle_never_appears(tmp_path):
-    assert _verify(tmp_path, signature_after=99, attestation_after=1) == 1
+    assert _verify(tmp_path, signature_after=999, attestation_after=1) == 1
     for f in tmp_path.glob("*.reads"):
         f.unlink()
-    assert _verify(tmp_path, signature_after=1, attestation_after=99) == 1
+    assert _verify(tmp_path, signature_after=1, attestation_after=999) == 1

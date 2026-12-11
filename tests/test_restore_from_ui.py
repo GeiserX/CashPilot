@@ -2158,7 +2158,7 @@ class TestTheWorkerChecksTheCriticalDeleteApproval:
     def _delete(self, worker, monkeypatch, headers):
         removed = MagicMock(return_value={"container": "cashpilot-mysterium", "deleted_volumes": []})
         monkeypatch.setattr(worker_api.orchestrator, "remove_service", removed)
-        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug: [])
+        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug, *_: [])
         monkeypatch.setattr(worker_api.orchestrator, "copy_identity_digests", lambda slug: {})
         monkeypatch.setattr(worker_api.proxy_tunnel, "remove_all", lambda slug: [])
         resp = worker.client.delete(self.URL, headers={"Authorization": f"Bearer {WORKER_KEY}", **headers})
@@ -4097,7 +4097,7 @@ class TestACriticalDeleteIsBoundToTheVolumesTheOwnerReviewed:
     @pytest.fixture
     def box(self, docker, worker, monkeypatch):
         """A box that runs mysterium on mysterium-data; the copies and tunnels around a removal are not here."""
-        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug: [])
+        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug, *_: [])
         monkeypatch.setattr(worker_api.orchestrator, "copy_identity_digests", lambda slug: {})
         monkeypatch.setattr(worker_api.proxy_tunnel, "remove_all", lambda slug: [])
         monkeypatch.setattr(worker_api.lan_fence, "refresh_outside", lambda: None)
@@ -4221,7 +4221,7 @@ class TestNoCriticalDeleteWithoutTheReviewedSet:
     @pytest.fixture
     def box(self, docker, worker, monkeypatch):
         """A partial restore left under the name: its container mounts the identity volume, its helper too."""
-        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug: [])
+        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug, *_: [])
         monkeypatch.setattr(worker_api.orchestrator, "copy_identity_digests", lambda slug: {})
         monkeypatch.setattr(worker_api.proxy_tunnel, "remove_all", lambda slug: [])
         monkeypatch.setattr(worker_api.lan_fence, "refresh_outside", lambda: None)

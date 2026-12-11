@@ -23,7 +23,7 @@ Step 2a is server authentication only. It is a minor release, and no box is pair
 
     Current workers and Desktop skip the two new lines. A client that pins reads `CASHPILOT_UI_FLEET_URL`, until step 2b moves `CASHPILOT_UI_URL` itself to `https://` (section 7.1).
 - A key file that does not parse closes the fleet port only (section 3.3). The dashboard runs, and the Fleet page says why. `CASHPILOT_FLEET_PORT=off` keeps the port closed.
-- The Android app will send `client_id` = its random install id, from its next release on ([CashPilot-android#148](https://github.com/GeiserX/CashPilot-android/pull/148)). A phone that reported before then keeps its old display name for that one server.
+- The Android app will send `client_id` = its random install id, from its next release on ([CashPilot-android#148](https://github.com/GeiserX/CashPilot-android/pull/148)). A phone that reported before then sends its old name with its install id as `new_client_id`. If the phone authenticates with its own key, the UI moves that worker row to the install id: one worker, same row, key, settings and history. Its reply carries `client_id`, so the phone sees the move and stops sending the old name. A server without this step, or one that cannot move the worker, keeps the old name for that phone.
 
 This page is the single source for the three stacks: the Docker worker and the web UI (Python), CashPilot Desktop (Go) and the Android app (Kotlin). Where it says "must", every stack does exactly that. Where a stack differs, the stack is named.
 

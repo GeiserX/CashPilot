@@ -1,0 +1,282 @@
+name: Trees App
+slug: trees-app
+category: depin
+# beta until the entry has run on our own fleet.
+status: beta
+website: https://www.trees.app
+description: >
+  App-store reviewers report payouts, and we have yet to receive one ourselves.
+  Trees App pays for the internet bandwidth your device shares while its app
+  runs. Its help centre gives $0.10 per GB shared on a desktop. Trees Research
+  Inc. sells that bandwidth to its affiliate Proxidize Ltd, which resells it
+  for market research, price comparison and search-results monitoring, and it
+  funds tree planting from qualifying sharing. There is no Docker image and no
+  Linux client, so CashPilotClub cannot deploy it: you install the Windows,
+  macOS or Android app yourself. Only one device per network (IP address)
+  earns. Payouts go through Tremendous from $5, to PayPal, Cash App, Venmo,
+  prepaid cards, gift cards or, in some regions, a bank account.
+short_description: "Bandwidth sharing app - $0.10/GB on desktop, $5 minimum via Tremendous"
+
+referral:
+  program: true
+  signup_url: "https://api.trees.app/invite/?invite_code=Q73XKFB3"
+  code: "Q73XKFB3"
+  bonus:
+    referrer: "10% of what the referee earns, for life, plus $2 when the referee first cashes out"
+    referee: "$2 sign-up bonus"
+
+# The provider's own terms, read by a person. vm is the VM verdict:
+#   refused    the terms ban virtual machines or virtualisation (quote it)
+#   ambiguous  the wording could mean either (quote it, and raise it in the PR)
+#   allowed    no such ban. A residential-IP rule or "no servers, VPNs or
+#              proxies" is NOT a VM ban.
+# Ambiguous: section 6 names virtual machines, but only as a means "to
+# misrepresent" location, identity, device, traffic or eligibility. It is not a
+# flat ban, and it reads close to refused.
+terms:
+  url: "https://www.trees.app/terms-of-service"
+  checked: "2026-12-09"
+  vm: ambiguous
+  vm_quote: "you will not use VPNs, virtual machines, emulators, device farms, manipulated connections, duplicate accounts, automated tools, or other methods to misrepresent your location, identity, device, traffic, or eligibility"
+
+docker:
+  image: ""
+  platforms: []
+  env: []
+  ports: []
+  volumes: []
+  command: ""
+  network_mode: ""
+
+requirements:
+  # Implied, not stated: the terms ban VPNs and manipulated connections used to
+  # misrepresent location, and name no residential or datacenter rule.
+  residential_ip: true
+  # devices_per_account is left out: the terms allow "more than one device"
+  # under one account but state no number and no "unlimited".
+  # Help centre: "Each device must be on a different network (IP address)".
+  devices_per_ip: 1
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+  # Terms section 6 bans VPNs used "to misrepresent your location", and section
+  # 4 asks users to follow network rules on proxy use. Tied to misrepresentation,
+  # so a risk, not an outright ban.
+  proxy_risk:
+    source: "https://www.trees.app/terms-of-service"
+
+payment:
+  methods: [paypal, bank, giftcard]
+  minimum_payout: "$5"
+  currency: USD
+  frequency: "On request"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 3
+  currency: USD
+  per: "device"
+  notes: >-
+    The help centre gives $0.10 per GB shared on a desktop, and says earnings
+    depend on internet speed and on demand in your area. $3 a month is 30 GB
+    at that rate. The site's llms.txt claims $10-30 a month per device, which
+    needs 100-300 GB a month at the published rate. Not measured on our own
+    fleet. Some Google Play reviewers report more than this ceiling, such as
+    $7 in a month, but their figures may include the $2 sign-up bonus and
+    referral earnings.
+
+cashout:
+  method: redirect
+  dashboard_url: "https://dashboard.trees.app/"
+  min_amount: 5.0
+  currency: USD
+  notes: >-
+    Request the cash-out in the app or on the Balance page at your Trees App dashboard once
+    the balance reaches $5. Trees App reviews the first one by hand, in 1-3 business days;
+    later ones are usually processed at once or within 24 hours. The payout comes as a
+    Tremendous email from "Trees App via Tremendous". Click Redeem and pick PayPal, Cash App,
+    Venmo, a prepaid card, a gift card or, in some regions, a bank transfer. A processing fee
+    applies; it is not fixed, depends on the method and region, and Tremendous shows it before
+    you confirm.
+
+payout:
+  model: internal
+  chain: none
+  notes: "Balance held by Trees Research Inc. and paid in USD through Tremendous on request. No wallet address exists, so there is no on-chain balance to show."
+
+platforms: [windows, macos, android, ios]
+
+disclosure:
+  sells: >-
+    Bandwidth. Trees Research Inc. sells it to its affiliate Proxidize Ltd,
+    which resells access to business customers for uses such as market
+    research, price comparison and search-results monitoring.
+  third_party_traffic: >-
+    Yes. Your device becomes a node in a proxy network, and websites see
+    Proxidize's customers' traffic as coming from your IP address.
+  data_collected: >-
+    Email, sign-in token, payout method and referral codes; device model,
+    operating system, unique device identifiers, IP address, MAC address and
+    connection metrics; session times, crash logs and diagnostics. Your public
+    IP and a pseudonymous account id (such as a hashed email) go to Proxidize
+    Ltd, and the privacy policy says US state laws may treat this as a sale of
+    personal information. Legal name, date of birth, address, tax and
+    government-ID details are collected where required.
+  isp_risk: >-
+    Real. Customer traffic exits under your IP, so websites may block you or
+    show security challenges, and your ISP may send abuse notices. The terms
+    warn that some ISPs, landlords and employers restrict bandwidth sharing or
+    proxy use, and make you responsible for following their rules.
+  account_rules: >-
+    One account per person, 18 or older: no accounts for another person, no
+    duplicate accounts and no sharing or selling an account. Several devices
+    may run under one account, but only one per network (IP address) earns.
+    No self-referrals, bots or purchased accounts for referrals. Devices must
+    be your own or under your control. The terms ban VPNs, virtual machines,
+    emulators, device farms and automated tools used to misrepresent your
+    location, identity, device or traffic. There is nothing to auto-claim:
+    each cash-out is requested by hand.
+
+collector:
+  type: manual
+  notes: >-
+    No collector yet and no public API. The balance shows in the app and at
+    dashboard.trees.app. Android package com.trees.treesapp; iOS App Store id
+    6758212191.
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-09"
+  verdicts:
+    payout_record: good
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
+    support: unknown
+    earnings_realism: fair
+    longevity: fair
+  notes:
+    payout_record: We read the Google Play and App Store listings and searched Reddit, Trustpilot, AppBrain
+      and review sites. More than ten Google Play reviewers between July and December 2026 say they cashed
+      out. Three describe a problem with a cash-out (one cancelled, one held in review for over a week, one
+      missing until support fixed it), which is rare next to the reports of payouts. We have no payout of
+      our own. Reddit and Trustpilot did not load.
+    payout_terms: A $5 minimum and PayPal through Tremendous, but the processing fee is not fixed and the
+      first cash-out waits for a manual review.
+    account_safety: The terms let Trees App withhold, reverse or forfeit rewards for invalid activity or
+      breaches. We found no pattern of bans at cash-out.
+    terms_fit: CashPilotClub does not run Trees App. There is no Docker image and no Linux client, so you
+      install its own Windows, macOS or Android app. The terms name virtual machines and emulators among
+      banned means to misrepresent a device, and only one device per IP earns.
+    traffic_transparency: Names the buyer, Proxidize Ltd, and its uses, and says customers are verified,
+      but not how.
+    privacy: Closed-source app. It collects device identifiers and the MAC address, and passes your IP
+      to Proxidize.
+    identity_checks: Sign-in by email code, Google or Apple. The terms reserve identity and tax checks
+      for payouts.
+    support: Trees App answers Google Play reviews, most recently on 7 December 2026. We have no ticket
+      of our own and found no pattern of ticket outcomes.
+    earnings_realism: The help centre gives $0.10/GB on desktop. The site's llms.txt claims $10-30 a month
+      per device.
+    longevity: Trees Research Inc., a Delaware corporation. The domain dates from March 2025 and the iOS
+      app from July 2026.
+  cons:
+  - text: Each withdrawal pays a processing fee that is not fixed and depends on the method and region.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees
+    checked_on: "2026-12-09"
+  - text: The first cash-out is reviewed by hand and takes 1-3 business days.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.trees.app/en/articles/12470776-when-can-i-request-my-cash-out
+    checked_on: "2026-12-09"
+  - text: The terms let Trees App withhold, reverse or forfeit rewards for errors, fraud, invalid activity,
+      manipulation or any breach of its terms.
+    criterion: account_safety
+    kind: terms
+    source: https://www.trees.app/terms-of-service
+    checked_on: "2026-12-09"
+  - text: The terms ban VPNs, virtual machines, emulators, device farms and automated tools used to misrepresent
+      a device or location.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.trees.app/terms-of-service
+    checked_on: "2026-12-09"
+  - text: The help centre says each device must be on a different network (IP address), so only one device
+      per network works.
+    criterion: terms_fit
+    kind: terms
+    source: https://help.trees.app/en/articles/13214540-can-i-use-multiple-devices
+    checked_on: "2026-12-09"
+  - text: The terms say Trees App uses customer verification and request logging, but not how Proxidize's
+      customers are checked.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.trees.app/terms-of-service
+    checked_on: "2026-12-09"
+  - text: The privacy policy lists device identifiers and the MAC address, sends your IP and a hashed account
+      id to Proxidize Ltd, and says US state laws may treat this as a sale of personal information.
+    criterion: privacy
+    kind: terms
+    source: https://www.trees.app/privacy-policy
+    checked_on: "2026-12-09"
+  - text: The terms require any identity or tax information reasonably requested for payouts.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.trees.app/terms-of-service
+    checked_on: "2026-12-09"
+  - text: The privacy policy lists government-ID details and sanctions screening where required.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.trees.app/privacy-policy
+    checked_on: "2026-12-09"
+  - text: The site's llms.txt claims $10-30 a month per device. At the help centre's $0.10/GB that needs
+      100-300 GB shared a month.
+    criterion: earnings_realism
+    kind: terms
+    source: https://www.trees.app/llms.txt
+    checked_on: "2026-12-09"
+  - text: Several Google Play reviewers say earnings slow down sharply after the first cash-out or near the
+      $5 minimum.
+    criterion: earnings_realism
+    kind: user_reports
+    checked_on: "2026-12-09"
+  - text: The Trees App domain was registered in March 2025.
+    criterion: longevity
+    kind: press
+    source: https://pubapi.registry.google/rdap/domain/trees.app
+    checked_on: "2026-12-09"
+  pros:
+  - text: Several Google Play reviewers say they cashed out between July and December 2026, for example
+      "already cashed out 7 bucks in one month" (2 November) and "made $5 in three days and cashed out"
+      (18 July).
+    criterion: payout_record
+    kind: user_reports
+    checked_on: "2026-12-09"
+  - text: Cash-outs can go to PayPal, a bank account or gift cards, depending on the region.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.trees.app/en/articles/12470836-withdrawing-your-earnings-fees
+    checked_on: "2026-12-11"
+  - text: The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price
+      comparison and search-results monitoring.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.trees.app/terms-of-service
+    checked_on: "2026-12-09"
+  - text: The terms name the operator, Trees Research Inc., a Delaware corporation with an address in New
+      York.
+    criterion: longevity
+    kind: terms
+    source: https://www.trees.app/terms-of-service
+    checked_on: "2026-12-09"
+  - text: Cash-outs start at $5.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.trees.app/en/articles/12470776-when-can-i-request-my-cash-out
+    checked_on: "2026-12-11"

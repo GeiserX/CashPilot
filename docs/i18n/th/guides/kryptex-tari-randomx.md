@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ source_hash: 53a30b122cec
 
 ใน CashPilot เปิดแค็ตตาล็อก เลือกการขุด แล้วเลือก Kryptex Pool (Tari RandomX) ใส่ชื่อผู้ใช้สำหรับขุดและชื่อ worker แล้วเริ่มใช้งาน
 
-[ตรวจสอบส่วนแบ่งที่พูลยอมรับบนหน้าพูล](https://pool.kryptex.com/xtm-rx)
+ตรวจสอบแชร์ที่ยอมรับแล้วในสถิติ Kryptex Pool ของชื่อผู้ใช้สำหรับการขุดของคุณ
 
 - ค่าธรรมเนียมโปรแกรมขุด 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - ค่าธรรมเนียมพูล Kryptex 2% (PROP). ยอดจ่ายขั้นต่ำในเหรียญที่ขุด 200 XTM.

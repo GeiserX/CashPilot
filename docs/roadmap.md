@@ -343,8 +343,10 @@ tracks these items.
   yet.
 - **P2P fleet management** is future work. One image runs on every box, and control
   is distributed across the fleet, so managing it does not depend on one central UI.
-- **A supporter key** is future work. It is an optional key for people who want to
-  fund the project. Nothing in CashPilot is locked behind it. The price is not set.
+- **A supporter key** is built. It is an optional key for people who want to fund
+  the project. Pasted in Settings > About, it shows a thank-you mark and nothing
+  else, and CashPilotClub checks it offline, with no request to any server. Nothing
+  in CashPilotClub is locked behind it. How supporters get a key is not set yet.
 
 ## How this improves things for users
 

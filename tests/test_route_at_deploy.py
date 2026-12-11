@@ -1800,7 +1800,7 @@ class TestARemovalAfterTheUiGaveUpOnTheDeploy:
     def test_removing_the_service_keeps_the_copy_records_while_a_copy_deploy_runs(self, worker, monkeypatch):
         """remove_all sees only copies that exist, so the one still deploying is reported, not dropped."""
         monkeypatch.setattr(worker_api.orchestrator, "remove_service", lambda slug, **k: {"container_id": "d"})
-        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug: [])
+        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug, *_: [])
         monkeypatch.setattr(worker_api.proxy_tunnel, "remove_all", lambda slug: [])
         # Control: a deploy of another service does not hold this one's copies.
         monkeypatch.setitem(worker_api._copy_deploys, ("earnfm", 3), 1)
@@ -1815,7 +1815,7 @@ class TestARemovalAfterTheUiGaveUpOnTheDeploy:
     def test_a_copy_deploy_that_ends_during_the_removal_still_keeps_the_records(self, worker, monkeypatch):
         """A deploy that finishes inside remove_all made its earner after remove_all listed the copies."""
         monkeypatch.setattr(worker_api.orchestrator, "remove_service", lambda slug, **k: {"container_id": "d"})
-        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug: [])
+        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug, *_: [])
         monkeypatch.setitem(worker_api._copy_deploys, ("honeygain", 3), 1)
 
         def remove_all(slug):
@@ -1838,7 +1838,7 @@ class TestARemovalAfterTheUiGaveUpOnTheDeploy:
         monkeypatch.setattr(worker_api, "_validate_proxied", lambda slug, spec, *_: None)
         monkeypatch.setattr(worker_api, "_own_egress_ip", AsyncMock(return_value="198.51.100.1"))
         monkeypatch.setattr(worker_api.proxy_tunnel, "deploy", lambda *a, **k: {"container_id": "e"})
-        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug: [])
+        monkeypatch.setattr(worker_api.orchestrator, "remove_extra_instances", lambda slug, *_: [])
         monkeypatch.setattr(worker_api.proxy_tunnel, "remove_all", lambda slug: [])
         deployed = []
 
