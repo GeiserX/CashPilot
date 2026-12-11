@@ -72,9 +72,10 @@ def without_comments(text: str) -> str:
 
 
 def test_display_currency_change_refreshes_the_dashboard_payout_queue():
-    source = js_function("initTopbarCurrency")
-    handler = source.split("select.addEventListener('change'", 1)[1]
-    dashboard = handler.split("document.body.dataset.page === 'dashboard'", 1)[1].split("}", 1)[0]
+    # The top bar picker hands its change to setDisplayCurrency, shared with Settings.
+    assert "setDisplayCurrency(select.value)" in js_function("initTopbarCurrency")
+    handler = js_function("setDisplayCurrency")
+    dashboard = handler.split("page === 'dashboard'", 1)[1].split("}", 1)[0]
     assert "refreshPayoutQueueCurrency();" in dashboard
     assert "loadPayoutQueue()" not in dashboard
     refresh = js_function("refreshPayoutQueueCurrency")
@@ -617,8 +618,9 @@ class TestTheUiNeverInventsDataItCouldNotFetch:
         assert "Generate placeholder data" not in catch
 
     def test_it_says_the_figures_are_missing_rather_than_zero(self):
-        source = js_function("loadEarningsChart")
-        assert "not a reading of zero" in source
+        # The error box is drawn by showChartError, which loadEarningsChart calls.
+        assert "showChartError(" in js_function("loadEarningsChart")
+        assert "not a reading of zero" in js_function("showChartError")
 
     def test_an_existing_chart_is_left_alone_rather_than_zeroed(self):
         """Stale real data beats invented data."""
@@ -628,9 +630,9 @@ class TestTheUiNeverInventsDataItCouldNotFetch:
 
     def test_the_retry_uses_a_delegated_action(self):
         """CSP forbids inline handlers; an onclick here would never fire."""
-        source = js_function("loadEarningsChart")
+        source = js_function("showChartError")
         assert 'data-action="loadEarningsChart"' in source
-        assert "onclick=" not in source
+        assert "onclick=" not in source + js_function("loadEarningsChart")
 
 
 class TestTheRowActionsPassAnArgumentNotASyntaxFragment:

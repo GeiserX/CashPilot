@@ -39,8 +39,8 @@ const document = {
   getElementById: id => (id === 'catalog-grid' ? grid : id === 'catalog-search' ? { value: '' } : null),
 };
 const renderCatalogCard = svc => `<tr data-slug="${svc.slug}"></tr>`;
-const filterCatalog = new Function('document', 'catalogServices', 'renderCatalogCard',
-  `${src.slice(from, to)}; return filterCatalog;`)(document, services, renderCatalogCard);
+const filterCatalog = new Function('document', 'catalogServices', 'renderCatalogCard', 'catalogLoadError',
+  `${src.slice(from, to)}; return filterCatalog;`)(document, services, renderCatalogCard, null);
 filterCatalog();
 console.log(JSON.stringify({ html: grid.innerHTML }));
 """

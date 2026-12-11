@@ -192,6 +192,15 @@ jobs:
       - name: Legibility (contrast + link styling, real browser)
         run: ./scripts/legibility_check.sh
 
+      # Failed loads, Retry, currency changes and blocked storage, in the real
+      # dashboard, Fleet and catalog. Each check is a bug that shipped: a
+      # "refreshed" toast for a failed refresh, a chart Retry with no canvas,
+      # a failed catalog shown as empty, amounts left in the old currency, and
+      # a dashboard that drew nothing when localStorage threw. Exits 2, never
+      # 0, when Chrome or the UI cannot be reached.
+      - name: Load errors, Retry, currency and storage (real browser)
+        run: ./scripts/ui_states_check.sh
+
       # From the LOCKFILE, which is what Docker ships (`uv sync --frozen` in the
       # Dockerfile) and what release.yml verifies against. Installing from the
       # unpinned requirements.txt meant the suite ran against a resolution

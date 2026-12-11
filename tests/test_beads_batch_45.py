@@ -69,8 +69,10 @@ class TestThePublishedStalenessIsRead:
     def test_it_is_refreshed_when_the_display_currency_changes(self):
         """The fiat half depends on which currency is being read."""
         source = js()
-        changes = [m.start() for m in re.finditer(r"_displayCurrency = select\.value;", source)]
-        assert changes, "the display-currency handlers moved"
+        # Both pickers (top bar and Settings) go through setDisplayCurrency.
+        assert source.count("setDisplayCurrency(select.value)") == 2, "the display-currency handlers moved"
+        changes = [m.start() for m in re.finditer(r"_displayCurrency = code;", source)]
+        assert changes, "setDisplayCurrency moved"
         for i in changes:
             assert "renderStaleRateNotice()" in source[i : i + 400], (
                 "a currency change leaves the staleness notice showing the previous answer"

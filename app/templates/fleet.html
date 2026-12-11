@@ -2182,6 +2182,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
   loadApiKeyStatus();
   loadFleet();
   fleetTimer = setInterval(loadFleet, 60000);
+  // A currency change, or the first rates arriving after this page drew its
+  // costs in USD: draw the costs and the rent labels again in it.
+  document.addEventListener('cp:currency', () => loadFleet(false));
 })();
 </script>
 {% if user.r == 'owner' %}

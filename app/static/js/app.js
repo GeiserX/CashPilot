@@ -461,6 +461,16 @@ const CP = (() => {
   let _sortCol = 'name';
   let _sortAsc = true;
 
+  // Browser storage can be blocked (a privacy setting, a sandboxed frame), and
+  // then every read and write throws. A blocked store reads as empty and a
+  // write is dropped, so a choice lasts for this page only, and the page works.
+  function storageGet(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* blocked: kept for this page only */ }
+  }
+
   function detectDefaultCurrency() {
     const locale = navigator.language || 'en-US';
     const map = {
@@ -478,6 +488,16 @@ const CP = (() => {
     return map[locale] || map[locale.split('-')[0]] || 'USD';
   }
 
+  // The currency the figures are shown in: the chosen one when the rate table
+  // prices it, else USD, the same fallback formatCurrency makes. A choice with
+  // no rate (a locale's currency the table lacks, or one it stopped pricing)
+  // left the pickers blank and new rent rows labelled in a currency nothing
+  // was converted to.
+  function shownCurrency() {
+    if (_displayCurrency === 'USD') return 'USD';
+    return _exchangeRates.fiat && _exchangeRates.fiat[_displayCurrency] ? _displayCurrency : 'USD';
+  }
+
   // Which sources are currently stale, and what that means for what is shown.
   //
   // exchange_rates.py keeps a separate clock per source, each advanced only on
@@ -490,10 +510,11 @@ const CP = (() => {
     // Fiat only matters when a conversion actually uses it — a viewer reading in
     // USD is not affected by a stale USD->X table, and warning them would be the
     // kind of noise that teaches people to ignore warnings.
-    const fiatStale = _exchangeRates.fiat_stale === true && _displayCurrency !== 'USD';
+    const shown = shownCurrency();
+    const fiatStale = _exchangeRates.fiat_stale === true && shown !== 'USD';
     if (!cryptoStale && !fiatStale) return '';
-    if (cryptoStale && fiatStale) return t('app.rates.stale_both', { currency: _displayCurrency });
-    return cryptoStale ? t('app.rates.stale_crypto') : t('app.rates.stale_fiat', { currency: _displayCurrency });
+    if (cryptoStale && fiatStale) return t('app.rates.stale_both', { currency: shown });
+    return cryptoStale ? t('app.rates.stale_crypto') : t('app.rates.stale_fiat', { currency: shown });
   }
 
   function renderStaleRateNotice() {
@@ -518,19 +539,28 @@ const CP = (() => {
   async function loadExchangeRates() {
     try {
       _exchangeRates = await api('/api/exchange-rates');
-      if (!_ratesLoaded) redrawEstimates();
-      _ratesLoaded = true;
+      if (!_ratesLoaded) {
+        _ratesLoaded = true;
+        redrawEstimates();
+        // A page that drew its amounts before the first rates came (Fleet's
+        // costs) drew them in USD; it draws them again now.
+        announceCurrency();
+      }
     } catch (err) {
       console.warn('Could not refresh exchange rates, keeping previous values:', err);
     }
     renderStaleRateNotice();
   }
 
+  // The total in USD, kept so a currency change redraws it without a fetch.
+  let _topbarTotalUsd = null;
+
   async function loadTopbarEarnings() {
     try {
       await loadExchangeRates();
       const data = await api('/api/earnings/summary');
-      setTextContent('topbar-total', formatCurrency(data.total || 0));
+      _topbarTotalUsd = data.total || 0;
+      setTextContent('topbar-total', formatCurrency(_topbarTotalUsd));
     } catch (err) {
       // Keep whatever was already shown rather than fabricating $0.
       console.warn('Could not refresh topbar earnings, keeping previous value:', err);
@@ -2202,9 +2232,11 @@ const CP = (() => {
     return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="${globalThis.CP_BASE || ''}/fleet">${t('app.services.check_fleet')}</a></div>`;
   }
 
+  // Resolves to null once the table is drawn, or to the error when the
+  // services could not be loaded, so Refresh can say which happened.
   async function loadServicesTable() {
     const container = document.getElementById('services-table-container');
-    if (!container) return;
+    if (!container) return null;
 
     // Show spinner while loading (only on first load, not refresh)
     if (!container.querySelector('.breakdown-table')) {
@@ -2282,7 +2314,7 @@ const CP = (() => {
           </div>`);
         }
         container.innerHTML = notices.join('');
-        return;
+        return null;
       }
 
       // Merge breakdown data into services by slug
@@ -2350,6 +2382,7 @@ const CP = (() => {
           container.querySelectorAll(`.instance-row[data-parent="${slug}"]`).forEach(r => { r.style.display = ''; });
         }
       });
+      return null;
     } catch (err) {
       // Keep the existing table on a refresh failure. Only replace the
       // perpetual "Loading..." spinner with a clear error + retry affordance
@@ -2361,6 +2394,7 @@ const CP = (() => {
             <button class="btn btn-ghost btn-sm" data-action="loadServicesTable">${t('app.retry')}</button>
           </div>`;
       }
+      return err instanceof Error ? err : new Error(String(err || ''));
     }
   }
 
@@ -3466,9 +3500,13 @@ const CP = (() => {
     if (mainRow) mainRow.classList.toggle('expanded', !isOpen);
   }
 
-  function refreshServices() {
-    loadServicesTable();
-    toast(t('app.services.refreshed'), 'info');
+  // "Refreshed" only once the new list is on screen. A failed refresh says it
+  // failed; the table keeps the rows it had.
+  async function refreshServices() {
+    const failure = await loadServicesTable();
+    if (!failure) toast(t('app.services.refreshed'), 'info');
+    else if (failure.message) toast(t('app.services.load_failed_detail', { error: failure.message }), 'error');
+    else toast(t('app.services.load_failed'), 'error');
   }
 
   async function _waitForChart() {
@@ -3510,19 +3548,10 @@ const CP = (() => {
       // Leave whatever is on screen alone if a chart already exists — stale
       // real data beats invented data — and say so plainly when there is not.
       console.warn('Could not load earnings for the chart:', err);
-      if (!earningsChart && ctx) {
-        const holder = ctx.parentElement;
-        if (holder) {
-          holder.innerHTML =
-            '<div class="empty-state">'
-            + `<div class="empty-state-text">${t('app.chart.load_failed')}</div>`
-            + '<button class="btn btn-ghost btn-sm" data-action="loadEarningsChart" data-a1="'
-            + escapeHtml(String(days)) + `">${t('app.retry')}</button>`
-            + '</div>';
-        }
-      }
+      if (!earningsChart) showChartError(ctx, days);
       return;
     }
+    clearChartError(ctx);
 
     if (earningsChart) {
       earningsChart.data.labels = labels;
@@ -3538,6 +3567,30 @@ const CP = (() => {
     }
     if (earningsChart) return;
     renderEarningsChart(ctx, labels, values);
+  }
+
+  // The chart's load error sits next to the canvas and hides it. It used to
+  // replace the canvas, so Retry found no #earnings-chart to draw on and did
+  // nothing.
+  function showChartError(ctx, days) {
+    const holder = ctx.parentElement;
+    if (!holder) return;
+    let box = holder.querySelector('.chart-load-error');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'empty-state chart-load-error';
+      holder.appendChild(box);
+    }
+    box.innerHTML = `<div class="empty-state-text">${t('app.chart.load_failed')}</div>`
+      + `<button class="btn btn-ghost btn-sm" data-action="loadEarningsChart" data-a1="${escapeHtml(String(days))}">${t('app.retry')}</button>`;
+    ctx.style.display = 'none';
+  }
+
+  function clearChartError(ctx) {
+    const box = ctx.parentElement && ctx.parentElement.querySelector('.chart-load-error');
+    if (!box) return;
+    box.remove();
+    ctx.style.display = '';
   }
 
   function renderEarningsChart(ctx, labels, values) {
@@ -5422,12 +5475,22 @@ const CP = (() => {
   // null when the targets are unknown: then Add stays visible.
   let catalogOnlineWorkers = null;
 
+  // Why the catalog did not load, or null. A failed load used to leave an
+  // empty list, shown as "No services match your filters".
+  let catalogLoadError = null;
+
   async function loadCatalog() {
+    const container = document.getElementById('catalog-grid');
+    if (container && catalogLoadError) {
+      container.innerHTML = `<div class="loading-line"><div class="spinner"></div> ${t('catalog.loading')}</div>`;
+    }
+    let failure = null;
     const [services, workers] = await Promise.all([
-      api('/api/services/available').catch(() => []),
+      api('/api/services/available').catch(err => { failure = err instanceof Error ? err : new Error(String(err || '')); return []; }),
       _isOwner ? api('/api/workers').catch(() => null) : Promise.resolve(null),
     ]);
-    catalogServices = services;
+    catalogLoadError = failure;
+    catalogServices = Array.isArray(services) ? services : [];
     catalogOnlineWorkers = Array.isArray(workers) ? onlineDeployWorkers(workers) : null;
     filterCatalog();
     loadCustomServices();
@@ -5451,6 +5514,15 @@ const CP = (() => {
 
     const container = document.getElementById('catalog-grid');
     if (!container) return;
+
+    if (catalogLoadError) {
+      const why = catalogLoadError.message;
+      container.innerHTML = `<div class="block-empty block-error">
+          <span>${why ? t('app.load_failed', { error: escapeHtml(why) }) : t('app.wiz.load_failed')}</span>
+          <button class="btn btn-ghost btn-sm" data-action="loadCatalog">${t('app.retry')}</button>
+        </div>`;
+      return;
+    }
 
     if (filtered.length === 0) {
       container.innerHTML = `<div class="empty-state"><div class="empty-state-text">${t('app.cat.no_match')}</div></div>`;
@@ -9342,28 +9414,54 @@ const CP = (() => {
     const [popular, remaining] = partitionFiatCodes(_exchangeRates.fiat || {});
     const options = [];
 
+    const shown = shownCurrency();
     for (const code of popular) {
-      options.push(`<option value="${code}"${code === _displayCurrency ? ' selected' : ''}>${code}</option>`);
+      options.push(`<option value="${code}"${code === shown ? ' selected' : ''}>${code}</option>`);
     }
 
     if (remaining.length > 0) {
       options.push('<option disabled>──────────</option>');
       for (const code of remaining) {
-        options.push(`<option value="${code}"${code === _displayCurrency ? ' selected' : ''}>${code}</option>`);
+        options.push(`<option value="${code}"${code === shown ? ' selected' : ''}>${code}</option>`);
       }
     }
 
     select.innerHTML = options.join('');
     select.addEventListener('change', () => {
-      _displayCurrency = select.value;
-      localStorage.setItem('cp-display-currency', select.value);
+      setDisplayCurrency(select.value);
       toast(t('app.currency.set', { code: select.value }), 'success');
-      // The fiat half of the staleness notice depends on which currency is being
-      // read, so it has to be recomputed when that changes.
-      renderStaleRateNotice();
-      const topbarSelect = document.getElementById('topbar-currency');
-      if (topbarSelect) topbarSelect.value = select.value;
     });
+  }
+
+  // Tell the page's own scripts (Fleet's costs) to draw their amounts again.
+  function announceCurrency() {
+    document.dispatchEvent(new CustomEvent('cp:currency', { detail: { currency: shownCurrency() } }));
+  }
+
+  // One place for a currency change from either picker: every amount on the
+  // page is drawn again in it. The top bar total and Fleet's costs used to
+  // stay in the old currency until the page was reloaded.
+  function setDisplayCurrency(code) {
+    _displayCurrency = code;
+    storageSet('cp-display-currency', code);
+    // The fiat half of the staleness notice depends on which currency is being
+    // read, so it has to be recomputed when that changes.
+    renderStaleRateNotice();
+    for (const id of ['topbar-currency', 'settings-currency']) {
+      const picker = document.getElementById(id);
+      if (picker) picker.value = shownCurrency();
+    }
+    if (_topbarTotalUsd !== null) setTextContent('topbar-total', formatCurrency(_topbarTotalUsd));
+    const page = document.body.dataset.page;
+    if (page === 'dashboard') {
+      loadDashboardStats();
+      loadServicesTable();
+      loadUsagePanel();
+      refreshPayoutQueueCurrency();
+    }
+    // The catalog's estimates are drawn in the display currency too.
+    if (page === 'catalog') filterCatalog();
+    announceCurrency();
   }
 
   // -----------------------------------------------------------
@@ -9469,24 +9567,8 @@ const CP = (() => {
       opt.value = code; opt.textContent = code;
       select.appendChild(opt);
     }
-    select.value = _displayCurrency;
-    select.addEventListener('change', () => {
-      _displayCurrency = select.value;
-      localStorage.setItem('cp-display-currency', select.value);
-      renderStaleRateNotice();
-      // Re-render dashboard if on that page
-      if (document.body.dataset.page === 'dashboard') {
-        loadDashboardStats();
-        loadServicesTable();
-        loadUsagePanel();
-        refreshPayoutQueueCurrency();
-      }
-      // The catalog's estimates are drawn in the display currency too.
-      if (document.body.dataset.page === 'catalog') filterCatalog();
-      // Also sync settings page dropdown if present
-      const settingsSelect = document.getElementById('settings-currency');
-      if (settingsSelect) settingsSelect.value = select.value;
-    });
+    select.value = shownCurrency();
+    select.addEventListener('change', () => setDisplayCurrency(select.value));
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -9496,7 +9578,7 @@ const CP = (() => {
     initAvatarDropdown();
 
     // Detect or restore display currency preference
-    _displayCurrency = localStorage.getItem('cp-display-currency') || detectDefaultCurrency();
+    _displayCurrency = storageGet('cp-display-currency') || detectDefaultCurrency();
     initTopbarCurrency();
 
     // Load topbar earnings on every page
@@ -9587,6 +9669,7 @@ const CP = (() => {
     saveEnvSettings,
     toggleEnvSecret,
     filterCatalog,
+    loadCatalog,
     refreshServices,
     openClaimModal,
     loadServicesTable,
@@ -9683,7 +9766,7 @@ const CP = (() => {
     formatCurrency,
     // The viewer's display currency, for the Fleet rent field when no tariff
     // currency is set.
-    displayCurrency: () => _displayCurrency,
+    displayCurrency: shownCurrency,
     // Shared, so the next timestamp added does not repeat CashPilot-2dh.
     fmtTimestamp,
     brk,

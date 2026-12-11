@@ -55,7 +55,7 @@ for (const [label, native, disp, fiat, crypto, expectApprox] of cases) {
 // token balance kept being converted at a price that could be hours or days old
 // with nothing on screen changing. This is conditional logic about which source
 // matters to which viewer, so it is RUN rather than read.
-const staleFn = grab('staleRateNotice');
+const staleFn = grab('shownCurrency') + '\n' + grab('staleRateNotice');
 const staleCases = [
   ['fresh rates, USD viewer            ', {crypto_stale:false, fiat_stale:false}, 'USD', false, null],
   ['fresh rates, GBP viewer            ', {crypto_stale:false, fiat_stale:false}, 'GBP', false, null],
@@ -104,6 +104,28 @@ for (const [label, usd, disp, fiat, want] of wholeCases) {
   const ok = got === want;
   if (!ok) bad++;
   console.log(`${label} got=${got.padEnd(8)} expected=${want.padEnd(8)} ${ok?'ok':'MISMATCH'}`);
+}
+
+// The currency the pickers show and new rent rows are labelled in. A chosen
+// currency the rate table does not price shows as USD, the currency
+// formatCurrency really writes then. It used to stay the chosen code, so the
+// top bar picker went blank (no option had that value), and Fleet labelled
+// new rent in a currency nothing was converted to.
+const shownFn = grab('shownCurrency');
+const shownCases = [
+  ['USD chosen                          ', 'USD', {USD:1, EUR:0.92}, 'USD'],
+  ['EUR chosen, EUR priced              ', 'EUR', {USD:1, EUR:0.92}, 'EUR'],
+  ['JPY chosen, JPY not priced          ', 'JPY', {USD:1, EUR:0.92}, 'USD'],
+  ['EUR chosen, rates not loaded yet    ', 'EUR', {USD:1}, 'USD'],
+  ['EUR chosen, rate table missing      ', 'EUR', undefined, 'USD'],
+];
+for (const [label, disp, fiat, want] of shownCases) {
+  const shown = new Function('_displayCurrency','_exchangeRates',
+    `${shownFn}\nreturn shownCurrency;`)(disp, {fiat, crypto_usd: {}});
+  const got = shown();
+  const ok = got === want;
+  if (!ok) bad++;
+  console.log(`${label} shown=${got.padEnd(4)} expected=${want.padEnd(4)} ${ok?'ok':'MISMATCH'}`);
 }
 
 console.log(bad ? '\nRESULT: FAIL' : '\nRESULT: PASS');
