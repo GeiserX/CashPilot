@@ -2226,33 +2226,27 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
     return len(rows)
 
 
+# Choose one balance per account and day. Prefer the server reading because
+# imports lack its cumulative earned counter. Use id only to break import ties.
+# Keep earned deltas on separate per-source series in _EarnedSteps.
+_LATEST_BALANCES = """
+    SELECT platform, balance, currency, date, fx_rate_usd
+    FROM earnings
+    WHERE id IN (
+        SELECT COALESCE(MAX(CASE WHEN e.source = 'server' THEN e.id END), MAX(e.id))
+        FROM earnings e
+        JOIN (SELECT platform, MAX(date) AS date FROM earnings GROUP BY platform) latest
+        USING (platform, date)
+        GROUP BY e.platform
+    )
+"""
+
+
 async def get_earnings_summary() -> list[dict[str, Any]]:
     """Return the latest balance for each platform."""
     db = await _get_db()
     try:
-        cursor = await db.execute(
-            """
-            -- fx_rate_usd is selected because the dashboard total needs a
-            -- fallback when no LIVE rate is cached. Without it a crypto
-            -- balance whose rate lookup is merely stale gets dropped from the
-            -- headline figure entirely, even though the rate it was recorded
-            -- at is sitting right here in the row.
-            SELECT platform, balance, currency, date, fx_rate_usd
-            FROM earnings
-            -- Deliberately ONE row per platform, not one per source. A
-            -- provider reports a single balance for the whole account, so the
-            -- newest reading from ANY source IS the current balance; taking the
-            -- latest per source and summing them would multiply it by the
-            -- number of machines watching.
-            WHERE id IN (
-                SELECT id FROM earnings e
-                WHERE e.date = (SELECT MAX(date) FROM earnings WHERE platform = e.platform)
-                GROUP BY e.platform
-                HAVING id = MAX(e.id)
-            )
-            ORDER BY platform
-            """
-        )
+        cursor = await db.execute(_LATEST_BALANCES + " ORDER BY platform")
         rows = await cursor.fetchall()
         return [dict(r) for r in rows]
     finally:
@@ -2473,18 +2467,10 @@ async def get_earnings_dashboard_summary() -> dict[str, Any]:
         yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%d")
         first_of_month = datetime.now(UTC).replace(day=1).strftime("%Y-%m-%d")
 
-        # Total: sum of latest balance per platform (USD only for now)
+        # Filter after choosing the latest reading. The API converts non-USD
+        # balances separately, even if the platform used to report in USD.
         cursor = await db.execute(
-            """
-            SELECT COALESCE(SUM(e.balance), 0) as total
-            FROM earnings e
-            INNER JOIN (
-                SELECT platform, MAX(date) as max_date
-                FROM earnings WHERE currency = 'USD'
-                GROUP BY platform
-            ) latest ON e.platform = latest.platform AND e.date = latest.max_date
-            WHERE e.currency = 'USD'
-            """
+            f"SELECT COALESCE(SUM(balance), 0) AS total FROM ({_LATEST_BALANCES}) WHERE currency = 'USD'"
         )
         row = await cursor.fetchone()
         total = row["total"]
@@ -2527,30 +2513,21 @@ async def get_earnings_per_service() -> list[dict[str, Any]]:
     """Return per-platform earnings breakdown: latest balance, previous balance, trend."""
     db = await _get_db()
     try:
-        # Latest balance per platform
+        # Reduce to one reading per day before looking up the previous day.
         cursor = await db.execute(
             """
-            SELECT
-                e.platform,
-                e.balance,
-                e.currency,
-                e.date,
-                COALESCE(prev.balance, 0) as prev_balance
-            FROM earnings e
-            INNER JOIN (
-                SELECT platform, MAX(date) as max_date
-                FROM earnings GROUP BY platform
-            ) latest ON e.platform = latest.platform AND e.date = latest.max_date
-            LEFT JOIN (
-                SELECT e2.platform, e2.balance
-                FROM earnings e2
-                INNER JOIN (
-                    SELECT platform, MAX(date) as max_date
-                    FROM earnings
-                    WHERE date < (SELECT MAX(date) FROM earnings e3 WHERE e3.platform = earnings.platform)
-                    GROUP BY platform
-                ) prev_latest ON e2.platform = prev_latest.platform AND e2.date = prev_latest.max_date
-            ) prev ON e.platform = prev.platform
+            WITH daily AS (
+                SELECT platform, date, COALESCE(MAX(CASE WHEN source = 'server' THEN id END), MAX(id)) AS id
+                FROM earnings GROUP BY platform, date
+            ), ranked AS (
+                SELECT id, ROW_NUMBER() OVER recent AS position, LEAD(id) OVER recent AS prev_id
+                FROM daily WINDOW recent AS (PARTITION BY platform ORDER BY date DESC)
+            )
+            SELECT e.platform, e.balance, e.currency, e.date, COALESCE(prev.balance, 0) AS prev_balance
+            FROM ranked
+            JOIN earnings e ON e.id = ranked.id
+            LEFT JOIN earnings prev ON prev.id = ranked.prev_id
+            WHERE ranked.position = 1
             ORDER BY e.balance DESC
             """
         )
@@ -6644,7 +6621,7 @@ async def get_latest_balance(
                     SELECT COALESCE(updated_at, '') FROM config WHERE key = ? AND value <> ''
                 )
             ))
-            ORDER BY date DESC, id DESC LIMIT 1
+            ORDER BY date DESC, (source = 'server') DESC, id DESC LIMIT 1
             """,
             (platform, account_key, account_key),
         )
@@ -6663,8 +6640,14 @@ async def get_balance_history(platform: str, days: int = 30) -> list[dict[str, A
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT date, balance, currency, fx_rate_usd, earned FROM earnings "
-            "WHERE platform = ? AND date >= date('now', ?) ORDER BY date ASC",
+            """
+            SELECT date, balance, currency, fx_rate_usd, earned FROM earnings
+            WHERE id IN (
+                SELECT COALESCE(MAX(CASE WHEN source = 'server' THEN id END), MAX(id)) FROM earnings
+                WHERE platform = ? AND date >= date('now', ?) GROUP BY date
+            )
+            ORDER BY date ASC
+            """,
             (platform, f"-{int(days)} days"),
         )
         return [dict(r) for r in await cursor.fetchall()]
