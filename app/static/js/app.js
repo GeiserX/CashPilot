@@ -1448,7 +1448,7 @@ const CP = (() => {
     }
     if (!_shareLogo) {
       const logo = new Image();
-      logo.src = '/static/favicon.svg';
+      logo.src = (globalThis.CP_BASE || '') + '/static/favicon.svg';
       try {
         const decoded = await _shareWait(logo.decode().then(() => true));
         _shareLogo = decoded ? logo : null;
