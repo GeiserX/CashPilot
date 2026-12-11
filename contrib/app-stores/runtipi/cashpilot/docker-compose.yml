@@ -32,8 +32,12 @@ services:
   # it keeps the raw socket mounted, but it runs nothing else, it has no network
   # and no capabilities, and it has no owner label, so the worker cannot reach it.
   # Once its log ends in "Migration complete", add CASHPILOT_MIGRATE_ON_UP=0 to
-  # the app's user config (app.env): Runtipi then never starts it, and only
-  # the proxy holds the socket. 4.0 makes 0 the default (UPGRADING.md).
+  # the app's user config (app.env), then restart the app in Runtipi (stop,
+  # then start): the new value does not stop a container that already runs.
+  # Runtipi then never starts it, and only the proxy holds the socket. To run
+  # the migration again, set 1 and restart the app the same way (the sleeping
+  # container does not run it again by itself), then check that the log ends
+  # in "Migration complete". 4.0 makes 0 the default (UPGRADING.md).
   cashpilot-migrate:
     image: drumsergio/cashpilot-worker:3.2.1
     container_name: cashpilot-migrate
