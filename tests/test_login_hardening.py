@@ -8,6 +8,7 @@ the session cookie and the revocation path are exercised end to end.
 from __future__ import annotations
 
 import asyncio
+import re
 from time import monotonic
 from unittest.mock import patch
 
@@ -339,4 +340,7 @@ class TestContentSecurityPolicy:
         from pathlib import Path
 
         base = (Path(main.__file__).parent / "templates" / "base.html").read_text(encoding="utf-8")
-        assert 'src="/static/vendor/chart.js/chart.umd.js?v={{ app_version() }}"' in base
+        # {{ base }} is the path prefix a trusted proxy names (Home Assistant ingress).
+        assert re.search(
+            r'src="(\{\{ base \}\})?/static/vendor/chart\.js/chart\.umd\.js\?v=\{\{ app_version\(\) \}\}"', base
+        )
