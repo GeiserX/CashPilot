@@ -139,7 +139,8 @@ jobs:
       - name: Generate security verification stamp
         continue-on-error: true
         run: |
-          uv sync --frozen --extra dev
+          # Wheels only, so no build backend comes from PyPI without a hash.
+          uv sync --frozen --extra dev --no-build
           uv run python scripts/verify_security_controls.py --output site/verified.json
 
       # Push to main only: workflow_dispatch can be run on any branch, and the
