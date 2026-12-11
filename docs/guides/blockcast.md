@@ -61,7 +61,7 @@ file.
    docker compose exec -u blockcast blockcastd blockcastd init
    ```
 
-5. Open [app.blockcast.network](https://app.blockcast.network) in your browser
+5. Open [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd) in your browser
    and register the node with the Hardware ID and Challenge Key. The
    registration page asks for your browser's location, and Blockcast's docs
    say you must allow it. Blockcast receives that location.
