@@ -8,20 +8,23 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/GeiserX/CashPilot/issues</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
-  <Overview>CashPilot is a self-hosted passive income orchestrator. Deploy, manage, and monitor bandwidth-sharing, DePIN, storage, and GPU compute Docker containers from a single web dashboard. Tracks earnings across 49 services with historical charts and trend analysis.&#xD;
+  <Overview>CashPilotClub (formerly CashPilot) is a self-hosted dashboard for the apps that earn from your spare bandwidth, compute and disk. It covers 66 earners in 6 groups: bandwidth sharing, DePIN, GPU compute, mining, storage and sensors. A worker on each server starts the 32 that run in Docker, and the dashboard reads balances from 20+ providers into one earnings history, per server and per app. You log the rest by hand.&#xD;
 [br][br]&#xD;
-This is the UI container. It provides the web dashboard, earnings collection, service catalog, and fleet management. It does NOT require Docker socket access.&#xD;
+[b]Security defaults.[/b] The worker never holds the Docker socket. The cashpilot-socket-proxy container holds it, read-only, and refuses every Docker call the worker does not need, such as a privileged container. Every earner drops the Linux capabilities it does not need. The earner images are pinned by digest, and our own images are signed and ship an SBOM. No telemetry, no fee, no account. GPL-3.0.&#xD;
 [br][br]&#xD;
-[b]You also need the CashPilot Worker container[/b] on each server where you want to deploy passive income services, with the CashPilot Socket Proxy container beside it. The worker manages Docker containers through the proxy and reports back to this UI.&#xD;
+On new installs the worker also turns on a LAN fence (tested on Linux Docker, not yet on Unraid) that is meant to keep the earners off your LAN, this server, your tailnet and cloud metadata. After your first deploy, run Check isolation on the Fleet page to see whether it holds on your server.&#xD;
 [br][br]&#xD;
-Set the same CASHPILOT_API_KEY on both the UI and all workers to authenticate them.&#xD;
+This is the dashboard container. It needs no Docker socket. On each server that runs earners, also install cashpilot-socket-proxy first, then cashpilot-worker. Set the same CASHPILOT_API_KEY on the dashboard and on every worker.&#xD;
 [br][br]&#xD;
-More info: https://github.com/GeiserX/CashPilot</Overview>
+More info: https://cashpilot.club and https://github.com/GeiserX/CashPilot</Overview>
   <Category>Crypto: Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
-  <ExtraSearchTerms>passive income bandwidth sharing earnings money</ExtraSearchTerms>
+  <Screenshot>https://raw.githubusercontent.com/GeiserX/CashPilot/e473c9ecc5bf0a0166dc24ce1f0fffe5cbe27838/docs/images/screenshots/dashboard.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/GeiserX/CashPilot/e473c9ecc5bf0a0166dc24ce1f0fffe5cbe27838/docs/images/screenshots/fleet.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/GeiserX/CashPilot/e473c9ecc5bf0a0166dc24ce1f0fffe5cbe27838/docs/images/screenshots/onboarding.png</Screenshot>
+  <ExtraSearchTerms>cashpilotclub cashpilot passive income bandwidth sharing depin earnings money</ExtraSearchTerms>
   <Requires>CashPilot Worker container (cashpilot-worker) for container management</Requires>
   <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp" Description="Port for the CashPilot web dashboard" Type="Port" Display="always" Required="true" Mask="false"/>
   <Config Name="Fleet Port" Target="8443" Default="8443" Mode="tcp" Description="TLS port that serves the two worker routes, and only those. It presents this UI's own key (shown on the Fleet page under Add a box), which workers and phones will check once they support it. Keep the host port at 8443: the block on the Fleet page names 8443. A reverse proxy must pass it through as TCP, never end TLS on it." Type="Port" Display="always" Required="false" Mask="false"/>

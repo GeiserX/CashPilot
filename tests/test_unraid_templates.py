@@ -216,3 +216,38 @@ def test_every_policy_instruction_names_the_one_fixed_policy_folder():
     assert f"Keep the proxy's **Policy** folder at its default, `{orchestrator.UNRAID_POLICY_DIR}`." in guide
     fix = {"kind": "unraid", "release": "3.2.1", "command": "c", "recreate": "r", "promote": "p", "url": "u"}
     assert f"default Policy folder, {orchestrator.UNRAID_POLICY_DIR}" in orchestrator.proxy_policy_fix_text(fix)
+
+
+def _catalog_counts() -> dict[str, int]:
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import generate_readme_tables as gen
+
+    return gen.counts()
+
+
+def test_the_listing_counts_match_the_catalog():
+    """The Community Applications listing states catalog counts in plain text.
+
+    An XML comment marker would not survive the listing, so the numbers are
+    typed, and this check fails when the catalog moves. Update the numbers
+    here and in GeiserX/docker-templates in the same change.
+    """
+    values = _catalog_counts()
+    groups = sum(values[c] > 0 for c in ("bandwidth", "depin", "compute", "storage", "mining", "sensors"))
+    ui = " ".join(_load("cashpilot.xml").findtext("Overview").split())
+    worker = " ".join(_load("cashpilot-worker.xml").findtext("Overview").split())
+    assert f"It covers {values['live']} earners in {groups} groups" in ui
+    assert f"starts the {values['docker']} that run in Docker" in ui
+    assert f"any of the {values['docker']} earners in the catalog that run in Docker" in worker
+
+
+def test_the_listing_does_not_promise_the_fence_on_unraid():
+    """The fence is tested on Linux Docker only (docs/isolation-check.md), not on Unraid."""
+    table = (ROOT / "docs" / "isolation-check.md").read_text(encoding="utf-8")
+    assert "| Unraid, Synology, QNAP | not tested |" in table
+    for name in ("cashpilot.xml", "cashpilot-worker.xml"):
+        overview = " ".join(_load(name).findtext("Overview").split())
+        assert "LAN fence (tested on Linux Docker, not yet on Unraid)" in overview, name
+        assert "fences the earners off" not in overview, name
