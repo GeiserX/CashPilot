@@ -1,4 +1,4 @@
-//! Tower ports of the CashPilot c3c833f4 Python route and SQLite oracles.
+//! Tower ports of the CashPilot c3c833f4 and 254ec12 route and SQLite oracles.
 //! All timestamps are synthetic. Day 0 is 1970-01-01 UTC.
 use axum::{
     Router,
@@ -422,4 +422,228 @@ fn inconsistent_or_nonlegacy_snapshots_are_rejected() {
         Snapshot::new(&[row], Context::default()).err(),
         Some(SnapshotError::TaggedAccount)
     );
+}
+
+// CashPilot 254ec12, tests/test_account_mapping.py and the four earnings views.
+mod v22 {
+    use super::*;
+    use cashpilot_earnings::{Ledger, Scope, Selection};
+
+    fn account(source: &str) -> Stream {
+        // The same local ID on two sources does not link their accounts.
+        Stream::new("node", source, Some("01234567-89ab-4cde-8123-456789abcdef")).unwrap()
+    }
+
+    fn report(ledger: &Ledger, context: Context<'_>) -> Router {
+        let snapshot = Arc::new(
+            Snapshot::from_ledger(ledger, &["node", "absent", "node"], 2, context).unwrap(),
+        );
+        // The supplied report day, January 3, anchors every window.
+        demo_router(move || Some(snapshot.clone()), || 40 * 86_400)
+    }
+
+    fn context() -> Context<'static> {
+        let mut context = Context {
+            payouts: Some(&[]),
+            ..Default::default()
+        };
+        context.services.insert(
+            "node".into(),
+            Service {
+                signup_bonus: Some("2"),
+                cashout: Some(Cashout {
+                    min_amount: Some(20.0),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        context
+    }
+
+    #[tokio::test]
+    async fn only_confirmed_history_changes_all_four_views() {
+        let mut ledger = Ledger::default();
+        let selection = Selection {
+            streams: vec![account("server"), account("mac")],
+            scope: Scope::History,
+        };
+        for stream in &selection.streams {
+            for (day, balance) in [(0, 10.0), (1, 11.0), (2, 12.0), (3, 99.0)] {
+                ledger.upsert(stream, usd("node", day, balance).1).unwrap();
+            }
+        }
+        let (other, row) = usd("excluded", 2, 50.0);
+        ledger.upsert(&other, row).unwrap();
+        let now = 2 * 86_400;
+        let preview = ledger.preview(7, now, &selection).unwrap();
+        let distinct = report(&ledger, context());
+        ledger.confirm(&preview, 7, now, &selection, true).unwrap();
+        let linked = report(&ledger, context());
+
+        for (app, total, month, gain) in [(&distinct, 24.0, 4.0, 2.0), (&linked, 12.0, 2.0, 1.0)] {
+            let summary = get(app, "summary", 200).await;
+            assert_eq!(summary["total"], total);
+            assert_eq!(summary["month"], month);
+            assert_eq!(summary["today"], gain);
+            assert_eq!(summary["latest_reading"], "1970-01-03");
+            assert_eq!(summary["total_bonus"], 2.0);
+            assert_eq!(summary["earned_all_time"], total - 2.0);
+            assert_eq!(
+                get(app, "daily?days=3", 200).await,
+                json!([
+                    {"date":"Jan 01","amount":0.0},
+                    {"date":"Jan 02","amount":gain},
+                    {"date":"Jan 03","amount":gain}
+                ])
+            );
+            let rows = get(app, "breakdown", 200).await;
+            assert_eq!(rows.as_array().unwrap().len(), 1);
+            assert_eq!(rows[0]["balance"], total);
+            assert_eq!(rows[0]["delta"], gain);
+            assert_eq!(rows[0]["cashout"]["eligible"], false);
+            assert_eq!(
+                get(app, "history", 200).await,
+                json!([
+                    {"date":"1970-01-03","platform":"node","currency":"USD","balance":total},
+                    {"date":"1970-01-02","platform":"node","currency":"USD","balance":total - gain},
+                    {"date":"1970-01-01","platform":"node","currency":"USD","balance":total - month}
+                ])
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_quotes_keep_known_value_and_cached_prices_only_change_holdings() {
+        let mut ledger = Ledger::default();
+        for (source, day, balance, rate) in [
+            ("server", 1, 3.0, Some(1.0)),
+            ("server", 2, 4.0, Some(2.0)),
+            ("mac", 1, 5.0, Some(3.0)),
+            ("mac", 2, 6.0, None),
+        ] {
+            ledger
+                .upsert(&account(source), close("node", day, balance, "TOK", rate).1)
+                .unwrap();
+        }
+        let partial = report(&ledger, context());
+        let summary = get(&partial, "summary", 200).await;
+        assert_eq!(summary["total"], 8.0);
+        assert_eq!(summary["total_adjusted"], 6.4);
+        assert_eq!(summary["total_bonus"], 0.0);
+        assert_eq!(summary["unpriced_platforms"], json!(["node"]));
+        assert_eq!(summary["today"], 2.0);
+        assert_eq!(get(&partial, "breakdown", 200).await[0]["delta"], 2.0);
+        assert_eq!(get(&partial, "history", 200).await[0]["balance"], 10.0);
+
+        let mut cached = context();
+        cached.rates.crypto_usd.insert("TOK".into(), 4.0);
+        let live = report(&ledger, cached);
+        let summary = get(&live, "summary", 200).await;
+        assert_eq!(summary["total"], 40.0);
+        assert_eq!(summary["total_adjusted"], 32.0);
+        assert_eq!(summary["total_bonus"], 8.0);
+        assert_eq!(summary["unpriced_platforms"], json!([]));
+        assert_eq!(get(&live, "daily?days=1", 200).await[0]["amount"], 2.0);
+    }
+
+    #[tokio::test]
+    async fn a_zero_balance_uses_the_maximum_rate_only_with_complete_quotes() {
+        for (quote, expected_bonus) in [(Some(2.0), 8.0), (None, 0.0)] {
+            let mut ledger = Ledger::default();
+            for (source, rate) in [("mac", Some(4.0)), ("server", quote)] {
+                ledger
+                    .upsert(&account(source), close("node", 2, 0.0, "TOK", rate).1)
+                    .unwrap();
+            }
+            let summary = get(&report(&ledger, context()), "summary", 200).await;
+            assert_eq!(summary["total"], 0.0);
+            assert_eq!(summary["total_bonus"], expected_bonus);
+            assert_eq!(summary["total_adjusted"], 0.0);
+            assert_eq!(
+                summary["unpriced_platforms"],
+                if quote.is_some() {
+                    json!([])
+                } else {
+                    json!(["node"])
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn weighted_recorded_price_values_the_bonus_once_per_currency() {
+        let mut ledger = Ledger::default();
+        for (source, balance, rate) in [("mac", 2.0, 4.0), ("server", 6.0, 2.0)] {
+            ledger
+                .upsert(
+                    &account(source),
+                    close("node", 2, balance, "TOK", Some(rate)).1,
+                )
+                .unwrap();
+        }
+        let summary = get(&report(&ledger, context()), "summary", 200).await;
+        assert_eq!(summary["total"], 20.0);
+        assert_eq!(summary["total_bonus"], 5.0);
+        assert_eq!(summary["total_adjusted"], 15.0);
+        assert_eq!(summary["unpriced_platforms"], json!([]));
+    }
+
+    #[test]
+    fn cannot_pair_an_earlier_cutoff_or_incomplete_holdings_with_a_saved_report() {
+        let mut ledger = Ledger::default();
+        ledger
+            .upsert(&account("server"), usd("node", 2, 10.0).1)
+            .unwrap();
+        let mut reports =
+            std::collections::BTreeMap::from([("node".to_owned(), ledger.report("node", 2))]);
+        assert_eq!(
+            Snapshot::from_reports(&reports, 1, Context::default()).err(),
+            Some(SnapshotError::InvalidDate)
+        );
+        reports.get_mut("node").unwrap().largest.clear();
+        assert_eq!(
+            Snapshot::from_reports(&reports, 2, Context::default()).err(),
+            Some(SnapshotError::InvalidReading)
+        );
+    }
+
+    #[test]
+    fn invalid_cutoff_and_selected_close_fail_construction() {
+        let mut ledger = Ledger::default();
+        assert_eq!(
+            Snapshot::from_ledger(&ledger, &[], i64::MAX, Context::default()).err(),
+            Some(SnapshotError::InvalidDate)
+        );
+        ledger
+            .upsert(&account("mac"), usd("node", i64::MIN, 1.0).1)
+            .unwrap();
+        assert_eq!(
+            Snapshot::from_ledger(&ledger, &["node"], 0, Context::default()).err(),
+            Some(SnapshotError::InvalidDate)
+        );
+    }
+
+    #[tokio::test]
+    async fn current_dates_exclude_retired_closes_and_follow_each_currency() {
+        let mut ledger = Ledger::default();
+        let old = account("old");
+        ledger.upsert(&old, usd("node", 2, 90.0).1).unwrap();
+        ledger.retire(&old).unwrap();
+        ledger
+            .upsert(&account("server"), usd("node", 0, 7.0).1)
+            .unwrap();
+        ledger
+            .upsert(&account("mac"), close("node", 1, 3.0, "TOK", None).1)
+            .unwrap();
+        let app = report(&ledger, Context::default());
+        let summary = get(&app, "summary", 200).await;
+        assert_eq!(summary["total"], 7.0);
+        assert_eq!(summary["latest_reading"], "1970-01-02");
+        assert_eq!(summary["unpriced_platforms"], json!(["node"]));
+        let rows = get(&app, "breakdown", 200).await;
+        assert_eq!(rows[0]["last_updated"], "1970-01-01");
+        assert_eq!(rows[1]["last_updated"], "1970-01-02");
+        assert_eq!(get(&app, "history", 200).await[0]["balance"], 90.0);
+    }
 }

@@ -213,6 +213,7 @@ fn future_link_retains_exports_and_counts_first_mapped_gain_once() {
     }
     let linked = ledger.report("grass", 4);
     assert_eq!(linked.latest(None), Some(13.0));
+    assert_eq!(linked.previous["USD"], 0.0);
     assert_eq!(linked.total.accrued_usd, Some(5.0));
     assert!(linked.steps.starts_with(&before.steps));
     ledger.upsert(&streams[0], usd(0, 8.0)).unwrap();
@@ -232,6 +233,7 @@ fn future_split_uses_yesterdays_winner_on_both_sides() {
         }
         let split = ledger.report("grass", 4);
         assert_eq!(split.latest(None), Some(26.0));
+        assert_eq!(split.previous["USD"], 12.0);
         assert_eq!(split.total.accrued_usd, Some(4.0));
         assert_eq!(split.days[&4].accrued_usd, Some(2.0));
     }
@@ -341,4 +343,24 @@ fn invalid_persisted_rule_does_not_install_a_prefix() {
         assert_eq!(ledger.group(&a, 3), None);
         assert_eq!(ledger.report("grass", 3).latest(None), Some(24.0));
     }
+}
+
+#[test]
+fn latest_day_tracks_current_holdings_per_unit_even_before_the_epoch() {
+    let [local, remote] = pair();
+    let mut ledger = Ledger::default();
+    ledger.upsert(&local, usd(-3, 10.0)).unwrap();
+    ledger.upsert(&remote, usd(-2, 20.0)).unwrap();
+    let mut changed = usd(-1, 1.0);
+    changed.currency = "EUR".into();
+    ledger.upsert(&remote, changed).unwrap();
+    assert_eq!(ledger.report("grass", -2).latest_day("usd"), Some(-2));
+    let report = ledger.report("grass", 0);
+    assert_eq!(report.latest_day("USD"), Some(-3));
+    assert_eq!(report.latest_day("EUR"), Some(-1));
+    ledger.retire(&remote).unwrap();
+    let retired = ledger.report("grass", 0);
+    assert_eq!(retired.latest_day("EUR"), None);
+    assert_eq!(retired.latest_day("USD"), Some(-3));
+    assert_eq!(retired.days[&-1].balances["EUR"], 1.0);
 }
