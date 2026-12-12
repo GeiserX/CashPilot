@@ -257,6 +257,13 @@ jobs:
           cargo build --locked -p cashpilot-earnings-http-replay
           ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order | tee "$RUNNER_TEMP/http-results/earnings-http.txt"
 
+      - name: Compare owner storage metadata and worker coverage with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-storage-status-replay
+          ../reference/.venv/bin/python -IB compat/storage-status-http/check.py --source ../reference --suite all | tee "$RUNNER_TEMP/http-results/storage-status-http.txt"
+
       - name: Report matched routes and complete HTTP comparisons
         if: runner.os == 'Linux' && success()
         shell: bash
