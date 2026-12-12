@@ -72,7 +72,8 @@ for _ in {1..30}; do
   sleep 1
 done
 if [[ "$ready" != true ]]; then
-  echo "Chrome did not start" >&2
+  echo "Chrome did not start. Last startup messages:" >&2
+  tail -n 12 "$WORK/chrome.log" >&2 || true
   exit 2
 fi
 export CHROME_DEBUG_PORT
