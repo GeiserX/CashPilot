@@ -8,6 +8,7 @@ Run these commands from this directory with Rust 1.85 or later and rustfmt.
 The workspace uses edition 2024 and Cargo resolver 3.
 
 ```sh
+cargo fetch --locked
 cargo fmt --all -- --check
 cargo test --workspace --locked --offline
 cargo run --quiet --locked --offline -p cashpilot-compat -- skew 1.11.15 1.11.2
