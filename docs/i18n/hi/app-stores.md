@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # ऐप स्टोर { #app-stores }
 
@@ -121,6 +121,17 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot पर �
 एक सटीक इमेज digest पिन करती है। TrueNAS के अपने bots इसे नए रिलीज़ पर ले जाते हैं, इसलिए यह
 सबसे नए CashPilot से कुछ रिलीज़ पीछे हो सकती है।
 
+### Umbrel { #umbrel }
+
+umbrelOS में GeiserX community ऐप स्टोर जोड़ें: App Store खोलें, **⋯** मेन्यू पर
+क्लिक करें, **Community App Stores** चुनें, और यह पेस्ट करें:
+https://github.com/GeiserX/umbrel-app-store
+
+फिर उस स्टोर से CashPilot इंस्टॉल करें। यह Umbrel के ऐप गेटवे के ज़रिए केवल डैशबोर्ड
+इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilot सेटअप टोकन
+के रूप में इस्तेमाल करें। फिर CashPilot स्वामी का अपना पासवर्ड चुनें। कमाई ऐप चलाने के लिए
+फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन पर किसी वर्कर को जोड़ें।
+
 ## समीक्षा की प्रतीक्षा में { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -141,12 +152,6 @@ Docker Compose 2.23 पर बना है, जो फ़ाइल से socke
 https://github.com/GeiserX/CashPilot/releases के सबसे नए रिलीज़ पर सेट करें। फ़ाइल में
 proxy policy `main` का पालन करती है; अगर वर्कर का स्थिति पेज कहे कि उसकी policy
 पुरानी है, तो फ़ाइल फिर से import करें।
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Umbrel का CashPilot पैकेज Umbrel के ऐप गेटवे से डैशबोर्ड इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilot सेटअप टोकन के रूप में इस्तेमाल करें। CashPilot मालिक का अपना पासवर्ड चुनें। सेवाएँ चलाने के लिए फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन के वर्कर को जोड़ें।
 
 ## तैयार, अभी जमा नहीं किया गया { #prepared-not-yet-submitted }
 

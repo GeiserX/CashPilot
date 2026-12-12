@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Toko aplikasi { #app-stores }
 
@@ -122,6 +122,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot dan mengu
 digest image yang persis. Bot milik TrueNAS sendiri yang memindahkannya ke rilis baru, jadi versinya bisa
 tertinggal beberapa rilis dari CashPilot terbaru.
 
+### Umbrel { #umbrel }
+
+Tambahkan toko aplikasi komunitas GeiserX di umbrelOS: buka App Store, klik
+menu **⋯**, pilih **Community App Stores**, lalu tempelkan
+https://github.com/GeiserX/umbrel-app-store
+
+Lalu pasang CashPilot dari toko itu. Paket ini hanya memasang dasbor,
+melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang
+ditampilkan Umbrel sebagai token penyiapan CashPilot. Lalu pilih kata sandi
+pemilik CashPilot Anda sendiri. Untuk menjalankan aplikasi penghasil, hubungkan worker pada mesin Linux terpisah
+atau mesin virtual dari halaman Armada.
+
 ## Menunggu tinjauan { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -142,12 +154,6 @@ File itu mengunci satu rilis yang persis. Sebelum Anda mengimpornya, setel kedua
 terbaru dari https://github.com/GeiserX/CashPilot/releases. Kebijakan proxy
 di file itu mengikuti `main`; jika halaman status worker mengatakan kebijakannya
 sudah usang, impor file itu lagi.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Paket CashPilot untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilot. Pilih kata sandi pemilik CashPilot Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
 
 ## Sudah disiapkan, belum diajukan { #prepared-not-yet-submitted }
 

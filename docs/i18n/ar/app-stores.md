@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # متاجر التطبيقات { #app-stores }
 
@@ -122,6 +122,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot وهو ي
 بصمة (digest) دقيقة لصورة الحاوية. تنقله روبوتات TrueNAS نفسها إلى الإصدارات الجديدة، لذلك قد يكون
 متأخرًا ببضعة إصدارات عن أحدث إصدار من CashPilot.
 
+### Umbrel { #umbrel }
+
+أضف متجر التطبيقات المجتمعي GeiserX في umbrelOS: افتح App Store، وانقر على القائمة
+**⋯**، واختر **Community App Stores**، والصق
+https://github.com/GeiserX/umbrel-app-store
+
+ثم ثبّت CashPilot من ذلك المتجر. فهو يثبّت لوحة التحكم فقط،
+عبر بوابة تطبيقات Umbrel. عند فتحها لأول مرة، استخدم كلمة المرور التي
+يعرضها Umbrel كرمز إعداد CashPilot. ثم اختر كلمة مرور خاصة بك لحساب مالك
+CashPilot. لتشغيل تطبيقات الربح، اربط عاملًا على آلة Linux منفصلة
+أو آلة افتراضية من صفحة الأسطول.
+
 ## بانتظار المراجعة { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -142,12 +154,6 @@ Docker Compose 2.23، الذي يقرأ سياسة وكيل المقبس من ا
 إصدار من https://github.com/GeiserX/CashPilot/releases. تتبع سياسة الوكيل
 في الملف الفرع `main`؛ إذا قالت صفحة حالة العامل إن سياسته
 قديمة، فاستورد الملف مرة أخرى.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-تثبّت حزمة CashPilot لـ Umbrel لوحة التحكم عبر بوابة تطبيقات Umbrel. عند فتحها لأول مرة، استخدم كلمة المرور التي يعرضها Umbrel كرمز إعداد CashPilot. اختر كلمة مرور خاصة بحساب مالك CashPilot. لتشغيل خدمات الربح، اربط عاملًا على جهاز Linux منفصل أو آلة افتراضية من صفحة الأسطول.
 
 ## جاهزة، ولم تُقدَّم بعد { #prepared-not-yet-submitted }
 

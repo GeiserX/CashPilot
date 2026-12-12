@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -119,6 +119,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot adresinde
 tam bir imaj digest'ini sabitler. TrueNAS'ın kendi botları onu yeni sürümlere taşır, bu yüzden
 en yeni CashPilot sürümünün birkaç sürüm gerisinde olabilir.
 
+### Umbrel { #umbrel }
+
+umbrelOS'ta GeiserX topluluk uygulama mağazasını ekleyin: App Store'u açın,
+**⋯** menüsüne tıklayın, **Community App Stores** seçeneğini seçin ve şunu yapıştırın:
+https://github.com/GeiserX/umbrel-app-store
+
+Ardından CashPilot'u o mağazadan kurun. Yalnızca panoyu, Umbrel'in uygulama ağ geçidi
+üzerinden kurar. İlk açtığınızda Umbrel'in gösterdiği parolayı CashPilot kurulum anahtarı
+olarak kullanın. Ardından kendi CashPilot sahip parolanızı belirleyin. Kazanç uygulamalarını
+çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki bir
+worker'ı bağlayın.
+
 ## İncelemeyi bekleyenler { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -139,12 +151,6 @@ O dosya tam bir sürümü sabitler. İçe aktarmadan önce iki imaj etiketini de
 https://github.com/GeiserX/CashPilot/releases adresindeki en yeni sürüme ayarlayın. Dosyadaki
 proxy politikası `main` dalını izler; worker'ın durum sayfası politikasının
 güncel olmadığını söylüyorsa dosyayı yeniden içe aktarın.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Umbrel için CashPilot paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilot kurulum anahtarı olarak kullanın. Kendi CashPilot sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
 
 ## Hazır, henüz gönderilmedi { #prepared-not-yet-submitted }
 

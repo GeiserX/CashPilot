@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # 앱 스토어 { #app-stores }
 
@@ -120,6 +120,17 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot 에서 �
 정확한 이미지 다이제스트를 고정합니다. TrueNAS 자체 봇이 이를 새 릴리스로 옮기므로,
 최신 CashPilot보다 몇 릴리스 뒤처질 수 있습니다.
 
+### Umbrel { #umbrel }
+
+umbrelOS에서 GeiserX 커뮤니티 앱 스토어를 추가하십시오. App Store를 열고
+**⋯** 메뉴를 클릭한 다음 **Community App Stores**를 선택하고 다음 주소를 붙여 넣으십시오:
+https://github.com/GeiserX/umbrel-app-store
+
+그런 다음 그 스토어에서 CashPilot을 설치하십시오. 이 앱은 Umbrel 앱 게이트웨이를 통해
+대시보드만 설치합니다. 처음 열 때 Umbrel이 CashPilot 설정 토큰으로 표시하는 비밀번호를
+사용하십시오. 그런 다음 CashPilot 소유자 비밀번호를 직접 정하십시오. 수익 앱을 실행하려면
+플릿 페이지에서 별도의 Linux 머신 또는 가상 머신의 워커를 연결하십시오.
+
 ## 검토 대기 중 { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -140,12 +151,6 @@ CasaOS 0.4.5 이상이 필요합니다. 그 릴리스부터 앱 관리자가 Doc
 https://github.com/GeiserX/CashPilot/releases 의 최신 릴리스로 설정하십시오. 파일의
 프록시 정책은 `main`을 따릅니다. 워커의 상태 페이지에 정책이 오래되었다고
 표시되면 파일을 다시 가져오십시오.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Umbrel용 CashPilot 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilot 설정 토큰으로 사용하세요. CashPilot 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
 
 ## 준비됨, 아직 제출 전 { #prepared-not-yet-submitted }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # 应用商店 { #app-stores }
 
@@ -120,6 +120,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot ，并固
 一个确切的镜像摘要。由 TrueNAS 自己的机器人把它更新到新版本，所以它可能
 比最新的 CashPilot 落后几个版本。
 
+### Umbrel { #umbrel }
+
+在 umbrelOS 中添加 GeiserX 社区应用商店：打开 App Store，点击
+**⋯** 菜单，选择 **Community App Stores**，然后粘贴
+https://github.com/GeiserX/umbrel-app-store
+
+然后从该商店安装 CashPilot。它只安装仪表板，
+通过 Umbrel 的应用网关安装。首次打开时，请使用 Umbrel 显示的密码作为
+CashPilot 设置令牌。然后设置你自己的 CashPilot
+所有者密码。若要运行收益应用，请从机群页面连接独立 Linux 机器
+或虚拟机上的工作节点。
+
 ## 等待审核 { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -140,12 +152,6 @@ Docker Compose 2.23，能从文件中读取 socket 代理的策略。
 https://github.com/GeiserX/CashPilot/releases 上的最新版本。文件中的代理策略
 跟随 `main`；如果工作节点的状态页显示其策略
 已过时，请重新导入该文件。
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-CashPilot 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilot 设置令牌，然后设置自己的 CashPilot 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
 
 ## 已准备，尚未提交 { #prepared-not-yet-submitted }
 
