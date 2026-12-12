@@ -46,7 +46,7 @@ pub(super) fn apply(routes: Router, raw: &str, metrics: bool) -> Router {
 fn server_paths(metrics: bool) -> Vec<String> {
     let mut paths = Vec::new();
     #[cfg(feature = "demo")]
-    paths.extend([crate::demo::PAGE.to_owned(), crate::demo::DATA.to_owned()]);
+    paths.extend(crate::demo::paths().map(str::to_owned));
     for line in include_str!("../../../compat/http/routes.jsonl").lines() {
         let record: Value = serde_json::from_str(line).expect("invalid route fixture");
         let (key, route) = record.as_object().unwrap().iter().next().unwrap();
@@ -113,6 +113,18 @@ impl Policy {
     }
 }
 
+pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
+    if let Some(location) = response.headers_mut().get_mut(header::LOCATION) {
+        let path = location
+            .to_str()
+            .ok()
+            .filter(|value| value.starts_with('/'));
+        if let Some(path) = path {
+            *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
+        }
+    }
+}
+
 async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: Next) -> Response {
     let prefix = policy.prefix(&request).map(str::to_owned);
     if let Some(prefix) = &prefix {
@@ -133,17 +145,9 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
         }
     }
     let mut response = next.run(request).await;
-    let headers = response.headers_mut();
     if let Some(prefix) = prefix {
-        if let Some(location) = headers.get_mut(header::LOCATION) {
-            let path = location
-                .to_str()
-                .ok()
-                .filter(|value| value.starts_with('/'));
-            if let Some(path) = path {
-                *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
-            }
-        }
+        prefix_location(&mut response, &prefix);
+        let headers = response.headers_mut();
         headers.insert(
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("SAMEORIGIN"),
@@ -153,6 +157,7 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
             HeaderValue::from_static("frame-ancestors 'self'; base-uri 'none'"),
         );
     } else {
+        let headers = response.headers_mut();
         headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
         headers.insert(
             header::CONTENT_SECURITY_POLICY,
