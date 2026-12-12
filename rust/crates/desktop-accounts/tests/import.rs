@@ -1,15 +1,19 @@
 use cashpilot_desktop_accounts::{Balance, Batch, Error, confirm, pending, upgrade};
-use cashpilot_store_desktop::{DATABASE_NAME, migrate};
 use rusqlite::{Connection, types::FromSql};
 use tempfile::{TempDir, tempdir};
 
 const MIDNIGHT: i64 = 1_735_689_600; // 2025-01-01 00:00:00 UTC
+const DATABASE_NAME: &str = "cashpilot-desktop.db";
 
 fn desktop() -> (TempDir, Connection) {
     let dir = tempdir().unwrap();
-    let path = dir.path().join(DATABASE_NAME);
-    migrate(&path).unwrap();
-    (dir, Connection::open(path).unwrap())
+    let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    let earnings = include_str!("../../../compat/storage/desktop.txt")
+        .lines()
+        .find(|line| line.starts_with("CREATE TABLE IF NOT EXISTS earnings ("))
+        .unwrap();
+    db.execute_batch(earnings).unwrap();
+    (dir, db)
 }
 
 fn read<T: FromSql>(db: &Connection, sql: &str) -> T {

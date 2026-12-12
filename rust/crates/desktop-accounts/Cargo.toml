@@ -9,5 +9,4 @@ publish.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
-cashpilot-store-desktop = { path = "../store-desktop" }
 tempfile = "3"

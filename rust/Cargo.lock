@@ -965,7 +965,6 @@ dependencies = [
 name = "cashpilot-desktop-accounts"
 version = "0.1.0"
 dependencies = [
- "cashpilot-store-desktop",
  "rusqlite",
  "tempfile",
 ]
@@ -1692,6 +1691,7 @@ dependencies = [
 name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-desktop-accounts",
  "fastrand",
  "rusqlite",
  "tempfile",

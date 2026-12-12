@@ -1,10 +1,18 @@
 use crate::Error;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 /// Add the account column and both tables to a migrated Desktop copy.
 /// Existing rows stay unassigned and existing account IDs are never rewritten.
 pub fn upgrade(db: &mut Connection) -> Result<(), Error> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    upgrade_in_transaction(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Apply the account upgrade inside the caller's Desktop migration.
+/// The caller holds the writer lock and must roll back on error.
+pub fn upgrade_in_transaction(tx: &Transaction<'_>) -> Result<(), Error> {
     let mode: String = tx.query_row("PRAGMA main.journal_mode", [], |row| row.get(0))?;
     if mode == "off" {
         return Err(Error::JournalingDisabled);
@@ -59,7 +67,6 @@ pub fn upgrade(db: &mut Connection) -> Result<(), Error> {
             tx.execute_batch(&format!("CREATE TABLE main.{name} {body};"))?;
         }
     }
-    tx.commit()?;
     Ok(())
 }
 

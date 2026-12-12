@@ -5,7 +5,7 @@ mod schema;
 use rusqlite::{Connection, params};
 use std::fmt;
 
-pub use schema::upgrade;
+pub use schema::{upgrade, upgrade_in_transaction};
 
 #[derive(Debug)]
 pub enum Error {
