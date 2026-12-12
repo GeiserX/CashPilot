@@ -7,7 +7,7 @@ and supply no secrets. Place these checkouts inside the candidate root.
 | Directory | Python reference | Role |
 | --- | --- | --- |
 | `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Legacy main, untagged sources |
-| `mapping-reference/` | `c6c757bf8739fd5522cbaec22af97a035f65c87a` | Provisional account mapping, including untagged sources |
+| `mapping-reference/` | `2391fbcf78073e44a4550a60c1a745b3553a98a5` | Merged account mapping, including untagged sources |
 
 From the candidate's `rust/` directory, run the following commands. Both
 pins have identical `pyproject.toml` and `uv.lock`. Each Python process loads
@@ -48,7 +48,7 @@ subprocess launches through an audit hook. Only setup needs package downloads.
   a late desktop close on the same date, duplicate untagged streams and a
   USD to XMR switch with a missing quote. Inputs fit five UTC days. A run
   crossing UTC midnight within a case fails and should be repeated.
-- The provisional pin also exercises the actual `accounts`, `preview` and
+- The merged pin also exercises the actual `accounts`, `preview` and
   `apply` handlers. Compare the effective date, before and after figures
   and each changed day. Check read-only preview, refusal, a different owner,
   one successful approval, rejection of reuse and preservation of raw rows.
@@ -72,15 +72,15 @@ run establishes reproducibility for these fixtures. The legacy discrepancies rem
   (24), returns six history rows and joins two latest rows to two previous
   rows. Rust selects a single balance (12), three history rows and one
   service row. Both still accrue 4 across the independent sources.
-- After a late 2.25 desktop close alongside the server's 2, legacy main
-  selects the last inserted row for latest balance, totals 4.25 on the
-  dashboard and projects 1.125 per day. Rust keeps the server close and
-  projects 1. The service rows and history lengths differ too.
+- After a late 2.25 Desktop close alongside the server's 2, both sides
+  select 2.25 as the latest balance and project 1.125 per day. Legacy
+  main totals 4.25 on the dashboard and returns both rows. Rust uses
+  only the last inserted close for the dashboard, history and service row.
 - Legacy main finds the latest USD date before considering the currency
   switch, retaining 50 on the dashboard. Rust selects the latest close
-  first, leaving zero USD. The provisional pin has no exceptions.
+  first, leaving zero USD. The merged pin has no exceptions.
 
 The comparison covers one synthetic provider per case. It excludes HTTP
 authorization, token expiry, concurrency, actual future-day rollover, CSV
-formatting, real collectors and Rust persistence. The provisional pin is
-independent of legacy main and must be reviewed again when mapping lands.
+formatting, real collectors and Rust persistence. The merged pin
+checks the same late close without any exceptions.
