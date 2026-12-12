@@ -5,9 +5,25 @@ blocking read for synthetic server and Desktop SQLite files. The host supplies
 a migrated handle, ordered service metadata, cached `Rates` and Unix seconds.
 The result is the shared `cashpilot_dashboard::Dashboard` for JSON or local IPC.
 
+Use `snapshot(database, inventory, rates, now) -> Result<Snapshot, Error>` when
+you also need earnings history. It loads the ledger once and evaluates one
+report per inventory slug. The same reports supply the native rows and the
+valuation. `dashboard(...)` calls `snapshot(...)` and returns its `dashboard`
+field, so callers that need both should call only `snapshot`.
+
+- `dashboard` keeps the requested service order.
+- `reports` is a `BTreeMap<String, cashpilot_earnings::Report>` keyed by exact
+  slug. A requested service with no history has an empty report.
+- `through` is the inclusive UTC day since the Unix epoch, computed as
+  `now.div_euclid(86_400)`.
+
+The snapshot owns its results. Later closes or account decisions appear on
+the next read and leave earlier snapshots unchanged. Both APIs apply the same
+validation and return an error if the ledger cannot be restored.
+
 ```rust
 use cashpilot_dashboard::{Dashboard, Status};
-use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
+use cashpilot_dashboard_store::{Database, Error, Service, dashboard, snapshot};
 use cashpilot_pricing::Rates;
 use cashpilot_store_desktop::Store;
 use rusqlite::Connection;
@@ -22,8 +38,9 @@ fn examples(db: &Connection, store: &Store, rates: &Rates, now: i64)
         db, fiat_updated: Some(now), crypto_updated: Some(now),
     };
     let desktop = Database::Desktop { store, display: "USD", updated: Some(now) };
-    Ok((dashboard(server, &inventory, rates, now)?,
-        dashboard(desktop, &inventory, rates, now)?))
+    let view = snapshot(server, &inventory, rates, now)?;
+    let _accrued = view.reports["repocket"].total.accrued_usd;
+    Ok((view.dashboard, dashboard(desktop, &inventory, rates, now)?))
 }
 ```
 
@@ -96,8 +113,9 @@ from the start of history yields 12 USD held and 2 USD accrued after reopen.
 The Desktop case writes two local IDs through `write_desktop`, reopens in
 account mode and checks 24 USD held and 4 USD accrued despite a 99 USD
 unassigned balance. When one account drops to zero and the other rises to
-13 USD, that day earns 1 USD. The dashboard exposes holdings. The tests
-verify accruals on the restored ledger.
+13 USD, that day earns 1 USD. The tests compare dashboard holdings with
+snapshot reports, check accruals and verify that a later write on either
+host leaves the earlier snapshot unchanged.
 
 These JSON examples describe synthetic inputs for the typed API.
 
