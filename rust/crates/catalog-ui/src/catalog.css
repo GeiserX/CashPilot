@@ -1,7 +1,8 @@
 .cp-catalog {
   --catalog-line: var(--border-light, #353a41);
   --catalog-secondary: var(--text-secondary, #aab1b9);
-  max-inline-size: 76rem;
+  inline-size: 100%;
+  max-inline-size: 70rem;
   margin-inline: auto;
   padding: clamp(1rem, 4vw, 3rem);
   background: var(--bg-primary, #15171a);
