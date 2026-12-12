@@ -44,6 +44,11 @@ async def migrate(db: Any, columns: set[str], applied: list[str]) -> None:
     if "account_id" not in columns:
         applied.append("earnings.account_id")
         await db.execute("ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+    # Repair an interrupted upgrade too, including a column added without
+    # the replacement index. The old index forbids same-day account changes.
+    index = await db.execute("PRAGMA index_info(idx_earnings_platform_source_date)")
+    fields = [row["name"] for row in await index.fetchall()]
+    if fields and fields != ["platform", "source", "account_id", "date"]:
         await db.execute("DROP INDEX IF EXISTS idx_earnings_platform_source_date")
     await db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_earnings_platform_source_date
                         ON earnings(platform, source, account_id, date)""")
@@ -64,6 +69,11 @@ async def migrate(db: Any, columns: set[str], applied: list[str]) -> None:
         CREATE TRIGGER IF NOT EXISTS retire_collector BEFORE DELETE ON collector_accounts BEGIN
           UPDATE source_accounts SET retired=1 WHERE platform=OLD.platform AND source='server'
               AND account_id=OLD.account_id;
+        END
+    """)
+    await db.execute("""
+        CREATE TRIGGER IF NOT EXISTS rotate_collector_insert AFTER INSERT ON config BEGIN
+          DELETE FROM collector_accounts WHERE setting=NEW.key;
         END
     """)
     for event, condition in (("UPDATE", "AND NEW.value IS NOT OLD.value"), ("DELETE", "")):
