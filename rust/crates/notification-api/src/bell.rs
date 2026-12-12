@@ -1,4 +1,3 @@
-
 use cashpilot_notification_store::{Entry, Error, Store};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
