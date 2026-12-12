@@ -4,14 +4,61 @@ import asyncio
 import json
 import runpy
 import sys
-from contextlib import asynccontextmanager, redirect_stdout
+from contextlib import ExitStack, asynccontextmanager, contextmanager, redirect_stdout
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 HERE = Path(__file__).resolve().parent
 CONTROL = runpy.run_path(str(HERE.parent / "control-http/reference.py"))
+
+
+@contextmanager
+def sample_schema(app, fixture):
+    if "schema" not in fixture:
+        yield
+        return
+
+    from fastapi import APIRouter, Response
+    from fastapi.openapi.utils import get_openapi
+    from app.routers import api_docs
+
+    # Only the choice of inventory is shared. Generate the document independently
+    # with FastAPI, including the reference router's two hidden GETs.
+    router = APIRouter()
+    if "/api/sample" in fixture["schema"]["paths"]:
+        @router.get(
+            "/api/sample", operation_id="sample", summary="Sample observation",
+            status_code=204, response_class=Response, response_description="No sample",
+            openapi_extra={"x-sample": {"labels": ["zeta", "alpha"], "enabled": False}},
+        )
+        async def sample():
+            raise AssertionError("Schema metadata only")
+
+    generate = partial(get_openapi, title="Sample", version="1", openapi_version="3.1.0",
+                       routes=[*api_docs.router.routes, *router.routes])
+    with patch.object(app, "openapi", generate):
+        yield
+
+
+def applied_report(facts):
+    from app import lan_fence
+
+    # Project a previously observed state. Never call enable() or apply_fence().
+    if facts["applied"] is not True:
+        raise AssertionError("Expected an applied observation")
+    inventory = [SimpleNamespace(name=row["name"], labels={}, status="running" if row["running"] else "exited")
+                 for row in facts["outside"]]
+    state = {"mode": lan_fence.MODE_ON, "network": lan_fence.NETWORK_NAME}
+    with (
+        patch.object(lan_fence, "_state", state),
+        patch.object(lan_fence, "time", SimpleNamespace(time=lambda: facts["applied_at"])),
+    ):
+        lan_fence._set_fence("applied", {"backend": facts["backend"]})
+        lan_fence._set_outside(inventory)
+        return lan_fence.status()
 
 
 def isolation_report(facts):
@@ -57,13 +104,24 @@ async def report_client(workers, timeout):
     import httpx
 
     async def post(path, **kwargs):
+        facts = workers[7]["isolation"]
+        if (path, timeout) == ("/api/isolation", 60):
+            body = kwargs["json"]
+            if not isinstance(body, dict) or set(body) != {"enable"} or body["enable"] is not True:
+                raise AssertionError("Unexpected isolation input")
+            return httpx.Response(200, json=applied_report(facts["enable"]))
         if kwargs["json"] is not None:
             raise AssertionError("Unexpected worker input")
-        facts = workers[7]["isolation"]
         if (path, timeout) == ("/api/isolation-check", 120):
             report = isolation_report(facts["check"])
         elif (path, timeout) == ("/api/layers/gvisor-check", 180):
             report = runtime_report(facts["gvisor"])
+        elif (path, timeout) == ("/api/secure-vm/selftest", 15):
+            # Only the server proxy is under comparison. The worker's observed
+            # acknowledgement ends the exchange before any host interaction.
+            if facts["selftest"]["accepted"] is not True:
+                raise AssertionError("Unexpected self-test observation")
+            report = {"status": "asked"}
         else:
             raise AssertionError("Unexpected worker operation")
         return httpx.Response(200, json=report)
@@ -112,20 +170,19 @@ async def observe(scenarios):
         return "", {}
 
     replies = []
-    with (
-        patch.object(aiosqlite, "connect", connect),
-        patch.object(auth, "get_current_user") as caller,
-        patch.object(database, "revoke_user_sessions", AsyncMock(return_value=None)),
-        patch.object(auth, "set_user_pwd_epoch", Mock(return_value=None)),
-        patch.object(database, "encrypt_value", unexpected),
-        patch.object(database, "decrypt_value", unexpected),
-        patch.object(collectors, "fully_configured_slugs", return_value=[]),
-        patch.object(main, "_recheck_claim_consent", AsyncMock(return_value=None)),
-        patch.object(main, "_restore_sweep", unexpected),
-        patch.object(main, "_spawn", unexpected),
-        patch.object(main, "_get_verified_worker_url", destination),
-        patch.object(version, "current", return_value="dev"),
-    ):
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(aiosqlite, "connect", connect))
+        caller = stack.enter_context(patch.object(auth, "get_current_user"))
+        stack.enter_context(patch.object(database, "revoke_user_sessions", AsyncMock(return_value=None)))
+        stack.enter_context(patch.object(auth, "set_user_pwd_epoch", Mock(return_value=None)))
+        stack.enter_context(patch.object(database, "encrypt_value", unexpected))
+        stack.enter_context(patch.object(database, "decrypt_value", unexpected))
+        stack.enter_context(patch.object(collectors, "fully_configured_slugs", return_value=[]))
+        stack.enter_context(patch.object(main, "_recheck_claim_consent", AsyncMock(return_value=None)))
+        stack.enter_context(patch.object(main, "_restore_sweep", unexpected))
+        stack.enter_context(patch.object(main, "_spawn", unexpected))
+        stack.enter_context(patch.object(main, "_get_verified_worker_url", destination))
+        stack.enter_context(patch.object(version, "current", return_value="dev"))
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
             headers={"Accept-Language": "en", "Accept-Encoding": "identity"},
@@ -135,6 +192,7 @@ async def observe(scenarios):
                 fixture = scenario.fixture
                 workers = {row["id"]: row for row in fixture.get("workers", [])}
                 with (
+                    sample_schema(main.app, fixture),
                     patch.object(database, "get_worker", AsyncMock(side_effect=workers.get)),
                     patch.object(database, "list_workers", AsyncMock(return_value=list(workers.values()))),
                     patch.object(catalog, "get_service", fixture.get("catalog", {}).get),
