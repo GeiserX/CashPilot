@@ -1,0 +1,160 @@
+"""Private ASGI child. The checker verifies the pinned source before launching."""
+
+import asyncio
+import json
+import runpy
+import sys
+from contextlib import asynccontextmanager, redirect_stdout
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+HERE = Path(__file__).resolve().parent
+CONTROL = runpy.run_path(str(HERE.parent / "control-http/reference.py"))
+
+
+def isolation_report(facts):
+    from app import isolation_check as check
+
+    # Use the pinned aggregator. Supply no machine, interfaces, addresses or probes.
+    inventory = SimpleNamespace(containers=SimpleNamespace(list=lambda **kwargs: []))
+    with (
+        patch.object(check.lan_fence, "effective_network", return_value=("legacy", None)),
+        patch.object(check, "ipv6_findings", return_value=[]),
+        patch.object(check, "host_netns_findings", return_value=facts["findings"]),
+        patch.object(check, "placement_findings", return_value=[]),
+        patch.object(check, "read_node_firewall", return_value=None),
+        patch.object(check, "_probe", return_value=facts.get("reason", "")),
+    ):
+        return check._run(inventory)
+
+
+def runtime_report(facts):
+    from app import gvisor_check as check
+
+    rows = facts["observations"]
+    runtimes = [{"name": row["name"], "gvisor": True, "hostnet": True} for row in rows]
+    # The passing sample only needs a release label and a Boolean observation.
+    # judge() constructs its explanations independently of the Tower fixture.
+    probes = [{"error": row["error"]} if "error" in row else {"release": "gvisor" if row["kernel"] else "", "dns": row["dns"]}
+              for row in rows]
+    with (
+        patch.object(check, "DNS_NAME", "fixture"),
+        patch.object(check, "datetime", SimpleNamespace(now=lambda tz: datetime.fromtimestamp(0, tz))),
+        patch.object(check.layers, "daemon_runtimes", return_value=runtimes),
+        patch.object(check.orchestrator, "proxied", return_value=False),
+        patch.object(check.lan_fence, "effective_network", return_value=("legacy", None)),
+        patch.object(check.orchestrator, "helper_image", return_value="fixture"),
+        patch.object(check.orchestrator, "container_dns", return_value=None),
+        patch.object(check, "_probe", side_effect=probes),
+    ):
+        return check._run(None)
+
+
+@asynccontextmanager
+async def report_client(workers, timeout):
+    import httpx
+
+    async def post(path, **kwargs):
+        if kwargs["json"] is not None:
+            raise AssertionError("Unexpected worker input")
+        facts = workers[7]["isolation"]
+        if (path, timeout) == ("/api/isolation-check", 120):
+            report = isolation_report(facts["check"])
+        elif (path, timeout) == ("/api/layers/gvisor-check", 180):
+            report = runtime_report(facts["gvisor"])
+        else:
+            raise AssertionError("Unexpected worker operation")
+        return httpx.Response(200, json=report)
+
+    yield SimpleNamespace(post=post)
+
+
+async def seed(database, fixture):
+    # Only public columns exist. The pinned list, update, delete and tariff SQL
+    # run unchanged, including the tariff transaction's independent connection.
+    db = await database._get_db()
+    await db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, role TEXT, created_at TEXT)")
+    await db.execute("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)")
+    await db.executemany("INSERT INTO users VALUES (:id, :username, :role, :created_at)", fixture.get("users", []))
+    await db.executemany("INSERT INTO config (key, value) VALUES (?, ?)", list(fixture.get("config", {}).items()))
+    await db.commit()
+
+
+async def observe(scenarios):
+    import aiosqlite
+    import httpx
+
+    from app import auth, catalog, collectors, database, http_client, main, version
+
+    original = aiosqlite.connect
+
+    def connect(path, **kwargs):
+        if path != str(database.DB_PATH):
+            raise PermissionError("Unexpected database")
+        return original(CONTROL["MEMORY"], uri=True, **kwargs)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Unexpected external operation")
+
+    original_destination = main._get_verified_worker_url
+
+    async def destination(worker):
+        if not worker or not worker.get("has_url"):
+            # Both branches fail in the pinned function before any lookup.
+            if worker and "url" in worker:
+                raise AssertionError("Unexpected worker address")
+            return await original_destination(worker)
+        if worker["id"] != 7 or "isolation" not in worker:
+            raise AssertionError("Unexpected worker")
+        # The in-process adapter consumes the relative path alone.
+        return "", {}
+
+    replies = []
+    with (
+        patch.object(aiosqlite, "connect", connect),
+        patch.object(auth, "get_current_user") as caller,
+        patch.object(database, "revoke_user_sessions", AsyncMock(return_value=None)),
+        patch.object(auth, "set_user_pwd_epoch", Mock(return_value=None)),
+        patch.object(database, "encrypt_value", unexpected),
+        patch.object(database, "decrypt_value", unexpected),
+        patch.object(collectors, "fully_configured_slugs", return_value=[]),
+        patch.object(main, "_recheck_claim_consent", AsyncMock(return_value=None)),
+        patch.object(main, "_restore_sweep", unexpected),
+        patch.object(main, "_spawn", unexpected),
+        patch.object(main, "_get_verified_worker_url", destination),
+        patch.object(version, "current", return_value="dev"),
+    ):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
+            headers={"Accept-Language": "en", "Accept-Encoding": "identity"},
+            trust_env=False, follow_redirects=False,
+        ) as client:
+            for scenario in scenarios:
+                fixture = scenario.fixture
+                workers = {row["id"]: row for row in fixture.get("workers", [])}
+                with (
+                    patch.object(database, "get_worker", AsyncMock(side_effect=workers.get)),
+                    patch.object(database, "list_workers", AsyncMock(return_value=list(workers.values()))),
+                    patch.object(catalog, "get_service", fixture.get("catalog", {}).get),
+                    patch.object(http_client, "async_client", lambda factory, timeout: report_client(workers, timeout)),
+                ):
+                    try:
+                        await seed(database, fixture)
+                        for step in scenario.steps:
+                            caller.return_value = {"uid": 1, "u": "sample", "r": step.role} if step.role else None
+                            response = await client.request(step.method, step.path, json=step.body)
+                            replies.append([response.status_code, response.headers.get("content-type"),
+                                            response.content.decode()])
+                    finally:
+                        await database.close_shared()
+    return replies
+
+
+if __name__ == "__main__":
+    selected = runpy.run_path(str(HERE / "cases.py"))["select"](sys.argv[2])
+    CONTROL["isolate"](Path(sys.argv[1]).resolve(strict=True))
+    with redirect_stdout(sys.stderr):
+        result = asyncio.run(observe(selected))
+    json.dump(result, sys.stdout, allow_nan=False)
