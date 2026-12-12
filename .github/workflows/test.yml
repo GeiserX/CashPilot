@@ -189,7 +189,7 @@ jobs:
       - name: Critical delete review
         run: node scripts/critical_delete_review_check.mjs
 
-      # The only check here that needs a real browser, because it measures a
+      # This check needs a real browser because it measures a
       # property of the RENDERED page. A button's label colour is decided by the
       # cascade, so `.modal-body a` (0,1,1) silently outranked `.btn-success`
       # (0,1,0) and painted the claim modal's button cyan-on-green at 2.28:1 --
@@ -213,6 +213,23 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --extra dev
+
+      # Each check owns its browser. Run all three even if an earlier one
+      # fails, so each regression has its own result in the checks job.
+      - name: Onboarding in Chrome (ui_check.sh)
+        id: onboarding
+        timeout-minutes: 3
+        run: uv run --no-sync ./scripts/ui_check.sh --onboarding
+
+      - name: Create the first owner in Chrome (first_boot_check.mjs)
+        if: ${{ !cancelled() && steps.onboarding.outcome != 'skipped' }}
+        timeout-minutes: 3
+        run: uv run --no-sync ./scripts/ui_check.sh --first-boot
+
+      - name: Render the shipped hint in Chrome (hint_sanitizer_check.mjs)
+        if: ${{ !cancelled() && steps.onboarding.outcome != 'skipped' }}
+        timeout-minutes: 3
+        run: ./scripts/ui_check.sh --hint-sanitizer
 
       # The real demo UI with long Fleet names and Settings disclosures open.
       # Fails on sideways scroll or clipped controls from 320 to 2560 px.
