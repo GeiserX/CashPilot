@@ -232,3 +232,57 @@ fn stale_server_quotes_depend_on_the_source_that_valued_the_holding() {
     assert_eq!(sum(&token), Valuation::Partial(1.0));
     assert_eq!(sum(&fiat), Valuation::Priced(10.0));
 }
+
+// CashPilot #1326, _LATEST_BALANCES and api_earnings_summary. A quote from
+// one source must never be used to price a second source's holding.
+#[test]
+fn missing_quotes_keep_the_known_portion_of_distinct_and_linked_accounts() {
+    use cashpilot_earnings::{Scope, Selection};
+    let mut ledger = Ledger::default();
+    let id = Some("0faeca01-0000-4000-8000-000000000001");
+    let first = Stream::new("pool", "server", id).unwrap();
+    let second = Stream::new("pool", "desktop", id).unwrap();
+    let reading = |day, balance, fx_rate_usd| Reading {
+        day,
+        balance,
+        currency: "MYST".into(),
+        earned: None,
+        fx_rate_usd,
+    };
+    ledger.upsert(&first, reading(1, 8.0, Some(0.25))).unwrap();
+    ledger.upsert(&second, reading(1, 4.0, Some(0.5))).unwrap();
+    let unrelated = [("pool".into(), Amounts::from([("MYST".into(), 99.0)]))].into();
+    let host = server(&unrelated);
+    let value = |ledger: &Ledger, rates: &Rates| {
+        let current = ledger.report("pool", 2);
+        rates.summary(&[("pool", &current)].into(), host, NOW)
+    };
+    let rates = Rates::default();
+    let full = value(&ledger, &rates);
+    assert_eq!(full.total, Some(4.0));
+    assert!(full.rates_stale && full.unpriced_platforms.is_empty());
+
+    ledger.upsert(&second, reading(2, 6.0, None)).unwrap();
+    let partial = value(&ledger, &rates);
+    assert_eq!(partial.valuation(), Valuation::Partial(2.0));
+    assert_eq!(partial.unpriced_platforms, ["pool"]);
+
+    let mut cached = Rates::default();
+    cached.crypto_usd.insert("MYST".into(), 0.5);
+    assert_eq!(value(&ledger, &cached).valuation(), Valuation::Priced(7.0));
+
+    let selection = Selection {
+        streams: vec![first.clone(), second],
+        scope: Scope::History,
+    };
+    let preview = ledger.preview(7, 2 * 86400, &selection).unwrap();
+    ledger
+        .confirm(&preview, 7, 2 * 86400, &selection, true)
+        .unwrap();
+    // The newest unpriced reading supersedes the older server reading.
+    assert_eq!(value(&ledger, &rates).valuation(), Valuation::Unpriced);
+    ledger.upsert(&first, reading(2, 0.0, Some(0.25))).unwrap();
+    let zero = value(&ledger, &rates);
+    assert_eq!(zero.total, Some(0.0));
+    assert!(zero.unpriced_platforms.is_empty());
+}

@@ -38,6 +38,25 @@ pub struct Step {
     pub usd: Option<f64>,
 }
 
+/// Recorded value of the selected current accounts for one native unit.
+/// A missing quote on a sibling account does not erase the known subtotal.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RecordedValue {
+    pub priced_usd: Option<f64>,
+    pub missing_quote: bool,
+}
+
+impl RecordedValue {
+    fn add(&mut self, row: &Reading) {
+        let value = row.rate().map(|price| row.balance * price);
+        if let Some(usd) = value.filter(|v| v.is_finite()) {
+            *self.priced_usd.get_or_insert(0.0) += usd;
+        } else {
+            self.missing_quote = true;
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Report {
     /// Current holdings and all accruals up to the requested day.
@@ -50,9 +69,15 @@ pub struct Report {
     /// Positive native steps for income export, excluding non-monetary points.
     pub steps: Vec<Step>,
     projection: Vec<Step>,
+    recorded: BTreeMap<String, RecordedValue>,
 }
 
 impl Report {
+    /// Only current winning closes contribute. No historical prices are carried forward.
+    pub fn recorded_value(&self, currency: &str) -> Option<RecordedValue> {
+        self.recorded.get(&currency.to_ascii_uppercase()).copied()
+    }
+
     /// Filter only after selecting each account's latest reading.
     pub fn latest(&self, currency: Option<&str>) -> Option<f64> {
         let balances = &self.total.balances;
@@ -211,6 +236,11 @@ impl Provider {
                 .balances
                 .entry(row.currency.clone())
                 .or_default() += row.balance;
+            report
+                .recorded
+                .entry(row.currency.clone())
+                .or_default()
+                .add(row);
             *report.previous.entry(row.currency.clone()).or_default() += previous
                 .get(&pick.close.ordinal)
                 .copied()

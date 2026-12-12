@@ -24,7 +24,8 @@ pub enum Host<'a> {
         fiat_updated: Option<i64>,
         crypto_updated: Option<i64>,
         /// USD per unit for the current holding only, keyed by platform then unit.
-        /// Omit a rate if the report combines accounts with different prices.
+        /// Only for imported summaries without per-account close details.
+        /// Ledger reports always use the selected accounts' own observations.
         recorded_usd: &'a BTreeMap<String, Amounts>,
     },
     Desktop {
@@ -183,6 +184,11 @@ impl Rates {
                                 age.fiat
                             };
                             Some(usd)
+                        } else if let Some(recorded) = report.recorded_value(unit) {
+                            missing |= recorded.missing_quote;
+                            let subtotal = recorded.priced_usd.and_then(finite);
+                            rates_stale |= subtotal.is_some();
+                            subtotal
                         } else {
                             let stored =
                                 recorded_usd.get(slug).and_then(|rates| price(rates, unit));

@@ -32,10 +32,13 @@ the worse clock. A stale cached quote remains usable for display.
   `app/main.py::api_earnings_summary`. Fiat and crypto age independently.
   `Rates::from_usd` accepts fiat destinations. The server summary stays in
   USD and rounds the USD subtotal to cents, then rounds after each converted
-  holding in platform and unit order. A cached price wins over the recorded
-  USD price per unit. Pass the latter in `Host::Server::recorded_usd`, keyed
-  by platform and unit. Reports omit per-reading rates. Supply an empty map
-  when no reliable price applies to the entire current holding.
+  holding in platform and unit order. A cached price wins. Without one, the
+  ledger adds up the recorded USD value of each current account separately.
+  When a quote is missing, the known subtotal survives and the platform
+  appears once in the omissions. This follows the provisional [account
+  mapping change](https://github.com/GeiserX/CashPilot/blob/c6c757bf8739fd5522cbaec22af97a035f65c87a/app/database.py#L2277-L2285).
+  Only imported summaries without ledger details use the optional per-unit
+  price in `Host::Server::recorded_usd`. Supply an empty map if unavailable.
 - Desktop `26eaf87a`, `internal/exchange/exchange.go` and
   `app.go::computeEarningsSummary`. Both tables share one refresh clock.
   `Rates::to_display` routes through USD even for matching units, allows
