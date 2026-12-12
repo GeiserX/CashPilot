@@ -291,6 +291,49 @@ fn assigned_balance(script: &str) -> Option<f64> {
     number(raw).filter(|n| *n >= 0.0)
 }
 
+// HTMLParser decodes attributes once. Only slash, whitespace, and numeric
+// references can produce characters in the supported script MIME types.
+fn script_kind(mut raw: &str) -> String {
+    let mut decoded = String::with_capacity(raw.len());
+    while let Some((prefix, rest)) = raw.split_once('&') {
+        decoded.push_str(prefix);
+        raw = rest;
+        if let Some(number) = rest.strip_prefix('#') {
+            let (digits, radix) = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => (hex, 16),
+                None => (number, 10),
+            };
+            let end = digits
+                .find(|c: char| !c.is_digit(radix))
+                .unwrap_or(digits.len());
+            if let Some(c) = u32::from_str_radix(&digits[..end], radix)
+                .ok()
+                .and_then(char::from_u32)
+            {
+                decoded.push(c);
+                let tail = &digits[end..];
+                raw = tail.strip_prefix(';').unwrap_or(tail);
+                continue;
+            }
+        }
+        if let Some(tail) = rest.strip_prefix("sol;") {
+            decoded.push('/');
+            raw = tail;
+        } else if let Some(tail) = rest
+            .strip_prefix("Tab;")
+            .or_else(|| rest.strip_prefix("NewLine;"))
+            .or_else(|| rest.strip_prefix("nbsp;"))
+        {
+            decoded.push(' ');
+            raw = tail;
+        } else {
+            decoded.push('&');
+        }
+    }
+    decoded.push_str(raw);
+    decoded.trim().to_ascii_lowercase()
+}
+
 // Consume an entire opening tag, including quoted attributes that may contain
 // markup. Only the attributes affecting whether a script runs are relevant.
 fn opening_tag(tag: &str) -> Option<(&str, bool, &str)> {
@@ -339,7 +382,7 @@ fn opening_tag(tag: &str) -> Option<(&str, bool, &str)> {
         } else if key.eq_ignore_ascii_case("nomodule") {
             nomodule = true;
         } else if key.eq_ignore_ascii_case("type") && script_type.is_none() {
-            script_type = Some(value.trim().to_ascii_lowercase());
+            script_type = Some(script_kind(value));
         }
     }
 }
@@ -421,6 +464,24 @@ mod tests {
         assert_eq!(balance, 1.03125);
         assert_eq!(round_usd(balance), 1.0312);
         assert_eq!(round_usd(1.09375), 1.0938);
+    }
+
+    #[test]
+    fn decode_script_type_once() {
+        for kind in [
+            "text&#47;javascript",
+            "TE&#x58;T&sol;JavaScript",
+            "&Tab;text&#x2f;javascript&#32;",
+        ] {
+            assert_eq!(script_kind(kind), "text/javascript");
+        }
+        for kind in [
+            "text&amp;#47;javascript",
+            "text&#;javascript",
+            "text&unknown;javascript",
+        ] {
+            assert_ne!(script_kind(kind), "text/javascript");
+        }
     }
 
     #[test]

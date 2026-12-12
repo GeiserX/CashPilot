@@ -242,6 +242,9 @@ fn storj_payout(response: &Response) -> Output {
         return Output::unclassified("invalid storagenode JSON");
     };
     let cents = if let Some(month) = data.get("currentMonth") {
+        if month.as_array().is_some_and(Vec::is_empty) {
+            return Output::error(ErrorKind::Shape);
+        }
         let Some(month) = month.as_object() else {
             return Output::unclassified("invalid storagenode currentMonth");
         };
