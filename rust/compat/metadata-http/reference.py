@@ -308,25 +308,31 @@ def enrollment_inputs(fixture):
 
 
 def supporter_routes(fixture, **bindings):
-    # The only stored input is a presence label. The verification boundary supplies
-    # public observations, and the original view() decides which fields are shown.
-    observation = fixture.get("initial")
-    present = AsyncMock(return_value="present" if observation else None)
+    # Store only the label of a public observation. The source PUT decides
+    # whether to write it, then reads it through the same view as GET.
+    config = {"preference": "initial"} if "initial" in fixture else {}
 
-    def remove(_):
-        present.return_value = None
-
-    def verified(label):
-        if label != "present" or not observation or not observation["verified"]:
+    def observed(label):
+        observation = fixture.get(label)
+        if not observation or not observation["verified"]:
             return None
         name = profile.tidy_name(observation.get("name", ""))[:profile.MAX_NAME_CHARS] or None
         return NS(name=name, issued=observation["issued"])
 
-    profile = definitions("supporter_key.py", "view tidy_name MAX_NAME_CHARS", verify=verified,
+    profile = definitions("supporter_key.py", "view tidy_name MAX_NAME_CHARS", verify=observed,
                           unicodedata=unicodedata)
-    profile.verify = verified
+    # Only the shared boolean save intent selects the candidate. Missing and
+    # empty bodies still produce no observation, even when a candidate exists.
+    profile.verify = lambda intent: observed("candidate") if intent is True else None
+    profile.normalize = Mock(return_value="candidate")
     profile.CONFIG_KEY = "preference"
-    db = NS(get_config=present, delete_config_keys=AsyncMock(side_effect=remove),
+
+    def remove(keys):
+        for key in keys:
+            config.pop(key, None)
+
+    db = NS(get_config=AsyncMock(side_effect=config.get), set_config=AsyncMock(side_effect=config.__setitem__),
+            delete_config_keys=AsyncMock(side_effect=remove),
             add_audit_event=AsyncMock())
     definitions("routers/supporter.py", "_audit_change _view api_get_supporter_key api_put_supporter_key "
                 "api_delete_supporter_key", supporter_key=profile, database=db, **bindings)

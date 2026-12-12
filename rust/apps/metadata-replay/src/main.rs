@@ -135,6 +135,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn supporter_saves_replace_only_this_scenarios_public_view() {
+        let read = json!({"request":"read","role":"owner"});
+        let save = json!({"request":"save","role":"owner"});
+        let scenarios = serde_json::from_value(json!([
+            {"group":"supporter","fixture":"save-named","steps":[
+                {"request":"save","role":"writer"}, read, save,
+                {"request":"invalid","role":"owner"}, read
+            ]},
+            {"group":"supporter","fixture":"replace-unnamed","steps":[read, save, read]},
+            {"group":"supporter","fixture":"refused","steps":[save, read]},
+            {"group":"supporter","fixture":"save-named","steps":[read]}
+        ]))
+        .unwrap();
+        let replies = replay(scenarios).await.unwrap();
+        let statuses: Vec<_> = replies.iter().map(|r| r[0].as_u64().unwrap()).collect();
+        assert_eq!(
+            statuses,
+            [403, 200, 200, 400, 200, 200, 200, 200, 400, 200, 200]
+        );
+        let body =
+            |i: usize| serde_json::from_str::<Value>(replies[i][2].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body(1),
+            json!({"supporter":false,"stored":false,"name":null,"issued":null})
+        );
+        assert_eq!(
+            body(2),
+            json!({"supporter":true,"stored":true,"name":"Demo Café","issued":"2024-02-29"})
+        );
+        assert_eq!(body(4), body(2));
+        assert_eq!(body(5)["name"], "Sample Club");
+        assert_eq!(
+            body(6),
+            json!({"supporter":true,"stored":true,"name":null,"issued":"2025-01-02"})
+        );
+        assert_eq!(body(7), body(6));
+        assert_eq!(body(9), body(5));
+        assert_eq!(body(10), body(1));
+    }
+
+    #[tokio::test]
     async fn metadata_routes_receive_their_own_public_observations() {
         let scenarios = serde_json::from_value(json!([
             {"group":"proxy-directory","fixture":"directory","steps":[

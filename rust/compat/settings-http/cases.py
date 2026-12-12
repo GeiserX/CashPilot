@@ -1,6 +1,7 @@
 """Fixed synthetic scenarios, shared by the checker and the isolated ASGI process."""
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,70 @@ def workers():
                        {"workers": [{**worker, "isolation": {key: observations}}]})
 
 
+def public_sample(slug):
+    """Plain text for the in-memory byte counter and digest, never a bundle."""
+    return f"Public metadata for {slug}\n".encode("ascii") * 16
+
+
+def restore_metadata():
+    upload = Step("POST", "/api/restore/upload")
+
+    def choose(worker, status):
+        return Step("POST", "/api/restore", status, body={"upload_id": "simulation-1", "worker_id": worker})
+
+    def metadata(slug):
+        sample = public_sample(slug)
+        return {
+            "bytes": len(sample),
+            "sha256": sha256(sample).hexdigest(),
+            "header_bytes": 128,
+            "valid_header": True,
+            "version": 1,
+            "mode": "passphrase",
+            "slug": slug,
+        }
+
+    online = {"id": 7, "name": "alpha", "status": "online", "features": ["state_restore"]}
+    yield Scenario(
+        "restore",
+        [
+            choose(7, 404),
+            upload,
+            choose(8, 409),
+            choose(10, 404),
+            choose(7, 400),
+        ],
+        {
+            "simulation": True,
+            "upload": metadata("mysterium"),
+            "workers": [
+                online,
+                {"id": 8, "status": "offline"},
+                {"id": 9, "status": "online"},
+                {"id": 10, "android": True},
+                {"id": 11, "desktop": True},
+            ],
+        },
+    )
+
+    # The export came from a removed worker. Only a related restore still runs.
+    known = metadata("anyone-protocol")
+    row = {"slug": known["slug"], "origin": "sample-node"}
+    yield Scenario(
+        "restore",
+        [upload, choose(7, 409)],
+        {
+            "simulation": True,
+            "upload": known,
+            "workers": [online, {**online, "id": 8, "name": "beta", "runs": [known["slug"]]}],
+            "ledger": [
+                {**row, "worker_id": 12, "sha256": known["sha256"], "source": "export", "first_seen": 10},
+                {**row, "worker_id": 8, "sha256": "b" * 64, "source": "restore", "first_seen": 20},
+            ],
+        },
+    )
+
+
 def scenarios():
     yield from directory()
     yield from settings()
@@ -203,6 +268,8 @@ def scenarios():
         Step("DELETE", clear),
         Step("GET", health),
     ], {"services": [{"slug": "sample", "fields": [{"name": "slot"}]}]})
+
+    yield from restore_metadata()
 
 
 def select(group):
