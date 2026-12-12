@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cashpilot_notifications::{Plan, RowAction};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 
@@ -9,6 +9,18 @@ use crate::{Error, Result, Store, stamp};
 
 pub const COOLDOWN_HOURS: u32 = 24;
 pub const RETENTION_DAYS: u32 = 400;
+
+// The server stores UTC seconds or fractional seconds. Right-pad the
+// fraction for comparison only, preserving original timestamps on disk.
+const ALERT_TIME: &str =
+    "substr(created_at,1,19) || '.' || substr(substr(created_at,21) || '000000000',1,9)";
+
+fn cutoff(now: DateTime<Utc>, age: TimeDelta) -> String {
+    // An interval older than the representable range precedes every row.
+    now.checked_sub_signed(age)
+        .map(|t| t.format("%Y-%m-%d %H:%M:%S%.9f").to_string())
+        .unwrap_or_default()
+}
 
 /// Public kind and subject, display text, and optional private evidence.
 /// The database default is 24 hours. Producers can override it per call.
@@ -98,14 +110,15 @@ impl Store<'_> {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let recent: Option<(i64, bool)> = tx
             .query_row(
-                "SELECT id, push_pending FROM alerts
-             WHERE kind=?1 AND subject=?2 AND created_at > datetime(?3, ?4)
-             ORDER BY id DESC LIMIT 1",
+                &format!(
+                    "SELECT id, push_pending FROM alerts
+                     WHERE kind=?1 AND subject=?2 AND ({ALERT_TIME}) > ?3
+                     ORDER BY id DESC LIMIT 1"
+                ),
                 params![
                     kind,
                     alert.subject,
-                    stamp(now),
-                    format!("-{} hours", alert.cooldown_hours)
+                    cutoff(now, TimeDelta::hours(alert.cooldown_hours.into()))
                 ],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -225,8 +238,8 @@ impl Store<'_> {
     /// The server purges old history during maintenance, independently of reads.
     pub fn trim_alerts(&self, now: DateTime<Utc>) -> Result<usize> {
         Ok(self.db.execute(
-            "DELETE FROM alerts WHERE created_at < datetime(?1, ?2)",
-            params![stamp(now), format!("-{RETENTION_DAYS} days")],
+            &format!("DELETE FROM alerts WHERE ({ALERT_TIME}) < ?1"),
+            [cutoff(now, TimeDelta::days(RETENTION_DAYS.into()))],
         )?)
     }
 }
