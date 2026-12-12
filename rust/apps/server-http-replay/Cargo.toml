@@ -1,0 +1,19 @@
+[package]
+name = "cashpilot-server-http-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-activity-api = { path = "../../crates/activity-api" }
+cashpilot-catalog-api = { path = "../../crates/catalog-api" }
+cashpilot-fleet-summary-api = { path = "../../crates/fleet-summary-api" }
+cashpilot-payout-registry-api = { path = "../../crates/payout-registry-api" }
+cashpilot-readings-api = { path = "../../crates/readings-api" }
+cashpilot-updates-api = { path = "../../crates/updates-api" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }

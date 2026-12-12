@@ -288,7 +288,7 @@ async fn structural_errors_precede_choice_validation() {
     let client = as_user(&routes(db), 7, "writer");
     for (body, kind) in [
         ("", "missing"),
-        ("null", "missing"),
+        ("null", "model_attributes_type"),
         ("[]", "model_attributes_type"),
         ("{", "json_invalid"),
         (r#"{"setup_completed":[]}"#, "bool_type"),

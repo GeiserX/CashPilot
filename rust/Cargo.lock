@@ -267,6 +267,7 @@ checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core",
  "bytes",
+ "form_urlencoded",
  "futures-util",
  "http",
  "http-body",
@@ -282,6 +283,7 @@ dependencies = [
  "serde_core",
  "serde_json",
  "serde_path_to_error",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tower",
@@ -526,6 +528,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-activity-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [
@@ -538,6 +553,29 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "url",
+]
+
+[[package]]
+name = "cashpilot-catalog-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-catalog",
+ "cashpilot-i18n",
+ "indexmap 2.14.2",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-collection-runtime"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -685,6 +723,20 @@ dependencies = [
  "cashpilot-contracts",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-fleet-summary-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -859,6 +911,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-payout-registry-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "form_urlencoded",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-payout-store"
 version = "0.1.0"
 dependencies = [
@@ -949,6 +1013,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-readings-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-config",
+ "cashpilot-earnings",
+ "cashpilot-income-export",
+ "cashpilot-pricing",
+ "chrono",
+ "form_urlencoded",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-scheduler"
 version = "0.1.0"
 
@@ -992,6 +1073,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-server-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-activity-api",
+ "cashpilot-catalog-api",
+ "cashpilot-fleet-summary-api",
+ "cashpilot-payout-registry-api",
+ "cashpilot-readings-api",
+ "cashpilot-updates-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [
@@ -1016,6 +1114,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-updates-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-contracts",
+ "cashpilot-worker-api",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-web"
 version = "0.1.0"
 dependencies = [
@@ -1035,6 +1147,24 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-health",
  "tokio",
+]
+
+[[package]]
+name = "cashpilot-worker-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "cashpilot-collectors",
+ "cashpilot-health",
+ "http-body-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "time",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -4321,6 +4451,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "serde_urlencoded"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd"
+dependencies = [
+ "form_urlencoded",
+ "itoa",
+ "ryu",
+ "serde",
 ]
 
 [[package]]

@@ -1,0 +1,18 @@
+[package]
+name = "cashpilot-updates-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-contracts.workspace = true
+cashpilot-worker-api = { path = "../worker-api" }
+form_urlencoded = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tower = { version = "0.5", features = ["util"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

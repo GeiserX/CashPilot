@@ -168,6 +168,18 @@ jobs:
           cargo build --locked --offline -p cashpilot-preferences-http-replay
           ../reference/.venv/bin/python -IB compat/preferences-http/check.py --source ../reference --candidate target/debug/cashpilot-preferences-http-replay
 
+      - name: Compare catalog and fleet views with the existing server
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-server-http-replay
+          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --candidate target/debug/cashpilot-server-http-replay
+
+      - name: Compare worker operations with the existing worker
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-worker-api --example replay
+          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
+
       - name: Check out the provisional account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()
