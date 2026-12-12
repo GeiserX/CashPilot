@@ -107,6 +107,8 @@ The Compose file follows the release’s major and minor image series. To review
 
 Open [http://localhost:8080](http://localhost:8080). Get the one-time token from `cd cashpilot && docker compose logs cashpilot-ui` and enter it on the welcome page to create your owner account. If port 8080 is taken, add `CASHPILOT_UI_PORT=8088` to `cashpilot/.env` and rerun the command. The dashboard listens on loopback and the worker port is private. [Getting started](https://geiserx.github.io/CashPilot/getting-started/) covers remote access and updates.
 
+After creating your owner account, open `/import` on your local CashPilotClub dashboard to import settings from money4band, CashFactory or InternetIncome.
+
 ## Supported Services
 
 CashPilotClub supports <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->27<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
