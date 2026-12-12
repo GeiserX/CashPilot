@@ -145,7 +145,11 @@ def catalog_entries(raw):
         elif not value.strip():
             key = field
             continue
-        yield field, json.loads(value)
+        # dump_yaml_string adds YAML's \x85 escape to otherwise JSON-quoted
+        # strings. Consume escaped backslashes in pairs so a literal \\x85
+        # stays literal. The byte digest still covers the unmodified file.
+        scalar = re.sub(r"\\\\|\\x85", lambda m: r"\u0085" if m[0] == r"\x85" else m[0], value)
+        yield field, json.loads(scalar)
     if key:
         raise ValueError("missing translation text")
 

@@ -64,7 +64,7 @@ def desktop_ddl(repo, rev):
         require(re.fullmatch(r"[0-9a-fA-F]{7,40}", rev), "expected a Desktop Git SHA")
         paths = git(repo, "ls-tree", "-r", "--name-only", rev, "internal/store").splitlines()
     else:
-        paths = [str(p.relative_to(repo)) for p in (repo / "internal/store").glob("*.go")]
+        paths = [p.relative_to(repo).as_posix() for p in (repo / "internal/store").glob("*.go")]
     statements = []
     for path in sorted(paths):
         if not path.endswith(".go") or path.endswith("_test.go"):
@@ -82,7 +82,10 @@ def desktop_ddl(repo, rev):
             ):
                 require(marker in code, f"Desktop store changed at {marker}")
         statements.extend(
-            compact(s) for s in re.findall(r"CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS [^;]+;", code)
+            compact(s)
+            for s in re.findall(
+                r"CREATE (?:UNIQUE )?(?:TABLE|INDEX) (?:IF NOT EXISTS )?[^\s;]+\s*(?:\(|ON\b)[^;]+;", code
+            )
         )
         statements.extend(re.findall(r'ALTER TABLE \w+ ADD COLUMN [^"`\n]+', code))
     return "\n".join(statements) + "\n"
@@ -375,11 +378,14 @@ def rollback_probe(path):
         db.execute("DELETE FROM device_identities")
         db.execute("DELETE FROM users WHERE id=12")
         require(not db.execute("SELECT 1 FROM user_preferences WHERE user_id=12").fetchall(), "missing cascade")
+        # An existing status row must not mask a missing CHECK with a duplicate ID.
+        db.execute("DELETE FROM collection_status")
         for sql in (
             "INSERT INTO user_preferences(user_id) VALUES (999)",
             "INSERT INTO workers(client_id) VALUES ('fixture-42')",
             "INSERT INTO earnings(platform,source,date,balance) VALUES ('demo','42','2025-01-02',1)",
             "INSERT INTO collection_status(id,succeeded) VALUES (1,2)",
+            "INSERT INTO collection_status(id,succeeded) VALUES (2,1)",
             "INSERT INTO activity_hourly(worker_id,container,hour,dim,value) VALUES (42,'demo',1,'bad','x')",
         ):
             try:
