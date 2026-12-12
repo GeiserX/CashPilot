@@ -162,6 +162,10 @@ struct Create {
     name: String,
     #[serde(default = "announce")]
     upgrade_mode: String,
+    #[serde(default)]
+    ui_url: String,
+    #[serde(default)]
+    address: String,
 }
 
 fn announce() -> String {
@@ -183,6 +187,9 @@ async fn create(
         return Err(unsupported());
     }
     let Json(body) = body.map_err(|_| invalid())?;
+    if !body.ui_url.is_empty() || !body.address.is_empty() {
+        return Err(invalid());
+    }
     let mode = match body.upgrade_mode.as_str() {
         "announce" => Mode::Announce,
         "managed" => Mode::Managed,

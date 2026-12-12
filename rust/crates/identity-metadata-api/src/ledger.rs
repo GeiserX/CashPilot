@@ -312,7 +312,7 @@ impl Ledger {
             "id": row.id, "slug": row.slug, "service": service.name,
             "worker_id": row.worker_id, "worker": self.worker(row.worker_id),
             "copy": row.copy_label(), "kind": row.kind, "key": row.key, "label": label,
-            "masked": "", "readable": row.record_id.is_some(),
+            "masked": "...", "readable": row.record_id.is_some(),
             "source": source, "status": row.status, "pending": row.pending(),
             "forgettable": row.forgettable(), "changeable": self.changeable(row),
             "first_seen": null, "last_seen": null, "retired_at": null

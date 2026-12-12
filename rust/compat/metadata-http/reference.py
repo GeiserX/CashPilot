@@ -27,11 +27,11 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 HERE = Path(__file__).resolve().parent
-HEARTBEAT = runpy.run_path(str(HERE.parent / "heartbeat-http/reference.py"))
+RUNTIME = runpy.run_path(str(HERE.parent / "runtime/reference.py"))
 
 
 def offline(event, args):
-    HEARTBEAT["offline"](event, args)
+    RUNTIME["offline"](event, args)
     if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
         raise PermissionError("Read-only reference")
     if event in {"os.mkdir", "os.rmdir", "os.remove", "os.rename", "os.truncate", "os.chmod",
@@ -46,7 +46,7 @@ def source(filename):
 
 
 def definitions(filename, names, **bindings):
-    # Like heartbeat-http, retain the original decorators, annotations and function bodies.
+    # Like runtime, retain the original decorators, annotations and function bodies.
     # Also allow named constants used by pure functions. Never run module initialization.
     from app.i18n import t
 
