@@ -630,6 +630,7 @@ name = "cashpilot-readings"
 version = "0.1.0"
 dependencies = [
  "cashpilot-collectors",
+ "cashpilot-dashboard",
  "cashpilot-earnings",
  "cashpilot-store-desktop",
  "cashpilot-store-server",

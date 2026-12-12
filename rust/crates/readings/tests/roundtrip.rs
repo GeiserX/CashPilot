@@ -1,4 +1,5 @@
 use cashpilot_collectors::{Context, Input, Output, Response, State, parse};
+use cashpilot_dashboard::{Dashboard, NativeRow, Status};
 use cashpilot_earnings::{Ledger, Reading, Stream};
 use cashpilot_readings::{
     DESKTOP_SOURCE, Error, load_desktop, load_server, write_desktop, write_server,
@@ -92,6 +93,7 @@ fn real_parser_to_both_stores_and_earnings_after_reopen() {
 
     let db = Connection::open(dir.path().join("server.db")).unwrap();
     let desktop = Store::open(dir.path()).unwrap();
+    let mut payloads = Vec::new();
     for (rows, key) in [
         (load_server(&db).unwrap(), local),
         (load_desktop(&desktop).unwrap(), client),
@@ -110,7 +112,29 @@ fn real_parser_to_both_stores_and_earnings_after_reopen() {
         assert_eq!(report.latest(Some("GRASS")), Some(420.0));
         assert_eq!(report.latest(Some("USD")), None);
         assert!(report.total.unpriced);
+
+        // Nothing reported by the collector establishes the service's
+        // current run state or the current price of a point.
+        let dashboard = Dashboard {
+            summary: None,
+            services: ["repocket", "grass", "packetstream"]
+                .into_iter()
+                .flat_map(|slug| {
+                    NativeRow::from_report(slug, Status::Unknown, &ledger.report(slug, 1))
+                })
+                .collect(),
+        };
+        let payload = serde_json::to_value(dashboard).unwrap();
+        let rows = &payload["services"];
+        assert_eq!(rows[0]["balance"], 6.25);
+        assert_eq!(rows[0]["currency"], "USD");
+        assert_eq!(rows[1]["balance"], 420.0);
+        assert_eq!(rows[1]["currency"], "GRASS");
+        assert_eq!(rows[2]["status"], "unknown");
+        assert_eq!(rows[2].get("balance"), Some(&Value::Null));
+        payloads.push(payload);
     }
+    assert_eq!(payloads[0], payloads[1]);
 }
 
 fn amount(balance: f64, currency: &str) -> Output {

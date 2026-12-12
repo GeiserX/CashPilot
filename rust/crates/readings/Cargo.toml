@@ -13,5 +13,6 @@ cashpilot-store-server = { path = "../store-server" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
+cashpilot-dashboard = { path = "../dashboard" }
 serde_json = "1"
 tempfile = "3"
