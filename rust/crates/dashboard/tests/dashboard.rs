@@ -1,4 +1,4 @@
-use cashpilot_dashboard::{Dashboard, NativeRow, Status, Summary, Valuation};
+use cashpilot_dashboard::{DailyPoint, Dashboard, NativeRow, Status, Summary, Valuation};
 use cashpilot_earnings::{Ledger, Reading, Report, Stream};
 use serde_json::{Value, json};
 
@@ -59,6 +59,22 @@ fn desktop_requires_a_known_finite_total_even_when_stale() {
         valuation(json!({"totalKnown": true, "total": 0, "ratesStale": true})),
         Valuation::Partial(0.0)
     );
+}
+
+#[test]
+fn daily_is_optional_on_the_wire_and_preserves_measured_zero() {
+    let legacy = json!({"summary": null, "services": []});
+    let mut data: Dashboard = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(data, Dashboard::default());
+    assert_eq!(serde_json::to_value(&data).unwrap(), legacy);
+
+    data.daily.push(DailyPoint {
+        date: "Jan 02".into(),
+        amount: 0.0,
+    });
+    let encoded = serde_json::to_value(&data).unwrap();
+    assert_eq!(encoded["daily"], json!([{"date":"Jan 02", "amount":0.0}]));
+    assert_eq!(serde_json::from_value::<Dashboard>(encoded).unwrap(), data);
 }
 
 #[test]

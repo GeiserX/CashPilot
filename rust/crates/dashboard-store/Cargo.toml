@@ -16,6 +16,7 @@ cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 cashpilot-store-server = { path = "../store-server" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]

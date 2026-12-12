@@ -68,3 +68,117 @@
   .cp-dashboard :is(th, td) { padding: .65rem .25rem; font-size: .9rem; }
   .cp-dashboard table .cp-value { width: 37%; }
 }
+
+.cp-dashboard .cp-daily {
+  margin-block-start: 2rem;
+  container-type: inline-size;
+}
+.cp-plot {
+  --columns: 30;
+  --height: 10rem;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  row-gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--surface);
+}
+/* All readings share the first row, so long translations reserve enough room. */
+.cp-day { display: contents; }
+.cp-reading {
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  color: var(--secondary);
+  visibility: hidden;
+}
+.cp-day:has(input:checked) .cp-reading { visibility: visible; }
+.cp-reading bdi[dir] { font: 500 1.2rem/1.4 var(--money); color: #e2e5e9; }
+
+.cp-target {
+  position: relative;
+  display: block;
+  block-size: var(--height);
+  margin-block-end: 1.75rem;
+  color: var(--secondary);
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 25%;
+  border-block-end: 1px solid var(--line);
+}
+.cp-target input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.cp-target svg {
+  display: block;
+  margin-inline: auto;
+  inline-size: 72%;
+  block-size: 100%;
+  fill: currentColor;
+  pointer-events: none;
+  transform: scaleY(-1);
+}
+/* A baseline mark keeps zero days discoverable without giving them height. */
+.cp-target::after {
+  content: "";
+  position: absolute;
+  inset-inline: 14%;
+  inset-block-start: 100%;
+  border-block-start: 2px solid currentColor;
+  pointer-events: none;
+}
+.cp-target:has(:checked) { color: #46b37f; background-color: #22332e; }
+.cp-target:has(:checked)::after { border-width: 4px; }
+.cp-target:has(:focus-visible) { outline: 2px solid #e2e5e9; outline-offset: -2px; }
+@media (hover: hover) {
+  .cp-target:hover { background-color: var(--line); }
+}
+.cp-tick {
+  display: none;
+  position: absolute;
+  inset-block-start: calc(100% + .5rem);
+  inset-inline-start: 0;
+  max-inline-size: 240%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: .8rem;
+  pointer-events: none;
+}
+.cp-day:nth-child(5n + 1) .cp-tick { display: block; }
+.cp-day:last-child:nth-child(5n) .cp-tick {
+  display: block;
+  inset-inline: auto 0;
+}
+/* Wrap into equal runs of days, keeping one scale and full-height tap targets. */
+@container (max-width: 48rem) {
+  .cp-plot { --columns: 15; --height: 7rem; }
+}
+@container (max-width: 26rem) {
+  .cp-plot { --columns: 10; --height: 5rem; padding: .75rem .5rem; }
+}
+@container (max-width: 16.5rem) {
+  .cp-plot { --columns: 5; --height: 4rem; }
+}
+/* Older WebViews can still expose every reading as a native radio list. */
+@supports not selector(:has(:checked)) {
+  .cp-plot { grid-template-columns: auto 1fr; column-gap: .75rem; }
+  .cp-target { block-size: auto; margin: 0; background: none; border: 0; }
+  .cp-target input { position: static; inline-size: 1rem; opacity: 1; }
+  .cp-plot .cp-day .cp-target :is(svg, .cp-tick), .cp-target::after { display: none; }
+  .cp-reading { grid-area: auto; visibility: visible; }
+}
+@media (forced-colors: active) {
+  .cp-target { color: CanvasText; }
+  .cp-target:has(:checked) { color: Highlight; }
+  .cp-target svg, .cp-target::after { forced-color-adjust: none; }
+}
