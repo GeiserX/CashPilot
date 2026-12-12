@@ -1,0 +1,10 @@
+[package]
+name = "cashpilot-desktop-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+cashpilot-dashboard = { path = "../dashboard" }
+cashpilot-demo = { path = "../demo" }

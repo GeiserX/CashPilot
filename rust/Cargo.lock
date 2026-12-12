@@ -1044,7 +1044,7 @@ dependencies = [
  "cashpilot-account-ui",
  "cashpilot-contracts",
  "cashpilot-dashboard",
- "cashpilot-demo",
+ "cashpilot-desktop-core",
  "cashpilot-i18n",
  "serde",
  "serde_json",
@@ -1052,6 +1052,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "tokio",
 ]
 
 [[package]]
@@ -1079,6 +1080,14 @@ dependencies = [
  "cashpilot-collectors",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-desktop-core"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-dashboard",
+ "cashpilot-demo",
 ]
 
 [[package]]
