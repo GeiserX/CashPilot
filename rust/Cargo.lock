@@ -1195,6 +1195,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-pages-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-pages-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-payout-api"
 version = "0.1.0"
 dependencies = [
