@@ -1181,7 +1181,10 @@ class TestTheCommandFetchesThePolicyFile:
         done, folder, log = self._run(tmp_path, compose)
         assert done.returncode == 0, done.stderr
         assert (folder / "docker-compose.worker.yml").read_text() == compose
-        assert (folder / "cashpilot-socket-policy.yaml").read_text() == "policy\n"
+        policy = folder / "cashpilot-socket-policy.yaml"
+        assert policy.read_text() == "policy\n"
+        assert policy.stat().st_mode & 0o777 == 0o644
+        assert (folder / ".env").stat().st_mode & 0o777 == 0o600
         assert f"{enrollment.RAW_BASE}/v9.9.9/cashpilot-socket-policy.yaml" in log
         assert log[-1] == "docker compose -f docker-compose.worker.yml up -d"
 

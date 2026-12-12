@@ -693,6 +693,23 @@ def test_the_image_writes_the_policy_file(monkeypatch, capsys):
     assert (code, out) == (0, (ROOT / spp.POLICY_FILE).read_text())
 
 
+@pytest.mark.parametrize("quote", ["", "'", '"'])
+def test_the_policy_update_preserves_a_comment_after_the_filename(quote, monkeypatch, capsys):
+    shipped = (ROOT / "docker-compose.worker.yml").read_text()
+    path = f"./{spp.POLICY_FILE}"
+    annotated = shipped.replace(f"file: {path}", f"file: {quote}{path}{quote}  # local note")
+    assert annotated != shipped
+    code, out, err = _filter(annotated, monkeypatch, capsys)
+    assert code == 0, err
+    assert out == annotated
+
+
+def test_a_hash_in_the_policy_filename_is_not_a_comment():
+    from app import socket_policy
+
+    assert not socket_policy.reads_policy_file(f"file: ./{spp.POLICY_FILE}#other")
+
+
 def test_the_image_refuses_a_compose_file_that_reads_another_policy_file(monkeypatch, capsys):
     shipped = (ROOT / "docker-compose.worker.yml").read_text()
     other = shipped.replace("file: ./cashpilot-socket-policy.yaml", "file: ./my-policy.yaml")
@@ -1639,6 +1656,7 @@ def test_the_stale_policy_fix_names_this_release(monkeypatch):
     assert fix["command"] in text and fix["url"] in text and fix["recreate"] in text
     # A compose file that reads the policy file needs that file renewed too.
     assert "cashpilot-socket-policy.yaml" in text and "cashpilot-socket-policy.new.yaml" in text
+    assert "replace the entire `content:` block" in text and "file: ./cashpilot-socket-policy.yaml" in text
     # A build with no release number points at main and the latest image.
     for unreleased in ("dev", "latest", "2.2.0-mybuild", "mybuild"):
         monkeypatch.setenv("CASHPILOT_VERSION", unreleased)
