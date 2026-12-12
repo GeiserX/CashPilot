@@ -478,3 +478,57 @@ fn synthetic_catalog_masks_new_alerts_and_legacy_notices() {
     let bell = store.bell(false, start(), 0, 60).unwrap();
     assert_eq!(bell.alerts[1].error, "old ...7890");
 }
+
+#[test]
+fn acknowledged_disabled_alerts_reopen_at_the_exact_cooldown_boundary() {
+    let (_dir, mut db, masks) = database();
+    let mut store = Store::new(&mut db, &masks).unwrap();
+    let settings = Preferences::default();
+    for (subject, millis) in [("whole", 0), ("fractional", 500)] {
+        let alert = Alert::new("account_disabled", subject, "refused");
+        let at = start() + TimeDelta::milliseconds(millis);
+        let first = store.record_alert(&alert, at).unwrap().unwrap();
+        let push = plan(&alert, &masks, &settings, 12, true);
+        store.settle(first, &push, 1).unwrap();
+        assert!(!store.alert_push_pending(first).unwrap());
+        let boundary = at + TimeDelta::days(1);
+        assert_eq!(
+            store
+                .record_alert(&alert, boundary - TimeDelta::nanoseconds(1))
+                .unwrap(),
+            None
+        );
+        let next = store.record_alert(&alert, boundary).unwrap().unwrap();
+        assert!(next > first);
+        assert!(store.alert_push_pending(next).unwrap());
+    }
+}
+
+#[test]
+fn retention_keeps_exact_cutoff_and_expires_whole_seconds_before_it() {
+    let (_dir, mut db, masks) = database();
+    let mut store = Store::new(&mut db, &masks).unwrap();
+    let boundary = start() + TimeDelta::milliseconds(500);
+    let now = boundary + TimeDelta::days(400);
+    for (kind, subject, time) in [
+        ("notice", "whole", start()),
+        ("account_disabled", "zero-fraction", start()),
+        ("account_disabled", "exact", boundary),
+        (
+            "account_disabled",
+            "later",
+            boundary + TimeDelta::milliseconds(1),
+        ),
+    ] {
+        store
+            .record_alert(&Alert::new(kind, subject, "example"), time)
+            .unwrap();
+    }
+    assert_eq!(store.trim_alerts(now).unwrap(), 2);
+    assert_eq!(store.trim_alerts(now).unwrap(), 0);
+    assert_eq!(
+        store.trim_alerts(now + TimeDelta::nanoseconds(1)).unwrap(),
+        1
+    );
+    assert_eq!(store.list_alerts(10).unwrap()[0].subject, "later");
+}
