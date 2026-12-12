@@ -1,0 +1,49 @@
+name: CashPilot isolated startup benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/compat-bench.yml"
+      - "rust/compat/bench/**"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: reviewed
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: baseline
+
+      - name: Measure local images
+        working-directory: reviewed
+        env:
+          BENCH_RUNNER: ${{ runner.environment }}
+        run: |
+          timeout --kill-after=45s 50m python3 rust/compat/bench/run.py --baseline ../baseline
+
+      - name: Record complete or partial measurements
+        if: always()
+        run: |
+          if [[ ! -s reviewed/bench-report.json ]]; then
+            echo 'No benchmark report. All samples missing.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          {
+            echo '### CashPilot isolated benchmark'
+            echo '```json'
+            cat reviewed/bench-report.json
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
