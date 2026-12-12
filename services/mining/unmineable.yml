@@ -134,8 +134,7 @@ earnings:
   per: device
   notes: >-
     Gross estimate before electricity, paid in your coin at unMineable's
-    conversion rate. On 2026-11-25, 1 kH/s of RandomX was worth about $1 a
-    month. A desktop CPU at half its threads can draw 30 to 50 W extra. Check
+    conversion rate. Earnings scale with your RandomX hashrate. A desktop CPU at half its threads can draw 30 to 50 W extra. Check
     your actual usage and electricity price to see if it pays.
 cashout:
   method: auto

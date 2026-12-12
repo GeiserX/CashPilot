@@ -1,0 +1,77 @@
+# CashPilot Rust workspace
+
+The first executable checks heartbeat versions offline. It shares the
+`cashpilot-contracts` library with future applications through a local path
+dependency. The version checker uses only the Rust standard library.
+
+Run these commands from this directory with stable Rust and rustfmt.
+The workspace uses edition 2024 and Cargo resolver 3.
+
+```sh
+cargo fetch --locked
+cargo fmt --all -- --check
+cargo test --workspace --locked --offline
+cargo run --quiet --locked --offline -p cashpilot-compat -- skew 1.11.15 1.11.2
+cargo run --quiet --locked --offline -p cashpilot-compat -- desktop-version ' v4.5.6 '
+```
+
+The CLI prints `same-series` for the first example and `4.5.6` for the second.
+The integration tests also check the following failure case, which prints
+`skewed` and exits with status 1.
+
+```sh
+cargo run --quiet --locked --offline -p cashpilot-compat -- skew 1.11.15 1.4.4
+```
+
+## Choosing a reference
+
+Pass `skew` the reference release first and the reported heartbeat version
+second. The caller selects the release track, just as the fleet API does.
+
+- For a server worker, use the UI version.
+- For Android, use the latest known Android release.
+- Desktop has no reference in this server revision. Pass an empty string
+  for a missing reference or report, as in `skew '' 4.5.6`.
+
+Each release must contain at least two dot-separated components of one to
+nine ASCII digits each. Surrounding whitespace and one leading lowercase
+`v` are allowed. The check compares major and minor as written and ignores
+differences in later components. Missing or malformed input prints `unknown`.
+Both `unknown` and `same-series` exit 0 because neither triggers a fleet
+warning. Only `same-series` establishes a known match. Usage errors exit 2.
+
+The separate `desktop-version` command formats a build tag for the heartbeat.
+It trims whitespace and strips one leading `v`. An unstamped build produces
+an empty line.
+
+## Contract sources
+
+- CashPilot `c3c833f4` defines comparison and track selection in
+  `app/version.py` and `app/main.py`. Cases come from
+  `tests/test_beads_batch_33.py`, `tests/test_android_version_skew.py` and
+  `tests/test_update_feature.py`.
+- CashPilot-Desktop `26eaf87a` defines build tag handling in `version.go`
+  and checks the heartbeat field in `version_test.go`.
+
+## Adding packages
+
+Place executable packages under `apps/*` and shared libraries under
+`crates/*`. Use the `cashpilot-` prefix, inherit workspace package settings
+and commit the shared lockfile. Keep the contract library independent of
+frameworks so the planned axum server, Leptos UI and Tauri 2 desktop app
+can reuse the same rules.
+
+On Linux, build the CLI with `cargo build --locked -p cashpilot-compat` and run
+`python3 compat/versions.py target/debug/cashpilot-compat` to compare the
+warning and unknown states against the current Python implementation.
+
+## Offline collector replay
+
+Run `cargo test -p cashpilot-collectors --locked` to check the response parsers
+against the [provider fixtures](compat/collectors/README.md). The parsers consume
+recorded responses in request order. They distinguish zero, an unseen address
+and an unsuccessful reading. The harness rejects extra or missing calls.
+
+The crate implements response interpretation. Live transports, sign-in,
+scheduling and persistence remain separate work. Test data contains only
+synthetic provider replies.

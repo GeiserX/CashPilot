@@ -265,7 +265,7 @@ check('the export form warns that a lost secret means a lost backup', form.inclu
 // row no box ran read "deployed".
 // ---------------------------------------------------------------------------
 const outside = payoutAddressCell({model: 'external', address: null, addresses: [], address_missing: false, address_unchecked: 'outside'});
-check('a wallet set outside CashPilot and not read is "not checked"', outside.includes('Set outside CashPilot, not checked'), outside);
+check('a wallet set outside CashPilot and not read is "not checked"', outside.includes('Set outside CashPilotClub, not checked'), outside);
 check('... and never "Not set"', !outside.includes('Not set'), outside);
 const inApp = payoutAddressCell({model: 'external', address: null, addresses: [], address_missing: false, address_unchecked: 'app'});
 check('a wallet linked in the provider app says so', inApp.includes("provider's app") && !inApp.includes('Not set'), inApp);
@@ -373,7 +373,7 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   check('the reason is shown from the translations, not the English detail', why.includes(t('payouts.rcpt.why.rate_limited')) && !why.includes('English only'), why);
   // The fallback is checked against the English text itself, not through the
   // same lookup the page uses, so a lookup that returns its raw key fails here.
-  const UNKNOWN = 'CashPilot could not tell whether anything arrived at this address.';
+  const UNKNOWN = 'CashPilotClub could not tell whether anything arrived at this address.';
   for (const reason of [undefined, null, 'some_future_reason', 'toString', '__proto__', {toString: null}, ['rate_limited'], 42]) {
     let out;
     try {

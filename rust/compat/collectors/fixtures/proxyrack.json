@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "slug": "proxyrack",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "$1.75"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.75
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "$0.00"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "$?"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    },
+    {
+      "id": "device-missing",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "$1.75"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path_suffix": "/device/status",
+          "status": 200,
+          "json": {
+            "status": "success"
+          }
+        },
+        {
+          "method": "POST",
+          "path_suffix": "/device/status",
+          "status": 400,
+          "json": {
+            "details": {
+              "device_id": "The selected device id is invalid."
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.75,
+        "unlinked_devices": [
+          "b"
+        ]
+      },
+      "context": {
+        "device_ids": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "devices-unknown",
+      "responses": [
+        {
+          "method": "POST",
+          "path_suffix": "/balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "$1.75"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path_suffix": "/device/status",
+          "status": 429,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.75,
+        "unlinked_devices": null
+      },
+      "context": {
+        "device_ids": [
+          "a"
+        ]
+      }
+    }
+  ]
+}

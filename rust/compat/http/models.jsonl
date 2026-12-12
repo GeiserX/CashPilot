@@ -1,0 +1,41 @@
+{"CustomServiceBody":{"extends":["BaseModel"],"fields":{"command":"str=''","data_path":"str=''","env":"list[dict[str, Any]]=[]","image":"str","mem_limit":"str=''","name":"str"}}}
+{"WalletSeedChoice":{"extends":["BaseModel"],"fields":{"mode":"Literal['generate', 'import']","phrase":"str | None=None"}}}
+{"DeployRequest":{"extends":["BaseModel"],"fields":{"allow_shared_identity":"bool=False","env":"dict[str, str]={}","expected_containers":"dict[str, str] | None=None","hostname":"str | None=None","image":"str | None=None","instances":"int | None=None","rename_devices":"bool=False","replace_existing":"StrictBool=False","route":"int | None=None","route_acknowledged":"list[str] | None=None","step_up_password":"str | None=None","wallet_seed":"WalletSeedChoice | None=None"}}}
+{"_DesktopDeploySpec":{"config":"ConfigDict(extra='forbid', strict=True)","extends":["BaseModel"],"fields":{"env":"dict[str, str]=Field(default_factory=dict)","image":"str","instance":"int=1"}}}
+{"ProxyCopyRequest":{"extends":["BaseModel"],"fields":{"acknowledged":"list[str]=[]","expected_containers":"dict[str, str] | None=None","slug":"str","step_up_password":"str | None=None","worker_id":"int"}}}
+{"ProxiedCopyCommand":{"extends":["BaseModel"],"fields":{"expected_container":"str | None=None","expected_containers":"dict[str, str] | None=None","group_approval":"str | None=None"}}}
+{"ComposeMultiRequest":{"extends":["BaseModel"],"fields":{"arch":"str | None=None","slugs":"list[str]","worker_id":"int | None=None"}}}
+{"ManualPayout":{"extends":["BaseModel"],"fields":{"amount":"float=Field(gt=0, allow_inf_nan=False)","currency":"str | None=Field(default=None, max_length=12)","date":"str | None=None","method":"str=Field(default='', max_length=40)","platform":"str=Field(min_length=1, max_length=64)"}}}
+{"PreferencesUpdate":{"extends":["BaseModel"],"fields":{"language":"str | None=None","selected_categories":"str | None=None","setup_completed":"bool | None=None","setup_mode":"str | None=None","theme":"str | None=None","timezone":"str | None=None"}}}
+{"ExpectedTariff":{"extends":["BaseModel"],"fields":{"currency":"str","price":"str"}}}
+{"ConfigUpdate":{"extends":["BaseModel"],"fields":{"data":"dict[str, str]","expected_tariff":"ExpectedTariff | None=None"}}}
+{"PasswordChange":{"extends":["BaseModel"],"fields":{"current_password":"str","new_password":"str"}}}
+{"AdminPasswordSet":{"extends":["BaseModel"],"fields":{"new_password":"str"}}}
+{"WorkerHeartbeat":{"extends":["BaseModel"],"fields":{"activity":"dict[str, Any] | None=None","apps":"list[dict[str, Any]]=[]","client_id":"str=''","containers":"list[dict[str, Any]]=[]","name":"str","new_client_id":"str=''","system_info":"dict[str, Any]={}","url":"str=''"}}}
+{"EarningsReading":{"extends":["BaseModel"],"fields":{"balance":"float=Field(allow_inf_nan=False)","currency":"str='USD'","date":"str","fx_rate_usd":"float | None=Field(default=None, allow_inf_nan=False)","slug":"str"}}}
+{"EarningsImport":{"extends":["BaseModel"],"fields":{"client_id":"str","readings":"list[EarningsReading]=Field(default_factory=list, max_length=2000)"}}}
+{"WorkerRetire":{"extends":["BaseModel"],"fields":{"client_id":"str"}}}
+{"ImageUpdateSettingsBody":{"extends":["BaseModel"],"fields":{"hour":"int=Field(ge=0, le=23)","mode":"Literal['off', 'notify', 'auto']","services":"dict[str, Literal['off', 'notify', 'auto'] | None]={}","workers":"dict[str, Literal['off', 'notify', 'auto'] | None]={}"}}}
+{"WorkerCommand":{"extends":["BaseModel"],"fields":{"allow_shared_identity":"bool=False","command":"str","slug":"str=''","spec":"dict[str, Any]={}","step_up_password":"str | None=None"}}}
+{"EnrollmentTokenCreate":{"extends":["BaseModel"],"fields":{"address":"str","hostname":"str=''","name":"str","ui_url":"str","upgrade_mode":"str='announce'"}}}
+{"WalletRevealRequest":{"extends":["BaseModel"],"fields":{"step_up_password":"str | None=None"}}}
+{"ImportDeployRequest":{"extends":["BaseModel"],"fields":{"allow_shared_identity":"bool=False","expected_containers":"dict[str, str] | None=None","step_up_password":"str | None=None"}}}
+{"ActivitySetting":{"extends":["BaseModel"],"fields":{"enabled":"bool","worker_id":"int"}}}
+{"ActivityDelete":{"extends":["BaseModel"],"fields":{"worker_id":"int"}}}
+{"MarkBody":{"extends":["BaseModel"],"fields":{"result":"str"}}}
+{"AutoBody":{"extends":["BaseModel"],"fields":{"enabled":"StrictBool"}}}
+{"RefreshBody":{"extends":["BaseModel"],"fields":{"ip":"str"}}}
+{"RuntimeChoice":{"extends":["BaseModel"],"fields":{"choice":"str | None","slug":"str | None=None"}}}
+{"ObligationAction":{"extends":["BaseModel"],"fields":{"action":"str","days":"int | None=None","occurrence":"str | None=None"}}}
+{"UserRoleUpdate":{"extends":["BaseModel"],"fields":{"role":"str"}}}
+{"ResourceSpec":{"extends":["BaseModel"],"fields":{"cpu_shares":"int | None=None","mem_limit":"str | None=None","mem_reservation":"str | None=None","oom_score_adj":"int | None=None"}}}
+{"WalletSeedSpec":{"extends":["BaseModel"],"fields":{"mode":"Literal['generate', 'import', 'migrate', 'keep']","phrase":"str | None=None"}}}
+{"DeploySpec":{"extends":["BaseModel"],"fields":{"approval":"str | None=None","cap_add":"list[str] | None=None","command":"str | None=None","devices":"list[str] | None=None","env":"dict[str, str]={}","expect_image":"str=Field(default='', pattern='^(sha256:[0-9a-f]{64})?$')","hostname":"str | None=None","image":"str","instance":"int=1","labels":"dict[str, str]={}","moved_mounts":"list[str]=[]","network_mode":"str | None=None","ports":"dict[str, int | tuple[str, int] | list[tuple[str, int]]]={}","privileged":"bool=False","resources":"ResourceSpec | None=None","route_approval":"str | None=None","runtime":"str | None=None","runtime_choice":"str | None=None","settle_seconds":"int=Field(default=0, ge=0, le=600)","volumes":"dict[str, dict[str, str]]={}","wallet_seed":"WalletSeedSpec | None=None"}}}
+{"CheckedDeploySpec":{"extends":["DeploySpec"],"fields":{"expected_container":"str='none'","replace_existing":"StrictBool=False"}}}
+{"ProxySpec":{"extends":["BaseModel"],"fields":{"auth_key":"SecretStr | None=None","exit_node":"str=''","host":"str=''","kind":"str","login_server":"str=''","password":"SecretStr | None=None","port":"int=0","username":"SecretStr | None=None","wg_config":"SecretStr | None=None"}}}
+{"ProxiedDeploySpec":{"extends":["BaseModel"],"fields":{"acknowledged":"list[str]=[]","earner":"DeploySpec","expected_container":"str='none'","only_if_running":"bool=False","proxy":"ProxySpec","routed":"bool=False"}}}
+{"ProxyTestSpec":{"extends":["BaseModel"],"fields":{"proxy":"ProxySpec"}}}
+{"ProxiedStartSpec":{"extends":["BaseModel"],"fields":{"expected_container":"str | None=None","expected_containers":"dict[str, str] | None=None","group_approval":"str | None=None","proxy":"ProxySpec","unless_tripped":"bool=False"}}}
+{"ProxiedRestartSpec":{"extends":["BaseModel"],"fields":{"report_stopped":"bool=False"}}}
+{"BackupRequest":{"extends":["BaseModel"],"fields":{"passphrase":"str | None=None","recipient_public_key":"str | None=None"}}}
+{"VerifyRequest":{"extends":["BackupRequest"],"fields":{"bundle_b64":"str=''","recipient_private_key":"str | None=None"}}}

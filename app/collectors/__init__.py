@@ -10,6 +10,7 @@ import hashlib
 import logging
 from typing import Any
 
+from app import catalog
 from app.collectors.anyone import AnyoneCollector
 from app.collectors.base import BaseCollector, EarningsResult
 from app.collectors.bitping import BitpingCollector
@@ -216,6 +217,22 @@ def _collector_kwargs(slug: str, config: dict[str, str]) -> tuple[dict[str, str]
 #: Claim adapters (app/claim_adapters.py), per slug. A new entry needs a live
 #: read of the provider's terms first (services/_schema.yml, daily_reward).
 CLAIM_ADAPTERS: dict[str, type] = {"mysterium": MysteriumClaimAdapter}
+
+
+def account_setting(slug: str, config: dict[str, str]) -> str | None:
+    """The login setting whose replacement starts a new collection stream.
+
+    The first constructor argument is the email, pool address, or, where
+    there is no separate login, the token or endpoint itself.
+    """
+    args = _COLLECTOR_ARGS.get(slug)
+    if not args:
+        return None
+    key = f"{slug}_{args[0].lstrip('?')}"
+    if key in config:
+        return key
+    collector = (catalog.get_service(slug) or {}).get("collector") or {}
+    return key if collector.get("account_setting_optional") is True else None
 
 
 def has_credentials(slug: str, config: dict[str, str]) -> bool:

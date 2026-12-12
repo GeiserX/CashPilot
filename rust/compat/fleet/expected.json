@@ -1,0 +1,108 @@
+{
+  "heartbeat": [
+    {"http":200,"client_id":"box","complete":false,"reference_version":"3.1.4","version_skew":false,"body":{"status":"ok","worker_id":7,"features":["desktop_commands"],"fleet_exits":[],"activity":{"enabled":false}}},
+    {"http":200,"client_id":"box","complete":true,"reference_version":"3.1.4","version_skew":false,"body":{"status":"ok","worker_id":7,"features":["desktop_commands"],"fleet_exits":[],"activity":{"enabled":false}}},
+    {"http":200,"client_id":"box","complete":false,"reference_version":"3.1.4","version_skew":true,"body":{"status":"ok","worker_id":7,"features":["desktop_commands"],"fleet_exits":[],"activity":{"enabled":false},"earnings":{"currency":"USD","window_days":30,"platforms":[{"slug":"grass","usd":0,"shared_with_other_workers":true}],"total_usd":0,"platforms_without_readings":[]}}},
+    {"http":200,"client_id":"other","complete":true,"reference_version":"3.1.4","version_skew":false,"body":{"status":"ok","worker_id":8,"features":["desktop_commands"],"fleet_exits":[],"activity":{"enabled":false},"earnings":{"currency":"USD","window_days":30,"platforms":[{"slug":"titan","usd":null,"shared_with_other_workers":false}],"total_usd":null,"platforms_without_readings":["titan"]}}},
+    {"http":200,"client_id":"desk","complete":true,"reference_version":null,"version_skew":false,"body":{"status":"ok","worker_id":9,"features":["desktop_commands"],"fleet_exits":[],"activity":{"enabled":false},"earnings":{"currency":"USD","window_days":30,"platforms":[{"slug":"grass","usd":0,"shared_with_other_workers":true},{"slug":"titan","usd":null,"shared_with_other_workers":false}],"total_usd":0,"platforms_without_readings":["titan"]}}},
+    {"http":200,"client_id":"desk","complete":false,"reference_version":null,"version_skew":false,"body":{"status":"ok","worker_id":9,"features":["desktop_commands"],"fleet_exits":[],"activity":{"enabled":false}}},
+    {"http":422},{"http":422},{"http":422},{"http":422},{"http":422}
+  ],
+  "status": [
+    {"http":200,"body":{"name":"box","client_id":"node-a","docker_available":true,"ui_connected":true,"proxied_only":true,"container_count":2,"running_count":1}},
+    {"http":200,"body":{"name":"box","client_id":"node-a","docker_available":false,"ui_connected":false,"proxied_only":false,"container_count":0,"running_count":0}},
+    {"http":200,"body":{"name":"desk","client_id":"desk","docker_available":true,"ui_connected":false,"proxied_only":false,"container_count":3,"running_count":2}}
+  ],
+  "copy_retry": [
+    {"http":202,"status":"removing","calls":1,"copy":"pending"},
+    {"calls":1,"copy":"pending"},
+    {"calls":2,"copy":"inflight"},
+    {"calls":2,"copy":"inflight"},
+    {"calls":2,"copy":"pending"},
+    {"calls":3,"copy":"inflight"},
+    {"calls":3,"copy":"gone"},
+    {"calls":3,"copy":"gone"}
+  ],
+  "copy_refused": [
+    {"http":202,"status":"removing","calls":1,"copy":"pending"},
+    {"calls":2,"copy":"inflight"},
+    {"calls":2,"copy":"listed"},
+    {"calls":2,"copy":"listed"}
+  ],
+  "activity": [
+    {"enabled":true,"pending":null},
+    {"enabled":true,"pending":1},
+    {"enabled":true,"pending":1},
+    {"enabled":true,"pending":2},
+    {"enabled":true,"pending":null},
+    {"enabled":true,"pending":null},
+    {"enabled":true,"pending":4},
+    {"enabled":true,"pending":4},
+    {"enabled":false,"pending":null}
+  ],
+  "desktop_commands": [
+    {"url":"","again":false},
+    {"url":"","again":false},
+    {"url":"","again":false},
+    {"url":"","again":true},
+    {"url":"http://127.0.0.1:9002","again":true},
+    {"url":"","again":true},
+    {"url":"http://127.0.0.1:9002","again":false},
+    {"url":"","again":false}
+  ],
+  "desktop_send": {
+    "heartbeat":{"name":"desk","client_id":"desk","url":"","apps":[],"system_info":{"device_type":"desktop","proxied":[],"containers_listed":true,"gpu_grants":{}},"containers":[
+      {"slug":"grass","instance":2,"container_id":"0123456789ab","cpu_percent":null,"memory_mb":null,"net_rx_bytes":0,"net_tx_bytes":2},
+      {"slug":"titan","instance":1,"cpu_percent":0,"memory_mb":null,"net_rx_bytes":null,"net_tx_bytes":null}
+    ]},
+    "import":{"client_id":"desk","readings":[{"slug":"grass","date":"2026-01-01","balance":0,"currency":"EUR"},{"slug":"titan","date":"2026-01-02","balance":5}]}
+  },
+  "desktop_reply": [
+    {"exits":{"sent":false,"ok":false,"ips":null},"earnings":null},
+    {"exits":{"sent":true,"ok":false,"ips":null},"earnings":null},
+    {"exits":{"sent":true,"ok":true,"ips":[]},"earnings":{"total_usd":null}},
+    {"exits":{"sent":true,"ok":true,"ips":["192.0.2.4"]},"earnings":{"total_usd":0}},
+    {"exits":{"sent":true,"ok":false,"ips":null},"earnings":"decode_error"}
+  ],
+  "import": {
+    "responses":[
+      {"http":200,"body":{"status":"ok","imported":0,"skipped":[],"source":"desk"}},
+      {"http":422},{"http":400},
+      {"http":200,"body":{"status":"ok","imported":1,"skipped":["(blank)","a-future","z-future"],"source":"desk"}},
+      {"http":200,"body":{"status":"ok","imported":1,"skipped":[],"source":"desk"}},
+      {"http":200,"body":{"status":"ok","imported":1,"skipped":[],"source":"desk"}},
+      {"http":200,"body":{"status":"ok","imported":2,"skipped":[],"source":"desk"}},
+      {"http":200,"body":{"status":"ok","imported":1,"skipped":[],"source":"desk-b"}},
+      {"http":422},{"http":422},{"http":422}
+    ],
+    "snapshots":[
+      [],[],[],
+      [["grass","desk","2026-01-01",4,"EUR",1.2]],
+      [["grass","desk","2026-01-01",4,"EUR",1.2]],
+      [["grass","desk","2026-01-01",5,"EUR",1.2]],
+      [["grass","desk","2026-01-01",7,"USD",null]],
+      [["grass","desk","2026-01-01",7,"USD",null],["grass","desk-b","2026-01-01",0,"USD",0]],
+      [["grass","desk","2026-01-01",7,"USD",null],["grass","desk-b","2026-01-01",0,"USD",0]],
+      [["grass","desk","2026-01-01",7,"USD",null],["grass","desk-b","2026-01-01",0,"USD",0]],
+      [["grass","desk","2026-01-01",7,"USD",null],["grass","desk-b","2026-01-01",0,"USD",0]]
+    ],
+    "unmapped":[
+      {"slug":"z-future","balance":7,"date":"2026-01-01","extra":{"unit":"unknown"}},
+      {"slug":"z-future","balance":9,"date":"2026-01-02"},
+      {"slug":"a-future","balance":0,"date":"2026-01-02","fx_rate_usd":null},
+      {"slug":" ","balance":4,"date":"2026-01-03"}
+    ]
+  },
+  "import_limit":[{"http":200,"imported":2000,"unique_days":1},{"http":422,"unique_days":0}],
+  "handover":[
+    {"chunks":[1000,1],"marked":false,"local_rows":1001},
+    {"chunks":[1000,1],"marked":true,"local_rows":1001},
+    {"chunks":[],"marked":true,"local_rows":1001}
+  ],
+  "legacy_handover":[
+    {"chunks":[2],"marked":false,"local_rows":2},
+    {"chunks":[],"marked":false,"local_rows":2},
+    {"chunks":[2],"marked":true,"local_rows":2},
+    {"chunks":[],"marked":true,"local_rows":2}
+  ]
+}

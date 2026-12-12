@@ -172,7 +172,7 @@ def message(
     if outcome == BAD_CREDENTIALS:
         if payout_address:
             return (
-                f"CashPilot could not verify this payout address with {service_name}. "
+                f"CashPilotClub could not verify this payout address with {service_name}. "
                 "Check it, and the coin if the pool asks for one, against what your miner uses. "
                 "If your miner is new, try again after it sends shares."
             )
@@ -204,11 +204,11 @@ def message(
             "so it could not check these credentials. Try again later."
         )
     if outcome == UNSUPPORTED:
-        return f"CashPilot has no earnings collector for {service_name}, so there is nothing to test."
+        return f"CashPilotClub has no earnings collector for {service_name}, so there is nothing to test."
     if outcome == CHECK_FAILED:
         return t("app.cred.unverified")
     return (
-        f"{service_name} answered in a way CashPilot did not understand. The credentials may still be fine — "
+        f"{service_name} answered in a way CashPilotClub did not understand. The credentials may still be fine — "
         "this usually means the provider changed its API."
     )
 

@@ -1,0 +1,121 @@
+name: Rust
+
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+  push:
+    branches: ["rust/**"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run workspace tests including contract fixtures
+        run: cargo test --workspace --all-targets --locked
+
+      # Cargo's --all-targets excludes doctests.
+      - name: Run documentation tests
+        run: cargo test --workspace --doc --locked
+
+      - name: Compare the CLI with Python heartbeat warnings
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p cashpilot-compat
+          python3 compat/versions.py target/debug/cashpilot-compat
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          python-version: "3.13"
+
+      - name: Compare catalog records and localized views with Python
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install --only-binary=:all: PyYAML==6.0.3 MarkupSafe==3.0.3
+          cargo test --locked -p cashpilot-catalog --test parity python_parity -- --ignored --nocapture
+
+      - name: Check out the account mapping reference
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          persist-credentials: false
+          path: mapping-reference
+          sparse-checkout: app/collectors
+
+      - name: Compare optional account settings with the Python collector registry
+        if: runner.os == 'Linux'
+        run: |
+          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/mapping-reference"
+          cargo test --locked --offline -p cashpilot-catalog --test hosted -- --ignored
+
+      - name: Check out the original scheduler and notification policy
+        id: reference
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: reference
+
+      - name: Compare job registration and notification decisions with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-domain-replay
+          python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
+
+      - name: Run Clippy
+        if: '!cancelled()'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the shared web client in separate rendering modes
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --target wasm32-unknown-unknown -p cashpilot-web --lib --no-default-features --features csr
+          cargo build --locked --target wasm32-unknown-unknown -p cashpilot-web --lib --no-default-features --features hydrate
+
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the offline client with a matching wasm-bindgen CLI
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh csr
+      - name: Compile the native shell against the embedded client
+        run: cargo build --locked -p cashpilot-desktop --features gui

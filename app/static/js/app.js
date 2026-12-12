@@ -513,14 +513,21 @@ const CP = (() => {
     renderStaleRateNotice();
   }
 
+  // Approval can finish while the initial Settings summary is still in flight.
+  // Invalidate that read before awaiting either rates or the new summary.
+  let topbarEarningsRevision = 0;
   async function loadTopbarEarnings() {
+    const revision = ++topbarEarningsRevision;
+    setTextContent('topbar-total', '—');
     try {
-      await loadExchangeRates();
-      const data = await api('/api/earnings/summary');
-      setTextContent('topbar-total', formatCurrency(data.total || 0));
+      if (!_ratesLoaded) await loadExchangeRates();
+      if (revision !== topbarEarningsRevision) return;
+      const data = await api('/api/earnings/summary', { cache: 'no-store' });
+      if (revision === topbarEarningsRevision && Number.isFinite(data?.total)) {
+        setTextContent('topbar-total', formatCurrency(data.total));
+      }
     } catch (err) {
-      // Keep whatever was already shown rather than fabricating $0.
-      console.warn('Could not refresh topbar earnings, keeping previous value:', err);
+      console.warn('Could not refresh topbar earnings:', err);
     }
   }
 
@@ -1585,8 +1592,10 @@ const CP = (() => {
     let bar = '';
     const remaining = projection.remaining;
     if (typeof remaining === 'number') {
-      const threshold = balance + remaining;
-      const pct = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
+      // The headline is pooled. Only one account can reach a cash-out minimum.
+      const progressBalance = data.projection_balance ?? balance;
+      const threshold = progressBalance + remaining;
+      const pct = threshold > 0 ? Math.max(0, Math.min(100, (progressBalance / threshold) * 100)) : 100;
       const minimumLabel = (data.min_amount_exclusive ? '> ' : '') + formatAmount(threshold, data.balance_currency || card.dataset.currency);
       bar = `
         <div class="payout-progress-track" role="img"
@@ -1977,8 +1986,8 @@ const CP = (() => {
         case 'payout': {
           const coA = cashoutFor(a, breakdownMap[a.slug]);
           const coB = cashoutFor(b, breakdownMap[b.slug]);
-          const balA = (breakdownMap[a.slug] && breakdownMap[a.slug].balance) || a.balance || 0;
-          const balB = (breakdownMap[b.slug] && breakdownMap[b.slug].balance) || b.balance || 0;
+          const balA = coA.projection_balance ?? breakdownMap[a.slug]?.balance ?? a.balance ?? 0;
+          const balB = coB.projection_balance ?? breakdownMap[b.slug]?.balance ?? b.balance ?? 0;
           // Sorting by "closest to payout" needs the same like-for-like ratio;
           // otherwise a USD balance over a token minimum sorts nonsensically.
           va = coA.min_amount_comparable > 0 ? (balA / coA.min_amount_comparable) : -1;
@@ -3268,9 +3277,10 @@ const CP = (() => {
     // whether a rate was available. Recomputing it here is what let the two
     // disagree.
     const eligible = co.eligible === true;
-    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (balance / minAmount) * 100) : 0;
+    const progressBalance = co.projection_balance ?? balance;
+    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
     const progressBar = comparable && minAmount > 0 ? `
-      <div class="payout-progress" title="${formatCurrency(balance, currency)} / ${formatCurrency(minAmount, currency)}">
+      <div class="payout-progress" title="${formatCurrency(progressBalance, currency)} / ${formatCurrency(minAmount, currency)}">
         <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
       </div>
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
@@ -3926,8 +3936,9 @@ const CP = (() => {
         ? `<span class="claim-state ${stateClass}">${t('app.claim.eligible')}</span>`
         : `<span class="claim-state ${stateClass}">${t('app.claim.below')}</span>`;
 
-      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (svc.balance / minAmount) * 100) : 0;
-      const remaining = comparable ? Math.max(0, minAmount - svc.balance) : 0;
+      const progressBalance = co.projection_balance ?? svc.balance;
+      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
+      const remaining = comparable ? Math.max(0, minAmount - progressBalance) : 0;
       // An exclusive minimum is shown in the service's own unit, so the claim
       // figures beside it stay in that unit too: a converted balance next to an
       // unconverted minimum compares two currencies.
@@ -3939,7 +3950,7 @@ const CP = (() => {
       const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
         <div class="claim-progress">
           <div class="claim-figures">
-            <span>${t('app.claim.balance_html', { amount: claimAmount(svc.balance) })}</span>
+            <span>${t('app.claim.balance_html', { amount: claimAmount(progressBalance) })}</span>
             <span>${t('app.claim.minimum_html', { amount: minimumLabel })}</span>
           </div>
           ${co.min_amount_exclusive && !eligible && remaining === 0 ? '' : `<div class="payout-progress payout-progress-lg">
@@ -5448,11 +5459,13 @@ const CP = (() => {
     // priority first (1 first, the services that pay the project best), then
     // the rest by category and name. Priority first matches the API, the
     // wizard, the README and Desktop. The tail sorts by category like Desktop,
-    // but compares names without case, so "io.net" sorts among the i's.
+    // with the same locale-independent name key as catalog.catalog_order_key.
     const rank = x => (Number.isInteger(x.priority) ? x.priority : Infinity);
+    const nameKey = x => String(x.name).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
     const byPriority = (x, y) => (rank(x) - rank(y))
-      || String(x.category).localeCompare(String(y.category))
-      || String(x.name).toLowerCase().localeCompare(String(y.name).toLowerCase());
+      || compare(x.category, y.category)
+      || compare(nameKey(x), nameKey(y));
     const running = filtered.filter(x => x.deployed).sort(byPriority);
     const rest = filtered.filter(x => !x.deployed).sort(byPriority);
     const group = (label, rows) => rows.length
@@ -9522,6 +9535,7 @@ const CP = (() => {
 
   return {
     api,
+    loadTopbarEarnings,
     partitionFiatCodes,
     checkForUpdate,
     toast,

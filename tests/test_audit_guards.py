@@ -434,8 +434,14 @@ class TestADetectedPayoutActuallyReachesTheUser:
             {"kind": "collector", "subject": "honeygain", "message": "login failed"},
         ]
 
+        # The last collection run succeeded. Without this the warm-up read the
+        # shared test database, and a failed run another test had recorded
+        # there added a third, collection-wide row.
         async def run():
-            with patch.object(main.database, "list_alerts", AsyncMock(return_value=stored)):
+            with (
+                patch.object(main.database, "list_alerts", AsyncMock(return_value=stored)),
+                patch.object(main.database, "last_collection_attempt", AsyncMock(return_value=True)),
+            ):
                 await main._warm_collector_alerts()
 
         asyncio.run(run())

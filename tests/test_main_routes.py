@@ -664,7 +664,9 @@ class TestPageRoutes:
             resp = client.get("/fleet")
         assert resp.status_code == 200
         assert "https://github.com/GeiserX/CashPilot-Desktop" in resp.text
-        assert "<strong>Join my CashPilot</strong>" in resp.text
+        assert "<strong>Join my CashPilotClub</strong>" in resp.text
+        assert "Desktop 1.7.0" in resp.text
+        assert "“Join my CashPilot”" in resp.text
         assert "<strong>Paste from Add a box</strong>" in resp.text
 
     def test_fleet_page_shows_the_ui_fleet_key(self, client):

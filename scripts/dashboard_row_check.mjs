@@ -24,7 +24,7 @@ const strings = JSON.parse(readFileSync('app/i18n/en.json', 'utf8'));
 const en = (key, params = {}) => (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? `{${k}}`);
 
 function grab(name) {
-  const i = src.indexOf(`  function ${name}(`);
+  const i = src.search(new RegExp(`  (?:async )?function ${name}\\(`));
   if (i < 0) {
     console.error(`FAIL: ${name} is not defined in app/static/js/app.js; this harness is testing nothing.`);
     process.exit(1);
@@ -89,6 +89,28 @@ rows.setSort('payout', false);
 rows.sortServices(services, bmap);
 const order = services.map(s => s.slug).join(',');
 check('sorting by Payout puts the closest to its minimum first', order === 'close,mid,far', order);
+
+// Two $6 accounts do not meet a $10 minimum. The actual holding is $12.
+const pooled = breakdown('pooled', 12, 10);
+Object.assign(pooled.cashout, {eligible: false, projection_balance: 6});
+const pooledHtml = rows.renderServiceRow(deployed('pooled', 10), pooled);
+check('a payout bar uses one account', /payout-label">60%/.test(pooledHtml) && pooledHtml.includes('USD 6.00 / USD 10.00'), 'expected 6 of 10');
+const ranked = [deployed('pooled', 10), deployed('close', 10)];
+rows.sortServices(ranked, {...bmap, pooled});
+check('a pooled balance cannot win the payout sort', ranked[0].slug === 'close', ranked[0].slug);
+const modal = {};
+const claim = new Function('api','document','openModal','readingAge','formatCurrency','escapeHtml','t',
+  `${grab('openClaimModal')}; return openClaimModal;`,
+)(async () => [pooled], {getElementById: () => modal}, () => {}, () => null, formatCurrency, escapeHtml, en);
+await claim('pooled');
+check('claim shows 60% and $4 remaining', /width:60%/.test(modal.innerHTML) && modal.innerHTML.includes('USD 4.00'), modal.innerHTML);
+const stats = {};
+const summary = new Function('api','document','setTextContent','formatCurrency',
+  `${grab('loadDashboardStats')}; return loadDashboardStats;`,
+)(async () => ({total: 1, total_bonus: 0.20, total_adjusted: 0.80}), {getElementById: () => null},
+  (k, v) => { stats[k] = v; }, value => value);
+await summary();
+check('priced part of a bonus reaches both totals', stats['total-earnings'] === 0.80 && stats['topbar-total'] === 0.80, JSON.stringify(stats));
 
 // ---------------------------------------------------------------- route
 // A service routed through a proxy from its deploy shows where it leaves

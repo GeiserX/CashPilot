@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "slug": "unmineable",
+  "source": "web",
+  "currency": "XMR",
+  "arguments": {
+    "coin": "xmr",
+    "address": "4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "0.00071092",
+              "payment_threshold": "0.03",
+              "fresh": false,
+              "balance_payable": "0"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0.00071092,
+        "payout_threshold": 0.03
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "0",
+              "payment_threshold": "0.03",
+              "fresh": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0,
+        "payout_threshold": 0.03
+      }
+    },
+    {
+      "id": "flagged",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "0.25",
+              "payment_threshold": "0.03",
+              "fresh": false,
+              "err_flags": {
+                "payment_error": true
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0.25,
+        "payout_threshold": 0.03,
+        "warning": true
+      }
+    },
+    {
+      "id": "unseen",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "0",
+              "payment_threshold": "0.03",
+              "fresh": true
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "unknown",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "absent-history",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "0",
+              "payment_threshold": "0.03",
+              "fresh": null
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "bad-threshold",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "0",
+              "payment_threshold": "0",
+              "fresh": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "negative-underflow",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "-1e-400",
+              "payment_threshold": "0.03",
+              "fresh": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "invalid-coin",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 400,
+          "json": {
+            "success": false,
+            "msg": "Invalid or missing coin"
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "rate-limited",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 429,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ],
+  "now_unix": 1800000000
+}

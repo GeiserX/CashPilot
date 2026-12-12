@@ -98,10 +98,33 @@ class TestTheTotalUsesTheRateTheReadingWasRecordedAt:
 
         assert _to_usd_with_stored(100.0, "MYST", None) is None
 
-    def test_the_query_actually_selects_the_stored_rate(self):
-        """The fallback is unreachable if the column never leaves SQLite."""
-        source = (ROOT / "app" / "database.py").read_text(encoding="utf-8")
-        assert "SELECT platform, balance, currency, date, fx_rate_usd" in source
+    @pytest.mark.asyncio
+    async def test_the_query_actually_selects_the_stored_rate(self, tmp_path, monkeypatch):
+        """Exercise SQLite through the dashboard with an empty live price cache."""
+        from uuid import uuid4
+
+        from app import database, exchange_rates, main
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "cashpilot.db")
+        await database.init_db()
+        first, second = str(uuid4()), str(uuid4())
+        await database.upsert_earnings("pool", 100, "XMR", "2026-01-01", 300, account_id=first)
+        await database.upsert_earnings("pool", 2, "XMR", "2026-01-02", 150, account_id=first)
+        await database.upsert_earnings("pool", 1, "XMR", "2026-01-02", 210, account_id=second)
+        # Late arrival of an earlier reading cannot reprice the latest holding.
+        await database.upsert_earnings("pool", 1, "XMR", "2026-01-01", 90, account_id=second)
+        (row,) = await database.get_earnings_summary()
+        assert row["balance"] == 3
+        assert row["fx_rate_usd"] == pytest.approx(170)
+        with (
+            patch.object(main, "_require_reader", lambda r: None),
+            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
+            patch.object(exchange_rates, "to_usd", return_value=None),
+        ):
+            summary = await main.api_earnings_summary(MagicMock())
+        assert summary["total"] == summary["total_adjusted"] == pytest.approx(510)
+        assert summary["unpriced_platforms"] == []
 
     def test_the_helper_is_module_level_not_a_closure(self):
         """Defined in the loop it captured `currency` late (ruff B023).
