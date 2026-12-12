@@ -118,6 +118,7 @@ fn real_parser_to_both_stores_and_earnings_after_reopen() {
         // current run state or the current price of a point.
         let dashboard = Dashboard {
             summary: None,
+            daily: vec![],
             services: ["repocket", "grass", "packetstream"]
                 .into_iter()
                 .flat_map(|slug| {

@@ -8,6 +8,7 @@ pub fn labels() -> Labels {
         direction: Direction::Ltr,
         title: "Dashboard".into(),
         balance: "Balance".into(),
+        daily: "Earned per day".into(),
         priced: "Across convertible services".into(),
         partial: "Some balances could not be priced".into(),
         unpriced: "Balances could not be priced".into(),
@@ -50,6 +51,7 @@ pub fn snapshot() -> Snapshot {
     let total = Amount::new(24.91, "USD", |n| format!("{n:.2}")).unwrap();
     Snapshot {
         total: Total::Priced(total),
+        daily: vec![],
         services,
     }
 }

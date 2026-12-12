@@ -1,34 +1,90 @@
-//! One immutable synthetic snapshot shared by both disposable endpoints.
+//! One immutable synthetic snapshot for the dashboard, earnings and CSV.
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode, header},
+    middleware,
     response::{Html, IntoResponse, Response},
     routing::get,
 };
 use cashpilot_dashboard::Dashboard;
+use cashpilot_dashboard_store::Snapshot;
+use cashpilot_earnings_api as earnings;
 use cashpilot_i18n::{COOKIE, LANGUAGES, resolve};
+use cashpilot_income_api::{self as income, Caller, Fixture};
+use cashpilot_income_export::Service;
 use serde_json::json;
 use tokio::sync::OnceCell;
 
-pub(super) const PAGE: &str = "/_demo";
-pub(super) const DATA: &str = "/_demo/dashboard.json";
+const PAGE: &str = "/_demo";
+const DATA: &str = "/_demo/dashboard.json";
+const EARNINGS: [&str; 5] = [
+    "/_demo/api/earnings/summary",
+    "/_demo/api/earnings/daily",
+    "/_demo/api/earnings/breakdown",
+    "/_demo/api/earnings/history",
+    "/_demo/api/earnings/income.csv",
+];
+
+pub(super) fn paths() -> impl Iterator<Item = &'static str> {
+    [PAGE, DATA].into_iter().chain(EARNINGS)
+}
 
 pub(super) async fn routes() -> Router {
     // Replay SQLite once. Render each requested locale lazily on the blocking pool.
-    tokio::task::spawn_blocking(|| from_dashboard(cashpilot_demo::server_dashboard()))
+    tokio::task::spawn_blocking(|| from_snapshot(cashpilot_demo::server_snapshot()))
         .await
         .unwrap_or_else(|_| unavailable())
 }
 
-fn from_dashboard(result: Result<Dashboard, &'static str>) -> Router {
-    let Ok(data) = result else {
+fn from_snapshot(result: Result<Snapshot, &'static str>) -> Router {
+    let Ok(Snapshot {
+        dashboard,
+        mut reports,
+        through,
+    }) = result
+    else {
         return unavailable();
     };
-    Arc::new(Demo::new(data)).router()
+    // Project before handing ownership of the same reports to the exporter.
+    let Ok(views) =
+        earnings::Snapshot::from_reports(&reports, through, earnings::Context::default())
+    else {
+        return unavailable();
+    };
+    let views = Arc::new(views);
+    let api = earnings::demo_router(move || Some(views.clone()), move || through * 86_400);
+    let mut fixture = Fixture::new(through);
+    for slug in ["grass", "repocket"] {
+        let Some(report) = reports.remove(slug) else {
+            return unavailable();
+        };
+        fixture.reports.push((
+            Service {
+                slug,
+                category: "bandwidth",
+                pool: false,
+            },
+            report,
+        ));
+    }
+    // The synthetic caller belongs only to the CSV handler. Discard fixture audit events.
+    let csv = income::routes(fixture, |_| Ok(())).route_layer(Extension(Caller::Owner {
+        uid: 7,
+        name: "fixture",
+    }));
+    // Both standalone routers redirect to /api/... on a trailing slash.
+    // Restore the demo scope before the outer proxy policy adds its prefix.
+    let api = api.merge(csv).layer(middleware::map_response(
+        |mut response: Response| async move {
+            crate::base_path::prefix_location(&mut response, PAGE);
+            response
+        },
+    ));
+    Arc::new(Demo::new(dashboard)).router().nest(PAGE, api)
 }
 
 struct Demo {
@@ -112,9 +168,7 @@ async fn unavailable_response() -> Response {
 
 fn unavailable() -> Router {
     let handler = get(unavailable_response);
-    Router::new()
-        .route(PAGE, handler.clone())
-        .route(DATA, handler)
+    paths().fold(Router::new(), |app, path| app.route(path, handler.clone()))
 }
 
 #[cfg(test)]
@@ -123,7 +177,7 @@ mod tests {
     use axum::{
         body::{Body, to_bytes},
         extract::ConnectInfo,
-        http::Request,
+        http::{Method, Request},
     };
     use cashpilot_health::Server;
     use std::{net::SocketAddr, time::Duration};
@@ -171,6 +225,13 @@ mod tests {
             data.summary.as_ref().unwrap().valuation(),
             cashpilot_dashboard::Valuation::Priced(6.25)
         );
+        assert_eq!(data.daily.len(), 30);
+        let points = get(&app, "/_demo/api/earnings/daily?days=30").await;
+        assert_eq!(points.status(), StatusCode::OK);
+        assert_eq!(
+            serde_json::to_value(&data.daily).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(&body(points).await).unwrap()
+        );
         let rows: Vec<_> = data
             .services
             .iter()
@@ -195,6 +256,7 @@ mod tests {
         let bytes = body(page).await;
         let html = std::str::from_utf8(&bytes).unwrap();
         assert!(html.starts_with("<!doctype html>"));
+        assert!(html.contains("Earned per day"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("Incomplete"));
         for (name, reading) in [
@@ -226,6 +288,102 @@ mod tests {
         app.clone().oneshot(request).await.unwrap()
     }
 
+    async fn read_json(app: &Router, path: &str) -> serde_json::Value {
+        let response = get(app, path).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        serde_json::from_slice(&body(response).await).unwrap()
+    }
+
+    #[tokio::test]
+    async fn dashboard_earnings_and_export_share_the_reopened_closes() {
+        let wrap = crate::configure("", false).await;
+        let app = wrap(health());
+        let dashboard = read_json(&app, DATA).await;
+        let summary = read_json(&app, "/_demo/api/earnings/summary").await;
+        assert_eq!(summary["total"], dashboard["summary"]["total"]);
+        assert_eq!(summary["today"], 6.25);
+        assert_eq!(summary["latest_reading"], "1970-01-02");
+        assert_eq!(summary["unpriced_platforms"], json!([]));
+        for field in ["active_services", "paid_out", "earned_all_time"] {
+            assert_eq!(summary.get(field), Some(&serde_json::Value::Null));
+        }
+        assert_eq!(
+            read_json(&app, "/_demo/api/earnings/daily?days=2").await,
+            json!([{"date":"Jan 01","amount":0.0},{"date":"Jan 02","amount":6.25}])
+        );
+        let rows = read_json(&app, "/_demo/api/earnings/breakdown").await;
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[0]["name"], "grass");
+        assert_eq!(rows[0]["balance"], 420.0);
+        assert_eq!(rows[0]["currency"], "GRASS");
+        assert_eq!(rows[1]["name"], "repocket");
+        assert_eq!(rows[1]["balance"], summary["total"]);
+        assert_eq!(
+            read_json(&app, "/_demo/api/earnings/history?period=all").await,
+            json!([
+                {"date":"1970-01-02","platform":"grass","balance":420.0,"currency":"GRASS"},
+                {"date":"1970-01-02","platform":"repocket","balance":6.25,"currency":"USD"},
+                {"date":"1970-01-01","platform":"repocket","balance":0.0,"currency":"USD"}
+            ])
+        );
+
+        let csv = get(&app, "/_demo/api/earnings/income.csv").await;
+        assert_eq!(csv.status(), StatusCode::OK);
+        assert_eq!(
+            csv.headers()[header::CONTENT_TYPE],
+            "text/csv; charset=utf-8"
+        );
+        assert_eq!(csv.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            csv.headers()[header::CONTENT_DISPOSITION],
+            r#"attachment; filename="cashpilot-income-1970-01-02_1970-01-02-USD.csv""#
+        );
+        let expected = format!(
+            "{}\r\n1970-01-02,1970-01-01,earned,repocket,USD,6.25,1,6.25,USD,1,6.25,\r\n",
+            cashpilot_income_export::HEADER
+        );
+        assert_eq!(body(csv).await.as_ref(), expected.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn earnings_are_demo_only_get_only_and_independent_of_locale() {
+        let wrap = crate::configure("", false).await;
+        let app = wrap(health());
+        for path in EARNINGS {
+            let bare = path.strip_prefix(PAGE).unwrap();
+            assert_eq!(get(&app, bare).await.status(), StatusCode::NOT_FOUND);
+            let localized = with_language(&app, path, "cp-lang=ar", "es").await;
+            assert_eq!(localized.status(), StatusCode::OK, "{path}");
+            assert!(!localized.headers().contains_key(header::CONTENT_LANGUAGE));
+            assert!(!localized.headers().contains_key(header::VARY));
+            assert_eq!(body(localized).await, body(get(&app, path).await).await);
+            for method in [Method::HEAD, Method::POST] {
+                let request = Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap();
+                let response = app.clone().oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+                assert_eq!(response.headers()[header::ALLOW], "GET");
+            }
+        }
+        for (query, expected) in [
+            ("daily?days=bad", StatusCode::UNPROCESSABLE_ENTITY),
+            ("daily?days=0", StatusCode::BAD_REQUEST),
+            ("history?period=bad", StatusCode::BAD_REQUEST),
+            ("income.csv?end=1970-01-03", StatusCode::BAD_REQUEST),
+        ] {
+            let response = get(&app, &format!("/_demo/api/earnings/{query}")).await;
+            assert_eq!(response.status(), expected);
+        }
+        assert_eq!(
+            get(&app, "/api/health/").await.headers()[header::LOCATION],
+            "/api/health"
+        );
+    }
+
     #[test]
     fn last_field_wins_even_with_unrelated_latin1_bytes() {
         let mut headers = HeaderMap::new();
@@ -243,7 +401,7 @@ mod tests {
 
     #[tokio::test]
     async fn negotiates_the_document_language_and_direction() {
-        let app = from_dashboard(Ok(Dashboard::default()));
+        let app = Arc::new(Demo::new(Dashboard::default())).router();
         for (cookie, accept, language, direction) in [
             ("theme=dark; cp-lang=es; cp-lang=ar; x=1", "fr", "ar", "rtl"),
             ("cp-lang=pt-BR", "ar", "pt-BR", "ltr"),
@@ -329,11 +487,12 @@ mod tests {
     async fn honors_trusted_prefix_without_stripping_demo_routes() {
         let wrap = crate::configure("127.0.0.1", false).await;
         let app = wrap(health());
-        for path in [PAGE, DATA] {
+        for path in paths() {
             for (prefix, uri, frame) in [
                 ("/local", format!("/local{path}"), "SAMEORIGIN"),
                 ("/local", path.to_owned(), "SAMEORIGIN"),
                 (PAGE, path.to_owned(), "DENY"),
+                (path, path.to_owned(), "DENY"),
             ] {
                 let request = Request::get(uri)
                     .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234))))
@@ -356,14 +515,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn slash_redirects_keep_demo_proxy_and_query() {
+        let wrap = crate::configure("127.0.0.1", false).await;
+        let app = wrap(health());
+        for path in EARNINGS {
+            for prefix in ["", "/local"] {
+                let request = Request::get(format!("{prefix}{path}/?a=b%20c&days=2"))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234))))
+                    .header("x-forwarded-prefix", prefix)
+                    .body(Body::empty())
+                    .unwrap();
+                let response = app.clone().oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT, "{path}");
+                assert_eq!(
+                    response.headers()[header::LOCATION].to_str().unwrap(),
+                    format!("{prefix}{path}?a=b%20c&days=2")
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn failure_keeps_health_and_hides_internal_details() {
-        let app = health().merge(from_dashboard(Err("internal fixture error")));
-        assert_eq!(get(&app, "/api/health").await.status(), StatusCode::OK);
-        for path in [PAGE, DATA] {
-            let response = get(&app, path).await;
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-            let value: serde_json::Value = serde_json::from_slice(&body(response).await).unwrap();
-            assert_eq!(value, json!({"status":"unavailable"}));
+        let mut invalid = cashpilot_demo::server_snapshot().unwrap();
+        invalid.through = 0;
+        let mut missing = cashpilot_demo::server_snapshot().unwrap();
+        missing.reports.remove("grass");
+        for result in [Err("internal fixture error"), Ok(invalid), Ok(missing)] {
+            let app = health().merge(from_snapshot(result));
+            assert_eq!(get(&app, "/api/health").await.status(), StatusCode::OK);
+            assert_eq!(
+                get(&app, "/api/earnings/summary").await.status(),
+                StatusCode::NOT_FOUND
+            );
+            for path in paths() {
+                let response = get(&app, path).await;
+                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+                let value: serde_json::Value =
+                    serde_json::from_slice(&body(response).await).unwrap();
+                assert_eq!(value, json!({"status":"unavailable"}));
+            }
         }
     }
 }
