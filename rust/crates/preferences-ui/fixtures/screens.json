@@ -1,0 +1,46 @@
+{
+  "preferences": {
+    "setup_mode": "mixed",
+    "selected_categories": "[\"storage\",\"compute\"]",
+    "timezone": "Europe/Madrid",
+    "setup_completed": 1,
+    "theme": "dark",
+    "language": "es"
+  },
+  "payouts": {
+    "confirmed": [
+      {
+        "platform": "demo-storage",
+        "amount": 0,
+        "currency": "EUR",
+        "fx_rate_usd": null,
+        "method": "Bank",
+        "detected_at": "2026-03-01 12:00:00",
+        "confirmed": 1,
+        "confirmed_at": "2026-03-02 10:34:56"
+      },
+      {
+        "platform": "demo-compute",
+        "amount": 0.00000001,
+        "currency": "TOK",
+        "fx_rate_usd": null,
+        "method": "",
+        "detected_at": "2024-02-29 12:00:00",
+        "confirmed": 1,
+        "confirmed_at": "2026-03-02 10:34:56"
+      }
+    ],
+    "probable": [
+      {
+        "platform": "demo-bandwidth",
+        "amount": 12.5,
+        "currency": "JPY",
+        "fx_rate_usd": 0.007,
+        "method": "",
+        "detected_at": "2026-03-01 23:59:59.125",
+        "confirmed": 0,
+        "confirmed_at": null
+      }
+    ]
+  }
+}
