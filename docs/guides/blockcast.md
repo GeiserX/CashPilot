@@ -2,7 +2,9 @@
 
 > **Category:** DePIN | **Status:** Beta (self-managed, BEACON only)
 >
-> **Website:** [blockcast.network](https://blockcast.network)
+> **Website:** [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)
+>
+> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -59,7 +61,7 @@ file.
    docker compose exec -u blockcast blockcastd blockcastd init
    ```
 
-5. Open [app.blockcast.network](https://app.blockcast.network) in your browser
+5. Open [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd) in your browser
    and register the node with the Hardware ID and Challenge Key. The
    registration page asks for your browser's location, and Blockcast's docs
    say you must allow it. Blockcast receives that location.
@@ -70,12 +72,12 @@ file.
 
 - **Third-party traffic:** No in BEACON-only mode (outbound-only telemetry and
   reachability checks). Do not enable RELAY mode.
-- **Referral programme:** The Blockcast signup form accepts a referral code.
-  The current programme terms are unverified. CashPilot links to
-  `https://app.blockcast.network` without a code.
+- **Referral programme:** The Blockcast sign-up form accepts a referral code,
+  and CashPilotClub's sign-up link carries one. Blockcast publishes no referral
+  bonus, and the programme terms are unverified.
 
 ## Sources
 
 - Official BEACON compose repo:
   [github.com/Blockcast/beacon-docker-compose](https://github.com/Blockcast/beacon-docker-compose)
-- Blockcast dashboard: [app.blockcast.network](https://app.blockcast.network)
+- Blockcast dashboard: [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)

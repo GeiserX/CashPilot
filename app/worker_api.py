@@ -25,6 +25,7 @@ import platform
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import time
 import uuid
@@ -4050,6 +4051,23 @@ async def api_payout_addresses(request: Request) -> dict[str, Any]:
     return {"addresses": rows}
 
 
+def _node_accounts(rows: list[dict[str, Any]]) -> None:
+    """A persistent, random source id per managed service copy on this worker."""
+    if not rows:
+        return
+    with contextlib.closing(sqlite3.connect(_WORKER_ID_FILE.with_name(".node-accounts.db"))) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS accounts(
+            slug TEXT, instance INTEGER, account_id TEXT NOT NULL, PRIMARY KEY(slug,instance))""")
+        for row in rows:
+            if row.get("error") or not row.get("node"):
+                continue
+            key = (row["slug"], row["instance"])
+            db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (*key, str(uuid.uuid4())))
+            row["account_id"] = db.execute(
+                "SELECT account_id FROM accounts WHERE slug=? AND instance=?", key
+            ).fetchone()[0]
+
+
 @app.get("/api/node-earnings")
 async def api_node_earnings(request: Request) -> dict[str, Any]:
     """Earnings figures a node on this worker reports about itself (issue #488).
@@ -4062,6 +4080,9 @@ async def api_node_earnings(request: Request) -> dict[str, Any]:
         return {"nodes": []}
     try:
         rows = await asyncio.to_thread(node_read.read_all, _catalog_get_services())
+        await asyncio.to_thread(_node_accounts, rows)
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="Node account storage unavailable") from None
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     return {"nodes": rows}

@@ -11948,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Crea cuentas en los proveedores que piensas ejecutar antes de desplegar. Ordenados por idoneidad y seguridad medidas, nunca por comisión.",
-    "source": "30827e7ed244"
+    "text": "Crea cuentas en los proveedores que piensas ejecutar antes de desplegar.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Registrarse",

@@ -11948,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Crea account presso i fornitori che intendi eseguire prima del deploy. Ordinati per idoneità e sicurezza misurate, mai per commissione.",
-    "source": "30827e7ed244"
+    "text": "Crea account presso i fornitori che intendi eseguire prima del deploy.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Registrati",

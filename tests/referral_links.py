@@ -67,6 +67,7 @@ REFERENCE_PAGES = {
 REFERENCE_SECTIONS = {
     "bytelixir.com": ("/en/blog/",),  # Bytelixir articles.
     "docs.antgain.app": ("/faq", "/node/"),  # AntGain FAQ and node docs.
+    "docs.blockcast.network": ("/main/getting-started/",),  # Blockcast BEACON setup and rewards docs.
     "docs.clore.ai": ("/for-hosts/", "/help/", "/legal/", "/proof-of-holding/"),
     "docs.gradient.network": ("/hide/", "/user-products/"),  # Gradient help and product docs.
     "docs.nodle.com": (

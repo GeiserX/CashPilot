@@ -114,7 +114,15 @@ class TestARestartDoesNotClearTheWarning:
     async def _warm(self, stored):
         from app import main
 
-        with patch.object(main.database, "list_alerts", AsyncMock(return_value=stored)):
+        # Restore only the supplied rows. A failed run or capped proxy in the
+        # shared database would add an unrelated warning to the bell.
+        with (
+            patch.object(main.database, "list_alerts", AsyncMock(return_value=stored)),
+            patch.object(main.database, "last_collection_attempt", AsyncMock(return_value=True)),
+            patch.object(main.database, "list_proxies", AsyncMock(return_value=[])),
+            patch.object(main, "_collector_alerts", []),
+            patch.object(main, "_collection_has_run", False),
+        ):
             await main._warm_collector_alerts()
             return list(main._collector_alerts)
 
