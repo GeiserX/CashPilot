@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 source = Path(sys.argv[1], "app/collectors/__init__.py").read_bytes()
-# 49bbadf50d295894797844cd0e37ea1b253a7355
+# 2391fbcf78073e44a4550a60c1a745b3553a98a5
 if hashlib.sha256(source).hexdigest() != "c0fe2e8ca60956e9dbeee527561bb234a2b337d2a9db7a0737c0271c418fecf8":
     raise ValueError("unexpected account mapping reference")
 

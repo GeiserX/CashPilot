@@ -6,7 +6,7 @@ matching IDs across sources never establish a link.
 
 ## Server account mapping
 
-Use `Ledger::account_mapping()` for the revised [server examples](https://github.com/GeiserX/CashPilot/blob/49bbadf50d295894797844cd0e37ea1b253a7355/tests/test_account_mapping.py).
+Use `Ledger::account_mapping()` for the revised [server examples](https://github.com/GeiserX/CashPilot/blob/2391fbcf78073e44a4550a60c1a745b3553a98a5/tests/test_account_mapping.py).
 Loading a server snapshot with `restore_rules` also selects this behavior,
 even with an empty rule list. Replay closes in ascending database ID order
 within each day. An update keeps the original row's position.

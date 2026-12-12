@@ -257,7 +257,7 @@ fn membership_starts_per_stream_and_survives_retention_on_reload() {
     totals(&load(&db).unwrap(), 4, 13.0, 3.0);
 }
 
-// Retention cases follow #1326 at 49bbadf. The cutoff is 1970-01-10 UTC.
+// Retention cases follow #1326 at 2391fbc. The cutoff is 1970-01-10 UTC.
 // Write times deliberately differ from the observation dates.
 const CUTOFF: i64 = 9 * 86_400;
 

@@ -16,10 +16,10 @@ sys.path.insert(0, str(HERE.parent))
 from storage import check as storage  # noqa: E402
 
 LEGACY = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
-MAPPING = "49bbadf50d295894797844cd0e37ea1b253a7355"
+MAPPING = "2391fbcf78073e44a4550a60c1a745b3553a98a5"
 DIGESTS = {
     LEGACY: "7f57ae8e4f32eb4c09f4d17276db130e4be6e6460bcceb53fb1b79f13f01524b",
-    MAPPING: "63c3fad733e0667cc31ab78823fce7122c09794e101015227ae2cfcbab6cee2e",
+    MAPPING: "9984c271f515762c5a751d3befa21dd114271ae6fc37a335a23ac76fe73e762f",
 }
 
 
