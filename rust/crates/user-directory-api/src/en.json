@@ -1,0 +1,12 @@
+{
+  "api.cannot_delete_yourself": "Cannot delete yourself",
+  "api.cannot_demote_yourself": "Cannot demote yourself",
+  "api.cannot_remove_last_owner": "Cannot remove the last owner",
+  "api.fleet_key_only_enrolls_workers": "The fleet key only enrolls workers",
+  "api.not_authenticated": "Not authenticated",
+  "api.owner_access_required": "Owner access required",
+  "api.read_only_token": "Read-only token",
+  "api.role_must_viewer_writer_owner": "Role must be viewer, writer, or owner",
+  "api.sign_dashboard_owner_make_someone": "Sign in to the dashboard as an owner to make someone an owner",
+  "api.user_not_found": "User not found"
+}
