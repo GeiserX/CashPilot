@@ -489,13 +489,68 @@ impl Check {
     }
 }
 
+// Python's float repr: the shortest round-trip digits, fixed notation for a
+// decimal point at -4 < point <= 16, otherwise an exponent with a sign and at
+// least two digits (1e-07, 1e+16).
+struct PythonFloats;
+
+impl serde_json::ser::Formatter for PythonFloats {
+    fn write_f64<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        value: f64,
+    ) -> std::io::Result<()> {
+        let shortest = format!("{value:e}");
+        let (mantissa, exponent) = shortest.split_once('e').expect("LowerExp has an exponent");
+        let (sign, mantissa) = mantissa
+            .strip_prefix('-')
+            .map_or(("", mantissa), |rest| ("-", rest));
+        let digits = mantissa.replace('.', "");
+        let point = exponent.parse::<i32>().expect("LowerExp exponent") + 1;
+        let text = if point <= -4 || point > 16 {
+            let (first, rest) = digits.split_at(1);
+            let rest = if rest.is_empty() {
+                String::new()
+            } else {
+                format!(".{rest}")
+            };
+            let exponent = point - 1;
+            let mark = if exponent < 0 { '-' } else { '+' };
+            format!("{sign}{first}{rest}e{mark}{:02}", exponent.abs())
+        } else if point <= 0 {
+            format!(
+                "{sign}0.{}{digits}",
+                "0".repeat(point.unsigned_abs() as usize)
+            )
+        } else if (point as usize) < digits.len() {
+            let (whole, fraction) = digits.split_at(point as usize);
+            format!("{sign}{whole}.{fraction}")
+        } else {
+            format!(
+                "{sign}{digits}{}.0",
+                "0".repeat(point as usize - digits.len())
+            )
+        };
+        writer.write_all(text.as_bytes())
+    }
+}
+
 // Python json.dumps(..., sort_keys=True, separators=(",", ":")) escapes
 // non-ASCII as UTF-16, including surrogate pairs for supplementary characters.
 fn fingerprint(spec: &Value) -> String {
     let mut sorted = spec.clone();
     sorted.sort_all_objects();
+    let mut compact = Vec::new();
+    serde::Serialize::serialize(
+        &sorted,
+        &mut serde_json::Serializer::with_formatter(&mut compact, PythonFloats),
+    )
+    .expect("a JSON value serializes");
     let mut encoded = String::new();
-    for unit in sorted.to_string().encode_utf16() {
+    for unit in String::from_utf8(compact)
+        .expect("serde_json writes UTF-8")
+        .encode_utf16()
+    {
         if unit < 127 {
             encoded.push(unit as u8 as char);
         } else {
