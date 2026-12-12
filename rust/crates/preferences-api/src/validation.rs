@@ -22,9 +22,13 @@ pub(super) fn body(headers: &HeaderMap, bytes: &[u8]) -> Result<Value, Failure> 
         let mime = mime.trim().to_ascii_lowercase();
         mime == "application/json" || (mime.starts_with("application/") && mime.ends_with("+json"))
     });
-    let input: Value = if bytes.is_empty() {
-        Value::Null
-    } else if !is_json {
+    // FastAPI distinguishes a missing body from an explicit JSON null.
+    if bytes.is_empty() {
+        return Err(invalid(vec![json!({
+            "type":"missing", "loc":["body"], "msg":"Field required", "input":null
+        })]));
+    }
+    let input: Value = if !is_json {
         Value::String(String::from_utf8_lossy(bytes).into_owned())
     } else {
         serde_json::from_slice(bytes).map_err(|error| {
@@ -44,11 +48,6 @@ pub(super) fn body(headers: &HeaderMap, bytes: &[u8]) -> Result<Value, Failure> 
             })])
         })?
     };
-    if input.is_null() {
-        return Err(invalid(vec![json!({
-            "type":"missing", "loc":["body"], "msg":"Field required", "input":null
-        })]));
-    }
     if !input.is_object() {
         return Err(invalid(vec![json!({
             "type":"model_attributes_type", "loc":["body"], "input":input,
