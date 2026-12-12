@@ -973,6 +973,7 @@ dependencies = [
  "cashpilot-account-schema",
  "cashpilot-collectors",
  "cashpilot-dashboard",
+ "cashpilot-desktop-periods",
  "cashpilot-desktop-pools",
  "cashpilot-earnings",
  "cashpilot-pricing",
@@ -1065,6 +1066,30 @@ name = "cashpilot-desktop-collector-replay"
 version = "0.1.0"
 dependencies = [
  "cashpilot-collectors",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-desktop-periods"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-pools",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "chrono",
+ "serde",
+]
+
+[[package]]
+name = "cashpilot-desktop-periods-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-periods",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
  "serde",
  "serde_json",
 ]
