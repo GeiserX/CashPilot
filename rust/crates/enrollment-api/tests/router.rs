@@ -201,6 +201,8 @@ async fn guards_and_failed_audit_do_not_leave_a_live_record() {
     }
     for bad in [
         json!({"name":"box-1","extra":true}),
+        json!({"name":"box-1","address":"unsupported"}),
+        json!({"name":"box-1","ui_url":"unsupported"}),
         json!({"name":1}),
         json!({}),
     ] {
@@ -211,7 +213,7 @@ async fn guards_and_failed_audit_do_not_leave_a_live_record() {
         "POST",
         LIST,
         enabled(),
-        json!({"name":"","upgrade_mode":"auto"}),
+        json!({"name":"","upgrade_mode":"auto","address":"","ui_url":""}),
         400,
     )
     .await;
@@ -224,7 +226,7 @@ async fn guards_and_failed_audit_do_not_leave_a_live_record() {
         "POST",
         LIST,
         enabled(),
-        json!({"name":"two words"}),
+        json!({"name":"two words","address":"","ui_url":""}),
         400,
     )
     .await;
@@ -333,9 +335,7 @@ fn precedence_invalid_dates_and_name_bounds() {
 
 #[tokio::test]
 async fn replay_documented_scenario() {
-    let (_, example) = include_str!("../README.md")
-        .split_once("```json\n")
-        .unwrap();
+    let (_, example) = include_str!("../README.md").split_once("```json").unwrap();
     let (example, _) = example.split_once("\n```").unwrap();
     let cases: Vec<Value> = serde_json::from_str(example).unwrap();
     let app = routes();
