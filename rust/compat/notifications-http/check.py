@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import runpy
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -9,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
+SERVER = runpy.run_path(str(HERE.parent / "server-http/check.py"))
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
 NOW = datetime(2024, 3, 1, 1, 30, tzinfo=UTC)  # Friday, inside Thursday's overnight window.
 SETTINGS = "/api/notifications"
@@ -196,7 +198,7 @@ def check_reference(name, probe, body, facts):
 
 def compare(name, probe, status, facts, expected, actual):
     for reply in (expected, actual):
-        if len(reply) != 3 or not same_json(reply[:2], [status, "application/json"]):
+        if not isinstance(reply, list) or len(reply) != 3 or not same_json(reply[:2], [status, "application/json"]):
             return False
     body = decode(expected[2])
     return check_reference(name, probe, body, facts) and same_json(body, decode(actual[2]))
@@ -213,15 +215,19 @@ def main():
     args.candidate = args.candidate.resolve(strict=True)
     verify(args.source)
     print(f"Checking Python {PIN} against {args.candidate}", flush=True)
-    total = failures = 0
+    cases = []
+    failures = set()
     expected_cases = {"fresh": 4, "checked-empty": 1, "replace": 12, "restored": 2}
     for name, (case, checks) in fixtures():
         if expected_cases.pop(name, None) != len(checks):
             raise SystemExit(f"Unexpected notification scenario or request count for {name}")
         reference, candidate = replay(args, case)
+        for side, replies in (("ASGI", reference), ("Tower", candidate)):
+            if not isinstance(replies, list) or len(replies) != len(checks):
+                raise SystemExit(f"{name} expected {len(checks)} ordered responses from {side}")
         steps = zip(case["requests"], checks, reference, candidate, strict=True)
         for index, (probe, (status, facts), expected, actual) in enumerate(steps, start=1):
-            total += 1
+            cases.append(SERVER["Case"](name, probe["path"], status=status, method=probe["method"]))
             label = f"{name} #{index} {probe['role']} {probe['method']} {probe['path']}"
             try:
                 matched = compare(name, probe, status, facts, expected, actual)
@@ -229,7 +235,7 @@ def main():
                 print(f"{label} invalid reply: {exc}", file=sys.stderr)
                 matched = False
             if not matched:
-                failures += 1
+                failures.add(len(cases) - 1)
                 print(
                     f"FAILED {label} (expected {status}, facts {facts})\nASGI {expected}\nTower {actual}",
                     file=sys.stderr,
@@ -238,9 +244,10 @@ def main():
                 print(f"Matched {label} ({status})")
     if expected_cases:
         raise SystemExit(f"Missing notification scenarios: {sorted(expected_cases)}")
+    SERVER["coverage"](cases, cases, failures)
     if failures:
-        raise SystemExit(f"{failures} of {total} notification requests failed")
-    print(f"Matched all {total} notification requests.")
+        raise SystemExit(f"{len(failures)} of {len(cases)} notification requests failed")
+    print(f"Matched all {len(cases)} notification requests.")
 
 
 if __name__ == "__main__":
