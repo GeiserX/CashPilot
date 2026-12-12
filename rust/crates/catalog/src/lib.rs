@@ -117,21 +117,22 @@ impl Catalog {
                 warn(reason);
                 continue;
             }
-            let rating = if data.get("rating").is_some() {
-                if rules.is_none() {
+            let mut rating = ratings::unrated();
+            if let Some(block) = data.get("rating") {
+                // Invalid optional blocks must not force a shared rules read.
+                if block.is_object() && rules.is_none() {
                     rules = Some(Rules::load(root)?);
                 }
-                let rules = rules.as_ref().unwrap();
-                if rules.valid(&data) {
-                    rules.grade(&data)
+                if let Some(rules) = rules
+                    .as_ref()
+                    .filter(|r| block.is_object() && r.valid(&data))
+                {
+                    rating = rules.grade(&data);
                 } else {
                     warn("invalid rating dropped");
                     data.as_object_mut().unwrap().shift_remove("rating");
-                    ratings::unrated()
                 }
-            } else {
-                ratings::unrated()
-            };
+            }
             catalog.services.push(Service {
                 path,
                 source,
@@ -195,9 +196,41 @@ fn discover(root: &Path, relative: &Path, paths: &mut Vec<PathBuf>) -> io::Resul
         } else if matches!(
             path.extension().and_then(|e| e.to_str()),
             Some("yml" | "yaml")
-        ) {
+        ) && root.join(&path).is_file()
+        {
             paths.push(path);
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::discover;
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        path::{Path, PathBuf},
+        process::Command,
+    };
+
+    #[test]
+    fn discovery_never_queues_a_pipe_or_a_link_to_a_pipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let pipe = root.join("pipe.yml");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        symlink(pipe, root.join("alias.yml")).unwrap();
+        fs::write(root.join("_data"), "example").unwrap();
+        symlink(root.join("_data"), root.join("valid.yaml")).unwrap();
+        let mut paths = Vec::new();
+        discover(root, Path::new(""), &mut paths).unwrap();
+        assert_eq!(paths, [PathBuf::from("valid.yaml")]);
+    }
 }

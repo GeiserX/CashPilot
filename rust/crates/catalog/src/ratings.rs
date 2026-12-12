@@ -1,7 +1,11 @@
 use crate::validate::{date, only, text};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::Path,
+};
 
 #[derive(Deserialize)]
 pub(crate) struct Rules {
@@ -56,8 +60,26 @@ pub(crate) fn unrated() -> Value {
 
 impl Rules {
     pub fn load(root: &Path) -> io::Result<Self> {
-        let rules: Self = serde_norway::from_slice(&fs::read(root.join("_ratings.yml"))?)
+        let path = root.join("_ratings.yml");
+        if !fs::metadata(&path)?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "expected a regular _ratings.yml file",
+            ));
+        }
+        let rules: Self = serde_norway::from_slice(&fs::read(path)?)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid _ratings.yml"))?;
+        let mut keys = HashSet::new();
+        if rules
+            .criteria
+            .iter()
+            .any(|criterion| !keys.insert(&criterion.key))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "duplicate rating criterion",
+            ));
+        }
         if rules.criteria.is_empty()
             || rules
                 .caps
@@ -164,7 +186,13 @@ impl Rules {
             .map_or(Grade::F, |b| b.grade);
         let mut grade = band;
         let mut applied = Vec::new();
-        let mut thin = false;
+        // Only the first thin-evidence threshold controls the summary.
+        // Each ceiling still applies independently to the original band.
+        let thin = self
+            .caps
+            .iter()
+            .find(|cap| matches!(cap.key, Condition::ThinEvidence))
+            .is_some_and(|cap| unknowns >= cap.min_unknown.unwrap());
         for cap in &self.caps {
             let holds = match cap.key {
                 Condition::ContainerProhibited => {
@@ -173,10 +201,7 @@ impl Rules {
                 Condition::PoorPayoutOrSafety => {
                     raw["payout_record"] == "poor" || raw["account_safety"] == "poor"
                 }
-                Condition::ThinEvidence => {
-                    thin = unknowns >= cap.min_unknown.unwrap();
-                    thin
-                }
+                Condition::ThinEvidence => unknowns >= cap.min_unknown.unwrap(),
             };
             if holds && cap.max_grade > band {
                 grade = grade.max(cap.max_grade);
@@ -192,9 +217,12 @@ impl Rules {
                 verdicts.len()
             ));
         }
+        // Formatting rounds the original binary value to one decimal.
+        // Multiplying by ten first can manufacture an exact half-way tie.
+        let percent: f64 = format!("{exact:.1}").parse().expect("finite percentage");
         json!({
             "rated": true, "grade": grade, "band_grade": band, "score": score, "max": maximum,
-            "percent": (exact * 10.0).round_ties_even() / 10.0,
+            "percent": percent,
             "caps": applied, "unknown_count": unknowns, "thin_evidence": thin,
             "reviewed_on": rating["reviewed_on"], "verdicts": verdicts,
             "notes": rating["notes"].as_object().cloned().unwrap_or_default(),
