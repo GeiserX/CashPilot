@@ -22,6 +22,12 @@ Review sites collect plenty of single angry posts. One post is not evidence. A c
 
 The fit criterion grades what the provider allows. When you set up the provider yourself, the criterion note describes how. Our first-hand evidence comes from [our payout and support records](research/our-payouts.md).
 
+## Weekly image report
+
+<p id="earner-image-summary">The latest image report is unavailable.</p>
+
+Each week, Trivy checks the packages it can identify in the catalog’s pinned images. A finding can appear in more than one image, so the total can include the same issue several times. Images with no identifiable packages are outside the count. These results do not change provider grades.
+
 ## Disputing a grade
 
 If a con is wrong or out of date, open an issue at https://github.com/GeiserX/CashPilot/issues with a source that shows it. A grade changes only when a verdict changes, and a verdict changes only on evidence. That applies to providers too.

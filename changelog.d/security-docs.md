@@ -1,0 +1,5 @@
+- Check when each control in the threat model last passed its tests. The provider ratings page also shows the date and coverage of the weekly image report.
+- After confirming that data migration finished, you can disable automatic migration on startup. The upgrade guide explains how to check the log first.
+- New installations use files for earner passwords by default. Existing installations can switch in Settings.
+- The dashboard serves its own fonts and charts. Isolation Check marks addresses it could not test as untested.
+- The security guide explains which protections each installation method provides and how to report issues privately.
