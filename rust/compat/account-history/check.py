@@ -8,8 +8,8 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-PIN = "254ec122f98d9f741be9c400f5fe8b3c86693400"
-SOURCE_DIGEST = "ac4ff28927bc4a8e8ae4ca0c42db1bbc982e8a7fba6759d206a97df378529783"
+PIN = "49bbadf50d295894797844cd0e37ea1b253a7355"
+SOURCE_DIGEST = "63c3fad733e0667cc31ab78823fce7122c09794e101015227ae2cfcbab6cee2e"
 REFERENCE = Path(__file__).resolve().with_name("reference.py")
 
 # Latest native balance, accrued USD, number of physical daily closes.
@@ -26,6 +26,17 @@ CASES = {
     "retired": (12, 4, 6),
     "counter-gap": (1, 2, 3),
     "quote-gap": (5, 13, 10),
+    "late-split": (42, 22, 4),
+    "late-split-purged": (42, 22, 3),
+    "split-two-anchors": (43, 23, 4),
+    "split-quote-gap": (None, None, 4),
+    "observer-purged": (12, 2, 2),
+    "retired-winner": (102, 2, 5),
+    "legacy-id": (12, None, 2),
+    "legacy-id-linked": (10, None, 2),
+    "tagged-cutover": (22, None, 3),
+    "legacy-resumed": (23, 0, 4),
+    "points": (10, None, 1),
 }
 
 
@@ -53,6 +64,32 @@ def fingerprint(work):
     return info.st_ino, info.st_mtime_ns, info.st_ctime_ns, work.stat().st_mtime_ns, sha256(path.read_bytes()).digest()
 
 
+def check_boundaries(case, report, today):
+    if case in {"late-split", "late-split-purged", "split-two-anchors"}:
+        steps = [[today - 1, today - 2, "USD", 20, 1], [today, today - 2, "USD", 2, 1]]
+        if case == "split-two-anchors":
+            steps.append([today, today - 1, "USD", 1, 1])
+            today_gain = 3
+            service = ["USD", 43, 40, 3, 31, today]
+        else:
+            today_gain = 2
+            service = ["USD", 42, 20, 22, 30, today]
+        if report["steps"] != sorted(steps, key=json.dumps) or report["today_usd"] != today_gain:
+            raise SystemExit(f"{case} unexpected split intervals or daily gain")
+        if report["services"] != [service]:
+            raise SystemExit(f"{case} expected the last comparable close for each current account")
+    if case == "split-quote-gap" and (
+        report["steps"] != [[today, today - 2, "XMR", 2, 1]] or report["total"]["unpriced"] != ["grass"]
+    ):
+        raise SystemExit("Expected a native XMR gain with no priced opening balance")
+    if case == "points" and report["total"]["unpriced"]:
+        raise SystemExit("Points must not be flagged as missing a price")
+    if case == "observer-purged" and report["steps"] != [[today, today - 1, "USD", 2, 1]]:
+        raise SystemExit("Purge lost the previous observer's winning close")
+    if case == "retired-winner" and report["services"] != [["USD", 102, 10, 2, 90, today]]:
+        raise SystemExit("Expected the prior group balance and no delta on the new holding")
+
+
 def replay(source, candidate, case):
     with TemporaryDirectory(prefix="account-history-") as directory:
         work = Path(directory).resolve() / "fixture"
@@ -74,10 +111,12 @@ def replay(source, candidate, case):
     observed = expected["latest"], expected["accrued_usd"], len(expected["raw"])
     if observed != CASES[case]:
         raise SystemExit(f"{case} expected balance, USD gain and close count {CASES[case]}, got {observed}")
-    if case != "quote-gap" and expected["dashboard_usd"] != observed[0]:
-        raise SystemExit(f"{case} expected the USD dashboard to match the latest balance")
+    dashboard = {"quote-gap": 0, "split-quote-gap": 30, "points": 0}.get(case, observed[0])
+    if expected["dashboard_usd"] != dashboard:
+        raise SystemExit(f"{case} expected a USD dashboard balance of {dashboard}")
     if case == "pending" and expected["groups"] != [[None, None], [None, None], [0, 0]]:
         raise SystemExit("Expected both streams to become linked tomorrow")
+    check_boundaries(case, expected, reference["today"])
     print(f"{case} matched balance {observed[0]}, USD gain {observed[1]}, {observed[2]} raw closes", flush=True)
 
 
@@ -90,8 +129,15 @@ def main():
     candidate = args.candidate.resolve(strict=True)
     verify(source)
     print(f"Checking Python {PIN} against {candidate}", flush=True)
+    failures = []
     for case in CASES:
-        replay(source, candidate, case)
+        try:
+            replay(source, candidate, case)
+        except (SystemExit, AssertionError, ValueError) as exc:
+            failures.append(case)
+            print(f"{case} failed: {exc}", file=sys.stderr, flush=True)
+    if failures:
+        raise SystemExit(f"{len(failures)}/{len(CASES)} fixtures failed: {', '.join(failures)}")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 mod report;
+use report::PricingGaps;
 pub use report::{Amounts, Figures, RecordedValue, Report, Step};
 
 /// UTC days since 1970-01-01. All timestamps passed to preview/confirm are Unix seconds.
@@ -217,9 +218,19 @@ struct Provider {
 #[derive(Default)]
 pub struct Ledger {
     providers: BTreeMap<String, Provider>,
+    account_mapping: bool,
 }
 
 impl Ledger {
+    /// Use the server account mapping rules for legacy ties, previous balances
+    /// and price warnings. Default ledgers retain the older snapshot contract.
+    pub fn account_mapping() -> Self {
+        Self {
+            account_mapping: true,
+            ..Self::default()
+        }
+    }
+
     /// Retries update only the same platform, source, local ID and UTC day.
     pub fn upsert(&mut self, stream: &Stream, mut reading: Reading) -> Result<(), Error> {
         if !reading.balance.is_finite()
@@ -255,6 +266,7 @@ impl Ledger {
     }
 
     /// Rehydrate previously approved timelines from a trusted storage snapshot.
+    /// Even an empty rules snapshot selects the account mapping read model.
     /// Call once after loading raw closes, before marking retired sources. Never
     /// feed client input here. New decisions require preview and confirmation.
     pub fn restore_rules(
@@ -293,6 +305,13 @@ impl Ledger {
                 .is_some()
             {
                 return Err(Error::InvalidSelection);
+            }
+        }
+        if !self.account_mapping {
+            self.account_mapping = true;
+            // A review of the old read model cannot approve a new projection.
+            for provider in self.providers.values_mut() {
+                provider.revision = Arc::new(());
             }
         }
         for (platform, rules) in staged {
@@ -341,7 +360,14 @@ impl Ledger {
     pub fn report(&self, platform: &str, through: Day) -> Report {
         self.providers
             .get(platform)
-            .map(|p| p.report(&p.rules, through))
+            .map(|p| {
+                let gaps = if self.account_mapping {
+                    PricingGaps::Monetary
+                } else {
+                    PricingGaps::All
+                };
+                p.report(&p.rules, through, self.account_mapping, gaps)
+            })
             .unwrap_or_default()
     }
 
@@ -362,8 +388,18 @@ impl Ledger {
             return Err(Error::InvalidSelection);
         }
         let proposed = provider.rules.propose(&selection, today);
-        let before = provider.report(&provider.rules, today);
-        let after = provider.report(&proposed, today);
+        let before = provider.report(
+            &provider.rules,
+            today,
+            self.account_mapping,
+            PricingGaps::Monetary,
+        );
+        let after = provider.report(
+            &proposed,
+            today,
+            self.account_mapping,
+            PricingGaps::Monetary,
+        );
         let effective_day = match selection.scope {
             Scope::History => *before.days.keys().next().ok_or(Error::InvalidSelection)?,
             Scope::Future => today + 1,
