@@ -3,10 +3,17 @@
 Each scenario uses a fresh [server application](../../crates/server-application/README.md)
 with the `settings` feature. The group scopes the flat fixture. Axum dispatches
 each allowed step by path and method. Steps share in-memory writes and supply
-a fresh optional caller with UID 1. Restore and the HTML documentation page
-remain restricted to bodyless non-owner probes. OpenAPI, Secure VM self-test
+a fresh optional caller with UID 1. The HTML documentation page remains
+restricted to bodyless non-owner probes. OpenAPI, Secure VM self-test
 and isolation status accept bodyless owner requests with synthetic observations.
 No listener is opened and no worker or host operation runs.
+
+Owner restore previews require a `restore` fixture with `simulation: true`,
+public `upload` metadata and optional `workers` and `ledger` observations.
+The upload body must be empty. The selection accepts only
+`{"upload_id":"simulation-1","worker_id":7}` with an integer worker ID.
+The adapter excludes confirmation outcomes and worker receipts. Non-owner
+probes remain bodyless.
 
 For empty service observations the adapter accepts only the fixture below.
 The field name declares a known service with no stored settings. Steps in

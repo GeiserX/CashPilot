@@ -9,7 +9,7 @@ writer, viewer and unknown roles get 403 with the source's English detail.
 | Method | Request | HTTP 200 result |
 | --- | --- | --- |
 | GET | Empty body | Current public About view |
-| PUT | Exactly `{"save":true}` and a verified candidate in this request's fixture | Replaced view |
+| PUT | `{"save":true}` or `{"key":true}` and a verified candidate in this request's fixture | Replaced view |
 | DELETE | Empty body | Empty view, including on repeated removal |
 
 The fixture is an object with optional `initial` and `candidate` observations.
@@ -20,7 +20,9 @@ removable, with `supporter:false` and null name and date. The first successful
 operation initializes one installation-wide view shared by router clones.
 Later fixtures cannot reset it. A fresh router starts a separate replay.
 
-PUT takes only a synthetic save intent. Unknown fields, invalid input, bodies
+PUT takes only a synthetic save intent. The metadata differential uses the
+source field name `key` as a boolean alias for `save`. Strings, both fields
+together and duplicate fields are rejected. Unknown fields, invalid input, bodies
 over 1024 bytes and missing or unverified PUT candidates give 400 without
 changing state. Only host observations supply profile fields. Names lose
 control and format characters, collapse whitespace and stop at 64 Unicode

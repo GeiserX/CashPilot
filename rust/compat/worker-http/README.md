@@ -19,7 +19,7 @@ with separate 90-second timeouts. Neither needs network access.
 
 ## What the comparison covers
 
-The matrix contains 225 requests across 45 distinct method and route template
+The matrix contains 229 requests across 45 distinct method and route template
 pairs. The checker enumerates the worker at runtime, identifies the matching
 route for each ASGI scope and requires complete coverage of that inventory.
 It reports the operation lists on success.
@@ -27,7 +27,7 @@ It reports the operation lists on success.
 | Caller | Requests | Distinct operations |
 | --- | ---: | ---: |
 | Public | 14 | 9 |
-| Admitted | 175 | 35 |
+| Admitted | 179 | 35 |
 | Absent | 36 | 36 |
 
 The 35 admitted operations also have absent-caller cases. The only operation
@@ -38,11 +38,18 @@ before checking identity, so every absent-caller case uses valid request
 syntax. The oracle checks whether the identity stub ran.
 
 The original 151 scenarios include successful responses for 20 operations.
-Another 74 use synthetic observations for container lifecycles, copies,
+Another 78 use synthetic observations for container lifecycles, copies,
 deployments, updates, readiness reports and archive operations. In total
-42 operations have at least one expected 2xx. The per-copy deploy and
-Secure VM self-test cases cover errors only. Wallet coverage stops at the
-absent-caller refusal.
+43 operations have at least one expected 2xx. The Secure VM self-test covers
+errors only. Wallet coverage stops at the absent-caller refusal.
+
+The four additional per-copy deploy probes cover joining a peer's shared
+tunnel, replacing a running copy, a held copy and a stale target. The ASGI
+worker and its deploy function validate the request, check the target and
+assemble the response. A reserved `.invalid` hostname serves as validation
+input. Local doubles supply the ready tunnel and synthetic container IDs,
+skip egress discovery, settings generation and image pulls, and keep markers
+in memory. The full comparison includes both IDs and the exit observation.
 
 The checker prints one result per method and path. A matching success
 requires agreement on the route, expected 2xx, status, Content-Type and full body.
