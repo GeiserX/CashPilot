@@ -1,7 +1,7 @@
 # Account income download replay
 
 Compare actual `GET /api/earnings/income.csv` responses from CashPilot
-`49bbadf50d295894797844cd0e37ea1b253a7355` (server schema v22) with
+`2391fbcf78073e44a4550a60c1a745b3553a98a5` (server schema v22) with
 the standalone Rust income router. This supplemental check gives **no
 baseline HTTP coverage credit**.
 

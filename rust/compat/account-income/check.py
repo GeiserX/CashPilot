@@ -15,7 +15,7 @@ HISTORY = runpy.run_path(str(HERE.parent / "account-history/check.py"))
 INCOME = runpy.run_path(str(HERE.parent / "income-http/check.py"))
 HTTP = INCOME["SERVER"]
 Case = INCOME["Case"]
-PIN = "49bbadf50d295894797844cd0e37ea1b253a7355"
+PIN = "2391fbcf78073e44a4550a60c1a745b3553a98a5"
 TODAY = "2026-12-15"
 MONTH = "?start=2026-11-01&end=2026-11-30"
 

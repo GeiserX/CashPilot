@@ -233,7 +233,7 @@ fn stale_server_quotes_depend_on_the_source_that_valued_the_holding() {
     assert_eq!(sum(&fiat), Valuation::Priced(10.0));
 }
 
-// CashPilot 49bbadf, metrics._refresh_gauges. Each unit contributes once.
+// CashPilot 2391fbc, metrics._refresh_gauges. Each unit contributes once.
 #[test]
 fn platform_gauge_adds_cached_and_partially_recorded_holdings_without_rounding() {
     let mut ledger = Ledger::account_mapping();
