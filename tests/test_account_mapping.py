@@ -329,3 +329,16 @@ async def test_legacy_history_can_be_linked_without_rewriting_rows(ledger):
     preview, _ = await group()
     assert preview["before"]["accrued_usd"] == 4 and preview["after"]["accrued_usd"] == 2
     assert sum([s.amount async for s in database.iter_earned_steps()]) == 2
+
+
+async def test_saving_the_same_token_keeps_the_stream(ledger):
+    key = "grass_access_token"
+    first = str(uuid4())
+    await database.set_config(key, first)
+    initial = await database.collector_account("grass", key, first)
+    assert initial and initial != first
+    await database.set_config_bulk({key: first})
+    assert await database.collector_account("grass", key, first) == initial
+    second = str(uuid4())
+    await database.set_config(key, second)
+    assert await database.collector_account("grass", key, second) != initial

@@ -560,6 +560,7 @@ CREATE TABLE IF NOT EXISTS earnings (
     -- Unmapped streams therefore keep separate deltas. Owner mappings first
     -- elect one reading per UTC day, then difference those winners.
     source     TEXT    NOT NULL DEFAULT 'server',
+    account_id TEXT    NOT NULL DEFAULT '',
     created_at TEXT    NOT NULL DEFAULT (datetime('now')),
     -- A running total that never falls, for a provider whose balance drops by
     -- itself when it settles (Mysterium, issue #488): everything earned since
@@ -2789,11 +2790,32 @@ def _config_write_values(key: str, value: str) -> tuple[str, str, bool, bool]:
     return key, stored, scoped, scoped
 
 
+async def _collector_config_values(db: Any, data: dict[str, str]) -> list[tuple[str, str, bool, bool]]:
+    """Re-saving a token unchanged must not look like an account switch.
+
+    Encryption uses a random nonce. Reuse an existing encrypted value only
+    for the same nonempty setting of an active token-only collector.
+    """
+    existing = {}
+    if any(_is_secret_key(key) and value for key, value in data.items()):
+        cursor = await db.execute("""SELECT key, value FROM config
+                                   JOIN collector_accounts ON setting=key""")
+        existing = dict(await cursor.fetchall())
+    pairs = []
+    for key, value in data.items():
+        old = existing.get(key, "")
+        if value and _is_secret_key(key) and old.startswith(_ENC_PREFIX) and decrypt_value(old) == value:
+            pairs.append((key, old, False, False))
+        else:
+            pairs.append(_config_write_values(key, value))
+    return pairs
+
+
 async def set_config(key: str, value: str) -> None:
     """Upsert a config key-value pair. Secrets are encrypted at rest."""
     db = await _get_db()
     try:
-        await db.execute(_UPSERT_CONFIG, _config_write_values(key, value))
+        await db.execute(_UPSERT_CONFIG, (await _collector_config_values(db, {key: value}))[0])
         await db.commit()
     finally:
         await db.close()
@@ -2801,9 +2823,9 @@ async def set_config(key: str, value: str) -> None:
 
 async def set_config_bulk(data: dict[str, str]) -> None:
     """Upsert multiple config entries at once. Secrets are encrypted at rest."""
-    pairs = [_config_write_values(key, value) for key, value in data.items()]
     db = await _get_db()
     try:
+        pairs = await _collector_config_values(db, data)
         await db.executemany(
             _UPSERT_CONFIG,
             pairs,
