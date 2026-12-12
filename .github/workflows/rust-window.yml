@@ -1,0 +1,70 @@
+name: Rust desktop window
+on:
+  push:
+    branches: ["validation/rust-desktop-window"]
+permissions:
+  contents: read
+concurrency:
+  group: cashpilot-desktop-window
+  cancel-in-progress: true
+jobs:
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare a disposable Linux display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr
+      - name: Embed the production-mode WASM client in the Tauri shell
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh desktop
+          cargo build --locked -p cashpilot-desktop --features gui
+      - name: Verify that refresh returns a populated offline dashboard
+        env:
+          GDK_BACKEND: x11
+          GTK_THEME: Adwaita:dark
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/window"
+          timeout 65s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash -eu <<'SCRIPT'
+          cd "$GITHUB_WORKSPACE/rust"
+          out="$RUNNER_TEMP/window"
+          target/debug/cashpilot-desktop &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true; wait "$app" || true' EXIT
+          window="$(timeout 20s xdotool search --sync --onlyvisible --name 'CashPilot' | head -1)"
+          xdotool windowfocus "$window"
+          sleep 6
+          ffmpeg -loglevel error -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$out/initial.png"
+          ffmpeg -loglevel error -f x11grab -video_size 1200x800 -framerate 16 -i "$DISPLAY" -t 6 -vcodec libx264 -pix_fmt yuv420p -movflags +faststart "$out/refresh.mp4" &
+          recording=$!
+          sleep 2
+          xdotool key Tab
+          sleep 0.6
+          xdotool key Return
+          wait "$recording"
+          ffmpeg -loglevel error -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$out/refreshed.png"
+          tesseract "$out/initial.png" stdout 2>/dev/null | grep -iE 'packetstream|grass'
+          tesseract "$out/refreshed.png" stdout 2>/dev/null | grep -iE 'refreshed|updated'
+          SCRIPT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: synthetic-window
+          path: ${{ runner.temp }}/window/
+          retention-days: 3
