@@ -4,10 +4,11 @@
 mod model;
 
 pub use model::{
-    Account, Change, Figures, Pending, Preview, Response, Scope, Screen, Selection, Source,
+    Account, Change, CommittedReport, Figures, Pending, Preview, Response, ReviewResult, Scope,
+    Screen, Selection, Source,
 };
 
 #[cfg(feature = "render")]
 mod render;
 #[cfg(feature = "render")]
-pub use render::{CSS, screen};
+pub use render::{CSS, review_result as review, screen};

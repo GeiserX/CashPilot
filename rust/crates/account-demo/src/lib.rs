@@ -3,9 +3,13 @@
 
 use cashpilot_account_ui as ui;
 use cashpilot_account_workflow::{self as app, Caller, Error};
+use cashpilot_dashboard::Status;
+use cashpilot_dashboard_store::{Database, Service, snapshot};
 use cashpilot_earnings::{Reading, Stream};
+use cashpilot_income_export as income;
+use cashpilot_pricing::Rates;
 use cashpilot_store_server::{CredentialMigration, migrate};
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicU64, Ordering},
@@ -13,6 +17,12 @@ use std::{
 
 const OWNER: Caller = Caller::Owner(1);
 const NOW: i64 = 1_735_689_600;
+const SAMPLE_DB: &str = "sample.db";
+const REPOCKET: Service<'static> = Service {
+    slug: "repocket",
+    name: "Repocket",
+    status: Status::Unknown,
+};
 const SAMPLE_ID: &str = "00000000-0000-4000-8000-000000000001";
 
 // These are short-lived UI references. No registry ID or worker name crosses IPC.
@@ -64,7 +74,7 @@ fn account(row: app::Row, key: String) -> Result<ui::Account, Error> {
 pub struct Demo {
     workflow: app::Workflow<fn() -> i64>,
     // The connection must close before the temporary directory is removed.
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
     screen: ui::Screen,
     handles: BTreeMap<String, app::RowHandle>,
     pending: Option<app::Proposal>,
@@ -73,14 +83,14 @@ pub struct Demo {
 impl Demo {
     pub fn new() -> Result<Self, Error> {
         let directory = tempfile::tempdir().map_err(|_| Error::Unavailable)?;
-        let path = directory.path().join("sample.db");
+        let path = directory.path().join(SAMPLE_DB);
         migrate(&path, CredentialMigration::SkipForCompatibility)
             .map_err(|_| Error::Unavailable)?;
         let mut db = Connection::open(path).map_err(|_| Error::Unavailable)?;
         cashpilot_account_schema::upgrade(&mut db).map_err(|_| Error::Unavailable)?;
         for source in ["server", "sample-desktop"] {
-            let stream =
-                Stream::new("repocket", source, Some(SAMPLE_ID)).map_err(|_| Error::Unavailable)?;
+            let stream = Stream::new(REPOCKET.slug, source, Some(SAMPLE_ID))
+                .map_err(|_| Error::Unavailable)?;
             for (ago, balance) in [(2, 10.0), (1, 11.0), (0, 12.0)] {
                 let reading = Reading {
                     day: NOW / 86400 - ago,
@@ -95,10 +105,60 @@ impl Demo {
         }
         Ok(Self {
             workflow: app::Workflow::open(db, || NOW),
-            _directory: directory,
+            directory,
             screen: ui::Screen::default(),
             handles: BTreeMap::new(),
             pending: None,
+        })
+    }
+
+    /// Read committed history without invalidating the displayed proposal or its handles.
+    pub fn report(&self) -> Result<ui::CommittedReport, Error> {
+        let db = Connection::open_with_flags(
+            self.directory.path().join(SAMPLE_DB),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|_| Error::Unavailable)?;
+        let database = Database::Server {
+            db: &db,
+            fiat_updated: None,
+            crypto_updated: None,
+        };
+        let view = snapshot(database, &[REPOCKET], &Rates::default(), NOW)
+            .map_err(|_| Error::Unavailable)?;
+        let report = view.reports.get(REPOCKET.slug).ok_or(Error::Unavailable)?;
+        let balance_usd = view
+            .dashboard
+            .summary
+            .and_then(|s| s.total)
+            .filter(|n| n.is_finite())
+            .ok_or(Error::Unavailable)?;
+        let accrued_usd = report
+            .total
+            .accrued_usd
+            .filter(|n| n.is_finite())
+            .ok_or(Error::Unavailable)?;
+
+        let provider = income::Provider {
+            service: income::Service {
+                slug: REPOCKET.slug,
+                category: "bandwidth",
+                pool: false,
+            },
+            report,
+        };
+        // Blank bounds include all history through the snapshot's UTC day.
+        let csv = income::Request::server("", "", "USD", "cashpilot", view.through)
+            .and_then(|request| {
+                request.build(&[provider], &[], |_, _, _| {
+                    Err(income::Error::RatesUnavailable)
+                })
+            })
+            .map_err(|_| Error::Unavailable)?;
+        Ok(ui::CommittedReport {
+            balance_usd,
+            accrued_usd,
+            income_csv: csv.chunks.concat(),
         })
     }
 

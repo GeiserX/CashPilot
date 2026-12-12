@@ -5,7 +5,7 @@ use super::{
     desktop_pages::{Route, navigation, settings_navigation},
     desktop_state::{Failure, State},
 };
-use cashpilot_account_ui::Screen;
+use cashpilot_account_ui::ReviewResult;
 use cashpilot_dashboard::Dashboard;
 use cashpilot_i18n::{direction, resolve_desktop};
 use cashpilot_pages_api::navigation::Page;
@@ -166,7 +166,7 @@ fn sync_tray_locale(locale: &str) {
     }
 }
 
-async fn account_screen(request: &Request) -> Option<Screen> {
+async fn account_review(request: &Request) -> Option<ReviewResult> {
     let (core, invoke) = bridge().ok()?;
     let args = JSON::parse(&request.arguments()).ok()?;
     let promise = invoke
@@ -182,7 +182,7 @@ async fn account_screen(request: &Request) -> Option<Screen> {
 fn load_accounts(review: RwSignal<Review>, mut request: Request) {
     spawn_local(async move {
         loop {
-            let result = account_screen(&request).await;
+            let result = account_review(&request).await;
             let Some(next) = review.try_update(|s| s.finish(&request, result)).flatten() else {
                 break;
             };

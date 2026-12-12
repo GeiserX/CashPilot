@@ -17,11 +17,24 @@ pub fn screen(
     messages: &cashpilot_i18n::Catalog<'_>,
     respond: leptos::prelude::Callback<Response>,
 ) -> impl leptos::prelude::IntoView + use<>;
+pub fn review(
+    data: &ReviewResult,
+    messages: &cashpilot_i18n::Catalog<'_>,
+    respond: leptos::prelude::Callback<Response>,
+) -> impl leptos::prelude::IntoView + use<>;
 ```
 
 All [public data types](src/model.rs) implement Serde and are exported at
 the crate root. [The example](fixtures/screen.json) decodes as a `Screen`.
 Use the same account order and locale during SSR and hydration.
+
+For the synthetic Repocket example, pass `ReviewResult { screen, report }`
+to `review`. Supply a fresh `CommittedReport` from saved history with each
+screen, including during a preview. Its `balance_usd` and `accrued_usd`
+use the locale’s decimal separator. The native disclosure shows `income_csv`
+as escaped text even without JavaScript. The host must supply sanitized
+sample rows. Nonfinite amounts or a CSV over 16 KiB hide the report and
+disable all actions. The regular `screen` needs no report.
 
 ```rust
 use cashpilot_account_ui::{Response, Screen, screen};
@@ -89,11 +102,12 @@ Discard late responses tied to an older snapshot.
   changing retained figures show an alert and no actions. The host remains
   responsible for verifying figures, timing and snapshot freshness.
 - The view uses `Catalog` language and direction. It reuses web labels for
-  service, balance, server, box, unknown, cancel and confirm. The pinned
-  catalog lacks grouping-specific copy. Hosts can supply `accounts.*`
+  service, balance, server, box, unknown, cancel and confirm. The report
+  also accepts `app.progress.earned_total` and `payouts.income.format_cashpilot`.
+  The pinned catalog lacks grouping-specific copy. Hosts can supply `accounts.*`
   messages in their catalogs. [English fallbacks](src/en.json) cover those
   keys and any omitted shared labels. Text is escaped by Leptos.
 
-[SSR cases](tests/screens.rs) cover both phases, redaction, exact amounts,
-unpriced days, invalid selections and locale fallback. Unit cases exercise
-the selection cap and single-use consent and cancellation.
+[SSR cases](tests/screens.rs) cover both phases, committed figures, CSV escaping,
+redaction, exact amounts, unpriced days, invalid selections and locale fallback.
+Unit cases exercise the selection cap and single-use consent and cancellation.
