@@ -29,13 +29,13 @@ expect_text() {
     for ((attempt=1; attempt<=10; attempt++)); do
         kill -0 "$app"
         ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
-        if tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE "$1"; then
+        if tesseract "$scratch/view.png" stdout --psm "${2:-3}" 2>/dev/null | grep -iE "$1"; then
             return
         fi
         sleep 1
     done
     echo "The Desktop window did not render $1" >&2
-    tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE 'settings|account|committed|USD|setup|review' >&2 || true
+    tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE 'settings|account|committed|USD|setup|review|earned|Jan' >&2 || true
     return 1
 }
 launch_window() {
@@ -63,3 +63,18 @@ expect_text 'pick services|add services'
 stop_window
 launch_window --resume-setup
 expect_text 'pick services|add services'
+stop_window
+
+# Open the native dashboard with a fresh focus order. The seven navigation
+# buttons and Refresh precede the single tab stop for the selected day.
+launch_window
+expect_text 'packetstream|grass'
+xdotool key --repeat 9 --delay 90 Tab
+xdotool key ctrl+End
+expect_text 'earned per day'
+# Only January 1 has a zero immediately before the selected January 2 gain.
+# It is not one of the printed axis ticks.
+xdotool key Left
+expect_text 'Jan[[:space:]]*[0O][1Il][[:space:]]+[0O][.,][0O][0O][[:space:]]*USD' 6
+xdotool key Right
+expect_text 'Jan[[:space:]]*[0O]2[[:space:]]+6[.,]25[[:space:]]*USD' 6
