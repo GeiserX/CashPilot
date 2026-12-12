@@ -88,6 +88,15 @@ name = "cashpilot-contracts"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-desktop-collector-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-fleet"
 version = "0.1.0"
 dependencies = [
