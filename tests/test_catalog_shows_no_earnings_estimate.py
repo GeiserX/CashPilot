@@ -99,8 +99,8 @@ async def _noop_lifespan(a):
 
 
 def _get(path: str):
-    main.app.router.lifespan_context = _noop_lifespan
     with (
+        patch.object(main.app.router, "lifespan_context", _noop_lifespan),
         patch("app.main.auth.get_current_user", return_value=OWNER),
         patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
         patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[]),
@@ -156,3 +156,14 @@ def test_the_catalog_itself_keeps_the_fields():
     """The YAML and the loaded catalog keep them; only what is served drops them."""
     earnings = catalog.get_service(WITH_RANGE)["earnings"]
     assert {"monthly_low", "monthly_high", "per"} <= set(earnings)
+
+
+@pytest.mark.parametrize("locale", ["en", "es"])
+def test_localized_service_removes_only_the_estimate(locale):
+    earnings = {"monthly_low": 0, "monthly_high": 7, "per": "device", "currency": "USD", "notes": "Paid weekly."}
+    service = {"slug": "demo", "earnings": earnings.copy()}
+
+    served = catalog.localized_service(service, locale)
+
+    assert served["earnings"] == {"currency": "USD", "notes": "Paid weekly."}
+    assert service["earnings"] == earnings
