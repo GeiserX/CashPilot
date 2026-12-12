@@ -65,6 +65,8 @@ expect_text 'synthetic account review'
 xdotool key Tab
 xdotool key Return
 expect_text 'committed history'
+# shellcheck source=rust/packaging/desktop/review.sh
+source "$(dirname "${BASH_SOURCE[0]}")/review.sh"
 timeout 12s "$binary" --resume-setup
 expect_text 'pick services|add services'
 stop_window

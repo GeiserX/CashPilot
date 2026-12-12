@@ -6,21 +6,24 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-cashpilot-account-readings = { path = "../account-readings" }
 cashpilot-account-schema = { path = "../account-schema" }
+cashpilot-account-transfer = { path = "../account-transfer" }
 cashpilot-account-ui = { path = "../account-ui", default-features = false }
 cashpilot-account-workflow = { path = "../account-workflow" }
+cashpilot-collection-api = { path = "../collection-api" }
+cashpilot-collection-runtime = { path = "../collection-runtime" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-dashboard-store = { path = "../dashboard-store" }
-cashpilot-earnings = { path = "../earnings" }
 cashpilot-income-export = { path = "../income-export" }
 cashpilot-pricing = { path = "../pricing" }
+cashpilot-readings = { path = "../readings" }
+cashpilot-store-desktop = { path = "../store-desktop" }
 cashpilot-store-server = { path = "../store-server" }
 rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
 tempfile = "3"
 
 [dev-dependencies]
-serde_json = "1"
 cashpilot-account-ui = { path = "../account-ui", features = ["ssr"] }
 cashpilot-i18n = { path = "../i18n" }
 leptos = { version = "0.8", default-features = false, features = ["ssr"] }
