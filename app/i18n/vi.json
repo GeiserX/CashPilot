@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Trên máy tính có <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Trên máy tính có <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Với worker Docker, hãy đặt các biến môi trường sau:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilotClub của tôi.",
-    "source": "74f7e758fb67"
+    "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilotClub của tôi. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Nó bị xóa khỏi đội máy ở đây, nhưng bản thân worker vẫn tiếp tục chạy. Nó sẽ tự ghi danh lại sau vài phút tín hiệu hoạt động bị từ chối. Để đưa nó trở lại ngay, hãy xóa /data/.worker_key trên máy chủ đó và khởi động lại container.",

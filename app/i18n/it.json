@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Su un computer con <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, scegli <strong>Unisciti al mio CashPilotClub</strong> (al primo avvio, oppure in Impostazioni sotto <strong>Come funziona questo computer</strong>). Premi <strong>Copia</strong> qui sotto e incolla il blocco in <strong>Incolla da Aggiungi una macchina</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Su un computer con <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, scegli <strong>Unisciti al mio CashPilotClub</strong> (al primo avvio, oppure in Impostazioni sotto <strong>Come funziona questo computer</strong>). Premi <strong>Copia</strong> qui sotto e incolla il blocco in <strong>Incolla da Aggiungi una macchina</strong>. In Desktop 1.7.0 l’opzione per unirsi al server si chiama «Join my CashPilot».",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Per i worker Docker, imposta queste variabili d'ambiente:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Viene rimosso dalla flotta qui e smette di inviare rapporti. Non si unisce di nuovo da solo: su quel computer, apri Impostazioni, scegli Esegui tutto qui, poi Unisciti al mio CashPilotClub.",
-    "source": "74f7e758fb67"
+    "text": "Viene rimosso dalla flotta qui e smette di inviare rapporti. Non si unisce di nuovo da solo: su quel computer, apri Impostazioni, scegli Esegui tutto qui, poi Unisciti al mio CashPilotClub. In Desktop 1.7.0 l’opzione per unirsi al server si chiama «Join my CashPilot».",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Viene rimosso dalla flotta qui, ma il worker continua a girare. Si registrerà di nuovo da solo dopo qualche minuto di segnali di vita rifiutati. Per riaverlo subito, elimina /data/.worker_key su quell'host e riavvia il container.",

@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "على كمبيوتر فيه <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>، اختر <strong>الانضمام إلى CashPilotClub الخاص بي</strong> (عند التشغيل الأول، أو في الإعدادات ضمن <strong>طريقة عمل هذا الكمبيوتر</strong>). اضغط <strong>نسخ</strong> أدناه والصق الكتلة في <strong>اللصق من «إضافة جهاز»</strong>.",
-    "source": "fb0ab524429b"
+    "text": "على كمبيوتر فيه <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>، اختر <strong>الانضمام إلى CashPilotClub الخاص بي</strong> (عند التشغيل الأول، أو في الإعدادات ضمن <strong>طريقة عمل هذا الكمبيوتر</strong>). اضغط <strong>نسخ</strong> أدناه والصق الكتلة في <strong>اللصق من «إضافة جهاز»</strong>. في Desktop 1.7.0، اسم الخيار هو «Join my CashPilot».",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "لعمال Docker، اضبط متغيرات البيئة هذه:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "يُزال من الأسطول هنا ويتوقف عن الإبلاغ. ولا ينضم مجددًا من تلقاء نفسه: على ذلك الكمبيوتر، افتح «الإعدادات»، واختر «تشغيل كل شيء هنا»، ثم «الانضمام إلى CashPilotClub الخاص بي».",
-    "source": "74f7e758fb67"
+    "text": "يُزال من الأسطول هنا ويتوقف عن الإبلاغ. ولا ينضم مجددًا من تلقاء نفسه: على ذلك الكمبيوتر، افتح «الإعدادات»، واختر «تشغيل كل شيء هنا»، ثم «الانضمام إلى CashPilotClub الخاص بي». في Desktop 1.7.0، اسم الخيار هو «Join my CashPilot».",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "يُزال من الأسطول هنا، لكن العامل نفسه يظل يعمل. سيعيد التسجيل من تلقاء نفسه بعد بضع دقائق من رفض نبضات الاتصال. لإعادته فورًا، احذف /data/.worker_key على ذلك المضيف وأعد تشغيل الحاوية.",

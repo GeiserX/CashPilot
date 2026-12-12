@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "在装有 <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。",
-    "source": "fb0ab524429b"
+    "text": "在装有 <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。在 Desktop 1.7.0 中，加入选项名为“Join my CashPilot”。",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "对于 Docker 工作节点，请设置以下环境变量：",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "它会从这里的机群中移除，并停止报告。它不会自行重新加入：在那台电脑上打开“设置”，选择“全部在这里运行”，然后选择“加入我的 CashPilotClub”。",
-    "source": "74f7e758fb67"
+    "text": "它会从这里的机群中移除，并停止报告。它不会自行重新加入：在那台电脑上打开“设置”，选择“全部在这里运行”，然后选择“加入我的 CashPilotClub”。在 Desktop 1.7.0 中，加入选项名为“Join my CashPilot”。",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "它会从这里的机群中移除，但工作节点本身会继续运行。在心跳被拒绝几分钟后，它会自行重新接入。要让它立即重新加入，请删除该主机上的 /data/.worker_key 并重启容器。",

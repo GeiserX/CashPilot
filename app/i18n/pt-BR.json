@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Em um computador com o <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, escolha <strong>Conectar ao meu CashPilotClub</strong> (na primeira execução, ou em Configurações, em <strong>Como este computador funciona</strong>). Pressione <strong>Copiar</strong> abaixo e cole o bloco em <strong>Colar de Adicionar uma máquina</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Em um computador com o <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, escolha <strong>Conectar ao meu CashPilotClub</strong> (na primeira execução, ou em Configurações, em <strong>Como este computador funciona</strong>). Pressione <strong>Copiar</strong> abaixo e cole o bloco em <strong>Colar de Adicionar uma máquina</strong>. No Desktop 1.7.0, a opção de conexão se chama “Join my CashPilot”.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Para workers Docker, defina estas variáveis de ambiente:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Ele é removido da frota aqui e para de enviar relatórios. Ele não volta a entrar sozinho: nesse computador, abra Configurações, escolha Executar tudo aqui e depois Conectar ao meu CashPilotClub.",
-    "source": "74f7e758fb67"
+    "text": "Ele é removido da frota aqui e para de enviar relatórios. Ele não volta a entrar sozinho: nesse computador, abra Configurações, escolha Executar tudo aqui e depois Conectar ao meu CashPilotClub. No Desktop 1.7.0, a opção de conexão se chama “Join my CashPilot”.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Ele é removido da frota aqui, mas o worker em si continua rodando. Ele se registra de novo sozinho depois de alguns minutos de sinais de vida rejeitados. Para trazê-lo de volta imediatamente, exclua /data/.worker_key nesse host e reinicie o contêiner.",

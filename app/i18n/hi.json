@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> वाले कंप्यूटर पर <strong>मेरे CashPilotClub से जुड़ें</strong> चुनें (पहली बार चलाने पर, या सेटिंग्स में <strong>यह कंप्यूटर कैसे चलता है</strong> के अंतर्गत)। नीचे <strong>कॉपी करें</strong> दबाएँ और ब्लॉक को <strong>'मशीन जोड़ें' से पेस्ट करें</strong> में पेस्ट करें।",
-    "source": "fb0ab524429b"
+    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> वाले कंप्यूटर पर <strong>मेरे CashPilotClub से जुड़ें</strong> चुनें (पहली बार चलाने पर, या सेटिंग्स में <strong>यह कंप्यूटर कैसे चलता है</strong> के अंतर्गत)। नीचे <strong>कॉपी करें</strong> दबाएँ और ब्लॉक को <strong>'मशीन जोड़ें' से पेस्ट करें</strong> में पेस्ट करें। Desktop 1.7.0 में जुड़ने के विकल्प का नाम “Join my CashPilot” है।",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Docker वर्करों के लिए, ये एनवायरनमेंट वेरिएबल सेट करें:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "इसे यहाँ फ़्लीट से हटा दिया जाता है और यह रिपोर्ट करना बंद कर देता है। यह अपने-आप फिर से नहीं जुड़ता: उस कंप्यूटर पर सेटिंग्स खोलें, 'सब कुछ यहीं चलाएँ' चुनें, फिर 'मेरे CashPilotClub से जुड़ें' चुनें।",
-    "source": "74f7e758fb67"
+    "text": "इसे यहाँ फ़्लीट से हटा दिया जाता है और यह रिपोर्ट करना बंद कर देता है। यह अपने-आप फिर से नहीं जुड़ता: उस कंप्यूटर पर सेटिंग्स खोलें, 'सब कुछ यहीं चलाएँ' चुनें, फिर 'मेरे CashPilotClub से जुड़ें' चुनें। Desktop 1.7.0 में जुड़ने के विकल्प का नाम “Join my CashPilot” है।",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "इसे यहाँ फ़्लीट से हटा दिया जाता है, लेकिन वर्कर ख़ुद चलता रहता है। कुछ मिनट तक हार्टबीट अस्वीकार होने के बाद यह अपने-आप फिर से नामांकन कर लेगा। इसे तुरंत वापस लाने के लिए, उस होस्ट पर /data/.worker_key हटाएँ और कंटेनर रीस्टार्ट करें।",

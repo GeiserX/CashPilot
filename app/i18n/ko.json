@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오.",
-    "source": "fb0ab524429b"
+    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Docker 워커에는 다음 환경 변수를 설정하십시오:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "여기 플릿에서 제거되며 보고를 멈춥니다. 저절로 다시 연결되지 않습니다. 해당 컴퓨터에서 설정을 열고 여기서 모두 실행을 선택한 다음 내 CashPilotClub에 연결을 선택하십시오.",
-    "source": "74f7e758fb67"
+    "text": "여기 플릿에서 제거되며 보고를 멈춥니다. 저절로 다시 연결되지 않습니다. 해당 컴퓨터에서 설정을 열고 여기서 모두 실행을 선택한 다음 내 CashPilotClub에 연결을 선택하십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "여기 플릿에서는 제거되지만 워커 자체는 계속 실행됩니다. 하트비트가 몇 분 동안 거부되면 스스로 다시 등록합니다. 즉시 되돌리려면 해당 호스트에서 /data/.worker_key를 삭제하고 컨테이너를 다시 시작하십시오.",

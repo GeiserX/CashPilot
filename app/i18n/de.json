@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Wähle auf einem Computer mit <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> <strong>Mit meinem CashPilotClub verbinden</strong> (beim ersten Start oder in den Einstellungen unter <strong>Wie dieser Computer läuft</strong>). Drücke unten auf <strong>Kopieren</strong> und füge den Block in <strong>Aus Rechner hinzufügen einfügen</strong> ein.",
-    "source": "fb0ab524429b"
+    "text": "Wähle auf einem Computer mit <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> <strong>Mit meinem CashPilotClub verbinden</strong> (beim ersten Start oder in den Einstellungen unter <strong>Wie dieser Computer läuft</strong>). Drücke unten auf <strong>Kopieren</strong> und füge den Block in <strong>Aus Rechner hinzufügen einfügen</strong> ein. In Desktop 1.7.0 heißt die Option „Join my CashPilot“.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Setze für Docker-Worker diese Umgebungsvariablen:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Er wird hier aus der Flotte entfernt und hört auf, sich zu melden. Er wird nicht von selbst wieder aufgenommen: Öffne auf diesem Computer die Einstellungen, wähle „Alles hier ausführen“ und dann „Mit meinem CashPilotClub verbinden“.",
-    "source": "74f7e758fb67"
+    "text": "Er wird hier aus der Flotte entfernt und hört auf, sich zu melden. Er wird nicht von selbst wieder aufgenommen: Öffne auf diesem Computer die Einstellungen, wähle „Alles hier ausführen“ und dann „Mit meinem CashPilotClub verbinden“. In Desktop 1.7.0 heißt die Option „Join my CashPilot“.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Er wird hier aus der Flotte entfernt, aber der Worker selbst läuft weiter. Nach ein paar Minuten abgelehnter Lebenszeichen wird er von selbst wieder aufgenommen. Um ihn sofort zurückzuholen, lösche /data/.worker_key auf diesem Host und starte den Container neu.",

@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> yüklü bir bilgisayarda <strong>CashPilotClub'ıma katıl</strong> seçeneğini seçin (ilk çalıştırmada ya da Ayarlar'da <strong>Bu bilgisayar nasıl çalışır</strong> altında). Aşağıdaki <strong>Kopyala</strong> düğmesine basın ve bloğu <strong>Makine ekle'den yapıştır</strong> alanına yapıştırın.",
-    "source": "fb0ab524429b"
+    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> yüklü bir bilgisayarda <strong>CashPilotClub'uma katıl</strong> seçeneğini seçin (ilk çalıştırmada ya da Ayarlar'da <strong>Bu bilgisayar nasıl çalışır</strong> altında). Aşağıdaki <strong>Kopyala</strong> düğmesine basın ve bloğu <strong>Makine ekle'den yapıştır</strong> alanına yapıştırın. Desktop 1.7.0 sürümünde katılma seçeneği “Join my CashPilot” olarak görünür.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Docker worker'ları için şu ortam değişkenlerini ayarlayın:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Burada filodan kaldırılır ve bildirim göndermeyi bırakır. Kendiliğinden yeniden katılmaz: o bilgisayarda Ayarlar'ı açın, Her şeyi burada çalıştır'ı, ardından CashPilotClub'ıma katıl'ı seçin.",
-    "source": "74f7e758fb67"
+    "text": "Burada filodan kaldırılır ve bildirim göndermeyi bırakır. Kendiliğinden yeniden katılmaz: o bilgisayarda Ayarlar'ı açın, Her şeyi burada çalıştır'ı, ardından CashPilotClub'uma katıl'ı seçin. Desktop 1.7.0 sürümünde katılma seçeneği “Join my CashPilot” olarak görünür.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Buradaki filodan kaldırılır, ancak worker'ın kendisi çalışmaya devam eder. Yaşam sinyalleri birkaç dakika reddedildikten sonra kendiliğinden yeniden kaydolur. Hemen geri getirmek için o ana makinede /data/.worker_key dosyasını silin ve konteyneri yeniden başlatın.",

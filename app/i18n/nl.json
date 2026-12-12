@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Kies op een computer met <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> <strong>Aansluiten bij mijn CashPilotClub</strong> (bij de eerste start, of in Instellingen onder <strong>Hoe deze computer draait</strong>). Druk hieronder op <strong>Kopiëren</strong> en plak het blok in <strong>Plakken uit Machine toevoegen</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Kies op een computer met <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> <strong>Aansluiten bij mijn CashPilotClub</strong> (bij de eerste start, of in Instellingen onder <strong>Hoe deze computer draait</strong>). Druk hieronder op <strong>Kopiëren</strong> en plak het blok in <strong>Plakken uit Machine toevoegen</strong>. In Desktop 1.7.0 heet de optie om verbinding te maken ‘Join my CashPilot’.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Stel voor Docker-workers deze omgevingsvariabelen in:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Hij wordt hier uit de vloot verwijderd en stopt met melden. Hij sluit zich niet vanzelf weer aan: open op die computer Instellingen, kies Alles hier uitvoeren en daarna Aansluiten bij mijn CashPilotClub.",
-    "source": "74f7e758fb67"
+    "text": "Hij wordt hier uit de vloot verwijderd en stopt met melden. Hij sluit zich niet vanzelf weer aan: open op die computer Instellingen, kies Alles hier uitvoeren en daarna Aansluiten bij mijn CashPilotClub. In Desktop 1.7.0 heet de optie om verbinding te maken ‘Join my CashPilot’.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Hij wordt hier uit de vloot verwijderd, maar de worker zelf blijft draaien. Hij schrijft zich na een paar minuten met geweigerde levenssignalen vanzelf opnieuw in. Om hem direct terug te halen, verwijder je /data/.worker_key op die host en herstart je de container.",

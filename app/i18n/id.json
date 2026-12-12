@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Di komputer dengan <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, pilih <strong>Gabung ke CashPilotClub saya</strong> (saat pertama kali dijalankan, atau di Pengaturan pada <strong>Cara komputer ini berjalan</strong>). Tekan <strong>Salin</strong> di bawah dan tempel blok itu ke <strong>Tempel dari Tambah mesin</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Di komputer dengan <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, pilih <strong>Gabung ke CashPilotClub saya</strong> (saat pertama kali dijalankan, atau di Pengaturan pada <strong>Cara komputer ini berjalan</strong>). Tekan <strong>Salin</strong> di bawah dan tempel blok itu ke <strong>Tempel dari Tambah mesin</strong>. Di Desktop 1.7.0, opsi untuk bergabung bernama “Join my CashPilot”.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Untuk worker Docker, atur variabel lingkungan berikut:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Komputer itu dihapus dari armada di sini dan berhenti melapor. Komputer itu tidak bergabung lagi dengan sendirinya: di komputer itu, buka Pengaturan, pilih Jalankan semuanya di sini, lalu Gabung ke CashPilotClub saya.",
-    "source": "74f7e758fb67"
+    "text": "Komputer itu dihapus dari armada di sini dan berhenti melapor. Komputer itu tidak bergabung lagi dengan sendirinya: di komputer itu, buka Pengaturan, pilih Jalankan semuanya di sini, lalu Gabung ke CashPilotClub saya. Di Desktop 1.7.0, opsi untuk bergabung bernama “Join my CashPilot”.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Worker dihapus dari armada di sini, tetapi worker itu sendiri tetap berjalan. Worker akan mendaftar ulang sendiri setelah beberapa menit sinyal aktifnya ditolak. Untuk segera mengembalikannya, hapus /data/.worker_key di host itu lalu mulai ulang kontainernya.",

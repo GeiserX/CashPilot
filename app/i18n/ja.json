@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> があるコンピューターで、<strong>自分の CashPilotClub に参加</strong>を選びます (初回起動時、または「設定」の <strong>このコンピューターの実行方法</strong>で)。下の<strong>コピー</strong>を押し、そのブロックを<strong>「マシンを追加」から貼り付け</strong>に貼り付けてください。",
-    "source": "fb0ab524429b"
+    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> があるコンピューターで、<strong>自分の CashPilotClub に参加</strong>を選びます (初回起動時、または「設定」の <strong>このコンピューターの実行方法</strong>で)。下の<strong>コピー</strong>を押し、そのブロックを<strong>「マシンを追加」から貼り付け</strong>に貼り付けてください。Desktop 1.7.0 では、参加する項目は「Join my CashPilot」と表示されます。",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Docker のワーカーでは、次の環境変数を設定してください:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "ここでフリートから削除され、報告を停止します。自動では再参加しません: そのコンピューターで「設定」を開き、「すべてをここで実行」を選んでから、「自分の CashPilotClub に参加」を選んでください。",
-    "source": "74f7e758fb67"
+    "text": "ここでフリートから削除され、報告を停止します。自動では再参加しません: そのコンピューターで「設定」を開き、「すべてをここで実行」を選んでから、「自分の CashPilotClub に参加」を選んでください。Desktop 1.7.0 では、参加する項目は「Join my CashPilot」と表示されます。",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "ここでフリートから削除されますが、ワーカー自体は実行を続けます。ハートビートが数分間拒否されると、自動的に再参加します。すぐに戻すには、そのホストで /data/.worker_key を削除してコンテナを再起動してください。",

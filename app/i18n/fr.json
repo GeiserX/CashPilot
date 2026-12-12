@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Sur un ordinateur équipé de <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, choisissez <strong>Rejoindre mon CashPilotClub</strong> (au premier lancement, ou dans Paramètres sous <strong>Fonctionnement de cet ordinateur</strong>). Appuyez sur <strong>Copier</strong> ci-dessous et collez le bloc dans <strong>Coller depuis Ajouter une machine</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Sur un ordinateur équipé de <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, choisissez <strong>Rejoindre mon CashPilotClub</strong> (au premier lancement, ou dans Paramètres sous <strong>Fonctionnement de cet ordinateur</strong>). Appuyez sur <strong>Copier</strong> ci-dessous et collez le bloc dans <strong>Coller depuis Ajouter une machine</strong>. Dans Desktop 1.7.0, l’option pour rejoindre le serveur s’appelle « Join my CashPilot ».",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Pour les workers Docker, définissez ces variables d'environnement :",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Il est retiré du parc ici et cesse de faire des rapports. Il ne rejoint pas le parc de lui-même : sur cet ordinateur, ouvrez Paramètres, choisissez Tout exécuter ici, puis Rejoindre mon CashPilotClub.",
-    "source": "74f7e758fb67"
+    "text": "Il est retiré du parc ici et cesse de faire des rapports. Il ne rejoint pas le parc de lui-même : sur cet ordinateur, ouvrez Paramètres, choisissez Tout exécuter ici, puis Rejoindre mon CashPilotClub. Dans Desktop 1.7.0, l’option pour rejoindre le serveur s’appelle « Join my CashPilot ».",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Il est retiré du parc ici, mais le worker lui-même continue de tourner. Il s'enrôlera de nouveau de lui-même après quelques minutes de signaux de vie refusés. Pour le faire revenir immédiatement, supprimez /data/.worker_key sur cet hôte et redémarrez le conteneur.",

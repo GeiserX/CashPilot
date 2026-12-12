@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "En un ordenador con <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, elige <strong>Unirme a mi CashPilotClub</strong> (en el primer arranque, o en Ajustes, en <strong>Cómo funciona este ordenador</strong>). Pulsa <strong>Copiar</strong> abajo y pega el bloque en <strong>Pegar desde Añadir un equipo</strong>.",
-    "source": "fb0ab524429b"
+    "text": "En un ordenador con <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, elige <strong>Unirme a mi CashPilotClub</strong> (en el primer arranque, o en Ajustes, en <strong>Cómo funciona este ordenador</strong>). Pulsa <strong>Copiar</strong> abajo y pega el bloque en <strong>Pegar desde Añadir un equipo</strong>. En Desktop 1.7.0, la opción para unirse se llama «Join my CashPilot».",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Para los workers de Docker, define estas variables de entorno:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Se elimina de la flota aquí y deja de informar. No vuelve a unirse por sí solo: en ese ordenador, abre Ajustes, elige Ejecutarlo todo aquí y luego Unirme a mi CashPilotClub.",
-    "source": "74f7e758fb67"
+    "text": "Se elimina de la flota aquí y deja de informar. No vuelve a unirse por sí solo: en ese ordenador, abre Ajustes, elige Ejecutarlo todo aquí y luego Unirme a mi CashPilotClub. En Desktop 1.7.0, la opción para unirse se llama «Join my CashPilot».",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Se quita de la flota aquí, pero el worker en sí sigue en ejecución. Volverá a darse de alta por su cuenta tras unos minutos de señales de vida rechazadas. Para recuperarlo al momento, borra /data/.worker_key en ese host y reinicia el contenedor.",

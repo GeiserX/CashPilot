@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Sa computer na may <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>.",
-    "source": "fb0ab524429b"
+    "text": "Sa computer na may <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>. Sa Desktop 1.7.0, “Join my CashPilot” ang tawag sa opsyon para sumali.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Para sa mga Docker worker, i-set ang mga environment variable na ito:",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilotClub ko.",
-    "source": "74f7e758fb67"
+    "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilotClub ko. Sa Desktop 1.7.0, “Join my CashPilot” ang tawag sa opsyon para sumali.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Aalisin ito sa fleet dito, pero patuloy na tatakbo ang worker mismo. Kusa itong mag-e-enroll muli pagkalipas ng ilang minuto ng mga tinanggihang heartbeat. Para maibalik ito agad, burahin ang /data/.worker_key sa host na iyon at i-restart ang container.",
