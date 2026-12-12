@@ -504,9 +504,12 @@ const CP = (() => {
     note.style.display = message ? '' : 'none';
   }
 
+  let _ratesLoaded = false;
+
   async function loadExchangeRates() {
     try {
       _exchangeRates = await api('/api/exchange-rates');
+      _ratesLoaded = true;
     } catch (err) {
       console.warn('Could not refresh exchange rates, keeping previous values:', err);
     }
