@@ -6727,6 +6727,94 @@
     "text": "Hizmetler",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Paylaş",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Paylaşmak için örnek sayılarla ya da yuvarlanmış kendi sayılarınızla bir resim oluşturun",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, other {# makinede}} {earners, plural, other {# kazanç uygulaması}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Kendi sunucumdaki pasif gelirim",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "bu ay",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Diğer",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ÖRNEK SAYILAR",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Ücretsiz ve açık kaynak. Kendi donanımınızda çalışır.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG indir",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Sayılarınız okunamadı, bu yüzden kart örneği gösteriyor.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Bir gönderi için 1200×630 boyutunda bir resim. Tarayıcınız çizer; siz kaydedip paylaşmadıkça bu makineden hiçbir şey çıkmaz.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Benim sayılarım, yalnızca yüzde olarak",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Benim sayılarım, aralık olarak",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Örnek sayılar",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Kendi sayılarınız bir aralığa yuvarlanır ya da yüzde olarak gösterilir. Kart hiçbir zaman tam tutarı, hesap adını ya da makine adını göstermez.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Kartın gösterdiği sayılar",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Kart önizlemesi",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Kart oluşturulamadı. Sayfayı yenileyip tekrar deneyin.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Kart paylaş",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "Kapat",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub'da yıldız ver",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Ödemeniz onaylandı. CashPilotClub işinize yaradıysa GitHub'da bir yıldız, başkalarının da onu bulmasına yardımcı olur.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Pano - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: para kaybetmeden önce yapılacak {n, plural, one {# iş} other {# iş}}",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Kopyalandı",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopyala",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub sorunları ve ödeme sorularını ntfy'a, bir webhook'a veya Telegram'a gönderebilir; böylece paneli açmadan haberdar olursunuz. Kanal, sunucunun .env dosyasında ayarlanır. Bu adımı atlayıp daha sonra ayarlayabilirsiniz.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Özel bir ntfy konusu oluştur",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Bu satırı <code>docker-compose.yml</code> dosyasının yanındaki <code>.env</code> dosyasına ekleyin, <code>docker compose up -d</code> komutunu çalıştırın, ardından ntfy uygulamasında aynı konuya abone olun. Ad rastgeledir ve bu tarayıcıda oluşturuldu; uyarılarınızı yalnızca bu ada sahip olanlar okuyabilir.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Bunun yerine webhook veya Telegram mı? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Kanal nasıl kurulur</a>. Neyin gönderileceğini <a href=\"{base}/settings#set-notifications\">Ayarlar &gt; Bildirimler</a> bölümünden seçin.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Uyarıları telefonunuza alın (isteğe bağlı)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Geri",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub ilk başladığında konteyner günlüklerinde, &ldquo;Setup token to create the owner account&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub ilk başladığında konteyner günlüklerinde, &ldquo;{marker}&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"Setup token to create the owner account\" ile başlayan satırda bulun.",
-    "source": "84fba3115830"
+    "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"{marker}\" ile başlayan satırda bulun.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "İlk başlatmada sunucu günlüklerine yazdırılır",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Bu kurulum belirteci kabul edilmedi. Onu sunucu günlüklerinden (docker logs cashpilot-ui), \"Setup token to create the owner account\" ile başlayan satırdan kopyalayın.",
-    "source": "4c24173c90c2"
+    "text": "Bu kurulum belirteci kabul edilmedi. Onu sunucu günlüklerinden (docker logs cashpilot-ui), \"{marker}\" ile başlayan satırdan kopyalayın.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Sahip hesabını oluştur",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band, CashFactory veya InternetIncome'dan mı geçiyorsunuz? Önce sahip hesabını oluşturun, sonra <a href=\"{base}/import\">Ayarlar → Başka bir araçtan içe aktar</a> seçeneğine gidin.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Bant genişliği, depolama ve işlem gücü hizmetlerini kendi makinelerinizde çalıştırın ve her birinin ne kazandığını tek bir yerde görün.",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "Bölümler",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README rozeti",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Homelab kurulumunuzu mu yayımlıyorsunuz? Bu rozeti README dosyasına ekleyin. Bu kurulumdan hiçbir veri içermeyen statik bir resimdir ve bu sayfa onu hiç yüklemez.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Arkadaş davet et",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub, pasif gelir uygulamalarını kendi donanımınızda çalıştırır ve izler.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Kullanacak birini mi tanıyorsunuz? İndirme sayfasını gönderin. Bağlantıda kod, ödül ya da izleme yoktur.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub'ı paylaşın",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Ayarlar - CashPilotClub",

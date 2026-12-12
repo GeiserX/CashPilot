@@ -6727,6 +6727,94 @@
     "text": "Layanan",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Bagikan",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Buat gambar untuk diposting, dengan angka contoh atau angka Anda sendiri yang dibulatkan",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {# aplikasi penghasil}} di {boxes, plural, other {# mesin}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Penghasilan pasif self-hosted saya",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "bulan ini",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Lainnya",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ANGKA CONTOH",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Gratis dan sumber terbuka. Berjalan di perangkat keras Anda sendiri.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Unduh PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Angka Anda tidak dapat dibaca, jadi kartu menampilkan contoh.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Gambar 1200×630 untuk sebuah postingan. Browser Anda yang menggambarnya, dan tidak ada yang keluar dari mesin ini kecuali Anda menyimpan dan mempostingnya sendiri.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Angka saya, hanya sebagai persentase",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Angka saya, sebagai rentang",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Angka contoh",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Angka Anda dibulatkan menjadi rentang atau ditampilkan sebagai persentase. Kartu tidak pernah menampilkan jumlah persis, nama akun, atau nama mesin.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Angka yang ditampilkan kartu",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Pratinjau kartu",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Kartu tidak dapat dibuat. Muat ulang halaman dan coba lagi.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Bagikan kartu",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "Tutup",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Beri bintang di GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Pembayaran Anda telah dikonfirmasi. Jika CashPilotClub membantu, bintang di GitHub membantu orang lain menemukannya.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Dasbor - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: {n, plural, other {# hal}} yang harus dilakukan sebelum Anda kehilangan uang",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Disalin",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Salin",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub dapat mengirim masalah dan pertanyaan pembayaran ke ntfy, webhook, atau Telegram, sehingga Anda tahu tanpa membuka dasbor. Kanal diatur di file .env server. Anda dapat melewati ini dan mengaturnya nanti.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Buat topik ntfy pribadi",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Tambahkan baris ini ke file <code>.env</code> di samping <code>docker-compose.yml</code>, jalankan <code>docker compose up -d</code>, lalu berlangganan topik yang sama di aplikasi ntfy. Namanya acak dan dibuat di browser ini, jadi hanya orang yang memilikinya yang dapat membaca peringatan Anda.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Lebih suka webhook atau Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Cara mengatur kanal</a>. Pilih apa yang dikirim di <a href=\"{base}/settings#set-notifications\">Pengaturan &gt; Notifikasi</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Terima peringatan di ponsel Anda (opsional)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Kembali",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Ditampilkan sekali di log kontainer saat CashPilotClub pertama kali dijalankan, pada baris yang diawali &ldquo;Setup token to create the owner account&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilotClub ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
-    "source": "0c564fc16ad9"
+    "text": "Ditampilkan sekali di log kontainer saat CashPilotClub pertama kali dijalankan, pada baris yang diawali &ldquo;{marker}&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilotClub ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Dicetak di log server saat pertama kali dijalankan",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Token penyiapan itu tidak diterima. Salin dari log server (docker logs cashpilot-ui) — baris yang diawali \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "Token penyiapan itu tidak diterima. Salin dari log server (docker logs cashpilot-ui) — baris yang diawali \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Buat akun pemilik",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Pindah dari money4band, CashFactory, atau InternetIncome? Buat akun pemilik dulu, lalu buka <a href=\"{base}/import\">Pengaturan → Impor dari alat lain</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Jalankan layanan bandwidth, penyimpanan, dan komputasi di mesin Anda sendiri, dan lihat penghasilan masing-masing di satu tempat.",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "Bagian",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "Lencana README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Memublikasikan setup homelab Anda? Tambahkan lencana ini ke README-nya. Ini gambar statis tanpa data dari instalasi ini, dan halaman ini tidak pernah memuatnya.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Undang teman",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub menjalankan dan memantau aplikasi penghasilan pasif di perangkat keras Anda sendiri.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Kenal seseorang yang akan memakainya? Kirimkan halaman unduhan. Tautan ini tidak membawa kode, hadiah, atau pelacakan.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Bagikan CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Pengaturan - CashPilotClub",

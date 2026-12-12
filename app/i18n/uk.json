@@ -6727,6 +6727,94 @@
     "text": "Сервіси",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Поділитися",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Створити зображення для публікації — з прикладовими цифрами або вашими, округленими",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# застосунок для заробітку} few {# застосунки для заробітку} many {# застосунків для заробітку} other {# застосунку для заробітку}} на {boxes, plural, one {# машині} few {# машинах} many {# машинах} other {# машини}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Мій пасивний дохід на власному залізі",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "цього місяця",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Інше",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ПРИКЛАДОВІ ЦИФРИ",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Безкоштовно й з відкритим кодом. Працює на вашому залізі.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Завантажити PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Не вдалося прочитати ваші цифри, тож картка показує приклад.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Зображення 1200×630 для допису. Його малює ваш браузер, і ніщо не залишає цю машину, доки ви самі не збережете й не опублікуєте його.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Мої цифри, лише у відсотках",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Мої цифри, діапазоном",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Прикладові цифри",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Ваші цифри округлюються до діапазону або показуються у відсотках. Картка ніколи не показує точну суму, назву облікового запису чи назву машини.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Які цифри показує картка",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Попередній перегляд картки",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Не вдалося створити картку. Перезавантажте сторінку та спробуйте ще раз.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Поділитися карткою",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "Приховати",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Поставити зірку на GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Виплату підтверджено. Якщо CashPilotClub допоміг, зірка на GitHub допоможе іншим його знайти.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Панель - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: {n, plural, one {# справа, яку треба виконати} few {# справи, які треба виконати} many {# справ, які треба виконати} other {# справи, які треба виконати}}, перш ніж ви втратите гроші",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Скопійовано",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Копіювати",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub може надсилати проблеми й питання про виплати в ntfy, на вебхук або в Telegram, щоб ви дізнавалися про них, не відкриваючи панель. Канал задається у файлі .env на сервері. Цей крок можна пропустити й налаштувати пізніше.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Створити закриту тему ntfy",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Додайте цей рядок у файл <code>.env</code> поруч із <code>docker-compose.yml</code>, виконайте <code>docker compose up -d</code>, а потім підпишіться на ту саму тему в застосунку ntfy. Назва випадкова й створена в цьому браузері, тож ваші сповіщення зможуть читати лише ті, хто її знає.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Потрібен вебхук або Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Як налаштувати канал</a>. Що надсилати, виберіть у розділі <a href=\"{base}/settings#set-notifications\">Налаштування &gt; Сповіщення</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Сповіщення на телефон (необов'язково)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Назад",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Показується один раз у журналах контейнера під час першого запуску CashPilotClub, у рядку, що починається з &ldquo;Setup token to create the owner account&rdquo;. Виконайте <code>docker logs cashpilot-ui</code>, щоб побачити його. Він доводить, що саме ви встановили цей екземпляр, тож ніхто інший не зможе першим зайняти акаунт власника.",
-    "source": "0c564fc16ad9"
+    "text": "Показується один раз у журналах контейнера під час першого запуску CashPilotClub, у рядку, що починається з &ldquo;{marker}&rdquo;. Виконайте <code>docker logs cashpilot-ui</code>, щоб побачити його. Він доводить, що саме ви встановили цей екземпляр, тож ніхто інший не зможе першим зайняти акаунт власника.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Потрібен токен налаштування. Знайдіть його в журналах сервера (docker logs cashpilot-ui) у рядку, що починається з «Setup token to create the owner account».",
-    "source": "84fba3115830"
+    "text": "Потрібен токен налаштування. Знайдіть його в журналах сервера (docker logs cashpilot-ui) у рядку, що починається з «{marker}».",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Виводиться в журналах сервера під час першого запуску",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Цей токен налаштування не прийнято. Скопіюйте його з журналів сервера (docker logs cashpilot-ui) — з рядка, що починається з «Setup token to create the owner account».",
-    "source": "4c24173c90c2"
+    "text": "Цей токен налаштування не прийнято. Скопіюйте його з журналів сервера (docker logs cashpilot-ui) — з рядка, що починається з «{marker}».",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Створити акаунт власника",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Переходите з money4band, CashFactory чи InternetIncome? Спершу створіть обліковий запис власника, а потім відкрийте <a href=\"{base}/import\">Налаштування → Імпорт з іншого інструмента</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Запускайте сервіси трафіку, сховища й обчислень на власних машинах і бачте, скільки заробляє кожен, в одному місці.",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "Розділи",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "Значок для README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Публікуєте конфігурацію свого homelab? Додайте цей значок до її README. Це статичне зображення без даних із цього встановлення, і ця сторінка ніколи його не завантажує.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Запросити друга",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub запускає та відстежує застосунки пасивного доходу на вашому власному обладнанні.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Знаєте когось, кому це знадобиться? Надішліть йому сторінку завантаження. У посиланні немає ні коду, ні винагороди, ні відстеження.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Поділитися CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Налаштування - CashPilotClub",

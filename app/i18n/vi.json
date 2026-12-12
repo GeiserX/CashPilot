@@ -6727,6 +6727,94 @@
     "text": "Dịch vụ",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Chia sẻ",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Tạo ảnh để đăng, với số liệu mẫu hoặc số của bạn đã làm tròn",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {# ứng dụng kiếm tiền}} trên {boxes, plural, other {# máy}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Thu nhập thụ động tự lưu trữ của tôi",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "tháng này",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Khác",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "SỐ LIỆU MẪU",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Miễn phí và mã nguồn mở. Chạy trên phần cứng của chính bạn.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Tải PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Không đọc được số của bạn, nên thẻ hiển thị ví dụ.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Một ảnh 1200×630 để đăng bài. Trình duyệt của bạn vẽ nó, và không gì rời khỏi máy này trừ khi bạn tự lưu và đăng.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Số của tôi, chỉ dạng phần trăm",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Số của tôi, dạng khoảng",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Số liệu mẫu",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Số của bạn được làm tròn thành khoảng hoặc hiển thị dạng phần trăm. Thẻ không bao giờ hiển thị số tiền chính xác, tên tài khoản hay tên máy.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Thẻ hiển thị số liệu nào",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Xem trước thẻ",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Không thể tạo thẻ. Hãy tải lại trang rồi thử lại.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Chia sẻ thẻ",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "Bỏ qua",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Gắn sao trên GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Khoản thanh toán của bạn đã được xác nhận. Nếu CashPilotClub có ích, một ngôi sao trên GitHub giúp người khác tìm thấy nó.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Bảng điều khiển - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: {n, plural, one {# việc} other {# việc}} cần làm trước khi bạn mất tiền",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Đã sao chép",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Sao chép",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub có thể đẩy các sự cố và câu hỏi về khoản thanh toán tới ntfy, một webhook hoặc Telegram, để bạn biết mà không cần mở bảng điều khiển. Kênh được đặt trong tệp .env của máy chủ. Bạn có thể bỏ qua bước này và thiết lập sau.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Tạo chủ đề ntfy riêng tư",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Thêm dòng này vào tệp <code>.env</code> cạnh <code>docker-compose.yml</code>, chạy <code>docker compose up -d</code>, rồi đăng ký cùng chủ đề đó trong ứng dụng ntfy. Tên được tạo ngẫu nhiên trong trình duyệt này, nên chỉ người có tên mới đọc được cảnh báo của bạn.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Muốn dùng webhook hoặc Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Cách thiết lập kênh</a>. Chọn nội dung được đẩy đi trong <a href=\"{base}/settings#set-notifications\">Cài đặt &gt; Thông báo</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Nhận cảnh báo trên điện thoại (tùy chọn)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Quay lại",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;Setup token to create the owner account&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
-    "source": "0c564fc16ad9"
+    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;{marker}&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Được in trong nhật ký máy chủ ở lần khởi động đầu tiên",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Mã thiết lập đó không được chấp nhận. Hãy sao chép nó từ nhật ký máy chủ (docker logs cashpilot-ui) — dòng bắt đầu bằng “Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Mã thiết lập đó không được chấp nhận. Hãy sao chép nó từ nhật ký máy chủ (docker logs cashpilot-ui) — dòng bắt đầu bằng “{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Tạo tài khoản chủ sở hữu",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Chuyển từ money4band, CashFactory hoặc InternetIncome sang? Hãy tạo tài khoản chủ sở hữu trước, rồi vào <a href=\"{base}/import\">Cài đặt → Nhập từ công cụ khác</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Chạy các dịch vụ băng thông, lưu trữ và điện toán trên chính máy của bạn, và xem mỗi dịch vụ kiếm được bao nhiêu tại một nơi.",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "Mục",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "Huy hiệu README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Bạn công khai cấu hình homelab của mình? Hãy thêm huy hiệu này vào README. Đây là ảnh tĩnh không chứa dữ liệu nào từ bản cài đặt này, và trang này không bao giờ tải nó.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Mời bạn bè",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub chạy và theo dõi các ứng dụng thu nhập thụ động trên phần cứng của chính bạn.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Bạn biết ai sẽ dùng nó? Hãy gửi họ trang tải về. Liên kết không kèm mã, phần thưởng hay theo dõi nào.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Chia sẻ CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Cài đặt - CashPilotClub",

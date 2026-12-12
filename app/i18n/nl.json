@@ -6727,6 +6727,94 @@
     "text": "Diensten",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Delen",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Maak een afbeelding om te posten, met voorbeeldcijfers of je eigen cijfers, afgerond",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# verdien-app} other {# verdien-apps}} op {boxes, plural, one {# machine} other {# machines}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mijn zelfgehoste passieve inkomen",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "deze maand",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Overig",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "VOORBEELDCIJFERS",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Gratis en open source. Draait op je eigen hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG downloaden",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Je cijfers konden niet worden gelezen, dus de kaart toont het voorbeeld.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Een afbeelding van 1200×630 voor een bericht. Je browser tekent hem, en er verlaat niets deze machine tenzij je hem zelf opslaat en post.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Mijn cijfers, alleen als percentages",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Mijn cijfers, als bereik",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Voorbeeldcijfers",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Je eigen cijfers worden afgerond op een bereik of als percentages getoond. De kaart toont nooit een exact bedrag, een accountnaam of de naam van een machine.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Welke cijfers de kaart toont",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Voorbeeld van de kaart",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "De kaart kon niet worden gemaakt. Laad de pagina opnieuw en probeer het nog eens.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Kaart delen",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "Sluiten",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Ster geven op GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Je uitbetaling is bevestigd. Heeft CashPilotClub je geholpen? Een ster op GitHub helpt anderen het te vinden.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: {n, plural, one {# ding} other {# dingen}} te doen voordat je geld verliest",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Gekopieerd",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopiëren",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub kan problemen en vragen over uitbetalingen naar ntfy, een webhook of Telegram sturen, zodat je ervan hoort zonder het dashboard te openen. Het kanaal stel je in het .env-bestand van de server in. Je kunt dit overslaan en later instellen.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Maak een privé-ntfy-topic",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Voeg deze regel toe aan het bestand <code>.env</code> naast <code>docker-compose.yml</code>, voer <code>docker compose up -d</code> uit en abonneer je daarna op hetzelfde topic in de ntfy-app. De naam is willekeurig en in deze browser gemaakt, dus alleen wie hem heeft kan je meldingen lezen.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Liever een webhook of Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Zo stel je een kanaal in</a>. Kies wat er verstuurd wordt in <a href=\"{base}/settings#set-notifications\">Instellingen &gt; Meldingen</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Meldingen op je telefoon (optioneel)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Terug",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Eén keer getoond in de containerlogboeken toen CashPilotClub voor het eerst startte, op een regel die begint met &ldquo;Setup token to create the owner account&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
-    "source": "0c564fc16ad9"
+    "text": "Eén keer getoond in de containerlogboeken toen CashPilotClub voor het eerst startte, op een regel die begint met &ldquo;{marker}&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Bij de eerste start in de serverlogboeken afgedrukt",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Dat installatietoken is niet geaccepteerd. Kopieer het uit de serverlogboeken (docker logs cashpilot-ui) — de regel die begint met “Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Dat installatietoken is niet geaccepteerd. Kopieer het uit de serverlogboeken (docker logs cashpilot-ui) — de regel die begint met “{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Het eigenaarsaccount aanmaken",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Stap je over van money4band, CashFactory of InternetIncome? Maak eerst het eigenaarsaccount aan en ga daarna naar <a href=\"{base}/import\">Instellingen → Importeren uit een andere tool</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Draai diensten voor bandbreedte, opslag en rekenkracht op je eigen machines, en zie op één plek wat elke dienst verdient.",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "Secties",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README-badge",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Publiceer je je homelab-opzet? Zet deze badge in de README. Het is een statische afbeelding zonder gegevens van deze installatie, en deze pagina laadt hem nooit.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Vriend uitnodigen",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub draait en volgt apps voor passief inkomen op je eigen hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Ken je iemand die het zou gebruiken? Stuur diegene de downloadpagina. De link bevat geen code, geen beloning en geen tracking.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub delen",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Instellingen - CashPilotClub",

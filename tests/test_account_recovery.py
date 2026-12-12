@@ -147,7 +147,7 @@ class TestSetupTokenFailsClosed:
         create.assert_not_called()
         assert setup_token.active() is None
         delete_keys.assert_awaited_once_with(["_setup_token"])
-        assert "FIRST-RUN SETUP" not in caplog.text
+        assert setup_token.LOG_MARKER not in caplog.text
 
 
 class TestCookieRemintUsesTheStoredName:

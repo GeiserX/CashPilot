@@ -3761,12 +3761,7 @@ async def lifespan(app: FastAPI):
             _tok = setup_token.generate()
             await database.set_config("_setup_token", _tok)
         setup_token.set_active(_tok)
-        logger.warning(
-            "FIRST-RUN SETUP: no account exists yet. Open /register and enter this "
-            "one-time setup token to create the owner account: %s  (shown only here; "
-            "not embedded in any URL so it stays out of proxy logs and browser history)",
-            _tok,
-        )
+        setup_token.announce(logger, _tok)
     if not notify.is_enabled():
         # The push path exists so problems reach someone when nobody is
         # watching the dashboard — and a default install has never armed it.
@@ -4801,7 +4796,9 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "memory": f"{agg['total_mem']:.1f} MB" if agg.get("measured") else None,
             "stats_unknown": agg.get("unknown_stats", 0),
             "image": agg["image"],
-            "category": agg["instances"][0].get("category", ""),
+            # The container's label, else the catalog's: a container created
+            # without the label (an older worker, an external one) still sorts.
+            "category": agg["instances"][0].get("category") or ((svc or {}).get("category") or ""),
             "health_score": health.get("score"),
             "uptime_pct": health.get("uptime_pct"),
             "restarts_7d": health.get("restarts", 0),
@@ -12732,7 +12729,9 @@ async def api_confirm_payout(request: Request, payout_id: int, method: str = "")
     # stored alert would be restored on the next restart and ask again about a
     # payout the user already confirmed.
     await _retire_payout_alert(payout_id)
-    return {"ok": True, "id": payout_id, "confirmed": True}
+    # The first confirmed payout arms the one-time star note (app/routers/star_prompt.py).
+    star_prompt = await star_prompt_router.arm()
+    return {"ok": True, "id": payout_id, "confirmed": True, "star_prompt": star_prompt}
 
 
 @app.post("/api/earnings/payouts/{payout_id}/reject")
@@ -12828,11 +12827,14 @@ async def api_income_csv(
         await chunks.aclose()
         raise
     name = "income" if format == "cashpilot" else format
+    # The brand goes in the filename only, never in a row: a comment or footer
+    # row breaks importers that read every line as data (Koinly's Universal
+    # template, KOINLY_HEADER in app/income_export.py).
     return StreamingResponse(
         income_export.resume(first, chunks),
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="cashpilot-{name}-{start}_{end}-{currency}.csv"',
+            "Content-Disposition": f'attachment; filename="{name}-{start}_{end}-{currency}-cashpilotclub.csv"',
             "Cache-Control": "no-store",
         },
     )
@@ -18047,6 +18049,7 @@ from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import star_prompt as star_prompt_router  # noqa: E402
 from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
@@ -18065,6 +18068,7 @@ app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
 app.include_router(supporter_router.router)
+app.include_router(star_prompt_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.

@@ -8,6 +8,10 @@ on:
   push:
     branches: ["rust/**"]
 
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -39,6 +43,11 @@ jobs:
       - name: Run documentation tests
         run: cargo test --workspace --doc --locked
 
+      - name: Check the localized dashboard adapter against the shared UI
+        run: |
+          cargo clippy --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr --all-targets -- -D warnings
+          cargo test --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr
+
       - name: Compare the CLI with Python heartbeat warnings
         if: runner.os == 'Linux'
         run: |
@@ -62,16 +71,16 @@ jobs:
         with:
           ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
           persist-credentials: false
-          path: mapping-reference
+          path: eligibility-reference
           sparse-checkout: app/collectors
 
       - name: Compare optional account settings with the Python collector registry
         if: runner.os == 'Linux'
         run: |
-          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/mapping-reference"
+          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/eligibility-reference"
           cargo test --locked --offline -p cashpilot-catalog --test hosted -- --ignored
 
-      - name: Check out the original scheduler and notification policy
+      - name: Check out the pinned server for migrations, fleet, scheduling and HTTP
         id: reference
         if: runner.os == 'Linux' && !cancelled()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +94,54 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-domain-replay
           python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
+
+      - name: Compare currency conversions and dashboard valuations with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
+
+      - name: Compare payout thresholds and projections with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_PAYOUTS_PY="$(realpath ../reference/app/payouts.py)" cargo test --locked -p cashpilot-payouts --test python -- --ignored
+
+      - name: Compare fleet messages
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-fleet
+          python3 compat/fleet/check.py --source ../reference --emit |
+            target/debug/cashpilot-fleet |
+            python3 compat/fleet/check.py --source ../reference --actual -
+
+      - name: Compare server upgrades and Python reopen
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-store-server
+          python3 compat/storage/check.py --source ../reference --candidate target/debug/cashpilot-store-server
+
+      - name: Compare ASGI routes and health responses with both binaries
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project ../reference --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-server -p cashpilot-worker
+          ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
+
+      - name: Check out the merged account mapping reference
+        id: mapping
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 2391fbcf78073e44a4550a60c1a745b3553a98a5
+          path: mapping-reference
+
+      - name: Compare legacy and account-aware earnings queries on synthetic databases
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success' && steps.mapping.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-earnings-replay
+          ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
 
       - name: Run Clippy
         if: '!cancelled()'
@@ -119,3 +176,67 @@ jobs:
           sh apps/web/build.sh csr
       - name: Compile the native shell against the embedded client
         run: cargo build --locked -p cashpilot-desktop --features gui
+
+  upgrades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the released server v3.7.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 0d9e6f7616023c47091034f66896b0a0f533d126
+          path: release
+
+      - name: Check out Desktop v2.3.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: GeiserX/CashPilot-Desktop
+          ref: 0d0c3c0205666faabbffbce9bb091fdaf1e8e680
+          path: CashPilot-Desktop
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version: "1.26.12"
+          cache: false
+
+      - name: Upgrade a v3.7.0 database twice and verify Python reopen and restore
+        run: |
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project ../release --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-store-server
+          ../release/.venv/bin/python -IB compat/upgrade-server/check.py --source ../release --candidate target/debug/cashpilot-store-server
+
+      - name: Upgrade a Desktop v2.3.0 database twice and verify Go reopen and restore
+        if: steps.go.outcome == 'success' && !cancelled()
+        run: |
+          (cd ../CashPilot-Desktop && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-store-desktop --example compat_upgrade
+          python3 -IB compat/upgrade-desktop/run.py ../CashPilot-Desktop
+
+      - name: Check out the Go collector reference
+        id: collector-reference
+        if: steps.go.outcome == 'success' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GeiserX/CashPilot-Desktop
+          persist-credentials: false
+          ref: 26eaf87ae58ee6db7867257ef38bd1bbe07abf74
+          path: collector-reference
+
+      - name: Compare 28 offline Desktop collector responses with Rust
+        if: steps.collector-reference.outcome == 'success' && !cancelled()
+        run: |
+          (cd ../collector-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-desktop-collector-replay
+          python3 -IB compat/collectors-desktop/run.py ../collector-reference --candidate target/debug/cashpilot-desktop-collector-replay

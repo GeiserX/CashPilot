@@ -6727,6 +6727,94 @@
     "text": "Dienste",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Teilen",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Ein Bild zum Posten erstellen, mit Beispielzahlen oder deinen eigenen, gerundet",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# Verdienst-App} other {# Verdienst-Apps}} auf {boxes, plural, one {# Rechner} other {# Rechnern}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mein selbst gehostetes passives Einkommen",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "diesen Monat",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Sonstige",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "BEISPIELZAHLEN",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Frei und quelloffen. Läuft auf deiner eigenen Hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG herunterladen",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Deine Zahlen konnten nicht gelesen werden, deshalb zeigt die Karte das Beispiel.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Ein Bild in 1200×630 für einen Beitrag. Dein Browser zeichnet es, und nichts verlässt diese Box, außer du speicherst und postest es selbst.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Meine Zahlen, nur als Prozente",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Meine Zahlen, als Spanne",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Beispielzahlen",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Deine Zahlen werden auf eine Spanne gerundet oder als Prozente gezeigt. Die Karte zeigt nie einen genauen Betrag, einen Kontonamen oder den Namen einer Box.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Welche Zahlen die Karte zeigt",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Vorschau der Karte",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Die Karte konnte nicht erstellt werden. Lade die Seite neu und versuche es erneut.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Karte teilen",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "Ausblenden",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Auf GitHub mit Stern markieren",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Deine Auszahlung wurde bestätigt. Wenn CashPilotClub dir geholfen hat, hilft ein Stern auf GitHub anderen, es zu finden.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: {n, plural, one {# Aufgabe} other {# Aufgaben}} zu erledigen, bevor du Geld verlierst",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Kopiert",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopieren",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub kann Probleme und Fragen zu Auszahlungen an ntfy, einen Webhook oder Telegram senden, damit du davon erfährst, ohne das Dashboard zu öffnen. Der Kanal wird in der .env-Datei des Servers eingestellt. Du kannst das überspringen und später einrichten.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Privates ntfy-Thema erstellen",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Füge diese Zeile in die Datei <code>.env</code> neben <code>docker-compose.yml</code> ein, führe <code>docker compose up -d</code> aus und abonniere dann dasselbe Thema in der ntfy-App. Der Name ist zufällig und wurde in diesem Browser erzeugt, also können nur Leute, die ihn kennen, deine Warnungen lesen.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Lieber ein Webhook oder Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">So richtest du einen Kanal ein</a>. Was gesendet wird, wählst du unter <a href=\"{base}/settings#set-notifications\">Einstellungen &gt; Benachrichtigungen</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Warnungen aufs Handy (optional)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Zurück",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Wird einmal in den Container-Protokollen angezeigt, als CashPilotClub zum ersten Mal gestartet ist, in einer Zeile, die mit „Setup token to create the owner account“ beginnt. Führe <code>docker logs cashpilot-ui</code> aus, um ihn zu sehen. Er beweist, dass du die Person bist, die das installiert hat, damit niemand sonst das Eigentümerkonto vor dir beanspruchen kann.",
-    "source": "0c564fc16ad9"
+    "text": "Wird einmal in den Container-Protokollen angezeigt, als CashPilotClub zum ersten Mal gestartet ist, in einer Zeile, die mit „{marker}“ beginnt. Führe <code>docker logs cashpilot-ui</code> aus, um ihn zu sehen. Er beweist, dass du die Person bist, die das installiert hat, damit niemand sonst das Eigentümerkonto vor dir beanspruchen kann.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Das Einrichtungstoken ist erforderlich. Du findest es in den Server-Protokollen (docker logs cashpilot-ui) in der Zeile, die mit „Setup token to create the owner account“ beginnt.",
-    "source": "84fba3115830"
+    "text": "Das Einrichtungstoken ist erforderlich. Du findest es in den Server-Protokollen (docker logs cashpilot-ui) in der Zeile, die mit „{marker}“ beginnt.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Wird beim ersten Start in die Server-Protokolle geschrieben",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Dieses Einrichtungstoken wurde nicht akzeptiert. Kopiere es aus den Server-Protokollen (docker logs cashpilot-ui) – aus der Zeile, die mit „Setup token to create the owner account“ beginnt.",
-    "source": "4c24173c90c2"
+    "text": "Dieses Einrichtungstoken wurde nicht akzeptiert. Kopiere es aus den Server-Protokollen (docker logs cashpilot-ui) – aus der Zeile, die mit „{marker}“ beginnt.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Eigentümerkonto erstellen",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Du wechselst von money4band, CashFactory oder InternetIncome? Lege zuerst das Eigentümerkonto an und öffne dann <a href=\"{base}/import\">Einstellungen → Aus einem anderen Tool importieren</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Betreibe Dienste für Bandbreite, Speicher und Rechenleistung auf deinen eigenen Rechnern und sieh an einem Ort, was jeder davon verdient.",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "Abschnitte",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README-Badge",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Veröffentlichst du dein Homelab-Setup? Füge dieses Badge in dessen README ein. Es ist ein statisches Bild ohne Daten aus dieser Installation, und diese Seite lädt es nie.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Freund einladen",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub betreibt und verfolgt Apps für passives Einkommen auf deiner eigenen Hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Kennst du jemanden, der es nutzen würde? Schick ihm die Download-Seite. Der Link enthält keinen Code, keine Belohnung und kein Tracking.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub teilen",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Einstellungen - CashPilotClub",

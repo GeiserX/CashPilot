@@ -6727,6 +6727,94 @@
     "text": "บริการ",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "แชร์",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "สร้างภาพไว้โพสต์ ด้วยตัวเลขตัวอย่างหรือตัวเลขของคุณที่ปัดเศษแล้ว",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {แอปหารายได้ # แอป}} บน {boxes, plural, other {# เครื่อง}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "รายได้แบบพาสซีฟที่โฮสต์เองของฉัน",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "เดือนนี้",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "อื่น ๆ",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ตัวเลขตัวอย่าง",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "ฟรีและโอเพนซอร์ส ทำงานบนฮาร์ดแวร์ของคุณเอง",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "ดาวน์โหลด PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "อ่านตัวเลขของคุณไม่ได้ การ์ดจึงแสดงตัวอย่าง",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "ภาพขนาด 1200×630 สำหรับโพสต์ เบราว์เซอร์ของคุณเป็นผู้วาด และไม่มีอะไรออกจากเครื่องนี้เว้นแต่คุณจะบันทึกและโพสต์เอง",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "ตัวเลขของฉัน เป็นเปอร์เซ็นต์เท่านั้น",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "ตัวเลขของฉัน เป็นช่วง",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "ตัวเลขตัวอย่าง",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "ตัวเลขของคุณจะถูกปัดเป็นช่วงหรือแสดงเป็นเปอร์เซ็นต์ การ์ดไม่แสดงจำนวนเงินที่แน่นอน ชื่อบัญชี หรือชื่อเครื่องเลย",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "ตัวเลขที่การ์ดแสดง",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "ตัวอย่างการ์ด",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "สร้างการ์ดไม่ได้ โปรดโหลดหน้าเว็บใหม่แล้วลองอีกครั้ง",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "แชร์การ์ด",
+    "source": "5fec54901237"
+  },
+  "dashboard.star.dismiss": {
+    "text": "ปิด",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "กดดาวบน GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "ยืนยันการจ่ายเงินของคุณแล้ว ถ้า CashPilotClub ช่วยคุณได้ การกดดาวบน GitHub จะช่วยให้คนอื่นค้นพบได้",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "แดชบอร์ด - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11863,6 +11951,34 @@
     "text": "CashPilotClub: มี {n, plural, other {# เรื่อง}}ที่ต้องทำก่อนที่คุณจะเสียเงิน",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "คัดลอกแล้ว",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "คัดลอก",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub ส่งปัญหาและคำถามเรื่องการจ่ายเงินไปยัง ntfy, webhook หรือ Telegram ได้ จึงรู้ได้โดยไม่ต้องเปิดแดชบอร์ด ช่องทางตั้งค่าในไฟล์ .env ของเซิร์ฟเวอร์ ข้ามขั้นตอนนี้แล้วตั้งค่าทีหลังได้",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "สร้างหัวข้อ ntfy ส่วนตัว",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "เพิ่มบรรทัดนี้ลงในไฟล์ <code>.env</code> ข้าง <code>docker-compose.yml</code> แล้วรัน <code>docker compose up -d</code> จากนั้นสมัครรับหัวข้อเดียวกันในแอป ntfy ชื่อนี้สุ่มขึ้นในเบราว์เซอร์นี้ จึงมีเพียงผู้ที่รู้ชื่อเท่านั้นที่อ่านการแจ้งเตือนได้",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "ต้องการใช้ webhook หรือ Telegram แทน <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">วิธีตั้งค่าช่องทาง</a> เลือกสิ่งที่จะส่งได้ใน <a href=\"{base}/settings#set-notifications\">การตั้งค่า &gt; การแจ้งเตือน</a>",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "รับการแจ้งเตือนบนโทรศัพท์ (ไม่บังคับ)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "ย้อนกลับ",
     "source": "76900f1bfd16"
@@ -11972,24 +12088,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "แสดงหนึ่งครั้งในบันทึกของคอนเทนเนอร์เมื่อ CashPilotClub เริ่มทำงานครั้งแรก ในบรรทัดที่ขึ้นต้นด้วย &ldquo;Setup token to create the owner account&rdquo; รัน <code>docker logs cashpilot-ui</code> เพื่อดู โทเค็นนี้พิสูจน์ว่าคุณเป็นผู้ติดตั้งระบบนี้ เพื่อไม่ให้ผู้อื่นอ้างสิทธิ์บัญชีเจ้าของได้ก่อน",
-    "source": "0c564fc16ad9"
+    "text": "แสดงหนึ่งครั้งในบันทึกของคอนเทนเนอร์เมื่อ CashPilotClub เริ่มทำงานครั้งแรก ในบรรทัดที่ขึ้นต้นด้วย &ldquo;{marker}&rdquo; รัน <code>docker logs cashpilot-ui</code> เพื่อดู โทเค็นนี้พิสูจน์ว่าคุณเป็นผู้ติดตั้งระบบนี้ เพื่อไม่ให้ผู้อื่นอ้างสิทธิ์บัญชีเจ้าของได้ก่อน",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "ต้องมีโทเค็นการตั้งค่า ดูได้ในบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) ในบรรทัดที่ขึ้นต้นด้วย “Setup token to create the owner account”",
-    "source": "84fba3115830"
+    "text": "ต้องมีโทเค็นการตั้งค่า ดูได้ในบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) ในบรรทัดที่ขึ้นต้นด้วย “{marker}”",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "พิมพ์ไว้ในบันทึกของเซิร์ฟเวอร์เมื่อเริ่มครั้งแรก",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "ไม่ยอมรับโทเค็นการตั้งค่านั้น โปรดคัดลอกจากบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) — บรรทัดที่ขึ้นต้นด้วย “Setup token to create the owner account”",
-    "source": "4c24173c90c2"
+    "text": "ไม่ยอมรับโทเค็นการตั้งค่านั้น โปรดคัดลอกจากบันทึกของเซิร์ฟเวอร์ (docker logs cashpilot-ui) — บรรทัดที่ขึ้นต้นด้วย “{marker}”",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "สร้างบัญชีเจ้าของ",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "ย้ายมาจาก money4band, CashFactory หรือ InternetIncome ใช่ไหม สร้างบัญชีเจ้าของก่อน แล้วไปที่ <a href=\"{base}/import\">การตั้งค่า → นำเข้าจากเครื่องมืออื่น</a>",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "รันบริการแบนด์วิดท์ พื้นที่จัดเก็บ และการประมวลผลบนเครื่องของคุณเอง แล้วดูรายได้ของแต่ละบริการได้ในที่เดียว",
@@ -13678,6 +13798,30 @@
   "settings.sections": {
     "text": "ส่วนต่างๆ",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "ป้าย README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "จะเผยแพร่การตั้งค่าโฮมแล็บของคุณใช่ไหม เพิ่มป้ายนี้ลงใน README ได้ เป็นภาพนิ่งที่ไม่มีข้อมูลจากการติดตั้งนี้ และหน้านี้ไม่โหลดภาพนั้นเลย",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "ชวนเพื่อน",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub รันและติดตามแอปรายได้แบบพาสซีฟบนฮาร์ดแวร์ของคุณเอง",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "รู้จักคนที่น่าจะใช้ไหม ส่งหน้าดาวน์โหลดให้เขา ลิงก์นี้ไม่มีโค้ด ไม่มีรางวัล และไม่มีการติดตาม",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "แชร์ CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "การตั้งค่า - CashPilotClub",
