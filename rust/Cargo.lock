@@ -542,6 +542,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-collection-runtime"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-collectors"
 version = "0.1.0"
 dependencies = [
