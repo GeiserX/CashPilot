@@ -13,3 +13,17 @@ The [hosted job](../../.github/workflows/rust-contracts.yml) checks out four imm
 | [Defensive tests](safety/manifest.json) | Inventories existing sources and acceptance criteria. Run the original suites separately for test results. |
 
 A successful reference job establishes reproducibility. Report candidate parity separately, with the candidate revision, exercised cases and any omissions. To advance a reference, review the source changes and update the pinned checkout, corresponding fixtures and documentation together. Preserve old upgrade examples when a schema changes.
+
+## Checking the dashboard
+
+- [Readings](../crates/readings/README.md) replays provider responses into both stores. The adapters reject tagged writes until the database and protocol changes are available.
+- [Earnings replay](earnings/README.md) checks the ledger against both the legacy server and the provisional account mapping implementation.
+- [HTTP replay](earnings-http/README.md) compares 40 authorized requests. Hosted CI includes --strict-order to catch changes in the ordering of tied history rows.
+- [Runtime checks](runtime/README.md) compare Python route metadata and exercise the two disposable Rust health endpoints.
+
+## Cross-product checks
+
+- [Desktop collector replay](collectors-desktop/README.md) compares 28 provider responses against Go. Keep the four documented differences visible when changing a parser.
+- [Notification replay](notifications-http/README.md) and [payout replay](payout-http/README.md) compare 56 requests with the Python handlers. Each replay keeps state across requests in a disposable store.
+- [Server upgrades](upgrade-server/README.md) and [Desktop upgrades](upgrade-desktop/README.md) exercise the released database readers before and after migration. Neither gate runs an installer.
+- [Startup benchmark](bench/README.md) measures readiness, memory and the first accepted heartbeat on an isolated host. Compare the same workload and image configuration before drawing conclusions about Rust.
