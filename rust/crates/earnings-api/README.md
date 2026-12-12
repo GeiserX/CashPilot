@@ -81,9 +81,11 @@ retain the enclosing router's fallback.
   production mount. Query parsing covers ordinary signed decimal integers,
   separators and zero fractions. Exotic Pydantic coercions and exact
   floating-point summation order across SQLite versions are unverified.
-  For ties with no SQL secondary ordering, history retains input order and
-  breakdown uses platform then input order. Use bounded fixtures because
-  the legacy breakdown join can expand quadratically with source count.
+  The pinned date-index scan returns same-day history ties for one
+  platform in descending row ID order. The breakdown join visits prior
+  balances in ascending order. Both depend on the SQLite query plan.
+  Use bounded fixtures because the legacy breakdown join can expand
+  quadratically with source count.
 
 ## Hosted verification
 

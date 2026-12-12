@@ -198,7 +198,19 @@ async fn daily_keeps_source_baselines_and_resets_after_missing_prices() {
         .filter(|v| v["platform"] == "multi")
         .map(|v| v["delta"].as_f64().unwrap())
         .collect();
-    assert_eq!(deltas, [-6.0, 3.0, -11.0, -2.0]);
+    assert_eq!(deltas, [3.0, -6.0, -2.0, -11.0]);
+
+    for path in ["history", "history?period=all"] {
+        let history = get(&app, path, 200).await;
+        let balances: Vec<_> = history
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v["platform"] == "multi")
+            .map(|v| v["balance"].as_f64().unwrap())
+            .collect();
+        assert_eq!(balances, [6.0, 1.0, 3.0, 12.0]);
+    }
 }
 
 // tests/test_eligibility.py and test_beads_batch_17.py.

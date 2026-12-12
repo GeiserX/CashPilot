@@ -183,6 +183,9 @@ impl Snapshot {
                 currency: row.currency.clone(),
             });
         }
+        // The pinned date-index scan walks backwards. A stable sort keeps
+        // descending row IDs within a single date and platform.
+        history.reverse();
         history.sort_by(|a, b| b.day.cmp(&a.day).then_with(|| a.platform.cmp(&b.platform)));
 
         let fiat = quotes(&context.rates.fiat);
@@ -211,20 +214,19 @@ impl Snapshot {
             let updated = date(day).expect("validated day").to_string();
             // get_earnings_per_service joins each latest row to each previous
             // row. The signed native delta is independent of chart accruals.
-            let previous = days.next().map(|(_, rows)| rows);
+            // SQLite's covering index for the previous-day join visits the
+            // prior balances in ascending order within each platform.
+            let mut previous = match days.next() {
+                Some((_, rows)) => rows.iter().map(|row| row.balance).collect::<Vec<_>>(),
+                None => vec![0.0],
+            };
+            previous.sort_unstable_by(f64::total_cmp);
             for row in latest {
-                let mut add = |before| {
+                for &before in &previous {
                     breakdown.push((
                         row.balance,
                         service.entry(slug, row, before, &updated, payout_rates),
-                    ))
-                };
-                if let Some(prior) = previous {
-                    for before in prior {
-                        add(before.balance);
-                    }
-                } else {
-                    add(0.0);
+                    ));
                 }
             }
 

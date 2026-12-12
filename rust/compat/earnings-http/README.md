@@ -51,9 +51,10 @@ null, strings, missing fields, duplicate rows and list ordering stay distinct.
 
 The checker reports both bodies if only the order within a SQL tie differs
 in `sources`. SQLite orders history by date descending and platform, and
-breakdown by balance descending. Rust keeps input order within a platform
-and date, or within the previous readings for a latest balance. SQLite can
-return those rows in a different order. Only contiguous ties for the same
+breakdown by balance descending. Rust models the pinned query plan with
+descending row IDs for history ties and ascending prior balances for
+the breakdown join. Another SQLite version may choose a different plan.
+Only contiguous ties for the same
 platform and date in history or platform and balance in breakdown may be
 reordered. All rows must still match. Add `--strict-order` to fail on those
 differences too.
