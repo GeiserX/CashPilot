@@ -544,3 +544,66 @@ async fn pull_errors_are_structured_and_synthetic_url_queries_are_removed_before
         json!({"detail":"The worker's Docker daemon did not answer."})
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn line_counts_need_the_whole_pydantic_integer_syntax() {
+    let missing = json!({"copies":[]});
+    for lines in [
+        "99999999999999999999x",
+        "-99999999999999999999x",
+        "%2B99999999999999999999x",
+        "99999999999999999999.5",
+        "%2B-5",
+        "--5",
+        "5x",
+        "",
+        "0x10",
+        "1e3",
+        "_1",
+        "1__0",
+    ] {
+        let result = call("GET", &format!("/logs?lines={lines}"), &missing, 422).await;
+        assert_eq!(result["detail"][0]["type"], "int_parsing", "{lines}");
+    }
+    for lines in [
+        "99999999999999999999",
+        "-99999999999999999999",
+        "%2B5",
+        "1_0",
+        "%205%20",
+        "99999999999999999999.0",
+        "99999999999999999999_0",
+    ] {
+        call("GET", &format!("/logs?lines={lines}"), &missing, 404).await;
+    }
+    let input = json!({"copies":[{"logs":[{"text":"abc\n".repeat(20)}]}]});
+    let result = call("GET", "/logs?lines=1_0", &input, 200).await;
+    assert_eq!(result["logs"].as_str().unwrap().lines().count(), 10);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_mounted_volume_another_client_replaced_is_an_ordinary_mount() {
+    let mut input = json!({"restore_unfinished":true,"critical_targets":{},
+        "copies":[{"volumes":[{"name":"v","target":"/data"}]}],
+        "restore_volumes":[{"name":"v","replaced":true}]});
+    let result = call("DELETE", "?delete_volumes=true", &input, 200).await;
+    assert_eq!(result["deleted_volumes"], json!(["v"]));
+    assert_eq!(result["failed_volumes"], json!([]));
+    assert_eq!(result["replaced_volumes"], json!([]));
+    input["restore_volumes"][0]["replaced"] = json!(false);
+    let result = call("DELETE", "?delete_volumes=true", &input, 409).await;
+    assert_eq!(result["detail"]["critical_set"], "v@?");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_volume_gone_by_the_final_read_counts_as_deleted() {
+    let mut input = critical();
+    input["approved"] = json!(true);
+    input["copies"][0]["volumes"][1]["final_created"] = json!("");
+    input["copies"][0]["volumes"][2]["final_created"] = json!("");
+    let path = format!("{OVERRIDE}&critical_set=a%40v2%2Cz%40v1");
+    let result = call("DELETE", &path, &input, 200).await;
+    assert_eq!(result["deleted_volumes"], json!(["z", "a", "tmp"]));
+    assert_eq!(result["failed_volumes"], json!([]));
+    assert_eq!(result["replaced_volumes"], json!([]));
+}
