@@ -496,7 +496,7 @@ fn volume_roots_need_both_lexical_and_resolved_checks() {
     assert_eq!(c.mounts.proxy_bind_mounts, ["/mnt/user/service"]);
     assert_eq!(c.mounts.proxy_bind_roots, ["/project", "/mnt/user/service"]);
     assert!(c.mounts.allowed_volume_roots(|_| None).is_empty());
-    let allowed = c.mounts.allowed_volume_roots(|path| match path.to_str()? {
+    let allowed = c.mounts.allowed_volume_roots(|path| match path {
         "/etc/app/data" => Some("/private/etc/app/data".into()),
         "/srv/a/link" => Some("/run/docker.sock".into()),
         "/missing" => None,
@@ -505,11 +505,33 @@ fn volume_roots_need_both_lexical_and_resolved_checks() {
     assert_eq!(
         allowed,
         BTreeSet::from([
-            PathBuf::from("/mnt/user/service"),
-            PathBuf::from("/srv/app/storage"),
-            PathBuf::from("/data/a/b")
+            String::from("/mnt/user/service"),
+            String::from("/srv/app/storage"),
+            String::from("/data/a/b")
         ])
     );
+}
+
+#[test]
+fn worker_paths_are_posix_even_when_the_client_is_on_windows() {
+    let config = worker(&[(
+        "CASHPILOT_ALLOWED_VOLUME_ROOTS",
+        "/mnt/user/first:/srv/app/second:/data/app/third:/tmp/app/fourth:/media/app/fifth:/mnt/../etc/app",
+    )]);
+    let roots = config.containers.mounts.allowed_volume_roots(|path| {
+        Some(
+            match path {
+                "/mnt/user/first" => r"C:\data\example",
+                "/srv/app/second" => r"\data\app\example",
+                "/data/app/third" => "/data/app/../example",
+                "/tmp/app/fourth" => "relative/app/example",
+                "/media/app/fifth" => "/media//app/./fifth/",
+                _ => "/private/etc/app",
+            }
+            .into(),
+        )
+    });
+    assert_eq!(roots, BTreeSet::from(["/media/app/fifth".to_owned()]));
 }
 
 // tests/test_miner_read.py. Failure details carry one-based positions only.

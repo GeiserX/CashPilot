@@ -3,7 +3,6 @@ use regex::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::IpAddr,
-    path::{Component, Path, PathBuf},
     sync::LazyLock,
 };
 
@@ -155,7 +154,7 @@ pub struct Mounts {
     pub compose_dir: String,
     pub proxy_bind_roots: Vec<String>,
     pub proxy_bind_mounts: Vec<String>,
-    candidates: Vec<PathBuf>,
+    candidates: Vec<String>,
 }
 
 impl Mounts {
@@ -182,62 +181,76 @@ impl Mounts {
                 .chain(binds.split([',', ':']))
                 .map(str::trim)
                 .filter(|s| s.starts_with('/'))
-                .map(PathBuf::from)
+                .map(str::to_owned)
                 .collect(),
         }
     }
 
-    /// Supply the worker's realpath mapping. An unresolved path grants nothing.
-    /// Never assume a lexical spelling describes the actual mount destination.
+    /// The resolver must run in the Linux worker's mount namespace. Both sides
+    /// use POSIX strings even when a Windows client prepares the configuration.
     pub fn allowed_volume_roots(
         &self,
-        mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
-    ) -> BTreeSet<PathBuf> {
+        mut resolve: impl FnMut(&str) -> Option<String>,
+    ) -> BTreeSet<String> {
         self.candidates
             .iter()
             .filter_map(|entry| {
-                let real = resolve(entry)?;
-                if !real.is_absolute()
-                    || real.components().any(|c| c == Component::ParentDir)
-                    || system_path(&lexical_path(entry))
-                    || system_path(&real)
+                let lexical = worker_parts(entry, false)?;
+                if system_root(lexical.first()?) {
+                    return None;
+                }
+                let resolved = resolve(entry)?;
+                let parts = worker_parts(&resolved, true)?;
+                let root = *parts.first()?;
+                if system_root(root)
+                    || (matches!(
+                        root,
+                        "home" | "mnt" | "media" | "opt" | "srv" | "data" | "tmp"
+                    ) && parts.len() < 3)
                 {
                     return None;
                 }
-                let mut parts = real.components().skip(1);
-                let root = parts.next()?.as_os_str().to_str()?;
-                if matches!(
-                    root,
-                    "home" | "mnt" | "media" | "opt" | "srv" | "data" | "tmp"
-                ) && parts.count() < 2
-                {
-                    return None;
-                }
-                Some(real)
+                Some(format!("/{}", parts.join("/")))
             })
             .collect()
     }
 }
 
-fn lexical_path(entry: &Path) -> PathBuf {
-    let mut path = PathBuf::from("/");
-    for part in entry.components() {
+// A resolver must return an absolute, already resolved path. Only the original
+// input may contain parent components that need lexical normalization.
+fn worker_parts(path: &str, resolved: bool) -> Option<Vec<&str>> {
+    if !path.starts_with('/') || path.contains(['\0', '\\']) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for part in path.split('/') {
         match part {
-            Component::ParentDir => {
-                path.pop();
+            "" | "." => {}
+            ".." if resolved => return None,
+            ".." => {
+                parts.pop();
             }
-            Component::Normal(name) => path.push(name),
-            _ => {}
+            name => parts.push(name),
         }
     }
-    path
+    Some(parts)
 }
 
-fn system_path(path: &Path) -> bool {
-    [
-        "/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/usr", "/bin", "/sbin", "/lib",
-        "/lib64", "/run", "/var",
-    ]
-    .iter()
-    .any(|root| path.starts_with(root))
+fn system_root(root: &str) -> bool {
+    matches!(
+        root,
+        "etc"
+            | "root"
+            | "proc"
+            | "sys"
+            | "dev"
+            | "boot"
+            | "usr"
+            | "bin"
+            | "sbin"
+            | "lib"
+            | "lib64"
+            | "run"
+            | "var"
+    )
 }

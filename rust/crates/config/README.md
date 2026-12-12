@@ -27,7 +27,9 @@ on demand.
   dashboard can run with a failed listener.
 - Container DNS, runtime override and tunnel image errors stay with the
   relevant operation. Miner errors identify entries by position. Supply the
-  worker's realpath mapping to `allowed_volume_roots`. Unknown paths grant nothing.
+  Linux worker's realpath mapping to `allowed_volume_roots`. The callback
+  and result use POSIX strings on every client. Unresolved paths, non-absolute
+  results, backslashes and unresolved parent components grant nothing.
 - The caller handles time zone validation, IP detection, DNS resolution,
   connection policy, filesystem checks, Docker capabilities and credential
   requirements such as CAPTCHA key presence. Parsing alone authorizes no action.
