@@ -13,7 +13,7 @@ edit_uri = "edit/main/docs/"
 strict = true
 extra_css = ["stylesheets/theme.css"]
 # Keeps the language switcher on the same page and picks a language on the first visit.
-extra_javascript = ["javascripts/language.js"]
+extra_javascript = ["javascripts/language.js", "javascripts/earner-image-summary.js"]
 # Files that live under docs/ but must NEVER be published.
 #
 # Zensical builds EVERY file in docs/, whether or not it appears in nav, as
