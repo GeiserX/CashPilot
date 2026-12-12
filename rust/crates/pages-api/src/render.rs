@@ -194,22 +194,20 @@ fn content(page: Page, base: &str, messages: &Catalog<'_>, data: &Value) -> impl
                 return view! { <Dashboard snapshot=snapshot labels=labels/> }.into_any();
             }
         }
-        _ => {}
-    }
-    let import = (page == Page::Settings).then(|| {
-        view! {
-            <section id="set-import" aria-labelledby="h-import">
-                <h2 id="h-import">{text(messages, "settings.index.import")}</h2>
-                <p>{text(messages, "settings.import.sum")}</p>
-            </section>
-        }
-    });
-    if page == Page::Settings {
-        return (
-            cashpilot_preferences_ui::screen(data, messages, false),
-            import,
-        )
+        Page::Settings => {
+            let import = (
+                text(messages, "settings.index.import"),
+                text(messages, "settings.import.sum"),
+            );
+            return cashpilot_preferences_ui::screen_with_import(
+                data,
+                messages,
+                false,
+                Some(import),
+            )
             .into_any();
+        }
+        Page::Import => unreachable!("redirect handled by the host"),
     }
     view! {
         <main class="page-content">
