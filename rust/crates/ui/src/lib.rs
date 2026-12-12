@@ -30,6 +30,7 @@ pub struct Labels {
     pub unpriced: String,
     pub no_readings: String,
     pub services: String,
+    pub daily: String,
     pub service: String,
     pub status: String,
     pub native_balance: String,
@@ -90,10 +91,20 @@ pub struct Service {
     pub native: Option<Amount>,
 }
 
+/// A localized reading and its unrounded magnitude in the summary currency.
+#[derive(Clone, Debug)]
+pub struct DailyBar {
+    pub date: String,
+    pub amount: Amount,
+    pub value: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub total: Total,
     pub services: Vec<Service>,
+    /// Oldest first. No points means there is no daily history.
+    pub daily: Vec<DailyBar>,
 }
 
 fn amount_view(amount: Option<Amount>, missing: &str) -> impl IntoView + use<> {
@@ -124,6 +135,59 @@ fn service_row(service: Service, labels: &Labels) -> impl IntoView + use<> {
     }
 }
 
+fn daily_column(bar: DailyBar, peak: f64, index: usize, selected: bool) -> impl IntoView {
+    // Normalize before multiplying so even very large finite values fit.
+    let percent = if bar.value > 0.0 {
+        bar.value / peak * 100.0
+    } else {
+        0.0
+    };
+    let reading = format!("cp-reading-{index}");
+    view! {
+        <label class="cp-day">
+            <span class="cp-target">
+                <input type="radio" name="cp-day" checked=selected aria-labelledby=reading.clone()/>
+                <svg aria-hidden="true">
+                    <rect width="100%" height=format!("{percent}%")/>
+                </svg>
+                <span class="cp-tick" aria-hidden="true"><bdi>{bar.date.clone()}</bdi></span>
+            </span>
+            <span class="cp-reading" id=reading>
+                <bdi>{bar.date}</bdi>
+                " "
+                <bdi dir="ltr">{format!("{} {}", bar.amount.number, bar.amount.unit)}</bdi>
+            </span>
+        </label>
+    }
+}
+
+fn daily_chart(mut daily: Vec<DailyBar>, title: String) -> impl IntoView {
+    // Never draw an absent or invalid observation as a measured zero.
+    daily.retain(|bar| bar.value.is_finite() && bar.value >= 0.0 && !bar.date.trim().is_empty());
+    let start = daily.len().saturating_sub(30);
+    let peak = daily[start..]
+        .iter()
+        .map(|bar| bar.value)
+        .fold(0.0, f64::max);
+    let count = daily.len() - start;
+    (count > 0).then(|| {
+        let columns = daily
+            .into_iter()
+            .skip(start)
+            .enumerate()
+            .map(|(i, bar)| daily_column(bar, peak, i, i + 1 == count))
+            .collect_view();
+        view! {
+            <section class="cp-daily" aria-labelledby="cp-daily-title">
+                <h2 id="cp-daily-title">{title}</h2>
+                <div class="cp-plot" role="radiogroup" aria-labelledby="cp-daily-title">
+                    {columns}
+                </div>
+            </section>
+        }
+    })
+}
+
 #[component]
 pub fn Dashboard(snapshot: Snapshot, labels: Labels) -> impl IntoView {
     let is_empty = snapshot.services.is_empty();
@@ -143,6 +207,9 @@ pub fn Dashboard(snapshot: Snapshot, labels: Labels) -> impl IntoView {
         Total::Partial(amount) => (Some(amount), labels.partial, true),
         Total::Priced(amount) => (Some(amount), labels.priced, false),
     };
+    let chart = amount
+        .is_some()
+        .then(|| daily_chart(snapshot.daily, labels.daily));
     view! {
         <main class="cp-dashboard" lang=labels.language dir=labels.direction.as_str()>
             <h1>{labels.title}</h1>
@@ -166,6 +233,7 @@ pub fn Dashboard(snapshot: Snapshot, labels: Labels) -> impl IntoView {
                     <tbody>{rows}{empty}</tbody>
                 </table>
             </section>
+            {chart}
         </main>
     }
 }

@@ -11,6 +11,17 @@ pub struct Dashboard {
     /// None while the valuation is unavailable. An empty history is explicit.
     pub summary: Option<Summary>,
     pub services: Vec<NativeRow>,
+    /// Host-ordered daily gains, oldest first. Empty when unavailable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub daily: Vec<DailyPoint>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DailyPoint {
+    /// Display label supplied by the host, for example "Jan 02".
+    pub date: String,
+    /// Finite, nonnegative gain in the summary's display currency.
+    pub amount: f64,
 }
 
 /// Current balance before bonus adjustments. Ignore lifetime and adjusted fields

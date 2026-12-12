@@ -6,7 +6,7 @@ use std::{
     fmt,
 };
 
-use cashpilot_dashboard::{Dashboard, NativeRow, Status};
+use cashpilot_dashboard::{DailyPoint, Dashboard, NativeRow, Status};
 use cashpilot_desktop_periods::Periods;
 use cashpilot_earnings::{Day, Ledger, Reading, Report, Stream};
 use cashpilot_pricing::{Host, Rates};
@@ -15,7 +15,10 @@ use cashpilot_readings::{
     load_server,
 };
 use cashpilot_store_desktop::Store;
+use chrono::DateTime;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+const CHART_DAYS: usize = 30;
 
 /// Pair each store with its pricing policy. Refresh times are Unix seconds,
 /// or `None` if there has been no successful refresh.
@@ -218,15 +221,56 @@ fn project(
         .iter()
         .map(|(slug, report)| (slug.as_str(), report))
         .collect();
+    let summary = rates.summary(&by_slug, host, now);
+    let daily = match host {
+        Host::Server { .. } if summary.total.is_some() => {
+            server_daily(&reports, through).unwrap_or_default()
+        }
+        // Desktop needs its own display rates and intraday pool periods.
+        _ => Vec::new(),
+    };
     let dashboard = Dashboard {
-        summary: Some(rates.summary(&by_slug, host, now)),
+        summary: Some(summary),
         services,
+        daily,
     };
     Ok(Snapshot {
         dashboard,
         reports,
         through,
     })
+}
+
+/// Use mapped accruals, including their pre-window baselines and closing quotes.
+/// A measured zero is distinct from a window without any priced comparisons.
+fn server_daily(reports: &BTreeMap<String, Report>, through: Day) -> Option<Vec<DailyPoint>> {
+    let first = through + 1 - CHART_DAYS as Day;
+    let mut amounts = [0.0_f64; CHART_DAYS];
+    let mut observed = false;
+    for report in reports.values() {
+        for (&day, figures) in report.days.range(first..=through) {
+            if let Some(gain) = figures.accrued_usd {
+                amounts[(day - first) as usize] += gain;
+                observed = true;
+            }
+        }
+    }
+    if !observed {
+        return None;
+    }
+    (first..=through)
+        .zip(amounts)
+        .map(|(day, amount)| {
+            if !amount.is_finite() || amount < 0.0 {
+                return None;
+            }
+            let date = DateTime::from_timestamp(day.checked_mul(86_400)?, 0)?;
+            Some(DailyPoint {
+                date: date.format("%b %d").to_string(),
+                amount,
+            })
+        })
+        .collect()
 }
 
 /// Read Desktop holdings when the host has resolved the configured pool
@@ -295,17 +339,50 @@ pub fn desktop_overview(
     // separately to holdings, even when the file contains future observations.
     let history = DesktopInputs::load(store, inventory, |_| Some(Day::MAX))
         .map_err(DesktopOverviewError::Dashboard)?;
-    let periods = cashpilot_desktop_periods::project(
-        &history.rows,
-        &history.pools,
-        now.div_euclid(86_400),
-        rates,
-        display.trim(),
-    )
-    .map_err(DesktopOverviewError::Periods)?;
-    let dashboard = history
+    let through = now.div_euclid(86_400);
+    let display = match display.trim() {
+        "" => "USD",
+        unit => unit,
+    };
+    let periods =
+        cashpilot_desktop_periods::project(&history.rows, &history.pools, through, rates, display)
+            .map_err(DesktopOverviewError::Periods)?;
+    // Desktop also returns a zero total and 30 zero periods on an empty install.
+    // Check the underlying observations before consuming them for holdings.
+    let window = through + 1 - CHART_DAYS as Day..=through;
+    let observed = history
+        .rows
+        .iter()
+        .map(|(_, reading)| reading)
+        .chain(history.pools.iter().map(|row| &row.reading))
+        .any(|reading| {
+            window.contains(&reading.day)
+                && rates
+                    .to_display(reading.balance, &reading.currency, display)
+                    .is_some()
+        });
+    let mut dashboard = history
         .holdings(display, updated, active_hashes, inventory, rates, now)
         .map_err(DesktopOverviewError::Dashboard)?;
+    if observed
+        && dashboard
+            .summary
+            .as_ref()
+            .is_some_and(|s| s.total.is_some())
+        && periods
+            .daily
+            .iter()
+            .all(|point| point.amount.is_finite() && point.amount >= 0.0)
+    {
+        dashboard.daily = periods
+            .daily
+            .iter()
+            .map(|point| DailyPoint {
+                date: point.day.clone(),
+                amount: point.amount,
+            })
+            .collect();
+    }
     Ok(DesktopOverview { dashboard, periods })
 }
 

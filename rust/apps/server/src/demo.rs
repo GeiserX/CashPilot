@@ -225,6 +225,13 @@ mod tests {
             data.summary.as_ref().unwrap().valuation(),
             cashpilot_dashboard::Valuation::Priced(6.25)
         );
+        assert_eq!(data.daily.len(), 30);
+        let points = get(&app, "/_demo/api/earnings/daily?days=30").await;
+        assert_eq!(points.status(), StatusCode::OK);
+        assert_eq!(
+            serde_json::to_value(&data.daily).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(&body(points).await).unwrap()
+        );
         let rows: Vec<_> = data
             .services
             .iter()
@@ -249,6 +256,7 @@ mod tests {
         let bytes = body(page).await;
         let html = std::str::from_utf8(&bytes).unwrap();
         assert!(html.starts_with("<!doctype html>"));
+        assert!(html.contains("Earned per day"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("Incomplete"));
         for (name, reading) in [
