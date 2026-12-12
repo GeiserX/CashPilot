@@ -1,0 +1,481 @@
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::Request,
+};
+use cashpilot_payout_api::{Caller, Context, Service, demo_router};
+use cashpilot_payout_store::server;
+use cashpilot_payouts::{Cashout, Rates, detect};
+use chrono::{DateTime, Utc};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const BASE: &str = "/api/earnings/payouts";
+const CONFIRM: &str = "/api/earnings/payouts/1/confirm";
+const REJECT: &str = "/api/earnings/payouts/1/reject";
+const DELETE: &str = "/api/earnings/payouts/1";
+
+fn now() -> DateTime<Utc> {
+    "2026-03-01T19:05:47Z".parse().unwrap()
+}
+
+fn fixture(seed: impl FnOnce(&Connection) -> rusqlite::Result<()>) -> Router {
+    let mut context = Context::default();
+    for (slug, currency) in [
+        ("demo", "USD"),
+        ("points", "USDC"),
+        ("alias", "NEW"),
+        ("fallback", ""),
+    ] {
+        context.services.insert(
+            slug.into(),
+            Service {
+                cashout: Cashout {
+                    min_amount: Some(20.0),
+                    min_after_first: (slug == "demo").then_some(10.0),
+                    currency,
+                    currency_aliases: if slug == "alias" { &["OLD"] } else { &[] },
+                    prefer_payout_currency: slug == "points",
+                    ..Cashout::default()
+                },
+                ..Service::default()
+            },
+        );
+    }
+    context.rates.crypto_usd.insert("NEW".into(), 0.25);
+    context.rates.crypto_usd.insert("USDC".into(), 0.9998);
+    context.rates.crypto_usd.insert("GRASS".into(), 42.0);
+    context.rates.fiat.insert("EUR".into(), 0.8);
+    demo_router(context, now, |db| {
+        let path: String = db.query_row(
+            "SELECT coalesce(file,'') FROM pragma_database_list WHERE name='main'",
+            [],
+            |r| r.get(0),
+        )?;
+        assert!(path.is_empty());
+        let version: i32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, cashpilot_store_server::SCHEMA_VERSION);
+        seed(db)
+    })
+    .unwrap()
+}
+
+fn pending(db: &Connection) -> rusqlite::Result<()> {
+    let drop = detect(Some(15.0), 3.0, None, "OLD", Some(10.0), Rates::default()).unwrap();
+    let earlier = "2026-02-20T12:34:56Z".parse().unwrap();
+    assert_eq!(
+        server::record_probable(db, "alias", &drop, "OLD", Some(0.13), None, earlier).unwrap(),
+        Some(1)
+    );
+    db.execute_batch(
+        "INSERT INTO alerts(kind,subject,created_at) VALUES
+         ('payout','alias','2026-02-20'),('other','alias','2026-02-20'),('payout','demo','2026-02-20');"
+    )
+}
+
+async fn call(
+    app: &Router,
+    role: Option<Caller>,
+    method: &str,
+    path: &str,
+    body: impl Into<Body>,
+    status: u16,
+) -> Value {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json");
+    if let Some(caller) = role {
+        builder = builder.extension(caller);
+    }
+    let response = app
+        .clone()
+        .oneshot(builder.body(body.into()).unwrap())
+        .await
+        .unwrap();
+    let actual = response.status();
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    assert_eq!(
+        actual.as_u16(),
+        status,
+        "{method} {path} {}",
+        String::from_utf8_lossy(&bytes)
+    );
+    if bytes.is_empty() {
+        assert_eq!(method, "HEAD");
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    }
+}
+
+async fn get(app: &Router, path: &str) -> Value {
+    call(app, Some(Caller::Viewer), "GET", path, "", 200).await
+}
+
+async fn add(app: &Router, body: Value, status: u16) -> Value {
+    call(
+        app,
+        Some(Caller::Writer),
+        "POST",
+        BASE,
+        body.to_string(),
+        status,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn pending_is_scoped_and_confirmation_keeps_the_original_date_amount_and_fx() {
+    let app = fixture(pending);
+    let history = get(&app, BASE).await;
+    assert_eq!(
+        history,
+        json!({"confirmed":[], "probable":[{
+            "id":1,"platform":"alias","amount":12.0,"currency":"NEW","fx_rate_usd":0.13,
+            "method":"","confirmed":0,"detected_at":"2026-02-20 12:34:56","confirmed_at":null
+        }]})
+    );
+    let manual = json!({"platform":"alias","amount":5});
+    assert!(
+        add(&app, manual.clone(), 409).await["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Confirm or reject")
+    );
+    add(&app, json!({"platform":"demo","amount":1}), 200).await;
+    let writer = Some(Caller::Writer);
+    assert_eq!(
+        call(&app, writer, "DELETE", DELETE, "", 404).await["detail"],
+        "No confirmed payout with that id"
+    );
+    let answer = call(
+        &app,
+        writer,
+        "POST",
+        &format!("{CONFIRM}?method=first&method=+Cash%2BCard+"),
+        "ignored",
+        200,
+    )
+    .await;
+    assert_eq!(answer, json!({"ok":true,"id":1,"confirmed":true}));
+    for path in [CONFIRM, REJECT] {
+        assert_eq!(
+            call(&app, writer, "POST", path, "", 404).await["detail"],
+            "No unconfirmed payout with that id"
+        );
+    }
+    let filtered = get(&app, &format!("{BASE}?platform=demo&platform=alias")).await;
+    assert_eq!(filtered["probable"], json!([]));
+    let mut expected = history["probable"][0].clone();
+    expected["confirmed"] = json!(1);
+    expected["confirmed_at"] = json!("2026-03-01 19:05:47");
+    expected["method"] = json!(" Cash+Card ");
+    assert_eq!(filtered["confirmed"], json!([expected]));
+    assert_eq!(
+        get(&app, &format!("{BASE}?platform=")).await["confirmed"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        call(&app, writer, "DELETE", DELETE, "", 200).await,
+        json!({"ok":true,"id":1,"removed":true})
+    );
+    call(&app, writer, "DELETE", DELETE, "", 404).await;
+    add(&app, manual, 200).await;
+}
+
+#[tokio::test]
+async fn both_answers_retire_only_the_matching_alert_and_cleanup_is_best_effort() {
+    for path in [REJECT, CONFIRM] {
+        let app = fixture(|db| {
+            pending(db)?;
+            // A later insert witnesses the durable state after the HTTP answer.
+            db.execute_batch(
+                "CREATE TRIGGER check_alerts BEFORE INSERT ON payouts
+                WHEN (SELECT count(*) FROM alerts) <> 2
+                    OR EXISTS(SELECT 1 FROM alerts WHERE kind='payout' AND subject='alias')
+                BEGIN SELECT RAISE(ABORT,'wrong alerts'); END;",
+            )
+        });
+        let result = call(&app, Some(Caller::Owner), "POST", path, "", 200).await;
+        if path == REJECT {
+            assert_eq!(result, json!({"ok":true,"removed":true,"id":1}));
+            assert_eq!(get(&app, BASE).await, json!({"confirmed":[],"probable":[]}));
+        }
+        add(&app, json!({"platform":"alias","amount":2}), 200).await;
+    }
+    let app = fixture(|db| {
+        pending(db)?;
+        db.execute_batch(
+            "CREATE TRIGGER fail_cleanup BEFORE DELETE ON alerts
+                         BEGIN SELECT RAISE(ABORT,'fixture'); END;",
+        )
+    });
+    call(&app, Some(Caller::Writer), "POST", CONFIRM, "", 200).await;
+    assert_eq!(get(&app, BASE).await["confirmed"][0]["id"], 1);
+}
+
+#[tokio::test]
+async fn calendar_days_are_noon_only_when_explicit_and_past_quotes_are_never_reused() {
+    let app = fixture(|_| Ok(()));
+    for (date, priced) in [
+        (json!(" 2024-02-29 "), false),
+        (json!("2026-03-01"), true),
+        (json!(""), true),
+    ] {
+        let result = add(
+            &app,
+            json!({"platform":"alias","amount":"1.5","date":date,"currency":" old ","method":"  card  "}),
+            200,
+        ).await;
+        assert_eq!(result["priced"], priced);
+        assert_eq!(result["currency"], "NEW");
+    }
+    let rows = &get(&app, BASE).await["confirmed"];
+    assert_eq!(rows[0]["detected_at"], "2026-03-01 19:05:47");
+    assert_eq!(rows[1]["detected_at"], "2026-03-01 12:00:00");
+    assert_eq!(rows[2]["detected_at"], "2024-02-29 12:00:00");
+    assert_eq!(rows[2]["confirmed_at"], "2026-03-01 19:05:47");
+    assert_eq!(rows[2]["method"], "card");
+    assert_eq!(rows[0]["fx_rate_usd"], 0.25);
+    assert!(rows[2]["fx_rate_usd"].is_null());
+    assert_eq!(
+        add(
+            &app,
+            json!({"platform":"fallback","amount":1,"date":"2020-02-29"}),
+            200
+        )
+        .await,
+        json!({"ok":true,"currency":"USD","priced":true,"id":4})
+    );
+}
+
+#[tokio::test]
+async fn currency_precedence_and_separate_points_do_not_mix_lifetime_units() {
+    let app = fixture(|db| {
+        db.execute_batch(
+            "INSERT INTO earnings(platform,balance,currency,date,created_at) VALUES
+        ('points',200,'GRASS','2026-02-28','2026-02-28'),
+        ('demo',10,'EUR','2026-02-28','2026-02-28'),
+        ('alias',12,'EUR','2002-01-01','2002-01-01');",
+        )
+    });
+    add(
+        &app,
+        json!({"platform":"points","amount":5,"date":"2026-02-28"}),
+        400,
+    )
+    .await;
+    let result = add(
+        &app,
+        json!({"platform":"points","amount":5,"date":"2026-03-01"}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        result,
+        json!({"ok":true,"id":1,"currency":"USDC","priced":true})
+    );
+    assert_eq!(
+        add(
+            &app,
+            json!({"platform":"points","amount":5,"currency":"GRASS"}),
+            200
+        )
+        .await["priced"],
+        false
+    );
+    assert_eq!(
+        add(
+            &app,
+            json!({"platform":"demo","amount":1,"currency":null,"date":null}),
+            200
+        )
+        .await["currency"],
+        "EUR"
+    );
+    assert_eq!(
+        get(&app, &format!("{BASE}?platform=demo")).await["confirmed"][0]["fx_rate_usd"],
+        1.25
+    );
+    assert_eq!(
+        add(&app, json!({"platform":"alias","amount":1}), 200).await["currency"],
+        "NEW"
+    );
+    let progress = get(&app, "/api/services/points/payout-progress").await;
+    assert_eq!(progress["confirmed_payout_count"], 2);
+    assert_eq!(progress["record_currency"], "USDC");
+    assert_eq!(progress["balance_currency"], "GRASS");
+    assert_eq!(progress["comparable"], false);
+    assert!(progress["lifetime_earned"].is_null());
+}
+
+#[tokio::test]
+async fn validation_precedes_role_and_lookup_and_never_writes() {
+    let app = fixture(|_| Ok(()));
+    for date in [" ", "2026-2-01", "2026-02-29", "0000-01-01", "2026-03-02"] {
+        let response = add(
+            &app,
+            json!({"platform":"missing","amount":5,"date":date}),
+            422,
+        )
+        .await;
+        assert_eq!(response["detail"][0]["loc"], json!(["body", "date"]));
+    }
+    for amount in [
+        json!(0),
+        json!(-1),
+        json!("NaN"),
+        json!("Infinity"),
+        json!(null),
+    ] {
+        let response = add(&app, json!({"platform":"demo","amount":amount}), 422).await;
+        assert_eq!(response["detail"][0]["loc"], json!(["body", "amount"]));
+    }
+    let invalid =
+        json!({"platform":"x".repeat(65),"currency":"x".repeat(13),"method":"é".repeat(41)});
+    assert_eq!(
+        add(&app, invalid, 422).await["detail"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    call(&app, None, "POST", BASE, "{", 422).await;
+    call(&app, None, "POST", BASE, "{}", 422).await;
+    let response = call(
+        &app,
+        None,
+        "POST",
+        "/api/earnings/payouts/no/confirm",
+        "",
+        422,
+    )
+    .await;
+    assert_eq!(response["detail"][0]["loc"], json!(["path", "payout_id"]));
+    add(&app, json!({"platform":"missing","amount":1}), 404).await;
+    assert_eq!(get(&app, BASE).await, json!({"confirmed":[],"probable":[]}));
+}
+
+#[tokio::test]
+async fn synthetic_callers_cannot_be_selected_by_query_and_viewers_cannot_mutate() {
+    let app = fixture(pending);
+    for (role, status) in [
+        (None, 401),
+        (Some(Caller::Fleet), 403),
+        (Some(Caller::Reader), 403),
+    ] {
+        call(&app, role, "GET", &format!("{BASE}?role=owner"), "", status).await;
+        call(
+            &app,
+            role,
+            "GET",
+            "/api/services/alias/payout-progress",
+            "",
+            status,
+        )
+        .await;
+        call(&app, role, "POST", REJECT, "", status).await;
+    }
+    for (method, path) in [
+        ("POST", REJECT),
+        ("POST", CONFIRM),
+        ("DELETE", DELETE),
+        ("POST", BASE),
+    ] {
+        call(
+            &app,
+            Some(Caller::Viewer),
+            method,
+            path,
+            r#"{"platform":"demo","amount":1}"#,
+            403,
+        )
+        .await;
+    }
+    call(&app, Some(Caller::Owner), "HEAD", BASE, "", 405).await;
+    assert_eq!(get(&app, BASE).await["probable"][0]["id"], 1);
+}
+
+#[tokio::test]
+async fn progress_requires_a_strictly_later_detection_for_the_current_account_tier() {
+    let app = fixture(|db| {
+        db.execute_batch(
+            "INSERT INTO config(key,value,updated_at)
+                VALUES('demo_email','fixture','2026-02-28 12:00:00');
+             INSERT INTO earnings(platform,balance,date,created_at) VALUES
+                ('demo',1,'2026-02-27','2026-02-27'),('demo',2,'2026-02-28','2026-02-28'),
+                ('demo',3,'2026-03-01','2026-03-01');
+             INSERT INTO payouts(platform,amount,confirmed,detected_at,confirmed_at) VALUES
+                ('demo',8,0,'2026-03-01 00:00:00',NULL),
+                ('demo',2,1,'2026-02-28 12:00:00','2026-02-28 19:00:00');",
+        )
+    });
+    let path = "/api/services/demo/payout-progress";
+    let unknown = get(&app, "/api/services/alias/payout-progress").await;
+    assert_eq!(unknown["balance_known"], false);
+    assert!(unknown["current_balance"].is_null() && unknown["lifetime_earned"].is_null());
+    assert_eq!(unknown["projection"]["state"], "not_enough_data");
+    let before = get(&app, path).await;
+    assert_eq!(before["min_amount"], 20.0);
+    assert_eq!(before["confirmed_payout_count"], 1);
+    assert_eq!(before["lifetime_earned"], 5.0);
+    assert_eq!(before["projection"]["days"], 17.0);
+    call(&app, Some(Caller::Writer), "POST", CONFIRM, "", 200).await;
+    let after = get(&app, path).await;
+    assert_eq!(after["min_amount"], 10.0);
+    assert_eq!(after["confirmed_payout_count"], 2);
+    assert_eq!(after["lifetime_earned"], 13.0);
+    assert_eq!(after["projection"]["days"], 7.0);
+}
+
+#[tokio::test]
+async fn history_preserves_unlisted_services_and_only_resolves_aliases_for_their_owner() {
+    let app = fixture(|db| {
+        db.execute_batch(
+            "INSERT INTO payouts(platform,amount,currency,confirmed,detected_at) VALUES
+             ('alias',4,'OLD',1,'2026-02-01 10:00:00'),
+             ('retired',7,'OLD',1,'2026-02-02 10:00:00.100'),
+             ('demo',8,'OLD',0,'2026-02-03 11:00:00');",
+        )
+    });
+    let history = get(&app, BASE).await;
+    let paid = &history["confirmed"];
+    assert_eq!(paid[0]["platform"], "retired");
+    assert_eq!(paid[0]["currency"], "OLD");
+    assert_eq!(paid[0]["detected_at"], "2026-02-02 10:00:00.100");
+    assert!(paid[0]["confirmed_at"].is_null());
+    assert_eq!(paid[1]["currency"], "NEW");
+    assert_eq!(history["probable"][0]["currency"], "OLD");
+    assert_eq!(
+        get(&app, &format!("{BASE}?platform=absent")).await,
+        json!({"confirmed":[],"probable":[]})
+    );
+    call(
+        &app,
+        Some(Caller::Viewer),
+        "GET",
+        "/api/services/retired/payout-progress",
+        "",
+        404,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_failed_write_is_never_reported_as_an_answer_or_exposed_as_sql() {
+    let app = fixture(|db| {
+        pending(db)?;
+        db.execute_batch(
+            "CREATE TRIGGER fail_answer BEFORE UPDATE ON payouts
+             BEGIN SELECT RAISE(ABORT,'synthetic diagnostic'); END;",
+        )
+    });
+    let error = call(&app, Some(Caller::Writer), "POST", CONFIRM, "", 503).await;
+    assert_eq!(error, json!({"detail":"Payout ledger unavailable"}));
+    assert_eq!(get(&app, BASE).await["probable"][0]["id"], 1);
+}
