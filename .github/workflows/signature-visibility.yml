@@ -1,0 +1,186 @@
+name: Signature Visibility
+
+# Non-blocking follow-up after Auto Release. Confirms that users can discover
+# both the cosign signature and the SLSA provenance attestation through Docker
+# Hub's normal referrers lookup (never --bundle). When anything is still missing
+# after the polling window, opens or updates ONE issue and exits green so the
+# issue is the single signal; when everything is visible again, closes it.
+
+on:
+  workflow_run:
+    workflows: ["Auto Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to check (e.g. v3.4.0 or 3.4.0); defaults to the latest release"
+        required: false
+        type: string
+  schedule:
+    - cron: "47 4 * * *" # 04:47 UTC, every day
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signature-visibility
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check published signature visibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: read
+      attestations: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Resolve release version and image digests
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_VERSION" ]; then
+            tag="${INPUT_VERSION#v}"
+          else
+            latest=$(gh release view --json tagName --jq '.tagName')
+            tag="${latest#v}"
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::Could not resolve release version"
+            exit 1
+          fi
+          version="v${tag}"
+          echo "Checking release $version (Docker Hub tag: $tag)"
+
+          digests_file="$RUNNER_TEMP/image-digests.txt"
+          : > "$digests_file"
+          for image in drumsergio/cashpilot drumsergio/cashpilot-worker drumsergio/cashpilot-tunnel; do
+            digest=$(docker buildx imagetools inspect "$image:$tag" --format '{{.Manifest.Digest}}')
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not resolve digest for $image:$tag (got: $digest)"
+              exit 1
+            fi
+            echo "$image $digest" >> "$digests_file"
+            echo "Resolved $image:$tag -> $digest"
+          done
+
+          {
+            echo "version=$version"
+            echo "digests_file=$digests_file"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Poll referrers visibility for all release images
+        id: poll
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGESTS_FILE: ${{ steps.resolve.outputs.digests_file }}
+          WORKFLOW: .github/workflows/build.yml
+          SIGNER_REF: refs/heads/main
+          MAX_ATTEMPTS: "60"
+          POLL_INTERVAL_SECONDS: "60"
+        run: |
+          set -euo pipefail
+          missing_file="$RUNNER_TEMP/missing-visibility.md"
+          all_visible=false
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            : > "$missing_file"
+            pending=0
+            while read -r image digest; do
+              [ -n "$image" ] || continue
+              if err=$(IMAGE="$image" DIGEST="$digest" .github/scripts/image-signing.sh visible 2>&1); then
+                echo "[attempt $attempt/$MAX_ATTEMPTS] ok: $image@$digest"
+              else
+                pending=1
+                missing_parts=()
+                if grep -q "missing signature" <<< "$err"; then
+                  missing_parts+=("signature")
+                fi
+                if grep -q "missing attestation" <<< "$err"; then
+                  missing_parts+=("provenance attestation")
+                fi
+                if [ "${#missing_parts[@]}" -eq 0 ]; then
+                  missing_parts+=("signature or provenance attestation")
+                fi
+                bundles=$(printf '%s, ' "${missing_parts[@]}")
+                bundles="${bundles%, }"
+                echo "[attempt $attempt/$MAX_ATTEMPTS] pending: $image@$digest ($bundles)"
+                printf -- "- \`%s@%s\`: missing %s\n" "$image" "$digest" "$bundles" >> "$missing_file"
+              fi
+            done < "$DIGESTS_FILE"
+
+            if [ "$pending" -eq 0 ]; then
+              all_visible=true
+              break
+            fi
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+              sleep "$POLL_INTERVAL_SECONDS"
+            fi
+          done
+
+          {
+            echo "all_visible=$all_visible"
+            echo "missing_file=$missing_file"
+          } >> "$GITHUB_OUTPUT"
+
+      # Ends green after opening or updating the single visibility issue so the
+      # issue itself is the single signal (same pattern as catalog-liveness.yml).
+      - name: Report or close visibility issue
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALL_VISIBLE: ${{ steps.poll.outputs.all_visible }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          MISSING_FILE: ${{ steps.poll.outputs.missing_file }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Users cannot find a published image signature"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --limit 100 --json number,title \
+            | jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')
+
+          if [ "$ALL_VISIBLE" = "true" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "All image signatures and provenance attestations for $VERSION are now visible through Docker Hub referrers ($RUN_URL)."
+              echo "Closed issue #$existing for $VERSION."
+            else
+              echo "All image signatures and provenance attestations for $VERSION are visible."
+            fi
+            exit 0
+          fi
+
+          body_file="$RUNNER_TEMP/visibility-issue.md"
+          {
+            echo "Users could not discover one or more published image bundles for **$VERSION** through Docker Hub's referrers list within the polling window."
+            echo ""
+            echo "### Missing bundles"
+            echo ""
+            cat "$MISSING_FILE"
+            echo ""
+            echo "Workflow run: $RUN_URL"
+          } > "$body_file"
+
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file "$body_file"
+            echo "Updated issue #$existing for $VERSION."
+          else
+            gh issue create --title "$title" --body-file "$body_file"
+            echo "Opened visibility issue for $VERSION."
+          fi
