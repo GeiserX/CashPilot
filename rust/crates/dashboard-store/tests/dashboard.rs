@@ -1,0 +1,255 @@
+use cashpilot_collectors::Output;
+use cashpilot_dashboard::{Dashboard, Status, Valuation};
+use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
+use cashpilot_earnings::Stream;
+use cashpilot_pricing::Rates;
+use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
+use cashpilot_store_desktop::Store;
+use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
+use rusqlite::{Connection, OpenFlags};
+use serde_json::json;
+use tempfile::{TempDir, tempdir};
+
+// Midnight UTC, 2025-01-01.
+const NOW: i64 = 1_735_689_600;
+const DAY: i64 = 86_400;
+const REPOCKET: Service<'static> = Service {
+    slug: "repocket",
+    name: "Repocket",
+    status: Status::Running,
+};
+const TOKEN: Service<'static> = Service {
+    slug: "anyone",
+    name: "Anyone",
+    status: Status::Elsewhere,
+};
+
+fn server(db: &Connection) -> Database<'_> {
+    Database::Server {
+        db,
+        fiat_updated: Some(NOW - 100),
+        crypto_updated: Some(NOW - 30),
+    }
+}
+
+fn desktop(store: &Store) -> Database<'_> {
+    Database::Desktop {
+        store,
+        display: "USD",
+        updated: Some(NOW - 30),
+    }
+}
+
+fn reopened(seed: impl FnOnce(&Connection, &mut Store)) -> (TempDir, Connection, Store) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("server.db");
+    migrate(&path, SkipForCompatibility).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    seed(&db, &mut store);
+    db.close().unwrap();
+    store.close().unwrap();
+
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    // Store::open completes its migration before the read-only boundary.
+    store
+        .connection()
+        .execute_batch("PRAGMA query_only = ON")
+        .unwrap();
+    (dir, db, store)
+}
+
+fn observation(amount: f64, unit: &str) -> Output {
+    Output {
+        currency: Some(unit.into()),
+        ..Output::reading(amount)
+    }
+}
+
+fn seed_both(
+    db: &Connection,
+    store: &mut Store,
+    slug: &str,
+    at: i64,
+    amount: f64,
+    unit: &str,
+    price: Option<f64>,
+) {
+    let output = observation(amount, unit);
+    let local = Stream::new(slug, "server", None).unwrap();
+    let client = Stream::new(slug, DESKTOP_SOURCE, None).unwrap();
+    write_server(db, &local, &output, at, price).unwrap();
+    write_desktop(store, &client, &output, at, price).unwrap();
+}
+
+#[test]
+fn both_files_preserve_historical_zero_points_and_missing_rows() {
+    let (_dir, db, store) = reopened(|db, store| {
+        seed_both(db, store, "repocket", NOW - 1, 0.0, "USD", None);
+        seed_both(db, store, "repocket", NOW, 6.25, "USD", None);
+        seed_both(db, store, "grass", NOW, 420.0, "GRASS", None);
+        seed_both(db, store, "repocket", NOW + DAY, 99.0, "USD", None);
+        seed_both(db, store, "outside", NOW, 80.0, "USD", None);
+    });
+    let inventory = [
+        REPOCKET,
+        Service {
+            slug: "grass",
+            name: "Grass",
+            status: Status::Stopped,
+        },
+        Service {
+            slug: "packetstream",
+            name: "PacketStream",
+            status: Status::Unknown,
+        },
+    ];
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("GRASS".into(), 99.0);
+    let before = (db.total_changes(), store.connection().total_changes());
+    for (source, presence) in [(server(&db), Some(true)), (desktop(&store), None)] {
+        let current = dashboard(source, &inventory, &rates, NOW).unwrap();
+        let wire = serde_json::to_value(&current).unwrap();
+        assert_eq!(
+            wire,
+            json!({
+                "summary": {"total":6.25,"displayCurrency":"USD","hasReadings":presence,
+                            "totalKnown":true,"ratesStale":false,"unpricedPlatforms":[]},
+                "services":[
+                    {"name":"Repocket","status":"running","balance":6.25,"currency":"USD"},
+                    {"name":"Grass","status":"stopped","balance":420.0,"currency":"GRASS"},
+                    {"name":"PacketStream","status":"unknown","balance":null,"currency":null}
+                ]
+            })
+        );
+        assert_eq!(serde_json::from_value::<Dashboard>(wire).unwrap(), current);
+        let previous = dashboard(source, &inventory, &rates, NOW - 1).unwrap();
+        assert_eq!(previous.services[0].balance, Some(0.0));
+        assert_eq!(previous.services[1].balance, None);
+        assert_eq!(
+            previous.summary.unwrap().valuation(),
+            Valuation::Priced(0.0)
+        );
+        assert_eq!(dashboard(source, &inventory, &rates, NOW).unwrap(), current);
+    }
+    assert_eq!(
+        (db.total_changes(), store.connection().total_changes()),
+        before
+    );
+}
+
+#[test]
+fn missing_history_unknown_money_and_known_partial_zero_are_distinct() {
+    let (_dir, db, store) = reopened(|db, store| {
+        seed_both(db, store, "anyone", NOW - DAY, 7.0, "ANYONE", Some(0.75));
+        seed_both(db, store, "anyone", NOW, 8.0, "ANYONE", None);
+        seed_both(db, store, "repocket", NOW, 0.0, "USD", None);
+    });
+    let rates = Rates::default();
+    for (source, empty) in [
+        (server(&db), Valuation::NoReadings),
+        (desktop(&store), Valuation::Priced(0.0)),
+    ] {
+        let first = dashboard(source, &[REPOCKET], &rates, NOW - 1).unwrap();
+        assert_eq!(first.services[0].balance, None);
+        assert_eq!(first.summary.unwrap().valuation(), empty);
+
+        // Yesterday's price cannot fill today's gap.
+        let token = dashboard(source, &[TOKEN], &rates, NOW).unwrap();
+        assert_eq!(token.services[0].balance, Some(8.0));
+        let summary = token.summary.unwrap();
+        assert_eq!(summary.valuation(), Valuation::Unpriced);
+        assert_eq!(summary.total, None);
+        assert_eq!(summary.total_known, Some(false));
+        assert_eq!(summary.unpriced_platforms, ["anyone"]);
+
+        let both = dashboard(source, &[TOKEN, REPOCKET], &rates, NOW).unwrap();
+        let summary = both.summary.unwrap();
+        assert_eq!(summary.valuation(), Valuation::Partial(0.0));
+        assert_eq!(summary.unpriced_platforms, ["anyone"]);
+    }
+}
+
+#[test]
+fn current_unit_recorded_fallback_and_display_conversion_follow_host_policy() {
+    let (_dir, db, store) = reopened(|db, store| {
+        seed_both(db, store, "anyone", NOW - DAY, 12.0, "USD", None);
+        seed_both(db, store, "anyone", NOW, 8.0, "ANYONE", Some(0.25));
+    });
+    let mut rates = Rates::default();
+    let read = |source, rates: &Rates| {
+        let result = dashboard(source, &[TOKEN], rates, NOW).unwrap();
+        assert_eq!(result.services.len(), 1);
+        assert_eq!(result.services[0].unit(), "ANYONE");
+        result.summary.unwrap()
+    };
+    let fallback = read(server(&db), &rates);
+    assert_eq!(fallback.valuation(), Valuation::Partial(2.0));
+    assert!(fallback.rates_stale);
+    assert_eq!(
+        read(desktop(&store), &rates).valuation(),
+        Valuation::Unpriced
+    );
+
+    rates.crypto_usd.insert("ANYONE".into(), 0.5);
+    rates.fiat.insert("EUR".into(), 0.875);
+    assert_eq!(
+        read(server(&db), &rates).valuation(),
+        Valuation::Priced(4.0)
+    );
+    let converted = read(
+        Database::Desktop {
+            store: &store,
+            display: "EUR",
+            updated: Some(NOW - 1801),
+        },
+        &rates,
+    );
+    assert_eq!(converted.currency(), "EUR");
+    assert_eq!(converted.valuation(), Valuation::Partial(3.5));
+}
+
+#[test]
+fn legacy_sources_and_failed_attempts_do_not_add_extra_holdings() {
+    let (_dir, db, store) = reopened(|db, store| {
+        seed_both(db, store, "repocket", NOW - 5, 3.0, "USD", None);
+        seed_both(db, store, "repocket", NOW - 2, 4.0, "USD", None);
+        let other = Stream::new("repocket", "other", None).unwrap();
+        write_server(db, &other, &observation(20.0, "USD"), NOW - 1, None).unwrap();
+        store
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, balance, currency, error, created_at)
+                     VALUES ('repocket', 0, 'USD', 'failed', '2024-12-31T23:59:59Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    });
+    for source in [server(&db), desktop(&store)] {
+        let result = dashboard(source, &[REPOCKET], &Rates::default(), NOW).unwrap();
+        assert_eq!(result.services.len(), 1);
+        assert_eq!(result.services[0].balance, Some(4.0));
+        assert_eq!(result.summary.unwrap().valuation(), Valuation::Priced(4.0));
+    }
+}
+
+#[test]
+fn mismatched_schema_and_ambiguous_inventory_fail_explicitly() {
+    let (_dir, db, store) = reopened(|_, _| {});
+    let rates = Rates::default();
+    assert!(matches!(
+        dashboard(server(store.connection()), &[REPOCKET], &rates, NOW),
+        Err(Error::Readings(
+            cashpilot_readings::Error::UnsupportedSchema
+        ))
+    ));
+    for invalid in [REPOCKET, Service { slug: " ", ..TOKEN }] {
+        assert!(matches!(
+            dashboard(server(&db), &[REPOCKET, invalid], &rates, NOW),
+            Err(Error::InvalidInventory)
+        ));
+    }
+}

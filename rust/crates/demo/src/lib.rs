@@ -2,21 +2,39 @@
 #![cfg(not(target_family = "wasm"))]
 
 use cashpilot_collectors::{Context, Input, Output, Response, parse};
-use cashpilot_dashboard::{Dashboard, NativeRow, Status};
-use cashpilot_earnings::{Ledger, Reading, Stream};
-use cashpilot_pricing::{Host, Rates};
-use cashpilot_readings::{DESKTOP_SOURCE, load_desktop, load_server, write_desktop, write_server};
+use cashpilot_dashboard::{Dashboard, Status};
+use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
+use cashpilot_earnings::Stream;
+use cashpilot_pricing::Rates;
+use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
 use cashpilot_store_desktop::Store;
 use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
 use tempfile::{Builder, TempDir};
 
 const DAY: i64 = 86_400;
 const REPOCKET: &str = include_str!("../../../compat/collectors/fixtures/repocket.json");
 const GRASS: &str = include_str!("../../../compat/collectors/fixtures/grass.json");
+
+const INVENTORY: [Service<'static>; 3] = [
+    Service {
+        slug: "repocket",
+        name: "Repocket",
+        status: Status::Unknown,
+    },
+    Service {
+        slug: "grass",
+        name: "Grass",
+        status: Status::Unknown,
+    },
+    Service {
+        slug: "packetstream",
+        name: "PacketStream",
+        status: Status::Unknown,
+    },
+];
 
 fn scratch() -> Result<TempDir, &'static str> {
     let mut builder = Builder::new();
@@ -94,7 +112,9 @@ fn replay(
     Ok(())
 }
 
-fn server_readings() -> Result<Vec<(Stream, Reading)>, &'static str> {
+fn with_server<T>(
+    read: impl FnOnce(Database<'_>) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
     let dir = scratch()?;
     let path = dir.path().join("server.db");
     migrate(&path, SkipForCompatibility).map_err(|_| "cannot migrate server demo")?;
@@ -104,11 +124,18 @@ fn server_readings() -> Result<Vec<(Stream, Reading)>, &'static str> {
     })?;
     db.close().map_err(|_| "cannot close server demo")?;
 
-    let db = Connection::open(path).map_err(|_| "cannot reopen server demo")?;
-    load_server(&db).map_err(|_| "cannot load server demo")
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| "cannot reopen server demo")?;
+    read(Database::Server {
+        db: &db,
+        fiat_updated: Some(DAY),
+        crypto_updated: Some(DAY),
+    })
 }
 
-fn desktop_readings() -> Result<Vec<(Stream, Reading)>, &'static str> {
+fn with_desktop<T>(
+    read: impl FnOnce(Database<'_>) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
     let dir = scratch()?;
     // Store::open migrates the Desktop schema before accepting writes.
     let mut store = Store::open(dir.path()).map_err(|_| "cannot initialize desktop demo")?;
@@ -118,64 +145,60 @@ fn desktop_readings() -> Result<Vec<(Stream, Reading)>, &'static str> {
     store.close().map_err(|_| "cannot close desktop demo")?;
 
     let store = Store::open(dir.path()).map_err(|_| "cannot reopen desktop demo")?;
-    load_desktop(&store).map_err(|_| "cannot load desktop demo")
+    store
+        .connection()
+        .execute_batch("PRAGMA query_only = ON")
+        .map_err(|_| "cannot make desktop demo read-only")?;
+    read(Database::Desktop {
+        store: &store,
+        display: "USD",
+        updated: Some(DAY),
+    })
 }
 
-fn dashboard(rows: Vec<(Stream, Reading)>, host: Host<'_>) -> Result<Dashboard, &'static str> {
-    let mut ledger = Ledger::default();
-    for (stream, reading) in rows {
-        ledger
-            .upsert(&stream, reading)
-            .map_err(|_| "invalid demo reading")?;
-    }
-    let repocket = ledger.report("repocket", 1);
-    let grass = ledger.report("grass", 1);
-    let packetstream = ledger.report("packetstream", 1);
+fn demo_dashboard(database: Database<'_>) -> Result<Dashboard, &'static str> {
+    let data =
+        dashboard(database, &INVENTORY, &Rates::default(), DAY).map_err(|err| match err {
+            Error::InvalidInventory => "invalid demo inventory",
+            Error::Ledger(_) => "invalid demo reading",
+            Error::Readings(_) => match database {
+                Database::Server { .. } => "cannot load server demo",
+                Database::Desktop { .. } => "cannot load desktop demo",
+            },
+        })?;
 
-    // Repocket is the only source of current USD. Grass points have no price.
-    repocket
-        .latest(Some("USD"))
-        .ok_or("missing demo USD balance")?;
-    grass.latest(Some("GRASS")).ok_or("missing demo points")?;
-    let mut services = NativeRow::from_report("Repocket", Status::Unknown, &repocket);
-    services.extend(NativeRow::from_report("Grass", Status::Unknown, &grass));
-    services.extend(NativeRow::from_report(
-        "PacketStream",
-        Status::Unknown,
-        &packetstream,
-    ));
-    let reports = BTreeMap::from([
-        ("repocket", &repocket),
-        ("grass", &grass),
-        ("packetstream", &packetstream),
-    ]);
-    Ok(Dashboard {
-        summary: Some(Rates::default().summary(&reports, host, DAY)),
-        services,
-    })
+    // An absent service still produces a row. Require both fixture readings,
+    // while leaving PacketStream intentionally unknown.
+    let measured = |name: &str, unit: &str| {
+        data.services.iter().any(|row| {
+            row.name == name && row.currency.as_deref() == Some(unit) && row.balance.is_some()
+        })
+    };
+    if !measured("Repocket", "USD") {
+        return Err("missing demo USD balance");
+    }
+    if !measured("Grass", "GRASS") {
+        return Err("missing demo points");
+    }
+    Ok(data)
 }
 
 /// Replay the bundled examples through a fresh server database.
 pub fn server_dashboard() -> Result<Dashboard, &'static str> {
-    dashboard(
-        server_readings()?,
-        Host::Server {
-            fiat_updated: Some(DAY),
-            crypto_updated: Some(DAY),
-            recorded_usd: &BTreeMap::new(),
-        },
-    )
+    with_server(demo_dashboard)
 }
 
 /// Replay the bundled examples through a fresh Desktop database.
 pub fn desktop_dashboard() -> Result<Dashboard, &'static str> {
-    dashboard(
-        desktop_readings()?,
-        Host::Desktop {
-            updated: Some(DAY),
-            display: "USD",
-        },
-    )
+    with_desktop(demo_dashboard)
+}
+
+#[cfg(test)]
+fn both_stores<T>(read: impl Fn(Database<'_>) -> T) -> [T; 2] {
+    [
+        with_server(|db| Ok(read(db))).unwrap(),
+        with_desktop(|db| Ok(read(db))).unwrap(),
+    ]
 }
 
 #[cfg(test)]
@@ -185,13 +208,30 @@ mod tests {
 
     #[test]
     fn both_stores_preserve_the_zero_before_the_current_balance() {
-        for rows in [server_readings().unwrap(), desktop_readings().unwrap()] {
-            let history: Vec<_> = rows
-                .iter()
-                .filter(|(stream, _)| stream.platform() == "repocket")
-                .map(|(_, reading)| (reading.day, reading.balance))
-                .collect();
-            assert_eq!(history, [(0, 0.0), (1, 6.25)]);
+        for previous in
+            both_stores(|db| dashboard(db, &INVENTORY, &Rates::default(), DAY - 1).unwrap())
+        {
+            assert_eq!(previous.services[0].balance, Some(0.0));
+            assert_eq!(previous.services[0].currency.as_deref(), Some("USD"));
+            assert_eq!(previous.services[1].balance, None);
+            assert_eq!(previous.services[2].balance, None);
+            assert_eq!(
+                previous.summary.unwrap().valuation(),
+                Valuation::Priced(0.0)
+            );
+        }
+    }
+
+    #[test]
+    fn grass_stays_native_even_with_a_spurious_quote() {
+        let mut rates = Rates::default();
+        rates.crypto_usd.insert("GRASS".into(), 10.0);
+        for data in both_stores(|db| dashboard(db, &INVENTORY, &rates, DAY).unwrap()) {
+            assert_eq!(data.services[1].balance, Some(420.0));
+            assert_eq!(data.services[1].currency.as_deref(), Some("GRASS"));
+            let summary = data.summary.unwrap();
+            assert_eq!(summary.valuation(), Valuation::Priced(6.25));
+            assert!(summary.unpriced_platforms.is_empty());
         }
     }
 
