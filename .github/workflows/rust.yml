@@ -436,6 +436,14 @@ jobs:
           cargo build --locked -p cashpilot-desktop-account-replay
           python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
 
+      - name: Compare pool holdings and income downloads with Desktop
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          cargo build --locked -p cashpilot-desktop-pools-replay
+          python3 -IB compat/desktop-pools/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-pools-replay
+
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 15
