@@ -1,0 +1,50 @@
+{
+  "productName": "CashPilotClub Desktop",
+  "mainBinaryName": "CashPilot Desktop",
+  "identifier": "com.wails.cashpilot-desktop",
+  "build": {
+    "features": ["gui"],
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "CashPilotClub Desktop",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 640,
+        "center": true,
+        "incognito": true,
+        "theme": "Dark",
+        "backgroundColor": "#06060f"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'",
+      "capabilities": [
+        {
+          "identifier": "main-window",
+          "windows": ["main"],
+          "local": true,
+          "permissions": ["desktop-local", "core:event:allow-listen", "core:event:allow-unlisten"]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "createUpdaterArtifacts": false,
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser" },
+      "webviewInstallMode": { "type": "skip" }
+    }
+  }
+}
