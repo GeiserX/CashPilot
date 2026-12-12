@@ -48,6 +48,10 @@ impl State {
         }
     }
 
+    pub fn locale(&self) -> &'static str {
+        self.catalog.locale()
+    }
+
     fn busy(&self) -> bool {
         matches!(self.phase, Phase::Loading)
     }
@@ -76,14 +80,14 @@ impl State {
         &mut self,
         request: Request,
         native: Option<&str>,
-    ) -> Option<(&'static str, String)> {
+    ) -> Option<&'static str> {
         if !request.first() || !self.current(request) {
             return None;
         }
         if let Some(locale) = native.and_then(supported) {
             self.catalog = dashboard_catalog(locale);
         }
-        Some((self.catalog.locale(), self.label("dashboard.heading")))
+        Some(self.locale())
     }
 
     pub fn finish(&mut self, request: Request, result: Result<Dashboard, Failure>) {
@@ -195,10 +199,10 @@ mod tests {
         ] {
             let mut state = State::new("es");
             let initial = state.begin().unwrap();
-            let (locale, title) = state.select_locale(initial, native).unwrap();
+            let locale = state.select_locale(initial, native).unwrap();
             assert_eq!(locale, expected);
             assert_eq!(
-                title,
+                state.label("dashboard.heading"),
                 dashboard_catalog(expected)
                     .lookup("dashboard.heading")
                     .unwrap()
