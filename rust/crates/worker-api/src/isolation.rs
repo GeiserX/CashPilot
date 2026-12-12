@@ -7,10 +7,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use serde::{
-    Deserialize, Deserializer,
-    de::{IgnoredAny, MapAccess, Visitor},
-};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Fixture;
@@ -252,46 +249,198 @@ async fn enable(Extension(Fixture(fixture)): Extension<Fixture>, body: Bytes) ->
     )
 }
 
-// Consume only the required envelope fields. A derived struct by itself
-// would also accept a positional array in place of the nested object.
-#[derive(Deserialize)]
-struct TestEnvelope {
-    #[serde(default, deserialize_with = "proxy_shape")]
-    proxy: Option<ProxyShape>,
-}
-
-enum ProxyShape {
-    MissingKind,
-    InvalidKind,
-    Present,
-}
-
-fn proxy_shape<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ProxyShape>, D::Error> {
-    struct ProxyObject;
-    impl<'de> Visitor<'de> for ProxyObject {
-        type Value = ProxyShape;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a proxy object")
+// Where Python 3.13's json decoder reports the first syntax error, in
+// characters from the start of the body, or None for a document it accepts.
+// FastAPI uses that offset in its json_invalid location.
+fn json_error(text: &[char]) -> Option<usize> {
+    fn ws(s: &[char], mut i: usize) -> usize {
+        while matches!(s.get(i), Some(' ' | '\t' | '\n' | '\r')) {
+            i += 1;
         }
-
-        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-            let mut shape = ProxyShape::MissingKind;
-            while let Some(key) = map.next_key::<String>()? {
-                if key == "kind" {
-                    shape = if map.next_value::<Value>()?.is_string() {
-                        ProxyShape::Present
-                    } else {
-                        ProxyShape::InvalidKind
-                    };
-                } else {
-                    map.next_value::<IgnoredAny>()?;
-                }
+        i
+    }
+    fn digits(s: &[char], mut i: usize) -> usize {
+        while s.get(i).is_some_and(char::is_ascii_digit) {
+            i += 1;
+        }
+        i
+    }
+    // The end of the string whose opening quote is at `quote`.
+    fn string(s: &[char], quote: usize) -> Result<usize, usize> {
+        let mut i = quote + 1;
+        loop {
+            match s.get(i) {
+                None => return Err(quote),
+                Some('"') => return Ok(i + 1),
+                Some(c) if (*c as u32) < 0x20 => return Err(i),
+                Some('\\') => match s.get(i + 1) {
+                    None => return Err(quote),
+                    Some('"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') => i += 2,
+                    Some('u') => {
+                        let hex = |at: usize| s[at..at + 4].iter().all(char::is_ascii_hexdigit);
+                        if i + 6 > s.len() {
+                            return Err(i + 1);
+                        }
+                        if !hex(i + 2) {
+                            return Err(i + 1);
+                        }
+                        let unit = s[i + 2..i + 6].iter().collect::<String>();
+                        let high = u16::from_str_radix(&unit, 16)
+                            .is_ok_and(|u| (0xD800..0xDC00).contains(&u));
+                        i += 6;
+                        if high && i + 6 < s.len() && s[i] == '\\' && s[i + 1] == 'u' {
+                            if !hex(i + 2) {
+                                return Err(i + 1);
+                            }
+                            let unit = s[i + 2..i + 6].iter().collect::<String>();
+                            if u16::from_str_radix(&unit, 16)
+                                .is_ok_and(|u| (0xDC00..0xE000).contains(&u))
+                            {
+                                i += 6;
+                            }
+                        }
+                    }
+                    Some(_) => return Err(i),
+                },
+                Some(_) => i += 1,
             }
-            Ok(shape)
         }
     }
-    deserializer.deserialize_map(ProxyObject).map(Some)
+    fn value(s: &[char], i: usize, depth: usize) -> Result<usize, usize> {
+        let word = |w: &str| s[i..].iter().take(w.chars().count()).copied().eq(w.chars());
+        match s.get(i) {
+            Some('"') => string(s, i),
+            Some('{') if depth < 128 => object(s, i + 1, depth + 1),
+            Some('[') if depth < 128 => array(s, i + 1, depth + 1),
+            // Deeper than serde_json reads: the caller defers to it.
+            Some('{' | '[') => Err(usize::MAX),
+            Some('n') if word("null") => Ok(i + 4),
+            Some('t') if word("true") => Ok(i + 4),
+            Some('f') if word("false") => Ok(i + 5),
+            Some('N') if word("NaN") => Ok(i + 3),
+            Some('I') if word("Infinity") => Ok(i + 8),
+            Some('-') if word("-Infinity") => Ok(i + 9),
+            _ => {
+                let mut end = if s.get(i) == Some(&'-') { i + 1 } else { i };
+                end = match s.get(end) {
+                    Some('0') => end + 1,
+                    Some('1'..='9') => digits(s, end + 1),
+                    _ => return Err(i),
+                };
+                if s.get(end) == Some(&'.') && s.get(end + 1).is_some_and(char::is_ascii_digit) {
+                    end = digits(s, end + 1);
+                }
+                if matches!(s.get(end), Some('e' | 'E')) {
+                    let sign = usize::from(matches!(s.get(end + 1), Some('+' | '-')));
+                    let after = digits(s, end + 1 + sign);
+                    if after > end + 1 + sign {
+                        end = after;
+                    }
+                }
+                Ok(end)
+            }
+        }
+    }
+    fn object(s: &[char], i: usize, depth: usize) -> Result<usize, usize> {
+        let mut i = ws(s, i);
+        if s.get(i) == Some(&'}') {
+            return Ok(i + 1);
+        }
+        loop {
+            if s.get(i) != Some(&'"') {
+                return Err(i);
+            }
+            i = ws(s, string(s, i)?);
+            if s.get(i) != Some(&':') {
+                return Err(i);
+            }
+            i = ws(s, value(s, ws(s, i + 1), depth)?);
+            match s.get(i) {
+                Some('}') => return Ok(i + 1),
+                Some(',') => {}
+                _ => return Err(i),
+            }
+            let comma = i;
+            i = ws(s, i + 1);
+            if s.get(i) == Some(&'}') {
+                return Err(comma);
+            }
+        }
+    }
+    fn array(s: &[char], i: usize, depth: usize) -> Result<usize, usize> {
+        let mut i = ws(s, i);
+        if s.get(i) == Some(&']') {
+            return Ok(i + 1);
+        }
+        loop {
+            i = ws(s, value(s, i, depth)?);
+            match s.get(i) {
+                Some(']') => return Ok(i + 1),
+                Some(',') => {}
+                _ => return Err(i),
+            }
+            let comma = i;
+            i = ws(s, i + 1);
+            if s.get(i) == Some(&']') {
+                return Err(comma);
+            }
+        }
+    }
+    match value(text, ws(text, 0), 0) {
+        Err(usize::MAX) => None,
+        Err(at) => Some(at),
+        Ok(end) => Some(ws(text, end)).filter(|&at| at != text.len()),
+    }
+}
+
+// pydantic's lax checks of each ProxySpec field, in declaration order. A
+// rejected value is never echoed.
+fn proxy_errors(proxy: &serde_json::Map<String, Value>) -> Vec<Value> {
+    let mut errors = vec![];
+    let mut fail = |field: &str, kind: &str, message: &str| {
+        errors.push(json!({"loc":["body","proxy",field],"type":kind,"msg":message}));
+    };
+    const STRING: &str = "Input should be a valid string";
+    for field in [
+        "kind",
+        "host",
+        "port",
+        "username",
+        "password",
+        "auth_key",
+        "exit_node",
+        "login_server",
+        "wg_config",
+    ] {
+        let secret = matches!(field, "username" | "password" | "auth_key" | "wg_config");
+        match (field, proxy.get(field)) {
+            ("kind", None) => fail(field, "missing", "Field required"),
+            (_, None | Some(Value::String(_))) => {}
+            (_, Some(Value::Null)) if secret => {}
+            ("port", Some(Value::Bool(_))) => {}
+            ("port", Some(Value::Number(n))) => {
+                if n.as_f64().is_some_and(|f| f.fract() != 0.0) {
+                    fail(
+                        field,
+                        "int_from_float",
+                        "Input should be a valid integer, got a number with a fractional part",
+                    );
+                }
+            }
+            ("port", Some(_)) => fail(field, "int_type", "Input should be a valid integer"),
+            _ => fail(field, "string_type", STRING),
+        }
+        if let ("port", Some(Value::String(text))) = (field, proxy.get(field))
+            && crate::lifecycle::int_text(text).is_none()
+        {
+            fail(
+                field,
+                "int_parsing",
+                "Input should be a valid integer, unable to parse string as an integer",
+            );
+        }
+    }
+    errors
 }
 
 fn invalid(loc: Value, kind: &str, message: &str) -> Reply {
@@ -305,43 +454,53 @@ async fn proxy_test(Extension(Fixture(fixture)): Extension<Fixture>, body: Bytes
     if body.is_empty() || body.trim_ascii() == b"null" {
         return invalid(json!(["body"]), "missing", "Field required");
     }
-    let object = body.trim_ascii_start().starts_with(b"{");
-    let envelope = match serde_json::from_slice::<TestEnvelope>(&body) {
-        Ok(value) if object => value,
-        Err(err) if err.is_syntax() || err.is_eof() => {
-            let position = if err.is_eof() {
-                body.len()
-            } else {
-                err.column().saturating_sub(1)
-            };
-            return invalid(
-                json!(["body", position]),
-                "json_invalid",
-                "JSON decode error",
-            );
+    let json_invalid = |position: usize| {
+        invalid(
+            json!(["body", position]),
+            "json_invalid",
+            "JSON decode error",
+        )
+    };
+    if let Ok(text) = std::str::from_utf8(&body)
+        && let Some(position) = json_error(&text.chars().collect::<Vec<_>>())
+    {
+        return json_invalid(position);
+    }
+    let request = match serde_json::from_slice::<Value>(&body) {
+        Ok(request) => request,
+        // A document Python accepts that serde_json does not (NaN, an
+        // exponent past f64, a lone surrogate escape, deep nesting).
+        Err(err) => {
+            let line_start: usize = body
+                .split(|&b| b == b'\n')
+                .take(err.line().saturating_sub(1))
+                .map(|line| line.len() + 1)
+                .sum();
+            let at = (line_start + err.column().saturating_sub(1)).min(body.len());
+            return json_invalid(String::from_utf8_lossy(&body[..at]).chars().count());
         }
-        _ => {
+    };
+    let Some(request) = request.as_object() else {
+        return invalid(
+            json!(["body"]),
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+        );
+    };
+    let proxy = match request.get("proxy") {
+        None => return invalid(json!(["body", "proxy"]), "missing", "Field required"),
+        Some(Value::Object(proxy)) => proxy,
+        Some(_) => {
             return invalid(
-                if object {
-                    json!(["body", "proxy"])
-                } else {
-                    json!(["body"])
-                },
+                json!(["body", "proxy"]),
                 "model_attributes_type",
                 "Input should be a valid dictionary or object to extract fields from",
             );
         }
     };
-    let Some(proxy) = envelope.proxy else {
-        return invalid(json!(["body", "proxy"]), "missing", "Field required");
-    };
-    let kind_loc = json!(["body", "proxy", "kind"]);
-    match proxy {
-        ProxyShape::MissingKind => return invalid(kind_loc, "missing", "Field required"),
-        ProxyShape::InvalidKind => {
-            return invalid(kind_loc, "string_type", "Input should be a valid string");
-        }
-        ProxyShape::Present => {}
+    let errors = proxy_errors(proxy);
+    if !errors.is_empty() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, errors);
     }
     let observation = &fixture["isolation"]["proxy_test"];
     match observation["outcome"].as_str() {

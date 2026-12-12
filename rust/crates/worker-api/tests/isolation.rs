@@ -351,3 +351,40 @@ async fn proxy_requires_a_distinct_public_verdict() {
     assert_eq!(result["country"], "");
     assert_eq!(result["ms"], Value::Null);
 }
+
+// Recorded from the pinned worker (Python 3.13, pydantic 2.13.4): each raw
+// body with its 422 detail, or null where the worker accepted the request.
+// NaN, Infinity and 1e400 are left out: Python reads them, serde_json does not.
+#[tokio::test(flavor = "current_thread")]
+async fn proxy_bodies_match_the_recorded_python_validation() {
+    let cases: Vec<(String, Value)> =
+        serde_json::from_str(include_str!("proxy_test_oracle.json")).unwrap();
+    assert_eq!(cases.len(), 208);
+    let input = json!({"proxy_test":{"outcome":"distinct_public"}});
+    for (body, detail) in cases {
+        let expected = if detail.is_null() { 200 } else { 422 };
+        let result = send("POST", PROXY, input.clone(), &body, expected).await;
+        if !detail.is_null() {
+            assert_eq!(result, json!({"detail":detail}), "{body}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn proxy_json_syntax_precedes_shape_and_counts_characters() {
+    for (body, loc) in [
+        (r#"{"proxy":null,}"#, json!(["body", 13])),
+        ("{\n  \"a\": 1,\n}", json!(["body", 10])),
+        (r#"{"é": 1,}"#, json!(["body", 7])),
+        ("{\"a\":\"\u{1F600}\" x}", json!(["body", 9])),
+        (r#"{"a":"\u12"}"#, json!(["body", 7])),
+        (r#"{"a":"\q"}"#, json!(["body", 6])),
+        ("  ", json!(["body", 2])),
+    ] {
+        let result = send("POST", PROXY, json!({}), body, 422).await;
+        assert_eq!(result["detail"][0]["loc"], loc, "{body}");
+        assert_eq!(result["detail"][0]["type"], "json_invalid");
+    }
+    let result = send("POST", PROXY, json!({}), r#"{"proxy":null}"#, 422).await;
+    assert_eq!(result["detail"][0]["type"], "model_attributes_type");
+}

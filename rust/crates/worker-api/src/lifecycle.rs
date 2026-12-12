@@ -57,7 +57,10 @@ fn invalid(location: &str, key: &str, value: &str, kind: &str) -> Value {
     json!({"type":format!("{kind}_parsing"),"loc":[location,key],"msg":message,"input":value})
 }
 
-fn integer(raw: &str, location: &str, key: &str, errors: &mut Vec<Value>) -> i64 {
+/// pydantic's lax integer from a string: surrounding whitespace, an optional
+/// sign, ASCII digit groups joined by single underscores and an optional
+/// all-zero fraction. A value past i64 saturates for the callers' range checks.
+pub(crate) fn int_text(raw: &str) -> Option<i64> {
     let text = raw.trim();
     let whole = match text.split_once('.') {
         Some((whole, fraction)) if !fraction.is_empty() && fraction.bytes().all(|b| b == b'0') => {
@@ -65,17 +68,27 @@ fn integer(raw: &str, location: &str, key: &str, errors: &mut Vec<Value>) -> i64
         }
         _ => text,
     };
-    match whole.parse::<i64>() {
-        Ok(n) => n,
-        Err(e) => match e.kind() {
-            std::num::IntErrorKind::PosOverflow => i64::MAX,
-            std::num::IntErrorKind::NegOverflow => i64::MIN,
-            _ => {
-                errors.push(invalid(location, key, raw, "int"));
-                0
-            }
-        },
+    let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
+    if digits
+        .split('_')
+        .any(|group| group.is_empty() || !group.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
     }
+    let negative = whole.starts_with('-');
+    Some(match digits.replace('_', "").parse::<i64>() {
+        Ok(n) if negative => -n,
+        Ok(n) => n,
+        Err(_) if negative => i64::MIN,
+        Err(_) => i64::MAX,
+    })
+}
+
+fn integer(raw: &str, location: &str, key: &str, errors: &mut Vec<Value>) -> i64 {
+    int_text(raw).unwrap_or_else(|| {
+        errors.push(invalid(location, key, raw, "int"));
+        0
+    })
 }
 
 fn instance(n: i64, errors: Vec<Value>) -> Result<i64, Error> {
@@ -705,7 +718,8 @@ fn service_volumes<'a>(
         held.sort_by_key(|&v| v.name.as_str());
         for v in held {
             if volumes.iter().any(|m| m.name == v.name) {
-                if !blocked.iter().any(|(m, _, _)| m.name == v.name) {
+                // Another client's volume under the name is an ordinary mount.
+                if !v.replaced && !blocked.iter().any(|(m, _, _)| m.name == v.name) {
                     blocked.push((
                         v,
                         v.name.as_str(),
@@ -735,6 +749,11 @@ fn service_volumes<'a>(
     }
     check_critical(slug, request, &blocked)?;
     for v in volumes {
+        // An empty final stamp is a volume already gone: deleted, as NotFound.
+        if v.final_created.as_deref() == Some("") {
+            report.deleted.push(&v.name);
+            continue;
+        }
         let changed = blocked.iter().any(|(m, _, _)| {
             m.name == v.name && v.final_created.is_some() && v.final_created != m.created
         });
