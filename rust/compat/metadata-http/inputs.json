@@ -127,10 +127,26 @@
       "empty": {},
       "stale": {"initial": {"verified": false}},
       "named": {"initial": {"verified": true, "issued": "2024-06-09", "name": "  Sample   Club  "}},
-      "unnamed": {"initial": {"verified": true, "issued": "2024-02-29"}}
+      "unnamed": {"initial": {"verified": true, "issued": "2024-02-29"}},
+      "save-named": {
+        "candidate": {"verified": true, "issued": "2024-02-29", "name": "  Demo\t\u202e Café\u0000  "}
+      },
+      "replace-unnamed": {
+        "initial": {"verified": true, "issued": "2024-06-09", "name": "Sample Club"},
+        "candidate": {"verified": true, "issued": "2025-01-02"}
+      },
+      "replace-stale": {
+        "initial": {"verified": false},
+        "candidate": {"verified": true, "issued": "2025-04-30", "name": "Ω Public display name with more than sixty-four characters for truncation"}
+      },
+      "refused": {
+        "initial": {"verified": true, "issued": "2024-06-09", "name": "Sample Club"},
+        "candidate": {"verified": false}
+      }
     },
     "requests": {
       "read": ["GET", "/api/supporter-key"],
+      "save": ["PUT", "/api/supporter-key", {"key": true}],
       "invalid": ["PUT", "/api/supporter-key", {}],
       "blank": ["PUT", "/api/supporter-key"],
       "remove": ["DELETE", "/api/supporter-key"]
