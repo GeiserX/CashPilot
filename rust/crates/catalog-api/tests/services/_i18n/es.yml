@@ -1,0 +1,6 @@
+example.description:
+  text: Hola
+  source: "185f8db32271"
+example.short_description:
+  text: Obsolete
+  source: "000000000000"
