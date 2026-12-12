@@ -85,6 +85,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "demo_accounts",
             "demo_dashboard",
             "desktop_info",
             "desktop_locale",

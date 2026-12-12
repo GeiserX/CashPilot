@@ -1,0 +1,20 @@
+[package]
+name = "cashpilot-account-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ssr"]
+render = ["dep:cashpilot-i18n", "dep:leptos", "dep:serde_json"]
+hydrate = ["render", "leptos/hydrate"]
+ssr = ["render", "leptos/ssr"]
+csr = ["render", "leptos/csr"]
+
+[dependencies]
+cashpilot-i18n = { path = "../i18n", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+leptos = { version = "0.8", optional = true, default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"], optional = true }

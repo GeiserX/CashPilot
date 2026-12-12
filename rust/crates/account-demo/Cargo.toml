@@ -1,0 +1,22 @@
+[package]
+name = "cashpilot-account-demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-account-readings = { path = "../account-readings" }
+cashpilot-account-schema = { path = "../account-schema" }
+cashpilot-account-ui = { path = "../account-ui", default-features = false }
+cashpilot-account-workflow = { path = "../account-workflow" }
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-store-server = { path = "../store-server" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+tempfile = "3"
+
+[dev-dependencies]
+serde_json = "1"
+cashpilot-account-ui = { path = "../account-ui", features = ["ssr"] }
+cashpilot-i18n = { path = "../i18n" }
+leptos = { version = "0.8", default-features = false, features = ["ssr"] }

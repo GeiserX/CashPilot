@@ -1,9 +1,11 @@
 //! Local dashboard, setup and tray IPC. Ordinary browser builds never enter this module.
 use super::{
     Header,
-    desktop_pages::{Route, navigation},
+    desktop_accounts::{self, Request, Review},
+    desktop_pages::{Route, navigation, settings_navigation},
     desktop_state::{Failure, State},
 };
+use cashpilot_account_ui::Screen;
 use cashpilot_dashboard::Dashboard;
 use cashpilot_i18n::{direction, resolve_desktop};
 use cashpilot_pages_api::navigation::Page;
@@ -164,6 +166,31 @@ fn sync_tray_locale(locale: &str) {
     }
 }
 
+async fn account_screen(request: &Request) -> Option<Screen> {
+    let (core, invoke) = bridge().ok()?;
+    let args = JSON::parse(&request.arguments()).ok()?;
+    let promise = invoke
+        .call2(&core, &"demo_accounts".into(), &args)
+        .ok()?
+        .dyn_into::<Promise>()
+        .ok()?;
+    let payload = JsFuture::from(promise).await.ok()?;
+    let json = JSON::stringify(&payload).ok()?.as_string()?;
+    serde_json::from_str(&json).ok()
+}
+
+fn load_accounts(review: RwSignal<Review>, mut request: Request) {
+    spawn_local(async move {
+        loop {
+            let result = account_screen(&request).await;
+            let Some(next) = review.try_update(|s| s.finish(&request, result)).flatten() else {
+                break;
+            };
+            request = next;
+        }
+    });
+}
+
 async fn dashboard(command: &str) -> Result<Dashboard, Failure> {
     let payload = invoke_command(command).await?;
     let json = JSON::stringify(&payload)
@@ -229,40 +256,70 @@ fn follow_link(event: MouseEvent, route: RwSignal<Route>) {
     }
 }
 
+fn focus_screen() {
+    if let Some(screen) = document()
+        .get_element_by_id("cp-screen")
+        .and_then(|node| node.dyn_into::<HtmlElement>().ok())
+    {
+        let _ = screen.focus();
+    }
+}
+
 pub(super) fn app() -> impl IntoView {
     let state = RwSignal::new(State::new(webview_locale()));
     let route = RwSignal::new(Route::initial());
+    let review = RwSignal::new(Review::default());
+    let submit = move |generation, action| {
+        if route.try_get_untracked() == Some(Route::Accounts)
+            && let Some(request) = review
+                .try_update(|s| s.submit(generation, action))
+                .flatten()
+        {
+            // The activated control is about to be replaced with a new screen.
+            focus_screen();
+            load_accounts(review, request);
+        }
+    };
     // Dashboard completions must not reset a different page's local controls.
     let locale = Memo::new(move |_| state.with(State::locale));
     let heading = Memo::new(move |_| route.with(|r| r.heading(locale.get())));
     watch_setup_resume(route);
     load(state);
-    Effect::new(move |previous: Option<Page>| {
+    Effect::new(move |previous: Option<Route>| {
         let doc = document();
-        let page = route.with(|r| r.page);
+        let current = route.get();
         if let Some(root) = doc.document_element() {
             let _ = root.set_attribute("lang", locale.get());
             let _ = root.set_attribute("dir", direction(locale.get()));
         }
         doc.set_title(&format!("CashPilot · {}", heading.get()));
-        if page == Page::Catalog {
+        if current.page() == Some(Page::Catalog) {
             use_fragment_links();
         }
-        if previous.unwrap_or(Page::Dashboard) != page
-            && let Some(screen) = doc
-                .get_element_by_id("cp-screen")
-                .and_then(|node| node.dyn_into::<HtmlElement>().ok())
-        {
-            let _ = screen.focus();
+        let previous = previous.unwrap_or_else(Route::initial);
+        if previous != current {
+            if current == Route::Accounts {
+                if let Some(request) = review.try_update(Review::open).flatten() {
+                    load_accounts(review, request);
+                }
+            } else if previous == Route::Accounts {
+                review.update(Review::close);
+            }
+            focus_screen();
         }
-        page
+        current
     });
     view! {
         <Header/>
         {move || navigation(locale.get(), route)}
         <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
+            lang=move || route.with(|r| (*r == Route::Accounts).then_some("en"))
             on:click=move |event| follow_link(event, route)>
-            {move || route.with(|r| r.screen(locale.get(), state, move || load(state)))}
+            {move || settings_navigation(route)}
+            {move || match route.get() {
+                Route::Accounts => desktop_accounts::content(review, locale.get(), submit).into_any(),
+                owner => owner.screen(locale.get(), state, move || load(state)).into_any(),
+            }}
         </div>
     }
 }
