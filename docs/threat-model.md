@@ -141,6 +141,18 @@ We list the gaps so that you can decide with all the facts. The details are in [
 - `tests/test_setup_token.py`, `tests/test_cleartext_refusal.py`, `tests/test_custom_services.py`, `tests/test_secret_env.py` and `tests/test_image_updates.py` cover the other rows.
 - `tests/test_beads_batch_69.py` fails if the worker's volume and the UI's `/data` are merged.
 
+### Last verified by CI
+
+Each row below reads its date from `/verified.json`. CI writes that file each time it publishes this site from `main` (on every docs change and once a day), after it runs the control's tests. A control counts as verified only when every one of its tests ran and passed. If the file is missing, or a test failed or was skipped, the cell shows `not yet verified`.
+
+| Control | Tests run | Status |
+|---|---|---|
+| Socket proxy and no privileged mode | `tests/test_socket_proxy.py` (worker has no socket, proxy pinned and read-only, shipped policy, each policy check can fail), `tests/test_worker_api_coverage.py` (`test_privileged_rejected`) | <span data-verified-control="socket_proxy">not yet verified</span> |
+| LAN fence on new installs | `tests/test_lan_fence.py` (`TestTheRuleset`, `TestModes`, `TestDeploys`) | <span data-verified-control="lan_fence">not yet verified</span> |
+| Minimum capabilities and earner hardening | `tests/test_worker_resources.py` (`TestDeployRawHardening`, `TestCapabilitiesArePerSlug`, `TestPidsLimitParsing`) | <span data-verified-control="min_capabilities">not yet verified</span> |
+| Deployable catalogue images pinned by digest | `tests/test_catalog_image_pins.py`, `tests/test_main_deploy_routes.py` (dead and broken entries refused) | <span data-verified-control="digest_pinning">not yet verified</span> |
+| Logins encrypted at rest (Fernet) | `tests/test_secure_defaults.py` (`TestConfigCiphertext`), `tests/test_database.py`, `tests/test_deployed_spec.py`, `tests/test_beads_batch_20.py` (stored rows are ciphertext), `tests/test_encryption_key.py` (key handling) | <span data-verified-control="encrypted_logins">not yet verified</span> |
+
 To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md). Do not open a public issue.
 
 [compose-bind]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L42-L43
