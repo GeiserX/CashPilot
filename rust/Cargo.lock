@@ -1090,6 +1090,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-server-application"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-activity-api",
+ "cashpilot-catalog-api",
+ "cashpilot-fleet-summary-api",
+ "cashpilot-payout-registry-api",
+ "cashpilot-readings-api",
+ "cashpilot-updates-api",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-server-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-server-application",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [
@@ -1111,6 +1139,20 @@ name = "cashpilot-ui"
 version = "0.1.0"
 dependencies = [
  "leptos",
+]
+
+[[package]]
+name = "cashpilot-updates-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-contracts",
+ "cashpilot-worker-api",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
