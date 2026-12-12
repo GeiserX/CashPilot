@@ -8,13 +8,14 @@ publish.workspace = true
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json", "query"] }
 base64 = "0.22"
-cashpilot-collectors = { path = "../collectors" }
 cashpilot-health = { path = "../health" }
 http-body-util = "0.1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-time = { version = "0.3", features = ["parsing", "formatting"] }
 tokio = { version = "1", features = ["rt", "macros"] }
 tower = { version = "0.5", features = ["util"] }
+
+[dev-dependencies]
+cashpilot-collectors = { path = "../collectors" }
