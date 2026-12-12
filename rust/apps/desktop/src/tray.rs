@@ -1,3 +1,9 @@
+pub fn preferred_locale(locales: impl Iterator<Item = String>) -> &'static str {
+    let locales: Vec<_> = locales.collect();
+    let tags: Vec<_> = locales.iter().map(String::as_str).collect();
+    cashpilot_i18n::resolve_desktop("", &tags, &[])
+}
+
 // The two native menu messages in frontend/src/locales at 26eaf87a.
 // Only the tray needs to exist before the shared web client loads.
 pub fn labels(locale: &str) -> Option<(&'static str, &'static str)> {
@@ -68,6 +74,15 @@ pub fn labels(locale: &str) -> Option<(&'static str, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_preferences_return_canonical_codes_or_english() {
+        let resolve = |tags: &[&str]| preferred_locale(tags.iter().map(|tag| tag.to_string()));
+        assert_eq!(resolve(&[]), "en");
+        assert_eq!(resolve(&["C", "unsupported"]), "en");
+        assert_eq!(resolve(&["C", "pt_BR.UTF-8", "es"]), "pt-BR");
+        assert_eq!(resolve(&["zh-CN"]), "zh-Hans");
+    }
 
     #[test]
     fn all_picker_locales_have_both_menu_items() {
