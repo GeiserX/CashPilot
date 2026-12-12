@@ -1,5 +1,7 @@
 mod cli;
 #[cfg(feature = "gui")]
+mod dashboard;
+#[cfg(feature = "gui")]
 mod gui;
 #[cfg(any(feature = "gui", test))]
 mod tray;
