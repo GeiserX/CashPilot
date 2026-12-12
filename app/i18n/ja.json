@@ -11695,6 +11695,10 @@
     "text": "履歴を含める · 過去の合計も再計算します。",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "旧形式",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "1 アカウントとして集計",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "保存しました",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "選択した情報源の変更予定を上書きします。",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "適用期間",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "USD 収益から除外",
-    "source": "387f6b964888"
+    "text": "一部の金額に USD 換算レートがありません",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "このエンドポイントで最近失敗したため、間隔を空けています。",

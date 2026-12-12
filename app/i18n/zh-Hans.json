@@ -11695,6 +11695,10 @@
     "text": "包含历史记录 · 同时重新计算过去的总额。",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "旧版",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "算作一个账户",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "已保存",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "将替换所选来源的预定更改。",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "生效时间",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "未计入美元收益",
-    "source": "387f6b964888"
+    "text": "部分金额缺少美元汇率",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "此端点最近失败过，正在退避等待。",

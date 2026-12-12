@@ -11695,6 +11695,10 @@
     "text": "Включити історію · Перерахувати й попередні підсумки.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Старе джерело",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Рахувати як один запис",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Збережено",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Замінює заплановані зміни для вибраних джерел.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Період",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Не враховано в доходах у USD",
-    "source": "387f6b964888"
+    "text": "Для деяких сум немає курсу до USD",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Пауза після нещодавньої помилки цієї кінцевої точки.",

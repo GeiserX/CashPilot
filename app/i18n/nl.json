@@ -11695,6 +11695,10 @@
     "text": "Inclusief historie · Bereken eerdere totalen opnieuw.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Oud",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Als één rekening tellen",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Opgeslagen",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Vervangt geplande wijzigingen voor de gekozen bronnen.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Periode",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Uitgesloten van USD-inkomsten",
-    "source": "387f6b964888"
+    "text": "Voor sommige bedragen ontbreekt een USD-koers",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Even wachten na een recente fout van dit endpoint.",

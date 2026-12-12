@@ -39,7 +39,8 @@
   }
 
   function describe(account) {
-    return account.platform + ' · ' + account.source + ' · ' + (account.account_id || account.id);
+    return account.platform + ' · ' + account.source + ' · ' +
+      (account.account_id || t('mapping.legacy') + ' · ' + account.id);
   }
 
   function sourceRow(account) {
@@ -105,7 +106,12 @@
 
   function accrued(total) {
     const excluded = total.unpriced || [];
-    return amount(total.accrued_usd, 'USD') +
+    const native = total.accrued_native || {};
+    const values = [amount(total.accrued_usd, 'USD')];
+    for (const unit of Object.keys(native).sort()) {
+      if (unit !== 'USD') values.push(amount(native[unit], unit));
+    }
+    return values.join('\n') +
       (excluded.length ? '\n' + t('mapping.unpriced') + ' · ' + excluded.join(', ') : '');
   }
 
@@ -125,7 +131,8 @@
 
   const isDay = date => /^\d{4}-\d{2}-\d{2}$/.test(date);
   function show(data, chosen, scope) {
-    if (!data.token || !isDay(data.effective_date) || !Array.isArray(data.changes)) throw new Error();
+    if (typeof data.token !== 'string' || !data.token || !isDay(data.effective_date) ||
+        !Array.isArray(data.changes)) throw new Error();
     const rows = document.createDocumentFragment();
     rows.append(comparison(t('mapping.total'), data));
     for (const day of data.changes) {
@@ -137,6 +144,9 @@
     get('selection').textContent = chosen.map(describe).join(' + ');
     get('effective').textContent = (scope === 'history' ? t('mapping.history') : t('mapping.future')) +
       ' ' + t('mapping.effective') + ' ' + data.effective_date + ' UTC';
+    if (chosen.some(account => account.pending_date)) {
+      get('effective').textContent += ' ' + t('mapping.scheduled');
+    }
     status.textContent = '';
     review.hidden = false;
     get('action').focus();
@@ -176,6 +186,19 @@
     sources.querySelector('input').focus();
   });
 
+  async function refreshTotal() {
+    const total = document.getElementById('topbar-total');
+    if (!total) return;
+    // The header covers every provider, so the preview alone cannot update it.
+    total.textContent = '—';
+    try {
+      const data = await CP.api('/api/earnings/summary', { cache: 'no-store' });
+      if (Number.isFinite(data.total)) total.textContent = CP.formatCurrency(data.total);
+    } catch {
+      // Leave it unknown. The server has already confirmed the change.
+    }
+  }
+
   apply.addEventListener('click', async () => {
     if (!proposal) return;
     const body = { ...proposal, approve: true };
@@ -184,6 +207,7 @@
     try {
       const result = await request('/apply', body);
       if (result.ok !== true) throw new Error();
+      void refreshTotal();
       await load(true);
     } catch (error) {
       failed(error);

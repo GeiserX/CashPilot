@@ -11695,6 +11695,10 @@
     "text": "Geçmişi dahil et · Önceki toplamları da yeniden hesapla.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Eski",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Tek hesap olarak say",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Kaydedildi",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Seçili kaynakların planlanmış değişikliklerini değiştirir.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Dönem",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "USD kazancına dahil edilmeyenler",
-    "source": "387f6b964888"
+    "text": "Bazı tutarların USD kuru eksik",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Bu uç noktadaki yakın zamanlı bir hata nedeniyle bir süre bekleniyor.",

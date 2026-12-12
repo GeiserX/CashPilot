@@ -11695,6 +11695,10 @@
     "text": "इतिहास शामिल करें · पिछले योग भी दोबारा गणना करें।",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "पुराना",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "एक खाते के रूप में गिनें",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "सहेजा गया",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "चुने हुए स्रोतों के लिए निर्धारित बदलावों की जगह लेगा।",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "लागू करने का समय",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "USD कमाई में शामिल नहीं",
-    "source": "387f6b964888"
+    "text": "कुछ राशियों की USD दरें उपलब्ध नहीं हैं",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "इस एंडपॉइंट से हाल की एक विफलता के बाद कुछ देर रुका जा रहा है।",

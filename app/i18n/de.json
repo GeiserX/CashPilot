@@ -11695,6 +11695,10 @@
     "text": "Verlauf einbeziehen · Auch frühere Summen neu berechnen.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Altbestand",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Als ein Konto zählen",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Gespeichert",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Ersetzt geplante Änderungen für die gewählten Quellen.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Zeitraum",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Von USD-Einnahmen ausgeschlossen",
-    "source": "387f6b964888"
+    "text": "Für manche Beträge fehlt der USD-Kurs",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Pausiert nach einem kürzlichen Fehler dieses Endpunkts.",

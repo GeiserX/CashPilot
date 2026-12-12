@@ -11695,6 +11695,10 @@
     "text": "Uwzględnij historię · Przelicz także poprzednie sumy.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Starsze źródło",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Licz jako jedno konto",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Zapisano",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Zastępuje zaplanowane zmiany dla wybranych źródeł.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Okres",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Pominięto w zarobkach w USD",
-    "source": "387f6b964888"
+    "text": "Dla niektórych kwot brakuje kursu USD",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Wstrzymano próby po niedawnym błędzie tego punktu końcowego.",

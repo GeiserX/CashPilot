@@ -11695,6 +11695,10 @@
     "text": "Includi cronologia · Ricalcola anche i totali passati.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Precedente",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Conta come unico conto",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Salvato",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Sostituisce le modifiche programmate per le fonti selezionate.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Periodo",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Esclusi dai guadagni in USD",
-    "source": "387f6b964888"
+    "text": "Alcuni importi non hanno un tasso di cambio in USD",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Attesa prima di riprovare dopo un errore recente di questo endpoint.",
