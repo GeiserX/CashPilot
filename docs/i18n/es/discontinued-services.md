@@ -1,5 +1,5 @@
 ---
-source_hash: 8b82fc3cb2ac
+source_hash: 0fda676f24ba
 ---
 # Servicios descontinuados y rotos { #discontinued-and-broken-services }
 
@@ -25,8 +25,8 @@ Servicios que evaluamos pero que ya no están en el catálogo porque murieron, e
 
 ## Servicios rechazados { #refused-services }
 
-Servicios que la política de seguridad y monetización de CashPilot rechaza expresamente (por ejemplo, los modelos de monetización del ancho de banda solo mediante SDK).
+Servicios que la política de seguridad y monetización de CashPilotClub rechaza expresamente (por ejemplo, los modelos de monetización del ancho de banda solo mediante SDK).
 
 | Servicio | Estado | Motivo | Última comprobación |
 |---------|--------|--------|:------------:|
-| Cash Raven (Rayobyte) | Rechazado | Modelo de monetización solo mediante SDK, que CashPilot rechaza por diseño | nov. 2026 |
+| Cash Raven (Rayobyte) | Rechazado | Modelo de monetización solo mediante SDK, que CashPilotClub rechaza por diseño | nov. 2026 |

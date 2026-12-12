@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Boutiques d'applications { #app-stores }
 
-Vous pouvez installer CashPilot depuis la boutique d'applications de plusieurs systèmes de serveur domestique.
+Vous pouvez installer CashPilotClub depuis la boutique d'applications de plusieurs systèmes de serveur domestique.
 Les paquets dotés d’un worker local installent le tableau de bord (`drumsergio/cashpilot`) et le worker
 (`drumsergio/cashpilot-worker`), qui démarre et arrête les conteneurs
 des services. Les modèles Unraid et les paquets CasaOS et Runtipi installent aussi
@@ -114,13 +114,13 @@ Les modèles de https://github.com/GeiserX/CashPilot/tree/main/unraid fixent une
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot fait partie du train **community** de TrueNAS. Ouvrez Apps, puis Discover Apps,
+CashPilotClub fait partie du train **community** de TrueNAS. Ouvrez Apps, puis Discover Apps,
 et cherchez **CashPilot**.
 
 La définition de l'application est maintenue sur
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot et épingle
 un digest d'image exact. Les bots de TrueNAS la font passer aux nouvelles versions, elle peut donc avoir
-quelques versions de retard sur le CashPilot le plus récent.
+quelques versions de retard sur le CashPilotClub le plus récent.
 
 ## En attente de validation { #waiting-for-review }
 
@@ -147,7 +147,7 @@ plus à jour, importez à nouveau le fichier.
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Le paquet CashPilot pour Umbrel installe le tableau de bord via la passerelle d’applications d’Umbrel. Au premier lancement, utilisez le mot de passe affiché par Umbrel comme jeton de configuration de CashPilot. Choisissez votre propre mot de passe propriétaire. Pour exécuter des services, connectez depuis la page Parc un worker hébergé sur une autre machine Linux ou une machine virtuelle.
+Le paquet CashPilotClub pour Umbrel installe le tableau de bord via la passerelle d’applications d’Umbrel. Au premier lancement, utilisez le mot de passe affiché par Umbrel comme jeton de configuration de CashPilotClub. Choisissez votre propre mot de passe propriétaire. Pour exécuter des services, connectez depuis la page Parc un worker hébergé sur une autre machine Linux ou une machine virtuelle.
 
 ## Préparé, pas encore soumis { #prepared-not-yet-submitted }
 
@@ -159,7 +159,7 @@ mais pas encore dans la boutique d'applications Runtipi. Pour l'utiliser dès ma
 d'applications GeiserX dans Runtipi, sous **Settings**, **App stores** :
 https://github.com/GeiserX/runtipi-appstore
 
-Son application CashPilot installe le même proxy de socket. Elle conserve les noms de service
+Son application CashPilotClub installe le même proxy de socket. Elle conserve les noms de service
 et les dossiers de données de ses anciennes versions, de sorte qu'une mise à jour les remplace sur place.
 
 ## Autres systèmes { #other-systems }

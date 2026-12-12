@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # So funktioniert es { #how-it-works }
 
-CashPilot verwendet eine geteilte Architektur aus **UI + Worker**. Die UI berührt Docker nie -- alle Container-Operationen laufen über Worker. Diese Trennung ist ein Grundprinzip des Designs und ermöglicht die Verwaltung einer Flotte über mehrere Server.
+CashPilotClub verwendet eine geteilte Architektur aus **UI + Worker**. Die UI berührt Docker nie -- alle Container-Operationen laufen über Worker. Diese Trennung ist ein Grundprinzip des Designs und ermöglicht die Verwaltung einer Flotte über mehrere Server.
 
 ## Komponenten { #components }
 
 | Komponente | Image | Port | Docker-Zugriff | Zweck |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Nein | Web-Dashboard, Erfassung der Einnahmen, Dienstkatalog, Speicherung der Zugangsdaten, Zeitplanung |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Über `cashpilot-socket-proxy` | Lebenszyklus der Docker-Container, Zustandsmeldungen, Lebenszeichen an die UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Nein | Web-Dashboard, Erfassung der Einnahmen, Dienstkatalog, Speicherung der Zugangsdaten, Zeitplanung |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Über `cashpilot-socket-proxy` | Lebenszyklus der Docker-Container, Zustandsmeldungen, Lebenszeichen an die UI |
 
 Es gibt **keinen Standalone-Modus**. Jeder Server, auf dem Docker-Container laufen, braucht einen Worker. Die UI ist ein reines Dashboard mit Zeitplaner -- sie kann auf jedem Rechner laufen, auch auf einem ohne Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

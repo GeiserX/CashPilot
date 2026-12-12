@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Migrer depuis InternetIncome { #moving-from-internetincome }
 
-CashPilot peut lire le `properties.conf` d'InternetIncome, ainsi que les fichiers où il
+CashPilotClub peut lire le `properties.conf` d'InternetIncome, ainsi que les fichiers où il
 conserve vos identifiants d'appareils EarnApp et ProxyRack, et les reprendre. Vous vérifiez
-tout avant que CashPilot ne l'enregistre.
+tout avant que CashPilotClub ne l'enregistre.
 
 ## Avant de commencer { #before-you-start }
 
-Il vous faut le compte propriétaire de CashPilot et au moins un worker CashPilot.
+Il vous faut le compte propriétaire de CashPilotClub et au moins un worker CashPilotClub.
 
 Arrêtez InternetIncome sur une machine avant d'y déployer les mêmes services depuis
-CashPilot. Deux copies derrière une même connexion gagnent comme une seule, et un même identifiant d'appareil
+CashPilotClub. Deux copies derrière une même connexion gagnent comme une seule, et un même identifiant d'appareil
 ne doit pas tourner deux fois. Dans le dossier d'InternetIncome, exécutez :
 
 ```bash
@@ -35,7 +35,7 @@ Depuis le dossier d'InternetIncome :
 - `proxyrack.txt`, si vous faisiez tourner ProxyRack. Un UUID d'appareil par ligne
   ([lignes 817 à 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot prend le premier appareil de chaque fichier : celui que votre conteneur principal
+CashPilotClub prend le premier appareil de chaque fichier : celui que votre conteneur principal
 utilisait et celui que vous avez lié à votre compte. Les autres lignes appartenaient à des copies
 via proxy, et la page vous indique combien elle en a laissé de côté.
 
@@ -45,7 +45,7 @@ Une valeur entre guillemets simples est prise telle qu'elle est écrite, comme l
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf).
 Une valeur hors guillemets simples qui contient `$`, un accent grave, une espace ou
 un autre caractère que le shell modifierait n'est pas ce que le fichier affiche, donc
-CashPilot vous demande de la ressaisir plutôt que de lancer un shell pour le savoir.
+CashPilotClub vous demande de la ressaisir plutôt que de lancer un shell pour le savoir.
 
 ## Comment importer { #how-to-import }
 
@@ -60,7 +60,7 @@ CashPilot vous demande de la ressaisir plutôt que de lancer un shell pour le sa
 
 ## Ce qui est repris { #what-comes-over }
 
-| App InternetIncome | Clés lues | Service CashPilot | Ce qui est repris |
+| App InternetIncome | Clés lues | Service CashPilotClub | Ce qui est repris |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | clé d'API (ajoutez votre e-mail) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | jeton |
@@ -81,17 +81,17 @@ Ces apps sont listées mais pas reprises :
 
 | App InternetIncome | Pourquoi |
 |---|---|
-| `urnetwork` | InternetIncome utilise un jeton de session. CashPilot connecte URnetwork avec votre e-mail et votre mot de passe. |
-| `grass` | Grass fonctionne comme une extension de navigateur. CashPilot ne fait que le suivre, avec le jeton d'accès du tableau de bord de Grass. |
-| `titan`, `ebesucher`, `wipter` | CashPilot les suit, mais il n'y a pas de conteneur à déployer. |
+| `urnetwork` | InternetIncome utilise un jeton de session. CashPilotClub connecte URnetwork avec votre e-mail et votre mot de passe. |
+| `grass` | Grass fonctionne comme une extension de navigateur. CashPilotClub ne fait que le suivre, avec le jeton d'accès du tableau de bord de Grass. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub les suit, mais il n'y a pas de conteneur à déployer. |
 | `peer2profit` | Plus disponible. |
 
-Les réglages des apps que CashPilot n'a pas (antGain, Adnade et d'autres) sont
+Les réglages des apps que CashPilotClub n'a pas (antGain, Adnade et d'autres) sont
 listés par leur nom comme non lus.
 
 ## Ce qui n'est jamais repris { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot nomme chaque appareil d'après le worker sur lequel il tourne, pour que
+- **`DEVICE_NAME`.** CashPilotClub nomme chaque appareil d'après le worker sur lequel il tourne, pour que
   deux workers ne signalent jamais le même nom. Vos anciens appareils restent listés comme
   hors ligne dans le tableau de bord de chaque fournisseur jusqu'à ce que vous les y supprimiez.
 - **Les proxys** (`USE_PROXIES`, `proxies.txt`). Ajoutez chacun d'eux dans la section **Proxies** (Proxys)
@@ -108,13 +108,13 @@ listés par leur nom comme non lus.
 ## Suivi des gains { #earnings-tracking }
 
 Pour Honeygain, IPRoyal Pawns et Bitping, l'identifiant du conteneur est aussi celui du
-compte, donc CashPilot remplit également leurs identifiants de collecte des gains, sauf si vous
+compte, donc CashPilotClub remplit également leurs identifiants de collecte des gains, sauf si vous
 les avez déjà définis dans **Settings** (Paramètres). Pour tous les autres services, ajoutez l'identifiant de collecte des gains
 dans **Settings > Earnings collection** (Paramètres > Collecte des gains).
 
 ## Mysterium { #mysterium }
 
-L'import active Mysterium, mais CashPilot démarre un nouveau nœud avec une nouvelle
+L'import active Mysterium, mais CashPilotClub démarre un nouveau nœud avec une nouvelle
 identité. Le keystore de l'ancien nœud et tous les gains non réglés restent dans le dossier
 `mysterium-data` d'InternetIncome. Réglez-les d'abord, ou suivez le
 [guide Mysterium](../guides/mysterium.md) pour transférer l'identité.
@@ -123,7 +123,7 @@ identité. Le keystore de l'ancien nœud et tous les gains non réglés restent 
 
 - Rien dans les fichiers n'est exécuté ni développé, et aucune adresse qu'ils contiennent n'est consultée.
 - Les fichiers sont lus une fois et ne sont pas conservés. Ce que vous enregistrez est stocké chiffré, comme
-  tous les autres identifiants dans CashPilot.
+  tous les autres identifiants dans CashPilotClub.
 - Les secrets n'apparaissent sur la page que sous la forme **set** (défini).
 - Les imports enregistrés restent sur la page d'import jusqu'à ce que vous appuyiez sur **Forget** (Oublier), pour que vous puissiez
   les déployer plus tard sur d'autres workers.

@@ -1,17 +1,17 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # Paglipat mula sa CashFactory { #moving-from-cashfactory }
 
-Kayang basahin ng CashPilot ang `.env` ng CashFactory at ilipat ang iyong mga login sa serbisyo, kaya
-hindi mo na kailangang i-type muli ang mga ito. Sinusuri mo ang lahat bago ito i-save ng CashPilot.
+Kayang basahin ng CashPilotClub ang `.env` ng CashFactory at ilipat ang iyong mga login sa serbisyo, kaya
+hindi mo na kailangang i-type muli ang mga ito. Sinusuri mo ang lahat bago ito i-save ng CashPilotClub.
 
 ## Bago ka magsimula { #before-you-start }
 
-Kailangan mo ang account ng may-ari sa CashPilot at hindi bababa sa isang CashPilot worker.
+Kailangan mo ang account ng may-ari sa CashPilotClub at hindi bababa sa isang CashPilotClub worker.
 
 Ihinto ang CashFactory sa isang makina bago mo i-deploy doon ang parehong mga serbisyo mula sa
-CashPilot. Kumikita bilang isa ang dalawang kopya sa likod ng iisang koneksyon, at hindi dapat tumakbo nang dalawang beses ang parehong EarnApp
+CashPilotClub. Kumikita bilang isa ang dalawang kopya sa likod ng iisang koneksyon, at hindi dapat tumakbo nang dalawang beses ang parehong EarnApp
 device id. Patakbuhin ang `docker compose down` sa folder ng CashFactory.
 Ang
 [compose file](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml) nito
@@ -25,7 +25,7 @@ Gamitin ang `.env` file sa iyong folder ng CashFactory, ang pinunan mo mula sa
 [sample](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env).
 
 Binabasa ng Docker Compose ang file na iyon, at ine-expand nito ang `$` sa mga value na wala sa
-single quote. Ang ganoong value ay hindi ang ipinapakita ng file, kaya hinihiling ng CashPilot na
+single quote. Ang ganoong value ay hindi ang ipinapakita ng file, kaya hinihiling ng CashPilotClub na
 i-type mo itong muli sa halip na manghula.
 
 ## Paano mag-import { #how-to-import }
@@ -40,7 +40,7 @@ i-type mo itong muli sa halip na manghula.
 
 ## Ano ang nalilipat { #what-comes-over }
 
-| App sa CashFactory | Mga key na binabasa | Serbisyo sa CashPilot | Ano ang nalilipat |
+| App sa CashFactory | Mga key na binabasa | Serbisyo sa CashPilotClub | Ano ang nalilipat |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | device id, kaya patuloy na kumikita ang naka-link mong device |
 | `honeygain` | `HONEYGAIN_EMAIL`, `HONEYGAIN_PASSWD` | Honeygain | email, password |
@@ -59,19 +59,19 @@ talahanayan.
 
 ## Ano ang hindi kailanman nalilipat { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** Pinapangalanan ng CashPilot ang bawat device ayon sa worker na pinagtatakbuhan nito, kaya
+- **`DEVICE_NAME`.** Pinapangalanan ng CashPilotClub ang bawat device ayon sa worker na pinagtatakbuhan nito, kaya
   hindi kailanman nag-uulat ang dalawang worker ng parehong pangalan. Nananatiling nakalista bilang
   offline ang mga luma mong device sa dashboard ng bawat provider hanggang alisin mo sila roon.
 - **Bitping.** Itinatago ng CashFactory ang login ng Bitping sa isang Docker volume, hindi sa
   `.env`, kaya walang mababasa ang import at walang ipinapakitang row ng Bitping. I-type ang
   login sa deploy form ng Bitping.
-- **Portainer at Watchtower.** Pinamamahalaan at ina-update ng CashPilot ang sarili nitong mga
+- **Portainer at Watchtower.** Pinamamahalaan at ina-update ng CashPilotClub ang sarili nitong mga
   container.
 
 ## Pagsubaybay sa kita { #earnings-tracking }
 
 Para sa Honeygain at IPRoyal Pawns, ang login ng container ay siya ring login ng account,
-kaya pinupunan din ng CashPilot ang kanilang mga credential para sa kita, maliban kung naitakda mo na
+kaya pinupunan din ng CashPilotClub ang kanilang mga credential para sa kita, maliban kung naitakda mo na
 sila sa **Settings** (Mga setting). Para sa bawat ibang serbisyo, idagdag ang login para sa kita sa
 **Settings > Earnings collection** (Mga setting > Pagkolekta ng kita).
 
@@ -79,7 +79,7 @@ sila sa **Settings** (Mga setting). Para sa bawat ibang serbisyo, idagdag ang lo
 
 - Walang pinapatakbo o ine-expand sa file, at walang address dito na kinukuha.
 - Binabasa nang isang beses ang file at hindi itinatago. Naka-encrypt na iniimbak ang sine-save mo, gaya ng
-  bawat ibang credential sa CashPilot.
+  bawat ibang credential sa CashPilotClub.
 - Ipinapakita lang ang mga secret bilang **set** (nakatakda) sa pahina.
 - Nananatili ang mga naka-save na import sa pahina ng import hanggang pindutin mo ang **Forget** (Kalimutan), para
   mai-deploy mo sila sa mas maraming worker sa ibang pagkakataon.

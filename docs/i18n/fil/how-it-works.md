@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Paano ito gumagana { #how-it-works }
 
-Gumagamit ang CashPilot ng hinating arkitekturang **UI + Worker**. Hindi kailanman gumagalaw ang UI sa Docker -- dumadaan sa mga worker ang lahat ng operasyon sa container. Ang paghihiwalay na ito ay pangunahing prinsipyo ng disenyo at ito ang nagpapagana sa pamamahala ng fleet na may maraming server.
+Gumagamit ang CashPilotClub ng hinating arkitekturang **UI + Worker**. Hindi kailanman gumagalaw ang UI sa Docker -- dumadaan sa mga worker ang lahat ng operasyon sa container. Ang paghihiwalay na ito ay pangunahing prinsipyo ng disenyo at ito ang nagpapagana sa pamamahala ng fleet na may maraming server.
 
 ## Mga bahagi { #components }
 
 | Bahagi | Image | Port | Access sa Docker | Layunin |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Wala | Web dashboard, pagkolekta ng kita, katalogo ng serbisyo, pag-iimbak ng credential, pag-iskedyul |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Sa pamamagitan ng `cashpilot-socket-proxy` | Lifecycle ng Docker container, pag-uulat ng kalusugan, mga heartbeat sa UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Wala | Web dashboard, pagkolekta ng kita, katalogo ng serbisyo, pag-iimbak ng credential, pag-iskedyul |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Sa pamamagitan ng `cashpilot-socket-proxy` | Lifecycle ng Docker container, pag-uulat ng kalusugan, mga heartbeat sa UI |
 
 **Walang standalone mode**. Kailangan ng worker ang bawat server na nagpapatakbo ng mga Docker container. Purong dashboard/scheduler ang UI -- maaari itong tumakbo sa kahit anong makina, kasama ang walang Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 
