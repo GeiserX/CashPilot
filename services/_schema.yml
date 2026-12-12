@@ -604,6 +604,9 @@
 #   type: api | scrape | manual | auto
 #     - auto: earnings accrue/settle automatically; no active collection needed
 #   notes: "Implementation hints for the earnings collector" (for developers)
+#   account_setting_optional: true   (optional, defaults to false)
+#     Register a source account even when the collector is using its built-in
+#     default endpoint. A later explicit setting starts a fresh stream.
 #   accrual: pool   (optional)
 #     The balance this collector reads is credit a third party holds and may
 #     never pay (a pool's unpaid balance, immature rewards). Its increases are

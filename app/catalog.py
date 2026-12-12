@@ -671,6 +671,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         data.pop("daily_reward")
 
     collector = data.get("collector")
+    if isinstance(collector, dict) and not isinstance(collector.get("account_setting_optional", False), bool):
+        errors.append(f"{path.name}: collector.account_setting_optional must be a boolean")
     accrual = collector.get("accrual") if isinstance(collector, dict) else None
     if accrual is not None and (not isinstance(accrual, str) or accrual not in ACCRUAL_KINDS):
         # Fails closed: a typo must not quietly turn a pool's unpaid balance

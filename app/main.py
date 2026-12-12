@@ -2584,8 +2584,7 @@ async def _run_collection() -> None:
                 streams: dict[str, str | None] = {}
                 for c in collectors:
                     slug = getattr(c, "platform", "")
-                    setting = account_setting(slug)
-                    if setting and (setting in config or slug == "storj"):
+                    if setting := account_setting(slug, config):
                         streams[slug] = await database.collector_account(slug, setting, config.get(setting, ""))
                     if account_key := catalog.payout_account_key(slug):
                         account = await database.payout_account(account_key)

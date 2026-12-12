@@ -342,3 +342,20 @@ async def test_saving_the_same_token_keeps_the_stream(ledger):
     second = str(uuid4())
     await database.set_config(key, second)
     assert await database.collector_account("grass", key, second) != initial
+
+
+async def test_default_endpoint_uses_the_catalog_to_register_a_stream(ledger, monkeypatch):
+    from app import catalog
+    from app.collectors import account_setting
+
+    key = account_setting("storj", {})
+    assert key == "storj_api_url"
+    initial = await database.collector_account("storj", key, "")
+    assert initial and await database.collector_account("storj", key, "") == initial
+    await database.set_config(key, "http://node.example:14002")
+    assert await database.collector_account("storj", key, "http://node.example:14002") != initial
+
+    # Changing only the catalog declaration changes which defaults are eligible.
+    monkeypatch.setattr(catalog, "get_service", lambda slug: {"collector": {}})
+    assert account_setting("storj", {}) is None
+    assert account_setting("storj", {key: "http://node.example:14002"}) == key
