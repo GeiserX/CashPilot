@@ -271,12 +271,23 @@ def main():
     args.candidate = args.candidate.resolve(strict=True)
     verify(args.source)
     print(f"Checking Python {PIN} against {args.candidate}", flush=True)
-    total = reordered = 0
+    total = reordered = failures = 0
+    counts = {"unavailable": 4, "measured-zero": 4, "pricing": 5, "sources": 6, "windows": 21}
     for name, (requests, case) in fixtures():
+        if counts.pop(name, None) != len(requests):
+            raise SystemExit(f"Unexpected earnings scenario or request count for {name}")
         reference, candidate = replay(args, case)
         for (path, status), expected, actual in zip(requests.items(), reference, candidate, strict=True):
-            reordered += compare(name, path, status, expected, actual, args.strict_order)
             total += 1
+            try:
+                reordered += compare(name, path, status, expected, actual, args.strict_order)
+            except (AssertionError, KeyError, TypeError, ValueError, IndexError) as exc:
+                failures += 1
+                print(f"FAILED {name} GET {path}: {exc}", file=sys.stderr)
+    if counts:
+        raise SystemExit(f"Missing earnings scenarios: {sorted(counts)}")
+    if failures:
+        raise SystemExit(f"{failures} of {total} earnings requests failed")
     print(f"{total} GETs checked, {total - reordered} exact JSON matches, {reordered} SQL tie order differences.")
 
 
