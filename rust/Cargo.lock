@@ -594,6 +594,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-collector-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-device-shape"
 version = "0.1.0"
 dependencies = [
