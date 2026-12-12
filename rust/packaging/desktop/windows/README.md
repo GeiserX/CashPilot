@@ -1,0 +1,101 @@
+# Windows x64 portable desktop check
+
+Run [check.ps1](check.ps1) in a disposable GitHub-hosted Windows x64 job
+without secrets. Supply a trusted, already staged [GUI](../../../apps/desktop/README.md)
+under `GITHUB_WORKSPACE` or `RUNNER_TEMP` with no reparse points. The example
+uses the current workspace version. Supply the intended three-part version
+independently of the executable, stripping the leading `v` from a release tag.
+
+From the Rust workspace, the PowerShell 7 step is
+
+```yaml
+- name: Check Windows portable metadata
+  shell: pwsh
+  env:
+    DESKTOP_RUNNER: ${{ runner.environment }}
+  run: |
+    ./packaging/desktop/windows/check.ps1 -Candidate 'dist/CashPilot-Desktop-windows-amd64.exe' -ExpectedVersion '0.1.0'
+```
+
+Use `runs-on: windows-latest`. The script checks the CI and runner variables
+before inspecting files. These prevent accidental local use and depend on
+the job supplying the real runner context. The check is read-only. It
+leaves the supplied file in place and produces only a log message or a
+terminating error. It never starts the candidate or installer, accesses
+application state, installs dependencies, signs, uploads or publishes.
+
+## What passes
+
+- The exact portable filename, including case, and an AMD64 PE32+ executable
+  with a nonzero entry point, the Windows GUI subsystem and no DLL flag.
+- A version resource with `CashPilotClub Desktop` for both product name and
+  file description. File and product version strings must match the expected
+  version with an optional fourth `.0`. Both fixed versions must match with
+  a zero fourth component.
+- Embedded application manifest resource type 24, ID 1. Each numeric language
+  variant must have one execution level, `asInvoker` with `uiAccess="false"`.
+  The check reads XML from the PE resource tree with DTDs prohibited.
+  It limits the resource tree to 64 MiB and each manifest to 1 MiB.
+- The [Tauri configuration](../../../apps/desktop/tauri.conf.json) must
+  retain the product name, `CashPilot Desktop` binary stem, GUI feature and
+  `com.wails.cashpilot-desktop` identifier. The identifier check covers
+  source configuration only.
+
+These are acceptance requirements for the portable candidate. The legacy
+workflow checks elevation on the **installer**. It does not establish the
+portable manifest or version fields. A pass cannot establish provenance,
+embedded client behavior, WebView2 availability or successful startup.
+
+## Per-user installer contract
+
+The reference is CashPilot-Desktop at `26eaf87a`, specifically
+`.github/workflows/desktop-release.yml`, `build/windows/installer/project.nsi`,
+`uninstall.go` and `scripts/windows-installer-check.ps1`.
+
+- The release job copies `CashPilot Desktop.exe` to the portable filename
+  above. NSIS packages the same payload in `CashPilot-Desktop-setup.exe`,
+  published as `CashPilot-Desktop-windows-amd64-setup.exe`. When signing is
+  configured, the job signs the payload, rebuilds setup and signs setup.
+- Setup runs as the current user without requesting elevation, checks the
+  architecture and handles WebView2. The default destination is
+  `%LOCALAPPDATA%\Programs\CashPilot Desktop`. Installed and portable copies
+  share `%APPDATA%\CashPilot Desktop`. Upgrades stop only copies running
+  from the installed executable path and restart an existing
+  `\CashPilot\Helper` task.
+- Setup replaces old `CashPilot Desktop` shortcuts with `CashPilotClub Desktop`
+  shortcuts on the current user's desktop and Start menu. The 64-bit
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop`
+  entry records the display name, tag version, publisher `GeiserX`, location,
+  icon and quoted `uninstall.exe` command with `/S` for quiet removal.
+  There is no machine-wide entry.
+- Uninstall calls the installed executable with `--uninstall-cleanup` to stop
+  and remove the helper and clear the `!CashPilotResumeSetup` RunOnce value.
+  Default removal keeps earners and data. `/REMOVEEARNERS` adds
+  `--remove-earners` for Desktop-owned containers, preserving worker and
+  unrelated containers. `/DELETEDATA` adds `--delete-data` for settings,
+  stored app secrets and data. Either option removes native earners and
+  their firewall rules. Secure VM data stays.
+- On cleanup failure the uninstaller sets exit code 2 and continues removing
+  its files, both shortcut names and the user entry. It removes the install
+  directory only if empty. The installed WebView2 cache always goes and the
+  portable cache goes only with data deletion.
+
+## Rust gaps
+
+A plain Cargo build produces `cashpilot-desktop.exe`. The Tauri CLI uses
+`CashPilot Desktop.exe`. Neither name alone satisfies the staged asset
+contract. CI stages the Cargo output under the portable asset name.
+The [entry point](../../../apps/desktop/src/main.rs) selects the Windows
+GUI subsystem only with the `gui` feature. The [application manifest](../../../apps/desktop/windows-app-manifest.xml)
+keeps the Tauri common controls dependency and explicitly requests the
+launching user's privileges with UI access disabled. The optional `CASHPILOT_BUILD_TAG` reported by the app
+does not by itself stamp PE version resources.
+
+Bundling and updater artifacts are disabled. NSIS `currentUser` is a
+configuration preference only. WebView2 installation is set to `skip`,
+so a runtime must already exist. The demo has no installed-state migration,
+helper or uninstall implementation. The [CLI](../../../apps/desktop/src/cli.rs)
+rejects daemon and cleanup modes with exit 2. Resume opens the service picker.
+No setup asset, upgrade, silent install or either legacy uninstall round
+is validated here. The legacy check changes the profile, scheduled tasks,
+Docker and firewall and is outside this portable check.
