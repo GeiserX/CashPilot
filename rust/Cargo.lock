@@ -992,6 +992,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-metadata-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-compose-api",
+ "cashpilot-enrollment-api",
+ "cashpilot-identity-metadata-api",
+ "cashpilot-proxy-directory-api",
+ "cashpilot-score-history-api",
+ "cashpilot-supporter-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-metrics-api"
 version = "0.1.0"
 dependencies = [
@@ -1195,6 +1212,19 @@ dependencies = [
  "cashpilot-dashboard",
  "cashpilot-earnings",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-proxy-directory-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -1503,6 +1533,7 @@ dependencies = [
  "cashpilot-fleet",
  "cashpilot-fleet-summary-api",
  "cashpilot-updates-api",
+ "cashpilot-worker-api",
  "chrono",
  "serde",
  "serde_json",

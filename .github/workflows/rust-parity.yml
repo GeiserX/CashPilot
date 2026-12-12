@@ -34,25 +34,31 @@ jobs:
         run: |
           python3 -m pip install uv
           uv sync --frozen --project ../reference --python 3.13 --no-install-project
+      - name: Compile the three replay clients with the same application features
+        id: shared
+        run: |
+          cargo build --locked -p cashpilot-control-replay -p cashpilot-server-http-replay -p cashpilot-settings-replay
       - name: Compare control routes
         run: |
-          cargo build --locked -p cashpilot-control-replay
           ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --suite all
       - name: Compare six service groups
-        if: "!cancelled() && steps.reference.outcome == 'success'"
+        if: "!cancelled() && steps.shared.outcome == 'success'"
         run: |
-          cargo build --locked -p cashpilot-server-http-replay
           ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --suite all
       - name: Compare settings
-        if: "!cancelled() && steps.reference.outcome == 'success'"
+        if: "!cancelled() && steps.shared.outcome == 'success'"
         run: |
-          cargo build --locked -p cashpilot-settings-replay
           ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay
       - name: Compare worker status, media types and bodies
         if: "!cancelled() && steps.reference.outcome == 'success'"
         run: |
           cargo build --locked -p cashpilot-worker-api --example replay
           ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
+      - name: Compare public metadata
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-metadata-replay
+          ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all
       - name: Compare heartbeat
         if: "!cancelled() && steps.reference.outcome == 'success'"
         run: |
