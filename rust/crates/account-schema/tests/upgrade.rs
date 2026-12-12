@@ -132,7 +132,7 @@ fn candidate_columns_keys_and_triggers_match_the_upgrade_layout() {
             "SELECT group_concat(name ORDER BY name) FROM sqlite_schema
          WHERE type='trigger' AND tbl_name IN ('config','collector_accounts','earnings')"
         ),
-        "register_earning_account,retire_collector,rotate_collector_delete,rotate_collector_insert,rotate_collector_update"
+        "register_earning_account,retire_collector,rotate_collector_DELETE,rotate_collector_UPDATE,rotate_collector_insert"
     );
 }
 
