@@ -45,15 +45,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let response = app.clone().oneshot(request.body(body)?).await?;
         let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.to_str().map(str::to_owned))
+            .transpose()?;
         let bytes = response.into_body().collect().await?.to_bytes();
         let body = if bytes.is_empty() {
             Value::Null
-        } else if let Ok(value) = serde_json::from_slice(&bytes) {
-            value
+        } else if content_type
+            .as_deref()
+            .is_some_and(|value| value.starts_with("application/json"))
+        {
+            serde_json::from_slice(&bytes)?
         } else {
             Value::String(std::str::from_utf8(&bytes)?.to_owned())
         };
-        replies.push(json!({ "status": status, "body": body }));
+        replies.push(json!({ "status": status, "content_type": content_type, "body": body }));
     }
     serde_json::to_writer(io::stdout().lock(), &replies)?;
     Ok(())
