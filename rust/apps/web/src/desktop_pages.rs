@@ -47,6 +47,22 @@ impl Route {
         }
     }
 
+    pub fn resume_setup(route: RwSignal<Self>) {
+        if let Some(page) = Role::Owner.navigation().add_service {
+            Self::navigate(route, page);
+        }
+    }
+
+    fn navigate(route: RwSignal<Self>, page: Page) {
+        // Even writing an identical route remounts the shared checkbox form.
+        if route.try_with_untracked(|current| current.page != page) == Some(true) {
+            route.set(Self {
+                page,
+                service: None,
+            });
+        }
+    }
+
     // Only accept the sibling component's exact link format and a selectable
     // fixture row. No path, service or query is ever sent to the host.
     pub fn setup_link(href: &str) -> Option<Self> {
@@ -134,11 +150,7 @@ pub(super) fn navigation(locale: &'static str, route: RwSignal<Route>) -> impl I
             let current = move || route.with(|r| (r.page == page).then_some("page"));
             view! {
                 <button type="button" aria-controls="cp-screen" aria-current=current
-                    on:click=move |_| {
-                        if route.with_untracked(|r| r.page != page) {
-                            route.set(Route { page, service: None });
-                        }
-                    }>
+                    on:click=move |_| Route::navigate(route, page)>
                     {labels.lookup(key).unwrap().to_owned()}
                 </button>
             }
@@ -296,6 +308,54 @@ mod tests {
                 "/settings",
             ] {
                 assert!(Route::setup_link(invalid).is_none());
+            }
+        });
+    }
+
+    #[test]
+    fn resume_opens_the_owner_setup_form_without_a_service() {
+        Owner::new().with(|| {
+            let route = RwSignal::new(Route::initial());
+            let state = RwSignal::new(State::new("es"));
+            for start in [Page::Dashboard, Page::Catalog, Page::Settings] {
+                route.set(page(start));
+                Route::resume_setup(route);
+                let setup = route.get_untracked();
+                assert_eq!(setup, page(Page::Setup));
+                let html = setup.screen("es", state, || {}).to_html();
+                assert!(html.contains(&setup.heading("es")));
+                assert!(html.contains(r#"type="checkbox""#));
+                let nav = navigation("es", route).to_html();
+                let active = nav
+                    .split("<button ")
+                    .skip(1)
+                    .find(|button| button.contains(r#"aria-current="page""#))
+                    .unwrap();
+                assert!(active.contains("Añadir servicio"));
+            }
+        });
+    }
+
+    #[test]
+    fn repeated_resume_does_not_invalidate_the_mounted_setup_form() {
+        Owner::new().with(|| {
+            for setup in [
+                page(Page::Setup),
+                Route::setup_link("#/setup?service=sample-compute").unwrap(),
+            ] {
+                let route = RwSignal::new(setup.clone());
+                // Count route invalidations, including writes of the same value.
+                let renders = Memo::new(move |previous: Option<&usize>| {
+                    route.track();
+                    previous.copied().unwrap_or_default() + 1
+                });
+                assert_eq!(renders.get_untracked(), 1);
+                Route::resume_setup(route);
+                Route::resume_setup(route);
+                assert_eq!(route.get_untracked(), setup);
+                assert_eq!(renders.get_untracked(), 1);
+                Route::navigate(route, Page::Fleet);
+                assert_eq!(renders.get_untracked(), 2);
             }
         });
     }

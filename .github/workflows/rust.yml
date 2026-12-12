@@ -332,6 +332,10 @@ jobs:
 
   desktop:
     runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -348,6 +352,9 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui
+      - name: Verify the unsigned native bundle and localized archive
+        run: python3 -IB packaging/desktop/macos/check.py target/debug/cashpilot-desktop
+
   upgrades:
     runs-on: ubuntu-latest
     timeout-minutes: 25
