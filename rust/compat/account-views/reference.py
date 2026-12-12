@@ -29,6 +29,10 @@ async def observe(case, paths):
             config[f"{HISTORY['PLATFORM']}_signup_bonus"] = "2"
             for source, rate in (("server", 2), ("desktop", 4)):
                 await HISTORY["insert"](0, 0, source, currency="XMR", fx_rate_usd=rate)
+        elif case == "partial-bonus":
+            config[f"{HISTORY['PLATFORM']}_signup_bonus"] = "4"
+            await HISTORY["insert"](0, 10, "server", currency="MYST", fx_rate_usd=0.1)
+            await HISTORY["insert"](0, 10, "desktop", currency="MYST")
         elif case == "window":
             await HISTORY["seed"](db, "linked")
             # Keep both sides of the inclusive week cutoff, with no extra gains.

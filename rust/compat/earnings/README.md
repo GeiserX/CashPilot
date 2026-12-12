@@ -7,7 +7,7 @@ and supply no secrets. Place these checkouts inside the candidate root.
 | Directory | Python reference | Role |
 | --- | --- | --- |
 | `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Legacy main, untagged sources |
-| `history-reference/` | `254ec122f98d9f741be9c400f5fe8b3c86693400` | Provisional account mapping, including untagged sources |
+| `history-reference/` | `49bbadf50d295894797844cd0e37ea1b253a7355` | Provisional account mapping, including untagged sources |
 
 The mapping checkout is shared with eligibility, upgrade, history, import,
 owner decisions, earnings views and CSV comparisons. The early ledger runs

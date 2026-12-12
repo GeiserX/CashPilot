@@ -49,6 +49,13 @@ the worse clock. A stale cached quote remains usable for display.
 
 ## Shared dashboard behavior
 
+For the server metrics at `49bbadf`, call `Rates::platform_usd(&report)`
+once per platform. It adds each currency at full precision, using cached
+prices first and the recorded USD subtotal when only some accounts have
+quotes. A measured zero produces `Some(0.0)`. Points and entirely
+unpriced holdings alone produce `None`. The dashboard keeps its separate
+cent rounding rules.
+
 Only `Report::total.balances` contributes. The ledger has already selected
 current accounts and units. Earlier balances, accruals and historical price
 gaps cannot change the result. Callers select the reporting window and

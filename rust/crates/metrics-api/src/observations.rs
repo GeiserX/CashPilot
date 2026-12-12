@@ -1,6 +1,7 @@
 use crate::{Kind, Registry, families::FAMILIES};
-use cashpilot_pricing::Rates;
+use cashpilot_pricing::{Rates, is_points};
 use chrono::{DateTime, NaiveDateTime};
+use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -162,15 +163,26 @@ pub(crate) fn populate(reg: &mut Registry, data: &Value) {
         fiat: serde_json::from_value(data["fiat"].clone()).unwrap_or_default(),
         crypto_usd: serde_json::from_value(data["crypto_usd"].clone()).unwrap_or_default(),
     };
+    let mut by_platform = IndexMap::<&str, f64>::new();
     for row in rows(&data["earnings_summary"]) {
         let platform = row["platform"].as_str().unwrap_or("unknown");
         let unit = row["currency"].as_str().unwrap_or("USD");
         let balance = row["balance"].as_f64().unwrap_or_default();
         reg.series("earnings_balance", &[platform, unit]).value = balance;
-        if let Some(usd) = rates.to_usd(balance, unit) {
-            reg.series("earnings_balance_usd", &[platform]).value = usd;
-            reg.series("earnings_total_usd", &[]).value += usd;
+        if is_points(unit) {
+            continue;
         }
+        // A stored subtotal can cover just the priced accounts in this holding.
+        if let Some(usd) = rates
+            .to_usd(balance, unit)
+            .or_else(|| row["priced_usd"].as_f64())
+        {
+            *by_platform.entry(platform).or_default() += usd;
+        }
+    }
+    for (platform, usd) in by_platform {
+        reg.series("earnings_balance_usd", &[platform]).value = usd;
+        reg.series("earnings_total_usd", &[]).value += usd;
     }
     reg.series("services_deployed_total", &[]).value = rows(&data["deployments"]).count() as f64;
     for row in rows(&data["health_scores"]) {
