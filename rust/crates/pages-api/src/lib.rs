@@ -1,0 +1,14 @@
+//! Shared page policy. A Desktop host can disable default features to avoid
+//! linking Axum, Leptos SSR and the server's static catalog adapters.
+
+pub mod navigation;
+
+#[cfg(feature = "ssr")]
+mod http;
+#[cfg(feature = "ssr")]
+mod providers;
+#[cfg(feature = "ssr")]
+mod render;
+
+#[cfg(feature = "ssr")]
+pub use http::{Caller, Fixture, routes};
