@@ -36,7 +36,8 @@ seeds it. Later requests still read their own catalog and observations.
 Creating a new router starts a separate sequence.
 
 - Each copy needs a unique pair of `slug` and integer `proxy_id` plus
-  a nonempty `container_id`. Status defaults to `running`. Optional flags
+  a nonempty `container_id` other than `none`, which is reserved for an
+  absent copy. Status defaults to `running`. Optional flags
   are `held`, `tripped`, `unfinished`, `recovery_conflict`, `routed`,
   `isolated`, `legacy`, `legacy_live`, `tunnel_missing` and `not_ready`.
 - Set `replace_on_start` for a Start that needs to check records before
@@ -44,6 +45,9 @@ Creating a new router starts a separate sequence.
   the previously observed ID. A group offer requires a persistent sequence
   for confirmation. Use 64 lowercase hexadecimal digits for each member ID.
   The offer is an in-memory test identifier tied to that selection and map.
+  A held peer other than the selected copy is neither checked nor offered.
+  A Start that replaces members gives each moved member a new ID; an
+  in-place Start keeps the IDs.
 - Each entry of `logs` represents one line, oldest first. Include any
   trailing newline in `text`. Missing `age_hours` means zero. A plain
   tail concatenates raw entries. Windowed reads join matches with newlines.
@@ -52,6 +56,8 @@ Creating a new router starts a separate sequence.
 - `observations["slug/decimal-id"]` accepts `lookup_failed`, `deploying`,
   `removing`, `deadline_elapsed`, `lost_deploy_reply`, `runtime_lookup_failed`,
   `tailscale_ready`, `wireguard_valid` and `critical_approved` flags.
+  A `lost_deploy_reply` copy is left with the optional string
+  `lost_deploy_status`, which defaults to `exited`.
   Arrays `runtimes`, `blocked_volumes` and `critical_deviations` represent
   external validation inputs. Optional strings are `exit_ip`, `country`
   and `flush_error`. The latter produces a durability warning.

@@ -184,9 +184,19 @@ async fn shared_start_offer_binds_selection_and_all_observed_ids() {
     let y = "b".repeat(64);
     let a = app(json!({"persist":true,"copies":[
         {"slug":"x","proxy_id":3,"container_id":x,"replace_on_start":true},
-        {"slug":"y","proxy_id":3,"container_id":y,"held":true},
+        {"slug":"y","proxy_id":3,"container_id":y},
+        {"slug":"w","proxy_id":3,"container_id":"c".repeat(64),"held":true},
         {"slug":"z","proxy_id":3,"container_id":"separate","isolated":true}
     ]}));
+    let ids = || async {
+        let mut ids = Vec::new();
+        for slug in ["x", "y", "w", "z"] {
+            let path = format!("{slug}/3/deploy");
+            ids.push(call(&a, "GET", &path, Value::Null, 200).await["expected_container"].clone());
+        }
+        ids
+    };
+    let before = ids().await;
     let offer = post(&a, "x/3/start-checked", json!({"proxy":proxy()}), 409).await;
     let detail = &offer["detail"];
     assert_eq!(detail["error"], "confirm_proxy_start_targets");
@@ -204,10 +214,40 @@ async fn shared_start_offer_binds_selection_and_all_observed_ids() {
             "invalid_proxy_start_approval"
         );
     }
+    assert_eq!(ids().await, before);
     assert_eq!(
         post(&a, "x/3/start-checked", body, 200).await["status"],
         "started"
     );
+    // The moved members get new containers; the held peer and the isolated copy keep theirs.
+    let after = ids().await;
+    for i in 0..2 {
+        assert_eq!(after[i].as_str().unwrap().len(), 64);
+        assert_ne!(after[i], before[i]);
+    }
+    assert_ne!(after[0], after[1]);
+    assert_eq!(after[2..], before[2..]);
+    // The next Start is in place and keeps every ID.
+    post(&a, "x/3/start-checked", json!({"proxy":proxy()}), 200).await;
+    post(&a, "y/3/start-checked", json!({"proxy":proxy()}), 200).await;
+    assert_eq!(ids().await, after);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn start_replacement_skips_held_peers() {
+    let x = "a".repeat(64);
+    let a = app(json!({"copies":[
+        {"slug":"x","proxy_id":3,"container_id":x,"replace_on_start":true,"recorded_id":x},
+        {"slug":"y","proxy_id":3,"container_id":"b".repeat(64),"held":true}
+    ]}));
+    post(&a, "x/3/start-checked", json!({"proxy":proxy()}), 200).await;
+    let a = app(json!({"copies":[
+        {"slug":"x","proxy_id":3,"container_id":x,"replace_on_start":true,"held":true},
+        {"slug":"y","proxy_id":3,"container_id":"b".repeat(64),"held":true}
+    ]}));
+    let changed = post(&a, "x/3/start-checked", json!({"proxy":proxy()}), 409).await;
+    assert_eq!(changed["detail"]["error"], "deploy_target_changed");
+    assert_eq!(changed["detail"]["current_container"], x);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -322,6 +362,36 @@ async fn lost_reply_retains_the_routed_copy() {
     assert_eq!(lost["detail"]["error"], "routed_copy_may_exist");
     post(&a, "x/4/deploy", body, 409).await;
     post(&a, "x/3/start", Value::Null, 409).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn lost_first_start_reply_leaves_a_copy_only_if_running_refuses() {
+    for (status, code) in [(None, 409), (Some("running"), 503)] {
+        let mut facts = json!({"lost_deploy_reply":true});
+        if let Some(status) = status {
+            facts["lost_deploy_status"] = json!(status);
+        }
+        let a = app(json!({"persist":true,"observations":{"x/3":facts}}));
+        post(&a, "x/3/deploy", deploy(), 503).await;
+        let mut body = deploy();
+        body["only_if_running"] = json!(true);
+        body["expected_container"] =
+            call(&a, "GET", "x/3/deploy", Value::Null, 200).await["expected_container"].clone();
+        let r = post(&a, "x/3/deploy", body, code).await;
+        if code == 409 {
+            assert_eq!(
+                r["detail"],
+                "cashpilot-x-p3 is not running, so it was left as it was"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn reserved_absent_id_is_not_a_synthetic_copy() {
+    let a = app(json!({"copies":[{"slug":"x","proxy_id":3,"container_id":"none"}]}));
+    let r = call(&a, "GET", "x/3/deploy", Value::Null, 503).await;
+    assert_eq!(r["detail"], "Invalid synthetic copy");
 }
 
 #[tokio::test(flavor = "current_thread")]

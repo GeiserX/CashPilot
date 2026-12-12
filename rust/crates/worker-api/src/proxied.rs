@@ -202,7 +202,10 @@ impl Inventory {
                 .map_err(|_| unavailable("Invalid synthetic copy"))?;
             let copy: Copy = serde_json::from_value(row.clone())
                 .map_err(|_| unavailable("Invalid synthetic copy"))?;
-            if copy.container_id.is_empty() || inventory.copies.insert(key, copy).is_some() {
+            // "none" is the GET deploy answer for an absent copy, never a Docker ID.
+            if matches!(copy.container_id.as_str(), "" | "none")
+                || inventory.copies.insert(key, copy).is_some()
+            {
                 return Err(unavailable("Invalid synthetic copy"));
             }
         }
@@ -834,6 +837,13 @@ impl Context<'_> {
         };
         if self.facts["lost_deploy_reply"] == true {
             copy.unfinished = true;
+            // A start Docker did not answer is reported only when it was not seen running.
+            copy.status = Some(
+                self.facts["lost_deploy_status"]
+                    .as_str()
+                    .unwrap_or("exited")
+                    .to_owned(),
+            );
             inv.copies.insert(self.key.clone(), copy);
             let detail = "The start's answer was lost";
             if spec.routed {
@@ -967,9 +977,12 @@ impl Context<'_> {
                 "The tunnel of {name} is gone. Start it from the dashboard of a current UI, or remove the copy and add it again."
             )));
         }
-        if copy.replace_on_start || copy.tunnel_missing || (copy.legacy && spec.is_some()) {
-            self.check_members(inv, expected, group, old_ui)?;
-        }
+        let moved =
+            if copy.replace_on_start || copy.tunnel_missing || (copy.legacy && spec.is_some()) {
+                self.check_members(inv, expected, group, old_ui)?
+            } else {
+                Vec::new()
+            };
         let c = inv.copies.get_mut(&self.key).expect("selected copy");
         c.tripped = false;
         c.held = false;
@@ -982,6 +995,13 @@ impl Context<'_> {
         c.tunnel_missing = false;
         c.legacy &= spec.is_none();
         c.replace_on_start = false;
+        // Each moved member is recreated in the new tunnel; an in-place Start keeps its ID.
+        for key in moved {
+            let id = inv.next_id(&key.name());
+            let member = inv.copies.get_mut(&key).expect("moved member");
+            member.container_id = id.clone();
+            member.recorded_id = Some(id);
+        }
         let mut answer = json!({"status":"started","exit":self.exit()});
         self.durability(&mut answer, "start");
         Ok(answer)
@@ -993,14 +1013,19 @@ impl Context<'_> {
         expected: Option<&String>,
         group: Option<&Targets>,
         old_ui: bool,
-    ) -> Result<()> {
+    ) -> Result<Vec<Key>> {
         let selected = &inv.copies[&self.key];
         let tunnel = selected.tunnel(&self.key);
         let mut targets = Targets::new();
+        let mut members = Vec::new();
         let mut mismatch = false;
         for (key, c) in &inv.copies {
+            // A held peer stays where it is, so it is neither checked nor offered.
             if *key != self.key
-                && (selected.tunnel_missing || c.tunnel_missing || c.tunnel(key) != tunnel)
+                && (c.held
+                    || selected.tunnel_missing
+                    || c.tunnel_missing
+                    || c.tunnel(key) != tunnel)
             {
                 continue;
             }
@@ -1019,9 +1044,10 @@ impl Context<'_> {
             };
             mismatch |= saved != Some(&c.container_id);
             targets.insert(key.slug.clone(), c.container_id.clone());
+            members.push(key.clone());
         }
         if !mismatch {
-            return Ok(());
+            return Ok(members);
         }
         if old_ui {
             return Err(self.old_ui("Start the copy again"));
