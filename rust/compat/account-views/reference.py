@@ -24,7 +24,12 @@ async def observe(case, paths):
     try:
         await database.init_db()
         db = await database._get_db()
-        if case == "window":
+        config = {}
+        if case == "priced-zero":
+            config[f"{HISTORY['PLATFORM']}_signup_bonus"] = "2"
+            for source, rate in (("server", 2), ("desktop", 4)):
+                await HISTORY["insert"](0, 0, source, currency="XMR", fx_rate_usd=rate)
+        elif case == "window":
             await HISTORY["seed"](db, "linked")
             # Keep both sides of the inclusive week cutoff, with no extra gains.
             for source in HISTORY["ACCOUNTS"]:
@@ -37,7 +42,7 @@ async def observe(case, paths):
         # No lifespan or listener. Only the viewer and non-earnings inputs are synthetic.
         with (
             patch.object(auth, "get_current_user", return_value={"uid": 7, "u": "fixture", "r": "viewer"}),
-            patch.object(database, "get_config", AsyncMock(return_value={})),
+            patch.object(database, "get_config", AsyncMock(return_value=config)),
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
             patch.object(main, "_node_totals", AsyncMock(return_value={})),
             patch.object(catalog, "get_service", services.get),
