@@ -140,14 +140,8 @@ class TestWhoSeesIt:
 _HARNESS = r"""
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[1], 'utf8');
-const grab = name => {
-  const i = src.indexOf(`function ${name}(`);
-  if (i < 0) throw new Error(`${name} is not in app.js`);
-  const end = src.indexOf('\n  }\n', i);
-  return src.slice(src.lastIndexOf('\n', i) + 1, end + 4);
-};
 if (!/\n    starPromptDone,\n/.test(src)) throw new Error('starPromptDone is not on CP');
-const fns = ['showStarPrompt', 'loadStarPrompt', 'starPromptDone', 'confirmPayout'].map(grab).join('\n');
+const fns = src.slice(src.indexOf('  async function confirmPayout('), src.indexOf('  async function rejectPayout('));
 const note = { hidden: true, remove() { this.removed = true; } };
 const calls = [];
 let confirmReply = { ok: true, confirmed: true, star_prompt: true };
@@ -163,16 +157,24 @@ const api = async (url, opts = {}) => {
 const document = { getElementById: id => (id === 'star-note' && !note.removed ? note : null) };
 const stubs = { toast() {}, loadPayoutQueue() {}, loadDashboardStats() {}, loadCollectorAlerts() {} };
 const names = Object.keys(stubs);
-const make = canWrite => new Function('document', 'api', 't', '_canWrite', ...names,
+const stored = new Map();
+const storage = {
+  getItem: key => stored.get(key) ?? null,
+  setItem: (key, value) => stored.set(key, value),
+  removeItem: key => stored.delete(key),
+};
+const make = (canWrite, local = storage) => new Function('document', 'api', 't', '_canWrite', 'localStorage', ...names,
   `${fns}; return { loadStarPrompt, starPromptDone, confirmPayout };`,
-)(document, api, k => k, canWrite, ...names.map(n => stubs[n]));
+)(document, api, k => k, canWrite, local, ...names.map(n => stubs[n]));
 (async () => {
   const out = {};
   const w = make(true);
   await w.confirmPayout('1', 'Honeygain');
   out.afterFirstConfirm = note.hidden;
   const pendingLoad = w.loadStarPrompt();
-  await w.starPromptDone('dismissed');
+  const saving = w.starPromptDone('dismissed');
+  out.hiddenBeforeSave = note.hidden;
+  await saving;
   await pendingLoad;
   out.afterDismiss = { hidden: note.hidden, last: calls[calls.length - 1] };
   confirmReply = { ok: true, confirmed: true, star_prompt: false };
@@ -188,6 +190,48 @@ const make = canWrite => new Function('document', 'api', 't', '_canWrite', ...na
   calls.length = 0;
   await make(false).loadStarPrompt();
   out.viewer = { hidden: note.hidden, calls: [...calls] };
+  for (const action of ['clicked', 'dismissed']) {
+    stored.clear();
+    postFails = true;
+    note.removed = false;
+    note.hidden = false;
+    await make(true).starPromptDone(action);
+    const failed = { hidden: note.hidden, saved: [...stored.values()] };
+    const reload = async () => {
+      note.removed = false;
+      note.hidden = true;
+      calls.length = 0;
+      await make(true).loadStarPrompt();
+      return { hidden: note.hidden, calls: [...calls], saved: [...stored.values()] };
+    };
+    const offline = await reload();
+    postFails = false;
+    out[action] = { failed, offline, recovered: await reload() };
+  }
+  // A different install at the same origin must not retry the first one's answer.
+  globalThis.CP_BASE = '/one';
+  postFails = true;
+  await make(true).starPromptDone('dismissed');
+  globalThis.CP_BASE = '/two';
+  postFails = false;
+  note.removed = false;
+  calls.length = 0;
+  await make(true).loadStarPrompt();
+  out.otherInstall = { hidden: note.hidden, calls: [...calls], saved: [...stored.values()] };
+  globalThis.CP_BASE = '/one';
+  calls.length = 0;
+  await make(true).loadStarPrompt();
+  out.firstInstall = { hidden: note.hidden, calls: [...calls], saved: [...stored.values()] };
+  delete globalThis.CP_BASE;
+  // A browser that denies storage must still be able to send the answer.
+  const denied = new Proxy({}, { get() { throw new Error('Storage denied'); } });
+  note.removed = false;
+  calls.length = 0;
+  const restricted = make(true, denied);
+  await restricted.loadStarPrompt();
+  out.shownWhenRestricted = !note.hidden;
+  await restricted.starPromptDone('clicked');
+  out.restricted = { hidden: note.hidden, calls: [...calls] };
   console.log(JSON.stringify(out));
 })().catch(err => { console.log(JSON.stringify({ error: String(err && err.stack || err) })); });
 """
@@ -215,6 +259,7 @@ class TestTheBrowserSide:
         assert browser["afterFirstConfirm"] is False
 
     def test_dismiss_hides_it_and_saves_the_answer(self, browser):
+        assert browser["hiddenBeforeSave"] is True
         assert browser["afterDismiss"]["hidden"] is True
         assert browser["afterDismiss"]["last"] == 'POST /api/star-prompt {"action":"dismissed"}'
 
@@ -229,3 +274,66 @@ class TestTheBrowserSide:
 
     def test_a_viewer_never_asks(self, browser):
         assert browser["viewer"] == {"hidden": True, "calls": []}
+
+    @pytest.mark.parametrize("action", ["dismissed", "clicked"])
+    def test_a_failed_action_is_retried_before_showing_the_note(self, browser, action):
+        post = f'POST /api/star-prompt {{"action":"{action}"}}'
+        assert browser[action]["failed"] == {"hidden": True, "saved": [action]}
+        assert browser[action]["offline"] == {"hidden": True, "calls": [post], "saved": [action]}
+        assert browser[action]["recovered"] == {"hidden": True, "calls": [post], "saved": []}
+
+    def test_pending_answers_are_scoped_to_the_installation_base_path(self, browser):
+        assert browser["otherInstall"] == {"hidden": False, "calls": ["GET /api/star-prompt"], "saved": ["dismissed"]}
+        assert browser["firstInstall"] == {
+            "hidden": True,
+            "calls": ['POST /api/star-prompt {"action":"dismissed"}'],
+            "saved": [],
+        }
+
+    def test_blocked_storage_does_not_block_showing_or_answering(self, browser):
+        assert browser["shownWhenRestricted"] is True
+        assert browser["restricted"] == {
+            "hidden": True,
+            "calls": ["GET /api/star-prompt", 'POST /api/star-prompt {"action":"clicked"}'],
+        }
+
+
+def test_only_primary_and_middle_clicks_on_the_star_link_record_a_click():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    script = r"""
+const fs = require('fs');
+const handlers = {};
+const document = { addEventListener(type, fn) { handlers[type] = fn; } };
+const actions = [];
+const CP = { starPromptDone: action => actions.push(action) };
+new Function('document', 'CP', fs.readFileSync(process.argv[1], 'utf8'))(document, CP);
+const fire = (type, button, isLink) => {
+  const target = {
+    dataset: { action: 'starPromptDone', a1: isLink ? 'clicked' : 'dismissed' },
+    hasAttribute: () => false,
+    closest(selector) {
+      if (selector === '[data-action]') return this;
+      if (selector === '#star-note a[data-action="starPromptDone"]') return isLink ? this : null;
+      throw Error(selector);
+    },
+  };
+  // Cancelling navigation or stopping propagation fails this harness.
+  handlers[type]({ target, button });
+};
+fire('click', 0, true);
+fire('auxclick', 1, true);
+fire('auxclick', 2, true);
+fire('auxclick', 0, true);
+fire('auxclick', 1, false);
+console.log(JSON.stringify(actions));
+"""
+    result = subprocess.run(
+        [node, "-e", script, str(APP_JS.with_name("delegate.js"))],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    assert json.loads(result.stdout) == ["clicked", "clicked"]

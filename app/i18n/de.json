@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Deine erste Auszahlung ist da. Wenn CashPilotClub dir geholfen hat, hilft ein Stern auf GitHub anderen, es zu finden.",
-    "source": "260ee7f64de2"
+    "text": "Deine Auszahlung wurde bestätigt. Wenn CashPilotClub dir geholfen hat, hilft ein Stern auf GitHub anderen, es zu finden.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Du wechselst von money4band, CashFactory oder InternetIncome? Lege zuerst das Eigentümerkonto an, dann <a href=\"{base}/import\">übernimm deine Einstellungen</a>.",
-    "source": "b33d174687d7"
+    "text": "Du wechselst von money4band, CashFactory oder InternetIncome? Lege zuerst das Eigentümerkonto an und öffne dann <a href=\"{base}/import\">Einstellungen → Aus einem anderen Tool importieren</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Betreibe Dienste für Bandbreite, Speicher und Rechenleistung auf deinen eigenen Rechnern und sieh an einem Ort, was jeder davon verdient.",

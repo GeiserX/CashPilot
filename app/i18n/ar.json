@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "وصلت أول دفعة لك. إذا ساعدك CashPilotClub، فإن نجمة على GitHub تساعد الآخرين على العثور عليه.",
-    "source": "260ee7f64de2"
+    "text": "تم تأكيد دفعتك. إذا ساعدك CashPilotClub، فإن نجمة على GitHub تساعد الآخرين على العثور عليه.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "لوحة التحكم - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "هل تنتقل من money4band أو CashFactory أو InternetIncome؟ أنشئ حساب المالك أولًا، ثم <a href=\"{base}/import\">انقل إعداداتك</a>.",
-    "source": "b33d174687d7"
+    "text": "هل تنتقل من money4band أو CashFactory أو InternetIncome؟ أنشئ حساب المالك أولًا، ثم افتح <a href=\"{base}/import\">الإعدادات ← الاستيراد من أداة أخرى</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "شغّل خدمات عرض النطاق والتخزين والحوسبة على آلاتك الخاصة، واطّلع على ما تربحه كل منها في مكان واحد.",

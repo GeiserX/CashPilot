@@ -49,6 +49,14 @@ def test_the_root_compose_files_pass_the_setting_from_env(name, var):
     )
 
 
+@pytest.mark.parametrize("name", ROOT_COMPOSE)
+def test_ntfy_from_onboarding_is_opt_in_and_reaches_only_the_ui(name):
+    var = "CASHPILOT_NTFY_URL"
+    path = ROOT / name
+    assert _ui_environment(path, "cashpilot-ui")[var] == "${CASHPILOT_NTFY_URL:-}"
+    assert var not in _ui_environment(path, "cashpilot-worker")
+
+
 @pytest.mark.parametrize("var", UI_SETTINGS)
 def test_the_casaos_package_offers_the_setting(var):
     path = ROOT / "contrib/app-stores/casaos/CashPilot/docker-compose.yml"

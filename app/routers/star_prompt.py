@@ -5,8 +5,9 @@ shows one small note asking for a star on GitHub. That is the moment the app
 has just proved it works. The note shows once per install: its state is one
 config value, and a click on the link or on Dismiss ends it for good.
 
-Nothing is sent anywhere. The note is a plain link to the repository, and the
-state never leaves the database.
+The note links directly to the repository. When local storage is available, the
+browser keeps a pending click or dismissal for this base path until the server
+accepts it. The dashboard retries on the next load if the request fails.
 
 No module may import main (tests/test_login_rate_limit.py), so main calls
 :func:`arm` after a confirmation and includes the router.

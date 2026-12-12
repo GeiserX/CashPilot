@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "初めての支払いが届きました。CashPilotClub が役に立ったなら、GitHub でスターを付けると他の人が見つけやすくなります。",
-    "source": "260ee7f64de2"
+    "text": "支払いが確認されました。CashPilotClub が役に立ったなら、GitHub でスターを付けると他の人が見つけやすくなります。",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "ダッシュボード - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "money4band、CashFactory、InternetIncome から移行しますか？まずオーナーアカウントを作成し、その後 <a href=\"{base}/import\">設定を取り込んでください</a>。",
-    "source": "b33d174687d7"
+    "text": "money4band、CashFactory、InternetIncome から移行しますか？まずオーナーアカウントを作成し、その後、<a href=\"{base}/import\">設定 → 別のツールからインポート</a> を開いてください。",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "帯域、ストレージ、コンピュートのサービスを自分のマシンで実行し、それぞれの収益を 1 か所で確認できます。",

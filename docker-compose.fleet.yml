@@ -47,6 +47,7 @@ services:
       - CASHPILOT_ALLOW_EPHEMERAL_KEY=${CASHPILOT_ALLOW_EPHEMERAL_KEY:-false}
       - CASHPILOT_API_KEY=${CASHPILOT_API_KEY}
       - CASHPILOT_ADMIN_API_KEY=${CASHPILOT_ADMIN_API_KEY:-}
+      - CASHPILOT_NTFY_URL=${CASHPILOT_NTFY_URL:-}
       # Optional bearer key for reporting only (Home Assistant, Grafana,
       # cashpilot-mcp with CASHPILOT_READ_ONLY=true). See docs/configuration.md.
       - CASHPILOT_READONLY_API_KEY=${CASHPILOT_READONLY_API_KEY:-}

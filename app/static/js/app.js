@@ -1837,6 +1837,9 @@ const CP = (() => {
   // The one-time star note (app/routers/star_prompt.py). The first payout
   // someone confirms arms it; the link or the cross ends it for the install.
   // It is only on the Dashboard, and only for people who can confirm payouts.
+  // Each reverse-proxy prefix can serve a different installation.
+  const starPromptKey = 'cp-star-pending:' + (globalThis.CP_BASE || '');
+
   function showStarPrompt(show) {
     const note = document.getElementById('star-note');
     if (note) note.hidden = !show;
@@ -1844,6 +1847,9 @@ const CP = (() => {
 
   async function loadStarPrompt() {
     if (!_canWrite || !document.getElementById('star-note')) return;
+    let pending;
+    try { pending = localStorage.getItem(starPromptKey); } catch { /* storage blocked */ }
+    if (pending === 'clicked' || pending === 'dismissed') return starPromptDone(pending);
     try {
       if ((await api('/api/star-prompt')).show) showStarPrompt(true);
     } catch (err) {
@@ -1855,10 +1861,19 @@ const CP = (() => {
     // A late response from the initial load must not bring the note back.
     showStarPrompt(false);
     document.getElementById('star-note')?.remove();
+    // Save before sending so closing the page mid-request also retries on the next load.
+    try { localStorage.setItem(starPromptKey, action); } catch { /* still send the answer */ }
+    let reply;
     try {
-      await api('/api/star-prompt', { method: 'POST', body: { action } });
+      reply = await api('/api/star-prompt', { method: 'POST', body: { action } });
     } catch (err) {
       console.warn('Could not save the star note state:', err);
+      return;
+    }
+    if (reply?.show === false) {
+      try {
+        if (localStorage.getItem(starPromptKey) === action) localStorage.removeItem(starPromptKey);
+      } catch { /* storage blocked */ }
     }
   }
 

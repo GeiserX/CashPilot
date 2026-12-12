@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "İlk ödemeniz geldi. CashPilotClub işinize yaradıysa GitHub'da bir yıldız, başkalarının da onu bulmasına yardımcı olur.",
-    "source": "260ee7f64de2"
+    "text": "Ödemeniz onaylandı. CashPilotClub işinize yaradıysa GitHub'da bir yıldız, başkalarının da onu bulmasına yardımcı olur.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Pano - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "money4band, CashFactory veya InternetIncome'dan mı geçiyorsunuz? Önce sahip hesabını oluşturun, sonra <a href=\"{base}/import\">ayarlarınızı aktarın</a>.",
-    "source": "b33d174687d7"
+    "text": "money4band, CashFactory veya InternetIncome'dan mı geçiyorsunuz? Önce sahip hesabını oluşturun, sonra <a href=\"{base}/import\">Ayarlar → Başka bir araçtan içe aktar</a> seçeneğine gidin.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Bant genişliği, depolama ve işlem gücü hizmetlerini kendi makinelerinizde çalıştırın ve her birinin ne kazandığını tek bir yerde görün.",

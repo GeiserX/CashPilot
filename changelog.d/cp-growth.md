@@ -1,3 +1,0 @@
-- The welcome page shows the exact words to look for in the setup log and links to the importer.
-- The last setup step offers optional phone alerts and can generate a private ntfy topic.
-- After you confirm a payout, the dashboard asks once for a GitHub star. You can dismiss the request.

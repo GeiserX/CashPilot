@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Pembayaran pertama Anda sudah masuk. Jika CashPilotClub membantu, bintang di GitHub membantu orang lain menemukannya.",
-    "source": "260ee7f64de2"
+    "text": "Pembayaran Anda telah dikonfirmasi. Jika CashPilotClub membantu, bintang di GitHub membantu orang lain menemukannya.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Dasbor - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Pindah dari money4band, CashFactory, atau InternetIncome? Buat akun pemilik dulu, lalu <a href=\"{base}/import\">bawa pengaturan Anda</a>.",
-    "source": "b33d174687d7"
+    "text": "Pindah dari money4band, CashFactory, atau InternetIncome? Buat akun pemilik dulu, lalu buka <a href=\"{base}/import\">Pengaturan → Impor dari alat lain</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Jalankan layanan bandwidth, penyimpanan, dan komputasi di mesin Anda sendiri, dan lihat penghasilan masing-masing di satu tempat.",

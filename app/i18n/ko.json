@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "첫 지급이 들어왔습니다. CashPilotClub이 도움이 되었다면 GitHub에 별을 남겨 다른 사람들이 찾을 수 있도록 도와주십시오.",
-    "source": "260ee7f64de2"
+    "text": "지급이 확인되었습니다. CashPilotClub이 도움이 되었다면 GitHub에 별을 남겨 다른 사람들이 찾을 수 있도록 도와주십시오.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "대시보드 - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "money4band, CashFactory 또는 InternetIncome에서 옮겨 오시나요? 먼저 소유자 계정을 만든 다음 <a href=\"{base}/import\">설정을 가져오십시오</a>.",
-    "source": "b33d174687d7"
+    "text": "money4band, CashFactory 또는 InternetIncome에서 옮겨 오시나요? 먼저 소유자 계정을 만든 다음 <a href=\"{base}/import\">설정 → 다른 도구에서 가져오기</a>로 이동하십시오.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "대역폭, 스토리지, 컴퓨팅 서비스를 직접 운영하는 머신에서 실행하고, 각 서비스의 수익을 한곳에서 확인하십시오.",

@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "你的第一笔付款已到账。如果 CashPilotClub 对你有帮助，在 GitHub 上点一颗星能让更多人找到它。",
-    "source": "260ee7f64de2"
+    "text": "你的收款已确认。如果 CashPilotClub 对你有帮助，在 GitHub 上点一颗星能让更多人找到它。",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "仪表板 - CashPilotClub",
@@ -11988,7 +11988,7 @@
     "source": "e21f935f11d7"
   },
   "onboarding.alerts.lede": {
-    "text": "CashPilotClub 可以把问题和付款确认推送到 ntfy、Webhook 或 Telegram，你不用打开仪表板也能知道。通知渠道在服务器的 .env 文件中设置。你可以先跳过，以后再设置。",
+    "text": "CashPilotClub 可以把故障提醒和需要你回答的收款问题推送到 ntfy、Webhook 或 Telegram，你不用打开仪表板也能知道。通知渠道在服务器的 .env 文件中设置。你可以先跳过，以后再设置。",
     "source": "53fbeaf905dc"
   },
   "onboarding.alerts.ntfy_button": {
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "从 money4band、CashFactory 或 InternetIncome 迁移过来？请先创建所有者账户，然后<a href=\"{base}/import\">导入你的设置</a>。",
-    "source": "b33d174687d7"
+    "text": "从 money4band、CashFactory 或 InternetIncome 迁移过来？请先创建所有者账户，然后打开<a href=\"{base}/import\">设置 → 从其他工具导入</a>。",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "在你自己的机器上运行带宽、存储和算力服务，并在一个地方查看每个服务的收益。",

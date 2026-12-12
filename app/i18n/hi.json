@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "आपका पहला भुगतान आ गया है। अगर CashPilotClub से आपको मदद मिली, तो GitHub पर एक स्टार दूसरों को इसे ढूँढने में मदद करता है।",
-    "source": "260ee7f64de2"
+    "text": "आपके भुगतान की पुष्टि हो गई है। अगर CashPilotClub से आपको मदद मिली, तो GitHub पर एक स्टार दूसरों को इसे ढूँढने में मदद करता है।",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "डैशबोर्ड - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "money4band, CashFactory या InternetIncome से आ रहे हैं? पहले स्वामी खाता बनाएँ, फिर <a href=\"{base}/import\">अपनी सेटिंग्स ले आएँ</a>।",
-    "source": "b33d174687d7"
+    "text": "money4band, CashFactory या InternetIncome से आ रहे हैं? पहले स्वामी खाता बनाएँ, फिर <a href=\"{base}/import\">सेटिंग्स → किसी दूसरे टूल से इंपोर्ट करें</a> पर जाएँ।",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "अपनी मशीनों पर बैंडविड्थ, स्टोरेज और कंप्यूट सेवाएँ चलाएँ, और एक ही जगह देखें कि हर एक कितना कमाती है।",

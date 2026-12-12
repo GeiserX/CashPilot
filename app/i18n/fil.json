@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Dumating na ang una mong payout. Kung nakatulong ang CashPilotClub, ang isang star sa GitHub ay tumutulong sa ibang tao na mahanap ito.",
-    "source": "260ee7f64de2"
+    "text": "Nakumpirma na ang payout mo. Kung nakatulong ang CashPilotClub, ang isang star sa GitHub ay tumutulong sa ibang tao na mahanap ito.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Lilipat mula sa money4band, CashFactory o InternetIncome? Gawin muna ang account ng may-ari, pagkatapos ay <a href=\"{base}/import\">ilipat ang iyong mga setting</a>.",
-    "source": "b33d174687d7"
+    "text": "Lilipat mula sa money4band, CashFactory o InternetIncome? Gawin muna ang account ng may-ari, pagkatapos ay pumunta sa <a href=\"{base}/import\">Settings → Mag-import mula sa ibang tool</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Magpatakbo ng mga serbisyong bandwidth, storage at compute sa sarili mong mga makina, at tingnan sa iisang lugar kung magkano ang kinikita ng bawat isa.",

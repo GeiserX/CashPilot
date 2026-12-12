@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Je eerste uitbetaling is binnen. Heeft CashPilotClub je geholpen? Een ster op GitHub helpt anderen het te vinden.",
-    "source": "260ee7f64de2"
+    "text": "Je uitbetaling is bevestigd. Heeft CashPilotClub je geholpen? Een ster op GitHub helpt anderen het te vinden.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Stap je over van money4band, CashFactory of InternetIncome? Maak eerst het eigenaarsaccount aan en <a href=\"{base}/import\">neem daarna je instellingen mee</a>.",
-    "source": "b33d174687d7"
+    "text": "Stap je over van money4band, CashFactory of InternetIncome? Maak eerst het eigenaarsaccount aan en ga daarna naar <a href=\"{base}/import\">Instellingen → Importeren uit een andere tool</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Draai diensten voor bandbreedte, opslag en rekenkracht op je eigen machines, en zie op één plek wat elke dienst verdient.",

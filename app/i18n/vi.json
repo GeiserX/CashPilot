@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Khoản thanh toán đầu tiên của bạn đã về. Nếu CashPilotClub có ích, một ngôi sao trên GitHub giúp người khác tìm thấy nó.",
-    "source": "260ee7f64de2"
+    "text": "Khoản thanh toán của bạn đã được xác nhận. Nếu CashPilotClub có ích, một ngôi sao trên GitHub giúp người khác tìm thấy nó.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Bảng điều khiển - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Chuyển từ money4band, CashFactory hoặc InternetIncome sang? Hãy tạo tài khoản chủ sở hữu trước, rồi <a href=\"{base}/import\">mang cài đặt của bạn sang</a>.",
-    "source": "b33d174687d7"
+    "text": "Chuyển từ money4band, CashFactory hoặc InternetIncome sang? Hãy tạo tài khoản chủ sở hữu trước, rồi vào <a href=\"{base}/import\">Cài đặt → Nhập từ công cụ khác</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Chạy các dịch vụ băng thông, lưu trữ và điện toán trên chính máy của bạn, và xem mỗi dịch vụ kiếm được bao nhiêu tại một nơi.",

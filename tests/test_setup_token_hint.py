@@ -108,6 +108,16 @@ def test_the_welcome_step_points_movers_at_the_importer(client):
     assert 'href="/import"' in line.group(1)
 
 
+def test_the_welcome_link_names_the_localized_settings_path_after_registration():
+    for locale in i18n.NAMES:
+        labels = i18n.catalog(locale)
+        welcome = i18n.format_message(labels["onboarding.welcome.import_html"], {"base": "/prefix"}, html=True)
+        link = re.search(r'<a href="/prefix/import">([^<]+)</a>', welcome)
+        assert link, locale
+        assert labels["base.nav.settings"] in link.group(1), locale
+        assert labels["settings.index.import"] in link.group(1), locale
+
+
 def test_the_getting_started_guide_shows_the_real_line_and_the_tunnel():
     guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
     assert f"{setup_token.LOG_MARKER}: <token>" in guide

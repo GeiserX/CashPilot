@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Il tuo primo pagamento è arrivato. Se CashPilotClub ti è stato utile, una stella su GitHub aiuta altre persone a trovarlo.",
-    "source": "260ee7f64de2"
+    "text": "Il tuo pagamento è confermato. Se CashPilotClub ti è stato utile, una stella su GitHub aiuta altre persone a trovarlo.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Arrivi da money4band, CashFactory o InternetIncome? Crea prima l'account proprietario, poi <a href=\"{base}/import\">porta qui le tue impostazioni</a>.",
-    "source": "b33d174687d7"
+    "text": "Arrivi da money4band, CashFactory o InternetIncome? Crea prima l'account proprietario, poi vai su <a href=\"{base}/import\">Impostazioni → Importa da un altro strumento</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Esegui servizi di banda, archiviazione e calcolo sulle tue macchine, e vedi quanto guadagna ciascuno in un unico posto.",

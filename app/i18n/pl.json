@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Twoja pierwsza wypłata dotarła. Jeśli CashPilotClub ci pomógł, gwiazdka na GitHubie pomoże innym go znaleźć.",
-    "source": "260ee7f64de2"
+    "text": "Wypłata została potwierdzona. Jeśli CashPilotClub ci pomógł, gwiazdka na GitHubie pomoże innym go znaleźć.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Panel - CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Przechodzisz z money4band, CashFactory lub InternetIncome? Najpierw utwórz konto właściciela, a potem <a href=\"{base}/import\">przenieś swoje ustawienia</a>.",
-    "source": "b33d174687d7"
+    "text": "Przechodzisz z money4band, CashFactory lub InternetIncome? Najpierw utwórz konto właściciela, a potem przejdź do <a href=\"{base}/import\">Ustawienia → Import z innego narzędzia</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Uruchamiaj usługi przepustowości, przestrzeni dyskowej i mocy obliczeniowej na własnych maszynach i sprawdzaj w jednym miejscu, ile zarabia każda z nich.",

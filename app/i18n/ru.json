@@ -6840,8 +6840,8 @@
     "source": "9000a7b3a285"
   },
   "dashboard.star.text": {
-    "text": "Первая выплата получена. Если CashPilotClub помог, звезда на GitHub поможет другим его найти.",
-    "source": "260ee7f64de2"
+    "text": "Выплата подтверждена. Если CashPilotClub помог, звезда на GitHub поможет другим его найти.",
+    "source": "9c037ab1326f"
   },
   "dashboard.title": {
     "text": "Панель — CashPilotClub",
@@ -12136,8 +12136,8 @@
     "source": "86d5bf1babbc"
   },
   "onboarding.welcome.import_html": {
-    "text": "Переходите с money4band, CashFactory или InternetIncome? Сначала создайте учётную запись владельца, затем <a href=\"{base}/import\">перенесите свои настройки</a>.",
-    "source": "b33d174687d7"
+    "text": "Переходите с money4band, CashFactory или InternetIncome? Сначала создайте учётную запись владельца, затем откройте <a href=\"{base}/import\">Настройки → Импорт из другого инструмента</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Запускайте сервисы трафика, хранилища и вычислений на своих машинах и смотрите, сколько зарабатывает каждый, в одном месте.",
