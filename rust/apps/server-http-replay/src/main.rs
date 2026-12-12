@@ -1,14 +1,15 @@
-//! Run synthetic GETs against isolated server routers without opening a listener.
+//! Replay synthetic GETs through one server application without opening a listener.
 #![forbid(unsafe_code)]
 
 use axum::{
-    Extension, Router,
+    Router,
     body::{Body, to_bytes},
     http::{Request, header},
 };
+use cashpilot_server_application::{Caller, Observations, routes};
 use serde::Deserialize;
-use serde_json::json;
-use std::io;
+use serde_json::{Value, json};
+use std::{error::Error, io};
 use tower::ServiceExt;
 
 #[derive(Deserialize)]
@@ -25,58 +26,58 @@ enum Group {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
-    group: Group,
+    // Validate the checker's label, but leave dispatch to the HTTP router.
+    #[serde(rename = "group")]
+    _group: Group,
     path: String,
     role: Option<String>,
 }
 
-fn router(group: Group, role: Option<String>) -> Router {
-    // The extension types belong to each crate. Never merge overlapping paths
-    // or let a request fall through to a different group's implementation.
-    macro_rules! select {
-        ($api:ident) => {{
-            let app = $api::routes().layer(Extension($api::Fixture(json!({}))));
-            match role {
-                Some(role) => app.layer(Extension($api::Caller { uid: 1, role })),
-                None => app,
-            }
-        }};
-    }
-    match group {
-        Group::Catalog => select!(cashpilot_catalog_api),
-        Group::Readings => select!(cashpilot_readings_api),
-        Group::FleetSummary => select!(cashpilot_fleet_summary_api),
-        Group::Activity => select!(cashpilot_activity_api),
-        Group::PayoutRegistry => select!(cashpilot_payout_registry_api),
-        Group::Updates => select!(cashpilot_updates_api),
+impl Case {
+    fn request(self) -> Result<Request<Body>, Box<dyn Error>> {
+        if !self.path.starts_with("/api/") {
+            return Err("expected a local /api/ path".into());
+        }
+        let mut request = Request::get(self.path)
+            .header(header::ACCEPT_LANGUAGE, "en")
+            .extension(Observations(json!({})))
+            .body(Body::empty())?;
+        if let Some(role) = self.role {
+            request.extensions_mut().insert(Caller { uid: 1, role });
+        }
+        Ok(request)
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let cases: Vec<Case> = serde_json::from_reader(io::stdin().lock())?;
+async fn reply(app: &Router, request: Request<Body>) -> Result<Value, Box<dyn Error>> {
+    let response = app.clone().oneshot(request).await?;
+    let (parts, body) = response.into_parts();
+    let content_type = parts
+        .headers
+        .get(header::CONTENT_TYPE)
+        .map(|value| value.to_str())
+        .transpose()?;
+    let bytes = to_bytes(body, 8 * 1024 * 1024).await?;
+    Ok(json!([
+        parts.status.as_u16(),
+        content_type,
+        std::str::from_utf8(&bytes)?
+    ]))
+}
+
+async fn replay(cases: Vec<Case>) -> Result<Vec<Value>, Box<dyn Error>> {
+    let app = routes();
     let mut replies = Vec::with_capacity(cases.len());
-    for Case { group, path, role } in cases {
-        if !path.starts_with("/api/") {
-            return Err("expected a local /api/ path".into());
-        }
-        let request = Request::get(path)
-            .header(header::ACCEPT_LANGUAGE, "en")
-            .body(Body::empty())?;
-        let response = router(group, role).oneshot(request).await?;
-        let (parts, body) = response.into_parts();
-        let content_type = parts
-            .headers
-            .get(header::CONTENT_TYPE)
-            .map(|value| value.to_str())
-            .transpose()?;
-        let bytes = to_bytes(body, 8 * 1024 * 1024).await?;
-        replies.push(json!([
-            parts.status.as_u16(),
-            content_type,
-            std::str::from_utf8(&bytes)?
-        ]));
+    for case in cases {
+        replies.push(reply(&app, case.request()?).await?);
     }
+    Ok(replies)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn Error>> {
+    let cases = serde_json::from_reader(io::stdin().lock())?;
+    let replies = replay(cases).await?;
     serde_json::to_writer(io::stdout().lock(), &replies)?;
     Ok(())
 }
@@ -84,38 +85,143 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::StatusCode;
+    use axum::http::Method;
 
-    async fn status(group: Group, path: &str, role: Option<&str>) -> StatusCode {
-        let request = Request::get(path).body(Body::empty()).unwrap();
-        router(group, role.map(str::to_owned))
-            .oneshot(request)
-            .await
-            .unwrap()
-            .status()
+    fn assert_json(reply: &Value, status: u16, expected: Value) {
+        assert_eq!(reply.as_array().unwrap().len(), 3);
+        assert_eq!(reply[0], status);
+        assert_eq!(reply[1], "application/json");
+        let body: Value = serde_json::from_str(reply[2].as_str().unwrap()).unwrap();
+        assert_eq!(body, expected);
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn dispatch_never_falls_through_to_another_group() {
-        for (group, path) in [
-            (Group::Updates, "/api/earnings"),
-            (Group::Readings, "/api/update-status"),
+    async fn mixed_batch_routes_by_path_and_keeps_callers_local() {
+        let cases = serde_json::from_value(json!([
+            {"group":"updates", "path":"/api/earnings", "role":"viewer"},
+            {"group":"readings", "path":"/api/update-status", "role":"viewer"},
+            {"group":"activity", "path":"/api/audit", "role":"owner"},
+            {"group":"fleet-summary", "path":"/api/audit", "role":null},
+            {"group":"payout-registry", "path":"/api/audit", "role":"viewer"},
+            {"group":"catalog", "path":"/api/services/fixture-missing/producer-state", "role":"viewer"},
+            {"group":"activity", "path":"/api/audit", "role":"owner"}
+        ])).unwrap();
+        let replies = replay(cases).await.unwrap();
+        assert_eq!(replies.len(), 7);
+        assert_json(&replies[0], 200, json!([]));
+        assert_json(
+            &replies[1],
+            200,
+            json!({
+                "enabled": true, "current": "dev", "latest": null, "known": false,
+                "behind": false, "security": false, "security_latest": null
+            }),
+        );
+        assert_json(&replies[2], 200, json!([]));
+        assert_json(&replies[3], 401, json!({"detail":"Not authenticated"}));
+        assert_json(&replies[4], 403, json!({"detail":"Owner access required"}));
+        // A router miss also returns 404. Require the producer's actual error.
+        assert_json(
+            &replies[5],
+            404,
+            json!({"detail":"Unknown service 'fixture-missing'"}),
+        );
+        assert_json(&replies[6], 200, json!([]));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn method_is_preserved_on_the_same_path() {
+        let app = routes();
+        for (method, status, expected) in [
+            (Method::GET, 200, json!([])),
+            (Method::POST, 405, json!({"detail":"Method Not Allowed"})),
         ] {
-            assert_eq!(
-                status(group, path, Some("owner")).await,
-                StatusCode::NOT_FOUND
+            let request = Request::builder()
+                .method(method)
+                .uri("/api/audit")
+                .extension(Caller {
+                    uid: 1,
+                    role: "owner".into(),
+                })
+                .extension(Observations(json!({})))
+                .body(Body::empty())
+                .unwrap();
+            assert_json(&reply(&app, request).await.unwrap(), status, expected);
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn untrusted_inputs_cannot_supply_or_upgrade_a_caller() {
+        let app = routes();
+        for (role, status, detail) in [
+            (None, 401, "Not authenticated"),
+            (Some("viewer"), 403, "Owner access required"),
+        ] {
+            let mut request = Request::get("/api/audit?role=owner&uid=1")
+                .header("x-role", "owner")
+                .header("x-user-id", "1")
+                .extension(Observations(
+                    json!({"activity":{"caller":{"uid":1,"role":"owner"}}}),
+                ))
+                .body(Body::empty())
+                .unwrap();
+            if let Some(role) = role {
+                request.extensions_mut().insert(Caller {
+                    uid: 2,
+                    role: role.into(),
+                });
+            }
+            assert_json(
+                &reply(&app, request).await.unwrap(),
+                status,
+                json!({"detail":detail}),
             );
         }
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn caller_is_local_to_each_request() {
-        for (role, expected) in [
-            (Some("owner"), StatusCode::OK),
-            (None, StatusCode::UNAUTHORIZED),
-            (Some("viewer"), StatusCode::FORBIDDEN),
+    async fn observations_are_scoped_to_the_route_and_request() {
+        let app = routes();
+        let row = json!({"platform":"example","date":"2026-01-01","balance":5,"currency":"USD","fx_rate_usd":1});
+        for (observations, expected) in [
+            (json!({"readings":{"earnings":[row]}}), json!([row])),
+            (json!({"updates":{"earnings":[row]}}), json!([])),
+            (json!({}), json!([])),
         ] {
-            assert_eq!(status(Group::Activity, "/api/audit", role).await, expected);
+            let request = Request::get("/api/earnings")
+                .extension(Caller {
+                    uid: 1,
+                    role: "viewer".into(),
+                })
+                .extension(Observations(observations))
+                .body(Body::empty())
+                .unwrap();
+            assert_json(&reply(&app, request).await.unwrap(), 200, expected);
         }
+    }
+
+    #[test]
+    fn rejects_invalid_labels_extra_inputs_and_nonlocal_paths() {
+        let anonymous: Case =
+            serde_json::from_value(json!({"group":"activity","path":"/api/audit"})).unwrap();
+        let request = anonymous.request().unwrap();
+        assert!(request.extensions().get::<Caller>().is_none());
+        assert_eq!(
+            request.extensions().get::<Observations>().unwrap().0,
+            json!({})
+        );
+        for input in [
+            json!({"path":"/api/audit"}),
+            json!({"group":"unknown","path":"/api/audit"}),
+            json!({"group":"activity","path":"/api/audit","caller":{"role":"owner"}}),
+            json!({"group":"activity","path":"/api/audit","observations":{}}),
+        ] {
+            assert!(serde_json::from_value::<Case>(input).is_err());
+        }
+        let case: Case = serde_json::from_value(json!({
+            "group":"activity","path":"https://fixture.invalid/api/audit","role":"owner"
+        }))
+        .unwrap();
+        assert!(case.request().is_err());
     }
 }

@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import re
+from collections import Counter, defaultdict
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -165,6 +167,35 @@ def compare(expected, actual, path="$"):
         raise ValueError(f"{path} ASGI {repr(expected)[:120]}, Tower {repr(actual)[:120]}")
 
 
+def coverage(selected, recorded, failures):
+    """Count a success only after comparison, and withhold full credit for omitted cases."""
+    patterns = []
+    for line in (HERE.parent / "http/routes.jsonl").read_text().splitlines():
+        operation = next(iter(json.loads(line)))
+        if operation.startswith("server "):
+            template = operation[7:]
+            pieces = re.split(r"({[^}]+})", template)
+            pattern = "".join(
+                (".+" if ":path}" in piece else "[^/]+") if piece.startswith("{") else re.escape(piece)
+                for piece in pieces
+            )
+            patterns.append((template.count("{"), re.compile(pattern), operation))
+    patterns.sort(key=lambda row: row[0])
+
+    def route(case):
+        key = getattr(case, "method", "GET") + " " + case.path.split("?", 1)[0]
+        return next(op for _, regex, op in patterns if regex.fullmatch(key))
+
+    required = Counter(map(route, recorded))
+    results = defaultdict(list)
+    for index, case in enumerate(selected):
+        results[route(case)].append((index not in failures, 200 <= case.status < 300))
+    for name, rows in sorted(results.items()):
+        success = any(ok and good for ok, good in rows)
+        full = success and len(rows) == required[name] and all(ok for ok, _ in rows)
+        print(f"{name} success={int(success)} full={int(full)} cases={len(rows)}/{required[name]}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
@@ -189,16 +220,18 @@ def main():
     for side, replies in (("ASGI", reference), ("Tower", candidate)):
         if not isinstance(replies, list) or len(replies) != len(cases):
             raise SystemExit(f"Expected {len(cases)} ordered responses from {side}")
-    failed = 0
-    for case, left, right in zip(cases, reference, candidate, strict=True):
+    failures = set()
+    for index, (case, left, right) in enumerate(zip(cases, reference, candidate, strict=True)):
         try:
             expected = body("ASGI", case, left)
             if case.path == "/api/services" and case.status == 200 and not expected:
                 raise ValueError("empty reference catalog")
             compare(expected, body("Tower", case, right))
         except (TypeError, ValueError) as error:
-            failed += 1
+            failures.add(index)
             print(f"{case.group} {case.role or 'anonymous'} GET {case.path} — {error}", file=sys.stderr)
+    coverage(cases, [*ready(), *incomplete()], failures)
+    failed = len(failures)
     print(f"{args.suite} matched {len(cases) - failed}/{len(cases)} complete JSON responses")
     return int(bool(failed))
 

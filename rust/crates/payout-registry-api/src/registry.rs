@@ -259,10 +259,10 @@ pub(super) fn with_changes(f: &Value, changes: &Changes) -> Value {
     let mut entries = Vec::new();
     for (service, slug, hosts) in placed {
         let p = &service["payout"];
-        let model = match p["model"].as_str() {
-            Some(m @ ("external" | "internal" | "minted")) => m,
-            _ => "unknown",
-        };
+        let model = p["model"]
+            .as_str()
+            .filter(|value| matches!(*value, "external" | "internal" | "minted"))
+            .unwrap_or("unknown");
         let deployment = rows(&f["deployments"]).iter().find(|d| d["slug"] == slug);
         let recorded = deployment.is_some();
         let tracked_only = deployment.is_some_and(|d| d["status"] == "external");

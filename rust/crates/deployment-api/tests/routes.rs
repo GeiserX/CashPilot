@@ -1,0 +1,428 @@
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::Request,
+};
+use cashpilot_deployment_api::{
+    Caller, Fixture, catalog_fingerprint, device_hostname, parse_verdict, routes,
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const DEPLOY: &str = "/api/deploy/honeygain";
+const NAMES: &str = "/api/deploy/honeygain/device-names";
+const COPIES: &str = "/api/deploy/honeygain/device-names/copies";
+const IGNORE: &str = "/api/services/honeygain/drift/ignore?worker_id=7";
+const PREFLIGHT: &str = "/api/services/honeygain/preflight";
+const DISCLOSURE: &str = "/api/services/honeygain/disclosure";
+const RISK: &str = "/api/services/honeygain/deploy-risk";
+const COVERAGE: &str = "/api/disclosure/coverage";
+
+async fn call(
+    app: &Router,
+    path: &str,
+    role: &str,
+    f: &Value,
+    body: Option<Value>,
+    expected: u16,
+) -> Value {
+    let post = path.starts_with("/api/deploy/") || path.contains("/drift/ignore");
+    let mut req = if post {
+        Request::post(path)
+    } else {
+        Request::get(path)
+    };
+    if !role.is_empty() {
+        req = req.extension(Caller {
+            uid: 17,
+            role: role.to_owned(),
+        })
+    }
+    let bytes = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    let req = req
+        .extension(Fixture(f.clone()))
+        .header("content-type", "application/json")
+        .body(bytes)
+        .unwrap();
+    let response = app.clone().oneshot(req).await.unwrap();
+    let status = response.status();
+    if post && status.is_success() {
+        assert_eq!(response.headers()["x-cashpilot-dry-run"], "true")
+    }
+    let data = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(status.as_u16(), expected, "{path} {value}");
+    value
+}
+fn fixture() -> Value {
+    json!({
+        "workers":[{"id":7,"name":"Lab","client_id":"node-a","status":"online","url":"invented",
+            "system_info":{"egress_ip":"exit-home","arch":"amd64","docker_available":true,"features":["proxy_tunnel","proxied_if_running"]},
+            "observations":{"honeygain":{"container_id":"demo-copy"}}}],
+        "deployments":[{"slug":"honeygain","worker_id":7,"spec":{"env":{"HONEYGAIN_DEVICE_NAME":"cashpilot-cashpilot"},"present":["HONEYGAIN_EMAIL","HONEYGAIN_PASSWORD"]}}]
+    })
+}
+
+#[tokio::test]
+async fn role_checks_cover_all_routes() {
+    let app = routes();
+    let f = json!({"role":"owner"});
+    for path in [
+        DEPLOY, NAMES, COPIES, IGNORE, PREFLIGHT, DISCLOSURE, RISK, COVERAGE,
+    ] {
+        for (role, status) in [("", 401), ("reader", 403), ("fleet", 403)] {
+            let body = call(&app, path, role, &f, None, status).await;
+            assert!(body["detail"].is_string());
+        }
+    }
+    for path in [DEPLOY, NAMES, COPIES, IGNORE] {
+        let body = call(&app, path, "writer", &f, None, 403).await;
+        assert_eq!(body["detail"], "Owner access required");
+    }
+}
+
+#[tokio::test]
+async fn disclosure_risk_and_coverage_distinguish_partial_evidence() {
+    let app = routes();
+    let f = json!({});
+    let d = call(&app, DISCLOSURE, "viewer", &f, None, 200).await;
+    assert_eq!(d["routes_third_party_traffic"], true);
+    assert_eq!(d["answered_count"], 5);
+    assert_eq!(d["critical_unanswered"], false);
+    let coverage = call(&app, COVERAGE, "writer", &f, None, 200).await;
+    let missing = coverage["undocumented_slugs"].as_array().unwrap();
+    assert!(!missing.is_empty());
+    assert!(missing.windows(2).all(|p| p[0].as_str() < p[1].as_str()));
+    assert_eq!(
+        coverage["undocumented"].as_u64().unwrap(),
+        missing.len() as u64
+    );
+    let path = format!("/api/services/{}/deploy-risk", missing[0].as_str().unwrap());
+    let unknown = call(&app, &path, "writer", &f, None, 200).await;
+    assert_eq!(unknown["attribution"]["documented"], false);
+    let risk = call(&app, RISK, "writer", &f, None, 200).await;
+    assert_eq!(risk["attribution"]["documented"], true);
+    assert_eq!(risk["isolation"]["verdict"], "isolatable");
+    let storage = call(
+        &app,
+        "/api/services/storj/deploy-risk",
+        "writer",
+        &f,
+        None,
+        200,
+    )
+    .await;
+    assert!(storage["attribution"].is_null());
+    assert_eq!(
+        storage["isolation"]["exceptions"][3]["kind"],
+        "collector_reachability"
+    );
+    let miner = call(
+        &app,
+        "/api/services/xmrig/deploy-risk",
+        "writer",
+        &f,
+        None,
+        200,
+    )
+    .await;
+    assert!(miner["mining"]["dev_fee_percent"].is_number());
+    call(
+        &app,
+        "/api/services/no-such-slug/disclosure",
+        "owner",
+        &f,
+        None,
+        404,
+    )
+    .await;
+}
+
+#[test]
+fn ambiguous_prose_and_catalog_fingerprints() {
+    for answer in ["No longer true", "TRUE-ish", "unknown", "notably"] {
+        assert_eq!(parse_verdict(&json!(answer)), None)
+    }
+    assert_eq!(parse_verdict(&json!("Yes — buyers")), Some(true));
+    assert_eq!(parse_verdict(&json!(false)), Some(false));
+    let mut svc = json!({"docker":{"env":[{"key":"A","label":"one"}]}});
+    let fingerprint = catalog_fingerprint(&svc);
+    svc["docker"]["env"][0]["label"] = json!("two");
+    assert_eq!(fingerprint, catalog_fingerprint(&svc));
+    svc["docker"]["env"][0]["required"] = json!(true);
+    assert_ne!(fingerprint, catalog_fingerprint(&svc));
+    assert_ne!(
+        device_hostname("lab", "node-a", 7),
+        device_hostname("lab", "node-b", 7)
+    );
+}
+
+#[tokio::test]
+async fn preflight_counts_new_copies_online_peers_and_only_known_exits() {
+    let app = routes();
+    let mut f = fixture();
+    let result = call(&app, PREFLIGHT, "viewer", &f, None, 200).await;
+    assert_eq!(result["verdict"], "will_earn_nothing");
+    assert_eq!(result["blocking"], false);
+    f["workers"][0]["containers"] = json!([{"service":"honeygain","status":"RUNNING"}]);
+    let path = format!("{PREFLIGHT}?worker_id=7");
+    let replacing = call(&app, &path, "viewer", &f, None, 200).await;
+    assert_eq!(replacing["verdict"], "check_these");
+    assert_eq!(
+        replacing["not_checked"],
+        json!(["egress IP type", "connection speed", "available disk"])
+    );
+    f["deployments"][0]["spec"]["instances"] = json!(2);
+    let adding = call(&app, &path, "viewer", &f, None, 200).await;
+    assert_eq!(adding["findings"][0]["verdict"], "will_earn_nothing");
+    f["workers"].as_array_mut().unwrap().push(
+        json!({"id":8,"name":"Peer","status":"offline","system_info":{"egress_ip":"exit-home"}}),
+    );
+    let planned = format!("{path}&instances=1&planned=7,8,8,bad");
+    let offline = call(&app, &planned, "viewer", &f, None, 200).await;
+    assert_eq!(offline["verdict"], "check_these");
+    f["workers"][1]["status"] = json!("online");
+    let conflict = call(&app, &planned, "viewer", &f, None, 200).await;
+    assert_eq!(conflict["verdict"], "will_earn_nothing");
+    assert!(
+        conflict["findings"][1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Peer")
+    );
+    f["workers"][1]["system_info"] = json!({});
+    let unknown = call(&app, &planned, "viewer", &f, None, 200).await;
+    assert_eq!(unknown["verdict"], "check_these");
+    call(
+        &app,
+        &format!("{PREFLIGHT}?worker_id=2"),
+        "viewer",
+        &f,
+        None,
+        404,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn validate_before_recording_and_retain_only_confirmed_changes() {
+    let app = routes();
+    let mut f = fixture();
+    let preview = call(&app, NAMES, "owner", &f, Some(json!({})), 200).await;
+    assert_eq!(preview["worker"], "Lab");
+    assert_eq!(
+        preview["renames"][0]["new"],
+        format!("cashpilot-{}", device_hostname("cashpilot", "node-a", 7))
+    );
+    assert_eq!(preview["missing"], json!([]));
+    f["deployments"][0]["spec"]["present"] = json!([]);
+    let missing = call(&app, NAMES, "owner", &f, Some(json!({})), 200).await;
+    assert_eq!(missing["missing"], json!(["Email", "Password"]));
+    let refusal = call(
+        &app,
+        DEPLOY,
+        "owner",
+        &f,
+        Some(json!({"rename_devices":true})),
+        400,
+    )
+    .await;
+    assert_eq!(
+        refusal["detail"],
+        "Missing required fields: Email, Password"
+    );
+    let mut f = fixture();
+    f["workers"][0]["observations"]["honeygain"]["targets"] = json!({"1":"0123456789abcdef"});
+    let confirm = call(
+        &app,
+        DEPLOY,
+        "owner",
+        &f,
+        Some(json!({"replace_existing":true})),
+        409,
+    )
+    .await;
+    assert_eq!(confirm["detail"]["error"], "confirm_deploy_targets");
+    let targets = &confirm["detail"]["expected_containers"];
+    assert_eq!(targets["1"], "0123456789abcdef");
+    let deployed = call(
+        &app,
+        DEPLOY,
+        "owner",
+        &f,
+        Some(json!({"expected_containers":targets})),
+        200,
+    )
+    .await;
+    assert_eq!(
+        deployed,
+        json!({"status":"deployed","container_id":"demo-copy"})
+    );
+    assert_eq!(
+        call(&app, NAMES, "owner", &f, Some(json!({})), 200).await,
+        preview
+    );
+    call(
+        &app,
+        DEPLOY,
+        "owner",
+        &f,
+        Some(json!({"rename_devices":true,"expected_containers":targets})),
+        200,
+    )
+    .await;
+    assert_eq!(
+        call(&app, NAMES, "owner", &f, Some(json!({})), 200).await["renames"],
+        json!([])
+    );
+    assert_eq!(
+        call(&routes(), NAMES, "owner", &f, Some(json!({})), 200).await,
+        preview
+    );
+}
+
+#[tokio::test]
+async fn copy_retry_excludes_route_and_preserves_capped_copies() {
+    let app = routes();
+    let mut f = fixture();
+    f["deployments"][0]["spec"]["route"] = json!({"proxy_id":5});
+    f["proxied_copies"] = json!([
+        {"slug":"honeygain","worker_id":7,"proxy_id":5,"rename_pending":true},
+        {"slug":"honeygain","worker_id":7,"proxy_id":4,"rename_pending":true,"stopped_by_cap":true},
+        {"slug":"honeygain","worker_id":7,"proxy_id":3,"rename_pending":true,"acknowledged":["account_risk"]}]);
+    f["workers"][0]["system_info"]["proxied"] =
+        json!([{"slug":"honeygain","proxy_id":3,"status":"running","held":false}]);
+    let before = call(&app, NAMES, "owner", &f, Some(json!({})), 200).await;
+    assert_eq!(
+        before["copies"],
+        json!(["proxied copy p4", "proxied copy p3"])
+    );
+    let result = call(
+        &app,
+        COPIES,
+        "owner",
+        &f,
+        Some(json!({"expected_containers":{"p3":"0123456789ab"}})),
+        200,
+    )
+    .await;
+    assert_eq!(result["status"], "renamed");
+    assert_eq!(
+        result["kept_from_previous_deployment"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let after = call(&app, NAMES, "owner", &f, Some(json!({})), 200).await;
+    assert_eq!(after["copies"], json!(["proxied copy p4"]));
+    assert_eq!(after["renames"], before["renames"]);
+    f["deployments"] = json!([]);
+    call(&app, COPIES, "owner", &f, None, 409).await;
+}
+
+#[tokio::test]
+async fn drift_validation_worker_choice_and_route_acknowledgement() {
+    let app = routes();
+    let f = fixture();
+    let ignored = call(&app, IGNORE, "owner", &f, None, 200).await;
+    assert_eq!(ignored, json!({"status":"ignored"}));
+    call(
+        &app,
+        "/api/services/honeygain/drift/ignore",
+        "owner",
+        &f,
+        None,
+        422,
+    )
+    .await;
+    call(
+        &app,
+        "/api/services/absent/drift/ignore?worker_id=7",
+        "owner",
+        &f,
+        None,
+        404,
+    )
+    .await;
+    call(&app, DEPLOY, "owner", &f, None, 422).await;
+    call(
+        &app,
+        DEPLOY,
+        "owner",
+        &f,
+        Some(json!({"replace_existing":1})),
+        422,
+    )
+    .await;
+    call(&app, DEPLOY, "owner", &f, Some(json!({"instances":2})), 400).await;
+    call(&app, DEPLOY, "owner", &json!({}), Some(json!({})), 503).await;
+    let ack = call(&app, DEPLOY, "owner", &f, Some(json!({"route":3})), 400).await;
+    assert_eq!(ack["detail"]["needs"], json!(["account_risk"]));
+}
+
+#[tokio::test]
+async fn catalog_statuses_precede_target_selection_and_identity_uses_only_observations() {
+    let app = routes();
+    for (slug, status) in [
+        ("gradient", 409),
+        ("blockmesh", 410),
+        ("peer2profit", 410),
+        ("no-such-service", 404),
+    ] {
+        call(
+            &app,
+            &format!("/api/deploy/{slug}"),
+            "owner",
+            &json!({}),
+            Some(json!({})),
+            status,
+        )
+        .await;
+    }
+    let mut f = fixture();
+    f["workers"][0]["observations"]["proxyrack"] =
+        json!({"present":["UUID"],"identity_workers":{"UUID":[7,9]}});
+    f["workers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":9,"name":"Second","status":"offline"}));
+    let path = "/api/deploy/proxyrack";
+    let result = call(&app, path, "owner", &f, Some(json!({})), 409).await;
+    assert_eq!(result["detail"]["error"], "identity_in_use");
+    assert!(
+        result["detail"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Second")
+    );
+    call(
+        &app,
+        path,
+        "owner",
+        &f,
+        Some(json!({"allow_shared_identity":true})),
+        200,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn preview_for_unrecorded_worker_respects_typed_name_and_hostname() {
+    let app = routes();
+    let mut f = fixture();
+    f["deployments"] = json!([]);
+    f["workers"][0]["containers"] = json!([{"slug":"honeygain","status":"running"}])
+        .to_string()
+        .into();
+    let preview = call(&app, NAMES, "owner", &f, Some(json!({})), 200).await;
+    assert_eq!(preview["renames"][0]["old"], "cashpilot-cashpilot");
+    for body in [
+        json!({"env":{"HONEYGAIN_DEVICE_NAME":"typed"}}),
+        json!({"hostname":"chosen"}),
+    ] {
+        let result = call(&app, NAMES, "owner", &f, Some(body), 200).await;
+        assert_eq!(result["renames"], json!([]));
+        assert_eq!(result["missing"], json!([]));
+    }
+}

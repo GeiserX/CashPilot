@@ -1,0 +1,21 @@
+[package]
+name = "cashpilot-worker-directory-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-contracts.workspace = true
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-fleet = { path = "../fleet" }
+cashpilot-fleet-summary-api = { path = "../fleet-summary-api" }
+cashpilot-updates-api = { path = "../updates-api" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+tower = { version = "0.5", features = ["util"] }

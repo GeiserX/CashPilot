@@ -2,11 +2,18 @@
 
 import argparse
 import json
+import runpy
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+SCENARIOS = {
+    name: runpy.run_path(str(Path(__file__).resolve().with_name(name + ".py")))
+    for name in ("archive_success", "copy_success", "direct_success", "plan_success", "readiness_success")
+}
+
 
 HERE = Path(__file__).resolve().parent
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
@@ -146,6 +153,8 @@ def cases():
         add(op, status)
         add(op, status, fixture={"updates": {"upgrade_mode": "announce"}})
         add(op, 503, fixture={"updates": {"runtime_error": OUTAGE}})
+    for scenario in SCENARIOS.values():
+        scenario["cases"](add)
     return result
 
 
@@ -211,12 +220,14 @@ def compare(tests, reference, replies):
         raise AssertionError(f"Unexpected coverage: {routes ^ (public | absent)=}, {caller ^ absent=}")
     if not isinstance(replies, list):
         raise AssertionError("Expected an array of Rust responses")
-    successful = {t.operation for t in tests if 200 <= t.status < 300}
+    successful = set()
+    mismatched = set()
     failures = []
     for index, (test, operation, expected, actual) in enumerate(
         zip(tests, reference["matched"], reference["replies"], replies, strict=True)
     ):
         name = f"{index + 1} {test.group} {test.probe['method']} {test.probe['path']}"
+        before = len(failures)
         if operation != test.operation:
             failures.append(f"{name} expected {test.operation}, ASGI matched {operation}")
         if expected["status"] != test.status:
@@ -236,6 +247,16 @@ def compare(tests, reference, replies):
                 failures.append(f"{name} unexpected worker identity or inventory")
         if diff := difference(expected, actual):
             failures.append(f"{name} {diff}")
+        if len(failures) != before:
+            mismatched.add(test.operation)
+        elif 200 <= test.status < 300:
+            successful.add(test.operation)
+    full = successful - mismatched
+    for operation in sorted(routes):
+        print(f"worker {operation} success={int(operation in successful)} full={int(operation in full)}")
+    print(
+        f"Worker replay: {len(routes)} present, {len(successful)} with a matching 2xx, {len(full)} with every case matched."
+    )
     if failures:
         raise SystemExit("\n".join(failures))
     print(f"Matched {len(tests)} requests across {len(routes)} worker operations")

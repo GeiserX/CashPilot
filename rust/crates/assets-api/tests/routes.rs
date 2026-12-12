@@ -1,0 +1,304 @@
+use axum::{
+    body::{Body, to_bytes},
+    http::{HeaderMap, Request},
+};
+use cashpilot_assets_api::{Caller, Fixture, routes, versioned};
+use cashpilot_i18n::source_hash;
+use flate2::read::GzDecoder;
+use serde_json::{Value, json};
+use std::io::Read;
+use tower::ServiceExt;
+
+const YEAR: &str = "public, max-age=31536000, immutable";
+const MODIFIED: &str = "Wed, 21 Oct 2015 07:28:00 GMT";
+const SCRIPT: &str = "/static/js/app.js?v=v9.8.7";
+const ES: &str = "/i18n/es.js";
+const TAG: &str = "\"1af392b6f3f44a94\"";
+
+fn snapshot() -> Value {
+    json!({
+        "version":"9.8.7",
+        "assets":{
+            "js/app.js":{"body":"0123456789","etag":"\"app\"","last_modified":MODIFIED},
+            "img/test image.png":[0,255,42],
+            "../x":"outside"
+        },
+        "catalogs":{
+            "en":{"z_html":"<b>Hello {name}!</b>","b":"B","a":"A"},
+            "es":{
+                "z_html":{"text":"<b>¡Hola {name}!</b>","source":source_hash("<b>Hello {name}!</b>")},
+                "b":{"text":"stale","source":"old"},
+                "a":{"text":"","source":source_hash("A")},
+                "orphan":{"text":"unknown","source":source_hash("unknown")}
+            },
+            "ar":{},
+            "xx":{}
+        }
+    })
+}
+
+async fn send(
+    method: &str,
+    path: &str,
+    fixture: Value,
+    headers: &[(&str, &str)],
+) -> (u16, HeaderMap, Vec<u8>) {
+    let mut request = Request::builder().method(method).uri(path);
+    if !fixture.is_null() {
+        request = request.extension(Fixture(fixture));
+    }
+    for &(key, value) in headers {
+        request = request.header(key, value);
+    }
+    let response = routes()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    (
+        parts.status.as_u16(),
+        parts.headers,
+        to_bytes(body, 2_000_000).await.unwrap().to_vec(),
+    )
+}
+
+#[tokio::test]
+async fn disabled_docs_are_fastapi_404s_for_everyone() {
+    for path in ["/docs", "/openapi.json"] {
+        for owner in [false, true] {
+            let mut request = Request::get(path);
+            if owner {
+                request = request.extension(Caller {
+                    uid: 4,
+                    role: "owner".into(),
+                });
+            }
+            let response = routes()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 404);
+            assert_eq!(response.headers()["content-type"], "application/json");
+            assert_eq!(
+                &to_bytes(response.into_body(), 100).await.unwrap()[..],
+                br#"{"detail":"Not Found"}"#
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn bundle_preserves_order_fallback_and_unrendered_html() {
+    let (status, h, body) = send("GET", ES, snapshot(), &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(h["content-type"], "text/javascript; charset=utf-8");
+    assert_eq!(h["cache-control"], "no-cache");
+    assert_eq!(h["etag"], TAG);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        concat!(
+            r#"window.CP_I18N={"lang":"es","dir":"ltr","messages":{"z_html":"<b>¡Hola {name}!<\/b>","b":"B","a":"A"},"fallback":["a","b"]};"#,
+            "\n"
+        )
+    );
+    let (status, head, body) = send("HEAD", ES, snapshot(), &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(head["content-length"], h["content-length"]);
+    assert_eq!(head["etag"], TAG);
+    assert!(body.is_empty());
+    let (_, _, body) = send("GET", "/i18n/ar.js", snapshot(), &[]).await;
+    assert!(String::from_utf8(body).unwrap().contains(r#""dir":"rtl""#));
+}
+
+#[tokio::test]
+async fn pinned_catalogs_match_python_utf8_script_bytes() {
+    // Python bundle_js at c3c833f4, all 3,544 keys in source order.
+    for (path, length, tag) in [
+        ("/i18n/en.js", 316206, "\"0dcc5a34822ecc42\""),
+        ("/i18n/es.js", 357448, "\"a95c7b4ec4a04691\""),
+        ("/i18n/ar.js", 460574, "\"965d7576c8fad8f0\""),
+    ] {
+        let (status, h, body) = send("GET", path, Value::Null, &[]).await;
+        assert_eq!(status, 200, "{path}");
+        assert_eq!(body.len(), length, "{path}");
+        assert_eq!(h["etag"], tag, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn bundle_revalidation_requires_exact_tag_and_retains_cache_policy() {
+    for (method, path, cache) in [
+        ("GET", ES, "no-cache"),
+        ("HEAD", "/i18n/es.js?v=a&v=%769.8.7", YEAR),
+    ] {
+        let (status, h, body) = send(method, path, snapshot(), &[("if-none-match", TAG)]).await;
+        assert_eq!(status, 304);
+        assert_eq!(h["etag"], TAG);
+        assert_eq!(h["cache-control"], cache);
+        assert!(!h.contains_key("content-type"));
+        assert!(body.is_empty());
+    }
+    for tag in [format!("W/{TAG}"), format!("{TAG}, \"other\"")] {
+        assert_eq!(
+            send("GET", ES, snapshot(), &[("if-none-match", &tag)])
+                .await
+                .0,
+            200
+        );
+    }
+}
+
+#[tokio::test]
+async fn locale_requires_an_exact_available_code_and_a_single_component() {
+    for path in [
+        "/i18n/de.js",
+        "/i18n/xx.js",
+        "/i18n/ES.js",
+        "/i18n/es-MX.js",
+    ] {
+        let (status, h, body) = send("GET", path, snapshot(), &[]).await;
+        assert_eq!(status, 404);
+        assert_eq!(h["content-type"], "text/plain; charset=utf-8");
+        assert_eq!(body, b"Unknown locale");
+        assert!(!h.contains_key("etag"));
+    }
+    for path in ["/i18n/..%2fen.js", "/i18n/en.json", "/i18n/.js"] {
+        let (status, _, body) = send("GET", path, snapshot(), &[]).await;
+        assert_eq!(status, 404);
+        assert_eq!(body, b"Not Found");
+    }
+}
+
+#[test]
+fn version_is_a_displayed_release_and_any_matching_query_value_counts() {
+    assert!(versioned(" v9.8.7 ", "v=old&v=v9.8.7"));
+    assert!(versioned("2.3.rc1", "%76=v2.3.rc1"));
+    for version in ["dev", "latest", "vv1.2.3", "1", "1.٢", "1234567890.1"] {
+        assert!(!versioned(version, &format!("v=v{version}")));
+    }
+    assert!(!versioned("1.2.3", "v=1.2.3"));
+    assert!(!versioned("1.2.3", "v=v1.2.4"));
+}
+
+#[tokio::test]
+async fn static_metadata_is_public_and_only_the_current_release_is_immutable() {
+    for method in ["GET", "HEAD"] {
+        let (status, h, body) = send(method, SCRIPT, snapshot(), &[]).await;
+        assert_eq!(status, 200);
+        assert_eq!(h["content-length"], "10");
+        assert_eq!(h["etag"], "\"app\"");
+        assert_eq!(h["last-modified"], MODIFIED);
+        assert_eq!(h["accept-ranges"], "bytes");
+        assert_eq!(h["cache-control"], YEAR);
+        assert_eq!(
+            body,
+            if method == "GET" {
+                &b"0123456789"[..]
+            } else {
+                &[]
+            }
+        );
+    }
+    for path in [
+        "/static/js/app.js",
+        "/static/js/app.js?v=v9.8.6",
+        "/static/js/app.js?v=dev",
+    ] {
+        let (status, h, _) = send("GET", path, snapshot(), &[]).await;
+        assert_eq!(status, 200);
+        assert!(!h.contains_key("cache-control"));
+    }
+}
+
+#[tokio::test]
+async fn static_revalidation_filters_headers_and_accepts_dates_and_weak_lists() {
+    for condition in [
+        ("if-none-match", "\"other\", W/\"app\""),
+        ("if-modified-since", MODIFIED),
+    ] {
+        let (status, h, body) = send("GET", SCRIPT, snapshot(), &[condition]).await;
+        assert_eq!(status, 304);
+        assert_eq!(h["etag"], "\"app\"");
+        assert!(!h.contains_key("cache-control"));
+        assert!(!h.contains_key("last-modified"));
+        assert!(body.is_empty());
+    }
+    let conditions = [
+        ("if-none-match", "\"old\""),
+        ("if-modified-since", MODIFIED),
+    ];
+    assert_eq!(send("GET", SCRIPT, snapshot(), &conditions).await.0, 200);
+}
+
+#[tokio::test]
+async fn static_bytes_are_confined_to_relative_fixture_keys() {
+    for path in [
+        "/static/%2e%2e/x",
+        "/static/..%2fx",
+        "/static/js/missing.js",
+        "/static/%2Fetc/passwd",
+    ] {
+        let (status, _, body) = send("GET", path, snapshot(), &[]).await;
+        assert_eq!(status, 404);
+        assert_eq!(body, br#"{"detail":"Not Found"}"#);
+    }
+    let (status, h, body) = send("GET", "/static/img/test%20image.png", snapshot(), &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(h["content-type"], "image/png");
+    assert_eq!(body, [0, 255, 42]);
+    assert_eq!(send("GET", SCRIPT, Value::Null, &[]).await.0, 404);
+}
+
+#[tokio::test]
+async fn a_stale_if_range_reverts_to_the_entire_file() {
+    let (status, h, body) = send(
+        "GET",
+        SCRIPT,
+        snapshot(),
+        &[("range", "bytes=-3"), ("if-range", "\"app\"")],
+    )
+    .await;
+    assert_eq!(status, 206);
+    assert_eq!(h["content-range"], "bytes 7-9/10");
+    assert_eq!(body, b"789");
+    let (status, _, body) = send(
+        "GET",
+        SCRIPT,
+        snapshot(),
+        &[("range", "bytes=1-2"), ("if-range", "\"old\"")],
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body, b"0123456789");
+    assert_eq!(
+        send("GET", SCRIPT, snapshot(), &[("range", "bytes=10-")])
+            .await
+            .0,
+        416
+    );
+}
+
+#[tokio::test]
+async fn compression_starts_at_1024_and_keeps_the_uncompressed_tag() {
+    let mut f = snapshot();
+    f["assets"]["js/app.js"] = json!("x".repeat(1024));
+    f["catalogs"]["en"]["long"] = json!("a".repeat(1024));
+    for path in [SCRIPT, ES] {
+        let (_, raw, body) = send("GET", path, f.clone(), &[]).await;
+        assert!(!raw.contains_key("content-encoding"));
+        let (status, gz, encoded) =
+            send("GET", path, f.clone(), &[("accept-encoding", "gzip")]).await;
+        assert_eq!(status, 200);
+        assert_eq!(gz["content-encoding"], "gzip");
+        assert_eq!(gz["vary"], "Accept-Encoding");
+        assert_eq!(gz["etag"], raw["etag"]);
+        let mut out = Vec::new();
+        GzDecoder::new(encoded.as_slice())
+            .read_to_end(&mut out)
+            .unwrap();
+        assert_eq!(out, body);
+    }
+    f["assets"]["js/app.js"] = json!("x".repeat(1023));
+    let (_, h, _) = send("GET", SCRIPT, f, &[("accept-encoding", "gzip")]).await;
+    assert!(!h.contains_key("content-encoding"));
+}
