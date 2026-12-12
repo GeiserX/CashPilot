@@ -104,7 +104,7 @@ def check_reports(reports: list[dict]) -> list[str]:
 def keep_this_shard(config, items) -> None:
     """The collection hook: drop every test of another shard. No variable, no change."""
     value = os.environ.get(SHARD_ENV)
-    if not value:
+    if value is None:
         return
     # Imported here: the check script reads this module on a Python with
     # only the standard library, where pytest is not installed.

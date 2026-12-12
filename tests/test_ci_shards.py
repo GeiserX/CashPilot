@@ -174,9 +174,10 @@ class TestPytestUsesTheSplit:
         assert shards.check_reports(reports) == []
         assert sum(len(r["kept"]) for r in reports) == 9
 
-    def test_a_bad_shard_stops_the_run(self, tmp_path):
-        out = self._run(tmp_path, "3/2", tmp_path / "r.json")
-        assert out.returncode != 0
+    @pytest.mark.parametrize("shard", ["3/2", ""])
+    def test_a_bad_shard_stops_the_run(self, tmp_path, shard):
+        out = self._run(tmp_path, shard, tmp_path / "r.json")
+        assert out.returncode == pytest.ExitCode.USAGE_ERROR
         assert "CASHPILOT_TEST_SHARD" in out.stdout + out.stderr
 
 
