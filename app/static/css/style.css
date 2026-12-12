@@ -328,6 +328,12 @@ img { max-width: 100%; }
 .notify-dropdown.open {
   display: block;
 }
+/* The avatar leaves too little room to the left of the bell on phones.
+   Anchor the panel to the full top bar instead. */
+@media (max-width: 480px) {
+  .topbar-notifications { position: static; }
+  .notify-dropdown { left: 8px; right: 8px; width: auto; }
+}
 .notify-header {
   border-bottom: 1px solid var(--border-color);
   font-size: var(--fs-2);
