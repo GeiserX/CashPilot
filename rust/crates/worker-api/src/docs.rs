@@ -665,6 +665,10 @@ lesson). Every value is still deliberately built as a str."#,
 
 // Pydantic input models from compat/http/models.jsonl. Inherited fields are
 // flattened, and FastAPI drops null defaults from the published document.
+fn nullable_text(name: &str, kind: &Value) -> Value {
+    json!({"title": title(name), "anyOf": [kind, {"type":"null"}]})
+}
+
 fn schemas() -> Value {
     let mut schemas = json!({});
     let binding = json!({"type":"array","prefixItems":[{"type":"string"},{"type":"integer"}],"minItems":2,"maxItems":2});
@@ -740,17 +744,17 @@ must have one already."#
         "title": "ProxySpec", "type": "object",
         "required": ["kind"],
         "properties": {
-            "auth_key": {"title":"Auth Key","anyOf":[{"type":"string","format":"password","writeOnly":true},{"type":"null"}]},
             "exit_node": {"title":"Exit Node","type":"string","default":""},
             "host": {"title":"Host","type":"string","default":""},
             "kind": {"title":"Kind","type":"string"},
             "login_server": {"title":"Login Server","type":"string","default":""},
-            "password": {"title":"Password","anyOf":[{"type":"string","format":"password","writeOnly":true},{"type":"null"}]},
             "port": {"title":"Port","type":"integer","default":0},
-            "username": {"title":"Username","anyOf":[{"type":"string","format":"password","writeOnly":true},{"type":"null"}]},
-            "wg_config": {"title":"Wg Config","anyOf":[{"type":"string","format":"password","writeOnly":true},{"type":"null"}]},
         }
     });
+    let write_only = json!({"type": "string", "format": "password", "writeOnly": true});
+    for name in ["auth_key", "password", "username", "wg_config"] {
+        schemas["ProxySpec"]["properties"][name] = nullable_text(name, &write_only);
+    }
     schemas["ProxySpec"]["description"] = json!(
         r#"The proxy a copy leaves through. Secrets are SecretStr so a repr or a
 log line can never print them."#
@@ -795,11 +799,12 @@ log line can never print them."#
     });
     schemas["BackupRequest"] = json!({
         "title": "BackupRequest", "type": "object",
-        "properties": {
-            "passphrase": {"title":"Passphrase","anyOf":[{"type":"string"},{"type":"null"}]},
-            "recipient_public_key": {"title":"Recipient Public Key","anyOf":[{"type":"string"},{"type":"null"}]},
-        }
+        "properties": {}
     });
+    let text = json!({"type": "string"});
+    for name in ["passphrase", "recipient_public_key"] {
+        schemas["BackupRequest"]["properties"][name] = nullable_text(name, &text);
+    }
     schemas["BackupRequest"]["description"] = json!(
         r#"Target for an export. Exactly one of the two must be supplied.
 
