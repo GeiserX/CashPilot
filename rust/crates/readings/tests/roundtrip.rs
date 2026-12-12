@@ -190,6 +190,51 @@ fn server_retries_keep_sources_rates_and_daily_evidence_separate() {
 }
 
 #[test]
+fn server_normalizes_collector_codes_before_comparing_the_stored_unit() {
+    let (_dir, db, _) = databases();
+    let local = stream("sample", "server");
+    let observation = |balance, unit: &str| Output {
+        payout_address: Some("sample-address".into()),
+        ..amount(balance, unit)
+    };
+    let stored = || -> (String, Option<f64>, String) {
+        db.query_row(
+            "SELECT currency, fx_rate_usd, payout_address FROM earnings WHERE platform='sample'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+    };
+    write_server(&db, &local, &observation(4.0, "xmr"), 0, Some(150.0)).unwrap();
+    write_server(&db, &local, &observation(5.0, "XmR"), 1, None).unwrap();
+    assert_eq!(
+        stored(),
+        ("XMR".into(), Some(150.0), "sample-address".into())
+    );
+
+    // A row written outside the collector path can contain a noncanonical
+    // unit. The pinned Python upsert compares that stored text exactly.
+    db.execute(
+        "UPDATE earnings SET currency='xmr' WHERE platform='sample'",
+        [],
+    )
+    .unwrap();
+    write_server(&db, &local, &observation(5.0, "XMR"), 2, None).unwrap();
+    assert_eq!(stored(), ("XMR".into(), None, String::new()));
+
+    write_server(&db, &local, &observation(6.0, "XMR"), DAY, Some(150.0)).unwrap();
+    write_server(&db, &local, &observation(6.0, "ETC"), DAY + 1, None).unwrap();
+    let changed: bool = db
+        .query_row(
+            "SELECT fx_rate_usd IS NULL AND payout_address = '' FROM earnings WHERE currency='ETC'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(changed);
+}
+
+#[test]
 fn desktop_last_success_is_chosen_by_id_without_removing_attempts() {
     let (_dir, _, mut desktop) = databases();
     let key = stream("sample", DESKTOP_SOURCE);
