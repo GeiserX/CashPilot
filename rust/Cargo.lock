@@ -603,6 +603,15 @@ name = "cashpilot-earnings"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-earnings-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-fleet"
 version = "0.1.0"
 dependencies = [
@@ -656,6 +665,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-income-export"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+]
+
+[[package]]
 name = "cashpilot-notification-store"
 version = "0.1.0"
 dependencies = [
@@ -678,6 +694,27 @@ dependencies = [
  "cashpilot-device-shape",
  "regex",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-payout-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-payouts",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-payouts"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "chrono",
  "serde_json",
 ]
 
