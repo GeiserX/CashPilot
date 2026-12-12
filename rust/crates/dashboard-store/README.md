@@ -114,6 +114,18 @@ A caller's existing transaction stays open. For income exports, supply
 all observations to `cashpilot_desktop_pools::income_steps`. The active
 holding alone cannot reconstruct a previous address period.
 
+`desktop_overview(store, display, updated, active_hashes, inventory, rates, now)`
+takes the same arguments as `desktop_holdings` and returns
+`Result<DesktopOverview, DesktopOverviewError>`. Its `dashboard` and
+[`periods`](../desktop-periods/README.md) share one transaction, one daily
+load and one intraday load per requested pool. A caller's transaction stays
+open. Both results cover only the inventory. Periods retain unassigned gains
+and all pool address changes even when the active selector is unknown.
+Holdings and daily points end on the UTC day containing `now`. Following
+Desktop, the month ends at the latest retained observation, which can be
+later in a file with future dates. Errors distinguish `Dashboard(Error)`
+from `Periods(cashpilot_desktop_periods::Error)`.
+
 The [integration tests](tests/dashboard.rs) use temporary files, read-only
 server reopens and query-only Desktop reads. They compare the same legacy
 dashboard before and after an explicit upgrade. Two tagged sources that each
