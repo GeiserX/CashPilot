@@ -167,11 +167,10 @@ impl Scheduler {
 
     pub fn tick(&mut self, now: Clock) -> Vec<Action> {
         let mut actions = Vec::new();
-        if let CollectionState::Running { deadline } = self.collection {
-            if now.monotonic >= deadline {
-                self.collection = CollectionState::Cancelling;
-                actions.push(Action::Cancel(self.active[&Job::Collect]));
-            }
+        if matches!(self.collection, CollectionState::Running { deadline } if now.monotonic >= deadline)
+        {
+            self.collection = CollectionState::Cancelling;
+            actions.push(Action::Cancel(self.active[&Job::Collect]));
         }
         for index in 0..self.timers.len() {
             let timer = &mut self.timers[index];
