@@ -82,7 +82,7 @@ mod tests {
         let data: Dashboard = serde_json::from_slice(&body(json).await).unwrap();
         assert_eq!(
             data.summary.as_ref().unwrap().valuation(),
-            cashpilot_dashboard::Valuation::Partial(6.25)
+            cashpilot_dashboard::Valuation::Priced(6.25)
         );
         let rows: Vec<_> = data
             .services
@@ -108,6 +108,7 @@ mod tests {
         let html = std::str::from_utf8(&bytes).unwrap();
         assert!(html.starts_with("<!doctype html>"));
         assert!(!html.contains("<script"));
+        assert!(!html.contains("Incomplete"));
         for (name, reading) in [
             ("Repocket", "6.25 USD"),
             ("Grass", "420.00 GRASS"),

@@ -9,6 +9,7 @@ publish.workspace = true
 cashpilot-collectors = { path = "../collectors" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-earnings = { path = "../earnings" }
+cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 cashpilot-store-server = { path = "../store-server" }

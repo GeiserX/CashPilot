@@ -585,6 +585,7 @@ dependencies = [
  "cashpilot-collectors",
  "cashpilot-dashboard",
  "cashpilot-earnings",
+ "cashpilot-pricing",
  "cashpilot-readings",
  "cashpilot-store-desktop",
  "cashpilot-store-server",
@@ -652,11 +653,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-income-export"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+]
+
+[[package]]
 name = "cashpilot-notifications"
 version = "0.1.0"
 dependencies = [
  "regex",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-payouts"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "chrono",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-pricing"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-dashboard",
+ "cashpilot-earnings",
  "serde_json",
 ]
 

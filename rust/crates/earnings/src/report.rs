@@ -33,6 +33,8 @@ pub struct Step {
     pub day: Day,
     pub currency: String,
     pub amount: f64,
+    /// USD per native unit at the close, even if the opening quote was absent.
+    pub closing_rate_usd: Option<f64>,
     pub usd: Option<f64>,
 }
 
@@ -288,6 +290,7 @@ fn walk<'a>(days: &Days<'a>, mut visit: impl FnMut(Pick<'a>, Option<&'a Reading>
                     day: row.day,
                     currency: row.currency.clone(),
                     amount,
+                    closing_rate_usd: row.rate(),
                     usd,
                 }
             });

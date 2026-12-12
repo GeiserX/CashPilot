@@ -2,14 +2,16 @@
 #![cfg(not(target_family = "wasm"))]
 
 use cashpilot_collectors::{Context, Input, Output, Response, parse};
-use cashpilot_dashboard::{Dashboard, NativeRow, Status, Summary};
+use cashpilot_dashboard::{Dashboard, NativeRow, Status};
 use cashpilot_earnings::{Ledger, Reading, Stream};
+use cashpilot_pricing::{Host, Rates};
 use cashpilot_readings::{DESKTOP_SOURCE, load_desktop, load_server, write_desktop, write_server};
 use cashpilot_store_desktop::Store;
 use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use tempfile::{Builder, TempDir};
 
 const DAY: i64 = 86_400;
@@ -119,7 +121,7 @@ fn desktop_readings() -> Result<Vec<(Stream, Reading)>, &'static str> {
     load_desktop(&store).map_err(|_| "cannot load desktop demo")
 }
 
-fn dashboard(rows: Vec<(Stream, Reading)>) -> Result<Dashboard, &'static str> {
+fn dashboard(rows: Vec<(Stream, Reading)>, host: Host<'_>) -> Result<Dashboard, &'static str> {
     let mut ledger = Ledger::default();
     for (stream, reading) in rows {
         ledger
@@ -131,7 +133,7 @@ fn dashboard(rows: Vec<(Stream, Reading)>) -> Result<Dashboard, &'static str> {
     let packetstream = ledger.report("packetstream", 1);
 
     // Repocket is the only source of current USD. Grass points have no price.
-    let total = repocket
+    repocket
         .latest(Some("USD"))
         .ok_or("missing demo USD balance")?;
     grass.latest(Some("GRASS")).ok_or("missing demo points")?;
@@ -142,27 +144,38 @@ fn dashboard(rows: Vec<(Stream, Reading)>) -> Result<Dashboard, &'static str> {
         Status::Unknown,
         &packetstream,
     ));
+    let reports = BTreeMap::from([
+        ("repocket", &repocket),
+        ("grass", &grass),
+        ("packetstream", &packetstream),
+    ]);
     Ok(Dashboard {
-        summary: Some(Summary {
-            total: Some(total),
-            display_currency: Some("USD".into()),
-            has_readings: Some(true),
-            total_known: Some(true),
-            rates_stale: false,
-            unpriced_platforms: vec!["grass".into()],
-        }),
+        summary: Some(Rates::default().summary(&reports, host, DAY)),
         services,
     })
 }
 
 /// Replay the bundled examples through a fresh server database.
 pub fn server_dashboard() -> Result<Dashboard, &'static str> {
-    dashboard(server_readings()?)
+    dashboard(
+        server_readings()?,
+        Host::Server {
+            fiat_updated: Some(DAY),
+            crypto_updated: Some(DAY),
+            recorded_usd: &BTreeMap::new(),
+        },
+    )
 }
 
 /// Replay the bundled examples through a fresh Desktop database.
 pub fn desktop_dashboard() -> Result<Dashboard, &'static str> {
-    dashboard(desktop_readings()?)
+    dashboard(
+        desktop_readings()?,
+        Host::Desktop {
+            updated: Some(DAY),
+            display: "USD",
+        },
+    )
 }
 
 #[cfg(test)]
@@ -183,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn both_hosts_send_the_same_partial_valuation_and_native_rows() {
+    fn both_hosts_send_the_same_valuation_and_native_rows() {
         fn roundtrip(data: Dashboard) -> Dashboard {
             let decoded: Dashboard =
                 serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
@@ -192,11 +205,16 @@ mod tests {
         }
 
         let data = roundtrip(server_dashboard().unwrap());
-        assert_eq!(data, roundtrip(desktop_dashboard().unwrap()));
+        let desktop = roundtrip(desktop_dashboard().unwrap());
+        assert_eq!(data.services, desktop.services);
+        let desktop_summary = desktop.summary.unwrap();
+        assert_eq!(desktop_summary.has_readings, None);
+        assert_eq!(desktop_summary.valuation(), Valuation::Priced(6.25));
+        assert!(desktop_summary.unpriced_platforms.is_empty());
         let summary = data.summary.unwrap();
-        assert_eq!(summary.valuation(), Valuation::Partial(6.25));
+        assert_eq!(summary.valuation(), Valuation::Priced(6.25));
         assert_eq!(summary.display_currency.as_deref(), Some("USD"));
-        assert_eq!(summary.unpriced_platforms, ["grass"]);
+        assert!(summary.unpriced_platforms.is_empty());
         assert_eq!(summary.has_readings, Some(true));
         assert_eq!(summary.total_known, Some(true));
         assert!(!summary.rates_stale);

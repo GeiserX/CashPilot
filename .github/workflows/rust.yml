@@ -37,7 +37,7 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
-        run: cargo test --workspace --all-targets --locked
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
 
       # Cargo's --all-targets excludes doctests.
       - name: Run documentation tests
@@ -85,6 +85,16 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-domain-replay
           python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
+
+      - name: Compare currency conversions and dashboard valuations with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
+
+      - name: Compare payout thresholds and projections with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_PAYOUTS_PY="$(realpath ../reference/app/payouts.py)" cargo test --locked -p cashpilot-payouts --test python -- --ignored
 
       - name: Compare fleet messages
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
