@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 0b24b192910a
 ---
 # Переход с InternetIncome { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot просит вас ввести его заново, а не запу
 2. Добавьте `properties.conf`, а также `earnapp.txt` и `proxyrack.txt`, если они у вас
    есть. Оставьте для инструмента вариант «Tell from the files» («Определить по файлам») или выберите InternetIncome.
 3. Проверьте таблицу. Отметьте нужные сервисы и заполните все значения, отмеченные как
-   отсутствующие. Repocket нужен email вашего аккаунта, который InternetIncome никогда не
-   запрашивал.
+   отсутствующие.
 4. Нажмите **Save the ticked services** (Сохранить отмеченные сервисы), затем разверните их на своих воркерах с
    той же страницы.
 
@@ -62,7 +61,7 @@ CashPilot просит вас ввести его заново, а не запу
 
 | Приложение InternetIncome | Читаемые ключи | Сервис CashPilot | Что переносится |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API-ключ (добавьте свой email) |
+| `repocket` | `REPOCKET_API` | Repocket | API-ключ |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | токен |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | API-ключ, UUID устройства |

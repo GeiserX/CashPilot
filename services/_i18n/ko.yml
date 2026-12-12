@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack은 2014년부터 프록시 네트워크를 운영해 왔다고 밝힙니다."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket을 사용하면 사용하지 않는 인터넷 대역폭을 공유하여 패시브 인컴을 얻을 수 있습니다. 가정용 IP가 가장 많이 벌며, VPS/데이터 센터 IP는 더 낮은 요율로 허용됩니다. Docker 컨테이너는 계정 이메일과 Repocket 대시보드의 API 키로 인증합니다.\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket을 사용하면 사용하지 않는 인터넷 대역폭을 공유하여 패시브 인컴을 얻을 수 있습니다. 가정용 IP가 가장 많이 벌며, VPS/데이터 센터 IP는 더 낮은 요율로 허용됩니다. Docker 컨테이너에는 Repocket 대시보드의 API 키만 있으면 됩니다.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "API 키 인증 방식의 대역폭 공유"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "이메일"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API 키(UUIDv4, 비밀번호 아님)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Repocket 계정 이메일"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Repocket API 키 — Repocket 대시보드에 로그인하고 Bandwidth sharing 페이지의 \"Use this API key with Docker\" 아래에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
   source: "f2a1eb6e3863"

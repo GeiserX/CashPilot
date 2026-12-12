@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 304924c8c3b7
 ---
 # Paglipat mula sa CashFactory { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ i-type mo itong muli sa halip na manghula.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | email, password |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | email, API key |
+| `repocket` | `RP_API_KEY` | Repocket | API key |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | user id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | device UUID |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API key |

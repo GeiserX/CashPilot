@@ -1,5 +1,5 @@
 ---
-source_hash: 163a6b8b48f2
+source_hash: 2613ea1f8131
 ---
 # Переход с money4band { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ money4band и из имён `.env`, которые записывает его
 | `iproyalpawns` | IPRoyal Pawns | email, пароль |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | токен |
-| `repocket` | Repocket | email, API-ключ |
+| `repocket` | Repocket | API-ключ |
 | `earnfm` | Earn.fm | API-ключ |
 | `proxyrack` | ProxyRack | API-ключ, UUID устройства |
 | `proxylite` | ProxyLite | id пользователя |

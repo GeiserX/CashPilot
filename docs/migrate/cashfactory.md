@@ -44,7 +44,7 @@ you to retype it rather than guess.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | email, password |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | email, API key |
+| `repocket` | `RP_API_KEY` | Repocket | API key |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | user id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | device UUID |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API key |

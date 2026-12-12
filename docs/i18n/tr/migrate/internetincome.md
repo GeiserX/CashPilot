@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 0b24b192910a
 ---
 # InternetIncome'dan geçiş { #moving-from-internetincome }
 
@@ -52,7 +52,7 @@ değildir; bu yüzden CashPilot bunu anlamak için bir kabuk çalıştırmak yer
 2. `properties.conf` dosyasını, varsa `earnapp.txt` ve `proxyrack.txt` dosyalarıyla birlikte
    ekleyin. Aracı "Tell from the files" (Dosyalardan anla) seçeneğinde bırakın ya da InternetIncome'u seçin.
 3. Tabloyu kontrol edin. İstediğiniz hizmetleri işaretleyin ve eksik olarak işaretlenen
-   değerleri doldurun. Repocket, InternetIncome'un hiç sormadığı hesap e-postanızı gerektirir.
+   değerleri doldurun.
 4. **Save the ticked services** (İşaretli hizmetleri kaydet) düğmesine basın, ardından
    hizmetleri aynı sayfadan worker'larınıza dağıtın.
 
@@ -60,7 +60,7 @@ değildir; bu yüzden CashPilot bunu anlamak için bir kabuk çalıştırmak yer
 
 | InternetIncome uygulaması | Okunan anahtarlar | CashPilot hizmeti | Neler taşınır |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API anahtarı (e-postanızı ekleyin) |
+| `repocket` | `REPOCKET_API` | Repocket | API anahtarı |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | belirteç |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | API anahtarı, cihaz UUID'si |

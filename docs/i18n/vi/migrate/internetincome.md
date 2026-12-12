@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 0b24b192910a
 ---
 # Chuyển từ InternetIncome { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot yêu cầu bạn nhập lại thay vì chạy shell để tìm ra giá
 2. Thêm `properties.conf`, cùng `earnapp.txt` và `proxyrack.txt` nếu bạn có
    chúng. Để công cụ ở "Tell from the files" (Nhận biết từ file), hoặc chọn InternetIncome.
 3. Kiểm tra bảng. Đánh dấu các dịch vụ bạn muốn và điền mọi giá trị được đánh dấu
-   là thiếu. Repocket cần email tài khoản của bạn, thứ mà InternetIncome chưa bao giờ hỏi
-   tới.
+   là thiếu.
 4. Nhấn **Save the ticked services** (Lưu các dịch vụ đã đánh dấu), rồi triển khai chúng tới các worker từ
    cùng trang đó.
 
@@ -62,7 +61,7 @@ CashPilot yêu cầu bạn nhập lại thay vì chạy shell để tìm ra giá
 
 | Ứng dụng InternetIncome | Các khóa được đọc | Dịch vụ CashPilot | Những gì được chuyển sang |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | khóa API (thêm email của bạn) |
+| `repocket` | `REPOCKET_API` | Repocket | khóa API |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | khóa API, UUID thiết bị |

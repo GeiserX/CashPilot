@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 304924c8c3b7
 ---
 # Migrar do CashFactory { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ que você o digite de novo em vez de tentar adivinhar.
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`, `IPROYALPAWNS_PASSWD` | IPRoyal Pawns | e-mail, senha |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
-| `repocket` | `RP_EMAIL`, `RP_API_KEY` | Repocket | e-mail, chave de API |
+| `repocket` | `RP_API_KEY` | Repocket | chave de API |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | id de usuário |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | UUID do dispositivo |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | chave de API |
