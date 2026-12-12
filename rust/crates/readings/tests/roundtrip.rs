@@ -319,3 +319,117 @@ fn existing_counters_load_but_future_account_columns_fail_closed() {
         Err(Error::UnsupportedSchema)
     ));
 }
+
+#[test]
+fn desktop_tagged_retries_keep_zero_and_ignore_failures_without_assigning_legacy() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    let id = Some("00000000-0000-4000-8000-000000000001");
+    let tagged = Stream::new("sample", DESKTOP_SOURCE, id).unwrap();
+    let legacy = stream("sample", DESKTOP_SOURCE);
+    let output = amount(7.0, "USD");
+    let mut attempt = |platform, source| {
+        let key = Stream::new(platform, source, id).unwrap();
+        write_desktop(&mut store, &key, &output, 0, None)
+    };
+    assert!(matches!(
+        attempt("sample", "peer"),
+        Err(Error::UnsupportedSource)
+    ));
+    assert!(matches!(
+        attempt("supportxmr", DESKTOP_SOURCE),
+        Err(Error::UnsupportedPool)
+    ));
+    assert!(matches!(
+        attempt("mysterium", DESKTOP_SOURCE),
+        Err(Error::UnsupportedNodes)
+    ));
+    assert!(matches!(
+        write_desktop(&mut store, &tagged, &Output::unknown(), 0, None),
+        Err(Error::NoReading(State::Unknown))
+    ));
+    assert!(matches!(
+        write_desktop(&mut store, &tagged, &replay(REPOCKET, "denied"), 0, None),
+        Err(Error::NoReading(State::Error))
+    ));
+    write_desktop(&mut store, &tagged, &output, 30, None).unwrap();
+    write_desktop(&mut store, &legacy, &output, 20, None).unwrap();
+    write_desktop(&mut store, &tagged, &amount(0.0, "xmr"), 10, Some(150.0)).unwrap();
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO earnings(platform,balance,currency,error,created_at,account_id)
+                 VALUES ('sample',9,'USD','failed','1970-01-01T00:00:31Z',?1)",
+                [id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    store.close().unwrap();
+
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    let rows = load_desktop(&store).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, legacy);
+    assert_eq!(rows[0].1.balance, 7.0);
+    assert_eq!(rows[1].0, tagged);
+    assert_eq!(rows[1].1.day, 0);
+    assert_eq!(rows[1].1.balance, 0.0);
+    assert_eq!(rows[1].1.currency, "XMR");
+    assert_eq!(rows[1].1.fx_rate_usd, Some(150.0));
+    let counts: (i64, i64, i64) = store
+        .connection()
+        .query_row(
+            "SELECT count(*), (SELECT count(*) FROM earnings_accounts),
+                (SELECT count(*) FROM earnings_imports) FROM earnings",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (4, 0, 0));
+}
+
+#[test]
+fn desktop_rejects_stale_handles_and_partial_account_layouts() {
+    let dir = tempdir().unwrap();
+    let mut baseline = Store::open(dir.path()).unwrap();
+    Store::open_with_accounts(dir.path())
+        .unwrap()
+        .close()
+        .unwrap();
+    let check = |store: &mut Store| {
+        assert!(matches!(load_desktop(store), Err(Error::UnsupportedSchema)));
+        assert!(matches!(
+            write_desktop(
+                store,
+                &stream("sample", DESKTOP_SOURCE),
+                &amount(1.0, "USD"),
+                0,
+                None
+            ),
+            Err(Error::UnsupportedSchema)
+        ));
+        let count: i64 = store
+            .connection()
+            .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    };
+    check(&mut baseline);
+    for change in [
+        "PRAGMA main.user_version = 1",
+        "PRAGMA main.application_id = 1",
+        "DROP TABLE earnings_imports",
+        "ALTER TABLE earnings DROP COLUMN account_id",
+    ] {
+        let scratch = tempdir().unwrap();
+        let mut accounts = Store::open_with_accounts(scratch.path()).unwrap();
+        accounts
+            .write(|tx| {
+                tx.execute_batch(change)?;
+                Ok(())
+            })
+            .unwrap();
+        check(&mut accounts);
+    }
+}

@@ -41,6 +41,40 @@ fn six_simultaneous_opens_upgrade_the_same_legacy_columns() {
 }
 
 #[test]
+fn simultaneous_account_opens_share_one_fresh_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = Barrier::new(4);
+    thread::scope(|scope| {
+        for client in 0..4 {
+            let start = &start;
+            let path = dir.path();
+            scope.spawn(move || {
+                start.wait();
+                let mut store = Store::open_with_accounts(path).unwrap();
+                assert!(store.has_accounts());
+                store
+                    .write(|tx| {
+                        tx.execute(
+                            "INSERT INTO earnings_imports VALUES ('server',?1,0)",
+                            [client],
+                        )?;
+                        Ok(())
+                    })
+                    .unwrap();
+            });
+        }
+    });
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    let count: i64 = store
+        .connection()
+        .query_row("SELECT count(*) FROM earnings_imports", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 4);
+}
+
+#[test]
 fn plain_write_and_returning_both_outwait_a_peer_across_busy_windows() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
