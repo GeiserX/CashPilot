@@ -24,6 +24,12 @@ It has no storage, clock, exchange client or provider integration.
   in the requested unit. The rate comes from the report's provider-wide native
   steps. Use the combined balance for lifetime earnings. The pinned Python
   implementation has no account mapping oracle.
+- For the revised server progress card at `49bbadf`, use
+  `Progress::from_report(&report, today - 30)` and `Progress::project`.
+  The card shows the combined holding. With multiple current accounts and
+  recent history, only the largest balance counts toward the minimum and
+  no pooled daily rate supplies an estimate. Without recent history the
+  server supplies neither a currency nor an individual maximum.
 
 ## Hosted Linux checks
 

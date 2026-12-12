@@ -1,1 +1,1 @@
-The accounting comparisons now use one verified Python revision for the ledger, upgrades, imports and reports.
+- Earnings now keep the correct starting balance across account splits and retention. The dashboard shows the priced share of signup bonuses and measures payout progress against the largest individual account.

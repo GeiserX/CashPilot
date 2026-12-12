@@ -16,8 +16,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     source = parser.parse_args().source.resolve(strict=True)
-    ledger = checker("earnings")  # Its merged ledger pin is checked by its own step.
-    history = checker("account-history")  # Also used by imports, decisions, views and income.
+    ledger = checker("earnings")
+    history = ledger["HISTORY"]  # Also used by imports, decisions, views and income.
     upgrade = checker("account-upgrade")
     income = checker("account-income")
     decisions = checker("account-decisions")
