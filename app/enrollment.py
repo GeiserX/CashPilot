@@ -223,7 +223,9 @@ def build_command(
         'mkdir cashpilot-worker || { rm -f "$tmp" "$pol"; exit 1; }',
         "cd cashpilot-worker",
         'mv "$tmp" docker-compose.worker.yml',
-        f'if [ -s "$pol" ]; then mv "$pol" {POLICY_FILE}; else rm -f "$pol"; fi',
+        # The proxy reads the public policy through a bind mount, even when
+        # the operator who ran mktemp has a different uid from the proxy.
+        f'if [ -s "$pol" ]; then chmod 0644 "$pol"; mv "$pol" {POLICY_FILE}; else rm -f "$pol"; fi',
         # The .env holds the token until the worker claims it: owner only.
         "umask 077",
         "cat > .env <<'EOF'",

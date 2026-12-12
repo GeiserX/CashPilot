@@ -289,7 +289,7 @@ def digest(services_dir: Path = SERVICES_DIR) -> str:
 #: The file the shipped compose files read the policy from, next to them.
 POLICY_FILE = "cashpilot-socket-policy.yaml"
 #: A compose file's `file:` line for it, as the shipped files write it.
-_POLICY_FILE_RE = re.compile(r"^ *file: *(['\"]?)(\./)?" + re.escape(POLICY_FILE) + r"\1 *$", re.M)
+_POLICY_FILE_RE = re.compile(r"^ *file: *(['\"]?)(\./)?" + re.escape(POLICY_FILE) + r"\1(?:[ \t]+#.*)?[ \t]*$", re.M)
 
 
 def policy_file(services_dir: Path = SERVICES_DIR) -> str:

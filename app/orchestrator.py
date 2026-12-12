@@ -456,8 +456,10 @@ def proxy_policy_fix_text(fix: dict[str, str]) -> str:
         f"docker-compose.new.yml in place of your compose file and, if your compose file reads "
         f"{socket_policy.POLICY_FILE}, {_NEW_POLICY_FILE} in place of that file, then run "
         f"`{PROXY_RECREATE}` (with your -f if you use one). "
-        f"Or take the CASHPILOT_PROXY_POLICY lines from {fix['url']} and {socket_policy.POLICY_FILE} from the "
-        "same release (the same in every compose file of the release)."
+        f"For a manual update, copy the CASHPILOT_PROXY_POLICY lines from {fix['url']} and download "
+        f"{socket_policy.POLICY_FILE} from the same release next to your compose file. If the policy is "
+        "inline, replace the entire `content:` block under `configs.cashpilot_socket_policy` with "
+        f"`file: ./{socket_policy.POLICY_FILE}`. Then run the same recreate command."
     )
 
 

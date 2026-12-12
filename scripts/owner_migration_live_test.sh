@@ -28,7 +28,8 @@
 # Usage: OLD_ROOT=/path/to/previous-release-checkout scripts/owner_migration_live_test.sh
 #   WORK_DIR        a folder the daemon can bind (default: ./.owner-migration-live)
 #   COMPOSE_PLUGIN  a docker-compose plugin binary to run instead of the host's
-#                   (the floor, 2.20.1, for example), in the docker CLI image
+#                   in the docker CLI image. Use 2.23.1 or newer for this test.
+#                   The old checkout seeds the project with configs.content.
 #   KEEP=1          leave everything for a look afterwards; CLEANUP_ONLY=1 removes it
 set -euo pipefail
 
