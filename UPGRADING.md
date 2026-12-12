@@ -21,6 +21,24 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
+## Unraid: follow `:3`, not `:latest` { #unraid-follow-3-not-latest }
+
+**Affects you if** an Unraid app's **Repository** ends in `:latest`:
+`drumsergio/cashpilot:latest` or `drumsergio/cashpilot-worker:latest`. The
+current templates pin an exact version instead, so only older installs have it.
+
+**What changes.** `:latest` stays on the last 3.x release. The 4.0 release
+will not move it, so an app that follows `:latest` stops getting updates there.
+Every stable 3.x release moves `:3`, and 4.0 will move `:4`.
+
+**What to do.** Edit each app and set **Repository** to
+`drumsergio/cashpilot:3` and `drumsergio/cashpilot-worker:3`, then **Apply**.
+Change both apps. To stay on one release, use its exact version, such as
+`drumsergio/cashpilot:3.7.0`. When 4.0 is out, read its section on this page
+first, then set both apps to `:4`, UI first.
+
+---
+
 ## Earnings account migration (schema 22)
 
 Back up the dashboard data before upgrading. The migration adds an empty
@@ -461,8 +479,9 @@ running containers itself and asks you to approve a replacement.
    If you saved the worker file as `docker-compose.yml`, use that name in
    these commands and leave out `-f`.
 
-On Unraid, both apps follow `:latest`, and each release moves `:latest` for
-both images. So the next update of either app takes it to 3.0. Update the UI
+On Unraid, an app that follows `:latest` or `:3` takes 3.0 at its next update.
+Follow `:3`, not `:latest`: see
+[Unraid: follow `:3`, not `:latest`](#unraid-follow-3-not-latest). Update the UI
 app first, then the worker app. If Watchtower or a similar tool updates your
 containers, keep the same order.
 
@@ -710,7 +729,7 @@ date. Then put back the 2.10 file, or run the policy command shown under
 On Unraid, edit each app and set **Repository** to
 `drumsergio/cashpilot:2.10` and `drumsergio/cashpilot-worker:2.10`, then
 **Apply**. Change both apps. While these tags stay, an update keeps them on
-2.10. Set them back to `:latest` when you are ready to return to 3.0.
+2.10. Set them back to `:3` when you are ready to return to 3.0.
 
 ---
 

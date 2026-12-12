@@ -1,0 +1,3 @@
+- The backup docs list every file in the worker's `/data`, not only its key: `.worker_id`, `.node-accounts.db` and the state markers, with the commands to back the folder up and restore it.
+- UPGRADING tells Unraid users to follow `:3` rather than `:latest`, which stays on the last 3.x release.
+- The README says the Umbrel app runs a worker too, and the configuration page lists `CASHPILOT_ONCHAIN_URL_BITCOIN`.

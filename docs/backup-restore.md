@@ -48,13 +48,46 @@ similar name. `CASHPILOT_SECRET_KEY` signs sessions. `CASHPILOT_ENCRYPTION_KEY`
 is the credential key. Restoring the wrong one gets you a working login and
 unreadable credentials.
 
-There are two other volumes, and neither is precious:
+There are two other volumes:
 
 - `cashpilot_fleet_owned` (`/fleet/.fleet_key`): the shared enrollment key. Shared by
   the UI and its co-located worker. If you lose it, set `CASHPILOT_API_KEY`
   explicitly or let it regenerate and re-enroll the workers.
-- `cashpilot_worker_data_owned` (`/data/.worker_key`): that worker's own issued key.
-  Lose it and the worker re-enrolls on its next heartbeat. Nothing is destroyed.
+- `cashpilot_worker_data_owned`: the worker's `/data`. It holds more than a key,
+  so back up the whole folder, as [The worker's `/data`](#the-workers-data) shows.
+
+### The worker's `/data` { #the-workers-data }
+
+Every worker, on this host or another one, keeps these files in its own `/data`
+(`CASHPILOT_DATA_DIR`):
+
+| Path | What it is | Lose it and… |
+|---|---|---|
+| `.worker_id` | The worker's identity, written at its first start | it enrolls as a new box, and you remove the old row on **Fleet** |
+| `.worker_key` | The worker's own key, issued at enrolment | it enrolls again on its next heartbeat; nothing else is lost |
+| `.node-accounts.db` | SQLite: a random account id per service copy on this worker | every copy gets a new account id, so earnings no longer match the earlier readings of that copy |
+| `.isolation_on` | Records that the LAN fence is on | stopped earners on the default bridge can be taken for an upgraded install |
+| `.fence_gated_stopped`, `.fence_gated_failed`, `.fence_gated_identity/` | Fence-gated earners you stopped, earners a failed deploy left, and node identities a redeploy is checking | the worker can start an earner you stopped, or one a failed deploy left |
+| `.restore_unfinished` | A service restore that has not finished | the worker no longer holds that service while the restore is unfinished |
+| `.routed` | The proxy each routed service went through last | the worker loses which proxy each service used |
+| `.proxied_*` | Holds, trips and deploy records of [proxied copies](proxies.md) | the worker can start a copy you or the cap stopped, or lose track of a failed redeploy |
+
+Most of these files appear only when the feature that writes them is in use.
+Copy the whole folder rather than picking files. The worker container is
+`cashpilot-worker` in the shipped compose files:
+
+```bash
+( umask 077 && docker cp cashpilot-worker:/data "cashpilot-worker-backup-$(date +%Y%m%d)" )
+```
+
+To restore, stop the worker, copy the folder back and start it. The worker
+gives root-owned files back to its own user when it starts.
+
+```bash
+docker stop cashpilot-worker &&
+docker cp "cashpilot-worker-backup-YYYYMMDD/." cashpilot-worker:/data/ &&
+docker start cashpilot-worker
+```
 
     The worker's `/data` is a **separate volume from the UI's, deliberately**.
     The worker drives Docker, which is close to root on the host: through the
