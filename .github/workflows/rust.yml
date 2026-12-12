@@ -168,6 +168,12 @@ jobs:
           cargo build --locked -p cashpilot-earnings-http-replay
           ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order
 
+      - name: Compare service, claims, worker, collection and asset responses
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          cargo build --locked -p cashpilot-control-replay
+          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all
+
       - name: Check out the provisional account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()
