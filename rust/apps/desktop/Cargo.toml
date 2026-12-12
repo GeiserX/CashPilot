@@ -12,7 +12,7 @@ gui = [
     "dep:cashpilot-account-ui",
     "dep:cashpilot-contracts",
     "dep:cashpilot-dashboard",
-    "dep:cashpilot-demo",
+    "dep:cashpilot-desktop-core",
     "dep:cashpilot-i18n",
     "dep:serde",
     "dep:sys-locale",
@@ -21,6 +21,7 @@ gui = [
     "dep:tauri-plugin-single-instance",
     "custom-protocol",
 ]
+headless = ["dep:cashpilot-desktop-core", "dep:tokio"]
 custom-protocol = ["tauri?/custom-protocol"]
 
 [dependencies]
@@ -28,12 +29,13 @@ cashpilot-account-demo = { path = "../../crates/account-demo", default-features 
 cashpilot-account-ui = { path = "../../crates/account-ui", default-features = false, optional = true }
 cashpilot-contracts = { path = "../../crates/contracts", optional = true }
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
-cashpilot-demo = { path = "../../crates/demo", optional = true }
+cashpilot-desktop-core = { path = "../../crates/desktop-core", optional = true }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 sys-locale = { version = "0.3", optional = true }
 tauri = { version = "2", features = ["tray-icon", "image-png"], optional = true }
 tauri-plugin-single-instance = { version = "2.4", optional = true }
+tokio = { version = "1", features = ["macros", "rt", "signal", "time"], optional = true }
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true }
