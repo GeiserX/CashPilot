@@ -3,7 +3,7 @@ use axum::{
     Json,
     response::{IntoResponse, Response},
 };
-use cashpilot_earnings::{Amounts, Day, Ledger, Reading, Stream};
+use cashpilot_earnings::{Amounts, Day, Ledger, Reading, RecordedValue, Stream};
 use cashpilot_payouts::{
     Cashout, Payout, Rates as PayoutRates, Tier, cashout_eligibility, server_totals,
 };
@@ -58,6 +58,7 @@ struct HistoryRow {
 /// Ready-to-serve immutable projections. Construction does all ledger replay
 /// and cashout comparisons outside the request path.
 pub struct Snapshot {
+    through: Option<Day>,
     summary: Value,
     per_day: BTreeMap<Day, f64>,
     breakdown: Vec<Value>,
@@ -66,6 +67,12 @@ pub struct Snapshot {
 
 fn date(day: Day) -> Option<NaiveDate> {
     DateTime::from_timestamp(day.checked_mul(86_400)?, 0).map(|utc| utc.date_naive())
+}
+
+fn checked_date(day: Day) -> Result<NaiveDate, SnapshotError> {
+    date(day)
+        .filter(|day| (1..=9999).contains(&day.year()))
+        .ok_or(SnapshotError::InvalidDate)
 }
 
 // Decimal rounding on the original binary value, as in Python round().
@@ -80,6 +87,13 @@ fn quotes(amounts: &Amounts) -> Vec<(&str, f64)> {
         .collect()
 }
 
+struct Balance<'a> {
+    currency: &'a str,
+    amount: f64,
+    previous: f64,
+    largest: f64,
+}
+
 impl Service<'_> {
     fn bonus(self) -> f64 {
         self.signup_bonus
@@ -88,18 +102,11 @@ impl Service<'_> {
             .unwrap_or_default()
     }
 
-    fn entry(
-        self,
-        slug: &str,
-        row: &Reading,
-        previous: f64,
-        updated: &str,
-        rates: PayoutRates<'_>,
-    ) -> Value {
+    fn entry(self, slug: &str, row: Balance<'_>, updated: &str, rates: PayoutRates<'_>) -> Value {
         let check = cashout_eligibility(
-            Some(row.balance),
+            Some(row.largest),
             self.cashout,
-            &row.currency,
+            row.currency,
             self.tier,
             rates,
         );
@@ -109,12 +116,12 @@ impl Service<'_> {
         json!({
             "platform": slug,
             "name": self.name.unwrap_or(slug),
-            "balance": rounded(row.balance, 12),
-            "balance_adjusted": rounded((row.balance - bonus).max(0.0), 12),
+            "balance": rounded(row.amount, 12),
+            "balance_adjusted": rounded((row.amount - bonus).max(0.0), 12),
             "signup_bonus": rounded(bonus, 12),
             "currency": row.currency,
             "last_updated": updated,
-            "delta": rounded(row.balance - previous, 12),
+            "delta": rounded(row.amount - row.previous, 12),
             "cashout": {
                 "eligible": check.eligible,
                 "min_amount": policy.min_payout(self.tier),
@@ -147,6 +154,120 @@ fn latest_usd(rows: &Closes<'_>) -> f64 {
         .unwrap_or_default()
 }
 
+// SQL uses a balance-weighted recorded rate only with complete coverage.
+#[derive(Clone, Copy)]
+enum Recorded {
+    Rate(Option<f64>),
+    Partial(f64),
+}
+
+impl Recorded {
+    fn from_value(value: RecordedValue, balance: f64) -> Self {
+        let Some(priced) = value.priced_usd else {
+            return Self::Rate(None);
+        };
+        if value.missing_quote {
+            return Self::Partial(priced);
+        }
+        if balance == 0.0 {
+            return Self::Rate(value.maximum_rate);
+        }
+        let rate = priced / balance;
+        if rate.is_finite() && rate > 0.0 {
+            Self::Rate(Some(rate))
+        } else {
+            Self::Partial(priced)
+        }
+    }
+}
+
+// Round the USD subtotal first, then each converted holding in platform
+// order. Legacy and v22 supply different selections of current balances.
+#[derive(Default)]
+struct Totals<'a> {
+    converted: Vec<f64>,
+    adjusted: f64,
+    bonus: f64,
+    unpriced: BTreeSet<&'a str>,
+}
+
+impl<'a> Totals<'a> {
+    fn add(
+        &mut self,
+        context: &Context<'_>,
+        slug: &'a str,
+        currency: &str,
+        balance: f64,
+        recorded: Recorded,
+    ) {
+        let bonus = context
+            .services
+            .get(slug)
+            .copied()
+            .unwrap_or_default()
+            .bonus();
+        let adjusted = (balance - bonus).max(0.0);
+        let usd = |amount: f64| {
+            context
+                .rates
+                .to_usd(amount, currency)
+                .or_else(|| match recorded {
+                    Recorded::Rate(Some(rate)) if rate.is_finite() && rate > 0.0 => {
+                        Some(rate * amount)
+                    }
+                    _ => None,
+                })
+        };
+        if currency != "USD" {
+            if let Some(converted) = usd(balance) {
+                self.converted.push(converted);
+            } else if !is_points(currency) {
+                self.unpriced.insert(slug);
+                // With incomplete coverage, only the known portion contributes.
+                // A partial price cannot value the whole signup bonus.
+                if let Recorded::Partial(priced) = recorded {
+                    self.converted.push(priced);
+                    if balance > 0.0 {
+                        self.adjusted += priced * adjusted / balance;
+                    }
+                }
+            }
+        }
+        self.adjusted += usd(adjusted).unwrap_or_default();
+        if currency == "USD" || bonus > 0.0 {
+            self.bonus += usd(bonus).unwrap_or_default();
+        }
+    }
+
+    fn summary(self, usd: f64, latest: Option<&str>, context: &Context<'_>) -> Value {
+        let total = self
+            .converted
+            .into_iter()
+            .fold(rounded(usd, 2), |sum, amount| rounded(sum + amount, 2));
+        let total_bonus = rounded(self.bonus, 2);
+        let total_adjusted = rounded(self.adjusted, 2);
+        let shown = if total_bonus > 0.0 {
+            total_adjusted
+        } else {
+            total
+        };
+        let payouts = server_totals(Some(shown), context.payouts);
+        json!({
+            "total": total,
+            "month_change": null,
+            "active_services": context.active_services,
+            "has_readings": latest.is_some(),
+            "latest_reading": latest,
+            "unpriced_platforms": self.unpriced,
+            "total_bonus": total_bonus,
+            "total_adjusted": total_adjusted,
+            "paid_out": payouts.paid_out,
+            "earned_all_time": payouts.earned_all_time,
+            "unpriced_payouts": payouts.unpriced_payouts,
+        })
+    }
+}
+
 impl Snapshot {
     /// Supply one untagged close per platform, source and UTC day, in ascending
     /// database ID order within ties. The input is borrowed only during replay.
@@ -162,10 +283,7 @@ impl Snapshot {
             if !seen.insert((stream, row.day)) {
                 return Err(SnapshotError::DuplicateClose);
             }
-            let day = date(row.day).ok_or(SnapshotError::InvalidDate)?;
-            if !(1..=9999).contains(&day.year()) {
-                return Err(SnapshotError::InvalidDate);
-            }
+            let day = checked_date(row.day)?;
             ledger
                 .upsert(stream, row.clone())
                 .map_err(|_| SnapshotError::InvalidReading)?;
@@ -194,10 +312,8 @@ impl Snapshot {
             fiat_per_usd: &fiat,
             usd_per_token: &tokens,
         };
-        let mut total = rounded(platforms.values().map(latest_usd).sum(), 2);
-        let mut total_adjusted = 0.0;
-        let mut total_bonus = 0.0;
-        let mut unpriced = Vec::new();
+        let usd = platforms.values().map(latest_usd).sum();
+        let mut totals = Totals::default();
         let mut per_day = BTreeMap::new();
         let mut breakdown = Vec::new();
         for (slug, closes) in platforms {
@@ -225,58 +341,122 @@ impl Snapshot {
                 for &before in &previous {
                     breakdown.push((
                         row.balance,
-                        service.entry(slug, row, before, &updated, payout_rates),
+                        service.entry(
+                            slug,
+                            Balance {
+                                currency: &row.currency,
+                                amount: row.balance,
+                                previous: before,
+                                largest: row.balance,
+                            },
+                            &updated,
+                            payout_rates,
+                        ),
                     ));
                 }
             }
 
             // get_earnings_summary chooses the greatest ID on the latest date.
             let current = latest.last().expect("populated date");
-            let bonus = service.bonus();
-            let usd = |amount: f64| {
-                context.rates.to_usd(amount, &current.currency).or_else(|| {
-                    current
-                        .fx_rate_usd
-                        .filter(|r| r.is_finite() && *r > 0.0)
-                        .map(|r| r * amount)
-                })
-            };
-            if current.currency != "USD" {
-                if let Some(converted) = usd(current.balance) {
-                    total = rounded(total + converted, 2);
-                } else if !is_points(&current.currency) {
-                    unpriced.push(slug);
-                }
-            }
-            total_adjusted += usd((current.balance - bonus).max(0.0)).unwrap_or_default();
-            if current.currency == "USD" || bonus > 0.0 {
-                total_bonus += usd(bonus).unwrap_or_default();
-            }
+            totals.add(
+                &context,
+                slug,
+                &current.currency,
+                current.balance,
+                Recorded::Rate(current.fx_rate_usd),
+            );
         }
         breakdown.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let total_bonus = rounded(total_bonus, 2);
-        let total_adjusted = rounded(total_adjusted, 2);
-        let shown = if total_bonus > 0.0 {
-            total_adjusted
-        } else {
-            total
-        };
-        let payouts = server_totals(Some(shown), context.payouts);
-        let summary = json!({
-            "total": total,
-            "month_change": null,
-            "active_services": context.active_services,
-            "has_readings": !history.is_empty(),
-            "latest_reading": history.first().map(|r| &r.date),
-            "unpriced_platforms": unpriced,
-            "total_bonus": total_bonus,
-            "total_adjusted": total_adjusted,
-            "paid_out": payouts.paid_out,
-            "earned_all_time": payouts.earned_all_time,
-            "unpriced_payouts": payouts.unpriced_payouts,
-        });
+        let latest = history.first().map(|r| r.date.as_str());
         Ok(Self {
-            summary,
+            through: None,
+            summary: totals.summary(usd, latest, &context),
+            per_day,
+            breakdown: breakdown.into_iter().map(|(_, row)| row).collect(),
+            history,
+        })
+    }
+
+    /// Project v22 reports for the selected platforms through an inclusive
+    /// UTC day since 1970-01-01. This day also anchors all response windows.
+    /// Rebuild the snapshot after changing the ledger, context or cutoff.
+    pub fn from_ledger(
+        ledger: &Ledger,
+        platforms: &[&str],
+        through: i64,
+        context: Context<'_>,
+    ) -> Result<Self, SnapshotError> {
+        checked_date(through)?;
+        let fiat = quotes(&context.rates.fiat);
+        let tokens = quotes(&context.rates.crypto_usd);
+        let payout_rates = PayoutRates {
+            fiat_per_usd: &fiat,
+            usd_per_token: &tokens,
+        };
+        let mut totals = Totals::default();
+        let mut usd = 0.0;
+        let mut latest = None;
+        let mut breakdown = Vec::new();
+        let mut per_day = BTreeMap::new();
+        let mut history = Vec::new();
+
+        for slug in platforms.iter().copied().collect::<BTreeSet<_>>() {
+            let report = ledger.report(slug, through);
+            let service = context.services.get(slug).copied().unwrap_or_default();
+            for (currency, &amount) in &report.total.balances {
+                // Retired streams can still have newer rows in daily history.
+                let day = report
+                    .latest_day(currency)
+                    .ok_or(SnapshotError::InvalidDate)?;
+                let updated = checked_date(day)?;
+                latest = latest.max(Some(updated));
+                if currency == "USD" {
+                    usd += amount;
+                }
+                let recorded = report.recorded_value(currency).unwrap_or_default();
+                totals.add(
+                    &context,
+                    slug,
+                    currency,
+                    amount,
+                    Recorded::from_value(recorded, amount),
+                );
+                let balance = Balance {
+                    currency,
+                    amount,
+                    previous: report.previous[currency],
+                    largest: report.largest[currency],
+                };
+                breakdown.push((
+                    amount,
+                    service.entry(slug, balance, &updated.to_string(), payout_rates),
+                ));
+            }
+            for (day, figures) in report.days {
+                let date = checked_date(day)?.to_string();
+                if let Some(gain) = figures.accrued_usd {
+                    *per_day.entry(day).or_insert(0.0) += gain;
+                }
+                for (currency, balance) in figures.balances {
+                    history.push(HistoryRow {
+                        day,
+                        date: date.clone(),
+                        platform: slug.to_owned(),
+                        balance,
+                        currency,
+                    });
+                }
+            }
+        }
+        // Stable ties keep platform and currency order. Every v22 history
+        // window selects a prefix of the same 50,000 newest rows.
+        history.sort_by_key(|row| std::cmp::Reverse(row.day));
+        history.truncate(50_000);
+        breakdown.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let latest = latest.map(|day| day.to_string());
+        Ok(Self {
+            through: Some(through),
+            summary: totals.summary(usd, latest.as_deref(), &context),
             per_day,
             breakdown: breakdown.into_iter().map(|(_, row)| row).collect(),
             history,
@@ -288,6 +468,7 @@ impl Snapshot {
     }
 
     pub(super) fn render(&self, view: View, today: Day) -> Option<Response> {
+        let today = self.through.unwrap_or(today);
         let now = date(today)?;
         Some(match view {
             View::Summary => {
