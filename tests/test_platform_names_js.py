@@ -1,8 +1,4 @@
-"""Platform names read as their makers write them: macOS and iOS, not "Macos" and "Ios".
-
-The real platformName and renderWizardServiceCard run in node against the real
-app.js, i18n.js and en.json.
-"""
+"""Check the platform names in the setup wizard and catalog with the real JavaScript renderers."""
 
 from __future__ import annotations
 
@@ -18,33 +14,29 @@ ROOT = Path(__file__).resolve().parent.parent
 _HARNESS = r"""
 const fs = require('fs');
 const [appPath, i18nPath, enPath] = process.argv.slice(-3);
-global.window = { CP_I18N: { lang: 'en', dir: 'ltr', messages: JSON.parse(fs.readFileSync(enPath, 'utf8')) } };
-global.navigator = { languages: ['en'], language: 'en' };
-global.document = { readyState: 'complete', querySelectorAll: () => [], cookie: '' };
-new Function(fs.readFileSync(i18nPath, 'utf8'))();
-const src = fs.readFileSync(appPath, 'utf8');
-const cut = (a, b) => {
-  const from = src.indexOf(a); const to = src.indexOf(b, from);
-  if (from < 0 || to <= from) throw new Error(`block moved: ${a}`);
-  return src.slice(from, to);
+const { runInNewContext } = require('node:vm');
+const browser = {
+  window: { _userRole: 'owner', CP_I18N: { lang: 'en', messages: JSON.parse(fs.readFileSync(enPath, 'utf8')) } },
+  navigator: { language: 'en' },
+  document: { readyState: 'loading', addEventListener() {} },
+  MutationObserver: class { observe() {} },
 };
-const code = [
-  'const t = window.t;',
-  "const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');",
-  'const categoryLabel = c => c;',
-  'const wizardState = { selectedServices: [] };',
-  cut('  function capFirst(s)', '  // A container status as a label.'),
-  cut('  function renderWizardServiceCard(svc)', '  function toggleWizardService(slug)'),
-  'return { platformName, renderWizardServiceCard };',
-].join('\n');
-const { platformName, renderWizardServiceCard } = new Function(code)();
-const card = renderWizardServiceCard({
+runInNewContext(fs.readFileSync(i18nPath, 'utf8'), browser);
+browser.t = browser.window.t;
+const src = fs.readFileSync(appPath, 'utf8');
+// Expose the renderers only inside the test, as in test_provider_signup_links.
+const code = src.slice(0, src.lastIndexOf('  return {'))
+  + 'return { platformName, renderWizardServiceCard, renderCatalogCard }; })(); CP;';
+const { platformName, renderWizardServiceCard, renderCatalogCard } = runInNewContext(code, browser);
+const service = {
   slug: 'grass', name: 'Grass', category: 'depin', manual_only: true,
   platforms: ['browser-extension', 'windows', 'macos', 'android', 'ios'],
-});
+};
+const card = renderWizardServiceCard(service);
+const row = renderCatalogCard({ ...service, deployed: true });
 const notice = (card.match(/<div class="manual-notice">([^<]*)<\/div>/) || [])[1];
 const names = ['android', 'browser-extension', 'docker', 'ios', 'linux', 'macos', 'web', 'windows'].map(platformName);
-console.log(JSON.stringify({ notice, names }));
+console.log(JSON.stringify({ notice, names, row }));
 """
 
 
@@ -76,6 +68,10 @@ def test_every_catalog_platform_reads_as_its_name(run):
 
 def test_wizard_card_names_apple_platforms_correctly(run):
     assert run["notice"].startswith("Browser extension/Windows/macOS/Android/iOS only")
+
+
+def test_catalog_row_names_the_same_platforms_as_the_wizard(run):
+    assert '<td class="cat-plat">Browser extension, Windows, macOS, Android, iOS</td>' in run["row"]
 
 
 def test_no_platform_is_capitalised_by_hand():
