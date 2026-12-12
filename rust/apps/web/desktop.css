@@ -1,0 +1,18 @@
+.cp-dashboard.cp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  padding-block-end: 0;
+}
+.cp-actions button {
+  padding: .55rem 1rem;
+  border-radius: .25rem;
+  border: 1px solid var(--secondary);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cp-actions button:focus-visible { outline: 2px solid #46b37f; outline-offset: 3px; }
+.cp-actions button:disabled { color: var(--secondary); cursor: wait; }

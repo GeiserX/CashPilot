@@ -9,11 +9,26 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-use crate::{cli, tray};
+use crate::{cli, dashboard, tray};
 
 const TITLE: &str = "CashPilotClub Desktop";
 const WINDOW: &str = "main";
 const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
+
+#[tauri::command]
+async fn demo_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
+    dashboard::load(false).await
+}
+
+#[tauri::command]
+async fn refresh_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
+    dashboard::load(true).await
+}
+
+#[tauri::command]
+fn desktop_locale() -> String {
+    tray::preferred_locale(sys_locale::get_locales()).to_owned()
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,10 +77,8 @@ fn show_window(app: &AppHandle) {
 }
 
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
-    let locales: Vec<_> = sys_locale::get_locales().collect();
-    let tags: Vec<_> = locales.iter().map(String::as_str).collect();
-    let locale = cashpilot_i18n::resolve_desktop("", &tags, &[]);
-    let (show, quit) = tray::labels(locale).expect("every supported locale has tray labels");
+    let (show, quit) =
+        tray::labels(&desktop_locale()).expect("every supported locale has tray labels");
     let show = MenuItem::with_id(app, "show", show, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -84,6 +97,18 @@ fn install_tray(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     app.manage(TrayItems { show, quit });
     Ok(())
+}
+
+fn is_local_navigation(url: &tauri::Url) -> bool {
+    #[cfg(target_os = "windows")]
+    let origin = ("http", Some("tauri.localhost"));
+    #[cfg(not(target_os = "windows"))]
+    let origin = ("tauri", Some("localhost"));
+
+    (url.scheme(), url.host_str()) == origin
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
 }
 
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
@@ -110,6 +135,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            demo_dashboard,
+            refresh_dashboard,
+            desktop_locale,
             desktop_info,
             take_setup_resume,
             set_tray_locale
@@ -119,21 +147,52 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             let config = &app.config().app.windows[0];
             WebviewWindowBuilder::from_config(app, config)?
                 .prevent_overflow()
-                .on_navigation(|url| {
-                    #[cfg(target_os = "windows")]
-                    let origin = ("http", Some("tauri.localhost"));
-                    #[cfg(not(target_os = "windows"))]
-                    let origin = ("tauri", Some("localhost"));
-
-                    (url.scheme(), url.host_str()) == origin
-                        && url.port().is_none()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                })
+                .on_navigation(is_local_navigation)
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_bundled_origin_can_navigate() {
+        let origin = if cfg!(target_os = "windows") {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let allowed = |url: &str| is_local_navigation(&tauri::Url::parse(url).unwrap());
+        assert!(allowed(&format!("{origin}/index.html")));
+        assert!(!allowed(&format!("{origin}:8080/")));
+        assert!(!allowed(&format!("{origin}.example.org/")));
+        assert!(!allowed("https://example.org/"));
+        assert!(!allowed("about:blank"));
+    }
+
+    #[test]
+    fn system_locale_is_a_supported_picker_code() {
+        let locale = desktop_locale();
+        assert_eq!(cashpilot_i18n::supported(&locale), Some(locale.as_str()));
+        assert!(tray::labels(&locale).is_some());
+    }
+
+    #[test]
+    fn initial_read_and_refresh_replay_the_same_offline_fixtures() {
+        let snapshot = tauri::async_runtime::block_on(demo_dashboard()).unwrap();
+        assert!(!snapshot.services.is_empty());
+        assert_eq!(
+            tauri::async_runtime::block_on(refresh_dashboard()),
+            Ok(snapshot.clone())
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(demo_dashboard()),
+            Ok(snapshot)
+        );
+    }
 }
