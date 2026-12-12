@@ -48,6 +48,11 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-settings-replay
           ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay
+      - name: Compare worker status, media types and bodies
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-worker-api --example replay
+          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
       - name: Compare heartbeat
         if: "!cancelled() && steps.reference.outcome == 'success'"
         run: |

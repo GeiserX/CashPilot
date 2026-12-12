@@ -74,7 +74,7 @@ fn handle(page: Page, request: Request) -> Response {
         .flat_map(|h| h.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
         .filter_map(|(key, value)| (key == COOKIE).then_some(value))
-        .last();
+        .next_back();
     let language = request
         .headers()
         .get(header::ACCEPT_LANGUAGE)

@@ -1,11 +1,16 @@
 //! Offline differential with the pinned collector and its Python text encoder.
-use cashpilot_metrics_api::{CONTENT_TYPE, exposition};
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header},
+};
+use cashpilot_metrics_api::{Caller, Fixture, routes};
 use serde_json::json;
 use std::process::{Command, Stdio};
+use tower::ServiceExt;
 
-#[test]
+#[tokio::test]
 #[ignore = "needs CASHPILOT_SERVER_REFERENCE at c3c833f and Python with prometheus-client 0.26.0"]
-fn pinned_registry_and_text_encoder() {
+async fn pinned_registry_and_text_encoder() {
     let inputs = [
         json!({}),
         json!({
@@ -41,9 +46,26 @@ fn pinned_registry_and_text_encoder() {
     assert!(result.status.success());
     let (media_type, bodies): (String, Vec<String>) =
         serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(media_type, CONTENT_TYPE);
+    let app = routes();
     assert_eq!(bodies.len(), inputs.len());
-    for (fixture, expected) in inputs.iter().zip(bodies) {
-        assert_eq!(exposition(fixture), expected);
+    for (mut fixture, expected) in inputs.into_iter().zip(bodies) {
+        fixture["enabled"] = json!(true);
+        let request = Request::builder()
+            .uri("/metrics")
+            .extension(Fixture(fixture))
+            .extension(Caller {
+                uid: 7,
+                role: "reader".into(),
+            })
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            media_type.as_str()
+        );
+        let bytes = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+        assert_eq!(bytes.as_ref(), expected.as_bytes());
     }
 }
