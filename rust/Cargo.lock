@@ -541,6 +541,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-assets-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "flate2",
+ "form_urlencoded",
+ "httpdate",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [
@@ -566,6 +581,51 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-claims-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "cashpilot-payouts",
+ "cashpilot-scheduler",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-collection-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-collection-runtime",
+ "cashpilot-earnings",
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
+ "cashpilot-readings",
+ "cashpilot-scheduler",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-collection-runtime"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -596,6 +656,24 @@ name = "cashpilot-contracts"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-control-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-assets-api",
+ "cashpilot-claims-api",
+ "cashpilot-collection-api",
+ "cashpilot-deployment-api",
+ "cashpilot-import-api",
+ "cashpilot-service-control-api",
+ "cashpilot-worker-directory-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-dashboard"
 version = "0.1.0"
 dependencies = [
@@ -604,6 +682,22 @@ dependencies = [
  "cashpilot-ui",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-deployment-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-catalog",
+ "cashpilot-i18n",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tower",
+ "url",
 ]
 
 [[package]]
@@ -682,6 +776,18 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "cashpilot-import-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "indexmap 2.14.2",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -842,6 +948,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-service-control-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "cashpilot-notifications",
+ "cashpilot-worker-api",
+ "chrono",
+ "form_urlencoded",
+ "percent-encoding",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [
@@ -910,6 +1032,23 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "time",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-worker-directory-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-contracts",
+ "cashpilot-earnings",
+ "cashpilot-fleet",
+ "cashpilot-fleet-summary-api",
+ "cashpilot-updates-api",
+ "chrono",
+ "serde",
+ "serde_json",
  "tokio",
  "tower",
 ]
