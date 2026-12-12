@@ -209,6 +209,12 @@ jobs:
         run: |
           ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../reference --candidate target/debug/cashpilot-payout-http-replay
 
+      - name: Compare page decisions separately from localized markup
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-pages-replay
+          ../reference/.venv/bin/python -IB compat/pages-http/check.py --source ../reference
+
       - name: Check out the provisional account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()

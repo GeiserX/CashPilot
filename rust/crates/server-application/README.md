@@ -4,6 +4,7 @@
 server routers by default. Use it in process with Tower. The host supplies two typed
 request extensions, `Caller { uid: i64, role: String }` and
 `Observations(pub serde_json::Value)`. Omit the caller to model a missing identity.
+For a signed-out access page, supply a caller with the role `anonymous`.
 
 ```rust
 use axum::{body::Body, http::Request};
@@ -44,7 +45,7 @@ and DELETE on `/api/payout-registry/{slug}/backup-confirm`.
 
 ## Optional suites
 
-Enable any combination of the four Cargo features on the same application.
+Enable any combination of the five Cargo features on the same application.
 Each adds the full sibling routers listed below. The replay binaries select
 their features in their manifests. Cargo may unify them in a shared build.
 Disabled features avoid compiling their routers. Cargo still needs the optional
@@ -73,6 +74,9 @@ path dependency manifests when resolving the workspace.
 | `policies` | [protected-policy](../protected-policy-api/README.md) | Denials only, including 501 after all gates pass |
 | | [account-policy](../account-policy-api/README.md) | Reported account outcomes and an audit decision in response extensions |
 | | [storage-status](../storage-status-api/README.md) | Public storage status and an in-memory copy flag |
+| `presentation` | [access-pages](../access-pages-api/README.md) | Access pages and reported identity outcomes |
+| | [pages](../pages-api/README.md) | Server-rendered pages and redirects |
+| | [metrics](../metrics-api/README.md) | Synthetic Prometheus text when enabled by the fixture |
 
 The [control adapter](../../apps/control-replay/README.md) builds a fresh app
 per case. The [settings](../../apps/settings-replay/README.md) and
@@ -97,7 +101,8 @@ Only `settings` mounts the guarded `/api/docs` and `/api/openapi.json` paths.
   when reading changes. Groups have independent stores.
 - Construction loads the catalog crate's cached services and web messages.
   Relative to the Rust workspace, the server root must be `..` or `../../server`
-  with `services/` and `app/i18n/` present. Missing resources can cause a panic.
-- Use synthetic data only. Policy decisions rely on reported
+  with `services/` and `app/i18n/` present. Page rendering also uses
+  `app/themes.json`. Missing resources can cause a panic.
+- Use synthetic data only. Policy decisions and access pages rely on reported
   observations. This library provides no listener, production mount,
   authentication, sessions, durable storage, worker access or external requests.

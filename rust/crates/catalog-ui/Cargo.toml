@@ -1,0 +1,17 @@
+[package]
+name = "cashpilot-catalog-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ssr"]
+ssr = ["leptos/ssr"]
+csr = ["leptos/csr"]
+hydrate = ["leptos/hydrate"]
+
+[dependencies]
+cashpilot-i18n = { path = "../i18n" }
+leptos = { version = "0.8", default-features = false }
+serde_json = "1"
