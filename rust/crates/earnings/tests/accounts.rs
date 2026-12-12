@@ -21,6 +21,13 @@ fn usd(day: Day, balance: f64) -> Reading {
     }
 }
 
+fn counter(day: Day, value: f64) -> Reading {
+    Reading {
+        earned: Some(value),
+        ..usd(day, value)
+    }
+}
+
 fn selection(streams: &[Stream], scope: Scope) -> Selection {
     Selection {
         streams: streams.to_vec(),
@@ -234,6 +241,52 @@ fn future_split_uses_yesterdays_winner_on_both_sides() {
         assert_eq!(split.latest(None), Some(26.0));
         assert_eq!(split.total.accrued_usd, Some(4.0));
         assert_eq!(split.days[&4].accrued_usd, Some(2.0));
+    }
+}
+
+#[test]
+fn delayed_observer_after_split_starts_from_the_boundary_reading() {
+    // Index 1 separates the observer that lost day 1 to the server, so its
+    // boundary reading was supplied by the other observer.
+    for index in [0, 1] {
+        let streams = pair();
+        let (moved, stays) = (&streams[index], &streams[1 - index]);
+        let mut ledger = Ledger::default();
+        for s in &streams {
+            ledger.upsert(s, counter(1, 10.0)).unwrap();
+        }
+        let now = 86_400;
+        for (chosen, scope) in [
+            (&streams[..], Scope::History),
+            (&streams[index..=index], Scope::Future),
+        ] {
+            let selected = selection(chosen, scope);
+            let preview = ledger.preview(OWNER, now, &selected).unwrap();
+            ledger
+                .confirm(&preview, OWNER, now, &selected, true)
+                .unwrap();
+        }
+        assert_ne!(ledger.group(moved, 2), ledger.group(stays, 2));
+        ledger.upsert(stays, counter(2, 11.0)).unwrap();
+        ledger.upsert(stays, counter(3, 12.0)).unwrap();
+        ledger.upsert(moved, counter(4, 13.0)).unwrap();
+        let report = ledger.report("grass", 4);
+        assert_eq!(report.total.accrued_usd, Some(5.0));
+        assert_eq!(report.days[&4].accrued_usd, Some(3.0));
+        assert_eq!(
+            report
+                .steps
+                .iter()
+                .map(|s| (s.since, s.amount))
+                .collect::<Vec<_>>(),
+            [(1, 1.0), (2, 1.0), (1, 3.0)]
+        );
+        assert_eq!(report.latest(None), Some(25.0));
+        // Later readings of the continuing group do not move the baseline.
+        ledger.upsert(stays, counter(4, 14.0)).unwrap();
+        let report = ledger.report("grass", 4);
+        assert_eq!(report.total.accrued_usd, Some(7.0));
+        assert_eq!(report.days[&4].accrued_usd, Some(5.0));
     }
 }
 
