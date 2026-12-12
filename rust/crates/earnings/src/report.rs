@@ -5,6 +5,12 @@ use super::{Close, Day, Group, Provider, Reading, Rules, Stream};
 
 pub type Amounts = BTreeMap<String, f64>;
 
+#[derive(Clone, Copy)]
+pub(super) enum PricingGaps {
+    All,
+    Monetary,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Figures {
     pub balances: Amounts,
@@ -68,8 +74,12 @@ pub struct Report {
     pub total: Figures,
     /// Each day's observed balances and gains, with no forward filling.
     pub days: BTreeMap<Day, Figures>,
-    /// Prior balance within the same series and unit for each current holding.
+    /// Number of current logical holdings, including zeros in every currency.
+    pub account_count: usize,
+    /// Prior balances of current holdings with a comparable predecessor.
     pub previous: Amounts,
+    /// Signed balance changes. Opening holdings and currency switches add zero.
+    pub delta: Amounts,
     /// A threshold must be reachable by an individual account.
     pub largest: Amounts,
     /// Positive native steps for income export, excluding non-monetary points.
@@ -145,20 +155,20 @@ fn series<'a>(rules: &Rules, stream: &'a Stream, day: Day, balances: bool) -> Se
 struct Pick<'a> {
     stream: &'a Stream,
     close: &'a Close,
-    prior: Option<Series<'a>>,
 }
 
 type Winners<'a> = BTreeMap<Series<'a>, Pick<'a>>;
 type Days<'a> = BTreeMap<Day, Winners<'a>>;
 
-fn choose<'a>(winners: &mut Winners<'a>, key: Series<'a>, pick: Pick<'a>) {
-    // Newest day first. For equal dates preserve the server counter, then
-    // prefer a counter over a plain reading. Only legacy ties use import order.
+fn choose<'a>(winners: &mut Winners<'a>, key: Series<'a>, pick: Pick<'a>, account_mapping: bool) {
+    // On the server, the last inserted legacy row wins even over a counter.
+    // Explicit groups always prefer the server, then a cumulative counter.
+    let last_id_wins = account_mapping && key == Series::LegacyBalance;
     let rank = |p: Pick<'a>| {
         (
             p.close.reading.day,
-            p.stream.source == "server",
-            p.close.reading.earned.is_some(),
+            !last_id_wins && p.stream.source == "server",
+            !last_id_wins && p.close.reading.earned.is_some(),
             if key == Series::LegacyBalance {
                 p.close.ordinal
             } else {
@@ -174,28 +184,29 @@ fn choose<'a>(winners: &mut Winners<'a>, key: Series<'a>, pick: Pick<'a>) {
 }
 
 impl Provider {
-    fn daily<'a>(&'a self, rules: &Rules, through: Day, balances: bool) -> Days<'a> {
+    fn daily<'a>(
+        &'a self,
+        rules: &Rules,
+        through: Day,
+        balances: bool,
+        account_mapping: bool,
+    ) -> Days<'a> {
         let mut days = Days::new();
         for (stream, history) in &self.streams {
-            let mut prior = None;
             for (&day, close) in history.closes.range(..=through) {
                 let key = series(rules, stream, day, balances);
                 choose(
                     days.entry(day).or_default(),
                     key,
-                    Pick {
-                        stream,
-                        close,
-                        prior,
-                    },
+                    Pick { stream, close },
+                    account_mapping,
                 );
-                prior = Some(key);
             }
         }
         days
     }
 
-    fn current<'a>(&'a self, rules: &Rules, through: Day) -> Winners<'a> {
+    fn current<'a>(&'a self, rules: &Rules, through: Day, account_mapping: bool) -> Winners<'a> {
         let mut tagged = BTreeMap::new();
         let mut latest = Vec::new();
         for (stream, history) in &self.streams {
@@ -207,11 +218,7 @@ impl Provider {
                 *newest = (*newest).max(day);
             }
             if !history.retired {
-                latest.push(Pick {
-                    stream,
-                    close,
-                    prior: None,
-                });
+                latest.push(Pick { stream, close });
             }
         }
         let mut winners = Winners::new();
@@ -226,25 +233,31 @@ impl Provider {
                 continue;
             }
             let key = series(rules, pick.stream, through, true);
-            choose(&mut winners, key, pick);
+            choose(&mut winners, key, pick, account_mapping);
         }
         winners
     }
 
-    pub(super) fn report(&self, rules: &Rules, through: Day) -> Report {
+    pub(super) fn report(
+        &self,
+        rules: &Rules,
+        through: Day,
+        account_mapping: bool,
+        gaps: PricingGaps,
+    ) -> Report {
         let mut report = Report::default();
-        let mut previous = BTreeMap::new();
-        let balances = self.daily(rules, through, true);
-        walk(&balances, |pick, before, step| {
+        let balances = self.daily(rules, through, true, account_mapping);
+        let history = walk(&balances, rules, true, |pick, step| {
             let row = &pick.close.reading;
             let day = report.days.entry(row.day).or_default();
             *day.balances.entry(row.currency.clone()).or_default() += row.balance;
-            previous.insert(pick.close.ordinal, before.map_or(0.0, |r| r.balance));
             if let Some(step) = step {
                 report.projection.push(step);
             }
         });
-        for pick in self.current(rules, through).values() {
+        let current = self.current(rules, through, account_mapping);
+        report.account_count = current.len();
+        for (key, pick) in current {
             let row = &pick.close.reading;
             *report
                 .total
@@ -256,10 +269,18 @@ impl Provider {
                 .entry(row.currency.clone())
                 .or_default()
                 .add(row);
-            *report.previous.entry(row.currency.clone()).or_default() += previous
-                .get(&pick.close.ordinal)
-                .copied()
-                .unwrap_or_default();
+            // A retired observer may have won this day in history. Look up
+            // the logical series, independent of the current observer's ID.
+            let previous = report.previous.entry(row.currency.clone()).or_default();
+            let delta = report.delta.entry(row.currency.clone()).or_default();
+            let same = history.before(key, row.day);
+            let prior = same.or_else(|| history.opening(rules, pick, through, true));
+            if let Some(old) = prior.filter(|old| old.row.currency == row.currency) {
+                if account_mapping || same.is_some() {
+                    *previous += old.row.balance;
+                }
+                *delta += row.balance - old.row.balance;
+            }
             report
                 .latest_days
                 .entry(row.currency.clone())
@@ -272,11 +293,14 @@ impl Provider {
             *largest = largest.max(row.balance);
         }
 
-        let accruals = self.daily(rules, through, false);
-        walk(&accruals, |pick, _, step| {
+        drop(history);
+        drop(balances);
+        let accruals = self.daily(rules, through, false, account_mapping);
+        walk(&accruals, rules, false, |pick, step| {
             let row = &pick.close.reading;
             let day = report.days.entry(row.day).or_default();
-            if row.rate().is_none() {
+            if row.rate().is_none() && (matches!(gaps, PricingGaps::All) || row.currency != "GRASS")
+            {
                 day.unpriced = true;
                 report.total.unpriced = true;
             }
@@ -306,19 +330,51 @@ fn gain(before: &Reading, counter: Option<f64>, row: &Reading) -> f64 {
     }
 }
 
-fn walk<'a>(days: &Days<'a>, mut visit: impl FnMut(Pick<'a>, Option<&'a Reading>, Option<Step>)) {
-    let mut prior: BTreeMap<Series<'a>, Baseline<'a>> = BTreeMap::new();
-    let mut updates = Vec::new();
+// Winners are appended in day order. A boundary lookup must use the rule
+// timeline, even when the stream supplied no rows under the preceding rule.
+#[derive(Default)]
+struct Baselines<'a>(BTreeMap<Series<'a>, Vec<Baseline<'a>>>);
+
+impl<'a> Baselines<'a> {
+    fn before(&self, key: Series<'a>, day: Day) -> Option<Baseline<'a>> {
+        let rows = self.0.get(&key)?;
+        let end = rows.partition_point(|old| old.row.day < day);
+        rows[..end].last().copied()
+    }
+
+    fn opening(
+        &self,
+        rules: &Rules,
+        pick: Pick<'a>,
+        as_of: Day,
+        balances: bool,
+    ) -> Option<Baseline<'a>> {
+        let timeline = rules.by_stream.get(pick.stream)?;
+        let (&boundary, _) = timeline.range(..=as_of).next_back()?;
+        if pick.close.reading.day < boundary {
+            return None;
+        }
+        let prior = series(rules, pick.stream, boundary.checked_sub(1)?, balances);
+        self.before(prior, boundary)
+    }
+}
+
+fn walk<'a>(
+    days: &Days<'a>,
+    rules: &Rules,
+    balances: bool,
+    mut visit: impl FnMut(Pick<'a>, Option<Step>),
+) -> Baselines<'a> {
+    let mut history = Baselines::default();
     for winners in days.values() {
-        // Delay updates so a split always inherits yesterday's winner,
-        // regardless of which branch was visited first today.
         for (&key, &pick) in winners {
             let row = &pick.close.reading;
-            // The breakdown uses LAG within one series. Accruals can also
-            // inherit the last close before an approved link or split.
-            let same_series = prior.get(&key);
-            let before = same_series
-                .or_else(|| pick.prior.and_then(|old| prior.get(&old)))
+            let before = history
+                .0
+                .get(&key)
+                .and_then(|rows| rows.last())
+                .copied()
+                .or_else(|| history.opening(rules, pick, row.day, balances))
                 .filter(|old| old.row.currency == row.currency);
             let mut next = Baseline {
                 row,
@@ -346,12 +402,9 @@ fn walk<'a>(days: &Days<'a>, mut visit: impl FnMut(Pick<'a>, Option<&'a Reading>
                     usd,
                 }
             });
-            let previous = same_series
-                .filter(|old| old.row.currency == row.currency)
-                .map(|old| old.row);
-            visit(pick, previous, step);
-            updates.push((key, next));
+            visit(pick, step);
+            history.0.entry(key).or_default().push(next);
         }
-        prior.extend(updates.drain(..));
     }
+    history
 }

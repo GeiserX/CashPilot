@@ -153,3 +153,63 @@ async fn refresh_distinguishes_absent_measurements_from_zero() {
     assert!(!body.contains("ignored"));
     assert!(!body.contains("cashpilot_earnings_balance_usd{platform=\"three\"}"));
 }
+
+#[tokio::test]
+async fn earnings_sum_holdings_per_platform_and_prefer_current_quotes() {
+    let data = json!({
+        "enabled":true, "crypto_usd":{"XMR":100},
+        "earnings_summary":[
+            {"platform":"pool","balance":5.25},
+            {"platform":"other","balance":3.5,"currency":"USD"},
+            {"platform":"pool","balance":2,"currency":"XMR","priced_usd":90},
+            {"platform":"pool","balance":20,"currency":"MYST","priced_usd":1},
+            {"platform":"pool","balance":8,"currency":"UNKNOWN"}
+        ]
+    });
+    let (status, _, body) = request("GET", "/metrics", data, true).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body.lines()
+            .filter(|s| s.starts_with("cashpilot_earnings_"))
+            .collect::<Vec<_>>(),
+        [
+            r#"cashpilot_earnings_balance{currency="USD",platform="pool"} 5.25"#,
+            r#"cashpilot_earnings_balance{currency="USD",platform="other"} 3.5"#,
+            r#"cashpilot_earnings_balance{currency="XMR",platform="pool"} 2.0"#,
+            r#"cashpilot_earnings_balance{currency="MYST",platform="pool"} 20.0"#,
+            r#"cashpilot_earnings_balance{currency="UNKNOWN",platform="pool"} 8.0"#,
+            r#"cashpilot_earnings_balance_usd{platform="pool"} 206.25"#,
+            r#"cashpilot_earnings_balance_usd{platform="other"} 3.5"#,
+            "cashpilot_earnings_total_usd 209.75",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn earnings_keep_zero_valuations_and_exclude_unpriced_holdings_from_usd() {
+    let data = json!({
+        "enabled":true,
+        "earnings_summary":[
+            {"platform":"empty","balance":0,"priced_usd":7},
+            {"platform":"stored","balance":9,"currency":"MYST","priced_usd":0},
+            {"platform":"missing","balance":3,"currency":"UNKNOWN","priced_usd":null},
+            {"platform":"points","balance":10,"currency":"GRASS","priced_usd":15}
+        ]
+    });
+    let (status, _, body) = request("GET", "/metrics", data, true).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body.lines()
+            .filter(|s| s.starts_with("cashpilot_earnings_"))
+            .collect::<Vec<_>>(),
+        [
+            r#"cashpilot_earnings_balance{currency="USD",platform="empty"} 0.0"#,
+            r#"cashpilot_earnings_balance{currency="MYST",platform="stored"} 9.0"#,
+            r#"cashpilot_earnings_balance{currency="UNKNOWN",platform="missing"} 3.0"#,
+            r#"cashpilot_earnings_balance{currency="GRASS",platform="points"} 10.0"#,
+            r#"cashpilot_earnings_balance_usd{platform="empty"} 0.0"#,
+            r#"cashpilot_earnings_balance_usd{platform="stored"} 0.0"#,
+            "cashpilot_earnings_total_usd 0.0",
+        ]
+    );
+}
