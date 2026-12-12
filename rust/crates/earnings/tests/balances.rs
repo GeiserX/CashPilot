@@ -104,6 +104,50 @@ fn projection_uses_one_balance_per_day() {
 }
 
 #[test]
+fn legacy_balance_ties_keep_the_last_import_over_source_preference() {
+    // Either order: the later import wins, even over a server counter.
+    for (first, second) in [("server", "desktop"), ("desktop", "server")] {
+        let mut ledger = Ledger::default();
+        let (a, b) = (legacy("grass", first), legacy("grass", second));
+        let first_reading = if first == "server" {
+            counter(1, 10.0, 10.0)
+        } else {
+            usd(1, 10.0)
+        };
+        ledger.upsert(&a, first_reading).unwrap();
+        ledger.upsert(&b, usd(1, 20.0)).unwrap();
+        let report = ledger.report("grass", 1);
+        assert_eq!(report.latest(None), Some(20.0));
+        assert_eq!(report.days[&1].balances["USD"], 20.0);
+        // A retry updates the close in place and keeps its import position.
+        ledger.upsert(&a, usd(1, 11.0)).unwrap();
+        assert_eq!(ledger.report("grass", 1).latest(None), Some(20.0));
+    }
+}
+
+#[test]
+fn mapped_legacy_streams_still_prefer_the_server() {
+    let [server, desktop] = [legacy("grass", "server"), legacy("grass", "desktop")];
+    let mut ledger = Ledger::default();
+    ledger.upsert(&server, usd(1, 10.0)).unwrap();
+    ledger.upsert(&desktop, usd(1, 20.0)).unwrap();
+    let before = ledger.report("grass", 1);
+    assert_eq!(before.latest(None), Some(20.0));
+    assert_eq!(before.days[&1].balances["USD"], 20.0);
+    let selected = Selection {
+        streams: vec![server, desktop],
+        scope: Scope::History,
+    };
+    let preview = ledger.preview(1, 86_400, &selected).unwrap();
+    ledger
+        .confirm(&preview, 1, 86_400, &selected, true)
+        .unwrap();
+    let report = ledger.report("grass", 1);
+    assert_eq!(report.latest(None), Some(10.0));
+    assert_eq!(report.days[&1].balances["USD"], 10.0);
+}
+
+#[test]
 fn late_same_day_import_does_not_hide_server_settlement() {
     let mut ledger = Ledger::default();
     for (day, value) in [(1, 10.0), (2, 1.0), (3, 2.0)] {
@@ -117,6 +161,16 @@ fn late_same_day_import_does_not_hide_server_settlement() {
             .upsert(&legacy("node", "mac"), usd(day, value + 0.1))
             .unwrap();
     }
+    // The imported row has the higher ID each day. Only the owner can
+    // establish that both sources observe the same settlement counter.
+    assert_eq!(ledger.report("node", 3).latest(None), Some(2.1));
+    let selected = Selection {
+        streams: vec![legacy("node", "server"), legacy("node", "mac")],
+        scope: Scope::History,
+    };
+    let now = 3 * 86_400;
+    let preview = ledger.preview(1, now, &selected).unwrap();
+    ledger.confirm(&preview, 1, now, &selected, true).unwrap();
     let report = ledger.report("node", 3);
     assert_eq!(report.daily_rate("USD", 1), Some(1.0));
     assert_eq!(report.latest(None), Some(2.0));
