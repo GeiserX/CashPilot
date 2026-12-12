@@ -1,0 +1,32 @@
+{
+  "service": "sample-storage",
+  "services": [
+    {
+      "slug": "sample-storage",
+      "name": "Sample Storage",
+      "category": "storage",
+      "short_description": "Share unused disk space.",
+      "status": "active",
+      "manual_only": false,
+      "rating_result": { "rated": true, "grade": "B" }
+    },
+    {
+      "slug": "sample-compute",
+      "name": "Sample Compute",
+      "category": "compute",
+      "description": "Contribute spare processing power.",
+      "status": "beta",
+      "manual_only": false,
+      "deployed": true,
+      "third_party_image": true
+    },
+    {
+      "slug": "sample-sensors",
+      "name": "Sample Sensors",
+      "category": "sensors",
+      "description": "Share readings from a local receiver.",
+      "status": "active",
+      "manual_only": true
+    }
+  ]
+}
