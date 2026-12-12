@@ -528,6 +528,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-policy-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-activity-api"
 version = "0.1.0"
 dependencies = [
@@ -894,6 +905,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-protected-policy-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-readings"
 version = "0.1.0"
 dependencies = [
@@ -1026,6 +1049,17 @@ dependencies = [
  "cashpilot-service-settings-api",
  "cashpilot-user-directory-api",
  "cashpilot-worker-health-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-storage-status-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
  "serde",
  "serde_json",
  "tokio",
