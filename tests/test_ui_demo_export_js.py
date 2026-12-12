@@ -1,9 +1,10 @@
 """The static web demo (scripts/ui_demo_export.mjs) on what a visitor meets.
 
 The export runs on a seeded instance and writes demo.js, demo.css and
-api.json for cashpilot.club/demo/. Three things there are easy to lose on the
+api.json for cashpilot.club/demo/. Several things there are easy to lose on the
 next export, so they are checked here by running the real code:
 
+- API answers keep their status codes from capture through replay;
 - a catalog dashboard on the user's own machine (Storj on localhost:14002)
   must not become a link on a public page, where it would open a port on the
   visitor's machine;
@@ -48,10 +49,16 @@ const { pathToFileURL } = require('node:url');
     '/api/other': { dashboard_url: 'http://localhost:1' },
   });
 
+  // Playwright exposes ok and status as methods, unlike the browser's fetch.
+  const capture = (status, body) => mod.apiAnswer({
+    ok: () => status >= 200 && status < 300,
+    status: () => status,
+  }, body);
   const bundle = {
-    '/api/usage?days=7': { worker_id: 2, points: [1] },
+    '/api/usage?days=7': capture(200, { worker_id: 2, points: [1] }),
     '/api/usage?days=30&worker_id=2': { worker_id: 2, points: [1, 2, 3] },
-    '/api/earnings/daily?days=7': { __status: 403, body: { detail: 'no' } },
+    '/api/pending': capture(202, { pending: true }),
+    '/api/earnings/daily?days=7': capture(403, { detail: 'no' }),
   };
   const origin = 'https://demo.test';
   const notices = [];
@@ -81,6 +88,8 @@ const { pathToFileURL } = require('node:url');
     const r = await ctx.window.fetch(path, init);
     return { status: r.status, body: await r.json() };
   };
+  out.usage7 = await call('/api/usage?days=7');
+  out.pending = await call('/api/pending');
   out.usage30 = await call('/api/usage?days=30');
   out.usage90 = await call('/api/usage?days=90');
   out.refused = await call('/api/earnings/daily?days=7');
@@ -128,6 +137,11 @@ def test_the_30_day_usage_view_before_a_box_is_picked_answers(run):
     assert run["usage30"] == {"status": 200, "body": {"worker_id": 2, "points": [1, 2, 3]}}
     # A view the export never read is still refused, not guessed.
     assert run["usage90"]["status"] == 404
+
+
+def test_successful_answers_keep_their_status_and_body(run):
+    assert run["usage7"] == {"status": 200, "body": {"worker_id": 2, "points": [1]}}
+    assert run["pending"] == {"status": 202, "body": {"pending": True}}
 
 
 def test_a_refusal_the_export_recorded_stays_a_refusal(run):

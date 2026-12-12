@@ -86,6 +86,12 @@ function rewriteHtml(html, prefix, now) {
   return html;
 }
 
+export function apiAnswer(res, body) {
+  // Plain JSON replays as 200. Keep every other status, including other successes.
+  const status = res.status();
+  return status === 200 ? body : { __status: status, body };
+}
+
 async function main() {
   // Loaded here, not at the top, so the tests can import the helpers below
   // without Playwright installed.
@@ -125,7 +131,7 @@ async function main() {
         // may not read (403) and copes with the answer, as it does live.
         let body;
         try { body = await res.json(); } catch { return; /* not JSON: leave it out */ }
-        api[url.pathname + url.search] = res.ok ? body : { __status: res.status(), body };
+        api[url.pathname + url.search] = apiAnswer(res, body);
         if (res.status() >= 500) problems.push(`${p.path}: ${url.pathname}${url.search} answered ${res.status()}`);
       } else if (/^\/(static|i18n)\//.test(url.pathname)) {
         try { assets.set(url.pathname, await res.body()); } catch { /* redirected or empty */ }
