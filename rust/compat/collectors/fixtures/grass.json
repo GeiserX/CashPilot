@@ -95,6 +95,43 @@
       }
     },
     {
+      "id": "nan-estimate",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": {
+                "totalPoints": "NaN"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/activeDevices",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": [
+                {
+                  "aggUptime": 7200,
+                  "ipScore": 80,
+                  "multiplier": 1.5
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 120
+      }
+    },
+    {
       "id": "missing-devices",
       "responses": [
         {

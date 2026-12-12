@@ -97,6 +97,36 @@
         "state": "reading",
         "balance": 8.75
       }
+    },
+    {
+      "id": "legacy-type-plain",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<script type=\"text/javascript\">window.userData={\"balance\":2.5};</script>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 2.5
+      }
+    },
+    {
+      "id": "legacy-type-encoded",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<script type=\"text&#47;javascript\">window.userData={\"balance\":2.5};</script>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 2.5
+      }
     }
   ]
 }

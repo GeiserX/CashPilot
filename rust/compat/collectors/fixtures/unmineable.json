@@ -152,6 +152,29 @@
       }
     },
     {
+      "id": "negative-underflow",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/address/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 200,
+          "json": {
+            "success": true,
+            "data": {
+              "balance": "-1e-400",
+              "payment_threshold": "0.03",
+              "fresh": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
       "id": "invalid-coin",
       "responses": [
         {

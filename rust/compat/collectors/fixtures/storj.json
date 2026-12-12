@@ -108,6 +108,24 @@
       }
     },
     {
+      "id": "empty-array",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 200,
+          "json": {
+            "currentMonth": []
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
       "id": "outage",
       "responses": [
         {
