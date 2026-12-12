@@ -1,0 +1,1 @@
+The experimental Desktop reader can show the balance for a selected pool address after a same-day switch. It keeps earlier readings for income calculations and distinguishes a measured zero from an unavailable balance.
