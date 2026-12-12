@@ -10,7 +10,7 @@ Flagged, in any English text field of any services/**/*.yml entry:
 
 * a money amount (or range) per hour, day, week, month or year, written as
   "/month", "per day", "a month", "an hour" or "in 30 days";
-* "typical", "average", "estimate" or "ceiling" next to a money amount.
+* "typical", "expected", "average", "estimate" or "ceiling" next to a money amount.
 
 Not flagged, because they are terms the provider publishes, not earnings:
 a per-unit rate ("$0.10/GB", "$1.35/TB stored per month"), a minimum payout,
@@ -25,10 +25,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-SERVICES_DIR = Path(__file__).resolve().parents[1] / "services"
+from app.catalog import SERVICES_DIR, is_service_file
 
-# Fields that hold shell code or container settings, not text a user reads.
-NOT_TEXT = {"docker", "command", "entrypoint", "health_probe"}
+# Docker setup instructions and environment field descriptions are visible in the UI.
+NOT_TEXT = {"command", "entrypoint", "health_probe"}
 
 _NUM = r"\d[\d,]*(?:\.\d+)?"
 AMOUNT = (
@@ -46,7 +46,7 @@ PER_TIME = re.compile(
     rf"{AMOUNT}(?:\s+(?:earned|made|paid))?\s*(?:/\s*|\bper\s+|\ba\s+|\ban\s+|\b(?:in|over)\s+{_COUNT}(?:\s+to\s+{_COUNT})?\s+){PERIOD}",
     re.IGNORECASE,
 )
-TYPICAL = r"\b(?:typical(?:ly)?|averag(?:e|ed|es|ing)|estimat(?:e|ed|es|ing)|ceilings?)\b"
+TYPICAL = r"\b(?:typical(?:ly)?|expected|averag(?:e|ed|es|ing)|estimat(?:e|ed|es|ing)|ceilings?)\b"
 # The amount a "typical" or "estimate" word leads to, within one clause. A fee,
 # minimum or price in between means the amount is that, not earnings.
 TYPICAL_BEFORE = re.compile(rf"{TYPICAL}(?P<gap>[^.;:()]{{0,40}}?){AMOUNT}", re.IGNORECASE)
@@ -54,17 +54,19 @@ TYPICAL_AFTER = re.compile(rf"{AMOUNT}\s+{TYPICAL}", re.IGNORECASE)
 NOT_EARNINGS = re.compile(
     r"\b(?:fees?|minimum|min|payouts?|withdrawals?|threshold|hardware|stake|price[ds]?|bonus|costs?)\b", re.IGNORECASE
 )
+PER_UNIT = re.compile(r"(?:/|per\s+)\s*(?:[KMGT]i?B|bytes?)\b", re.IGNORECASE)
+CHARGE_BEFORE = re.compile(r"\b(?:fees?|costs?|price)\s*(?:(?:is|of|:)\s*)?$", re.IGNORECASE)
 
 
 def earnings_figures(text: str) -> list[str]:
     """Every typical or time-based earnings figure in ``text``, as quoted from it."""
-    found = [m.group(0) for m in PER_TIME.finditer(text)]
+    found = [m.group(0) for m in PER_TIME.finditer(text) if not CHARGE_BEFORE.search(text[: m.start()])]
     for m in TYPICAL_BEFORE.finditer(text):
-        after = text[m.end() : m.end() + 20]
-        if NOT_EARNINGS.search(m.group("gap")) or NOT_EARNINGS.match(after.lstrip()):
+        after = text[m.end() :].lstrip()
+        if NOT_EARNINGS.search(m.group("gap")) or NOT_EARNINGS.match(after) or PER_UNIT.match(after):
             continue
         found.append(m.group(0))
-    found += [m.group(0) for m in TYPICAL_AFTER.finditer(text)]
+    found += [m.group(0) for m in TYPICAL_AFTER.finditer(text) if not NOT_EARNINGS.match(text[m.end() :].lstrip())]
     return found
 
 
@@ -81,12 +83,18 @@ def _text_fields(node: object, path: str = ""):
 
 
 def _entries() -> list[Path]:
-    return sorted(
-        p for p in SERVICES_DIR.glob("*/*.yml") if not p.parent.name.startswith("_") and not p.name.startswith("_")
-    )
+    return sorted(p for pattern in ("*.yml", "*.yaml") for p in SERVICES_DIR.rglob(pattern) if is_service_file(p))
 
 
 ENTRIES = _entries()
+
+
+def test_setup_text_is_checked():
+    docker = {"setup": "Setup instructions", "env": [{"description": "Field description"}]}
+    assert dict(_text_fields({"docker": docker})) == {
+        "docker.setup": "Setup instructions",
+        "docker.env.0.description": "Field description",
+    }
 
 
 def test_the_catalogue_was_found():
@@ -129,6 +137,7 @@ def test_no_typical_or_time_based_earnings_figure(path: Path):
         "Our estimate is about $0.02 for a 60 MH/s card",
         "season 2 estimates in the single to low double-digit dollar range",
         "The $1 ceiling is a cautious placeholder",
+        "Expected earnings are $5.",
         "against a typical USD 3-6 a month",
     ],
 )
@@ -140,6 +149,10 @@ def test_the_guard_flags(text: str):
     "text",
     [
         "The help centre gives $0.10 per GB shared on a desktop.",
+        "The typical rate is $0.10/GB.",
+        "An average of $1 per TB stored per month.",
+        "There is a subscription fee of $2/month.",
+        "A $5 average fee applies.",
         "Wipter claims to pay up to $1/GB.",
         "get paid $1.35/TB stored per month plus $1/TB egress",
         "Sia recommends pricing storage at $1 per TB per month",
