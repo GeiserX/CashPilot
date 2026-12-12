@@ -8,6 +8,8 @@ publish.workspace = true
 [features]
 default = []
 gui = [
+    "dep:cashpilot-account-demo",
+    "dep:cashpilot-account-ui",
     "dep:cashpilot-contracts",
     "dep:cashpilot-dashboard",
     "dep:cashpilot-demo",
@@ -22,6 +24,8 @@ gui = [
 custom-protocol = ["tauri?/custom-protocol"]
 
 [dependencies]
+cashpilot-account-demo = { path = "../../crates/account-demo", default-features = false, optional = true }
+cashpilot-account-ui = { path = "../../crates/account-ui", default-features = false, optional = true }
 cashpilot-contracts = { path = "../../crates/contracts", optional = true }
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
 cashpilot-demo = { path = "../../crates/demo", optional = true }

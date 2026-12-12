@@ -3,7 +3,7 @@
 
 mod storage;
 
-use std::{fmt, sync::Arc};
+use std::{borrow::BorrowMut, fmt, sync::Arc};
 
 use cashpilot_account_history::load;
 use cashpilot_earnings as earnings;
@@ -152,14 +152,34 @@ impl std::error::Error for Error {
     }
 }
 
-pub struct Service<'db, C> {
-    db: &'db mut Connection,
+/// Borrows the host's connection for the lifetime of the service.
+pub type Service<'db, C> = DecisionService<&'db mut Connection, C>;
+
+/// Owns the connection across host calls. Keep this instance to confirm its previews.
+pub type OwnedService<C> = DecisionService<Connection, C>;
+
+/// Shared implementation for [`Service`] and [`OwnedService`].
+pub struct DecisionService<Db, C> {
+    db: Db,
     clock: C,
     issuer: Arc<()>,
 }
 
 impl<'db, C: Clock> Service<'db, C> {
     pub fn new(db: &'db mut Connection, clock: C) -> Self {
+        Self::from_connection(db, clock)
+    }
+}
+
+impl<C: Clock> OwnedService<C> {
+    /// Takes an already open, idle connection. Operations check the schema on use.
+    pub fn open(db: Connection, clock: C) -> Self {
+        Self::from_connection(db, clock)
+    }
+}
+
+impl<Db: BorrowMut<Connection>, C: Clock> DecisionService<Db, C> {
+    fn from_connection(db: Db, clock: C) -> Self {
         Self {
             db,
             clock,
@@ -169,7 +189,7 @@ impl<'db, C: Clock> Service<'db, C> {
 
     pub fn accounts(&mut self, caller: Caller) -> Result<Vec<Account>, Error> {
         caller.owner()?;
-        let tx = self.db.transaction()?;
+        let tx = self.db.borrow_mut().transaction()?;
         storage::check_schema(&tx)?;
         let accounts = storage::accounts(&tx, self.clock.now())?;
         tx.commit()?;
@@ -179,7 +199,7 @@ impl<'db, C: Clock> Service<'db, C> {
     pub fn preview(&mut self, caller: Caller, selection: &Selection) -> Result<Preview, Error> {
         let owner = caller.owner()?;
         let selection = selection.normalized()?;
-        let tx = self.db.transaction()?;
+        let tx = self.db.borrow_mut().transaction()?;
         storage::check_schema(&tx)?;
         let issued_at = self.clock.now();
         storage::date(&tx, issued_at, selection.scope == Scope::Future)?;
@@ -224,6 +244,7 @@ impl<'db, C: Clock> Service<'db, C> {
 
         let tx = self
             .db
+            .borrow_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         storage::check_schema(&tx)?;
         // Check the complete provider state, even for a future-only decision

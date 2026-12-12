@@ -5,7 +5,8 @@ This crate follows the account mapping routes and tests at CashPilot
 trusted synthetic v22 server store. Upgrade a v21 copy separately with
 `cashpilot_account_schema::upgrade`. The service never migrates on read.
 
-1. Construct `Service::new(&mut db, clock)`. A closure returning UTC Unix
+1. Borrow the connection with `Service::new(&mut db, clock)` or transfer it
+   to `OwnedService::open(db, clock)`. A closure returning UTC Unix
    seconds implements `Clock`. Pass a trusted `Caller::Owner(uid)` with a
    positive ID for listing, preview and confirmation.
 2. Call `accounts` and select 1 to 256 distinct registry IDs on one platform.
@@ -31,6 +32,37 @@ Only `account_rules` changes. History replaces selected timelines from
 day. Future replaces selected rules from tomorrow UTC, preserving earlier
 intervals. Each decision generates one new random group shared by all
 selected streams. The account list shows the active and next pending rule.
+
+## Native host API
+
+Keep one `OwnedService<C>` across calls and retain each `Preview` until
+approval or cancellation. Opening a second service on the same database
+creates a separate issuer that cannot confirm the first service's previews.
+The constructor takes an already open `rusqlite::Connection`. Each operation
+checks the schema inside its own transaction. `OwnedService<C>` is `Send`
+when `C: Clock + Send`, and `Preview` is `Send`. Calls require exclusive
+access to the service.
+
+```rust,ignore
+impl<'db, C: Clock> Service<'db, C> {
+    pub fn new(db: &'db mut Connection, clock: C) -> Self;
+}
+
+impl<C: Clock> OwnedService<C> {
+    pub fn open(db: Connection, clock: C) -> Self;
+}
+
+// Both service types expose these methods.
+pub fn accounts(&mut self, caller: Caller) -> Result<Vec<Account>, Error>;
+pub fn preview(&mut self, caller: Caller, selection: &Selection) -> Result<Preview, Error>;
+pub fn confirm(
+    &mut self,
+    caller: Caller,
+    selection: &Selection,
+    preview: &mut Preview,
+    approve: bool,
+) -> Result<(), Error>;
+```
 
 ## Verification and limits
 

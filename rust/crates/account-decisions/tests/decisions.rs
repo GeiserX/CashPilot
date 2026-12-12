@@ -1,7 +1,9 @@
 //! Synthetic SQLite cases adapted from test_account_mapping.py at 254ec12.
 use std::cell::Cell;
 
-use cashpilot_account_decisions::{Caller, Clock, Error, Scope, Selection, Service};
+use cashpilot_account_decisions::{
+    Account, Caller, Clock, Error, OwnedService, Preview, Scope, Selection, Service,
+};
 use cashpilot_account_history::load;
 use cashpilot_account_schema::upgrade;
 use rusqlite::{Connection, OpenFlags, params, types::Value};
@@ -77,12 +79,11 @@ fn totals(db: &Connection, day: i64, balance: f64, gains: f64) {
 }
 
 fn select(service: &mut Service<'_, impl Clock>, scope: Scope) -> Selection {
-    let ids = service
-        .accounts(OWNER)
-        .unwrap()
-        .into_iter()
-        .map(|a| a.id)
-        .collect();
+    select_accounts(service.accounts(OWNER).unwrap(), scope)
+}
+
+fn select_accounts(accounts: Vec<Account>, scope: Scope) -> Selection {
+    let ids = accounts.into_iter().map(|a| a.id).collect();
     Selection { ids, scope }
 }
 
@@ -91,6 +92,76 @@ fn apply(service: &mut Service<'_, impl Clock>, selection: &Selection) {
     service
         .confirm(OWNER, selection, &mut preview, true)
         .unwrap();
+}
+
+#[test]
+fn owned_service_and_preview_are_send_with_a_send_clock() {
+    fn assert_send<T: Send>() {}
+    fn assert_service_send<C: Clock + Send>() {
+        assert_send::<OwnedService<C>>();
+    }
+    assert_service_send::<fn() -> i64>();
+    assert_send::<Preview>();
+}
+
+#[test]
+fn owned_service_reuses_its_connection_and_issuer_across_calls() {
+    let (dir, db) = fixture(LOCAL);
+    let now = Cell::new(NOW);
+    let mut service = OwnedService::open(db, || now.get());
+    let history = select_accounts(service.accounts(OWNER).unwrap(), Scope::History);
+    let mut preview = service.preview(OWNER, &history).unwrap();
+    assert_eq!(preview.review().after.balances["USD"], 12.0);
+    assert!(matches!(
+        service.confirm(OWNER, &history, &mut preview, false),
+        Err(Error::NotApproved)
+    ));
+    assert!(rules(&open(&dir)).is_empty());
+    service
+        .confirm(OWNER, &history, &mut preview, true)
+        .unwrap();
+    assert!(matches!(
+        service.confirm(OWNER, &history, &mut preview, true),
+        Err(Error::StalePreview)
+    ));
+
+    let accounts = service.accounts(OWNER).unwrap();
+    assert!(accounts[0].canonical_id.is_some());
+    assert_eq!(accounts[0].canonical_id, accounts[1].canonical_id);
+    let mut split = select_accounts(accounts, Scope::Future);
+    split.ids.truncate(1);
+    let mut expired = service.preview(OWNER, &split).unwrap();
+    now.set(NOW + 901);
+    assert!(matches!(
+        service.confirm(OWNER, &split, &mut expired, true),
+        Err(Error::StalePreview)
+    ));
+    let mut fresh = service.preview(OWNER, &split).unwrap();
+    service.confirm(OWNER, &split, &mut fresh, true).unwrap();
+    assert_eq!(rules(&open(&dir)).len(), 3);
+}
+
+#[test]
+fn independent_owned_connections_reject_foreign_and_outdated_previews() {
+    let (dir, db) = fixture(LOCAL);
+    let mut first = OwnedService::open(db, || NOW);
+    let mut second = OwnedService::open(open(&dir), || NOW);
+    let history = select_accounts(first.accounts(OWNER).unwrap(), Scope::History);
+    let mut preview = first.preview(OWNER, &history).unwrap();
+    let mut competing = second.preview(OWNER, &history).unwrap();
+    assert!(matches!(
+        second.confirm(OWNER, &history, &mut preview, true),
+        Err(Error::StalePreview)
+    ));
+    first.confirm(OWNER, &history, &mut preview, true).unwrap();
+    assert!(matches!(
+        second.confirm(OWNER, &history, &mut competing, true),
+        Err(Error::StalePreview)
+    ));
+    assert_eq!(
+        second.accounts(OWNER).unwrap(),
+        first.accounts(OWNER).unwrap()
+    );
 }
 
 #[test]

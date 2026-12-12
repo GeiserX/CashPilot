@@ -20,6 +20,8 @@ hydrate = ["cashpilot-ui/hydrate", "leptos/hydrate", "dep:wasm-bindgen"]
 csr = ["cashpilot-ui/csr", "leptos/csr", "dep:wasm-bindgen"]
 desktop = [
     "csr",
+    "dep:cashpilot-account-ui",
+    "cashpilot-account-ui/csr",
     "dep:cashpilot-catalog-ui",
     "cashpilot-catalog-ui/csr",
     "dep:cashpilot-fleet-ui",
@@ -36,6 +38,7 @@ desktop = [
 ]
 
 [dependencies]
+cashpilot-account-ui = { path = "../../crates/account-ui", default-features = false, optional = true }
 cashpilot-catalog-ui = { path = "../../crates/catalog-ui", default-features = false, optional = true }
 cashpilot-fleet-ui = { path = "../../crates/fleet-ui", default-features = false, optional = true }
 cashpilot-pages-api = { path = "../../crates/pages-api", default-features = false, optional = true }
@@ -53,6 +56,7 @@ wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3", features = ["Element", "HtmlElement", "MouseEvent", "NodeList"], optional = true }
 
 [dev-dependencies]
+cashpilot-account-ui = { path = "../../crates/account-ui", default-features = false }
 cashpilot-catalog-ui = { path = "../../crates/catalog-ui", default-features = false }
 cashpilot-fleet-ui = { path = "../../crates/fleet-ui", default-features = false }
 cashpilot-pages-api = { path = "../../crates/pages-api", default-features = false }
