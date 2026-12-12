@@ -1,0 +1,18 @@
+[package]
+name = "cashpilot-preferences-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ssr"]
+ssr = ["leptos/ssr"]
+hydrate = ["leptos/hydrate"]
+csr = ["leptos/csr"]
+
+[dependencies]
+cashpilot-i18n = { path = "../i18n" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+leptos = { version = "0.8", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
