@@ -13,7 +13,7 @@ use tower::ServiceExt;
 
 const PLATFORM: &str = "grass";
 
-fn snapshot(through: i64) -> Result<Snapshot, Box<dyn Error>> {
+fn snapshot(through: i64, bonus: &str) -> Result<Snapshot, Box<dyn Error>> {
     // The driver checks that Python closed and checkpointed the private file.
     let db = Connection::open_with_flags(
         "file:cashpilot.db?mode=ro&immutable=1",
@@ -26,6 +26,7 @@ fn snapshot(through: i64) -> Result<Snapshot, Box<dyn Error>> {
     // A pair holding 12 each cannot individually meet the 20 USD minimum.
     let service = Service {
         name: Some("Fixture"),
+        signup_bonus: Some(bonus),
         cashout: Some(Cashout {
             currency: "USD",
             min_amount: Some(20.0),
@@ -48,7 +49,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let through: i64 = args.next().ok_or("expected UTC day since epoch")?.parse()?;
     let now = through.checked_mul(86_400).ok_or("invalid UTC day")?;
-    let view = Arc::new(snapshot(through)?);
+    let bonus = args.next().ok_or("expected signup bonus")?;
+    let view = Arc::new(snapshot(through, &bonus)?);
     let app = demo_router(move || Some(view.clone()), move || now);
 
     let mut replies = Vec::new();

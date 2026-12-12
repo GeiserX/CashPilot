@@ -213,6 +213,7 @@ fn future_link_retains_exports_and_counts_first_mapped_gain_once() {
     }
     let linked = ledger.report("grass", 4);
     assert_eq!(linked.latest(None), Some(13.0));
+    assert_eq!(linked.previous["USD"], 0.0);
     assert_eq!(linked.total.accrued_usd, Some(5.0));
     assert!(linked.steps.starts_with(&before.steps));
     ledger.upsert(&streams[0], usd(0, 8.0)).unwrap();
@@ -232,6 +233,7 @@ fn future_split_uses_yesterdays_winner_on_both_sides() {
         }
         let split = ledger.report("grass", 4);
         assert_eq!(split.latest(None), Some(26.0));
+        assert_eq!(split.previous["USD"], 12.0);
         assert_eq!(split.total.accrued_usd, Some(4.0));
         assert_eq!(split.days[&4].accrued_usd, Some(2.0));
     }
