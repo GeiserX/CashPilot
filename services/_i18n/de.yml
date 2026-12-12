@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Gleiche Stelle → suche <code>XSRF-TOKEN</code> → kopiere seinen Value (optional)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "Die Einnahmen schwanken je nach Standort ($2-50/Monat). Kein Docker-Image. Desktop-App oder Android-App erforderlich."
-  source: "9c8718533f05"
+  text: "Die Einnahmen schwanken je nach Standort. Kein Docker-Image. Desktop-App oder Android-App erforderlich."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "GPU-Marktplatz - NVIDIA-GPUs vermieten, Bezahlung in CLORE, BTC oder USD-Stablecoins"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Bezahlt werden nur gemietete Minuten, zu dem Preis, den du festlegst. Das obere Ende der Spanne, $490, ist Clores eigene Obergrenze für eine einzelne RTX 4090, die minutenweise angeboten wird ('up to ~$490/month'); kleinere Karten verdienen weniger, und eine ungenutzte Karte verdient nichts. Clore behält 5% (On-Demand) oder 1.25% (Spot) jeder Vermietung ein, plus 15%, wenn der Mieter in BTC, USDT oder USDC statt in CLORE bezahlt."
-  source: "d13b02266fce"
+  text: "Bezahlt werden nur gemietete Minuten, zu dem Preis, den du festlegst. Das obere Ende der Spanne ist Clores eigene Obergrenze für eine einzelne RTX 4090, die minutenweise angeboten wird; kleinere Karten verdienen weniger, und eine ungenutzte Karte verdient nichts. Clore behält 5% (On-Demand) oder 1.25% (Spot) jeder Vermietung ein, plus 15%, wenn der Mieter in BTC, USDT oder USDC statt in CLORE bezahlt."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "Auszahlungen gibt es nur in Krypto (CLORE, BTC, USDT oder USDC), und Clore nimmt zusätzlich 15% einer Vermietung, die der Mieter in BTC, USDT oder USDC bezahlt, außer der Host sperrt CLORE, um das zu senken."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Ein Host wird nur für gemietete Minuten bezahlt, und Clores Zahl für eine RTX 4090 ist eine Obergrenze (\"up to ~$490/month\") für eine einzelne Karte."
-  source: "7c9e0446e764"
+  text: "Ein Host wird nur für gemietete Minuten bezahlt, und die Einnahmen, die Clore für eine RTX 4090 nennt, sind eine Obergrenze für eine einzelne Karte."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "Für die normale Nutzung ist kein KYC nötig, aber Clore kann bei großen Abhebungen oder Compliance-Fällen eine Identitätsprüfung verlangen."
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "Nur Residential-IPs; Grass verteilt Belohnungen über regelmäßige, epochenbasierte Airdrops statt laufender Auszahlungen, und nicht abgeholte Stage-2-Zuteilungen verfallen am 22. Januar 2027."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "Belohnungen gibt es nur über Airdrop-Saisons. Langjährige Node-Betreiber berichteten Schätzungen für Saison 2 im einstelligen bis niedrigen zweistelligen Dollarbereich."
-  source: "ebf2e9c97963"
+  text: "Belohnungen gibt es nur über Airdrop-Saisons. Langjährige Node-Betreiber berichteten geringe Schätzungen für Saison 2."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "Der erste Airdrop löste Kritik wegen geringer Belohnungen pro Punkt aus, verteilt auf mehr als zwei Millionen Nutzer."
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "Dezentrales GPU-Netzwerk für KI - NVIDIA-GPU erforderlich"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "Benötigt eine NVIDIA-GPU mit 8GB+ VRAM. Für eine RTX 4090 werden $500-1000/Monat behauptet (in der Praxis wahrscheinlich weniger)."
-  source: "758e456cefa1"
+  text: "Benötigt eine NVIDIA-GPU mit 8GB+ VRAM. Die behaupteten Einnahmen für eine RTX 4090 liegen wahrscheinlich höher als das, was sie in der Praxis verdient."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Pro Epoche"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "Eine NODL-Belohnung für jeden neuen aktiven Nutzer, der über die Einladung beitritt (Nodle veröffentlicht den Betrag nicht)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Ein Rezensent berichtet von etwa $3 Einnahmen in drei bis vier Jahren; andere berichten, dass die täglichen Einnahmen stark gesunken sind."
-  source: "70cce6bcf8bc"
+  text: "Ein Rezensent berichtet von sehr geringen Einnahmen in drei bis vier Jahren; andere berichten, dass die täglichen Einnahmen stark gesunken sind."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "Belohnungen gibt es nur in NODL-Token. Um ausstehende Belohnungen abzuholen, brauchst du etwas verfügbares NODL für die Gebühr."
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "GPU teilen für KI - nur Windows, Auszahlung als Gutschein oder Geld"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "Die Einnahmen hängen vom GPU-Modell und von der verfügbaren Arbeit ab. RTX 3060 ~$1-3/Tag. Nur Windows. Native App, keine Docker-Unterstützung. Einlösbar gegen Gutscheine, Spiele oder PayPal."
-  source: "7d2dd00d66b6"
+  text: "Die Einnahmen hängen vom GPU-Modell und von der verfügbaren Arbeit ab. Nur Windows. Native App, keine Docker-Unterstützung. Einlösbar gegen Gutscheine, Spiele oder PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor kann die GPU nicht an ihn durchreichen."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Bruttoschätzung vor Stromkosten. Am 2026-11-25 schätzte hashrate.no für eine RTX 4070 mit etwa 142 W Leistungsaufnahme etwa $2.45 pro Tag bei Pearl. Wir haben das nicht gemessen. Pearl ist eine neue Coin, und ihr Preis und ihre Schwierigkeit ändern sich schnell. Prüfe die Leistungsaufnahme deiner GPU und deinen Strompreis, um zu sehen, ob es sich lohnt."
-  source: "e7b856e43825"
+  text: "Bruttoschätzung vor Stromkosten. Wir haben das nicht gemessen. Pearl ist eine neue Coin, und ihr Preis und ihre Schwierigkeit ändern sich schnell. Prüfe die Leistungsaufnahme deiner GPU und deinen Strompreis, um zu sehen, ob es sich lohnt."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "Die Einrichtung von SupportXMR verlangt als Mining-Benutzernamen eine Monero-Auszahlungsadresse."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm ist ein dezentrales Netz für Speicher und Inhaltsverteilung auf Gnosis Chain. Betreibe den offiziellen Bee-Full-Node von Ethereum Swarm, um verschlüsselte Chunks zu speichern und an den Speicher-Umverteilungsrunden für xBZZ-Belohnungen teilzunehmen. Bevor der Node verdienen kann, musst du einen RPC-Endpunkt für Gnosis Chain angeben und mindestens 10 xBZZ (nicht erstattbar) staken. Halte außerdem etwas xDAI in der Wallet des Node für Gas bereit. Im State-of-the-Network-Bericht von Swarm für Juli 2026 verdienten aktive Nodes mit Stake im Schnitt 11.14 xBZZ pro Monat (unter $1/Monat zu den beobachteten Preisen)."
-  source: "c4129baebce2"
+  text: "Swarm ist ein dezentrales Netz für Speicher und Inhaltsverteilung auf Gnosis Chain. Betreibe den offiziellen Bee-Full-Node von Ethereum Swarm, um verschlüsselte Chunks zu speichern und an den Speicher-Umverteilungsrunden für xBZZ-Belohnungen teilzunehmen. Bevor der Node verdienen kann, musst du einen RPC-Endpunkt für Gnosis Chain angeben und mindestens 10 xBZZ (nicht erstattbar) staken. Halte außerdem etwas xDAI in der Wallet des Node für Gas bereit."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum-Swarm-Bee-Speicher-Node: offizielles Docker-Image, verdiene xBZZ auf Gnosis Chain"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "Der verschlüsselte Ethereum/Gnosis-Keystore des Node, der Chequebook-Zustand und der lokale Chunk-Speicher. Wer den Keystore verliert, verliert den Zugriff auf die Wallet des Node, das Chequebook und die gestakten xBZZ."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Im State-of-the-Network-Bericht von Swarm für Juli 2026 verdienten aktive Nodes mit Stake im Schnitt 11.14 xBZZ pro Monat (unter $1/Monat zu den beobachteten Preisen). Belohnungen gibt es in zufallsbasierten Speicher-Umverteilungsrunden, und sie erfordern einen nicht erstattbaren Stake von 10 xBZZ."
-  source: "316aa61783bc"
+  text: "Belohnungen gibt es in zufallsbasierten Speicher-Umverteilungsrunden, und sie erfordern einen nicht erstattbaren Stake von 10 xBZZ. Ihr Dollarwert schwankt mit dem xBZZ-Preis."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Auf Anfrage (Umverteilungsrunden)"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Nur Krypto oder eine Banküberweisung ab $1.000; PayPal gibt es nicht mehr, und eine Anfrage zahlt nur ganze Dollar aus."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Vier Rezensenten auf Trustpilot berichten von 2023 bis 2025 von sehr langsamen Einnahmen, etwa einem Cent pro Tag mit vier Geräten oder fast zwei Jahren bis zu $10."
-  source: "16701da2a495"
+  text: "Vier Rezensenten auf Trustpilot berichten von 2023 bis 2025 von sehr langsamen Einnahmen, einer davon mit vier Geräten."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Laut den Nutzungsbedingungen kann Traffmonetizer Konten sperren und aufgelaufene Einnahmen streichen, wenn es vermutet, dass die Kontoangaben ungenau sind."
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "Deine öffentliche Adresse für diese Coin. Coins, die ein Memo oder einen Tag brauchen, werden nicht unterstützt."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Bruttoschätzung vor Stromkosten, ausgezahlt in deiner Coin zum Umrechnungskurs von unMineable. Am 2026-11-25 war 1 kH/s RandomX etwa $1 pro Monat wert. Eine Desktop-CPU mit der Hälfte ihrer Threads kann 30 bis 50 W zusätzlich verbrauchen. Prüfe deinen tatsächlichen Verbrauch und deinen Strompreis, um zu sehen, ob es sich lohnt."
-  source: "cfe83489865c"
+  text: "Bruttoschätzung vor Stromkosten, ausgezahlt in deiner Coin zum Umrechnungskurs von unMineable. Die Einnahmen steigen mit deiner RandomX-Hashrate. Eine Desktop-CPU mit der Hälfte ihrer Threads kann 30 bis 50 W zusätzlich verbrauchen. Prüfe deinen tatsächlichen Verbrauch und deinen Strompreis, um zu sehen, ob es sich lohnt."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "Von unMineable pro Coin festgelegt (0.03 XMR am 2026-11-26)"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX-Modus"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Bruttoschätzung vor Stromkosten. Am 2026-11-25 war 1 kH/s beim beobachteten XMR-Preis und der beobachteten Netzwerkschwierigkeit etwa $1 pro Monat wert. Eine Desktop-CPU mit der Hälfte ihrer Threads kann 30 bis 50 W zusätzlich verbrauchen. Prüfe deinen tatsächlichen Verbrauch und deinen Strompreis, um zu sehen, ob es sich lohnt."
-  source: "917ca0ef4712"
+  text: "Bruttoschätzung vor Stromkosten. Die Einnahmen steigen mit deiner Hashrate und schwanken mit dem XMR-Preis und der Netzwerkschwierigkeit. Eine Desktop-CPU mit der Hälfte ihrer Threads kann 30 bis 50 W zusätzlich verbrauchen. Prüfe deinen tatsächlichen Verbrauch und deinen Strompreis, um zu sehen, ob es sich lohnt."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, nachdem du die Schwelle gesenkt hast)"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "Kopiere den API-Schlüssel aus den Account Settings im AntGain-Dashboard. Jeder Rechner braucht ein eigenes Volume: AntGain sagt, man solle die Daten oder das Docker-Volume eines Nodes nie auf ein anderes aktives Gerät kopieren. CashPilotClub setzt ANTGAIN_DOCKER_AUTO_UPDATE auf 0, damit der Container beim Start den festgelegten Client nicht ersetzt. AntGain kann den laufenden Client trotzdem aktualisieren."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain veröffentlicht keinen Satz pro GB und keine Verdienstangabe. Laut AntGain ist der angezeigte Datenverkehr kein Geldwert, die Einnahmen hängen von der Nachfrage und vom erfassten Datenverkehr ab, und ein verbundener Node kann Zeiten ohne Datenverkehr haben. Die Obergrenze von $1 ist ein vorsichtiger Platzhalter, keine Messung. Auf unserer eigenen Flotte noch nicht gemessen."
-  source: "060304ac1151"
+  text: "AntGain veröffentlicht keinen Satz pro GB und keine Verdienstangabe. Laut AntGain ist der angezeigte Datenverkehr kein Geldwert, die Einnahmen hängen von der Nachfrage und vom erfassten Datenverkehr ab, und ein verbundener Node kann Zeiten ohne Datenverkehr haben. Das obere Ende der Spanne ist ein vorsichtiger Platzhalter, keine Messung. Auf unserer eigenen Flotte noch nicht gemessen."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor kann die GPU nicht an ihn durchreichen."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Unsere Schätzung, keine Angabe von Kryptex, vor Stromkosten. Am 2026-12-09 lief das ETC-Netzwerk mit etwa 151 TH/s, ein Block brachte etwa alle 13.75 Sekunden 1.6384 ETC, und ETC wurde zu etwa $4.66 gehandelt. Eine Karte mit 60 MH/s verdient damit etwa 0.004 ETC am Tag, etwa $0.02, oder etwa $0.57 in 30 Tagen, vor der Pool-Gebühr von 1% und der Miner-Gebühr von 0.65%. Die Einnahmen steigen mit der Hashrate, daher braucht man für $1 im Monat etwa 100 MH/s. Laut Kryptex ist GPU-Mining von ETC wegen der hohen Schwierigkeit des Netzwerks nutzlos. Der Strom kostet meist mehr, als die verdienten Coins wert sind."
-  source: "723d2082cb17"
+  text: "Die Stromkosten sind von den Einnahmen noch nicht abgezogen. Die Einnahmen steigen mit der Hashrate und schwanken mit dem ETC-Preis und der Schwierigkeit des Netzwerks. Die Pool-Gebühr von 1% und die Miner-Gebühr von 0.65% werden davon abgezogen. Laut Kryptex ist GPU-Mining von ETC wegen der hohen Schwierigkeit des Netzwerks nutzlos. Der Strom kostet meist mehr, als die verdienten Coins wert sind."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC über Lightning (andere Methoden unterschiedlich)"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "App zum Teilen von Bandbreite - $0.10/GB am Desktop, Minimum $5 über Tremendous"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "Das Hilfecenter nennt $0.10 pro GB, das an einem Desktop geteilt wird, und sagt, dass die Einnahmen von der Internetgeschwindigkeit und der Nachfrage in deiner Gegend abhängen. $3 im Monat sind bei diesem Satz 30 GB. Die llms.txt der Website verspricht $10-30 im Monat pro Gerät, was beim veröffentlichten Satz 100-300 GB im Monat erfordert. Auf unserer eigenen Flotte nicht gemessen. Einige Bewerter bei Google Play berichten von mehr als dieser Obergrenze, etwa $7 in einem Monat, aber ihre Zahlen können den Registrierungsbonus von $2 und Empfehlungseinnahmen enthalten."
-  source: "10851ce5b7a4"
+  text: "Das Hilfecenter nennt $0.10 pro GB, das an einem Desktop geteilt wird, und sagt, dass die Einnahmen von der Internetgeschwindigkeit und der Nachfrage in deiner Gegend abhängen, sodass das, was ein Gerät verdient, davon abhängt, wie viele GB es teilt. Auf unserer eigenen Flotte nicht gemessen. Einnahmen, von denen Bewerter bei Google Play berichten, können den Registrierungsbonus von $2 und Empfehlungseinnahmen enthalten."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "Die Datenschutzerklärung nennt Ausweisdaten und eine Prüfung gegen Sanktionslisten, wo es vorgeschrieben ist."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "Die llms.txt der Website verspricht $10-30 im Monat pro Gerät. Beim Satz von $0.10/GB aus dem Hilfecenter erfordert das 100-300 GB geteilte Daten im Monat."
-  source: "8aeacd01f0d0"
+  text: "Die llms.txt der Website verspricht eine monatliche Verdienstangabe pro Gerät, die beim Satz von $0.10/GB aus dem Hilfecenter 100-300 GB geteilte Daten im Monat erfordert."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Mehrere Bewerter bei Google Play sagen, dass die Einnahmen nach der ersten Auszahlung oder kurz vor dem Minimum von $5 stark zurückgehen."
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Die Domain Trees App wurde im März 2025 registriert."
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "Mehrere Bewerter bei Google Play sagen, dass sie zwischen Juli und Dezember 2026 ausgezahlt haben, zum Beispiel \"already cashed out 7 bucks in one month\" (2. November) und \"made $5 in three days and cashed out\" (18. Juli)."
-  source: "1ea300be239d"
+  text: "Mehrere Bewerter bei Google Play sagen, dass sie zwischen Juli und Dezember 2026 ausgezahlt haben, zum Beispiel in Bewertungen vom 18. Juli und 2. November."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Auszahlungen sind je nach Region über PayPal, auf ein Bankkonto oder als Geschenkkarte möglich."
   source: "b6f4d11d7143"

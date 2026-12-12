@@ -11860,8 +11860,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Créez des comptes chez les fournisseurs que vous prévoyez d'exécuter avant de déployer. Classés par adéquation et sécurité mesurées, jamais par commission.",
-    "source": "30827e7ed244"
+    "text": "Créez des comptes chez les fournisseurs que vous prévoyez d'exécuter avant de déployer.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "S'inscrire",

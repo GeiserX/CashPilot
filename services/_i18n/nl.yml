@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Op dezelfde plek → zoek <code>XSRF-TOKEN</code> → kopieer de Value (optioneel)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "De inkomsten verschillen per locatie ($2-50/maand). Geen Docker-image. Desktopapp of Android-app vereist."
-  source: "9c8718533f05"
+  text: "De inkomsten verschillen per locatie. Geen Docker-image. Desktopapp of Android-app vereist."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "GPU-marktplaats - verhuur NVIDIA-GPU's, betaald in CLORE, BTC of USD-stablecoins"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Je wordt alleen betaald voor verhuurde minuten, tegen de prijs die je zelf instelt. De bovenkant van de marge, $490, is het eigen plafond van Clore voor één RTX 4090 die per minuut wordt aangeboden ('up to ~$490/month'); kleinere kaarten verdienen minder en een ongebruikte kaart verdient niets. Clore houdt 5% (on-demand) of 1.25% (spot) van elke verhuur in, plus 15% als de huurder in BTC, USDT of USDC betaalt in plaats van in CLORE."
-  source: "d13b02266fce"
+  text: "Je wordt alleen betaald voor verhuurde minuten, tegen de prijs die je zelf instelt. De bovenkant van de marge is het eigen plafond van Clore voor één RTX 4090 die per minuut wordt aangeboden; kleinere kaarten verdienen minder en een ongebruikte kaart verdient niets. Clore houdt 5% (on-demand) of 1.25% (spot) van elke verhuur in, plus 15% als de huurder in BTC, USDT of USDC betaalt in plaats van in CLORE."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "Uitbetalingen gaan alleen in crypto (CLORE, BTC, USDT of USDC), en Clore neemt 15% extra van een verhuur die de huurder in BTC, USDT of USDC betaalt, tenzij de host CLORE vastzet om dat te verlagen."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Een host wordt alleen betaald voor verhuurde minuten, en het bedrag dat Clore noemt voor een RTX 4090 is een plafond (\"up to ~$490/month\") voor één kaart."
-  source: "7c9e0446e764"
+  text: "Een host wordt alleen betaald voor verhuurde minuten, en de inkomsten die Clore noemt voor een RTX 4090 zijn een plafond voor één kaart."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "Voor basisgebruik is geen KYC nodig, maar Clore kan om identiteitsverificatie vragen bij grote opnames of om nalevingsredenen."
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "Alleen residentiële IP-adressen; Grass verdeelt beloningen via periodieke airdrops per epoch in plaats van doorlopende cash-outs, en niet-geclaimde Stage 2-toewijzingen verlopen op 22 januari 2027."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "Beloningen komen alleen via airdrop-seizoenen. Node-operators die al lang meedraaien, meldden schattingen voor seizoen 2 van enkele tot een paar tientallen dollars."
-  source: "ebf2e9c97963"
+  text: "Beloningen komen alleen via airdrop-seizoenen. Node-operators die al lang meedraaien, meldden kleine schattingen voor seizoen 2."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "De eerste airdrop leidde tot kritiek op de lage beloning per punt, verdeeld over meer dan twee miljoen gebruikers."
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "Gedecentraliseerd GPU-netwerk voor AI - NVIDIA-GPU vereist"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "Vereist een NVIDIA-GPU met 8GB+ VRAM. Er wordt beweerd dat een RTX 4090 $500-1000/maand oplevert (in de praktijk waarschijnlijk minder)."
-  source: "758e456cefa1"
+  text: "Vereist een NVIDIA-GPU met 8GB+ VRAM. De geclaimde inkomsten voor een RTX 4090 liggen waarschijnlijk hoger dan wat hij in de praktijk verdient."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Per epoch"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "Een NODL-beloning voor elke nieuwe actieve gebruiker die via de uitnodiging meedoet (Nodle publiceert het bedrag niet)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Eén reviewer meldt ongeveer $3 verdiend in drie tot vier jaar; anderen melden dat de dagelijkse inkomsten sterk dalen."
-  source: "70cce6bcf8bc"
+  text: "Eén reviewer meldt zeer weinig verdiend in drie tot vier jaar; anderen melden dat de dagelijkse inkomsten sterk dalen."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "Beloningen zijn uitsluitend NODL-tokens. Om openstaande beloningen te claimen heb je een beetje beschikbare NODL nodig om de kosten te betalen."
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "GPU delen voor AI - alleen Windows, uitbetaling als cadeaukaart of geld"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "De inkomsten hangen af van het GPU-model en het beschikbare werk. RTX 3060 ~$1-3/dag. Alleen Windows. Native app, geen Docker-ondersteuning. In te wisselen voor cadeaukaarten, games of PayPal."
-  source: "7d2dd00d66b6"
+  text: "De inkomsten hangen af van het GPU-model en het beschikbare werk. Alleen Windows. Native app, geen Docker-ondersteuning. In te wisselen voor cadeaukaarten, games of PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor kan de GPU er niet aan doorgeven."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Bruto schatting vóór stroomkosten. Op 2026-11-25 schatte hashrate.no ongeveer $2.45 per dag op Pearl voor een RTX 4070 die ongeveer 142 W verbruikt. We hebben het niet gemeten. Pearl is een nieuwe munt, en de prijs en moeilijkheid veranderen snel. Controleer het stroomverbruik van je GPU en je stroomprijs om te zien of het loont."
-  source: "e7b856e43825"
+  text: "Bruto schatting vóór stroomkosten. We hebben het niet gemeten. Pearl is een nieuwe munt, en de prijs en moeilijkheid veranderen snel. Controleer het stroomverbruik van je GPU en je stroomprijs om te zien of het loont."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "De installatie van SupportXMR vraagt om een Monero-uitbetalingsadres als mining-gebruikersnaam."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm is een gedecentraliseerd netwerk voor opslag en contentdistributie op Gnosis Chain. Draai de officiële volledige Bee-node van Ethereum Swarm om versleutelde chunks op te slaan en mee te doen aan de herverdelingsrondes voor opslag, in ruil voor xBZZ-beloningen. Voordat de node kan verdienen, moet je een RPC-endpoint voor Gnosis Chain opgeven en minstens 10 xBZZ staken (niet terugbetaalbaar). Houd ook een beetje xDAI in de wallet van de node voor gas. In het State of the Network-rapport van Swarm van juli 2026 verdienden actieve nodes met stake gemiddeld 11.14 xBZZ per maand (minder dan $1/maand tegen de waargenomen prijzen)."
-  source: "c4129baebce2"
+  text: "Swarm is een gedecentraliseerd netwerk voor opslag en contentdistributie op Gnosis Chain. Draai de officiële volledige Bee-node van Ethereum Swarm om versleutelde chunks op te slaan en mee te doen aan de herverdelingsrondes voor opslag, in ruil voor xBZZ-beloningen. Voordat de node kan verdienen, moet je een RPC-endpoint voor Gnosis Chain opgeven en minstens 10 xBZZ staken (niet terugbetaalbaar). Houd ook een beetje xDAI in de wallet van de node voor gas."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee-opslagnode: officieel Docker-image, verdien xBZZ op Gnosis Chain"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "De versleutelde Ethereum/Gnosis-keystore van de node, de chequebookstatus en de lokale chunkopslag. Wie de keystore kwijtraakt, verliest de toegang tot de wallet van de node, het chequebook en de gestakete xBZZ."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "In het State of the Network-rapport van Swarm van juli 2026 verdienden actieve nodes met stake gemiddeld 11.14 xBZZ per maand (minder dan $1/maand tegen de waargenomen prijzen). Beloningen worden gewonnen in kansgebaseerde herverdelingsrondes voor opslag en vereisen een niet-terugbetaalbare stake van 10 xBZZ."
-  source: "316aa61783bc"
+  text: "Beloningen worden gewonnen in kansgebaseerde herverdelingsrondes voor opslag en vereisen een niet-terugbetaalbare stake van 10 xBZZ. Hun waarde in dollars beweegt mee met de koers van xBZZ."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Op aanvraag (herverdelingsrondes)"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Alleen crypto of een bankoverschrijving vanaf $1.000; PayPal is verdwenen, en een aanvraag betaalt alleen hele dollars uit."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Vier Trustpilot-reviewers melden van 2023 tot 2025 zeer trage inkomsten, zoals één cent per dag over vier apparaten, of bijna twee jaar om $10 te bereiken."
-  source: "16701da2a495"
+  text: "Vier Trustpilot-reviewers melden van 2023 tot 2025 zeer trage inkomsten, een van hen over vier apparaten."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Volgens de voorwaarden mag Traffmonetizer accounts opschorten en opgebouwde inkomsten annuleren als het vermoedt dat de accountgegevens onjuist zijn."
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "Je openbare adres voor die munt. Munten die een memo of tag nodig hebben, worden niet ondersteund."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Bruto schatting vóór stroomkosten, uitbetaald in jouw munt tegen de omrekenkoers van unMineable. Op 2026-11-25 was 1 kH/s RandomX ongeveer $1 per maand waard. Een desktop-CPU op de helft van zijn threads kan 30 tot 50 W extra verbruiken. Controleer je werkelijke verbruik en je stroomprijs om te zien of het loont."
-  source: "cfe83489865c"
+  text: "Bruto schatting vóór stroomkosten, uitbetaald in jouw munt tegen de omrekenkoers van unMineable. De inkomsten schalen met je RandomX-hashrate. Een desktop-CPU op de helft van zijn threads kan 30 tot 50 W extra verbruiken. Controleer je werkelijke verbruik en je stroomprijs om te zien of het loont."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "Per munt vastgesteld door unMineable (0.03 XMR op 2026-11-26)"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX-modus"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Bruto schatting vóór stroomkosten. Op 2026-11-25 was 1 kH/s ongeveer $1 per maand waard, bij de waargenomen XMR-koers en netwerkmoeilijkheid. Een desktop-CPU op de helft van zijn threads kan 30 tot 50 W extra verbruiken. Controleer je werkelijke verbruik en je stroomprijs om te zien of het loont."
-  source: "917ca0ef4712"
+  text: "Bruto schatting vóór stroomkosten. De inkomsten schalen met je hashrate en bewegen mee met de XMR-koers en de netwerkmoeilijkheid. Een desktop-CPU op de helft van zijn threads kan 30 tot 50 W extra verbruiken. Controleer je werkelijke verbruik en je stroomprijs om te zien of het loont."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, nadat je de drempel verlaagt)"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "Kopieer de API-sleutel uit Account Settings in het dashboard van AntGain. Elke machine heeft een eigen volume nodig: AntGain zegt dat je de gegevens of het Docker-volume van een node nooit naar een ander actief apparaat mag kopiëren. CashPilotClub zet ANTGAIN_DOCKER_AUTO_UPDATE op 0, zodat de container de vastgezette client bij het starten niet vervangt. AntGain kan de draaiende client nog steeds bijwerken."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain publiceert geen tarief per GB en geen inkomstencijfer. Het zegt dat het getoonde verkeer geen geldwaarde is, dat de inkomsten afhangen van de vraag en het geregistreerde verkeer, en dat een verbonden node periodes zonder verkeer kan hebben. Het plafond van $1 is een voorzichtige plaatshouder, geen meting. Nog niet gemeten op onze eigen vloot."
-  source: "060304ac1151"
+  text: "AntGain publiceert geen tarief per GB en geen inkomstencijfer. Het zegt dat het getoonde verkeer geen geldwaarde is, dat de inkomsten afhangen van de vraag en het geregistreerde verkeer, en dat een verbonden node periodes zonder verkeer kan hebben. De bovenkant van de marge is een voorzichtige plaatshouder, geen meting. Nog niet gemeten op onze eigen vloot."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor kan de GPU er niet aan doorgeven."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Onze schatting, geen cijfer van Kryptex, vóór stroomkosten. Op 2026-12-09 draaide het ETC-netwerk op ongeveer 151 TH/s, leverde een blok ongeveer elke 13.75 seconden 1.6384 ETC op, en werd ETC verhandeld tegen ongeveer $4.66. Een kaart met 60 MH/s verdient dan ongeveer 0.004 ETC per dag, ongeveer $0.02, of ongeveer $0.57 in 30 dagen, vóór de poolkosten van 1% en de minerkosten van 0.65%. De inkomsten schalen met de hashrate, dus voor $1 per maand is ongeveer 100 MH/s nodig. Kryptex zegt dat GPU-mining van ETC nutteloos is door de hoge moeilijkheidsgraad van het netwerk. Stroom kost meestal meer dan de verdiende munten opbrengen."
-  source: "723d2082cb17"
+  text: "De stroomkosten zijn nog niet van de inkomsten afgetrokken. De inkomsten schalen met de hashrate en bewegen mee met de ETC-koers en de moeilijkheidsgraad van het netwerk. De poolkosten van 1% en de minerkosten van 0.65% gaan ervan af. Kryptex zegt dat GPU-mining van ETC nutteloos is door de hoge moeilijkheidsgraad van het netwerk. Stroom kost meestal meer dan de verdiende munten opbrengen."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC via Lightning (andere methoden verschillen)"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "App voor het delen van bandbreedte - $0.10/GB op desktop, minimum $5 via Tremendous"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "Het helpcentrum noemt $0.10 per GB gedeeld op een desktop, en zegt dat de inkomsten afhangen van de internetsnelheid en van de vraag in je regio. $3 per maand is 30 GB tegen dat tarief. De llms.txt van de site belooft $10-30 per maand per apparaat, wat tegen het gepubliceerde tarief 100-300 GB per maand vereist. Niet gemeten op onze eigen vloot. Sommige reviewers op Google Play melden meer dan dit plafond, zoals $7 in een maand, maar hun cijfers kunnen de aanmeldbonus van $2 en inkomsten uit doorverwijzingen bevatten."
-  source: "10851ce5b7a4"
+  text: "Het helpcentrum noemt $0.10 per GB gedeeld op een desktop, en zegt dat de inkomsten afhangen van de internetsnelheid en van de vraag in je regio, dus wat een apparaat verdient hangt af van hoeveel GB het deelt. Niet gemeten op onze eigen vloot. Inkomsten die reviewers op Google Play melden, kunnen de aanmeldbonus van $2 en inkomsten uit doorverwijzingen bevatten."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "Het privacybeleid vermeldt gegevens van identiteitsbewijzen en screening op sancties waar dat verplicht is."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "De llms.txt van de site belooft $10-30 per maand per apparaat. Tegen de $0.10/GB van het helpcentrum vereist dat 100-300 GB gedeeld verkeer per maand."
-  source: "8aeacd01f0d0"
+  text: "De llms.txt van de site belooft een maandelijks inkomstenbedrag per apparaat dat tegen de $0.10/GB van het helpcentrum 100-300 GB gedeeld verkeer per maand vereist."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Meerdere reviewers op Google Play zeggen dat de inkomsten sterk afnemen na de eerste uitbetaling of vlak bij het minimum van $5."
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Het domein Trees App is geregistreerd in maart 2025."
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "Meerdere reviewers op Google Play zeggen dat ze tussen juli en december 2026 hebben uitbetaald, bijvoorbeeld \"already cashed out 7 bucks in one month\" (2 november) en \"made $5 in three days and cashed out\" (18 juli)."
-  source: "1ea300be239d"
+  text: "Meerdere reviewers op Google Play zeggen dat ze tussen juli en december 2026 hebben uitbetaald, bijvoorbeeld in reviews van 18 juli en 2 november."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Afhankelijk van de regio kun je laten uitbetalen via PayPal, op een bankrekening of in cadeaukaarten."
   source: "b6f4d11d7143"

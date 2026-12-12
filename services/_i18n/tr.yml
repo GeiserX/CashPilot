@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Aynı yerde → <code>XSRF-TOKEN</code> çerezini bulun → Value değerini kopyalayın (isteğe bağlı)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "Kazanç konuma göre değişir (ayda $2-50). Docker imajı yoktur. Masaüstü uygulaması veya Android uygulaması gerekir."
-  source: "9c8718533f05"
+  text: "Kazanç konuma göre değişir. Docker imajı yoktur. Masaüstü uygulaması veya Android uygulaması gerekir."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "GPU pazarı - NVIDIA GPU'larınızı kiraya verin, ödeme CLORE, BTC veya USD stablecoin ile"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Yalnızca kiralanan dakikalar için, belirlediğiniz fiyattan ödeme alırsınız. Aralığın üst ucu olan $490, Clore'un dakika bazında listelenen tek bir RTX 4090 için kendi verdiği üst sınırdır ('ayda ~$490'a kadar'); daha küçük kartlar daha az kazanır, boşta duran bir kart hiçbir şey kazanmaz. Clore her kiralamanın %5'ini (isteğe bağlı) veya %1.25'ini (spot) alır; kiracı CLORE yerine BTC, USDT veya USDC ile öderse buna ek olarak %15 daha alır."
-  source: "d13b02266fce"
+  text: "Yalnızca kiralanan dakikalar için, belirlediğiniz fiyattan ödeme alırsınız. Aralığın üst ucu, Clore'un dakika bazında listelenen tek bir RTX 4090 için kendi verdiği üst sınırdır; daha küçük kartlar daha az kazanır, boşta duran bir kart hiçbir şey kazanmaz. Clore her kiralamanın %5'ini (isteğe bağlı) veya %1.25'ini (spot) alır; kiracı CLORE yerine BTC, USDT veya USDC ile öderse buna ek olarak %15 daha alır."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "Ödemeler yalnızca kriptoyla yapılır (CLORE, BTC, USDT veya USDC) ve kiracının BTC, USDT veya USDC ile ödediği bir kiralamadan Clore ek olarak %15 alır; ev sahibi bunu azaltmak için CLORE kilitlerse bu durum değişir."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Ev sahibine yalnızca kiralanan dakikalar için ödeme yapılır ve Clore'un RTX 4090 için verdiği rakam tek bir kart için bir üst sınırdır (\"ayda ~$490'a kadar\")."
-  source: "7c9e0446e764"
+  text: "Ev sahibine yalnızca kiralanan dakikalar için ödeme yapılır ve Clore'un RTX 4090 için belirttiği kazanç tek bir kart için bir üst sınırdır."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "Temel kullanım için KYC gerekmez, ancak Clore büyük para çekme işlemlerinde veya uyum gerektiren durumlarda kimlik doğrulaması isteyebilir."
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "Yalnızca ev IP'leri; Grass ödülleri sürekli para çekme yerine dönemsel, epoch tabanlı airdrop'lar aracılığıyla dağıtır ve talep edilmeyen Stage 2 paylarının süresi 22 Ocak 2027'de dolar."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "Ödüller yalnızca airdrop sezonları aracılığıyla gelir. Uzun süredir düğüm çalıştıran operatörler, 2. sezon tahminlerinin tek haneli ile düşük iki haneli dolar aralığında olduğunu bildirdi."
-  source: "ebf2e9c97963"
+  text: "Ödüller yalnızca airdrop sezonları aracılığıyla gelir. Uzun süredir düğüm çalıştıran operatörler, 2. sezon tahminlerinin düşük olduğunu bildirdi."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "İlk airdrop, iki milyondan fazla kullanıcıya bölünen puan başına düşük ödüller nedeniyle tepki çekti."
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "Yapay zekâ için merkeziyetsiz GPU ağı - NVIDIA GPU gerekir"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "8GB+ VRAM'li NVIDIA GPU gerektirir. RTX 4090 için ayda $500-1000 iddia ediliyor (pratikte muhtemelen daha düşük)."
-  source: "758e456cefa1"
+  text: "8GB+ VRAM'li NVIDIA GPU gerektirir. Bir RTX 4090 için iddia edilen kazanç, muhtemelen pratikte kazandığından daha yüksektir."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Dönem (epoch) bazlı"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "Davetle katılan her yeni etkin kullanıcı için bir NODL ödülü (Nodle tutarı yayımlamaz)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Bir yorumcu üç-dört yılda yaklaşık $3 kazandığını bildiriyor; diğerleri günlük kazancın keskin şekilde düştüğünü bildiriyor."
-  source: "70cce6bcf8bc"
+  text: "Bir yorumcu üç-dört yılda çok az kazandığını bildiriyor; diğerleri günlük kazancın keskin şekilde düştüğünü bildiriyor."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "Ödüller yalnızca NODL token olarak verilir. Bekleyen ödülleri talep etmek için ücreti ödeyecek kadar az miktarda kullanılabilir NODL gerekir."
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "Yapay zekâ için GPU paylaşımı - yalnızca Windows, hediye kartı veya nakit ödeme"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "Kazanç GPU modeline ve iş bulunabilirliğine bağlıdır. RTX 3060 günde ~$1-3. Yalnızca Windows. Yerel uygulama, Docker desteği yok. Hediye kartı, oyun veya PayPal olarak kullanılabilir."
-  source: "7d2dd00d66b6"
+  text: "Kazanç GPU modeline ve iş bulunabilirliğine bağlıdır. Yalnızca Windows. Yerel uygulama, Docker desteği yok. Hediye kartı, oyun veya PayPal olarak kullanılabilir."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor GPU'yu ona aktaramaz."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Elektrik öncesi brüt tahmin. 2026-11-25 tarihinde hashrate.no, yaklaşık 142 W çeken bir RTX 4070 için Pearl'de günde yaklaşık $2.45 tahmin etti. Bunu biz ölçmedik. Pearl yeni bir coin'dir; fiyatı ve zorluğu hızla değişir. Kârlı olup olmadığını görmek için GPU'nuzun güç tüketimini ve elektrik fiyatınızı kontrol edin."
-  source: "e7b856e43825"
+  text: "Elektrik öncesi brüt tahmin. Bunu biz ölçmedik. Pearl yeni bir coin'dir; fiyatı ve zorluğu hızla değişir. Kârlı olup olmadığını görmek için GPU'nuzun güç tüketimini ve elektrik fiyatınızı kontrol edin."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "SupportXMR'ın kurulumu, madencilik kullanıcı adı olarak bir Monero ödeme adresi ister."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm, Gnosis Chain üzerinde merkeziyetsiz bir depolama ve içerik dağıtım ağıdır. Şifreli parçaları depolamak ve xBZZ ödülleri için depolama yeniden dağıtım turlarına katılmak üzere Ethereum Swarm'ın resmi Bee tam düğümünü çalıştırın. Düğüm kazanmaya başlamadan önce bir Gnosis Chain RPC uç noktası vermeniz ve en az 10 xBZZ (iade edilmez) stake etmeniz gerekir. Gas ücretleri için düğümün cüzdanında biraz xDAI de bulundurun. Swarm'ın Temmuz 2026 State of the Network raporunda, stake'li etkin düğümler ayda ortalama 11.14 xBZZ kazandı (gözlenen fiyatlarla ayda $1'ın altında)."
-  source: "c4129baebce2"
+  text: "Swarm, Gnosis Chain üzerinde merkeziyetsiz bir depolama ve içerik dağıtım ağıdır. Şifreli parçaları depolamak ve xBZZ ödülleri için depolama yeniden dağıtım turlarına katılmak üzere Ethereum Swarm'ın resmi Bee tam düğümünü çalıştırın. Düğüm kazanmaya başlamadan önce bir Gnosis Chain RPC uç noktası vermeniz ve en az 10 xBZZ (iade edilmez) stake etmeniz gerekir. Gas ücretleri için düğümün cüzdanında biraz xDAI de bulundurun."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee depolama düğümü: resmi Docker imajı, Gnosis Chain'de xBZZ kazanın"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "Düğümün şifreli Ethereum/Gnosis anahtar deposu, çek defteri durumu ve yerel parça deposu. Anahtar deposunu kaybetmek, düğümün cüzdanına, çek defterine ve stake edilmiş xBZZ'ye erişimi kaybetmek demektir."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Swarm'ın Temmuz 2026 State of the Network raporunda, stake'li etkin düğümler ayda ortalama 11.14 xBZZ kazandı (gözlenen fiyatlarla ayda $1'ın altında). Ödüller olasılığa dayalı depolama yeniden dağıtım turlarında kazanılır ve iade edilmeyen 10 xBZZ stake gerektirir."
-  source: "316aa61783bc"
+  text: "Ödüller olasılığa dayalı depolama yeniden dağıtım turlarında kazanılır ve iade edilmeyen 10 xBZZ stake gerektirir. Dolar değerleri xBZZ fiyatına göre değişir."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Talep üzerine (yeniden dağıtım turları)"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Yalnızca kripto veya en az $1.000 tutarında banka havalesi; PayPal kaldırıldı ve bir talep yalnızca tam dolar öder."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "2023-2025 arasındaki dört Trustpilot yorumcusu çok yavaş kazanç bildiriyor; örneğin dört cihazda günde bir sent veya $10'a ulaşmak için neredeyse iki yıl."
-  source: "16701da2a495"
+  text: "2023-2025 arasındaki dört Trustpilot yorumcusu çok yavaş kazanç bildiriyor; bunlardan biri dört cihazda."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Koşullar, Traffmonetizer'a hesap bilgilerinin yanlış olduğundan şüphelenirse hesapları askıya alma ve birikmiş kazancı iptal etme hakkı verir."
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "O coin için herkese açık adresiniz. Memo veya etiket gerektiren coin'ler desteklenmez."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Elektrik öncesi brüt tahmin; unMineable'ın dönüşüm oranıyla sizin coin'inizde ödenir. 2026-11-25 tarihinde 1 kH/s RandomX ayda yaklaşık $1 değerindeydi. İş parçacıklarının yarısını kullanan bir masaüstü CPU 30 ila 50 W ek güç çekebilir. Kârlı olup olmadığını görmek için gerçek tüketiminizi ve elektrik fiyatınızı kontrol edin."
-  source: "cfe83489865c"
+  text: "Elektrik öncesi brüt tahmin; unMineable'ın dönüşüm oranıyla sizin coin'inizde ödenir. Kazanç RandomX hash oranınızla orantılıdır. İş parçacıklarının yarısını kullanan bir masaüstü CPU 30 ila 50 W ek güç çekebilir. Kârlı olup olmadığını görmek için gerçek tüketiminizi ve elektrik fiyatınızı kontrol edin."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "unMineable tarafından coin başına belirlenir (2026-11-26 tarihinde 0.03 XMR)"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX modu"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Elektrik öncesi brüt tahmin. 2026-11-25 tarihinde, gözlenen XMR fiyatı ve ağ zorluğuyla 1 kH/s ayda yaklaşık $1 değerindeydi. İş parçacıklarının yarısını kullanan bir masaüstü CPU 30 ila 50 W ek güç çekebilir. Kârlı olup olmadığını görmek için gerçek tüketiminizi ve elektrik fiyatınızı kontrol edin."
-  source: "917ca0ef4712"
+  text: "Elektrik öncesi brüt tahmin. Kazanç hash oranınızla orantılıdır ve XMR fiyatı ile ağ zorluğuna göre değişir. İş parçacıklarının yarısını kullanan bir masaüstü CPU 30 ila 50 W ek güç çekebilir. Kârlı olup olmadığını görmek için gerçek tüketiminizi ve elektrik fiyatınızı kontrol edin."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, siz düşürdükten sonra)"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "API anahtarını AntGain panosundaki Account Settings bölümünden kopyalayın. Her makinenin kendi birimi olmalıdır: AntGain, bir düğümün verilerinin veya Docker biriminin asla başka bir etkin cihaza kopyalanmaması gerektiğini söyler. CashPilotClub ANTGAIN_DOCKER_AUTO_UPDATE değerini 0 yapar, böylece konteyner başlarken sabitlenmiş istemciyi değiştirmez. AntGain çalışan istemciyi yine de güncelleyebilir."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain GB başına ücret veya kazanç rakamı yayımlamaz. Gösterilen trafiğin nakit değeri olmadığını, kazancın talebe ve kaydedilen trafiğe bağlı olduğunu ve bağlı bir düğümün trafiksiz dönemler yaşayabileceğini söyler. $1'lık üst sınır bir ölçüm değil, temkinli bir yer tutucudur. Henüz kendi filomuzda ölçülmedi."
-  source: "060304ac1151"
+  text: "AntGain GB başına ücret veya kazanç rakamı yayımlamaz. Gösterilen trafiğin nakit değeri olmadığını, kazancın talebe ve kaydedilen trafiğe bağlı olduğunu ve bağlı bir düğümün trafiksiz dönemler yaşayabileceğini söyler. Aralığın üst ucu bir ölçüm değil, temkinli bir yer tutucudur. Henüz kendi filomuzda ölçülmedi."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor GPU'yu ona aktaramaz."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Elektrik hariç, Kryptex'in değil bizim tahminimiz. 2026-12-09 tarihinde ETC ağı yaklaşık 151 TH/s hızındaydı, bir blok yaklaşık her 13.75 saniyede 1.6384 ETC ödüyordu ve ETC yaklaşık $4.66'dan işlem görüyordu. Bu koşullarda 60 MH/s'lik bir kart, %1 havuz ücreti ve %0.65 madenci ücreti düşülmeden önce günde yaklaşık 0.004 ETC, yani yaklaşık $0.02 veya 30 günde yaklaşık $0.57 kazanır. Kazanç hash oranıyla orantılıdır, bu yüzden ayda $1 için yaklaşık 100 MH/s gerekir. Kryptex, ağın yüksek zorluğu nedeniyle ETC'nin GPU ile kazılmasının faydasız olduğunu söyler. Elektrik genellikle kazanılan coinlerden daha pahalıya gelir."
-  source: "723d2082cb17"
+  text: "Elektrik giderleri kazançtan düşülmemiştir. Kazanç hash oranıyla orantılıdır ve ETC fiyatı ile ağ zorluğuna göre değişir. %1 havuz ücreti ve %0.65 madenci ücreti bundan düşülür. Kryptex, ağın yüksek zorluğu nedeniyle ETC'nin GPU ile kazılmasının faydasız olduğunu söyler. Elektrik genellikle kazanılan coinlerden daha pahalıya gelir."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "Bant genişliği paylaşım uygulaması - masaüstünde $0.10/GB, Tremendous ile minimum $5"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir ve kazancın internet hızına ve bölgenizdeki talebe bağlı olduğunu söyler. Bu ücretle ayda $3, 30 GB demektir. Sitenin llms.txt dosyası cihaz başına ayda $10-30 iddia eder; bu, yayımlanan ücretle ayda 100-300 GB gerektirir. Kendi filomuzda ölçülmedi. Bazı Google Play yorumcuları bu üst sınırdan fazlasını bildiriyor (örneğin bir ayda $7), ancak bu rakamlar $2 kayıt bonusunu ve referans kazançlarını içeriyor olabilir."
-  source: "10851ce5b7a4"
+  text: "Yardım merkezi, masaüstünde paylaşılan GB başına $0.10 belirtir ve kazancın internet hızına ve bölgenizdeki talebe bağlı olduğunu söyler; yani bir cihazın kazancı kaç GB paylaştığına bağlıdır. Kendi filomuzda ölçülmedi. Google Play yorumcularının bildirdiği kazançlar $2 kayıt bonusunu ve referans kazançlarını içeriyor olabilir."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "Gizlilik politikası, gerektiğinde resmî kimlik bilgilerini ve yaptırım taramasını listeler."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "Sitenin llms.txt dosyası cihaz başına ayda $10-30 iddia eder. Yardım merkezinin $0.10/GB ücretiyle bu, ayda 100-300 GB paylaşım gerektirir."
-  source: "8aeacd01f0d0"
+  text: "Sitenin llms.txt dosyası cihaz başına aylık bir kazanç rakamı iddia eder; bu rakam, yardım merkezinin $0.10/GB ücretiyle ayda 100-300 GB paylaşım gerektirir."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Birkaç Google Play yorumcusu, kazancın ilk ödemeden sonra veya $5 minimuma yaklaşıldığında belirgin şekilde yavaşladığını söylüyor."
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Trees App alan adı Mart 2025'te kaydedildi."
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "Birkaç Google Play yorumcusu Temmuz ile Aralık 2026 arasında ödeme aldığını söylüyor, örneğin \"already cashed out 7 bucks in one month\" (2 Kasım) ve \"made $5 in three days and cashed out\" (18 Temmuz)."
-  source: "1ea300be239d"
+  text: "Birkaç Google Play yorumcusu Temmuz ile Aralık 2026 arasında ödeme aldığını söylüyor, örneğin 18 Temmuz ve 2 Kasım tarihli yorumlarda."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Bölgeye bağlı olarak PayPal, banka hesabı veya hediye kartıyla ödeme alabilirsiniz."
   source: "b6f4d11d7143"

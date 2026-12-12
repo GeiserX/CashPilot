@@ -11860,8 +11860,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Tạo tài khoản với các nhà cung cấp bạn dự định chạy trước khi triển khai. Sắp xếp theo mức độ phù hợp và an toàn đã đo lường, không bao giờ theo hoa hồng.",
-    "source": "30827e7ed244"
+    "text": "Tạo tài khoản với các nhà cung cấp bạn dự định chạy trước khi triển khai.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Đăng ký",

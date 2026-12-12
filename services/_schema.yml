@@ -424,7 +424,10 @@
 #   monthly_high: 5
 #   currency: USD
 #   per: "device" | "TB" | "GPU" | "node" (the unit the monthly range is for; shown as "/ <per>")
-#   notes: ""
+#   notes: ""  how earnings vary. Never state typical earnings: no money amount per hour, day,
+#             month or year, and no typical, average or estimated amount. Such figures go stale.
+#             Per-unit rates ($/GB), minimums, fees and hardware prices are fine.
+#             Applies to every text field (tests/test_catalog_no_typical_earnings.py).
 
 # cashout:
 #   method: redirect | api | manual | auto

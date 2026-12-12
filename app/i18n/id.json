@@ -11860,8 +11860,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Buat akun di penyedia yang ingin Anda jalankan sebelum menerapkan. Diurutkan berdasarkan kesesuaian dan keamanan terukur, tidak pernah berdasarkan komisi.",
-    "source": "30827e7ed244"
+    "text": "Buat akun di penyedia yang ingin Anda jalankan sebelum menerapkan.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Daftar",
