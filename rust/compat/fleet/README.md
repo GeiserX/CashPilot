@@ -1,6 +1,6 @@
 # Offline fleet protocol fixtures
 
-Run from the CashPilot root. Python 3.9+ and local Git objects suffice.
+Run from the CashPilot root. Python 3.10+ and local Git objects suffice.
 
 ```sh
 rust/compat/fleet/check.py --source . --revision c3c833f4 --desktop ../CashPilot-Desktop
