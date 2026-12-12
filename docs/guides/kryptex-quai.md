@@ -5,11 +5,11 @@ Quai to Bitcoin yet: Kryptex lists auto-convert for Quai as "coming soon", and
 the pool refuses an account email as the login. So this entry needs a Quai
 wallet, and no Kryptex account.
 
-Open [Kryptex Pool](https://pool.kryptex.com/?ref=2444cca8) once before you
-start mining. Kryptex counts a miner who opens this link and then mines to a
-wallet address as a referral, with no account or worker name. If you also mine
-a coin that Kryptex converts to Bitcoin, create the Kryptex account for that
-coin from the same link.
+Kryptex counts a miner who opens its pool through the link below and then
+mines to a wallet address as a referral, with no account or worker name. If
+you also mine a coin that Kryptex converts to Bitcoin, create the Kryptex
+account for that coin from the same link. Open
+[Kryptex Pool](https://pool.kryptex.com/?ref=2444cca8) once before you start mining.
 
 <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
