@@ -63,11 +63,18 @@ compose_generator.py, constants.py, catalog.py, the [route inventory](../../comp
 and test_compose.py, test_main_routes.py, test_arm_first_class.py,
 test_coverage_gaps.py and test_auth_precedes_body_validation.py.
 
+The Tower tests use the [public metadata catalog](../../compat/metadata-http/inputs.json)
+to check the complete single, arm64, multi and all responses, including the
+pinned generator's comments, field order, scalar quoting and final newline.
+The instructions in the header are inert text. Only the empty JSON object
+for missing `slugs` and the literal query marker `worker_id=bad` include
+`input` in validation errors. Other rejected inputs and context are omitted.
+
 Excluded Docker fields include commands, entrypoints, mounts, ports, networking,
 capabilities, GPUs and other devices. Named requests refuse excluded definitions
 with 400. The all-services preview skips them. No private settings, real catalog
-loading, device observations, host access, execution or deployment. The preview
-header omits operational instructions. YAML quoting can differ from PyYAML.
-English only. Validation omits rejected input and context, uses signed 64-bit
-worker IDs and caps JSON bodies at 2 MiB. JSON error offsets and coercions can
-differ from FastAPI. The host supplies trusted public fixtures and identity.
+loading, device observations, host access, execution or deployment. YAML quoting
+outside the public examples can differ from PyYAML. English only. Validation
+uses signed 64-bit worker IDs and caps JSON bodies at 2 MiB. JSON error offsets
+and coercions can differ from FastAPI. The host supplies trusted public fixtures
+and identity.

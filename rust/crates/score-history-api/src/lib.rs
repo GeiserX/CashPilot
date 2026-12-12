@@ -128,6 +128,12 @@ fn refresh_label(bytes: &[u8]) -> Result<String, Error> {
             "string_type",
             "Input should be a valid string",
         )),
+        // The reference includes an empty model when the required field is missing.
+        // Never echo unknown properties from arbitrary input.
+        None if body.as_object().is_some_and(|fields| fields.is_empty()) => Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!([{"loc":["body","ip"],"type":"missing","msg":"Field required","input":{}}]),
+        )),
         None => Err(invalid(json!(["body", "ip"]), "missing", "Field required")),
     }
 }
