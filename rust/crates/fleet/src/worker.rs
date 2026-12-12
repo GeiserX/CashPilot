@@ -10,7 +10,7 @@ use crate::{COMMAND_FEATURE, Rejection};
 
 type Object = BTreeMap<String, Value>;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Heartbeat {
     pub name: String,
     #[serde(default)]
