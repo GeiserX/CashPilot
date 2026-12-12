@@ -189,7 +189,7 @@ impl Provider {
         winners
     }
 
-    fn report(&self, rules: &Rules, through: Day) -> Report {
+    pub(super) fn report(&self, rules: &Rules, through: Day) -> Report {
         let mut report = Report::default();
         let mut previous = BTreeMap::new();
         let balances = self.daily(rules, through, true);
