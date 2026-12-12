@@ -56,6 +56,59 @@ fn discovery_priority_and_last_slug_wins() {
 }
 
 #[test]
+fn account_stream_requires_a_key_unless_the_collector_opts_in() {
+    let dir = tempdir().unwrap();
+    for (slug, extra, optional) in [
+        ("storj", "", None),
+        ("storj", "collector: {type: api}", None),
+        (
+            "storj",
+            "collector: {account_setting_optional: false}",
+            Some(false),
+        ),
+        (
+            "storj",
+            "collector: {account_setting_optional: true}",
+            Some(true),
+        ),
+        (
+            "other",
+            "collector: {account_setting_optional: true}",
+            Some(true),
+        ),
+    ] {
+        let source = service(slug, "active", extra);
+        write(dir.path(), "service.yml", &source);
+        let catalog = Catalog::load(dir.path()).unwrap();
+        assert_eq!(catalog.diagnostics(), []);
+        let s = catalog.get(slug).unwrap();
+        assert_eq!(s.source(), source.as_bytes());
+        assert_eq!(
+            s.data()["collector"].get("account_setting_optional"),
+            optional.map(serde_json::Value::Bool).as_ref()
+        );
+        assert_eq!(s.account_stream_eligible(false), optional == Some(true));
+        assert!(s.account_stream_eligible(true));
+    }
+}
+
+#[test]
+fn invalid_account_setting_optional_rejects_the_service() {
+    let dir = tempdir().unwrap();
+    for value in ["null", "'true'", "1", "0", "[]", "{}"] {
+        let extra = format!("collector: {{account_setting_optional: {value}}}");
+        write(dir.path(), "bad.yml", &service("bad", "active", &extra));
+        let catalog = Catalog::load(dir.path()).unwrap();
+        assert!(catalog.services().is_empty());
+        assert_eq!(catalog.diagnostics().len(), 1);
+        assert_eq!(
+            catalog.diagnostics()[0].reason,
+            "collector.account_setting_optional must be a boolean"
+        );
+    }
+}
+
+#[test]
 fn optional_blocks_fail_independently() {
     let dir = tempdir().unwrap();
     let root = dir.path();
