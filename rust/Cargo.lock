@@ -620,6 +620,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-transfer"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-decisions",
+ "cashpilot-account-history",
+ "cashpilot-account-readings",
+ "cashpilot-account-schema",
+ "cashpilot-dashboard",
+ "cashpilot-dashboard-store",
+ "cashpilot-desktop-accounts",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-account-upgrade-replay"
 version = "0.1.0"
 dependencies = [
@@ -927,6 +949,24 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "cashpilot-desktop-account-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-accounts",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-desktop-accounts"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-store-desktop",
+ "rusqlite",
+ "tempfile",
 ]
 
 [[package]]
