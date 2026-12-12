@@ -2,7 +2,7 @@ name: Rust desktop packages
 
 on:
   push:
-    branches: ["rust/desktop-continuity", "rust/account-review", "rust/reviewed-income", "rust/native-chart-window", "rust/collected-reports"]
+    branches: ["rust/desktop-continuity", "rust/account-review", "rust/reviewed-income", "rust/native-chart-window", "rust/collected-reports", "rust/desktop-lifecycle"]
   pull_request:
     paths:
       - "rust/packaging/desktop/**"
@@ -72,6 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr xclip
       - name: Build and test the native application
         run: |
+          cargo check --locked -p cashpilot-desktop --features gui,headless
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui
       - name: Verify the Linux archive, launch guard, setup, account review and daily chart navigation

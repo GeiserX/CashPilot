@@ -45,6 +45,15 @@ impl Cache {
     }
 }
 
+// Keep the GUI cache independent of the lifetime of the disposable store.
+// Finish closing it before releasing the waiting IPC calls, even on errors.
+fn collect() -> Result<Dashboard, &'static str> {
+    let mut core = cashpilot_desktop_core::Core::start()?;
+    let snapshot = core.refresh();
+    core.shutdown()?;
+    snapshot
+}
+
 pub async fn load(refresh: bool) -> Result<Dashboard, &'static str> {
     static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
 
@@ -58,7 +67,7 @@ pub async fn load(refresh: bool) -> Result<Dashboard, &'static str> {
             if start {
                 // Complete the replay even if the initiating IPC call disappears.
                 async_runtime::spawn(async {
-                    let result = async_runtime::spawn_blocking(cashpilot_demo::desktop_dashboard)
+                    let result = async_runtime::spawn_blocking(collect)
                         .await
                         .unwrap_or(Err(WORKER_FAILED));
                     CACHE.lock().unwrap().complete(result);
