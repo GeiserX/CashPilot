@@ -84,6 +84,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "cashpilot-collection-runtime"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-collectors"
 version = "0.1.0"
 dependencies = [
