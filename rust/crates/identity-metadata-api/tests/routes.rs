@@ -14,7 +14,7 @@ const OWNER: Option<(i64, &str)> = Some((1, "owner"));
 
 fn scenario() -> Value {
     let example = include_str!("../README.md")
-        .split_once("```json\n")
+        .split_once("```json")
         .unwrap()
         .1
         .split_once("```")
@@ -163,7 +163,7 @@ async fn inventory_order_copy_labels_and_delete_rules() {
     assert_eq!(rows[0]["changeable"], true);
     assert_eq!(rows[0]["forgettable"], false);
     assert_eq!(rows[0]["label"], "Public field");
-    assert_eq!(rows[0]["masked"], "");
+    assert_eq!(rows[0]["masked"], "...");
     assert!(rows[0].get("record_id").is_none());
     assert_eq!(rows[2]["copy"], "through proxy 3");
     assert_eq!(rows[2]["changeable"], false);

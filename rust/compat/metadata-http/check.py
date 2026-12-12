@@ -43,7 +43,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, default=HERE.parents[1] / "target/debug/cashpilot-metadata-replay")
-    parser.add_argument("--suite", choices=("ready", "incomplete", "all"), default="ready")
+    parser.add_argument("--suite", choices=("ready", "incomplete", "all"), default="all")
     recorded = SELECT(None, "all")
     parser.add_argument("--group", choices=sorted({s.group for s in recorded}))
     args = parser.parse_args()
