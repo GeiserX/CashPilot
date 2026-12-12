@@ -348,3 +348,31 @@ fn a_non_sqlite_file_is_never_reinitialized() {
     assert!(migrate(&path).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
+
+#[test]
+fn deployment_checks_are_rejected_before_wal_even_with_comments() {
+    for separator in ["", " ", " /* guard */ ", "-- guard\n"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        let sql = include_str!("../src/schema.sql").replacen(
+            "generation TEXT NOT NULL DEFAULT ''",
+            &format!("generation TEXT NOT NULL DEFAULT '' CHECK{separator}(generation = '')"),
+            1,
+        );
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(&sql).unwrap();
+        db.execute_batch(
+            "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at)
+             VALUES ('test','id','app','app','stopped','docker','then','then')",
+        ).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        assert!(
+            matches!(migrate(&path), Err(Error::Unsupported(_))),
+            "{separator:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(scalar::<String>(&db, "PRAGMA journal_mode"), "delete");
+    }
+}
