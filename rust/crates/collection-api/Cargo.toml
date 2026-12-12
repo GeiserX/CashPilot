@@ -1,0 +1,23 @@
+[package]
+name = "cashpilot-collection-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-collection-runtime = { path = "../collection-runtime" }
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-notification-store = { path = "../notification-store" }
+cashpilot-notifications = { path = "../notifications" }
+cashpilot-readings = { path = "../readings" }
+cashpilot-scheduler = { path = "../scheduler" }
+cashpilot-store-server = { path = "../store-server" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }

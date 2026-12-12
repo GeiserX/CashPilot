@@ -1,0 +1,5 @@
+{
+  "err.importers_parse.not_text_file": "{name} is not a text file.",
+  "err.importers_parse.encrypted_money4band": "{name} is an encrypted money4band 5.0 file. In your money4band folder, run `config edit` with the release file for your system (for example `./Money4Band-linux-amd64 config edit`), or `python run.py config edit` from source. Copy the decrypted JSON it opens, and paste it here.",
+  "err.importers_parse.not_valid_json": "{name} is not valid JSON."
+}

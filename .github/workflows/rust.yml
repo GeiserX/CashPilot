@@ -140,6 +140,12 @@ jobs:
           cargo build --locked -p cashpilot-worker-api --example replay
           ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
 
+      - name: Compare service, claims, worker, collection and asset responses
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          cargo build --locked -p cashpilot-control-replay
+          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all
+
       - name: Compare user directory, public settings and worker health
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
