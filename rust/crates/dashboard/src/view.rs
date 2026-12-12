@@ -1,7 +1,7 @@
 //! View projection for a host-selected Leptos rendering mode.
 use crate::{Dashboard, Status, Valuation};
 use cashpilot_i18n::{Catalog, decimal, direction};
-use cashpilot_ui::{self as ui, Amount, Direction, Labels, Service, Snapshot, Total};
+use cashpilot_ui::{self as ui, Amount, DailyBar, Direction, Labels, Service, Snapshot, Total};
 
 /// Use either host's existing plain-text messages, including its English
 /// fallback. The host supplies a catalog for the same locale as the page.
@@ -26,6 +26,10 @@ pub fn labels(catalog: &Catalog<'_>) -> Labels {
         partial: text("app.coll.incomplete", "total.caption.stale"),
         unpriced: text("app.status.unknown", "total.caption.unpriced"),
         no_readings: text("dashboard.money.no_readings", "attention.tag.noReading"),
+        daily: catalog
+            .lookup("dashboard.chart.title")
+            .unwrap_or("Earned per day")
+            .to_owned(),
         services: text("dashboard.services.title", "main.dashboard.services"),
         service: text("app.col.service", "services.col.service"),
         status: text("app.col.status", "services.col.status"),
@@ -59,19 +63,45 @@ fn native_number(language: &str, value: f64) -> String {
     decimal(language, value, digits.max(2))
 }
 
+fn project_earnings(data: &Dashboard, language: &str) -> (Total, Vec<DailyBar>) {
+    let Some(summary) = &data.summary else {
+        return (Total::Unpriced, vec![]);
+    };
+    let amount = |n| Amount::new(n, summary.currency(), |n| decimal(language, n, 2));
+    let total = match summary.valuation() {
+        Valuation::NoReadings => Total::NoReadings,
+        Valuation::Unpriced => Total::Unpriced,
+        Valuation::Partial(n) => amount(n).map_or(Total::Unpriced, Total::Partial),
+        Valuation::Priced(n) => amount(n).map_or(Total::Unpriced, Total::Priced),
+    };
+    if matches!(total, Total::NoReadings | Total::Unpriced) {
+        return (total, vec![]);
+    }
+
+    // Dropping a single invalid day would close a gap in the timeline.
+    let daily = data
+        .daily
+        .iter()
+        .map(|point| {
+            if point.date.trim().is_empty() || point.amount < 0.0 {
+                return None;
+            }
+            Some(DailyBar {
+                date: point.date.clone(),
+                amount: amount(point.amount)?,
+                value: point.amount,
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default();
+    (total, daily)
+}
+
 /// Produce both component props from one payload and locale. Never infer the
 /// headline from the visible rows, which may span currencies and points.
 pub fn project(data: &Dashboard, catalog: &Catalog<'_>) -> (Snapshot, Labels) {
     let language = catalog.locale();
-    let total = data.summary.as_ref().map_or(Total::Unpriced, |summary| {
-        let amount = |n| Amount::new(n, summary.currency(), |n| decimal(language, n, 2));
-        match summary.valuation() {
-            Valuation::NoReadings => Total::NoReadings,
-            Valuation::Unpriced => Total::Unpriced,
-            Valuation::Partial(n) => amount(n).map_or(Total::Unpriced, Total::Partial),
-            Valuation::Priced(n) => amount(n).map_or(Total::Unpriced, Total::Priced),
-        }
-    });
+    let (total, daily) = project_earnings(data, language);
     let services = data
         .services
         .iter()
@@ -83,7 +113,14 @@ pub fn project(data: &Dashboard, catalog: &Catalog<'_>) -> (Snapshot, Labels) {
                 .and_then(|n| Amount::new(n, row.unit(), |n| native_number(language, n))),
         })
         .collect();
-    (Snapshot { total, services }, labels(catalog))
+    (
+        Snapshot {
+            total,
+            services,
+            daily,
+        },
+        labels(catalog),
+    )
 }
 
 #[cfg(test)]
