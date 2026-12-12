@@ -1,0 +1,148 @@
+//! Owner-only, in-memory replay of the public Settings > About preference.
+mod profile;
+
+pub use profile::{InvalidObservation, Observation, View};
+
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    Extension, Json, Router,
+    body::to_bytes,
+    extract::{Request, State},
+    http::{Method, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::any,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Clone, Debug)]
+pub struct Caller {
+    pub uid: i64,
+    pub role: String,
+}
+
+/// Trusted synthetic observations supplied by the host, never by HTTP input.
+#[derive(Clone)]
+pub struct Fixture(pub Value);
+
+type Shared = Arc<Mutex<Option<View>>>;
+
+pub fn routes() -> Router {
+    Router::new()
+        .route("/api/supporter-key", any(handle))
+        .with_state(Shared::default())
+}
+
+struct Failure(StatusCode, &'static str);
+
+const INVALID: Failure = Failure(
+    StatusCode::BAD_REQUEST,
+    "This is not a valid supporter key. Paste the whole key you were sent.",
+);
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"detail": self.1}))).into_response()
+    }
+}
+
+fn owner(caller: Option<Extension<Caller>>) -> Result<(), Failure> {
+    let Some(Extension(caller)) = caller else {
+        return Err(Failure(StatusCode::UNAUTHORIZED, "Not authenticated"));
+    };
+    let detail = match caller.role.as_str() {
+        "owner" => return Ok(()),
+        "reader" => "Read-only token",
+        "fleet" => "The fleet key only enrolls workers",
+        _ => "Owner access required",
+    };
+    Err(Failure(StatusCode::FORBIDDEN, detail))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Replay {
+    initial: Option<Observation>,
+    candidate: Option<Observation>,
+}
+
+impl Replay {
+    fn decode(fixture: Option<Extension<Fixture>>) -> Result<Self, Failure> {
+        let Some(Extension(Fixture(value))) = fixture else {
+            return Ok(Self::default());
+        };
+        // Enforce object syntax even where serde would accept a positional array.
+        if !value
+            .as_object()
+            .is_some_and(|fields| fields.values().all(Value::is_object))
+        {
+            return Err(INVALID);
+        }
+        serde_json::from_value(value).map_err(|_| INVALID)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Save {
+    save: bool,
+}
+
+async fn handle(
+    State(shared): State<Shared>,
+    caller: Option<Extension<Caller>>,
+    fixture: Option<Extension<Fixture>>,
+    request: Request,
+) -> Result<Response, Failure> {
+    let method = request.method().clone();
+    if !matches!(method, Method::GET | Method::PUT | Method::DELETE) {
+        return Ok((
+            StatusCode::METHOD_NOT_ALLOWED,
+            [(header::ALLOW, "GET")],
+            Json(json!({"detail":"Method Not Allowed"})),
+        )
+            .into_response());
+    }
+    owner(caller)?;
+    let replay = Replay::decode(fixture)?;
+    let body = to_bytes(request.into_body(), 1024)
+        .await
+        .map_err(|_| INVALID)?;
+    let replacement = if method == Method::PUT {
+        // Serde also accepts positional struct arrays. Require an object explicitly.
+        if !body.trim_ascii_start().starts_with(b"{")
+            || !serde_json::from_slice::<Save>(&body).is_ok_and(|intent| intent.save)
+        {
+            return Err(INVALID);
+        }
+        Some(
+            replay
+                .candidate
+                .ok_or(INVALID)?
+                .save_view()
+                .map_err(|_| INVALID)?,
+        )
+    } else if !body.is_empty() {
+        return Err(INVALID);
+    } else if method == Method::DELETE {
+        Some(View::default())
+    } else {
+        None
+    };
+
+    let initial = replay
+        .initial
+        .map(Observation::stored_view)
+        .transpose()
+        .map_err(|_| INVALID)?
+        .unwrap_or_default();
+    let mut state = shared
+        .lock()
+        .map_err(|_| Failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
+    let view = state.get_or_insert(initial);
+    if let Some(next) = replacement {
+        *view = next;
+    }
+    Ok(Json(view.clone()).into_response())
+}
