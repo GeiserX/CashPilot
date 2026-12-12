@@ -1,0 +1,22 @@
+{
+  "app.cat.add": "Add",
+  "app.cat.add_name": "Add {name}",
+  "app.cat.no_match": "No services match your filters.",
+  "app.cat.third_party_image": "Third-party image",
+  "app.dep.deployed": "Deployed",
+  "app.detail.category": "Category",
+  "app.status.external": "External",
+  "catalog.filter.all": "All",
+  "catalog.filter.bandwidth": "Bandwidth",
+  "catalog.filter.compute": "Compute",
+  "catalog.filter.depin": "DePIN",
+  "catalog.filter.mining": "Mining",
+  "catalog.filter.sensors": "Sensors",
+  "catalog.filter.storage": "Storage",
+  "catalog.heading": "Catalog",
+  "catalog.search": "Search services",
+  "onboarding.providers.grade": "Grade {grade}",
+  "setup.heading": "Add services",
+  "setup.services.title": "Pick services",
+  "setup.step.services": "Services"
+}
