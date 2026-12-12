@@ -23,12 +23,17 @@ of an instance.
 3. Drain new actions after every call. For `BeginCollection(run)`, persist
    an unsuccessful attempt and call `collection_started(run, now, saved)`
    with the result. Only the ensuing `Run` starts the collection deadline.
-   Limit collector concurrency to `COLLECTOR_CONCURRENCY`. Optionally call
-   `collectors_ran(run)` when gather returns, before postprocessing. Return
+   Limit collector concurrency to `COLLECTOR_CONCURRENCY`. Call
+   `collectors_ran(run)` as soon as gather returns, before any postprocessing
+   that can fail, so a later `Failed` keeps the node-settling latch. Do not
+   call it when the run fails before gather; the latch then stays unset. Return
    `Outcome::Collection { configured, platforms_ok }` for a normal gather,
    including one where every collector returned an error. Use `Failed` for a
    run-level error. Serialize the success stamp write before any later
    attempt write. A failed success write leaves the in-memory result intact.
+   For `SaveVacuumStamp(at)`, persist the stamp and call
+   `vacuum_saved(at, saved)` with the result. Only a saved stamp moves the
+   weekly cooldown; after a failed write the next weekly tick vacuums again.
 4. Recompute `next_wake_in(now)` after processing events and call `tick(now)`
    when due. `next_at(job)` is the next scheduled wall time, including
    cooldown ticks. A deadline emits `Cancel(run)` once. Report cancellation
