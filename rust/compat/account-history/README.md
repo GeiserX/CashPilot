@@ -1,11 +1,10 @@
 # Account history replay for #1326
 
 Run on a disposable Ubuntu runner with Python 3.13, uv and stable Rust.
-The original twelve cases used CashPilot at
-`49bbadf50d295894797844cd0e37ea1b253a7355`. For the full replay, place the
-candidate and a trusted checkout of the revision named by `PIN` in
-`check.py` in sibling directories. Name the
-Python checkout `mapping-reference`. Disable persisted checkout credentials,
+The first twelve cases originally ran against `254ec12`. All 23 cases now
+use `49bbadf50d295894797844cd0e37ea1b253a7355`. Place the candidate and the
+trusted Python checkout in sibling directories. Name the Python checkout
+`mapping-reference`. Disable persisted checkout credentials,
 supply no secrets and keep user volumes unmounted. From the candidate's
 `rust/` directory, prepare dependencies and the binary during setup.
 
