@@ -504,8 +504,13 @@ class TestNodeRows:
         }
 
     def test_a_node_rotating_its_identity_cannot_grow_the_table(self, db):
-        for n in range(300):
-            assert asyncio.run(database.record_node_identity("mysterium", 1, f"0x{n:040x}")) is True
+        # One event loop for all 300: database keeps one connection per loop
+        # until the test ends, so 300 loops held some 900 open files and hit
+        # macOS's default limit of 256 ("unable to open database file").
+        async def rotate():
+            return [await database.record_node_identity("mysterium", 1, f"0x{n:040x}") for n in range(300)]
+
+        assert asyncio.run(rotate()) == [True] * 300
         rows = _rows()
         assert sum(r["status"] == "active" for r in rows) == 1
         assert len(rows) <= 1 + database.NODE_IDENTITY_KEEP_RETIRED
