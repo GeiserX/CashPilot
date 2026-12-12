@@ -692,6 +692,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-heartbeat-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-fleet",
+ "cashpilot-heartbeat-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-i18n"
 version = "0.1.0"
 dependencies = [
@@ -720,6 +733,20 @@ name = "cashpilot-income-export"
 version = "0.1.0"
 dependencies = [
  "cashpilot-earnings",
+]
+
+[[package]]
+name = "cashpilot-income-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
