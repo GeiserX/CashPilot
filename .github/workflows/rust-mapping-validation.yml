@@ -1,0 +1,74 @@
+name: Rust account mapping comparison
+on:
+  push:
+    branches: ["validation/rust-mapping-254ec12"]
+permissions:
+  contents: read
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 86c0ec060691d93d8cfb0d4e34f2361e9f71268f
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: c6c757bf8739fd5522cbaec22af97a035f65c87a
+          path: prior
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          path: final
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Build the exact ledger and prepare the shared frozen Python dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = 86c0ec060691d93d8cfb0d4e34f2361e9f71268f
+          cmp prior/uv.lock final/uv.lock
+          cmp prior/pyproject.toml final/pyproject.toml
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project final --python 3.13 --no-install-project
+          cargo build --locked --manifest-path rust/Cargo.toml -p cashpilot-earnings-replay
+      - name: Compare all ten mapped scenarios across both Python revisions and Rust
+        run: |
+          final/.venv/bin/python -IB - <<'PY'
+          import json, runpy, sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          oracle = runpy.run_path("rust/compat/earnings/check.py")
+          prior, final = Path("prior").resolve(), Path("final").resolve()
+          oracle["verify"](prior, oracle["MAPPING"])
+          oracle["verify"](final, "254ec122f98d9f741be9c400f5fe8b3c86693400")
+          binary = Path("rust/target/debug/cashpilot-earnings-replay").resolve(strict=True)
+          scenarios = list(oracle["fixtures"](True))
+          assert len(scenarios) == len({name for name, _ in scenarios}) == 10
+          failures = []
+          for name, fixture in scenarios:
+              payload = json.dumps(fixture, allow_nan=False)
+              command = [sys.executable, "-IB", oracle["REFERENCE"], "mapping"]
+              old = oracle["run"](command, prior, payload)
+              new = oracle["run"](command, final, payload)
+              with TemporaryDirectory() as work:
+                  rust = oracle["run"]([binary], work, payload)
+              try:
+                  for left, right in [(new, rust), (old, rust), (old, new)]:
+                      oracle["compare"]("mapping", name, left, right)
+              except SystemExit as error:
+                  failures.append(name)
+                  print(f"FAILED {name}: {error}", flush=True)
+                  continue
+              print(f"Matched both revisions and Rust: {name}", flush=True)
+              if name == "distinct-to-linked":
+                  for phase in ("initial", "approved", "imported"):
+                      print(phase, new[phase]["dashboard_usd"], new[phase]["accrued_usd"])
+          if failures:
+              raise SystemExit(f"Failed cases: {failures}")
+          print("All ten scenarios matched across both Python revisions and the unmodified Rust ledger.")
+          PY
