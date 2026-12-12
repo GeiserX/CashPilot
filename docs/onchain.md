@@ -3,15 +3,15 @@
 Open **Payouts** to see the balance at a public payout address. Bitcoin uses
 [mempool.space](https://mempool.space/docs/api/rest) and Kaspa uses
 [api.kaspa.org](https://api.kaspa.org/docs). Ethereum, Polygon and Solana use
-public RPC nodes. CashPilot can read these addresses without a key.
+public RPC nodes. CashPilotClub can read these addresses without a key.
 
 | What you see | What it means |
 |---|---|
 | An amount | The explorer reported a balance. A reported zero appears as zero. Hover over the amount to see the source. |
 | Pending | On Bitcoin, the explorer sees an unconfirmed change. A plus means funds are incoming. A minus means funds are being spent. The confirmed amount is shown separately. |
-| Could not check | The explorer failed to respond or sent data CashPilot could not read. |
-| Address not valid | The address failed a format check. CashPilot skipped the request. |
-| Private chain | Reading a Monero balance needs your private view key. Check the balance in your wallet. CashPilot never asks you for this key. |
+| Could not check | The explorer failed to respond or sent data CashPilotClub could not read. |
+| Address not valid | The address failed a format check. CashPilotClub skipped the request. |
+| Private chain | Reading a Monero balance needs your private view key. Check the balance in your wallet. CashPilotClub never asks you for this key. |
 | A dash | There is no address or reader for this row, or the lookup is off. When a setting turns the lookup off, hover over the dash to see which one. |
 
 Kaspa's public endpoint reports one balance. It supplies no separate pending
@@ -27,7 +27,7 @@ your pool.
 
 Under the balance, each row also says whether anything has ever arrived at the
 address. A low balance proves nothing: it is what moving your money looks like.
-So CashPilot reads incoming transfers instead. This describes the address.
+So CashPilotClub reads incoming transfers instead. This describes the address.
 Only in one case does the page go further and say a payout looks overdue (see
 below).
 
@@ -39,10 +39,10 @@ below).
 
 Bitcoin answers without a key. Ethereum and Polygon need your own
 [Etherscan API key](https://etherscan.io/apis) in `CASHPILOT_ETHERSCAN_API_KEY`,
-because public RPC nodes cannot list transfers. CashPilot ships no shared key.
+because public RPC nodes cannot list transfers. CashPilotClub ships no shared key.
 Etherscan then sees which addresses you check, linked to your account.
 
-On Ethereum and Polygon, CashPilot reads every list Etherscan keeps for the
+On Ethereum and Polygon, CashPilotClub reads every list Etherscan keeps for the
 address: token transfers (ERC-20, ERC-721 and ERC-1155), plain and internal
 transactions, block rewards and, on Ethereum, uncle rewards and validator
 withdrawals. A transfer from the address to itself does not count. One credit
@@ -59,7 +59,7 @@ too.
 
 ### When a payout looks overdue
 
-A row can also say **payout looks overdue**. CashPilot shows this only when all
+A row can also say **payout looks overdue**. CashPilotClub shows this only when all
 four of these are true:
 
 - The service pays by itself once your balance passes a minimum, and you cannot
@@ -70,26 +70,26 @@ four of these are true:
   whole history.
 - The qualifying readings span at least 7 UTC calendar days, measured from
   the first reading's date to the newest reading's date. The lowest balance
-  CashPilot read on each date was above that minimum. That takes at least
+  CashPilotClub read on each date was above that minimum. That takes at least
   8 consecutive daily readings. A day exactly on the minimum does not
   count. The newest reading must be from today or yesterday.
 - The balance grew during those days. A balance that only stays where it is
-  shows no new earnings, so CashPilot cannot tell whether a payout is due.
+  shows no new earnings, so CashPilotClub cannot tell whether a payout is due.
 
-CashPilot counts back from the newest reading. A day with no reading, a reading
+CashPilotClub counts back from the newest reading. A day with no reading, a reading
 for another address, a reading in another currency, or a drop in the balance
 ends the count, and nothing before that point matters. The balance only grows
 until money leaves, so after a drop the week starts again. Only this server's own readings count:
-balances imported from workers do not. Readings from before CashPilot recorded
+balances imported from workers do not. Readings from before CashPilotClub recorded
 the address and the day's lowest balance do not count either, so the warning
 can appear only after a week of new readings. The same holds after you run an
-older CashPilot on the same data and then upgrade again: the older version does
-not keep these records, so CashPilot forgets them and starts the week again.
+older CashPilotClub on the same data and then upgrade again: the older version does
+not keep these records, so CashPilotClub forgets them and starts the week again.
 
-Just before it shows the warning, CashPilot asks the explorer again and skips
+Just before it shows the warning, CashPilotClub asks the explorer again and skips
 its cache. A payout that arrived a few minutes ago removes the warning at once,
 and the row shows that newer answer. If a new reading lands while the explorer
-answers, CashPilot drops the warning until the next check. If the page cannot
+answers, CashPilotClub drops the warning until the next check. If the page cannot
 refresh the receipts, it takes any warning down until a check succeeds.
 
 The warning does not apply if you have a custom payout agreement with the

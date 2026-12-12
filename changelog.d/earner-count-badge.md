@@ -1,0 +1,1 @@
+- Generate the README earner badge and the public catalog statistics from the same service records.

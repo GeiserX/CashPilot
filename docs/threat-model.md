@@ -1,6 +1,6 @@
 # Threat model
 
-This page says what CashPilot protects, who it protects it from, and where the boundaries are. Each control links to the code that enforces it. The links point at a fixed commit, so you can read the exact lines. The [security defaults](security-defaults.md) page has the full detail of each control. This page is the map.
+This page says what CashPilotClub protects, who it protects it from, and where the boundaries are. Each control links to the code that enforces it. The links point at a fixed commit, so you can read the exact lines. The [security defaults](security-defaults.md) page has the full detail of each control. This page is the map.
 
 ## Assets
 
@@ -27,7 +27,7 @@ This page says what CashPilot protects, who it protects it from, and where the b
 
 ```mermaid
 flowchart LR
-  B[Browser] -->|session cookie| UI[CashPilot UI]
+  B[Browser] -->|session cookie| UI[CashPilotClub UI]
   UI -->|per-worker key| W[Worker]
   W -->|filtered socket| P[Socket proxy]
   P -->|calls its policy allows| D[Docker on the host]
@@ -97,7 +97,7 @@ flowchart LR
 | A custom image you add gets extra rights | A custom service can carry no ports, capabilities, devices, network mode or privileged mode | [app/custom_services.py][custom] |
 | An earner's password shows in `docker inspect` | With `CASHPILOT_EARNER_SECRETS=file`, the worker keeps most catalog passwords out of Docker's container config | [app/secret_env.py][secret-env] |
 | A deploy or delete destroys a wallet or node identity | The worker refuses to delete a critical volume without an approval the UI signs after the owner's password check | [app/worker_api.py][critical] |
-| A provider pushes a broken build under the same tag | The daily image update watches each new container for 2 minutes. If it stops, restarts, turns unhealthy or logs a known failure, the worker starts the old container again, and tells you if that fails too. This does not catch a malicious build that keeps running. Images pinned by digest move only with a CashPilot release | [app/image_updates.py][image-updates] |
+| A provider pushes a broken build under the same tag | The daily image update watches each new container for 2 minutes. If it stops, restarts, turns unhealthy or logs a known failure, the worker starts the old container again, and tells you if that fails too. This does not catch a malicious build that keeps running. Images pinned by digest move only with a CashPilotClub release | [app/image_updates.py][image-updates] |
 
 ### 5. Earner to network
 
@@ -131,7 +131,7 @@ We list the gaps so that you can decide with all the facts. The details are in [
 - UI to worker traffic is plain HTTP by default. Keep it on your LAN or in a VPN. Neither side sends its key over plain HTTP to a public address, but the check trusts private names such as `.lan` without a DNS lookup.
 - Earners share the host kernel. A kernel bug in an earner reaches the host. gVisor or the Secure VM closes this, and both are opt-in ([security layers](security-layers.md)).
 - Root on the host reads everything. No control here protects against someone who is already root on a box.
-- The provider sees your traffic and your IP. CashPilot cannot change what a provider does with the connection it rents.
+- The provider sees your traffic and your IP. CashPilotClub cannot change what a provider does with the connection it rents.
 
 ## Tests
 

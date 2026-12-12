@@ -1243,6 +1243,14 @@
     "text": "워커 URL 스킴이 잘못되었습니다: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "IP 검사는 off, local, online 중 하나여야 합니다",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "그 주소는 이 플릿의 출구 주소가 아닙니다",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name}은(는) 호스트의 폴더에 데이터를 보관하므로, 사본을 만들면 원본과 그 폴더를 공유하게 됩니다.",
     "source": "d64e73dcffe3"
@@ -6279,6 +6287,366 @@
     "text": "서비스 카탈로그 - CashPilot",
     "source": "653e1ee431c2"
   },
+  "claims.api.bad_mark": {
+    "text": "수령함 또는 건너뜀으로 표시하십시오.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "다른 수령이 진행 중입니다. 1분 후에 다시 시도하십시오.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "이 서비스에는 여기에서 사용 중인 일일 보상이 없습니다.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "지금은 수령할 항목이 없습니다.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub은 이 보상을 수령할 수 없습니다. 대신 제공업체 페이지를 여십시오.",
+    "source": "f001541b579c"
+  },
+  "claims.api.not_paused": {
+    "text": "이 서비스의 자동 수령은 일시 중지되지 않았습니다.",
+    "source": "5e767d1cbacf"
+  },
+  "claims.api.owner_only": {
+    "text": "소유자만 CashPilotClub이 저장된 로그인으로 수령하도록 허용할 수 있습니다.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "이 서비스의 수령이 일시 중지되었습니다. 먼저 제공업체 페이지에서 수령하십시오.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "마지막 시도가 실패해서 CashPilotClub이 몇 분 기다린 뒤 제공업체에 다시 요청합니다.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub이 저장된 로그인으로 {name}에 로그인하고, 보상을 받을 수 있게 되면 수령합니다. 수령은 {window}에 최대 한 번입니다. {name}의 약관은 이를 금지하지 않지만 언급하지도 않습니다. 언제든지 끌 수 있습니다.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "켜기",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "CashPilotClub이 {name} 보상을 대신 수령하도록 할까요?",
+    "source": "4bd1ca519dc1"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub은 대신 수령하지 않습니다. {name}의 약관은 자체 사이트나 앱 이외의 모든 접근을 금지합니다.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "다음 시도: 30분 이내",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "다음 시도: {time}",
+    "source": "f727a76df760"
+  },
+  "claims.auto.no_adapter": {
+    "text": "{name}의 약관은 이를 허용하지만 CashPilotClub은 아직 수령할 수 없습니다.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "CashPilotClub이 수령할 수 있도록 {name} 로그인을 설정에 저장하십시오.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "{name}의 약관이 이를 금지하지 않으므로 CashPilotClub이 저장된 로그인으로 수령할 수 있습니다.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.on": {
+    "text": "자동 수령 켜짐",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "하루",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "한 달",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {1시간} other {#시간}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "자동으로 대신 수령",
+    "source": "4e9edecd712b"
+  },
+  "claims.auto.terms": {
+    "text": "{host}의 약관",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "{host}의 약관, {date} 확인",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub은 대신 수령하지 않습니다. {name}의 약관이 이를 명확히 허용하지 않습니다.",
+    "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — 조치 필요",
+    "source": "63196ee37ef6"
+  },
+  "claims.check": {
+    "text": "지금 확인",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "일일 보상을 확인할 수 없습니다. 모두 괜찮다는 뜻은 아닙니다.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "수령",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "일일 보상",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "{name} 앱에서 수령하십시오.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "{name} 브라우저 확장 프로그램에서 수령하십시오.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "최근: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "금액",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "실행 주체",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "아직 기록된 수령이 없습니다.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "결과",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "시간",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "수령 기록",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "수령했습니다",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "오늘은 건너뛰기",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub이 이 보상 수령을 중단했습니다. 제공업체가 CAPTCHA를 표시했거나 저장된 로그인을 거부했습니다. 제공업체 페이지에서 수령하십시오.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "다음: {time}부터",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "{name} 열기",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "{time}에 열었습니다. 받으셨습니까?",
+    "source": "63c667174808"
+  },
+  "claims.paused.auth": {
+    "text": "자동 수령 중지됨: {name}에서 저장된 로그인을 거부했습니다. 설정에서 로그인을 수정한 다음 재개를 누르십시오.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "자동 수령 중지됨: {name}에서 CAPTCHA를 표시했습니다. {name} 페이지에서 직접 수령한 다음 재개를 누르십시오.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "자동 수령 중지됨: 최근 수령이 실패했습니다. {name} 페이지에서 직접 수령한 다음 재개를 누르십시오.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "자동 수령이 중지되었습니다. 소유자만 재개할 수 있습니다.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name}에서 저장된 로그인을 거부하여 자동 수령이 중지되었습니다. 설정에서 {name} 로그인을 수정한 다음 CashPilotClub에서 재개를 누르십시오.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name}에서 CAPTCHA를 표시하여 자동 수령이 중지되었습니다. {name} 페이지에서 직접 수령한 다음 CashPilotClub에서 재개를 누르십시오.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub이 {name} 보상을 대신 수령했습니다.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub이 {name} 보상 수령",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "{name}의 최근 수령이 실패하여 자동 수령이 중지되었습니다. {name} 페이지에서 직접 수령한 다음 CashPilotClub에서 재개를 누르십시오.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub 조치 필요: {name}",
+    "source": "eee604d8ecb8"
+  },
+  "claims.result.auth": {
+    "text": "로그인 거부됨",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA, 조치 필요",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "수령함",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "오류",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "수령할 항목 없음",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "페이지 열림",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "요청이 너무 많음",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "건너뜀",
+    "source": "12698ce1ea5c"
+  },
+  "claims.result.turned_off": {
+    "text": "자동 수령 꺼짐",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "재개",
+    "source": "d640c7421da0"
+  },
+  "claims.tag.done": {
+    "text": "수령함",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "지금 수령",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "조치 필요",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "아직 없음",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "일일 보상",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.auto_off": {
+    "text": "자동 수령이 꺼졌습니다.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "자동 수령이 켜졌습니다.",
+    "source": "660f7639af5d"
+  },
+  "claims.toast.claimed": {
+    "text": "수령했습니다.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "{amount}을(를) 수령했습니다.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "수령하지 못했습니다: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "수령함으로 표시했습니다.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "이번에는 건너뛰었습니다.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "지금은 수령할 항목이 없습니다.",
+    "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "자동 수령이 30분 이내에 다시 시도합니다.",
+    "source": "a4e54ab7181f"
+  },
+  "claims.trigger.auto": {
+    "text": "자동 수령",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "수령 버튼",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "사용자",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "최근 6시간 동안 확인하지 않음",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} 대기 중",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "하루 한 번(00:00 UTC에 초기화)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "한 달에 한 번",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {매시간} other {#시간마다}}",
+    "source": "8d3355c6f918"
+  },
   "cleartext.private_hosts": {
     "text": "localhost, LAN, 링크 로컬 또는 Tailscale IP(10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, 또는 IPv6 fc00::/7이나 fe80::/10), cashpilot-ui 같은 단일 레이블 이름, 또는 .local, .lan, .home.arpa, .internal, .ts.net 아래의 이름",
     "source": "dcdf317191a3"
@@ -10579,6 +10947,162 @@
     "text": "파일로 판단",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP 점수 없음",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "워커가 보는 이 머신 자체의 공용 주소",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "악용 신고됨",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "온라인 검사 결과 비즈니스 회선",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Spamhaus DROP에 등재: 탈취되었거나 범죄에 쓰이는 대역",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "온라인 검사에서 위험 점수가 높음",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "네트워크 이름이 호스팅 업체처럼 보임",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "데이터센터 목록에 있음",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "온라인 검사 결과 데이터센터",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "위협 피드 3곳 이상에 등재 (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "온라인 검사 결과 모바일 회선",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "아직 이 주소를 아는 목록이나 네트워크 테이블이 없음",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "프록시로 표시됨",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "온라인 검사 결과 가정용 회선",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "네트워크가 가정용 인터넷 업체 소유 (네트워크 테이블만)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Tor 출구",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "VPN으로 표시됨",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "워커에 따르면 이 머신은 데이터센터에서 실행 중",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "워커에 따르면 이 머신은 가정용 회선에 연결됨",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "네트워크 AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "자체 서비스",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "로컬 목록만으로 평가되었습니다. 온라인 결과는 포함되지 않았습니다.",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "{sources}에서 온라인 검사함",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "온라인 검사가 대기 중입니다.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "IP 품질 {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "IP 품질 알 수 없음: 아직 판단할 근거가 없음",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "비즈니스",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "데이터센터",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "모바일",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "프록시",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "가정용",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "보통",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "좋음",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "나쁨",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "알 수 없음",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "이 호스트에 있는 CashPilot의 방화벽 테이블에 있어야 할 규칙이 모두 있지는 않으므로, 차단해야 할 범위에 접근할 수 있을 수도 있습니다. 워커가 5분 안에, 그리고 다음 배포 전에 테이블을 다시 작성합니다. 그 후에 다시 확인하십시오.",
     "source": "7c1282f1f621"
@@ -12614,6 +13138,162 @@
   "settings.index.import": {
     "text": "다른 도구에서 가져오기",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, other {#일 전 업데이트}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "{n}시간 전 업데이트",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "{n}분 전 업데이트",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "온라인 모드에서는 {host}의 자체 서비스(CASHPILOT_IP_REPUTATION_URL)도 각 주소를 받습니다.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "UI 컨테이너의 CASHPILOT_IP_CHECKS가 모드를 정하므로 여기서는 바꿀 수 없습니다.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "{host}용 API 키",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "키 제거",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "키 필요",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "키 저장됨",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "CashPilotClub 밖으로 나가는 것",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>로컬 모드는 출구 주소를 어디에도 보내지 않습니다. 업데이트 확인처럼 공개 목록을 통째로 다운로드합니다.</p><p>온라인 모드는 각 출구 주소를, 주소만, 아래의 각 서비스로 보냅니다. 그 서비스에는 모든 출구를 묻는 회선 하나가 보입니다.</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드</a>에 모든 목록과 서비스가 나와 있습니다.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "데이터센터 대역 (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "데이터센터 네트워크 (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "위협 피드 (IPsum 레벨 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "네트워크 테이블 (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Tor 출구 (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "VPN 대역 (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "VPN 네트워크 (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "아직 다운로드 안 됨",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, other {#개 항목}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "목록",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "IP 검사 설정을 불러오지 못했습니다",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "로컬",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "기본값입니다. 통째로 다운로드한 공개 목록으로 점수를 매깁니다. 출구 주소는 CashPilotClub 밖으로 나가지 않습니다.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "끄기",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "점수를 매기지 않습니다. 아무것도 다운로드하거나 보내지 않습니다.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "온라인",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "로컬에 더해 아래 서비스에서 각 출구 주소를 조회합니다. 각 서비스가 주소를 받습니다.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "요청 한도 때문에 {minutes}분 동안 일시 중지됨",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "저장",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "IP 검사 설정을 저장하지 못했습니다",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "IP 검사 설정을 저장했습니다",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "오늘 {cap}회 중 {used}회 조회",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "온라인 서비스",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "온라인 모드에서만 사용합니다. 각 서비스는 출구 주소만 받고 그 밖에는 아무것도 받지 않습니다. 키는 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "수익 앱이 나가는 각 주소에 점수를 매깁니다: 가정용 또는 데이터센터, VPN 또는 Tor, 악용 목록.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "IP 검사",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "복사",
