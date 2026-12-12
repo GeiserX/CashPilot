@@ -299,6 +299,12 @@ jobs:
           cargo build --locked -p cashpilot-account-decisions-replay
           ../history-reference/.venv/bin/python -IB compat/account-decisions/check.py --source ../history-reference --candidate target/debug/cashpilot-account-decisions-replay
 
+      - name: Compare worker import responses and raw closes after every commit
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-account-import-replay
+          ../history-reference/.venv/bin/python -IB compat/account-import/check.py --source ../history-reference --candidate target/debug/cashpilot-account-import-replay
+
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

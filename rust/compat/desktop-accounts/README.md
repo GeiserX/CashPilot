@@ -60,6 +60,16 @@ unexpected fixture result or process failure exits nonzero.
 - An error-only tail after an ID gap returns its own bound with zero rows.
   Confirming it yields a caught-up batch with bound zero after reopen.
 
+The same command then passes one fresh `cashpilot-desktop.db` between Go
+and Rust without copying it. Go runs the full #553 migration, saves an
+unassigned reading and an assigned reading, and confirms different bounds
+for two clients. Rust opens it with `Store::open_with_accounts`, appends a
+third reading through `Store::write` and closes it. For each client a new
+Rust process reopens the store and reads its pending batch. Go then reads
+that file with `PendingAccountBalances`. The driver compares every returned
+field and bound, and checks all readings, checkpoints and the empty account
+registry after each process.
+
 This deterministic interleaving covers writes between calls. It does not
 exercise a race inside a query, lock contention, credential-derived account
 IDs, collectors, the Desktop UI or a network heartbeat.

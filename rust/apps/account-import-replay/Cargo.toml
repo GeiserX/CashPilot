@@ -1,0 +1,10 @@
+[package]
+name = "cashpilot-account-import-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-account-transfer = { path = "../../crates/account-transfer" }
+rusqlite = { version = "0.37", features = ["bundled"] }

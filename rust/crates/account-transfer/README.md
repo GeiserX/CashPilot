@@ -68,3 +68,9 @@ identical local IDs each send three daily closes. The tests check for
 24 USD held and 4 accrued before owner approval, then 12 held and 2
 accrued after a historical link and read-only reopen. All six raw closes
 remain in the server store.
+
+[Collector replay](tests/collection.rs) follows recorded Repocket responses
+from the parser through the upgraded Desktop store and dashboard. It then
+reopens the server after an incomplete acknowledgement and after retry.
+The same-day zero replaces the earlier balance. Untagged history stays on
+Desktop, and a retry preserves two closes and a 6.25 USD balance.
