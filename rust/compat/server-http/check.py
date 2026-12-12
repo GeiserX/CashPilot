@@ -15,9 +15,11 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
 SOURCE_DIGEST = "04dfb59e81764d095bae141dcdd17f8a2c9345dea03a8b6300fe54d335297c6a"
+CATALOG_PIN = "12da51a6985e53350cc5b7370bd09ab447e295f0"
+CATALOG_DIGEST = "75f8da4f50541614ed077ffb9baad0e037de78b234c62f6dbe4b02c32ac36f42"
 
 
-def verify(source):
+def verify(source, *, pin=PIN, expected=SOURCE_DIGEST):
     # Pin the inputs themselves so a read-only export works without VCS metadata.
     paths = [source / name for name in ("app/i18n/en.json", "pyproject.toml", "uv.lock")]
     paths.extend((source / "app").rglob("*.py"))
@@ -27,8 +29,8 @@ def verify(source):
     for path in sorted(paths, key=lambda p: p.relative_to(source).as_posix()):
         digest = sha256(path.read_bytes()).hexdigest()
         manifest.update(f"{digest}  {path.relative_to(source).as_posix()}\n".encode())
-    if manifest.hexdigest() != SOURCE_DIGEST:
-        raise SystemExit(f"Reference inputs differ from CashPilot {PIN} in {source}")
+    if manifest.hexdigest() != expected:
+        raise SystemExit(f"Reference inputs differ from CashPilot {pin} in {source}")
 
 
 @dataclass(frozen=True)
@@ -210,32 +212,36 @@ def incomplete():
     yield Case("updates", "/api/update-info?worker_id=bad", "writer", 422)
 
 
-def select(selected, group):
+def select(selected, groups):
     return [
         case
         for suite, fixtures in (("ready", ready), ("incomplete", incomplete))
         if selected in (suite, "all")
         for case in fixtures()
-        if not group or case.group == group
+        if case.group in groups
     ]
 
 
-def replay(args, cases):
+def replay(args, source, groups, cases):
     payload = json.dumps([case.request() for case in cases]).encode()
     with TemporaryDirectory(prefix="server-http-") as folder:
         work = Path(folder).resolve()
         env = {"HOME": str(work), "TMPDIR": str(work), "TZ": "UTC", "LC_ALL": "C"}
         reference = subprocess.check_output(
-            [sys.executable, "-IB", HERE / "reference.py", work, args.suite, args.group or ""],
+            [sys.executable, "-IB", HERE / "reference.py", work, args.suite, *groups],
             stdin=subprocess.DEVNULL,
-            cwd=args.source,
+            cwd=source,
             env=env,
             timeout=90,
         )
         candidate = subprocess.check_output(
-            [args.candidate, args.source / "services"], input=payload, cwd=work, env=env, timeout=60
+            [args.candidate, source / "services"], input=payload, cwd=work, env=env, timeout=60
         )
-    return json.loads(reference), json.loads(candidate)
+    reference, candidate = json.loads(reference), json.loads(candidate)
+    for side, replies in (("ASGI", reference), ("Tower", candidate)):
+        if not isinstance(replies, list) or len(replies) != len(cases):
+            raise SystemExit(f"Expected {len(cases)} ordered responses from {side} for {groups}")
+    return reference, candidate
 
 
 def unique(pairs):
@@ -314,21 +320,36 @@ def coverage(selected, recorded, failures):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--catalog-source", type=Path, help="Defaults to catalog-reference beside --source")
     parser.add_argument("--candidate", type=Path, default=HERE.parents[1] / "target/debug/cashpilot-server-http-replay")
     parser.add_argument("--suite", choices=("ready", "incomplete", "all"), default="ready")
-    parser.add_argument("--group", choices=sorted({case.group for case in ready()}))
+    groups = sorted({case.group for case in ready()})
+    parser.add_argument("--group", choices=groups)
     args = parser.parse_args()
     args.source = args.source.resolve(strict=True)
     args.candidate = args.candidate.resolve(strict=True)
-    verify(args.source)
+    if args.group:
+        groups = [args.group]
 
-    cases = select(args.suite, args.group)
+    # Each reference gets its own ASGI process and Tower router. Keep the
+    # non-catalog scenarios together so their state and relative order survive.
+    cases, reference, candidate = [], [], []
+    catalog_source = args.catalog_source or args.source.with_name("catalog-reference")
+    for batch, root, pin, expected_digest in (
+        (["catalog"] if "catalog" in groups else [], catalog_source, CATALOG_PIN, CATALOG_DIGEST),
+        ([g for g in groups if g != "catalog"], args.source, PIN, SOURCE_DIGEST),
+    ):
+        selected = select(args.suite, batch)
+        if not selected:
+            continue
+        source = root.resolve(strict=True)
+        verify(source, pin=pin, expected=expected_digest)
+        left, right = replay(args, source, batch, selected)
+        cases.extend(selected)
+        reference.extend(left)
+        candidate.extend(right)
     if not cases:
         parser.error("no cases for this suite and group")
-    reference, candidate = replay(args, cases)
-    for side, replies in (("ASGI", reference), ("Tower", candidate)):
-        if not isinstance(replies, list) or len(replies) != len(cases):
-            raise SystemExit(f"Expected {len(cases)} ordered responses from {side}")
     failures = set()
     for index, (case, left, right) in enumerate(zip(cases, reference, candidate, strict=True)):
         try:

@@ -88,14 +88,31 @@ async fn guards_precede_lookup_and_ignore_fixture_role() {
 }
 
 #[tokio::test]
-async fn default_catalog_is_lossless_and_only_wizard_filters_statuses() {
+async fn catalog_omits_only_estimates_and_only_wizard_filters_statuses() {
     let catalog = Catalog::load(cashpilot_catalog_api::shipped_services()).unwrap();
     let all = get(LIST, "viewer", Value::Null).await;
     assert_eq!(all.as_array().unwrap().len(), catalog.services().len());
     for (actual, expected) in all.as_array().unwrap().iter().zip(catalog.services()) {
-        assert!(actual == expected.data(), "{}", expected.slug());
+        let mut public = expected.data().clone();
+        if let Some(earnings) = public.get_mut("earnings").and_then(Value::as_object_mut) {
+            for field in ["monthly_low", "monthly_high", "per"] {
+                earnings.shift_remove(field);
+            }
+        }
+        assert_eq!(actual, &public, "{}", expected.slug());
     }
     let available = get(AVAILABLE, "writer", Value::Null).await;
+    let raw = &catalog.get("bitping").unwrap().data()["earnings"];
+    let bitping = get("/api/services/bitping", "viewer", Value::Null).await;
+    for view in [item(&all, "bitping"), item(&available, "bitping"), &bitping] {
+        let public = &view["earnings"];
+        for key in ["monthly_low", "monthly_high", "per"] {
+            assert!(raw.get(key).is_some());
+            assert!(public.get(key).is_none());
+        }
+        assert_eq!(public["notes"], raw["notes"]);
+        assert_eq!(public["currency"], raw["currency"]);
+    }
     let visible = available.as_array().unwrap();
     assert_eq!(visible.len(), catalog.visible().count());
     for (actual, expected) in visible.iter().zip(catalog.visible()) {
