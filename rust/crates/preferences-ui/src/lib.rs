@@ -24,6 +24,16 @@ fn label<'a>(messages: &'a Catalog<'_>, key: &str) -> &'a str {
 /// Render a preferences response or, when `payouts` is true, a payout list.
 /// The two responses can also be supplied together as in fixtures/screens.json.
 pub fn screen(data: &Value, messages: &Catalog<'_>, payouts: bool) -> impl IntoView + use<> {
+    screen_with_import(data, messages, payouts, None)
+}
+
+/// The web settings page also has a local anchor for the import explanation.
+pub fn screen_with_import(
+    data: &Value,
+    messages: &Catalog<'_>,
+    payouts: bool,
+    import: Option<(String, String)>,
+) -> impl IntoView + use<> {
     let locale = messages.locale();
     let (heading, content) = if payouts {
         let history = data.get("payouts").unwrap_or(data);
@@ -42,6 +52,12 @@ pub fn screen(data: &Value, messages: &Catalog<'_>, payouts: bool) -> impl IntoV
         <main class="cp-preferences" lang=locale dir=direction(locale)>
             <h1>{label(messages, heading).to_owned()}</h1>
             {content}
+            {import.map(|(heading, summary)| view! {
+                <section id="set-import" aria-labelledby="h-import">
+                    <h2 id="h-import">{heading}</h2>
+                    <p>{summary}</p>
+                </section>
+            })}
         </main>
     }
 }

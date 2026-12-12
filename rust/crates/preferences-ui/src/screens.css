@@ -1,13 +1,14 @@
 .cp-preferences {
-  --cp-muted: #b2bac4;
-  --cp-line: #393f46;
-  --cp-panel: #1a1d21;
-  color-scheme: dark;
-  color: #e2e5e9;
-  background: #15171a;
+  --cp-muted: var(--text-secondary, #b2bac4);
+  --cp-line: var(--border-light, #393f46);
+  --cp-panel: var(--bg-card, #1a1d21);
+  color: var(--text-primary, #e2e5e9);
+  background: var(--bg-primary, #15171a);
   font: 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  max-inline-size: 65rem;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 70rem;
   margin-inline: auto;
   padding: clamp(.875rem, 4vw, 3rem);
   overflow-wrap: anywhere;
