@@ -85,6 +85,16 @@ jobs:
         run: |
           CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
 
+      - name: Compare health scores and flatlines with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-reading-health --test hosted -- --ignored
+
+      - name: Compare net earnings and power estimates with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-net-earnings --test hosted -- --ignored
+
       - name: Compare payout thresholds and projections with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
