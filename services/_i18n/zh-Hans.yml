@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "在仅 BEACON 模式下较低（仅出站，无入站端口）。RELAY 模式会开放端口 53、80、443 和 2268 并提供 CDN 流量，因此 CashPilot 拒绝使用它。"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 app.blockcast.network 注册每个 BEACON。在线 24 小时后开始计积分。"
-  source: "51c8a4248e24"
+  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 https://app.blockcast.network/?referral-code=GQ5pYd 注册每个 BEACON。在线 24 小时后开始计积分。"
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON 文档将奖励列为即将推出，没有给出提现方式或时间表。"
   source: "72e4c2cc9d27"
@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast 为其 BEACON 节点发布了 Docker 镜像和 Compose 文件。"
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和 加密货币 付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。服务位于 bytebenefit.io -- 旧域名 bytebenefit.com 已被弃用并停放在域名交易市场上，这也是它曾在这里被标记为已失效的原因。\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和加密货币付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "带宽共享 - PayPal/加密货币 付款，桌面/Android 应用"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "没有可用的 Docker 镜像。仅有 Windows 桌面应用和 Android 应用。"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit 指明 Saler Pte. Ltd. 为其运营方。"
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir 让你通过共享闲置的网络带宽赚取被动收入。仅支持 Windows 和 Android — 官方常见问题说明没有计划推出 Linux 或 Docker 客户端，不支持 iOS，也不提供 macOS 版本。收益在很大程度上取决于所在地区。可在 dash.bytelixir.com 的网页仪表板上跟踪。没有可用的 Docker 镜像。\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir 让你通过共享闲置的网络带宽赚取被动收入。仅支持 Windows 和 Android — 官方常见问题说明没有计划推出 Linux 或 Docker 客户端，不支持 iOS，也不提供 macOS 版本。收益在很大程度上取决于所在地区。在 Bytelixir 控制面板中查看收益。没有可用的 Docker 镜像。\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "带宽共享 - 仅限 Windows + Android"
   source: "071f817595d7"
@@ -317,17 +320,17 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "XSRF 令牌"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "登录 <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>，按 F12 → Application → 在左侧边栏展开 <b>Cookies</b> → 点击子项 <code>https://dash.bytelixir.com</code> → 在右侧的 Cookie 列表中找到 <code>bytelixir_session</code> → 复制它的 Value（一个以 eyJ 开头的长 JWT）"
-  source: "e555d739498a"
+  text: "登录 Bytelixir 控制面板，按 F12 → Application → 在左侧边栏展开 <b>Cookies</b> → 点击Bytelixir 网站对应的条目 → 在右侧的 Cookie 列表中找到 <code>bytelixir_session</code> → 复制它的 Value（一个以 eyJ 开头的长 JWT）"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "同一位置（Cookies → <code>https://dash.bytelixir.com</code>）→ 找到名为 <code>remember_web_...</code> 的 Cookie → 复制它的 Value（可选，可延长会话有效期）"
-  source: "af3d0da7126a"
+  text: "同一位置（Cookies → Bytelixir 网站对应的条目）→ 找到名为 <code>remember_web_...</code> 的 Cookie → 复制它的 Value（可选，可延长会话有效期）"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "同一位置 → 找到 <code>XSRF-TOKEN</code> → 复制它的 Value（可选）"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "收益因地区而异（$2-50/月）。没有 Docker 镜像。需要使用桌面应用或 Android 应用。"
-  source: "9c8718533f05"
+  text: "收益因地区而异。没有 Docker 镜像。需要使用桌面应用或 Android 应用。"
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "余额由 Bytelixir 保管；钱包地址在每次付款申请时输入，从不保存在容器中。"
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "<b>勾选 Remember Me</b> 登录 <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a>，按 F12 → Application → 在左侧边栏展开 <b>Cookies</b> → 点击 <code>https://dash.bytelixir.com</code>，然后复制三个值：<b>bytelixir_session</b>、<b>remember_web_…</b>（以该前缀开头的长 Cookie）和 <b>XSRF-TOKEN</b>。仅有会话 Cookie 的话，复制后约两小时就会过期，采集当天下午就会停止；remember_web Cookie 有效期为一年，正是它让采集持续工作。"
-  source: "5a3362c1c9fa"
+  text: "<b>勾选 Remember Me</b> 登录 Bytelixir 控制面板，按 F12 → Application → 在左侧边栏展开 <b>Cookies</b> → 点击 Bytelixir 网站对应的条目，然后复制三个值：<b>bytelixir_session</b>、<b>remember_web_…</b>（以该前缀开头的长 Cookie）和 <b>XSRF-TOKEN</b>。仅有会话 Cookie 的话，复制后约两小时就会过期，采集当天下午就会停止；remember_web Cookie 有效期为一年，正是它让采集持续工作。"
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "终身获得其利润的 50%"
   source: "04db04d249f2"
@@ -401,8 +404,8 @@ clore-ai.short_description:
   text: "GPU 交易市场 - 出租 NVIDIA GPU，以 CLORE、BTC 或美元稳定币付款"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "只按被租用的分钟数、以你设定的价格付款。区间上限 $490 是 Clore 自己给出的单张按分钟上架的 RTX 4090 的上限（'up to ~$490/month'）；较小的显卡收益更少，闲置的显卡没有收益。Clore 从每笔租金中抽取 5%（按需）或 1.25%（现货），租用者用 BTC、USDT 或 USDC 而非 CLORE 付款时，还要再加 15%。"
-  source: "d13b02266fce"
+  text: "只按被租用的分钟数、以你设定的价格付款。区间上限是 Clore 自己给出的单张按分钟上架的 RTX 4090 的上限；较小的显卡收益更少，闲置的显卡没有收益。Clore 从每笔租金中抽取 5%（按需）或 1.25%（现货），租用者用 BTC、USDT 或 USDC 而非 CLORE 付款时，还要再加 15%。"
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -455,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "付款仅限加密货币（CLORE、BTC、USDT 或 USDC），租用者用 BTC、USDT 或 USDC 支付的租金，Clore 还要额外抽取 15%，除非托管方锁定 CLORE 来降低这部分费用。"
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "托管方只按被租用的分钟数获得报酬，Clore 给出的 RTX 4090 数字是单张显卡的上限（\"up to ~$490/month\"）。"
-  source: "7c9e0446e764"
+  text: "托管方只按被租用的分钟数获得报酬，Clore 给出的 RTX 4090 收益是单张显卡的上限。"
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "基本使用无需 KYC，但对于大额提现或合规情况，Clore 可能会要求身份验证。"
   source: "273c4f99bf2e"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "直接推荐用户终身所得奖励的 20%、他们推荐的用户终身所得奖励的 10%，以及下一级推荐用户所得奖励的 5%。DAWN 表示这些比例可能会变动。"
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Dawn 的条款并未保证验证者积分一定能兑换，也未保证会进行代币分发。"
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "节点 UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "你的 EarnApp 节点 ID：sdk-node- 后接 32 个小写十六进制字符，与 'earnapp showid' 输出的格式相同。部署后，请在登录 EarnApp 的状态下打开 https://earnapp.com/r/ 后接此 UUID 的地址进行一次绑定；未绑定的节点会产生收益，但不会计入你的余额"
-  source: "8338c981f36e"
+  text: "节点 ID 由 'earnapp showid' 显示（sdk-node- 后接 32 个小写十六进制字符）。部署后登录 EarnApp，打开容器日志中的设备绑定地址。如果看不到该地址，请让 CashPilot 所有者绑定节点。节点绑定后，收益才会计入余额。"
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp 一直无法连接其服务器并反复重启，因此收益很少或没有。请重启这个副本；如果问题持续，请检查这台机器的网络连接。"
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "余额由 EarnApp 保管；兑换到 Amazon/Wise/PayPal。"
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "登录 <a href='https://earnapp.com' target='_blank'>earnapp.com</a>，按 F12 → Application → Cookies，复制 <b>oauth-refresh-token</b> 的值。"
-  source: "9058ca90793f"
+  text: "登录 EarnApp 控制面板，按 F12 → Application → Cookies，复制 <b>oauth-refresh-token</b> 的值。"
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "终身获得其收益的 10%，在其收益之外额外支付"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API 密钥"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "登录 <a href=\"https://app.earn.fm\">app.earn.fm</a> → 点击右上角的个人资料图标 → Account Settings → 复制 API Key（UUID 格式）"
-  source: "ffda6d89eec7"
+  text: "登录 Earn.fm 控制面板 → 点击右上角的个人资料图标 → Account Settings → 复制 API Key（UUID 格式）"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "相对较新的平台。收益因地区和可用带宽而异。"
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "余额由 Earn.fm 保管；按需提现。"
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "使用你的 Earn.fm 账户邮箱和密码（与登录 <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a> 时相同）。"
-  source: "cd2a625dffa6"
+  text: "使用你的 Earn.fm 账户邮箱和密码。"
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "终身获得其收益的 10%"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "每位被推荐人收益的 8%，终身有效，另加其推荐的人收益的 5%；由 eBesucher 额外支付"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "条款允许 eBesucher 在发现违规时冻结收益或收回已支付的积分。"
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "访问令牌"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "登录 <a href=\"https://app.grass.io\">app.grass.io</a>，按 F12 → Application → Local Storage → 点击 <code>https://app.grass.io</code> → 复制 <code>token</code> 的值"
-  source: "635dbccffc75"
+  text: "登录 Grass 控制面板，按 F12 → Application → Local Storage → 点击 Grass 网站对应的条目 → 复制 <code>token</code> 的值"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Grass 积分决定你在定期奖励中的份额。使用浏览器扩展程序或应用即可赚取积分。"
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "按纪元（epoch）空投"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "奖励以定期分发的形式发放，在 Grass 仪表板上领取。Stage 2 的分发（2024 年 10 月至 2026 年 6 月的活动）以 USDC 支付：请最迟于 2027 年 1 月 22 日（含当日）到 app.grass.io/dashboard 领取；如果所有份额提前被领完，截止时间会更早。未领取的奖励归 Grass 所有。"
-  source: "b46ff0a210b4"
+  text: "奖励以定期分发的形式发放，在 Grass 仪表板上领取。Stage 2 的分发（2024 年 10 月至 2026 年 6 月的活动）以 USDC 支付：请最迟于 2027 年 1 月 22 日（含当日）到 Grass 控制面板领取；如果所有份额提前被领完，截止时间会更早。未领取的奖励归 Grass 所有。"
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "积分会累积。请在 Grass 控制面板领取第二阶段的 USDC。早期分配以 GRASS 支付。"
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "登录 <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>，按 F12 → Application → Local Storage，复制 <b>accessToken</b> 的值。"
-  source: "67fc88ee45fb"
+  text: "登录 Grass 控制面板，按 F12 → Application → Local Storage，复制 <b>accessToken</b> 的值。"
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "直接推荐用户在线积分的 20%，第二级 10%，第三级 5%"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "截至 2027 年 1 月 22 日（含当日）仍未领取的 Stage 2 份额全部归 Grass 所有；一旦所有份额都被领完，领取窗口可能提前关闭。"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "用你在 Stage 2 期间使用的账户登录 app.grass.io，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 app.grass.io 上领取。没有 Stage 2 积分？请将此提醒设为静音。"
-  source: "f8719e8c31fc"
+  text: "用你在 Stage 2 期间使用的账户登录 Grass 控制面板，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 app.grass.io 上领取。没有 Stage 2 积分？请将此提醒设为静音。"
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "用于网页抓取的带宽。Grass 通过你的住宅网络转发公开网页抓取请求，以构建用于 AI 训练的数据集。"
   source: "da10595ee245"
@@ -917,8 +932,8 @@ grass.disclosure.account_rules:
   text: "仅限住宅 IP；Grass 通过按周期（epoch）进行的定期空投发放奖励，而不是随时提现，且未领取的 Stage 2 份额将于 2027 年 1 月 22 日失效。"
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "奖励只通过空投赛季发放。长期运行的节点运营者反映，第二季的估算收益在几美元到二三十美元之间。"
-  source: "ebf2e9c97963"
+  text: "奖励只通过空投赛季发放。长期运行的节点运营者反映，第二季的估算收益很少。"
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "第一次空投因每个积分对应的奖励太少而引发不满，奖励被两百多万用户稀释。"
   source: "9ff2dd4985d5"
@@ -953,8 +968,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. 是该应用写明的法律实体。"
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium 是一个成熟的去中心化无线网络。最初是 LoRaWAN 热点，现已扩展到 5G。需要专用硬件（$500+）。赚取 HNT/MOBILE 代币。投资回报率已大幅下降 - 通常为 $4-8/月。\n"
-  source: "18a56f04dce4"
+  text: "Helium 是一个成熟的去中心化无线网络。最初是 LoRaWAN 热点，现已扩展到 5G。需要专用硬件（$500+）。赚取 HNT/MOBILE 代币。投资回报率已大幅下降。\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "去中心化无线网络 - 需要硬件，HNT 代币"
   source: "d0736e0a0920"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "余额由 Honeygain 保管；按需提现。"
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "使用你的 Honeygain 账户邮箱和密码（与 <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a> 相同）。"
-  source: "fd0be22aeb14"
+  text: "使用你的 Honeygain 账户邮箱和密码。"
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "在 Honeygain 模式下获得 30%"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "接入密钥"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "登录 <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a>（请先确认你的邮箱），填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。还没有账户？通过 <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> 注册"
-  source: "a6c0d28b15f2"
+  text: "先确认你的邮箱，再登录 IdlePay 控制面板。打开设备页面，填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。还没有账户？通过 <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> 注册"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "在 IdlePay 仪表板的 Devices 下创建接入密钥。每台机器需要自己的卷：把卷复制到另一台机器会使同一个设备令牌从两个 IP 出现，IdlePay 会将其标记为克隆令牌。"
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "余额由 IdlePay 持有；按申请以 USDT 提现。每次提现时选择链。"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "使用你的 IdlePay 账户邮箱和密码（与 <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> 相同）。采集器不支持双重验证登录。"
-  source: "0ef07b797c83"
+  text: "使用你的 IdlePay 账户邮箱和密码。采集器不支持双重验证登录。"
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "被推荐人收益的 10%，由 IdlePay 额外支付，无截止日期，前提是已有 3 位被推荐人各自赚到 $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "没有额外奖励；该奖励绝不会减少被推荐人的收益"
-  source: "b6b6374e2363"
+  text: "没有注册奖励；推荐人的分成从不减少被推荐人的收益"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay 接受数据中心和 VPS 地址，费率为 $0.05/GB，是家庭费率的一半，且流量更少。其规则禁止把数据中心地址冒充为家庭地址。"
   source: "9eca7f46cada"
@@ -1256,8 +1271,8 @@ ionet.short_description:
   text: "面向 AI 的去中心化 GPU 网络 - 需要 NVIDIA GPU"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "需要 8GB+ 显存的 NVIDIA GPU。有说法称 RTX 4090 可达 $500-1000/月（实际可能更低）。"
-  source: "758e456cefa1"
+  text: "需要 8GB+ 显存的 NVIDIA GPU。RTX 4090 的宣称收益很可能高于它实际能赚到的收益。"
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "按纪元（epoch）"
   source: "75743e03bad2"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "${WORKER_NAME} 上节点最近的五个 VPN 会话，每个都在约一分钟后结束且没有传输任何数据，因此它看起来在线，却没有收益。可能的原因是 ${WORKER_NAME} 前面的路由器：一旦有来自外部的数据包到达某个端口，它就会改写节点之后从该端口发出的应答的源端口，而每个会话都以这样的数据包开始（节点自己的端口检查），所以买家会丢弃节点的应答。扩大端口范围没有帮助。请参阅指南中的测试和修复方法：https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports 一旦有会话传输了数据，此提示就会消失。"
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "收益为 MYST 代币。住宅 IP 收益明显更高。节点 WebUI 位于端口 4449，用于管理，默认只发布在其运行的机器上（127.0.0.1）；从另一台机器访问时，请先建立 SSH 隧道（ssh -L 14449:127.0.0.1:4449 后接节点所在机器的地址，然后浏览 http://127.0.0.1:14449；使用本地端口 14449 是为了不与你本机上的节点冲突），或在 UI_ADDRESS 中添加一个地址（参见 Mysterium 指南中的 WebUI address）。接受 VPS。强烈建议转发 UDP 23000-23029（UDP_PORTS 的默认值）-- 否则节点会处于 Strict NAT 状态，许多 VPN 会话会失败，收入会大幅减少。重要：首次运行后，请通过节点 WebUI 或 CLI 设置你的受益人（结算）钱包，使其与你的 mystnodes.com 账户一致 -- 这样才能把链上收益与你的云端仪表板关联起来。"
-  source: "d969069dbae3"
+  text: "收益为 MYST 代币。住宅 IP 收益明显更高。节点 WebUI 位于端口 4449，用于管理，默认只发布在其运行的机器上（127.0.0.1）；从另一台机器访问时，请先建立 SSH 隧道（ssh -L 14449:127.0.0.1:4449 后接节点所在机器的地址，然后浏览 http://127.0.0.1:14449；使用本地端口 14449 是为了不与你本机上的节点冲突），或在 UI_ADDRESS 中添加一个地址（参见 Mysterium 指南中的 WebUI address）。接受 VPS。强烈建议转发 UDP 23000-23029（UDP_PORTS 的默认值）-- 否则节点会处于 Strict NAT 状态，许多 VPN 会话会失败，收入会大幅减少。重要：首次运行后，请通过节点 WebUI 或 CLI 设置你的受益人（结算）钱包，使其与你的 MystNodes 账户一致 -- 这样才能把链上收益与你的云端仪表板关联起来。"
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "受益人钱包在部署之后通过 TequilAPI 或节点 WebUI 设置 -- 不是通过环境变量设置，因此无法从容器配置中读取。"
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "使用你的 MystNodes 账户邮箱和密码（与 <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a> 相同）。"
-  source: "33e956b7b9ad"
+  text: "使用你的 MystNodes 账户邮箱和密码。"
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "合格好友每月收益的 1% 至 5%，按等级计算（好友当月在线满 14 天即合格；仅限住宅 IP）"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "打开 Nodepay 应用并完成每日签到。"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Nodepay 当前的文档将信号奖励与主动贡献挂钩，例如回答提示和分享信号。"
   source: "dd770aea7b63"
@@ -2393,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "每有一位通过邀请加入的新活跃用户，即可获得一笔 NODL 奖励（Nodle 未公布金额）"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "一位评价者反映三到四年共赚了约 $3；其他人反映每日收益大幅下降。"
-  source: "70cce6bcf8bc"
+  text: "一位评价者反映三到四年共只赚了很少的钱；其他人反映每日收益大幅下降。"
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "奖励只有 NODL 代币。领取待发奖励需要少量可用 NODL 来支付手续费。"
   source: "d8598fdc3244"
@@ -2414,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "该应用的奖励设置需要创建一个钱包。文档中描述的流程没有列出任何身份验证。"
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana 是一个基于 Solana 的去中心化 GPU 算力市场。它把 GPU 所有者与 AI 工作负载需求连接起来，以 NOS 代币付款。一张 RTX 3060 大约可赚 $0.048/小时。该平台专注于 AI 推理工作负载，并使用 Solana 区块链进行任务调度和付款结算。节点通过 Nosana CLI 运行容器化工作负载。\n"
-  source: "6767fa2885ea"
+  text: "Nosana 是一个基于 Solana 的去中心化 GPU 算力市场。它把 GPU 所有者与 AI 工作负载需求连接起来，以 NOS 代币付款。该平台专注于 AI 推理工作负载，并使用 Solana 区块链进行任务调度和付款结算。节点通过 Nosana CLI 运行容器化工作负载。\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "Solana 上的 GPU 算力 - NOS 代币，RTX 3060 约 $0.048/小时"
-  source: "317724b762f3"
+  text: "Solana 上的 GPU 算力 - NOS 代币"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "RTX 3060 约 $0.048/小时，高端 GPU 收益更高。收益取决于任务供给情况和 GPU 型号。需要 NVIDIA GPU、Linux、Docker 和 Nosana CLI。在 Solana 上以 NOS 代币付款。"
-  source: "77a9ba8e9b73"
+  text: "收益取决于任务供给情况和 GPU 型号。需要 NVIDIA GPU、Linux、Docker 和 Nosana CLI。在 Solana 上以 NOS 代币付款。"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "每完成一个任务"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "登录 <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → 点击侧边栏中的 Setup → 你的 CID 显示在 Docker 命令中"
-  source: "98b278da2ff7"
+  text: "登录 PacketStream 控制面板 → 点击侧边栏中的 Setup → 你的 CID 显示在 Docker 命令中"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream 认为这个副本的 IP 地址不是住宅 IP 而拒绝了它，因此没有收益。请在使用家庭宽带的机器上运行它，或删除这个副本。"
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "余额由 PacketStream 保管；按需提现。"
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "登录 <a href='https://packetstream.io' target='_blank'>packetstream.io</a>，按 F12 → Application → Cookies，复制 <b>auth</b> Cookie 的值（它是一个 JWT）。"
-  source: "15bae9d455f5"
+  text: "登录 PacketStream 控制面板，按 F12 → Application → Cookies，复制 <b>auth</b> Cookie 的值（它是一个 JWT）。"
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "其带宽收益的 20%（限时 Packeter 奖励）"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "条款允许 Passive App 因账户信息不准确、过时或不完整而取消已累积的收益。"
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "条款把 PassiveApp.com 列为合同方，没有给出法定公司名称。"
-  source: "d3b93a773e98"
+  text: "条款仅用域名标识运营方，未注明公司名称。"
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "如果 Passive App 因其认为不准确、过时或不完整的信息而暂停或关闭账户，它可以取消已累积的收益。"
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase 是一个带宽共享平台，用加密货币向共享闲置网络连接的用户付款。你使用仪表板中的 Access Token 为对等（peer）客户端进行认证。住宅 IP 收益最高，但也支持数据中心 IP。提供官方多架构 Docker 镜像（amd64/arm64/armv7）。\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - 带宽共享，加密货币付款，Access Token 认证。不会生成钱包"
-  source: "5224bb16fee4"
+  text: "ProxyBase - 带宽共享，加密货币付款，Access Token 认证。不会生成钱包"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "设备名称"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "登录 <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → 复制你的 Access Token（显示在设置页面的 Docker 命令中）"
-  source: "3571c2e99729"
+  text: "登录 ProxyBase 控制面板 → 复制你的 Access Token（显示在设置页面的 Docker 命令中）"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "任意名称（不含空格），用于在你的 ProxyBase 仪表板中识别此设备"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "收益累积在 Access Token 所属的 ProxyBase 账户中，按需从仪表板提现。对等客户端不持有钱包，容器也不保存任何状态 -- docker.volumes 为空。不要与 proxybase-xyz（ProxyBase Markets，同一组织）混淆，后者确实会创建本地钱包，并将其声明为关键卷。"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase 在 2026 年更换了对等客户端并关闭了旧后端，因此使用旧镜像的容器虽然继续运行，却不再有收益。"
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets 是一个为 AI 代理打造的 SOCKS5 代理市场。卖家运行一个轻量的 Rust CLI 守护进程，通过 WebSocket 连接，经由自己的网络连接转发买家流量，按每售出 1 GB 在 Tempo Chain 上赚取 USDC。支持直连（自有带宽）和上游（转售外部代理）两种模式，并能自动重连。买家按国家、网络运营商和带宽购买代理会话。付款通过 Tempo Chain 上的 Machine Payments Protocol（MPP）进行。推荐链接面向买家：通过它打开控制台的买家，首次充值可多得 10%。\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - 面向 AI 代理的 SOCKS5 市场，USDC 付款。会生成一个钱包，其卷中保存着密钥的唯一副本"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - 面向 AI 代理的 SOCKS5 市场，USDC 付款。会生成一个钱包，其卷中保存着密钥的唯一副本"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "后端 API URL"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "用户 ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "登录 <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → 你的 User ID 显示在仪表板主页上你的邮箱旁边。还没有账户？请通过 <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> 注册"
-  source: "e6a7e1aa42c4"
+  text: "登录 ProxyLite 控制面板 → 你的 User ID 显示在仪表板主页上你的邮箱旁边。还没有账户？请通过 <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> 注册"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心网络，但费率较低。"
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "每台设备唯一的 64 位十六进制 ID。生成命令：cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "登录 <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → API Key 显示在仪表板主页上（如果提供，会自动注册设备）。还没有账户？请通过 <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> 注册"
-  source: "96df71a6ca26"
+  text: "登录 ProxyRack 控制面板 → API Key 显示在仪表板主页上（如果提供，会自动注册设备）。还没有账户？请通过 <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> 注册"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "设备在仪表板中显示的易记名称"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "余额由 ProxyRack 保管；按需提现。"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "登录 <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>，按 F12 → Network，找到任意一个 API 请求并复制 <b>Api-Key</b> 请求头的值。"
-  source: "9cde1b608918"
+  text: "登录 ProxyRack 控制面板，按 F12 → Network，找到任意一个 API 请求并复制 <b>Api-Key</b> 请求头的值。"
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "未公布"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack 的文档规定每个账户最多 500 台设备，没有每个 IP 的上限。接受数据中心 IP，但会被重新归类为较低的费率。"
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "你的 Repocket 账户邮箱"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "你的 Repocket API 密钥 — 登录 <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>，复制 Bandwidth sharing 页面上“Use this API key with Docker”下显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
-  source: "7e1eafc8a20f"
+  text: "你的 Repocket API 密钥 — 登录 Repocket 控制面板，复制 Bandwidth sharing 页面上“Use this API key with Docker”下显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心 IP，但费率较低。"
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "余额由 Repocket 保管；按需提现。"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "使用你的 Repocket 账户邮箱和密码（与 <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> 相同）。"
-  source: "3f68808f6d02"
+  text: "使用你的 Repocket 账户邮箱和密码。"
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "被推荐人赚到 $7 后奖励 $2，之后终身获得其收益的 5%"
   source: "cac3b7365190"
@@ -3113,8 +3146,8 @@ salad.short_description:
   text: "面向 AI 的 GPU 共享 - 仅限 Windows，礼品卡或现金付款"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "收益取决于 GPU 型号和任务供给情况。RTX 3060 约 $1-3/天。仅限 Windows。原生应用，不支持 Docker。可兑换礼品卡、游戏或 PayPal。"
-  source: "7d2dd00d66b6"
+  text: "收益取决于 GPU 型号和任务供给情况。仅限 Windows。原生应用，不支持 Docker。可兑换礼品卡、游戏或 PayPal。"
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "存储目录"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "控制托管方 Siacoin 钱包的 BIP-39 助记词。用 `docker run --rm ghcr.io/siafoundation/hostd seed` 生成一个并做好备份 -- 这是取得收益的唯一途径"
-  source: "b6567587dec1"
+  text: "控制托管方 Siacoin 钱包的 BIP-39 助记词。CashPilotClub 会在部署时创建并只显示一次；较旧的客户端会在这里要求输入，你可以用 `docker run --rm ghcr.io/siafoundation/hostd seed` 生成一个。请做好备份 -- 这是取得收益的唯一途径"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "hostd 网页界面和本地 API 的密码（BasicAuth）。任意较长的口令均可"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "如果 Spide 认为账户信息不准确或不完整，可以取消已累积的收益。"
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Spide 的条款只将运营方标明为 Spide.network。"
-  source: "97624ab8758e"
+  text: "条款仅用域名标识运营方，未注明公司名称。"
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Spide 的条款禁止在服务器上使用其应用，也禁止配合 VPN 或代理使用。"
   source: "dd88a607f49c"
@@ -3377,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor 无法将 GPU 直通给它。"
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "未扣电费的毛收益估算。2026-11-25，hashrate.no 估计一张功耗约 142 W 的 RTX 4070 挖 Pearl 每天约 $2.45。我们没有实测。Pearl 是一种新币，其价格和难度变化很快。请核对你的 GPU 功耗和电价，看看是否划算。"
-  source: "e7b856e43825"
+  text: "未扣电费的毛收益估算。我们没有实测。Pearl 是一种新币，其价格和难度变化很快。请核对你的 GPU 功耗和电价，看看是否划算。"
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL（HeroMiners）"
   source: "4b77c18046d5"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "机械硬盘（HDD）上用于 Storj 数据存储的主机路径。需要至少 550GB 可用空间"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "首次运行之前，请先初始化存储节点配置：docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "首次运行之前，请先初始化存储节点配置：docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "节点身份。其 ID 与工作量证明绑定，重新生成需要数小时，而且无法从任何其他内容的备份中重建。丢失它会失去被暂扣的付款余额。"
   source: "23b24ee72d12"
@@ -3611,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "SupportXMR 的设置要求将 Monero 付款地址用作挖矿用户名。"
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还）。另外请在节点钱包中保留少量 xDAI 用于支付 gas。在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。"
-  source: "c4129baebce2"
+  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还）。另外请在节点钱包中保留少量 xDAI 用于支付 gas。"
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee 存储节点：官方 Docker 镜像，在 Gnosis Chain 上赚取 xBZZ"
   source: "c9850d1746b0"
@@ -3677,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "节点的加密 Ethereum/Gnosis 密钥库、支票簿状态和本地数据块存储。丢失密钥库就会失去对节点钱包、支票簿和已质押 xBZZ 的访问。"
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。奖励在概率性的存储再分配轮次中赢得，并需要 10 xBZZ 的不可退还质押。"
-  source: "316aa61783bc"
+  text: "奖励在概率性的存储再分配轮次中赢得，并需要 10 xBZZ 的不可退还质押。其美元价值随 xBZZ 价格变动。"
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "按需（再分配轮次）"
   source: "2c4965eaa578"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "直接邀请的用户运行扩展所得积分的 20%，以及他们邀请的用户运行扩展所得积分的 10%。只要这些用户运行扩展，就会持续获得佣金。你直接邀请的用户在家庭网络上累计运行扩展满 100 小时后，你还可获得 2,500 TNTIP。"
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "在家庭网络上累计运行扩展满 100 小时后，可获得 5,000 TNTIP。"
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Titan 的 Galileo 测试网以 TNT4 支付节点奖励。在线节点如果没有分配到任务，就没有收益。"
   source: "ff1b6fe92d90"
@@ -3884,8 +3923,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "设备名称"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "登录 <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>，按 F12 → Application → Local Storage → 点击 <code>https://app.traffmonetizer.io</code> → 复制 <code>authToken</code> 的值（约 54 个字符：数字、一个 <code>|</code>，然后是字母和数字）"
-  source: "94912e2bae8a"
+  text: "登录 Traffmonetizer 控制面板，按 F12 → Application → Local Storage → 点击 Traffmonetizer 网站对应的条目 → 复制 <code>authToken</code> 的值（约 54 个字符：数字、一个 <code>|</code>，然后是字母和数字）"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "在仪表板中显示、用于管理设备的名称"
   source: "89a674907060"
@@ -3908,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "以个人资料付款设置中保存的链（Solana、TON、Arbitrum 或 Tron）上的 USDT 支付，或银行转账。地址保存在 Traffmonetizer 的设置中，而不是容器中。"
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "登录 <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>，按 F12 → Application → Local Storage → <b>authToken</b> 的值（约 54 个字符：数字、一个 <code>|</code>，然后是字母和数字）。"
-  source: "8e328668bca3"
+  text: "登录 Traffmonetizer 控制面板，按 F12 → Application → Local Storage → <b>authToken</b> 的值（约 54 个字符：数字、一个 <code>|</code>，然后是字母和数字）。"
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "其每次申请付款金额的 10%"
   source: "5f4e86916609"
@@ -3941,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "仅支持加密货币或 $1,000 起的银行电汇；PayPal 已取消，每次申请只支付整数美元。"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "2023 年至 2025 年有四位 Trustpilot 评价者反映收益非常慢，例如四台设备每天一美分，或近两年才达到 $10。"
-  source: "16701da2a495"
+  text: "2023 年至 2025 年有四位 Trustpilot 评价者反映收益非常慢，其中一位用的是四台设备。"
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "条款允许 Traffmonetizer 在怀疑账户信息不准确时暂停账户并取消已累积的收益。"
   source: "9c1973b88b5e"
@@ -3992,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "你在该币种上的公开地址。不支持需要 memo 或 tag 的币种。"
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "未扣电费的毛收益估算，按 unMineable 的兑换率以你选择的币支付。2026-11-25，1 kH/s 的 RandomX 算力每月约值 $1。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
-  source: "cfe83489865c"
+  text: "未扣电费的毛收益估算，按 unMineable 的兑换率以你选择的币支付。收益与你的 RandomX 算力成正比。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "由 unMineable 按币种设定（2026-11-26 为 0.03 XMR）"
   source: "490f58bdea80"
@@ -4034,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "一些网络和 DNS 解析器会屏蔽与矿池的连接。"
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "无需账户。地址和币种就是身份，任何人都可以在 unmineable.com 上查看其统计数据。"
-  source: "1e3669950a46"
+  text: "无需账户。地址和币种就是身份，任何人都可以在 unMineable 上查看其统计数据。"
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "如果六个月内没有挖矿或推荐奖励，未领取的奖励可能会被没收。"
   source: "7b6fa0f071ee"
@@ -4090,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "在每台设备上打开 UpRock 应用并签到。"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "被推荐人第一周挖矿收益的 10%，之后只要其持续挖矿即为 1%，以 UPT 支付"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "未公布"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock 禁止服务器和虚拟机获得该应用的住宅基础费率。"
   source: "73d4e14c0225"
@@ -4124,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "密码"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "你的 URnetwork 账户邮箱（你在 <a href=\"https://ur.io\" target=\"_blank\">ur.io</a> 上使用的登录账号）。通过 Google/Apple 登录创建的账户需要先设置密码。还没有账户？请通过 <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> 注册"
-  source: "d3842d2e50db"
+  text: "你的 URnetwork 账户邮箱。通过 Google/Apple 登录创建的账户需要先设置密码。还没有账户？请通过 <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> 注册"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "你的 URnetwork 账户密码（不含空格）。由提供者程序的 auth-provide 登录使用；之后会话保存在数据卷中。"
   source: "e8c9783f68ce"
@@ -4169,11 +4214,11 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork 代你领取 settlement v2 奖励时，会自行支付网络手续费。"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai 是一个 GPU 云市场，你可以把 NVIDIA GPU 出租给 AI/ML 研究人员和开发者。这是一个原生基于 Docker 的平台，你自行设定每小时价格。一张 RTX 3090 被租用时通常可赚 $0.20-0.40/小时。需要安装了较新驱动的 NVIDIA GPU 和稳定的网络连接。收入在很大程度上取决于 GPU 型号、定价策略和市场需求。\n"
-  source: "27599d9c6362"
+  text: "Vast.ai 是一个 GPU 云市场，你可以把 NVIDIA GPU 出租给 AI/ML 研究人员和开发者。这是一个原生基于 Docker 的平台，你自行设定每小时价格。需要安装了较新驱动的 NVIDIA GPU 和稳定的网络连接。收入在很大程度上取决于 GPU 型号、定价策略和市场需求。\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "GPU 市场 - 自行定价，RTX 3090 约 $0.20-0.40/小时"
-  source: "74bf0bdf465f"
+  text: "GPU 市场 - 自行定价"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "API 密钥"
   source: "23189d55f697"
@@ -4181,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "仪表板中的 Vast.ai 托管方 API 密钥"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "被租用时，RTX 3090 约 $0.20-0.40/小时，RTX 4090 约 $0.40-0.80/小时。利用率不固定。需要 NVIDIA GPU、Linux 主机、Docker 和 nvidia-container-toolkit。自行定价。"
-  source: "feb21f77d17e"
+  text: "利用率不固定。需要 NVIDIA GPU、Linux 主机、Docker 和 nvidia-container-toolkit。自行定价。"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "每周（周五）"
   source: "08d2916f2ff6"
@@ -4235,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "三位在 Vast.ai 上做托管方的 Trustpilot 评论者表示，在 2026 年 7 月和 8 月，客服就他们托管机器的问题给了答复。其中一位说，第一次答复前来回沟通了几次。"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter 是一个带宽共享平台，支持 Windows、Mac、Linux 和 Android。它声称每共享 1 GB 带宽最多支付 $1，最低付款门槛为 $20。该平台的运作方式与传统带宽共享应用类似，通过住宅网络转发合法流量。\n"
-  source: "4c6a5b747327"
+  text: "Wipter 是一个带宽共享平台，支持 Windows、Mac、Linux 和 Android。该平台的运作方式与传统带宽共享应用类似，通过住宅网络转发合法流量。\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "带宽共享 - 声称最高 $1/GB，最低付款 $20"
-  source: "01d7d7fa2c7d"
+  text: "带宽共享 - 最低付款 $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "声称最高 $1/GB，但实际收益更低。最低付款额 $20。收益因地区和需求差异很大。"
-  source: "2be529de3995"
+  text: "最低付款额 $20。收益因地区和需求差异很大。"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -4307,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX 模式"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "未扣电费的毛收益估算。2026-11-25，按当时观察到的 XMR 价格和全网难度，1 kH/s 每月约值 $1。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
-  source: "917ca0ef4712"
+  text: "未扣电费的毛收益估算。收益与你的算力成正比，并随 XMR 价格和全网难度变动。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR（MoneroOcean，需你自行调低）"
   source: "69f37901c92d"
@@ -4370,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "启动时更新客户端"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "登录 <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a>，在 Account Settings 中找到 <b>API Key</b>。如果还没有，点击 <b>Generate API Key</b>，然后复制它。像对待密码一样保密。如果你重新生成了密钥，请用新密钥重新部署每个 AntGain 容器，并保留其卷。还没有账户？通过 <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> 注册"
-  source: "e7e72c801d3e"
+  text: "登录 AntGain 控制面板，在 Account Settings 中找到 <b>API Key</b>。如果还没有，点击 <b>Generate API Key</b>，然后复制它。像对待密码一样保密。如果你重新生成了密钥，请用新密钥重新部署每个 AntGain 容器，并保留其卷。还没有账户？通过 <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> 注册"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "保持为 0。在 CashPilotClub 中，启动时的更新无法写入客户端（容器没有以 root 身份写入的覆盖权限），所以设为 1 只会在日志中记录一次失败的更新。AntGain 仍然可以更新正在运行的客户端。"
   source: "268a96979c09"
@@ -4379,8 +4424,8 @@ antgain.docker.setup:
   text: "从 AntGain 仪表板的 Account Settings 中复制 API 密钥。每台机器需要自己的卷：AntGain 表示，绝不要把节点的数据或 Docker 卷复制到另一台正在运行的设备上。CashPilotClub 把 ANTGAIN_DOCKER_AUTO_UPDATE 设为 0，因此容器启动时不会替换固定版本的客户端。AntGain 仍然可以更新正在运行的客户端。"
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain 既不公布每 GB 的费率，也不公布收益数字。它表示，显示的流量不代表现金价值，收益取决于需求和记录的流量，已连接的节点也可能有一段时间没有流量。$1 的上限是一个谨慎的占位值，而非测量结果。尚未在我们自己的机群上实测。"
-  source: "060304ac1151"
+  text: "AntGain 既不公布每 GB 的费率，也不公布收益数字。它表示，显示的流量不代表现金价值，收益取决于需求和记录的流量，已连接的节点也可能有一段时间没有流量。区间上限是一个谨慎的占位值，而非测量结果。尚未在我们自己的机群上实测。"
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -4418,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "AntGain 的条款、隐私政策、About 或 Contact 页面都没有写明公司名称、地址或司法管辖区。唯一的联系方式是一个客服表单和一个邮箱地址。"
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "antgain.app 域名注册于 2025 年 9 月 8 日。"
-  source: "8b97128fca38"
+  text: "AntGain 域名注册于 2025 年 9 月 8 日。"
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "条款描述的是一项提供你的网络容量的带宽共享服务，但条款和帮助页面都没有说明谁在使用这些容量、用于什么目的，以及如何审核这些客户。"
   source: "809c7cd971f4"
@@ -4463,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor 无法将 GPU 直通给它。"
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "这是我们的估算，不是 Kryptex 的数字，未扣除电费。2026-12-09 时，ETC 全网算力约为 151 TH/s，约每 13.75 秒出一个块，每块奖励 1.6384 ETC，ETC 价格约为 $4.66。按此计算，一张 60 MH/s 的显卡每天约赚 0.004 ETC，约合 $0.02，30 天约 $0.57，这还未扣除 1% 的矿池费和 0.65% 的挖矿软件费。收益与算力成正比，所以每月赚 $1 需要约 100 MH/s。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
-  source: "723d2082cb17"
+  text: "收益尚未扣除电费。收益与算力成正比，并随 ETC 价格和全网难度变动。1% 的矿池费和 0.65% 的挖矿软件费会从中扣除。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "通过 Lightning 为 0.00001 BTC（其他方式各不相同）"
   source: "134616d8ae98"
@@ -4550,20 +4595,20 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex 于 2022 年 8 月开放其矿池，供用户直接使用。"
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "尚未得到证实：我们找到的付款报告只有应用商店评论。Trees App 在其应用运行期间，按你的设备共享的网络带宽付费。其帮助中心给出的价格为桌面端每 GB $0.10。Trees Research Inc. 把这些带宽卖给其关联公司 Proxidize Ltd，后者再将其转售，用于市场调研、比价和搜索结果监测；Trees Research Inc. 还会用符合条件的共享为植树提供资金。没有 Docker 镜像，也没有 Linux 客户端，因此 CashPilotClub 无法部署它：你需要自己安装 Windows、macOS 或 Android 应用。每个网络（IP 地址）只有一台设备能获得收益。付款通过 Tremendous 发放，$5 起，可提到 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可提到银行账户。\n"
-  source: "d79490c9e191"
+  text: "有用户在应用商店评论中称已收到付款，我们自己尚未收到过付款。Trees App 在其应用运行期间，按你的设备共享的网络带宽付费。其帮助中心给出的价格为桌面端每 GB $0.10。Trees Research Inc. 把这些带宽卖给其关联公司 Proxidize Ltd，后者再将其转售，用于市场调研、比价和搜索结果监测；Trees Research Inc. 还会用符合条件的共享为植树提供资金。没有 Docker 镜像，也没有 Linux 客户端，因此 CashPilotClub 无法部署它：你需要自己安装 Windows、macOS 或 Android 应用。每个网络（IP 地址）只有一台设备能获得收益。付款通过 Tremendous 发放，$5 起，可提到 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可提到银行账户。\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "尚未得到证实。带宽共享应用 - 桌面端 $0.10/GB，通过 Tremendous 付款，最低 $5"
-  source: "ee2b4bdf3c23"
+  text: "带宽共享应用 - 桌面端 $0.10/GB，通过 Tremendous 付款，最低 $5"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "帮助中心给出的价格为桌面端每 GB $0.10，并表示收益取决于网速和你所在地区的需求。按此费率，每月 $3 相当于 30 GB。网站的 llms.txt 声称每台设备每月可赚 $10-30，按公布的费率需要每月 100-300 GB。尚未在我们自己的机群上实测。一些 Google Play 评论者报告的收益高于这个上限，例如一个月 $7，但这些数字可能包含 $2 的注册奖励和推荐收益。"
-  source: "10851ce5b7a4"
+  text: "帮助中心给出的价格为桌面端每 GB $0.10，并表示收益取决于网速和你所在地区的需求，因此一台设备的收益取决于它共享了多少 GB。尚未在我们自己的机群上实测。Google Play 评论者报告的收益可能包含 $2 的注册奖励和推荐收益。"
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "余额达到 $5 后，在应用中或 dashboard.trees.app 的 Balance 页面申请提现。Trees App 会人工审核第一笔提现，需要 1-3 个工作日；之后的提现通常会立即处理，或在 24 小时内处理。付款会以 Tremendous 邮件的形式发送，发件人为 \"Trees App via Tremendous\"。点击 Redeem，然后选择 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可选择银行转账。需支付处理费；该费用不固定，取决于方式和地区，Tremendous 会在你确认前显示。"
-  source: "69eeb5cf5672"
+  text: "余额达到 $5 后，在应用中或 Trees App 控制面板的 Balance 页面申请提现。Trees App 会人工审核第一笔提现，需要 1-3 个工作日；之后的提现通常会立即处理，或在 24 小时内处理。付款会以 Tremendous 邮件的形式发送，发件人为 \"Trees App via Tremendous\"。点击 Redeem，然后选择 PayPal、Cash App、Venmo、预付卡、礼品卡，部分地区还可选择银行转账。需支付处理费；该费用不固定，取决于方式和地区，Tremendous 会在你确认前显示。"
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "余额由 Trees Research Inc. 持有，按申请通过 Tremendous 以 USD 支付。没有钱包地址，因此没有可显示的链上余额。"
   source: "e39dffc5ab9c"
@@ -4616,23 +4661,26 @@ trees-app.rating.cons.8.text:
   text: "隐私政策列出了在需要时收集的政府身份证件信息和制裁筛查。"
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "网站的 llms.txt 声称每台设备每月可赚 $10-30。按帮助中心的 $0.10/GB 计算，每月需要共享 100-300 GB。"
-  source: "8aeacd01f0d0"
+  text: "网站的 llms.txt 声称了一个每台设备的每月收益数字，按帮助中心的 $0.10/GB 计算，这需要每月共享 100-300 GB。"
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "多位 Google Play 评论者表示，在第一次提现之后或接近 $5 最低额时，收益会大幅放缓。"
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "trees.app 域名注册于 2025 年 3 月。"
-  source: "f1510b733294"
+  text: "Trees App 域名注册于 2025 年 3 月。"
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "多位 Google Play 评论者表示他们在 2026 年 7 月至 12 月间成功提现，例如 \"already cashed out 7 bucks in one month\"（11 月 2 日）和 \"made $5 in three days and cashed out\"（7 月 18 日）。"
-  source: "1ea300be239d"
+  text: "多位 Google Play 评论者表示他们在 2026 年 7 月至 12 月间成功提现，例如 7 月 18 日和 11 月 2 日的评论。"
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
-  text: "提现 $5 起，可提到 PayPal、银行账户或礼品卡。"
-  source: "d61def561fa0"
+  text: "根据所在地区，可通过 PayPal、银行账户或礼品卡收款。"
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "条款写明了买家 Proxidize Ltd，以及其客户的用途，例如市场调研、比价和搜索结果监测。"
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "条款写明了运营方 Trees Research Inc.，这是一家特拉华州公司，地址在纽约。"
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "提现金额最低为 $5。"
+  source: "a05ba8be0bae"

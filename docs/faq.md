@@ -32,19 +32,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-Keep the value in `.env`, or move it to a key file ([guide](encryption-key.md)). CashPilot does not write a key from the variable into `/data`, so a later start without it has no key that reads the restored credentials, and it refuses to start. The file in `/data` always takes precedence over the environment variable, so setting `CASHPILOT_ENCRYPTION_KEY` on an instance that already has a key changes nothing and is safe. A key that decrypts none of the stored credentials stops the start, so a wrong value cannot slip through.
+Keep the value in `.env`, or move it to a key file ([guide](encryption-key.md)). CashPilotClub does not write a key from the variable into `/data`, so a later start without it has no key that reads the restored credentials, and it refuses to start. The file in `/data` always takes precedence over the environment variable, so setting `CASHPILOT_ENCRYPTION_KEY` on an instance that already has a key changes nothing and is safe. A key that decrypts none of the stored credentials stops the start, so a wrong value cannot slip through.
 
 To keep the key out of the data folder for good, see [Encryption key outside the data folder](encryption-key.md).
 
-If CashPilot cannot write the key to disk at all, because `/data` is unwritable or unmounted, it refuses to start rather than encrypting your credentials under a key that disappears on the next restart. Set `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` if that is genuinely what you want.
+If CashPilotClub cannot write the key to disk at all, because `/data` is unwritable or unmounted, it refuses to start rather than encrypting your credentials under a key that disappears on the next restart. Set `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` if that is genuinely what you want.
 
 <a id="forgot-password"></a>
 
 ### Forgot password or username
 
-CashPilot has no e-mail reset. Whoever runs the server resets the password from the console of the CashPilot UI container. Your services, earnings and saved credentials are not affected: they are encrypted with `/data/.fernet_key`, not with your password.
+CashPilotClub has no e-mail reset. Whoever runs the server resets the password from the console of the CashPilotClub UI container. Your services, earnings and saved credentials are not affected: they are encrypted with `/data/.fernet_key`, not with your password.
 
-The `python -m app.users` command needs CashPilot 2.3 or newer. On 2.2 or earlier it fails with `No module named app.users`. Update first: with Docker Compose, change the `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` tags to `2.3` or newer (a pin such as `2.2` or `2.2.9` stays on that release), then run `docker compose up -d` ([Updating CashPilot](getting-started.md#updating-cashpilot)). On Unraid, update the container.
+The `python -m app.users` command needs CashPilotClub 2.3 or newer. On 2.2 or earlier it fails with `No module named app.users`. Update first: with Docker Compose, change the `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` tags to `2.3` or newer (a pin such as `2.2` or `2.2.9` stays on that release), then run `docker compose up -d` ([Updating CashPilotClub](getting-started.md#updating-cashpilot)). On Unraid, update the container.
 
 1. List the accounts. This also shows a username you forgot. Usernames are case-sensitive.
 
@@ -65,7 +65,7 @@ The `python -m app.users` command needs CashPilot 2.3 or newer. On 2.2 or earlie
 3. If someone else may have had access to the account, restart the UI container now (`docker restart cashpilot-ui`). Browsers that were still signed in as that user are signed out only after a restart. If you only forgot the password, the restart is optional.
 4. Sign in with the new password, then change it from the avatar menu (top right), **Change password**.
 
-The container name depends on how you installed CashPilot:
+The container name depends on how you installed CashPilotClub:
 
 | Install | UI container |
 |---|---|
@@ -116,19 +116,19 @@ A path with no database gives a "no database" error, and the command creates and
 
 **Do not** delete the data volume: that erases `/data/.fernet_key` and with it every saved credential. **Do not** delete rows from the `users` table either.
 
-**How do I remove CashPilot completely?**
+**How do I remove CashPilotClub completely?**
 
-`docker compose down -v` removes only CashPilot's own containers. The services it deployed keep running, and their data, the fenced network and a firewall table stay. [Removing CashPilot completely](uninstall.md) removes all of it, says what is lost for good, and shows how to check that nothing is left.
+`docker compose down -v` removes only CashPilotClub's own containers. The services it deployed keep running, and their data, the fenced network and a firewall table stay. [Removing CashPilotClub completely](uninstall.md) removes all of it, says what is lost for good, and shows how to check that nothing is left.
 
 **What about security?**
 
-Every service CashPilot deploys runs in its own container with every Linux capability dropped (a few services add back only the ones they declare) and `--security-opt no-new-privileges` set, so a process inside cannot gain privileges. Containers cannot see your host filesystem beyond the volumes a service declares. On a new install the worker also fences them off your LAN, the host, your tailnet and cloud metadata, so they reach the internet and nothing local ([Network isolation](isolation.md)). On Podman the fence is not available: earners run on Podman's default network, which can reach your LAN, and the Fleet page says so ([Network isolation](isolation.md) lists the options). An install upgraded from a release before 1.70 keeps its earners on Docker's default bridge, which can reach your LAN, until you click **Turn on isolation** on the Fleet page. Since 2.0.7 Mysterium runs behind the fence too; a node deployed through 2.0.6 stays on the host's network until you redeploy it ([Moving your Mysterium node behind the fence](mysterium-fence.md)). [Protecting your home network](home-network-security.md) covers firewalling your own bridge instead. Service credentials are encrypted at rest using Fernet symmetric encryption. The UI has no Docker access. With the shipped compose files the worker is never given the raw Docker socket: it reaches Docker through `cashpilot-socket-proxy`, which refuses privileged containers and binds of `/` or the socket (unless you put one of them, or a folder above the socket, in `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR`: the proxy takes those as given), and limits the worker to containers, volumes and networks with its owner label ([security defaults](security-defaults.md)). The TrueNAS app, and an Unraid worker installed before the proxy template, still mount the raw socket in the worker, which is root on the host ([app stores](app-stores.md)).
+Every service CashPilotClub deploys runs in its own container with every Linux capability dropped (a few services add back only the ones they declare) and `--security-opt no-new-privileges` set, so a process inside cannot gain privileges. Containers cannot see your host filesystem beyond the volumes a service declares. On a new install the worker also fences them off your LAN, the host, your tailnet and cloud metadata, so they reach the internet and nothing local ([Network isolation](isolation.md)). On Podman the fence is not available: earners run on Podman's default network, which can reach your LAN, and the Fleet page says so ([Network isolation](isolation.md) lists the options). An install upgraded from a release before 1.70 keeps its earners on Docker's default bridge, which can reach your LAN, until you click **Turn on isolation** on the Fleet page. Since 2.0.7 Mysterium runs behind the fence too; a node deployed through 2.0.6 stays on the host's network until you redeploy it ([Moving your Mysterium node behind the fence](mysterium-fence.md)). [Protecting your home network](home-network-security.md) covers firewalling your own bridge instead. Service credentials are encrypted at rest using Fernet symmetric encryption. The UI has no Docker access. With the shipped compose files the worker is never given the raw Docker socket: it reaches Docker through `cashpilot-socket-proxy`, which refuses privileged containers and binds of `/` or the socket (unless you put one of them, or a folder above the socket, in `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR`: the proxy takes those as given), and limits the worker to containers, volumes and networks with its owner label ([security defaults](security-defaults.md)). The TrueNAS app, and an Unraid worker installed before the proxy template, still mount the raw socket in the worker, which is root on the host ([app stores](app-stores.md)).
 
-That said, no setup is bulletproof. You are still running third-party software that routes external traffic through your network. Docker isolation significantly reduces the attack surface compared to running these services directly on your host, but it does not eliminate all risk. We recommend running CashPilot on a dedicated machine or VLAN, keeping Docker and your host OS up to date, and reviewing the open-source code of any service before deploying it.
+That said, no setup is bulletproof. You are still running third-party software that routes external traffic through your network. Docker isolation significantly reduces the attack surface compared to running these services directly on your host, but it does not eliminate all risk. We recommend running CashPilotClub on a dedicated machine or VLAN, keeping Docker and your host OS up to date, and reviewing the open-source code of any service before deploying it.
 
 **What happens if a service container crashes?**
 
-CashPilot monitors container health continuously. If a service container exits unexpectedly, it is automatically restarted. The dashboard shows uptime and health status for every running service.
+CashPilotClub monitors container health continuously. If a service container exits unexpectedly, it is automatically restarted. The dashboard shows uptime and health status for every running service.
 
 **My Mysterium node will not start after a redeploy. Why?**
 
@@ -136,7 +136,7 @@ The most common cause is a port in its UDP range that another program on the hos
 
 **My proxied copy is running but earns nothing. Why?**
 
-The proxy may refuse to connect to that earner's servers, or allow only ports 80 and 443. CashPilot's **Test** checks only that the proxy reaches the internet. [Probe an earner's servers through the proxy](proxies.md#probe-an-earners-servers-through-the-proxy) shows how to check the earner's own host and port.
+The proxy may refuse to connect to that earner's servers, or allow only ports 80 and 443. CashPilotClub's **Test** checks only that the proxy reaches the internet. [Probe an earner's servers through the proxy](proxies.md#probe-an-earners-servers-through-the-proxy) shows how to check the earner's own host and port.
 
 **Which services are heavy, and where should they run?**
 
@@ -146,7 +146,7 @@ Storage nodes, relays and VPN exits, and GPU work use the most. [Budgeting a sma
 
 ### The worker lost Docker after a Docker update
 
-**What you see.** The worker stays online on the Fleet page, but CashPilot cannot start, stop or update its containers. The Fleet page shows **Docker unreachable** next to the worker. After 10 minutes the worker's healthcheck fails (`docker ps` shows the worker as `unhealthy`). After 30 minutes the bell and your notifications say that the worker cannot reach Docker. `docker logs cashpilot-socket-proxy` shows `upstream Docker socket unreachable`, and with a current compose file `docker ps` shows the proxy as `unhealthy` within about 3 minutes. Your earners keep running.
+**What you see.** The worker stays online on the Fleet page, but CashPilotClub cannot start, stop or update its containers. The Fleet page shows **Docker unreachable** next to the worker. After 10 minutes the worker's healthcheck fails (`docker ps` shows the worker as `unhealthy`). After 30 minutes the bell and your notifications say that the worker cannot reach Docker. `docker logs cashpilot-socket-proxy` shows `upstream Docker socket unreachable`, and with a current compose file `docker ps` shows the proxy as `unhealthy` within about 3 minutes. Your earners keep running.
 
 **Cause.** The shipped compose files bind the socket file `/var/run/docker.sock` into `cashpilot-socket-proxy`. A file bind holds that one file. A Docker update (for example `unattended-upgrades` installing a new `docker-ce`) restarts Docker, and Docker makes a new socket file at the same path. With Docker's live-restore on, the proxy keeps running through that restart and keeps the old file. Nothing answers on the old file.
 
@@ -185,4 +185,4 @@ Then run `docker compose up -d`. The same change works in `docker-compose.worker
 - With rootless Docker the socket is in `/run/user/<your uid>`, which is a separate mount. Use that folder as `source`.
 - On Podman, keep the file bind. We have not tested the folder bind there.
 
-The shipped files keep the file bind, because the folder bind needs Compose 2.30 and Linux, and CashPilot also supports older Compose releases and Docker Desktop. A newer compose file that you download does not have your change, so make it again after you replace the file.
+The shipped files keep the file bind, because the folder bind needs Compose 2.30 and Linux, and CashPilotClub also supports older Compose releases and Docker Desktop. A newer compose file that you download does not have your change, so make it again after you replace the file.

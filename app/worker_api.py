@@ -25,6 +25,7 @@ import platform
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import time
 import uuid
@@ -1515,7 +1516,7 @@ async def lifespan(app: FastAPI):
     global _heartbeat_task, _fence_task, _activity_task, _guard_task, _started_at
 
     _started_at = time.monotonic()
-    logger.info("CashPilot Worker '%s' starting", WORKER_NAME)
+    logger.info("CashPilotClub Worker '%s' starting", WORKER_NAME)
     docker_mode = "direct" if await asyncio.to_thread(orchestrator.docker_available) else "monitor-only"
     logger.info(
         "Docker: %s (%s)", docker_mode, "through the socket proxy" if orchestrator.proxied() else "direct socket"
@@ -1576,10 +1577,10 @@ async def lifespan(app: FastAPI):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-    logger.info("CashPilot Worker stopped")
+    logger.info("CashPilotClub Worker stopped")
 
 
-app = FastAPI(title="CashPilot Worker", version=version.current(), lifespan=lifespan)
+app = FastAPI(title="CashPilotClub Worker", version=version.current(), lifespan=lifespan)
 # Answers that a person reads come in the language the dashboard asks for.
 app.add_middleware(LocaleMiddleware)
 
@@ -1677,7 +1678,7 @@ async def worker_status_page(request: Request):
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CashPilot Worker — {_esc(WORKER_NAME)}</title>
+    <title>CashPilotClub Worker — {_esc(WORKER_NAME)}</title>
     <meta http-equiv="refresh" content="30">
     <style>
         * {{ margin:0; padding:0; box-sizing:border-box; }}
@@ -1696,7 +1697,7 @@ async def worker_status_page(request: Request):
     </style>
 </head>
 <body>
-    <h1>CashPilot Worker</h1>
+    <h1>CashPilotClub Worker</h1>
     <div class="card">
         <h2>Worker Info</h2>
         <div class="info">
@@ -4050,6 +4051,23 @@ async def api_payout_addresses(request: Request) -> dict[str, Any]:
     return {"addresses": rows}
 
 
+def _node_accounts(rows: list[dict[str, Any]]) -> None:
+    """A persistent, random source id per managed service copy on this worker."""
+    if not rows:
+        return
+    with contextlib.closing(sqlite3.connect(_WORKER_ID_FILE.with_name(".node-accounts.db"))) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS accounts(
+            slug TEXT, instance INTEGER, account_id TEXT NOT NULL, PRIMARY KEY(slug,instance))""")
+        for row in rows:
+            if row.get("error") or not row.get("node"):
+                continue
+            key = (row["slug"], row["instance"])
+            db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (*key, str(uuid.uuid4())))
+            row["account_id"] = db.execute(
+                "SELECT account_id FROM accounts WHERE slug=? AND instance=?", key
+            ).fetchone()[0]
+
+
 @app.get("/api/node-earnings")
 async def api_node_earnings(request: Request) -> dict[str, Any]:
     """Earnings figures a node on this worker reports about itself (issue #488).
@@ -4062,6 +4080,9 @@ async def api_node_earnings(request: Request) -> dict[str, Any]:
         return {"nodes": []}
     try:
         rows = await asyncio.to_thread(node_read.read_all, _catalog_get_services())
+        await asyncio.to_thread(_node_accounts, rows)
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="Node account storage unavailable") from None
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     return {"nodes": rows}

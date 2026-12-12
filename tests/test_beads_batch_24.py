@@ -43,6 +43,7 @@ DOCUMENTED_COLLECTOR_KEYS = {
     "quiet_days",
     "node_read",
     "accrual",
+    "account_setting_optional",
 }
 
 
@@ -112,7 +113,15 @@ class TestNoServiceHidesGuidanceInAFieldNothingReads:
         # silently pushed the last key out each time the block grew.
         following = re.search(r"^# [a-z_]+:", schema[start + 1 :], re.M)
         block = schema[start : start + 1 + following.start()] if following else schema[start:]
-        for key in ("type", "notes", "credential_hint", "per_node_earnings", "quiet_days", "accrual"):
+        for key in (
+            "type",
+            "notes",
+            "credential_hint",
+            "per_node_earnings",
+            "quiet_days",
+            "accrual",
+            "account_setting_optional",
+        ):
             assert f"#   {key}:" in block, f"{key} is in the allowlist but not documented in _schema.yml"
 
     def test_the_documented_field_is_actually_used(self):

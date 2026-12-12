@@ -11,7 +11,7 @@ runc) or under gVisor.
 
 | Layer | What it guards | Default | What it costs |
 |---|---|---|---|
-| Socket proxy | Docker on the host, from the worker: no privileged containers, no host folders, only CashPilot's own containers | On in the shipped compose files | Nothing |
+| Socket proxy | Docker on the host, from the worker: no privileged containers, no host folders, only CashPilotClub's own containers | On in the shipped compose files | Nothing |
 | LAN fence | Your LAN, this host, your tailnet and cloud metadata, from each earner | On for new installs. An upgraded install turns it on with one click on the Fleet page | Nothing |
 | gVisor | The host's kernel, from an earner that escapes its container | Off. You install it and choose it per earner | Throughput close to Standard, and about six times the CPU for the same traffic ([measured](home-network-security.md#what-it-costs)) |
 | Secure VM | The host's kernel, files and passwords, your LAN and your tailnet | One command from the Fleet page, on a Linux host with KVM: [The Secure VM on Linux](secure-vm.md) | 580 to 810 MB of RAM and 1.6 GB of disk |
@@ -23,14 +23,14 @@ earners as they are.
 
 The worker never holds the raw Docker socket in the shipped compose files. It
 talks to a proxy that refuses privileged containers, binds of `/` and of the
-socket, and anything without CashPilot's owner label
+socket, and anything without CashPilotClub's owner label
 ([security defaults](security-defaults.md)). The Fleet page shows **Socket
 proxy: off** for a worker that holds the raw socket, as the TrueNAS listing and
 an Unraid worker installed before the proxy template still do.
 
 ## The LAN fence
 
-An earner on CashPilot's own network, `cashpilot-isolated`, sits behind
+An earner on CashPilotClub's own network, `cashpilot-isolated`, sits behind
 firewall rules that let it reach the internet and nothing else
 ([network isolation](isolation.md)). The fence covers only the earners on that
 network. On an upgraded install, an earner that was stopped when you turned
@@ -54,7 +54,7 @@ gives you one command to run on the host.
    `/etc/docker/daemon.json` after a backup. Docker reloads its settings, so your
    running containers keep running. If the reload does not pick the runtimes
    up, the helper asks you again before it restarts Docker, and says that a
-   restart stops every container on the host, CashPilot's and any others.
+   restart stops every container on the host, CashPilotClub's and any others.
 2. **Check.** Press **Check gVisor**. The worker starts a short probe under each
    gVisor runtime, on the earners' network. Green needs gVisor's own kernel and a
    working name lookup. Red says which one failed.

@@ -141,7 +141,7 @@ docker:
     --user $(id -u):$(id -g)
     --mount type=bind,source="<IDENTITY_DIR>",destination=/app/identity
     --mount type=bind,source="<STORAGE_DIR>",destination=/app/config
-    --name storagenode storjlabs/storagenode:latest
+    --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb
   notes: >
     Image is storjlabs/storagenode (not storj/storagenode).
     A one-time setup step (SETUP=true) must be run before deploying the main container.
@@ -187,6 +187,8 @@ platforms: [docker, windows, linux]
 
 collector:
   type: api
+  # The built-in local dashboard URL also identifies a collection stream.
+  account_setting_optional: true
   # Days the balance can stand still while this works normally.
   # A new node is vetted by each satellite for about a month before it is
   # given much data, so a month of a still balance is normal at the start.

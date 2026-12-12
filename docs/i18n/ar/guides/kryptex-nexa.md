@@ -1,5 +1,5 @@
 ---
-source_hash: b5f0580df069
+source_hash: 81a67329abcc
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[تحقق من الأسهم المقبولة في صفحة المجمّع.](https://pool.kryptex.com/nexa)
+تحقّق من الأسهم المقبولة في إحصاءات Kryptex Pool الخاصة باسم مستخدم التعدين لديك.
 
 - رسوم برنامج التعدين 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - رسوم مجمّع Kryptex 3% (PPS+). الحد الأدنى للدفع بالعملة الأصلية 20000 NEXA.

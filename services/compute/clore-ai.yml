@@ -50,7 +50,7 @@ earnings:
   monthly_high: 490
   currency: USD
   per: "GPU"
-  notes: "Paid only for rented minutes, at the price you set. The top of the range, $490, is Clore's own ceiling for one RTX 4090 listed by the minute ('up to ~$490/month'); smaller cards earn less and an idle card earns nothing. Clore keeps 5% (on-demand) or 1.25% (spot) of each rental, plus 15% when the renter pays in BTC, USDT or USDC instead of CLORE."
+  notes: "Paid only for rented minutes, at the price you set. The top of the range is Clore's own ceiling for one RTX 4090 listed by the minute; smaller cards earn less and an idle card earns nothing. Clore keeps 5% (on-demand) or 1.25% (spot) of each rental, plus 15% when the renter pays in BTC, USDT or USDC instead of CLORE."
 
 cashout:
   method: redirect
@@ -134,11 +134,10 @@ rating:
     kind: terms
     source: https://docs.clore.ai/for-hosts/host-fees
     checked_on: "2026-11-27"
-  - text: A host is paid only for rented minutes, and Clore's figure for an RTX 4090 is a ceiling ("up
-      to ~$490/month") for a single card.
+  - text: A host is paid only for rented minutes, and the earnings Clore quotes for an RTX 4090 are a
+      ceiling for a single card.
     criterion: earnings_realism
     kind: terms
-    source: https://clore.ai/host-4090.html
     checked_on: "2026-11-27"
   - text: Basic use needs no KYC, but Clore may ask for identity verification for large withdrawals or
       compliance cases.

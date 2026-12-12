@@ -461,7 +461,7 @@ class TestAnOlderWorker:
             result, sent = _deploy(dict(ENV), features=self.FEATURES, wallet_seed={"mode": "generate"})
         assert isinstance(result, HTTPException) and result.status_code == 409
         assert "too old" not in str(result.detail)
-        assert "CashPilot Desktop" in str(result.detail)
+        assert "CashPilotClub Desktop" in str(result.detail)
         assert sent == []
 
     def test_a_running_deployment_keeps_working_the_old_way(self, db):

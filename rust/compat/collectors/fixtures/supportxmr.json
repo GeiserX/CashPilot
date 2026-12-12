@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "slug": "supportxmr",
+  "source": "web",
+  "currency": "XMR",
+  "arguments": {
+    "address": "4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats",
+          "status": 200,
+          "json": {
+            "amtDue": 2633849853,
+            "amtPaid": 678,
+            "lastHash": 1799999999,
+            "totalHashes": 9
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0.002633849853
+      }
+    },
+    {
+      "id": "one-piconero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats",
+          "status": 200,
+          "json": {
+            "amtDue": 1,
+            "amtPaid": 0,
+            "lastHash": 1799900000,
+            "totalHashes": 1
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1e-12,
+        "warning": true
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats",
+          "status": 200,
+          "json": {
+            "amtDue": 0,
+            "amtPaid": 9,
+            "lastHash": 1799999999,
+            "totalHashes": 1
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "unseen",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats",
+          "status": 200,
+          "json": {
+            "amtDue": 0,
+            "amtPaid": 0,
+            "lastHash": 0,
+            "totalHashes": 0,
+            "txnCount": 1
+          }
+        }
+      ],
+      "expected": {
+        "state": "unknown",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "missing-history",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats",
+          "status": 200,
+          "json": {
+            "amtDue": 0,
+            "amtPaid": 0,
+            "lastHash": 0
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ],
+  "now_unix": 1800000000
+}

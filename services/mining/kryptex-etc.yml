@@ -122,12 +122,9 @@ earnings:
   currency: USD
   per: GPU
   notes: >-
-    Our estimate, not a Kryptex figure, before electricity. On 2026-12-09 the
-    ETC network ran at about 151 TH/s, a block paid 1.6384 ETC about every
-    13.75 seconds, and ETC traded at about $4.66. A 60 MH/s card then earns
-    about 0.004 ETC a day, about $0.02, or about $0.57 in 30 days, before the
-    1% pool fee and the 0.65% miner fee. Earnings scale with hashrate, so $1 a
-    month needs about 100 MH/s. Kryptex says GPU mining of ETC is useless
+    Earnings before electricity costs scale with hashrate and vary with
+    the ETC price and network difficulty. The 1% pool fee and the 0.65%
+    miner fee come off them. Kryptex says GPU mining of ETC is useless
     because of the network's high difficulty. Electricity will usually cost
     more than the coins earned.
 
@@ -199,10 +196,9 @@ rating:
       email confirmation.
     support: Kryptex Pool offers direct support. It answered our message the same day.
     earnings_realism: Kryptex does not oversell GPU mining of ETC; its own ETC guide calls it useless.
-      Our estimate from the network hashrate, block reward and price on 2026-12-09 is about $0.02 a day
-      for a 60 MH/s card before electricity, so earnings are small for most.
+      At the network's high difficulty, earnings before electricity are small for most cards.
     longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
-      Its terms name only Kryptex.com.
+      Its terms identify the operator only by its website domain.
   cons:
   - text: Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's
       high difficulty.
@@ -223,7 +219,7 @@ rating:
   - text: Kryptex keeps 1% of Ethereum Classic rewards as its pool fee.
     criterion: payout_terms
     kind: terms
-    source: https://pool.kryptex.com/en/etc
+    source: https://pool.kryptex.com/articles/about-pool-en
     checked_on: "2026-12-09"
   - text: SRBMiner-Multi keeps 0.65% of hashing time on Ethereum Classic as its miner fee.
     criterion: payout_terms
@@ -250,7 +246,6 @@ rating:
       Pool.
     criterion: traffic_transparency
     kind: terms
-    source: https://pool.kryptex.com/en/etc
     checked_on: "2026-12-09"
   - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
     criterion: identity_checks

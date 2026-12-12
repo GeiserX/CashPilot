@@ -127,7 +127,7 @@ class TestAGoneCopyIsAnAlert:
         alerts.run(workers, age=PAST_GRACE)
         alerts.run(workers)
         assert list(alerts.rows) == ["cashpilot-earnfm-p3@1"]
-        assert alerts.titles == ["CashPilot: cashpilot-earnfm-p3 is gone from alpha"]
+        assert alerts.titles == ["CashPilotClub: cashpilot-earnfm-p3 is gone from alpha"]
         assert "alpha" in alerts.rows["cashpilot-earnfm-p3@1"] and "home socks" in alerts.rows["cashpilot-earnfm-p3@1"]
 
     def test_it_reaches_the_bell_without_a_credential_button_kind(self):
@@ -145,7 +145,7 @@ class TestAGoneCopyIsAnAlert:
     def test_a_crashed_copy_beside_a_running_tunnel_alerts(self):
         alerts = _Alerts([_copy("earnfm")])
         _past_grace(alerts, [_worker([_entry("earnfm", status="exited")])])
-        assert alerts.titles == ["CashPilot: cashpilot-earnfm-p3 has stopped running"]
+        assert alerts.titles == ["CashPilotClub: cashpilot-earnfm-p3 has stopped running"]
 
     def test_a_fresh_copy_gets_the_whole_grace_from_its_record(self):
         just_now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
@@ -175,12 +175,12 @@ class TestOneAlertPerTunnel:
         message = alerts.rows["cashpilot-tunnel-p3@1"]
         for slug in ("earnfm", "honeygain", "repocket"):
             assert f"cashpilot-{slug}-p3" in message
-        assert alerts.titles == ["CashPilot: cashpilot-tunnel-p3 is gone from alpha"]
+        assert alerts.titles == ["CashPilotClub: cashpilot-tunnel-p3 is gone from alpha"]
 
     def test_a_stopped_tunnel_with_copies_that_should_run_alerts(self):
         alerts = _Alerts([_copy("earnfm")])
         _past_grace(alerts, [_worker([_entry("earnfm", status="exited", tunnel="exited")])])
-        assert alerts.titles == ["CashPilot: cashpilot-tunnel-p3 has stopped running"]
+        assert alerts.titles == ["CashPilotClub: cashpilot-tunnel-p3 has stopped running"]
 
 
 def test_a_recovery_notification_includes_the_reason_from_the_worker():
@@ -217,7 +217,7 @@ class TestAStuckTunnelChangeSaysSo:
         entries = [_stuck(_entry("earnfm")), _stuck(_entry("honeygain")), _entry("repocket")]
         _past_grace(alerts, [_worker(entries)])
         assert list(alerts.rows) == ["cashpilot-tunnel-p3-next@1"]
-        assert alerts.titles == ["CashPilot: the tunnel change of home socks on alpha is stuck"]
+        assert alerts.titles == ["CashPilotClub: the tunnel change of home socks on alpha is stuck"]
         message = alerts.rows["cashpilot-tunnel-p3-next@1"]
         assert "2 h 0 min" in message and "could not start" in message
         assert "cashpilot-earnfm-p3, cashpilot-honeygain-p3" in message and "repocket" not in message
@@ -262,7 +262,7 @@ class TestAStuckTunnelChangeSaysSo:
         old = _stuck(_entry("earnfm"))
         del old["tunnel_change"]
         _past_grace(alerts, [_worker([old])])
-        assert alerts.titles == ["CashPilot: cashpilot-tunnel-p3 is gone from alpha"]
+        assert alerts.titles == ["CashPilotClub: cashpilot-tunnel-p3 is gone from alpha"]
 
 
 class TestNothingCashPilotDidOnPurpose:
@@ -523,7 +523,7 @@ class TestACapStartThatNeedsApprovalSaysSo:
         alerts = _Alerts([_copy("earnfm", stopped_by_cap=1)])
         _past_grace(alerts, [_worker([_entry("earnfm", status="exited", tunnel="exited", held=True)])])
         assert list(alerts.rows) == ["cashpilot-earnfm-p3@1"]
-        assert alerts.titles == ["CashPilot: Earn.fm on alpha needs your approval to start"]
+        assert alerts.titles == ["CashPilotClub: Earn.fm on alpha needs your approval to start"]
         assert "Proxies on the Fleet page" in alerts.rows["cashpilot-earnfm-p3@1"]
         # Once a start goes through, or the owner decides, the alert clears.
         main._proxy_start_needs_approval.clear()

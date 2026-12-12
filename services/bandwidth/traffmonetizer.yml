@@ -35,7 +35,7 @@ docker:
       label: "Token"
       required: true
       secret: true
-      description: "Log in at <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, press F12 → Application → Local Storage → click <code>https://app.traffmonetizer.io</code> → copy the <code>authToken</code> value (about 54 characters, digits, a <code>|</code>, then letters and digits)"
+      description: "Sign in to your Traffmonetizer dashboard, press F12 → Application → Local Storage → click the Traffmonetizer site entry → copy the <code>authToken</code> value (about 54 characters, digits, a <code>|</code>, then letters and digits)"
     - key: TRAFFMONETIZER_DEVICE_NAME
       identifier: true
       label: "Device name"
@@ -112,7 +112,7 @@ platforms: [docker, windows, macos, android]
 collector:
   type: api
   notes: "reCAPTCHA blocks programmatic login. Token extracted from browser Local Storage at app.traffmonetizer.io (same as deployment token)."
-  credential_hint: "Log in at <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, press F12 → Application → Local Storage → <b>authToken</b> value (about 54 characters, digits, a <code>|</code>, then letters and digits)."
+  credential_hint: "Sign in to your Traffmonetizer dashboard, press F12 → Application → Local Storage → <b>authToken</b> value (about 54 characters, digits, a <code>|</code>, then letters and digits)."
 
 payout:
   model: internal
@@ -183,8 +183,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml
     checked_on: "2026-11-04"
-  - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a day
-      across four devices, or almost two years to reach $10.
+  - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, one of them across four
+      devices.
     criterion: earnings_realism
     kind: user_reports
     source: https://www.trustpilot.com/review/traffmonetizer.com
@@ -227,7 +227,6 @@ rating:
       Its compliance team approves destinations before routing traffic.
     criterion: traffic_transparency
     kind: terms
-    source: https://traffmonetizer.io/
     checked_on: "2026-12-03"
 
 # No recurring reward to claim (services/_schema.yml daily_reward).

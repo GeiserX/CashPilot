@@ -1,0 +1,375 @@
+//! Offline interpretation of unpaid mining pool balances.
+
+use crate::{ErrorKind, Input, Output, Response, number};
+use serde_json::Value;
+use std::borrow::Cow;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn parse(slug: &str, input: &Input) -> Output {
+    let address = input.arguments["address"]
+        .as_str()
+        .unwrap_or_default()
+        .trim();
+    match slug {
+        "2miners-etc" => two_miners(input, address),
+        "herominers-kas" => hero_miners(input, address),
+        "ocean" => ocean(input, address),
+        "supportxmr" => support_xmr(input, address),
+        "unmineable" => unmineable(input, address),
+        _ => failure(ErrorKind::Shape, "Unrecognized mining pool."),
+    }
+}
+
+fn failure(kind: ErrorKind, message: impl Into<String>) -> Output {
+    Output {
+        error: message.into(),
+        ..Output::error(kind)
+    }
+}
+
+fn json_body(response: &Response) -> Option<Cow<'_, Value>> {
+    match &response.text {
+        Some(text) => serde_json::from_str(text).ok().map(Cow::Owned),
+        None => Some(Cow::Borrowed(&response.json)),
+    }
+}
+
+// Public endpoint denials are transient only for 2Miners and HeroMiners.
+// unMineable has its own ordering, including a special case for 429.
+fn pool_http_error(pool: &str, status: u16, denied: ErrorKind) -> Option<Output> {
+    let message = || format!("{pool} returned HTTP {status}.");
+    match status {
+        200..=299 => None,
+        401 | 403 => Some(failure(denied, message())),
+        500.. => Some(failure(ErrorKind::Transient, message())),
+        _ => Some(Output::unclassified(message())),
+    }
+}
+
+fn base58(text: &str) -> bool {
+    text.bytes()
+        .all(|c| c.is_ascii_alphanumeric() && !matches!(c, b'0' | b'O' | b'I' | b'l'))
+}
+
+fn bech32(text: &str) -> bool {
+    text.bytes()
+        .all(|c| b"qpzry9x8gf2tvdw0s3jn54khce6mua7l".contains(&c))
+}
+
+// Scale the exact integer before rounding to f64, including above 2^53.
+fn from_units(units: u128, places: u8) -> f64 {
+    format!("{units}e-{places}")
+        .parse()
+        .expect("unsigned decimal units")
+}
+
+fn stale(input: &Input, last_share: f64) -> bool {
+    let now = input.now_unix.map_or_else(
+        || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64()
+        },
+        |now| now as f64,
+    );
+    last_share > 0.0 && now - last_share > 3600.0
+}
+
+fn two_miners(input: &Input, address: &str) -> Output {
+    if !address
+        .strip_prefix("0x")
+        .is_some_and(|s| s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return failure(
+            ErrorKind::Auth,
+            "Enter the ETC payout address your miner uses on 2Miners.",
+        );
+    }
+    let response = input.get(&format!("/api/accounts/{address}"));
+    if response.status == 404 {
+        return Output::unknown();
+    }
+    if let Some(error) = pool_http_error("2Miners", response.status, ErrorKind::Transient) {
+        return error;
+    }
+    let Some(payload) = json_body(response) else {
+        return Output::error(ErrorKind::Shape);
+    };
+    let stats = &payload["stats"];
+    if payload.get("error").is_some() || !stats.is_object() {
+        return failure(ErrorKind::Shape, "2Miners did not return account stats.");
+    }
+    // Older replies mark unseen addresses with a zero timestamp, even without a balance.
+    let last_share = stats["lastShare"].as_u64();
+    if last_share == Some(0) {
+        return Output::unknown();
+    }
+    let (Some(balance), Some(last_share)) = (stats["balance"].as_u64(), last_share) else {
+        return failure(
+            ErrorKind::Shape,
+            "2Miners did not return a valid unpaid balance or share time.",
+        );
+    };
+    Output {
+        warning: stale(input, last_share as f64),
+        ..Output::reading(from_units(balance.into(), 9))
+    }
+}
+
+fn hero_units(value: &Value) -> Option<u128> {
+    let digits = value.as_str()?;
+    if !(1..=20).contains(&digits.len()) || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+fn hero_miners(input: &Input, address: &str) -> Output {
+    const INVALID: &str = "Enter the full KAS payout address your miner uses on HeroMiners.";
+    if !address
+        .strip_prefix("kaspa:")
+        .is_some_and(|s| matches!(s.len(), 61 | 63) && bech32(s))
+    {
+        return failure(ErrorKind::Auth, INVALID);
+    }
+    let response = input.get("/api/stats_address");
+    if let Some(error) = pool_http_error("HeroMiners", response.status, ErrorKind::Transient) {
+        return error;
+    }
+    let Some(payload) = json_body(response) else {
+        return Output::error(ErrorKind::Shape);
+    };
+    if let Some(error) = payload.get("error") {
+        return match error.as_str() {
+            Some("Not found") => Output::unknown(),
+            Some("Invalid address") => failure(ErrorKind::Auth, INVALID),
+            _ => failure(
+                ErrorKind::Shape,
+                "HeroMiners did not return a valid unpaid balance.",
+            ),
+        };
+    }
+    let stats = &payload["stats"];
+    let Some(balance) = hero_units(&stats["balance"]) else {
+        return failure(
+            ErrorKind::Shape,
+            "HeroMiners did not return a valid unpaid balance.",
+        );
+    };
+    Output {
+        warning: hero_units(&stats["lastShare"]).is_some_and(|t| stale(input, t as f64)),
+        ..Output::reading(from_units(balance, 8))
+    }
+}
+
+fn ocean_address(address: &str) -> Option<String> {
+    if address
+        .get(..3)
+        .is_some_and(|s| s.eq_ignore_ascii_case("bc1"))
+    {
+        let lower = address.to_ascii_lowercase();
+        let suffix = &lower[3..];
+        return ((11..=71).contains(&suffix.len()) && bech32(suffix)).then_some(lower);
+    }
+    ((26..=35).contains(&address.len()) && address.starts_with(['1', '3']) && base58(address))
+        .then(|| address.to_owned())
+}
+
+fn has_error(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+// Python compares the original decimal before conversion. A nonzero
+// negative mantissa can underflow to -0.0, which compares equal to zero.
+fn nonnegative_decimal(value: &Value) -> Option<f64> {
+    if let Some(rest) = value.as_str().and_then(|s| s.trim().strip_prefix('-')) {
+        let mantissa = rest.split(['e', 'E']).next()?;
+        if mantissa.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+            return None;
+        }
+    }
+    number(value).filter(|&n| n >= 0.0)
+}
+
+fn ocean(input: &Input, address: &str) -> Output {
+    let Some(address) = ocean_address(address) else {
+        return failure(
+            ErrorKind::Auth,
+            "This is not a Bitcoin address, so it was not sent to OCEAN.",
+        );
+    };
+    let response = input.get(&format!("/v1/statsnap/{address}"));
+    if let Some(error) = pool_http_error("OCEAN", response.status, ErrorKind::Auth) {
+        return error;
+    }
+    let Some(payload) = json_body(response) else {
+        return Output::unclassified("JSONDecodeError: invalid OCEAN response");
+    };
+    let error = &payload["error"];
+    if has_error(error) {
+        if error
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("no such user")
+        {
+            return Output::unknown();
+        }
+        return failure(ErrorKind::Shape, "OCEAN answered with an error.");
+    }
+
+    let result = &payload["result"];
+    let Some(unpaid) = nonnegative_decimal(&result["unpaid"]) else {
+        return failure(ErrorKind::Shape, "OCEAN's answer has no unpaid balance.");
+    };
+    // "lastest" is the API's spelling.
+    let old_shares = number(&result["lastest_share_ts"]).is_some_and(|t| stale(input, t));
+    let every_block =
+        unpaid == 0.0 && number(&result["estimated_payout_next_block"]).is_some_and(|n| n > 0.0);
+    Output {
+        payout_address: Some(address),
+        hashrate: number(&result["hashrate_300s"]).filter(|&n| n >= 0.0),
+        warning: old_shares || every_block,
+        ..Output::reading(unpaid)
+    }
+}
+
+fn support_xmr(input: &Input, address: &str) -> Output {
+    let standard = address.len() == 95 && address.starts_with(['4', '8']);
+    let integrated = address.len() == 106 && address.starts_with('4');
+    if !(standard || integrated) || !base58(address) {
+        return failure(
+            ErrorKind::Auth,
+            "This is not a Monero address, so it was not sent to SupportXMR.",
+        );
+    }
+    let response = input.get(&format!("/api/miner/{address}/stats"));
+    if let Some(error) = pool_http_error("SupportXMR", response.status, ErrorKind::Auth) {
+        return error;
+    }
+    let Some(stats) = json_body(response) else {
+        return Output::unclassified("JSONDecodeError: invalid SupportXMR response");
+    };
+    // txnCount does not establish whether this address has ever mined.
+    let [Some(due), Some(paid), Some(last_hash), Some(total)] =
+        ["amtDue", "amtPaid", "lastHash", "totalHashes"].map(|key| stats[key].as_u64())
+    else {
+        return failure(
+            ErrorKind::Shape,
+            "SupportXMR's answer has missing or invalid balance or mining history fields.",
+        );
+    };
+    if due == 0 && paid == 0 && last_hash == 0 && total == 0 {
+        return Output::unknown();
+    }
+    Output {
+        warning: stale(input, last_hash as f64),
+        ..Output::reading(from_units(due.into(), 12))
+    }
+}
+
+fn unmineable(input: &Input, address: &str) -> Output {
+    let coin = input.arguments["coin"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase();
+    if !(2..=10).contains(&coin.len()) || !coin.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return failure(
+            ErrorKind::Auth,
+            "Enter the ticker of the coin unMineable pays you.",
+        );
+    }
+    if !(20..=128).contains(&address.len()) || !address.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return failure(
+            ErrorKind::Auth,
+            format!("Enter the {coin} payout address your miner uses on unMineable."),
+        );
+    }
+
+    let response = input.get(&format!("/v4/address/{address}"));
+    let status = response.status;
+    if matches!(status, 401 | 403 | 429 | 500..) {
+        return failure(
+            ErrorKind::Transient,
+            format!("unMineable returned HTTP {status}."),
+        );
+    }
+    let payload = json_body(response).unwrap_or_default();
+    let success = payload["success"].as_bool();
+    if success == Some(false) {
+        let message = payload["msg"].as_str().unwrap_or_default();
+        if message.starts_with("Invalid address") {
+            return failure(
+                ErrorKind::Auth,
+                format!("unMineable does not accept this address for {coin}."),
+            );
+        }
+        if message.starts_with("Invalid or missing coin") {
+            return failure(
+                ErrorKind::Auth,
+                format!("unMineable does not list the coin {coin}."),
+            );
+        }
+    }
+    if status >= 400 {
+        return Output::unclassified(format!("unMineable returned HTTP {status}."));
+    }
+    let data = &payload["data"];
+    if success != Some(true) || !data.is_object() {
+        return failure(ErrorKind::Shape, "unMineable did not return address stats.");
+    }
+    match data["fresh"].as_bool() {
+        Some(true) => return Output::unknown(),
+        Some(false) => {}
+        None => return Output::error(ErrorKind::Shape),
+    }
+    let amount = |v: &Value| {
+        v.as_str()?;
+        nonnegative_decimal(v)
+    };
+    let (Some(balance), Some(threshold)) = (
+        amount(&data["balance"]),
+        amount(&data["payment_threshold"]).filter(|&n| n > 0.0),
+    ) else {
+        return failure(
+            ErrorKind::Shape,
+            "unMineable did not return a valid balance and payment threshold.",
+        );
+    };
+    let flags = &data["err_flags"];
+    Output {
+        payout_threshold: Some(threshold),
+        warning: [
+            "payment_error",
+            "missing_memo",
+            "not_activated",
+            "restricted",
+        ]
+        .into_iter()
+        .any(|key| flags[key].as_bool() == Some(true)),
+        ..Output::reading(balance)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_decimal_sign_before_underflow() {
+        for value in ["-1e-400", " -0.1E-500 ", "-1", "-NaN"] {
+            assert_eq!(nonnegative_decimal(&Value::from(value)), None);
+        }
+        for value in ["-0", "-0.00E-400", "1e-400"] {
+            assert_eq!(nonnegative_decimal(&Value::from(value)), Some(0.0));
+        }
+    }
+}

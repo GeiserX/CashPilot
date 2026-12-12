@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [proxybase.org](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO)
+> **Website:** [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 >
@@ -49,13 +49,13 @@ Sign up at [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS
 
 ### 2. Get your Access Token
 
-After signing up and verifying your email, open your [dashboard](https://peer.proxybase.org/dashboard) and copy your **Access Token**. It is shown in the Docker command on the setup page and looks like a short alphanumeric string.
+After signing up and verifying your email, open your ProxyBase dashboard and copy your **Access Token**. It is shown in the Docker command on the setup page and looks like a short alphanumeric string.
 
 ### 3. Deploy with CashPilot
 
 In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyBase** row, or click **+ Add service** in the top bar and pick it there. Enter your Access Token and a device name (no spaces), then click **Deploy ProxyBase**.
 
-> **Upgrading from an older CashPilot?** ProxyBase moved to a new client image and replaced its credentials: the old `USER_ID`/`DEVICE_NAME` values are retired and cannot be reused. Generate a fresh **Access Token** in your [dashboard](https://peer.proxybase.org/dashboard), then re-deploy ProxyBase from the catalog with it (plus a Device Name); existing containers built on the old image have stopped earning.
+> **Upgrading from an older CashPilot?** ProxyBase moved to a new client image and replaced its credentials: the old `USER_ID`/`DEVICE_NAME` values are retired and cannot be reused. Generate a fresh **Access Token** in your ProxyBase dashboard, then re-deploy ProxyBase from the catalog with it (plus a Device Name); existing containers built on the old image have stopped earning.
 
 ## Docker Configuration
 
@@ -75,7 +75,7 @@ In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyBase**
 
 If ProxyBase was deployed before the migration to the new client, the container is still running ProxyBase's **retired** image: it looks healthy in the dashboard but no longer earns, because the old backend was shut down. The dashboard cannot tell the retired client from the current one.
 
-Fix: **Remove** the ProxyBase service, then **Deploy** it again from the catalog and paste a fresh **Access Token** from [your dashboard](https://peer.proxybase.org/dashboard). The redeploy pulls the current `ghcr.io/proxybaseorg/peer-cli` image.
+Fix: **Remove** the ProxyBase service, then **Deploy** it again from the catalog and paste a fresh **Access Token** from your ProxyBase dashboard. The redeploy pulls the current `ghcr.io/proxybaseorg/peer-cli` image.
 
 ### Logs repeat `Failed to connect to <ip>:2931, retrying in 5 seconds.`
 

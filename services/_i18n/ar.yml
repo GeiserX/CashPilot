@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "منخفض في وضع BEACON فقط (اتصالات صادرة فقط، دون منافذ واردة). يفتح وضع RELAY المنافذ 53 و80 و443 و2268 ويقدّم حركة CDN، لذلك يرفضه CashPilot."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "سجّل كل BEACON في app.blockcast.network باستخدام Hardware ID وChallenge Key اللذين يطبعهما `blockcastd init`. تبدأ النقاط بعد 24 ساعة من الاتصال."
-  source: "51c8a4248e24"
+  text: "سجّل كل BEACON في https://app.blockcast.network/?referral-code=GQ5pYd باستخدام Hardware ID وChallenge Key اللذين يطبعهما `blockcastd init`. تبدأ النقاط بعد 24 ساعة من الاتصال."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "تذكر وثائق BEACON أن المكافآت قادمة قريبًا، ولا تقدّم أي طريقة للسحب ولا جدولًا زمنيًا له."
   source: "72e4c2cc9d27"
@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "تنشر Blockcast صورة حاوية Docker وملف Compose لعقدة BEACON الخاصة بها."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal والعملات المشفرة. لا توجد صورة حاوية Docker رسمية؛ تطبيق سطح المكتب لنظام Windows وتطبيق Android هما العميلان. الخدمة موجودة على bytebenefit.io -- فقد تُرك النطاق القديم bytebenefit.com وهو معروض الآن في سوق للنطاقات، ولهذا السبب وُسمت الخدمة هنا ذات مرة بأنها متوقفة.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal والعملات المشفرة. لا توجد صورة حاوية Docker رسمية؛ تطبيق سطح المكتب لنظام Windows وتطبيق Android هما العميلان.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "مشاركة عرض النطاق - دفعات عبر PayPal/العملات المشفرة، تطبيق سطح مكتب/Android"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "لا توجد صورة حاوية Docker. تطبيقات سطح المكتب لنظام Windows وAndroid فقط."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "تسمّي ByteBenefit شركة Saler Pte. Ltd. بوصفها الجهة المشغّلة لها."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "يتيح لك Bytelixir كسب دخل سلبي بمشاركة عرض النطاق غير المستخدم في اتصالك بالإنترنت. يدعم Windows وAndroid فقط — تنص الأسئلة الشائعة الرسمية على أنه لا توجد خطة لعميل Linux أو Docker، وأن iOS غير مدعوم، وأن macOS غير متاح. تعتمد الأرباح كثيرًا على الموقع. توجد لوحة تحكم على الويب في dash.bytelixir.com للمتابعة. لا توجد صورة حاوية Docker.\n"
-  source: "2ec58eb10494"
+  text: "يتيح لك Bytelixir كسب دخل سلبي بمشاركة عرض النطاق غير المستخدم في اتصالك بالإنترنت. يدعم Windows وAndroid فقط — تنص الأسئلة الشائعة الرسمية على أنه لا توجد خطة لعميل Linux أو Docker، وأن iOS غير مدعوم، وأن macOS غير متاح. تعتمد الأرباح كثيرًا على الموقع. تابع أرباحك في لوحة تحكم Bytelixir. لا توجد صورة حاوية Docker.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "مشاركة عرض النطاق - Windows وAndroid فقط"
   source: "071f817595d7"
@@ -317,17 +320,17 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "رمز XSRF"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "سجّل الدخول في <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>، واضغط F12 ← Application ← وسّع <b>Cookies</b> في الشريط الجانبي الأيسر ← انقر العنصر الفرعي <code>https://dash.bytelixir.com</code> ← في قائمة ملفات تعريف الارتباط على اليمين، ابحث عن <code>bytelixir_session</code> ← انسخ قيمته Value (رمز JWT طويل يبدأ بـ eyJ)"
-  source: "e555d739498a"
+  text: "سجّل الدخول في لوحة تحكم Bytelixir، واضغط F12 ← Application ← وسّع <b>Cookies</b> في الشريط الجانبي الأيسر ← انقر على إدخال موقع Bytelixir ← في قائمة ملفات تعريف الارتباط على اليمين، ابحث عن <code>bytelixir_session</code> ← انسخ قيمته Value (رمز JWT طويل يبدأ بـ eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "في المكان نفسه (Cookies ← <code>https://dash.bytelixir.com</code>) ← ابحث عن ملف تعريف الارتباط المسمى <code>remember_web_...</code> ← انسخ قيمته Value (اختياري، يطيل عمر الجلسة)"
-  source: "af3d0da7126a"
+  text: "في المكان نفسه (Cookies ← إدخال موقع Bytelixir) ← ابحث عن ملف تعريف الارتباط المسمى <code>remember_web_...</code> ← انسخ قيمته Value (اختياري، يطيل عمر الجلسة)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "في المكان نفسه ← ابحث عن <code>XSRF-TOKEN</code> ← انسخ قيمته Value (اختياري)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "تختلف الأرباح حسب الموقع ($2-50 شهريًا). لا توجد صورة حاوية Docker. يلزم تطبيق سطح المكتب أو تطبيق Android."
-  source: "9c8718533f05"
+  text: "تختلف الأرباح حسب الموقع. لا توجد صورة حاوية Docker. يلزم تطبيق سطح المكتب أو تطبيق Android."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "يحتفظ Bytelixir بالرصيد؛ ويُكتب عنوان المحفظة في كل طلب دفع، ولا يُحفظ أبدًا في الحاوية."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "سجّل الدخول في <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>مع تحديد Remember Me</b>، واضغط F12 ← Application ← وسّع <b>Cookies</b> في الشريط الجانبي الأيسر ← انقر <code>https://dash.bytelixir.com</code>، ثم انسخ ثلاث قيم: <b>bytelixir_session</b> و<b>remember_web_…</b> (الطويل الذي يبدأ بهذه البادئة) و<b>XSRF-TOKEN</b>. تنتهي صلاحية ملف تعريف الجلسة وحده بعد نحو ساعتين من نسخه، فيتوقف الجمع بعد ظهر اليوم نفسه؛ أما ملف remember_web فيدوم سنة، وهو ما يُبقي الجمع يعمل."
-  source: "5a3362c1c9fa"
+  text: "سجّل الدخول في لوحة تحكم Bytelixir <b>مع تحديد Remember Me</b>، واضغط F12 ← Application ← وسّع <b>Cookies</b> في الشريط الجانبي الأيسر ← انقر إدخال موقع Bytelixir، ثم انسخ ثلاث قيم: <b>bytelixir_session</b> و<b>remember_web_…</b> (الطويل الذي يبدأ بهذه البادئة) و<b>XSRF-TOKEN</b>. تنتهي صلاحية ملف تعريف الجلسة وحده بعد نحو ساعتين من نسخه، فيتوقف الجمع بعد ظهر اليوم نفسه؛ أما ملف remember_web فيدوم سنة، وهو ما يُبقي الجمع يعمل."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% من أرباحهم مدى الحياة"
   source: "04db04d249f2"
@@ -401,8 +404,8 @@ clore-ai.short_description:
   text: "سوق GPU - أجِّر وحدات NVIDIA GPU، والدفع بـ CLORE أو BTC أو عملات مستقرة بالدولار"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "لا يُدفع إلا عن الدقائق المؤجَّرة، بالسعر الذي تحدده. الحد الأعلى للنطاق، $490، هو السقف الذي تذكره Clore نفسها لبطاقة RTX 4090 واحدة معروضة بالدقيقة ('up to ~$490/month')؛ البطاقات الأصغر تكسب أقل، والبطاقة الخاملة لا تكسب شيئًا. تحتفظ Clore بنسبة 5% (عند الطلب) أو 1.25% (فوري) من كل تأجير، بالإضافة إلى 15% عندما يدفع المستأجر بـ BTC أو USDT أو USDC بدلًا من CLORE."
-  source: "d13b02266fce"
+  text: "لا يُدفع إلا عن الدقائق المؤجَّرة، بالسعر الذي تحدده. الحد الأعلى للنطاق هو السقف الذي تذكره Clore نفسها لبطاقة RTX 4090 واحدة معروضة بالدقيقة؛ البطاقات الأصغر تكسب أقل، والبطاقة الخاملة لا تكسب شيئًا. تحتفظ Clore بنسبة 5% (عند الطلب) أو 1.25% (فوري) من كل تأجير، بالإضافة إلى 15% عندما يدفع المستأجر بـ BTC أو USDT أو USDC بدلًا من CLORE."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -455,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "الدفعات بالعملات المشفرة فقط (CLORE أو BTC أو USDT أو USDC)، وتأخذ Clore نسبة إضافية قدرها 15% من التأجير الذي يدفعه المستأجر بـ BTC أو USDT أو USDC، ما لم يُقفل المضيف CLORE لخفضها."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "لا يُدفع للمضيف إلا عن الدقائق المؤجَّرة، والرقم الذي تذكره Clore لبطاقة RTX 4090 هو سقف (\"up to ~$490/month\") لبطاقة واحدة."
-  source: "7c9e0446e764"
+  text: "لا يُدفع للمضيف إلا عن الدقائق المؤجَّرة، والأرباح التي تذكرها Clore لبطاقة RTX 4090 هي سقف لبطاقة واحدة."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "لا يحتاج الاستخدام الأساسي إلى KYC، لكن قد تطلب Clore التحقق من الهوية لعمليات السحب الكبيرة أو في حالات الامتثال."
   source: "273c4f99bf2e"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "20% من المكافآت التي يكسبها من تحيلهم طوال مدة مشاركتهم، و10% من المكافآت التي يكسبها من يحيلونهم طوال مدة مشاركتهم، و5% من مكافآت مستوى الإحالة التالي. تقول DAWN إن هذه النسب قد تتغير."
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "لا تمنح شروط Dawn نقاط المدقّق أي مسار مضمون للاستبدال أو لتوزيع الرموز."
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "معرّف UUID للعقدة"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "معرّف عقدة EarnApp الخاصة بك: sdk-node- متبوعًا بـ 32 حرفًا ست عشريًا صغيرًا، كما يطبعه الأمر 'earnapp showid'. بعد النشر، اربطه مرة واحدة بفتح https://earnapp.com/r/ متبوعًا بهذا UUID وأنت مسجّل الدخول في EarnApp؛ العقدة غير المربوطة تكسب، لكن لا يصل شيء إلى رصيدك"
-  source: "8338c981f36e"
+  text: "معرّف العقدة كما يظهر في 'earnapp showid' (البادئة sdk-node- تليها 32 خانة سداسية عشرية بأحرف صغيرة). بعد النشر، سجّل الدخول إلى EarnApp وافتح عنوان ربط الجهاز من سجل الحاوية. إذا لم يظهر لك العنوان، فاطلب من مالك CashPilot ربط العقدة. تُضاف الأرباح إلى رصيدك بعد ربط العقدة."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "يفشل EarnApp مرارًا في الوصول إلى خوادمه ويعيد التشغيل، لذا يكسب القليل أو لا شيء. أعد تشغيل هذه النسخة؛ وإذا استمر ذلك، فتحقق من اتصال الإنترنت في هذا الجهاز."
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "يحتفظ EarnApp بالرصيد؛ ويُسترد عبر Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "سجّل الدخول في <a href='https://earnapp.com' target='_blank'>earnapp.com</a>، واضغط F12 ← Application ← Cookies، وانسخ قيمة <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "سجّل الدخول في لوحة تحكم EarnApp، واضغط F12 ← Application ← Cookies، وانسخ قيمة <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10% من أرباحهم مدى الحياة، تُدفع إضافةً إلى أرباحهم"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "مفتاح API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "سجّل الدخول في <a href=\"https://app.earn.fm\">app.earn.fm</a> ← انقر أيقونة ملفك الشخصي (أعلى اليمين) ← Account Settings ← انسخ API Key (بتنسيق UUID)"
-  source: "ffda6d89eec7"
+  text: "سجّل الدخول في لوحة تحكم Earn.fm ← انقر أيقونة ملفك الشخصي (أعلى اليمين) ← Account Settings ← انسخ API Key (بتنسيق UUID)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "منصة جديدة نسبيًا. تختلف الأرباح حسب الموقع وتوفر عرض النطاق."
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "يحتفظ Earn.fm بالرصيد؛ ويُسحب عند الطلب."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Earn.fm (نفس بيانات الدخول إلى <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Earn.fm."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% من أرباحهم مدى الحياة"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% مما يكسبه كل شخص تحيله، مدى الحياة، و5% مما يكسبه من يحيلهم؛ تدفعها eBesucher فوق أرباحهم"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "تتيح الشروط لـ eBesucher تجميد الأرباح أو استرداد الأرصدة المدفوعة إذا اكتشفت مخالفة للقواعد."
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "رمز الوصول"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "سجّل الدخول في <a href=\"https://app.grass.io\">app.grass.io</a>، واضغط F12 ← Application ← Local Storage ← انقر <code>https://app.grass.io</code> ← انسخ قيمة <code>token</code>"
-  source: "635dbccffc75"
+  text: "سجّل الدخول في لوحة تحكم Grass، واضغط F12 ← Application ← Local Storage ← انقر إدخال موقع Grass ← انسخ قيمة <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "تحدد نقاط Grass حصتك من المكافآت الدورية. اجمع النقاط باستخدام إضافة المتصفح أو التطبيق."
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "توزيع مجاني (airdrop) حسب الحقبة"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "تأتي المكافآت كتوزيعات دورية يُطالب بها في لوحة تحكم Grass. يُدفع توزيع Stage 2 (النشاط من أكتوبر 2024 إلى يونيو 2026) بعملة USDC: طالب به على app.grass.io/dashboard في موعد أقصاه 22 يناير 2027، أو قبل ذلك إذا طولب بكل الحصص أولًا. تحتفظ Grass بالمكافآت التي لم يُطالب بها."
-  source: "b46ff0a210b4"
+  text: "تأتي المكافآت كتوزيعات دورية يُطالب بها في لوحة تحكم Grass. يُدفع توزيع Stage 2 (النشاط من أكتوبر 2024 إلى يونيو 2026) بعملة USDC: طالب به على لوحة تحكم Grass في موعد أقصاه 22 يناير 2027، أو قبل ذلك إذا طولب بكل الحصص أولًا. تحتفظ Grass بالمكافآت التي لم يُطالب بها."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "تتراكم النقاط. طالب بمكافآت المرحلة الثانية بعملة USDC من لوحة تحكم Grass. كانت التوزيعات السابقة بعملة GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "سجّل الدخول في <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>، واضغط F12 ← Application ← Local Storage، وانسخ قيمة <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "سجّل الدخول في لوحة تحكم Grass، واضغط F12 ← Application ← Local Storage، وانسخ قيمة <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% من نقاط مدة التشغيل للإحالات المباشرة، و10% في المستوى الثاني، و5% في المستوى الثالث"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "تحتفظ Grass بكل حصة من Stage 2 لم يُطالب بها في موعد أقصاه 22 يناير 2027، وقد تُغلق النافذة قبل ذلك بمجرد المطالبة بكل الحصص."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "سجّل الدخول في app.grass.io بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على app.grass.io. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
-  source: "f8719e8c31fc"
+  text: "سجّل الدخول في لوحة تحكم Grass بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على app.grass.io. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "عرض النطاق لكشط الويب. تمرّر Grass طلبات كشط الويب العامة عبر اتصالك المنزلي لبناء مجموعات بيانات لتدريب الذكاء الاصطناعي."
   source: "da10595ee245"
@@ -917,8 +932,8 @@ grass.disclosure.account_rules:
   text: "عناوين IP المنزلية فقط؛ توزّع Grass المكافآت عبر توزيعات مجانية دورية قائمة على الحقب بدلًا من عمليات سحب مستمرة، وتنتهي صلاحية حصص Stage 2 التي لم يُطالب بها في 22 يناير 2027."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "لا تأتي المكافآت إلا عبر مواسم التوزيع المجاني. أفاد مشغّلو عقد قدامى بأن تقديرات الموسم 2 تراوحت بين بضعة دولارات وعشرات قليلة من الدولارات."
-  source: "ebf2e9c97963"
+  text: "لا تأتي المكافآت إلا عبر مواسم التوزيع المجاني. أفاد مشغّلو عقد قدامى بتقديرات صغيرة للموسم 2."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "أثار التوزيع المجاني الأول موجة انتقادات بسبب صغر المكافآت لكل نقطة، إذ توزعت على أكثر من مليوني مستخدم."
   source: "9ff2dd4985d5"
@@ -953,8 +968,8 @@ grass.rating.pros.3.text:
   text: "Grass OpCo Ltd. هي الكيان القانوني المذكور للتطبيق."
   source: "0d2d2e65c8ef"
 helium.description:
-  text: "Helium شبكة لاسلكية لامركزية راسخة. بدأت بنقاط اتصال LoRaWAN، وتوسعت الآن إلى 5G. تتطلب عتادًا مخصصًا ($500+). تكسب رموز HNT/MOBILE. انخفض العائد على الاستثمار كثيرًا - عادةً $4-8 شهريًا.\n"
-  source: "18a56f04dce4"
+  text: "Helium شبكة لاسلكية لامركزية راسخة. بدأت بنقاط اتصال LoRaWAN، وتوسعت الآن إلى 5G. تتطلب عتادًا مخصصًا ($500+). تكسب رموز HNT/MOBILE. انخفض العائد على الاستثمار كثيرًا.\n"
+  source: "debe31c5bac1"
 helium.short_description:
   text: "شبكة لاسلكية لامركزية - تتطلب عتادًا، رموز HNT"
   source: "d0736e0a0920"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "يحتفظ Honeygain بالرصيد؛ ويُسحب عند الطلب."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Honeygain (نفس بيانات <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Honeygain."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% في وضع Honeygain"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "مفتاح التسجيل"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "سجّل الدخول في <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (أكّد بريدك الإلكتروني أولًا)، واملأ <b>Enrollment keys</b> وانقر Create. يبدأ المفتاح بـ <code>ipk_</code> ولا يُعرض إلا مرة واحدة. يمكن لمفتاح واحد ربط عدة آلات؛ وتستهلك كل حاوية استخدامًا واحدًا من استخداماته. لا يُقرأ المفتاح إلا عند التشغيل الأول، وبعد ذلك تبقى جلسة تسجيل الدخول على وحدة التخزين (volume). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "أكّد بريدك الإلكتروني أولًا، ثم سجّل الدخول إلى لوحة تحكم IdlePay. افتح الأجهزة، واملأ <b>Enrollment keys</b> وانقر Create. يبدأ المفتاح بـ <code>ipk_</code> ولا يُعرض إلا مرة واحدة. يمكن لمفتاح واحد ربط عدة آلات؛ وتستهلك كل حاوية استخدامًا واحدًا من استخداماته. لا يُقرأ المفتاح إلا عند التشغيل الأول، وبعد ذلك تبقى جلسة تسجيل الدخول على وحدة التخزين (volume). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "أنشئ مفتاح تسجيل ضمن Devices في لوحة تحكم IdlePay. تحتاج كل آلة إلى وحدة تخزين (volume) خاصة بها: فنسخ وحدة تخزين إلى آلة أخرى يجعل رمز الجهاز نفسه يظهر من عنواني IP، وتصنّف IdlePay ذلك رمزًا مستنسخًا."
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "الرصيد تحتفظ به IdlePay؛ ويُسحب عند الطلب بعملة USDT. تُختار السلسلة لكل عملية سحب."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في IdlePay (نفسهما في <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). لا يدعم المُجمِّع تسجيل الدخول الثنائي العوامل."
-  source: "0ef07b797c83"
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في IdlePay. لا يدعم المُجمِّع تسجيل الدخول الثنائي العوامل."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% مما يكسبه المُحال، تدفعها IdlePay إضافةً إلى أرباحه، دون تاريخ انتهاء، بمجرد أن يكسب 3 مُحالين $1 لكل منهم"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "لا شيء إضافي؛ ولا تُنقص المكافأة أبدًا ما يكسبه المُحال"
-  source: "b6b6374e2363"
+  text: "لا توجد مكافأة تسجيل؛ حصة المُحيل لا تنقص أبدًا مما يكسبه الشخص المُحال"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "تقبل IdlePay عناوين مراكز البيانات وVPS بسعر $0.05/GB، أي نصف السعر المنزلي، ومع حركة مرور أقل. وتحظر قواعدها تقديم عنوان مركز بيانات على أنه عنوان منزلي."
   source: "9eca7f46cada"
@@ -1256,8 +1271,8 @@ ionet.short_description:
   text: "شبكة GPU لامركزية للذكاء الاصطناعي - تتطلب NVIDIA GPU"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "تتطلب NVIDIA GPU بذاكرة VRAM لا تقل عن 8GB. تُذكر لبطاقة RTX 4090 أرباح بقيمة $500-1000 شهريًا (وهي على الأرجح أقل في الواقع)."
-  source: "758e456cefa1"
+  text: "تتطلب NVIDIA GPU بذاكرة VRAM لا تقل عن 8GB. الأرباح المُدّعاة لبطاقة RTX 4090 أعلى على الأرجح مما تكسبه في الواقع."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "حسب الحقبة (epoch)"
   source: "75743e03bad2"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "انتهت كل جلسة من آخر خمس جلسات VPN للعقدة الموجودة على ${WORKER_NAME} بعد نحو دقيقة دون نقل أي بيانات، لذا لا تكسب شيئًا وهي تبدو متصلة. السبب المرجح هو جهاز التوجيه أمام ${WORKER_NAME}: بمجرد أن تصل حزمة من الخارج إلى منفذ ما، يعيد كتابة منفذ المصدر لردود العقدة اللاحقة من ذلك المنفذ، وكل جلسة تبدأ بحزمة كهذه (فحص المنفذ الذي تجريه العقدة نفسها)، فيُسقط المشترون ردود العقدة. النطاق الأوسع للمنافذ لا يساعد. راجع الاختبار والحلول في الدليل: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports يزول هذا التنبيه بمجرد أن تنقل جلسة بيانات."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "الأرباح برموز MYST. عناوين IP المنزلية تكسب أكثر بكثير. واجهة الويب للعقدة على المنفذ 4449 للإدارة، وهي منشورة افتراضيًا على الجهاز الذي تعمل عليه فقط (127.0.0.1)؛ ومن جهاز آخر افتح نفق SSH أولًا (ssh -L 14449:127.0.0.1:4449 متبوعًا بعنوان جهاز العقدة، ثم تصفّح http://127.0.0.1:14449؛ المنفذ المحلي 14449 حتى لا يتعارض مع عقدة على جهازك أنت)، أو أضف عنوانًا إلى UI_ADDRESS (راجع WebUI address في دليل Mysterium). تُقبل VPS. يُنصح بشدة بإعادة توجيه منافذ UDP 23000-23029 (القيمة الافتراضية لـ UDP_PORTS) -- فبدونها تحصل العقد على حالة Strict NAT وتفشل كثير من جلسات VPN، ما يقلل الدخل كثيرًا. مهم: بعد أول تشغيل، اضبط محفظة المستفيد (التسوية) عبر واجهة الويب للعقدة أو سطر الأوامر لتطابق حسابك على mystnodes.com -- فهذا يربط الأرباح على السلسلة بلوحة التحكم السحابية."
-  source: "d969069dbae3"
+  text: "الأرباح برموز MYST. عناوين IP المنزلية تكسب أكثر بكثير. واجهة الويب للعقدة على المنفذ 4449 للإدارة، وهي منشورة افتراضيًا على الجهاز الذي تعمل عليه فقط (127.0.0.1)؛ ومن جهاز آخر افتح نفق SSH أولًا (ssh -L 14449:127.0.0.1:4449 متبوعًا بعنوان جهاز العقدة، ثم تصفّح http://127.0.0.1:14449؛ المنفذ المحلي 14449 حتى لا يتعارض مع عقدة على جهازك أنت)، أو أضف عنوانًا إلى UI_ADDRESS (راجع WebUI address في دليل Mysterium). تُقبل VPS. يُنصح بشدة بإعادة توجيه منافذ UDP 23000-23029 (القيمة الافتراضية لـ UDP_PORTS) -- فبدونها تحصل العقد على حالة Strict NAT وتفشل كثير من جلسات VPN، ما يقلل الدخل كثيرًا. مهم: بعد أول تشغيل، اضبط محفظة المستفيد (التسوية) عبر واجهة الويب للعقدة أو سطر الأوامر لتطابق حسابك على MystNodes -- فهذا يربط الأرباح على السلسلة بلوحة التحكم السحابية."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "تُضبط محفظة المستفيد بعد النشر، عبر TequilAPI أو واجهة الويب للعقدة -- وليس بمتغير بيئة، لذا لا يمكن قراءتها من مواصفات الحاوية."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في MystNodes (نفس بيانات <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في MystNodes."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "من 1% إلى 5% من أرباح أصدقائك المؤهلين الشهرية، حسب المستوى (يتأهل الصديق بعد 14 يومًا من التشغيل في الشهر؛ عناوين IP السكنية فقط)"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "افتح تطبيق Nodepay وأكمل تسجيل الحضور اليومي."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "تربط وثائق Nodepay الحالية مكافآت الإشارات بالمساهمات النشطة مثل الإجابة عن الأسئلة ومشاركة الإشارات."
   source: "dd770aea7b63"
@@ -2393,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "مكافأة NODL عن كل مستخدم نشط جديد ينضم عبر الدعوة (لا تنشر Nodle المبلغ)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "يذكر أحد المراجعين أنه كسب نحو $3 خلال ثلاث إلى أربع سنوات؛ ويذكر آخرون أن الأرباح اليومية انخفضت بشدة."
-  source: "70cce6bcf8bc"
+  text: "يذكر أحد المراجعين أنه كسب القليل جدًا خلال ثلاث إلى أربع سنوات؛ ويذكر آخرون أن الأرباح اليومية انخفضت بشدة."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "المكافآت برموز NODL فقط. تتطلب المطالبة بالمكافآت المعلّقة قليلًا من NODL المتاح لدفع الرسوم."
   source: "d8598fdc3244"
@@ -2414,14 +2435,14 @@ nodle.rating.pros.0.text:
   text: "يتطلب إعداد المكافآت في التطبيق إنشاء محفظة. ولا يذكر المسار الموثّق أي تحقق من الهوية."
   source: "862e4dd7b7df"
 nosana.description:
-  text: "Nosana سوق حوسبة GPU لامركزي مبني على Solana. يربط مالكي وحدات GPU بالطلب على أحمال عمل الذكاء الاصطناعي، ويدفع برموز NOS. تكسب بطاقة RTX 3060 نحو $0.048/hr. تركّز المنصة على أحمال عمل الاستدلال بالذكاء الاصطناعي، وتستخدم سلسلة Solana لجدولة المهام وتسوية الدفعات. تشغّل العقد أحمال عمل في حاويات عبر Nosana CLI.\n"
-  source: "6767fa2885ea"
+  text: "Nosana سوق حوسبة GPU لامركزي مبني على Solana. يربط مالكي وحدات GPU بالطلب على أحمال عمل الذكاء الاصطناعي، ويدفع برموز NOS. تركّز المنصة على أحمال عمل الاستدلال بالذكاء الاصطناعي، وتستخدم سلسلة Solana لجدولة المهام وتسوية الدفعات. تشغّل العقد أحمال عمل في حاويات عبر Nosana CLI.\n"
+  source: "901fa66ae41f"
 nosana.short_description:
-  text: "حوسبة GPU على Solana - رموز NOS، بطاقة RTX 3060 نحو $0.048/hr"
-  source: "317724b762f3"
+  text: "حوسبة GPU على Solana - رموز NOS"
+  source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "بطاقة RTX 3060 نحو $0.048/hr، والبطاقات الأعلى تكسب أكثر. تعتمد الأرباح على توفر المهام وطراز GPU. يتطلب NVIDIA GPU وLinux وDocker وNosana CLI. الدفعات برمز NOS على Solana."
-  source: "77a9ba8e9b73"
+  text: "تعتمد الأرباح على توفر المهام وطراز GPU. يتطلب NVIDIA GPU وLinux وDocker وNosana CLI. الدفعات برمز NOS على Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "عند إكمال كل مهمة"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "معرّف العميل"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "سجّل الدخول في <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> ← انقر Setup في الشريط الجانبي ← يظهر CID الخاص بك في أمر Docker"
-  source: "98b278da2ff7"
+  text: "سجّل الدخول في لوحة تحكم PacketStream ← انقر Setup في الشريط الجانبي ← يظهر CID الخاص بك في أمر Docker"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "يرفض PacketStream عنوان IP لهذه النسخة لأنه ليس منزليًا، لذا لا تكسب شيئًا. شغّلها على جهاز اتصاله بالإنترنت خط منزلي، أو أزل هذه النسخة."
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "يحتفظ PacketStream بالرصيد؛ ويُسحب عند الطلب."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "سجّل الدخول في <a href='https://packetstream.io' target='_blank'>packetstream.io</a>، واضغط F12 ← Application ← Cookies، وانسخ قيمة ملف تعريف الارتباط <b>auth</b> (وهي رمز JWT)."
-  source: "15bae9d455f5"
+  text: "سجّل الدخول في لوحة تحكم PacketStream، واضغط F12 ← Application ← Cookies، وانسخ قيمة ملف تعريف الارتباط <b>auth</b> (وهي رمز JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% من أرباح عرض النطاق الخاصة بهم (مكافأة Packeter لفترة محدودة)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "تسمح الشروط لـ Passive App بإلغاء الأرباح المتراكمة بسبب معلومات حساب غير دقيقة أو قديمة أو غير مكتملة."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "تذكر الشروط PassiveApp.com بوصفه الطرف المتعاقد ولا تذكر أي اسم قانوني لشركة."
-  source: "d3b93a773e98"
+  text: "تعرّف الشروط الجهة المشغلة باسم نطاقها فقط، من دون ذكر اسم الشركة."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "يمكن لـ Passive App إلغاء الأرباح المتراكمة إذا علّق حسابًا أو أغلقه بسبب معلومات يعدّها غير دقيقة أو قديمة أو غير مكتملة."
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase منصة لمشاركة عرض النطاق تدفع للمستخدمين بالعملات المشفرة مقابل مشاركة اتصالهم غير المستخدم بالإنترنت. تصادق عميل النظير برمز وصول (Access Token) من لوحة التحكم الخاصة بك. عناوين IP المنزلية تكسب أكثر، لكن عناوين IP لمراكز البيانات مدعومة أيضًا. صورة حاوية Docker رسمية متعددة المعماريات (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - مشاركة عرض النطاق، دفع بالعملات المشفرة، مصادقة برمز وصول. لا تُنشأ أي محفظة"
-  source: "5224bb16fee4"
+  text: "ProxyBase - مشاركة عرض النطاق، دفع بالعملات المشفرة، مصادقة برمز وصول. لا تُنشأ أي محفظة"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "رمز الوصول"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "اسم الجهاز"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "سجّل الدخول في <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> ← انسخ رمز الوصول Access Token (يظهر في أمر Docker في صفحة الإعداد)"
-  source: "3571c2e99729"
+  text: "سجّل الدخول في لوحة تحكم ProxyBase ← انسخ رمز الوصول Access Token (يظهر في أمر Docker في صفحة الإعداد)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "أي اسم (دون مسافات) لتمييز هذا الجهاز في لوحة تحكم ProxyBase"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "تتراكم الأرباح في حساب ProxyBase الذي ينتمي إليه رمز الوصول، وتُسحب من لوحة التحكم عند الطلب. لا يحمل عميل النظير أي محفظة ولا تحتفظ الحاوية بأي حالة -- docker.volumes فارغ. لا تخلط بينه وبين proxybase-xyz (ProxyBase Markets، من المؤسسة نفسها)، الذي يُنشئ فعلًا محفظة محلية ويعلنها وحدة تخزين حرجة."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "غيّرت ProxyBase عميل النظير في 2026 وأغلقت الخادم الخلفي القديم، فاستمرت الحاويات التي تعمل بصورة الحاوية القديمة في العمل وتوقفت عن الكسب."
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets سوق لبروكسي SOCKS5 مصمَّم لوكلاء الذكاء الاصطناعي. يشغّل البائعون برنامجًا خفيًا (daemon) خفيفًا بسطر الأوامر مكتوبًا بلغة Rust يتصل عبر WebSocket لترحيل حركة مرور المشترين عبر اتصالهم بالإنترنت، ويكسبون USDC على Tempo Chain عن كل GB يُباع. يدعم الوضعين المباشر (عرض النطاق الخاص بك) والمنبع (إعادة بيع بروكسيات خارجية) مع إعادة الاتصال التلقائي. يشتري المشترون جلسات البروكسي حسب البلد ومزوّد الإنترنت وعرض النطاق. تمر الدفعات عبر Machine Payments Protocol (MPP) على Tempo Chain. رابط الإحالة مخصص للمشترين: المشتري الذي يفتح لوحة التحكم عبره يحصل على 10% إضافية على أول إيداع له.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - سوق SOCKS5 لوكلاء الذكاء الاصطناعي، دفع بـ USDC. يُنشئ محفظة تحمل وحدة تخزينها النسخة الوحيدة من المفتاح"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - سوق SOCKS5 لوكلاء الذكاء الاصطناعي، دفع بـ USDC. يُنشئ محفظة تحمل وحدة تخزينها النسخة الوحيدة من المفتاح"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "عنوان URL لواجهة API الخلفية"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "معرّف المستخدم"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "سجّل الدخول في <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> ← يظهر معرّف المستخدم في الصفحة الرئيسية للوحة التحكم بجانب بريدك الإلكتروني. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "سجّل الدخول في لوحة تحكم ProxyLite ← يظهر معرّف المستخدم في الصفحة الرئيسية للوحة التحكم بجانب بريدك الإلكتروني. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "عناوين IP المنزلية تكسب أكثر. تُقبل اتصالات VPS ومراكز البيانات بأسعار أقل."
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "معرّف فريد من 64 حرفًا ست عشريًا لكل جهاز. أنشئه بالأمر: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "سجّل الدخول في <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> ← يظهر مفتاح API في الصفحة الرئيسية للوحة التحكم (يسجّل الجهاز تلقائيًا إذا أُدخل). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "سجّل الدخول في لوحة تحكم ProxyRack ← يظهر مفتاح API في الصفحة الرئيسية للوحة التحكم (يسجّل الجهاز تلقائيًا إذا أُدخل). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "اسم سهل التمييز للجهاز في لوحة التحكم"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "يحتفظ ProxyRack بالرصيد؛ ويُسحب عند الطلب."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "سجّل الدخول في <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>، واضغط F12 ← Network، وابحث عن أي طلب API وانسخ قيمة الترويسة <b>Api-Key</b>."
-  source: "9cde1b608918"
+  text: "سجّل الدخول في لوحة تحكم ProxyRack، واضغط F12 ← Network، وابحث عن أي طلب API وانسخ قيمة الترويسة <b>Api-Key</b>."
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "توثّق Proxyrack حدًا قدره 500 جهاز لكل حساب، ولا حد لكل عنوان IP. تُقبل عناوين IP لمراكز البيانات لكن يُعاد تصنيفها بسعر أقل."
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "البريد الإلكتروني لحسابك في Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing تحت «Use this API key with Docker» (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في لوحة تحكم Repocket وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing تحت «Use this API key with Docker» (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "عناوين IP المنزلية تكسب أكثر. تُقبل عناوين IP لخوادم VPS ومراكز البيانات لكن بأسعار أقل."
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "يحتفظ Repocket بالرصيد؛ ويُسحب عند الطلب."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket (نفس بيانات <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>)."
-  source: "3f68808f6d02"
+  text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Repocket."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 بمجرد أن يكسب الشخص المحال $7، ثم 5% من أرباحه مدى الحياة"
   source: "cac3b7365190"
@@ -3113,8 +3146,8 @@ salad.short_description:
   text: "مشاركة GPU للذكاء الاصطناعي - Windows فقط، الدفع ببطاقات هدايا أو نقدًا"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "تعتمد الأرباح على طراز GPU وتوفر العمل. بطاقة RTX 3060 نحو $1-3 يوميًا. Windows فقط. تطبيق أصلي، دون دعم Docker. قابل للاسترداد ببطاقات هدايا أو ألعاب أو عبر PayPal."
-  source: "7d2dd00d66b6"
+  text: "تعتمد الأرباح على طراز GPU وتوفر العمل. Windows فقط. تطبيق أصلي، دون دعم Docker. قابل للاسترداد ببطاقات هدايا أو ألعاب أو عبر PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "مجلد التخزين"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "عبارة سرية بمعيار BIP-39 تتحكم في محفظة Siacoin للمضيف. أنشئ واحدة بالأمر `docker run --rm ghcr.io/siafoundation/hostd seed` واحتفظ بنسخة احتياطية منها -- فهي الطريقة الوحيدة للوصول إلى الأرباح"
-  source: "b6567587dec1"
+  text: "عبارة سرية بمعيار BIP-39 تتحكم في محفظة Siacoin للمضيف. ينشئها CashPilotClub عند النشر ويعرضها مرة واحدة؛ أما العميل الأقدم فيطلبها هنا، ويمكنك إنشاء واحدة بالأمر `docker run --rm ghcr.io/siafoundation/hostd seed`. احتفظ بنسخة احتياطية منها -- فهي الطريقة الوحيدة للوصول إلى الأرباح"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "كلمة المرور لواجهة الويب في hostd وواجهة API المحلية (BasicAuth). أي عبارة مرور طويلة"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "يمكن لـ Spide إلغاء الأرباح المتراكمة إذا رأت أن بيانات الحساب غير دقيقة أو غير مكتملة."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "لا تعرّف شروط Spide المشغّل إلا باسم Spide.network."
-  source: "97624ab8758e"
+  text: "تعرّف الشروط الجهة المشغلة باسم نطاقها فقط، من دون ذكر اسم الشركة."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "تحظر شروط Spide استخدام تطبيقها على الخوادم أو مع شبكات VPN أو البروكسي."
   source: "dd88a607f49c"
@@ -3377,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "لا يستطيع gVisor تمرير وحدة معالجة الرسومات (GPU) إليه."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "تقدير إجمالي قبل احتساب الكهرباء. في 2026-11-25 قدّر hashrate.no نحو $2.45 يوميًا على Pearl لبطاقة RTX 4070 تستهلك نحو 142 W. لم نقِس ذلك بأنفسنا. Pearl عملة جديدة، ويتغير سعرها وصعوبة تعدينها بسرعة. تحقّق من استهلاك GPU للطاقة ومن سعر الكهرباء لديك لترى إن كان التعدين مجديًا."
-  source: "e7b856e43825"
+  text: "تقدير إجمالي قبل احتساب الكهرباء. لم نقِس ذلك بأنفسنا. Pearl عملة جديدة، ويتغير سعرها وصعوبة تعدينها بسرعة. تحقّق من استهلاك GPU للطاقة ومن سعر الكهرباء لديك لترى إن كان التعدين مجديًا."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "مسار على الجهاز المضيف في قرص دوّار (HDD) لتخزين بيانات Storj. يحتاج إلى 550GB فارغة على الأقل"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "قبل أول تشغيل، هيّئ إعدادات عقدة التخزين: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "قبل أول تشغيل، هيّئ إعدادات عقدة التخزين: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "هوية العقدة. معرّفها مرتبط بإثبات العمل (proof-of-work) ويستغرق إنشاؤه من جديد ساعات، ولا يمكن إعادة إنشائه من نسخة احتياطية لأي شيء آخر. فقدانها يؤدي إلى خسارة رصيد الدفع المحتجز."
   source: "23b24ee72d12"
@@ -3611,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "يطلب إعداد SupportXMR عنوان دفع Monero ليكون اسم مستخدم التعدين."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm شبكة لامركزية للتخزين وتوزيع المحتوى على Gnosis Chain. شغّل عقدة Bee الكاملة الرسمية من Ethereum Swarm لتخزين أجزاء مشفّرة والمشاركة في جولات إعادة توزيع التخزين مقابل مكافآت xBZZ. عليك توفير نقطة نهاية RPC لـ Gnosis Chain ورهن 10 xBZZ على الأقل (غير قابلة للاسترداد) قبل أن تتمكن العقدة من الكسب، والاحتفاظ بقليل من xDAI في محفظة العقدة لدفع رسوم الغاز. في تقرير State of the Network من Swarm لشهر يوليو 2026، كسبت العقد النشطة ذات الرهن 11.14 xBZZ شهريًا في المتوسط (أقل من $1 شهريًا بالأسعار المرصودة)."
-  source: "c4129baebce2"
+  text: "Swarm شبكة لامركزية للتخزين وتوزيع المحتوى على Gnosis Chain. شغّل عقدة Bee الكاملة الرسمية من Ethereum Swarm لتخزين أجزاء مشفّرة والمشاركة في جولات إعادة توزيع التخزين مقابل مكافآت xBZZ. عليك توفير نقطة نهاية RPC لـ Gnosis Chain ورهن 10 xBZZ على الأقل (غير قابلة للاسترداد) قبل أن تتمكن العقدة من الكسب، والاحتفاظ بقليل من xDAI في محفظة العقدة لدفع رسوم الغاز."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "عقدة تخزين Ethereum Swarm Bee: صورة Docker رسمية، اكسب xBZZ على Gnosis Chain"
   source: "c9850d1746b0"
@@ -3677,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "مخزن مفاتيح Ethereum/Gnosis المشفّر للعقدة، وحالة دفتر الشيكات، ومخزن الأجزاء المحلي. فقدان مخزن المفاتيح يعني فقدان الوصول إلى محفظة العقدة ودفتر الشيكات وxBZZ المرهونة."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "في تقرير State of the Network من Swarm لشهر يوليو 2026، كسبت العقد النشطة ذات الرهن 11.14 xBZZ شهريًا في المتوسط (أقل من $1 شهريًا بالأسعار المرصودة). تُكسب المكافآت في جولات احتمالية لإعادة توزيع التخزين وتتطلب رهنًا غير قابل للاسترداد قدره 10 xBZZ."
-  source: "316aa61783bc"
+  text: "تُكسب المكافآت في جولات احتمالية لإعادة توزيع التخزين وتتطلب رهنًا غير قابل للاسترداد قدره 10 xBZZ. وتتغير قيمتها بالدولار مع سعر xBZZ."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "عند الطلب (جولات إعادة التوزيع)"
   source: "2c4965eaa578"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "20% من نقاط التشغيل التي يكسبها من تدعوهم و10% من نقاط التشغيل التي يكسبها من يدعونهم، ما داموا يشغّلون الإضافة. بالإضافة إلى 2,500 TNTIP عندما يُكمل أحد من دعوتهم 100 ساعة من تشغيل الإضافة على اتصال إنترنت منزلي."
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "5,000 TNTIP عندما تُكمل 100 ساعة من تشغيل الإضافة على اتصال إنترنت منزلي."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "دفعت شبكة Galileo التجريبية التابعة لـ Titan مكافآت العقد بعملة TNT4. لم تحقق العقدة المتصلة أي أرباح من دون مهمة مخصصة لها."
   source: "ff1b6fe92d90"
@@ -3884,8 +3923,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "اسم الجهاز"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "سجّل الدخول في <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>، واضغط F12 ← Application ← Local Storage ← انقر <code>https://app.traffmonetizer.io</code> ← انسخ قيمة <code>authToken</code> (نحو 54 حرفًا: أرقام، ثم <code>|</code>، ثم حروف وأرقام)"
-  source: "94912e2bae8a"
+  text: "سجّل الدخول في لوحة تحكم Traffmonetizer، واضغط F12 ← Application ← Local Storage ← انقر إدخال موقع Traffmonetizer ← انسخ قيمة <code>authToken</code> (نحو 54 حرفًا: أرقام، ثم <code>|</code>، ثم حروف وأرقام)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "الاسم المعروض في لوحة التحكم لإدارة الأجهزة"
   source: "89a674907060"
@@ -3908,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "USDT على السلسلة المحفوظة في إعدادات الدفع في الملف الشخصي (Solana أو TON أو Arbitrum أو Tron)، أو تحويل مصرفي. يُحفظ العنوان في إعدادات Traffmonetizer، وليس في الحاوية."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "سجّل الدخول في <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>، واضغط F12 ← Application ← Local Storage ← قيمة <b>authToken</b> (نحو 54 حرفًا: أرقام، ثم <code>|</code>، ثم حروف وأرقام)."
-  source: "8e328668bca3"
+  text: "سجّل الدخول في لوحة تحكم Traffmonetizer، واضغط F12 ← Application ← Local Storage ← قيمة <b>authToken</b> (نحو 54 حرفًا: أرقام، ثم <code>|</code>، ثم حروف وأرقام)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% من كل دفعة يطلبونها"
   source: "5f4e86916609"
@@ -3941,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "بالعملات المشفرة أو بحوالة مصرفية بدءًا من $1,000 فقط؛ وأُلغي PayPal، ولا يدفع الطلب إلا دولارات كاملة."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "يذكر أربعة مراجعين على Trustpilot من 2023 إلى 2025 أرباحًا بطيئة جدًا، مثل سنت واحد يوميًا عبر أربعة أجهزة، أو قرابة عامين للوصول إلى $10."
-  source: "16701da2a495"
+  text: "يذكر أربعة مراجعين على Trustpilot من 2023 إلى 2025 أرباحًا بطيئة جدًا، أحدهم عبر أربعة أجهزة."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "تتيح الشروط لـ Traffmonetizer تعليق الحسابات وإلغاء الأرباح المتراكمة إذا اشتبهت في عدم دقة معلومات الحساب."
   source: "9c1973b88b5e"
@@ -3992,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "عنوانك العام لتلك العملة. العملات التي تحتاج إلى مذكرة (memo) أو وسم (tag) غير مدعومة."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "تقدير إجمالي قبل احتساب الكهرباء، يُدفع بعملتك بسعر التحويل لدى unMineable. في 2026-11-25 كانت قيمة 1 kH/s من RandomX نحو $1 شهريًا. قد يستهلك معالج حاسوب مكتبي يعمل بنصف خيوطه 30 إلى 50 W إضافية. تحقّق من استهلاكك الفعلي وسعر الكهرباء لترى إن كان التعدين مجديًا."
-  source: "cfe83489865c"
+  text: "تقدير إجمالي قبل احتساب الكهرباء، يُدفع بعملتك بسعر التحويل لدى unMineable. تتناسب الأرباح مع معدل التجزئة لديك في RandomX. قد يستهلك معالج حاسوب مكتبي يعمل بنصف خيوطه 30 إلى 50 W إضافية. تحقّق من استهلاكك الفعلي وسعر الكهرباء لترى إن كان التعدين مجديًا."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "تحدده unMineable لكل عملة (0.03 XMR في 2026-11-26)"
   source: "490f58bdea80"
@@ -4034,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "بعض الشبكات وخوادم DNS تحظر الاتصالات بمجمّعات التعدين."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "لا حاجة إلى حساب. العنوان والعملة هما الهوية، ويمكن لأي شخص قراءة إحصاءاتهما على unmineable.com."
-  source: "1e3669950a46"
+  text: "لا حاجة إلى حساب. العنوان والعملة هما الهوية، ويمكن لأي شخص قراءة إحصاءاتهما على unMineable."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "قد تُفقد المكافآت غير المُطالب بها بعد ستة أشهر دون أي مكافأة تعدين أو إحالة."
   source: "7b6fa0f071ee"
@@ -4090,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "افتح تطبيق UpRock على كل جهاز وسجّل حضورك."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% من أرباح التعدين للشخص الذي تحيله في أسبوعه الأول، ثم 1% طالما يواصل التعدين، بعملة UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "لا شيء منشور"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "تمنع UpRock الخوادم والأجهزة الافتراضية من الحصول على المعدل الأساسي المنزلي للتطبيق."
   source: "73d4e14c0225"
@@ -4124,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "كلمة المرور"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "البريد الإلكتروني لحسابك في URnetwork (بيانات الدخول التي تستخدمها في <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). الحسابات التي أُنشئت عبر تسجيل الدخول بـ Google/Apple تحتاج إلى تعيين كلمة مرور أولًا. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "البريد الإلكتروني لحسابك في URnetwork. الحسابات التي أُنشئت عبر تسجيل الدخول بـ Google/Apple تحتاج إلى تعيين كلمة مرور أولًا. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "كلمة مرور حسابك في URnetwork (دون مسافات). يستخدمها تسجيل الدخول auth-provide الخاص بالمزوّد؛ ثم تُحفظ الجلسة في وحدة تخزين البيانات."
   source: "e8c9783f68ce"
@@ -4169,11 +4214,11 @@ urnetwork.rating.pros.4.text:
   text: "تدفع URnetwork رسوم الشبكة عندما تطالب بمكافآت settlement v2 نيابةً عنك."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai سوق سحابي لوحدات GPU تؤجّر فيه NVIDIA GPU الخاصة بك لباحثي ومطوّري الذكاء الاصطناعي وتعلّم الآلة. منصة مبنية على Docker تحدد فيها أسعارك بالساعة بنفسك. تكسب بطاقة RTX 3090 عادةً $0.20-0.40/hr عند تأجيرها. يتطلب NVIDIA GPU بتعريفات حديثة واتصالًا مستقرًا بالإنترنت. تعتمد الإيرادات كثيرًا على طراز GPU واستراتيجية التسعير والطلب في السوق.\n"
-  source: "27599d9c6362"
+  text: "Vast.ai سوق سحابي لوحدات GPU تؤجّر فيه NVIDIA GPU الخاصة بك لباحثي ومطوّري الذكاء الاصطناعي وتعلّم الآلة. منصة مبنية على Docker تحدد فيها أسعارك بالساعة بنفسك. يتطلب NVIDIA GPU بتعريفات حديثة واتصالًا مستقرًا بالإنترنت. تعتمد الإيرادات كثيرًا على طراز GPU واستراتيجية التسعير والطلب في السوق.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
-  text: "سوق GPU - حدد أسعارك بنفسك، بطاقة RTX 3090 نحو $0.20-0.40/hr"
-  source: "74bf0bdf465f"
+  text: "سوق GPU - حدد أسعارك بنفسك"
+  source: "ed7c99e3703b"
 vast-ai.docker.env.VAST_API_KEY.label:
   text: "مفتاح API"
   source: "23189d55f697"
@@ -4181,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "مفتاح API للمضيف في Vast.ai من لوحة التحكم"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "بطاقة RTX 3090 نحو $0.20-0.40/hr، وبطاقة RTX 4090 نحو $0.40-0.80/hr عند تأجيرها. تختلف نسبة الاستخدام. يتطلب NVIDIA GPU، وجهازًا مضيفًا يعمل بنظام Linux، وDocker، وnvidia-container-toolkit. حدد أسعارك بنفسك."
-  source: "feb21f77d17e"
+  text: "تختلف نسبة الاستخدام. يتطلب NVIDIA GPU، وجهازًا مضيفًا يعمل بنظام Linux، وDocker، وnvidia-container-toolkit. حدد أسعارك بنفسك."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "أسبوعيًا (أيام الجمعة)"
   source: "08d2916f2ff6"
@@ -4235,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "يذكر ثلاثة مراجعين على Trustpilot يستضيفون أجهزتهم على Vast.ai، في يوليو وأغسطس 2026، أن الدعم ردّ عليهم بشأن مشكلة في جهاز يستضيفونه. ويقول أحدهم إن الوصول إلى الرد الأول احتاج إلى بعض الأخذ والرد."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter منصة لمشاركة عرض النطاق متاحة على Windows وMac وLinux وAndroid. تدّعي أنها تدفع حتى $1/GB من عرض النطاق المشترك، بحد أدنى للدفع قدره $20. تعمل المنصة بطريقة مشابهة لتطبيقات مشاركة عرض النطاق التقليدية، إذ توجّه حركة مرور مشروعة عبر الاتصالات المنزلية.\n"
-  source: "4c6a5b747327"
+  text: "Wipter منصة لمشاركة عرض النطاق متاحة على Windows وMac وLinux وAndroid. تعمل المنصة بطريقة مشابهة لتطبيقات مشاركة عرض النطاق التقليدية، إذ توجّه حركة مرور مشروعة عبر الاتصالات المنزلية.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "مشاركة عرض النطاق - تدّعي حتى $1/GB، الحد الأدنى للدفع $20"
-  source: "01d7d7fa2c7d"
+  text: "مشاركة عرض النطاق - الحد الأدنى للدفع $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "تدّعي حتى $1/GB لكن الأرباح الفعلية أقل. الحد الأدنى للدفع $20. تختلف الأرباح كثيرًا حسب الموقع والطلب."
-  source: "2be529de3995"
+  text: "الحد الأدنى للدفع $20. تختلف الأرباح كثيرًا حسب الموقع والطلب."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -4307,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "وضع RandomX"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "تقدير إجمالي قبل احتساب الكهرباء. في 2026-11-25 كانت قيمة 1 kH/s نحو $1 شهريًا بسعر XMR وصعوبة الشبكة الملحوظين. قد يستهلك معالج حاسوب مكتبي يعمل بنصف خيوطه 30 إلى 50 W إضافية. تحقّق من استهلاكك الفعلي وسعر الكهرباء لترى إن كان التعدين مجديًا."
-  source: "917ca0ef4712"
+  text: "تقدير إجمالي قبل احتساب الكهرباء. تتناسب الأرباح مع معدل التجزئة لديك، وتتغير مع سعر XMR وصعوبة الشبكة. قد يستهلك معالج حاسوب مكتبي يعمل بنصف خيوطه 30 إلى 50 W إضافية. تحقّق من استهلاكك الفعلي وسعر الكهرباء لترى إن كان التعدين مجديًا."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean، بعد أن تخفضه)"
   source: "69f37901c92d"
@@ -4370,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "تحديث العميل عند التشغيل"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "سجّل الدخول في <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> وابحث عن <b>API Key</b> في Account Settings. انقر <b>Generate API Key</b> إن لم يكن هناك مفتاح بعد، ثم انسخه. احفظه سرًّا مثل كلمة المرور. إذا أعدت إنشاءه، فأعِد نشر كل حاوية AntGain بالمفتاح الجديد واحتفظ بوحدة التخزين الخاصة بها. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "سجّل الدخول في لوحة تحكم AntGain وابحث عن <b>API Key</b> في Account Settings. انقر <b>Generate API Key</b> إن لم يكن هناك مفتاح بعد، ثم انسخه. احفظه سرًّا مثل كلمة المرور. إذا أعدت إنشاءه، فأعِد نشر كل حاوية AntGain بالمفتاح الجديد واحتفظ بوحدة التخزين الخاصة بها. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "اتركه على 0. في CashPilotClub لا يستطيع التحديث عند بدء التشغيل الكتابة على العميل (لا تملك الحاوية صلاحية الكتابة بصفة root)، لذا لا تؤدي القيمة 1 إلا إلى تسجيل تحديث فاشل. ولا تزال AntGain قادرة على تحديث العميل أثناء تشغيله."
   source: "268a96979c09"
@@ -4379,8 +4424,8 @@ antgain.docker.setup:
   text: "انسخ مفتاح API من Account Settings في لوحة تحكم AntGain. تحتاج كل آلة إلى وحدة تخزين (volume) خاصة بها: تقول AntGain إنه لا يجوز أبدًا نسخ بيانات عقدة أو وحدة تخزين Docker الخاصة بها إلى جهاز نشط آخر. يضبط CashPilotClub المتغير ANTGAIN_DOCKER_AUTO_UPDATE على 0، فلا تستبدل الحاوية العميل المثبَّت الإصدار عند بدء تشغيلها. ولا تزال AntGain قادرة على تحديث العميل أثناء تشغيله."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "لا تنشر AntGain أي سعر لكل GB ولا أي رقم للأرباح. وتقول إن حركة المرور المعروضة ليست قيمة نقدية، وإن الأرباح تعتمد على الطلب وحركة المرور المسجّلة، وإن العقدة المتصلة قد تمر بفترات بلا حركة مرور. سقف $1 قيمة مؤقتة حذرة، وليس قياسًا. لم يُقَس بعد على أسطولنا."
-  source: "060304ac1151"
+  text: "لا تنشر AntGain أي سعر لكل GB ولا أي رقم للأرباح. وتقول إن حركة المرور المعروضة ليست قيمة نقدية، وإن الأرباح تعتمد على الطلب وحركة المرور المسجّلة، وإن العقدة المتصلة قد تمر بفترات بلا حركة مرور. الحد الأعلى للنطاق قيمة مؤقتة حذرة، وليس قياسًا. لم يُقَس بعد على أسطولنا."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -4418,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "لا تذكر AntGain أي شركة أو عنوان أو ولاية قضائية في شروطها أو سياسة الخصوصية أو صفحتي About وContact. وسائل الاتصال الوحيدة نموذج دعم وعنوان بريد إلكتروني."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "سُجّل نطاق antgain.app في 8 سبتمبر 2025."
-  source: "8b97128fca38"
+  text: "سُجّل نطاق AntGain في 8 سبتمبر 2025."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "تصف الشروط خدمة لمشاركة عرض النطاق تتيح سعة الإنترنت لديك، لكن لا هي ولا صفحات المساعدة تذكر من يستخدم هذه السعة، ولأي غرض، وكيف يُتحقَّق من هؤلاء العملاء."
   source: "809c7cd971f4"
@@ -4463,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "لا يستطيع gVisor تمرير وحدة معالجة الرسومات (GPU) إليه."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "هذا تقديرنا وليس رقمًا من Kryptex، وهو قبل احتساب الكهرباء. في 2026-12-09 كان معدل تجزئة شبكة ETC نحو 151 TH/s، وكانت الكتلة تدفع 1.6384 ETC كل 13.75 ثانية تقريبًا، وكان سعر ETC نحو $4.66. وعندها تكسب بطاقة بقدرة 60 MH/s نحو 0.004 ETC يوميًا، أي نحو $0.02، أو نحو $0.57 خلال 30 يومًا، قبل رسوم المجمّع البالغة 1% ورسوم التعدين البالغة 0.65%. تتناسب الأرباح مع معدل التجزئة، لذا يحتاج $1 شهريًا إلى نحو 100 MH/s. تقول Kryptex إن تعدين ETC بوحدات GPU عديم الجدوى بسبب صعوبة الشبكة العالية. وعادةً ستكلّف الكهرباء أكثر من العملات المكتسبة."
-  source: "723d2082cb17"
+  text: "لا تشمل الأرباح تكاليف الكهرباء. تتناسب الأرباح مع معدل التجزئة، وتتغير مع سعر ETC وصعوبة الشبكة. وتُخصم منها رسوم المجمّع البالغة 1% ورسوم التعدين البالغة 0.65%. تقول Kryptex إن تعدين ETC بوحدات GPU عديم الجدوى بسبب صعوبة الشبكة العالية. وعادةً ستكلّف الكهرباء أكثر من العملات المكتسبة."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC عبر Lightning (تختلف الطرق الأخرى)"
   source: "134616d8ae98"
@@ -4550,20 +4595,20 @@ kryptex-etc.rating.pros.6.text:
   text: "أتاحت Kryptex الوصول المباشر إلى مجمّعات التعدين الخاصة بها في أغسطس 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "لم يُثبَت بعد: تقارير الدفع الوحيدة التي وجدناها هي مراجعات في متاجر التطبيقات. تدفع Trees App مقابل عرض نطاق الإنترنت الذي يشاركه جهازك أثناء تشغيل تطبيقها. يذكر مركز المساعدة لديها $0.10 لكل GB تتم مشاركته على كمبيوتر مكتبي. تبيع Trees Research Inc. عرض النطاق هذا لشركتها التابعة Proxidize Ltd، التي تعيد بيعه لأبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث، وتموّل Trees Research Inc. زراعة الأشجار من المشاركة المؤهلة. لا توجد صورة حاوية Docker ولا عميل Linux، لذا لا يستطيع CashPilotClub نشرها: عليك تثبيت تطبيق Windows أو macOS أو Android بنفسك. لا يكسب إلا جهاز واحد لكل شبكة (عنوان IP). تُصرف الدفعات عبر Tremendous بدءًا من $5، إلى PayPal أو Cash App أو Venmo أو بطاقات مسبقة الدفع أو بطاقات هدايا أو، في بعض المناطق، حساب مصرفي.\n"
-  source: "d79490c9e191"
+  text: "يذكر مستخدمون في مراجعات متاجر التطبيقات أنهم تلقّوا دفعات، ولم نتلقَّ نحن أي دفعة حتى الآن. تدفع Trees App مقابل عرض نطاق الإنترنت الذي يشاركه جهازك أثناء تشغيل تطبيقها. يذكر مركز المساعدة لديها $0.10 لكل GB تتم مشاركته على كمبيوتر مكتبي. تبيع Trees Research Inc. عرض النطاق هذا لشركتها التابعة Proxidize Ltd، التي تعيد بيعه لأبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث، وتموّل Trees Research Inc. زراعة الأشجار من المشاركة المؤهلة. لا توجد صورة حاوية Docker ولا عميل Linux، لذا لا يستطيع CashPilotClub نشرها: عليك تثبيت تطبيق Windows أو macOS أو Android بنفسك. لا يكسب إلا جهاز واحد لكل شبكة (عنوان IP). تُصرف الدفعات عبر Tremendous بدءًا من $5، إلى PayPal أو Cash App أو Venmo أو بطاقات مسبقة الدفع أو بطاقات هدايا أو، في بعض المناطق، حساب مصرفي.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "لم يُثبَت بعد. تطبيق لمشاركة عرض النطاق - $0.10/GB على الكمبيوتر المكتبي، وحد أدنى $5 عبر Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "تطبيق لمشاركة عرض النطاق - $0.10/GB على الكمبيوتر المكتبي، وحد أدنى $5 عبر Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "يذكر مركز المساعدة $0.10 لكل GB تتم مشاركته على كمبيوتر مكتبي، ويقول إن الأرباح تعتمد على سرعة الإنترنت والطلب في منطقتك. بهذا السعر، يعني $3 شهريًا مشاركة 30 GB. ويدّعي ملف llms.txt على الموقع $10-30 شهريًا لكل جهاز، وهو ما يتطلب 100-300 GB شهريًا بالسعر المنشور. لم يُقَس على أسطولنا. يذكر بعض المراجعين على Google Play أرباحًا تفوق هذا السقف، مثل $7 في شهر، لكن أرقامهم قد تشمل مكافأة التسجيل البالغة $2 وأرباح الإحالة."
-  source: "10851ce5b7a4"
+  text: "يذكر مركز المساعدة $0.10 لكل GB تتم مشاركته على كمبيوتر مكتبي، ويقول إن الأرباح تعتمد على سرعة الإنترنت والطلب في منطقتك، لذا فإن ما يكسبه الجهاز يعتمد على عدد GB التي يشاركها. لم يُقَس على أسطولنا. قد تشمل الأرباح التي يذكرها المراجعون على Google Play مكافأة التسجيل البالغة $2 وأرباح الإحالة."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "اطلب الصرف في التطبيق أو في صفحة Balance على dashboard.trees.app بمجرد أن يبلغ الرصيد $5. تراجع Trees App الطلب الأول يدويًا خلال 1-3 أيام عمل؛ وتُعالَج الطلبات اللاحقة عادةً فورًا أو خلال 24 ساعة. تصل الدفعة في رسالة بريد إلكتروني من Tremendous باسم \"Trees App via Tremendous\". انقر Redeem واختر PayPal أو Cash App أو Venmo أو بطاقة مسبقة الدفع أو بطاقة هدايا أو، في بعض المناطق، تحويلًا مصرفيًا. تُطبَّق رسوم معالجة؛ وهي غير ثابتة، وتعتمد على الطريقة والمنطقة، ويعرضها Tremendous قبل أن تؤكّد."
-  source: "69eeb5cf5672"
+  text: "اطلب الصرف في التطبيق أو في صفحة Balance على لوحة تحكم Trees App بمجرد أن يبلغ الرصيد $5. تراجع Trees App الطلب الأول يدويًا خلال 1-3 أيام عمل؛ وتُعالَج الطلبات اللاحقة عادةً فورًا أو خلال 24 ساعة. تصل الدفعة في رسالة بريد إلكتروني من Tremendous باسم \"Trees App via Tremendous\". انقر Redeem واختر PayPal أو Cash App أو Venmo أو بطاقة مسبقة الدفع أو بطاقة هدايا أو، في بعض المناطق، تحويلًا مصرفيًا. تُطبَّق رسوم معالجة؛ وهي غير ثابتة، وتعتمد على الطريقة والمنطقة، ويعرضها Tremendous قبل أن تؤكّد."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "الرصيد تحتفظ به Trees Research Inc. ويُدفع بالدولار الأمريكي (USD) عبر Tremendous عند الطلب. لا يوجد عنوان محفظة، لذا لا يوجد رصيد على السلسلة لعرضه."
   source: "e39dffc5ab9c"
@@ -4616,23 +4661,26 @@ trees-app.rating.cons.8.text:
   text: "تسرد سياسة الخصوصية بيانات الهوية الحكومية والفحص مقابل قوائم العقوبات حيث يلزم ذلك."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "يدّعي ملف llms.txt على الموقع $10-30 شهريًا لكل جهاز. وبسعر مركز المساعدة البالغ $0.10/GB يتطلب ذلك مشاركة 100-300 GB شهريًا."
-  source: "8aeacd01f0d0"
+  text: "يدّعي ملف llms.txt على الموقع رقمًا للأرباح الشهرية لكل جهاز يتطلب مشاركة 100-300 GB شهريًا بسعر مركز المساعدة البالغ $0.10/GB."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "يقول عدد من المراجعين على Google Play إن الأرباح تتباطأ بشدة بعد أول صرف أو عند الاقتراب من الحد الأدنى البالغ $5."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "سُجّل نطاق trees.app في مارس 2025."
-  source: "f1510b733294"
+  text: "سُجّل نطاق Trees App في مارس 2025."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "يقول عدد من المراجعين على Google Play إنهم صرفوا أرباحهم بين يوليو وديسمبر 2026، مثل \"already cashed out 7 bucks in one month\" (2 نوفمبر) و\"made $5 in three days and cashed out\" (18 يوليو)."
-  source: "1ea300be239d"
+  text: "يقول عدد من المراجعين على Google Play إنهم صرفوا أرباحهم بين يوليو وديسمبر 2026، مثلًا في مراجعات 18 يوليو و2 نوفمبر."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
-  text: "يبدأ الصرف من $5 ويمكن أن يذهب إلى PayPal أو حساب مصرفي أو بطاقات هدايا."
-  source: "d61def561fa0"
+  text: "يمكن استلام المدفوعات عبر PayPal أو في حساب مصرفي أو على شكل بطاقات هدايا، حسب المنطقة."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "تسمّي الشروط المشتري، Proxidize Ltd، واستخدامات عملائه، مثل أبحاث السوق ومقارنة الأسعار ومراقبة نتائج البحث."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "تسمّي الشروط المشغّل، Trees Research Inc.، وهي شركة مسجّلة في Delaware ولها عنوان في New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "يبدأ السحب من $5."
+  source: "a05ba8be0bae"

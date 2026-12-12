@@ -1,0 +1,206 @@
+use crate::{Catalog, Service};
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::{fs, io, path::Path};
+
+pub const LOCALES: &[&str] = &[
+    "en", "es", "pt-BR", "fr", "de", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "vi",
+    "th", "fil", "zh-Hans", "ja", "ko",
+];
+
+pub fn match_locale(tag: &str) -> &'static str {
+    let tag = tag.trim().replace('_', "-").to_ascii_lowercase();
+    match tag.split('-').next().unwrap_or_default() {
+        "pt" => "pt-BR",
+        "zh" => "zh-Hans",
+        "tl" => "fil",
+        "in" => "id",
+        language => LOCALES
+            .iter()
+            .copied()
+            .find(|&loc| loc == language)
+            .unwrap_or("en"),
+    }
+}
+
+/// Preferred supported language, with ties resolved in header order.
+pub fn negotiate_locale(header: &str) -> &'static str {
+    let mut best = "en";
+    let mut weight = 0.0;
+    for part in header.split(',') {
+        let mut fields = part.trim().split(';');
+        let tag = fields.next().unwrap_or_default().trim();
+        let mut q = 1.0;
+        for param in fields {
+            let (key, value) = param.trim().split_once('=').unwrap_or((param.trim(), ""));
+            if key.trim().eq_ignore_ascii_case("q") {
+                q = value.trim().parse::<f64>().unwrap_or(0.0);
+            }
+        }
+        let locale = match_locale(tag);
+        if q > weight
+            && (locale != "en"
+                || tag
+                    .split('-')
+                    .next()
+                    .unwrap_or_default()
+                    .eq_ignore_ascii_case("en"))
+        {
+            weight = q;
+            best = locale;
+        }
+    }
+    best
+}
+
+/// A reusable, read-only translation table. An absent or malformed table
+/// behaves like an empty table. The English source stays in the service.
+pub struct Overlay {
+    locale: &'static str,
+    entries: Value,
+}
+
+impl Overlay {
+    pub fn load(root: impl AsRef<Path>, tag: &str) -> io::Result<Self> {
+        let locale = match_locale(tag);
+        let path = root.as_ref().join("_i18n").join(format!("{locale}.yml"));
+        let entries = if locale != "en" && path.is_file() {
+            serde_norway::from_slice(&fs::read(path)?).unwrap_or_default()
+        } else {
+            Value::Null
+        };
+        Ok(Self { locale, entries })
+    }
+
+    pub fn locale(&self) -> &'static str {
+        self.locale
+    }
+
+    pub fn translate<'a>(&'a self, key: &str, english: &'a str) -> &'a str {
+        let entry = &self.entries[key];
+        if let Some(text) = entry["text"].as_str().filter(|s| !s.trim().is_empty()) {
+            let digest = format!("{:x}", Sha256::digest(english.as_bytes()));
+            if entry["source"] == digest[..12] {
+                return text;
+            }
+        }
+        english
+    }
+
+    pub fn localized(&self, service: &Service) -> Value {
+        let mut data = service.data().clone();
+        if self.locale != "en" {
+            visit(&mut data, |path, text| {
+                let key = format!("{}.{path}", service.slug());
+                let translated = self.translate(&key, text);
+                if translated != text {
+                    *text = translated.to_owned();
+                }
+            });
+        }
+        data
+    }
+
+    /// Translated strings keyed by field path, without the slug prefix.
+    pub fn service_strings(&self, service: &Service) -> Map<String, Value> {
+        let mut result = Map::new();
+        visit(&mut service.data().clone(), |path, text| {
+            let key = format!("{}.{path}", service.slug());
+            result.insert(path, self.translate(&key, text).into());
+        });
+        result
+    }
+}
+
+impl Catalog {
+    /// English translation source for visible services, ordered by slug and field.
+    pub fn strings(&self) -> Map<String, Value> {
+        let mut services: Vec<_> = self.visible().collect();
+        services.sort_by_key(|s| s.slug());
+        let mut result = Map::new();
+        for service in services {
+            visit(&mut service.data().clone(), |path, text| {
+                result.insert(format!("{}.{path}", service.slug()), text.as_str().into());
+            });
+        }
+        result
+    }
+}
+
+// Keep the whitelist explicit. In particular, never translate arbitrary strings
+// from URLs, commands, environment defaults, or rating evidence sources.
+const FIELDS: &[&str] = &[
+    "description",
+    "short_description",
+    "docker.env[key].label",
+    "docker.env[key].description",
+    "docker.setup",
+    "docker.runtime_reason",
+    "docker.critical_volumes[].holds",
+    "docker.health_signals[].means",
+    "docker.health_probe.checks[].means",
+    "device_link.steps",
+    "earnings.notes",
+    "payment.minimum_payout",
+    "payment.frequency",
+    "cashout.notes",
+    "payout.notes",
+    "collector.credential_hint",
+    "referral.bonus.referrer",
+    "referral.bonus.referee",
+    "requirements.note",
+    "requirements.hosting_note",
+    "requirements.min_bandwidth",
+    "requirements.min_storage",
+    "mining.pool_fee_note",
+    "obligations[id].title",
+    "obligations[id].loss",
+    "obligations[id].how",
+    "daily_reward.what",
+    "daily_reward.how",
+    "disclosure.*",
+    "rating.cons[].text",
+    "rating.pros[].text",
+];
+
+fn visit(data: &mut Value, mut f: impl FnMut(String, &mut String)) {
+    for field in FIELDS {
+        slots(data, field, "", &mut f);
+    }
+}
+
+fn slots(node: &mut Value, field: &str, prefix: &str, f: &mut impl FnMut(String, &mut String)) {
+    let Some(map) = node.as_object_mut() else {
+        return;
+    };
+    let Some((head, rest)) = field.split_once('.') else {
+        for (key, val) in map {
+            if (key == field || field == "*")
+                && let Value::String(text) = val
+                && text.chars().any(char::is_alphabetic)
+            {
+                f(format!("{prefix}{key}"), text);
+            }
+        }
+        return;
+    };
+    if let Some((name, ident)) = head.trim_end_matches(']').split_once('[') {
+        let Some(Value::Array(items)) = map.get_mut(name) else {
+            return;
+        };
+        for (i, item) in items.iter_mut().enumerate() {
+            let label = if ident.is_empty() {
+                i.to_string()
+            } else {
+                match &item[ident] {
+                    Value::String(s) if !s.is_empty() && !s.contains('.') => s.clone(),
+                    Value::Number(n) if n.is_i64() => n.to_string(),
+                    _ => continue,
+                }
+            };
+            slots(item, rest, &format!("{prefix}{name}.{label}."), f);
+        }
+    } else if let Some(child) = map.get_mut(head) {
+        slots(child, rest, &format!("{prefix}{head}."), f);
+    }
+}

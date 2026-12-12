@@ -268,6 +268,8 @@ class TestRefreshGauges:
         ]
         mock_summary = [
             {"platform": "earnapp", "balance": 5.23, "currency": "USD"},
+            {"platform": "earnapp", "balance": 2, "currency": "XMR"},
+            {"platform": "earnapp", "balance": 20, "currency": "MYST", "priced_usd": 1},
             {"platform": "honeygain", "balance": 3.10, "currency": "USD"},
         ]
         mock_deployments = [{"slug": "earnapp"}, {"slug": "honeygain"}]
@@ -281,7 +283,10 @@ class TestRefreshGauges:
             patch("app.database.get_earnings_summary", new_callable=AsyncMock, return_value=mock_summary),
             patch("app.database.get_deployments", new_callable=AsyncMock, return_value=mock_deployments),
             patch("app.database.get_health_scores", new_callable=AsyncMock, return_value=mock_scores),
-            patch("app.exchange_rates.to_usd", side_effect=lambda amt, cur: amt),
+            patch(
+                "app.exchange_rates.to_usd",
+                side_effect=lambda amt, cur: None if cur == "MYST" else amt * (100 if cur == "XMR" else 1),
+            ),
             patch("app.catalog.get_services", return_value=[{}, {}, {}]),
         ):
             await metrics._refresh_gauges()
@@ -291,7 +296,10 @@ class TestRefreshGauges:
         assert m["workers_total"].labels(status="offline")._value.get() == 1
         assert m["worker_docker_available"].labels(worker="charlie")._value.get() == 1
         assert m["worker_containers_count"].labels(worker="charlie")._value.get() == 1
-        assert m["earnings_total_usd"]._value.get() == pytest.approx(8.33)
+        assert m["earnings_total_usd"]._value.get() == pytest.approx(209.33)
+        assert m["earnings_balance_usd"].labels(platform="earnapp")._value.get() == pytest.approx(206.23)
+        assert m["earnings_balance"].labels(platform="earnapp", currency="XMR")._value.get() == 2
+        assert m["earnings_balance"].labels(platform="earnapp", currency="USD")._value.get() == 5.23
         assert m["services_deployed_total"]._value.get() == 2
         assert m["services_available_total"]._value.get() == 3
         assert m["health_score"].labels(service="earnapp")._value.get() == 95.0

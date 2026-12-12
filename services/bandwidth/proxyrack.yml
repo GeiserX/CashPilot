@@ -15,6 +15,9 @@ short_description: Bandwidth sharing - UUID per device, works on VPS
 referral:
   signup_url: "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"
   code: "mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"
+  bonus:
+    referrer: "None published"
+    referee: "None published"
 
 docker:
   image: proxyrack/pop@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc
@@ -33,7 +36,7 @@ docker:
       label: "API Key"
       required: false
       secret: true
-      description: "Log in at <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → API Key is shown on the main dashboard page (auto-registers device if provided). Need an account? Sign up with <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+      description: "Sign in to your ProxyRack dashboard → API Key is shown on the main dashboard page (auto-registers device if provided). Need an account? Sign up with <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
     - key: DEVICE_NAME
       identifier: true
       label: "Device name"
@@ -192,7 +195,7 @@ platforms: [docker, windows, macos, linux]
 collector:
   type: api
   notes: "Dashboard behind Cloudflare. May need API key from browser session. Per-device earnings visible."
-  credential_hint: "Log in at <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, press F12 → Network, find any API request and copy the <b>Api-Key</b> header value."
+  credential_hint: "Sign in to your ProxyRack dashboard, press F12 → Network, find any API request and copy the <b>Api-Key</b> header value."
 
 payout:
   model: internal
@@ -272,7 +275,7 @@ rating:
   - text: ProxyRack markets residential connections for web scraping, search analysis and ad verification.
     criterion: traffic_transparency
     kind: terms
-    source: https://www.proxyrack.com/
+    source: https://www.proxyrack.com/blog/best-residential-proxies/
     checked_on: "2026-12-03"
   - text: ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen
       login details.

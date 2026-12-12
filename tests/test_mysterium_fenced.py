@@ -725,7 +725,7 @@ class TestStartRefusesAHeldNode:
     def test_a_node_a_failed_deploy_left_is_not_started(self, markers, action):
         orchestrator._mark_failed("cashpilot-mysterium", True)
         node = _node(status="exited")
-        with pytest.raises(orchestrator.ContainerNetworkError, match="last deploy from CashPilot failed"):
+        with pytest.raises(orchestrator.ContainerNetworkError, match="last deploy from CashPilotClub failed"):
             _start(node, action)
         node.start.assert_not_called()
         node.restart.assert_not_called()
