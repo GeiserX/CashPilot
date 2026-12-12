@@ -174,6 +174,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn copy_observations_and_resets_stay_in_their_scenario() {
+        let read = json!({"request":"read","role":"owner"});
+        let reset = json!({"request":"reset","role":"owner"});
+        let scenarios = serde_json::from_value(json!([
+            {"group":"proxy-directory","fixture":"inventory","steps":[
+                {"request":"recorded-needs","role":"owner"},
+                {"request":"add-copy","role":"writer"}, read,
+                {"request":"add-copy","role":"owner"}, read
+            ]},
+            {"group":"proxy-directory","fixture":"capped","steps":[
+                {"request":"reset","role":"reader"}, {"request":"start","role":"owner"},
+                reset, read, reset, {"request":"retire","role":"owner"}, read
+            ]},
+            {"group":"proxy-directory","fixture":"capped","steps":[
+                read, {"request":"stop","role":"owner"}, reset
+            ]}
+        ]))
+        .unwrap();
+        let replies = replay(scenarios).await.unwrap();
+        let statuses: Vec<_> = replies.iter().map(|r| r[0].as_u64().unwrap()).collect();
+        assert_eq!(
+            statuses,
+            [
+                200, 403, 200, 200, 200, 403, 409, 200, 200, 200, 200, 200, 200, 200, 200
+            ]
+        );
+        let body =
+            |i: usize| serde_json::from_str::<Value>(replies[i][2].as_str().unwrap()).unwrap();
+        assert_eq!(body(0)["volumes"], json!(["third-p3"]));
+        assert_eq!(body(2)["proxies"][0]["copies"], json!([]));
+        assert_eq!(
+            body(4)["proxies"][0]["copies"][0]["acknowledged"],
+            json!(["account_risk"])
+        );
+        assert_eq!(body(7)["started"], json!(["alpha on worker 7"]));
+        assert_eq!(body(8)["proxies"][0]["cap"]["period_start"], "2025-02-04");
+        assert_eq!(body(8)["proxies"][0]["copies"][0]["stopped_by_cap"], false);
+        assert_eq!(body(9)["started"], json!([]));
+        assert_eq!(body(11)["proxies"][0]["copies"], json!([]));
+        assert_eq!(body(12)["proxies"][0]["copies"][0]["stopped_by_cap"], true);
+        assert_eq!(body(14)["started"], json!([]));
+    }
+
+    #[tokio::test]
     async fn only_embedded_groups_fixtures_forms_and_trusted_roles_are_allowed() {
         for (group, fixture, request, role) in [
             ("catalog", "empty", "read", "owner"),
@@ -181,6 +225,14 @@ mod tests {
             ("supporter", "empty", "single", "owner"),
             ("supporter", "empty", "/api/services", "owner"),
             ("supporter", "empty", "read", "unknown"),
+            ("proxy-directory", "inventory", "test", "owner"),
+            (
+                "proxy-directory",
+                "capped",
+                "/api/proxies/3/reset-usage",
+                "owner",
+            ),
+            ("supporter", "empty", "retire", "owner"),
         ] {
             let scenarios = serde_json::from_value(json!([{
                 "group":group,"fixture":fixture,"steps":[{"request":request,"role":role}]
