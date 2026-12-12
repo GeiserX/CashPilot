@@ -2,11 +2,18 @@
 
 import argparse
 import json
+import runpy
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+SCENARIOS = {
+    name: runpy.run_path(str(Path(__file__).resolve().with_name(name + ".py")))
+    for name in ("archive_success", "copy_success", "direct_success", "plan_success", "readiness_success")
+}
+
 
 HERE = Path(__file__).resolve().parent
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
@@ -146,6 +153,8 @@ def cases():
         add(op, status)
         add(op, status, fixture={"updates": {"upgrade_mode": "announce"}})
         add(op, 503, fixture={"updates": {"runtime_error": OUTAGE}})
+    for scenario in SCENARIOS.values():
+        scenario["cases"](add)
     return result
 
 
