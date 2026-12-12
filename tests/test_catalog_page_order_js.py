@@ -109,6 +109,17 @@ class TestBothGroups:
     def test_entries_without_a_priority_follow_by_name_whatever_the_case(self):
         assert _groups(self.ROWS)["Not running"] == ["mu", "zeta", "omega", "alpha", "beta"]
 
+    def test_accented_names_match_onboarding_and_keep_equal_keys_in_input_order(self):
+        rows = [
+            {"slug": "zeta", "name": "Zeta", "category": "bandwidth", "priority": 2},
+            {"slug": "accented", "name": "Éclair", "category": "bandwidth", "priority": 2},
+            {"slug": "plain", "name": "eclair", "category": "bandwidth", "priority": 2},
+        ]
+        for services in (rows, rows[::-1]):
+            expected = [r["slug"] for r in services if r["slug"] != "zeta"] + ["zeta"]
+            assert _expected(services) == expected
+            assert _groups(services)["Not running"] == expected
+
     def test_names_that_differ_only_in_case_keep_the_catalog_order(self):
         upper = {"slug": "upper", "name": "Alpha", "category": "bandwidth"}
         lower = {"slug": "lower", "name": "alpha", "category": "bandwidth"}

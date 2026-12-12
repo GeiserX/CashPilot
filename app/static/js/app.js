@@ -5461,11 +5461,13 @@ const CP = (() => {
     // priority first (1 first, the services that pay the project best), then
     // the rest by category and name. Priority first matches the API, the
     // wizard, the README and Desktop. The tail sorts by category like Desktop,
-    // but compares names without case, so "io.net" sorts among the i's.
+    // with the same locale-independent name key as catalog.catalog_order_key.
     const rank = x => (Number.isInteger(x.priority) ? x.priority : Infinity);
+    const nameKey = x => String(x.name).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
     const byPriority = (x, y) => (rank(x) - rank(y))
-      || String(x.category).localeCompare(String(y.category))
-      || String(x.name).toLowerCase().localeCompare(String(y.name).toLowerCase());
+      || compare(x.category, y.category)
+      || compare(nameKey(x), nameKey(y));
     const running = filtered.filter(x => x.deployed).sort(byPriority);
     const rest = filtered.filter(x => !x.deployed).sort(byPriority);
     const group = (label, rows) => rows.length
