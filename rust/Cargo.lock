@@ -671,6 +671,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-compose-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-config"
 version = "0.1.0"
 dependencies = [
@@ -758,6 +771,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-enrollment-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-fleet"
 version = "0.1.0"
 dependencies = [
@@ -800,6 +826,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-identity-metadata-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-import-api"
 version = "0.1.0"
 dependencies = [
@@ -816,6 +854,23 @@ name = "cashpilot-income-export"
 version = "0.1.0"
 dependencies = [
  "cashpilot-earnings",
+]
+
+[[package]]
+name = "cashpilot-metadata-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-compose-api",
+ "cashpilot-enrollment-api",
+ "cashpilot-identity-metadata-api",
+ "cashpilot-proxy-directory-api",
+ "cashpilot-score-history-api",
+ "cashpilot-supporter-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -900,6 +955,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-proxy-directory-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-readings"
 version = "0.1.0"
 dependencies = [
@@ -952,6 +1020,17 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-scheduler",
  "tokio",
+]
+
+[[package]]
+name = "cashpilot-score-history-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -1061,6 +1140,19 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "tempfile",
+]
+
+[[package]]
+name = "cashpilot-supporter-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
