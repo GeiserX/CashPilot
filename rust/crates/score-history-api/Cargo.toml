@@ -1,0 +1,15 @@
+[package]
+name = "cashpilot-score-history-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+tower = { version = "0.5", features = ["util"] }
