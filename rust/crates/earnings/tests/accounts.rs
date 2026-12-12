@@ -342,3 +342,23 @@ fn invalid_persisted_rule_does_not_install_a_prefix() {
         assert_eq!(ledger.report("grass", 3).latest(None), Some(24.0));
     }
 }
+
+#[test]
+fn latest_day_tracks_current_holdings_per_unit_even_before_the_epoch() {
+    let [local, remote] = pair();
+    let mut ledger = Ledger::default();
+    ledger.upsert(&local, usd(-3, 10.0)).unwrap();
+    ledger.upsert(&remote, usd(-2, 20.0)).unwrap();
+    let mut changed = usd(-1, 1.0);
+    changed.currency = "EUR".into();
+    ledger.upsert(&remote, changed).unwrap();
+    assert_eq!(ledger.report("grass", -2).latest_day("usd"), Some(-2));
+    let report = ledger.report("grass", 0);
+    assert_eq!(report.latest_day("USD"), Some(-3));
+    assert_eq!(report.latest_day("EUR"), Some(-1));
+    ledger.retire(&remote).unwrap();
+    let retired = ledger.report("grass", 0);
+    assert_eq!(retired.latest_day("EUR"), None);
+    assert_eq!(retired.latest_day("USD"), Some(-3));
+    assert_eq!(retired.days[&-1].balances["EUR"], 1.0);
+}
