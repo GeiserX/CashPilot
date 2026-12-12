@@ -9559,6 +9559,14 @@
     "text": "не перехоплено",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "не перевірено",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Застосунок для заробітку не міг нічого надіслати на цю адресу, наприклад тому, що в його мережі немає IPv6. Цей рядок нічого не доводить ні в той, ні в інший бік.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "нічого",
     "source": "1785cfc3bc6a"
@@ -11122,6 +11130,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Тестове з'єднання застосунку для заробітку не було зупинено власним правилом CashPilot для {ranges}. Щось на цьому хості спрямовує цей трафік в обхід бар'єра.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Застосунок для заробітку не зміг надіслати тестове з'єднання для {ranges}, тож ніщо не показує, що бар'єр CashPilotClub відкидає цей трафік.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Цей хост",

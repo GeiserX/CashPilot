@@ -9559,6 +9559,14 @@
     "text": "لم يُلتقط",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "لم يُختبر",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "لم يكن لدى تطبيق الربح أي طريقة لإرسال شيء إلى هذا العنوان، مثلًا لأن شبكته ليس فيها IPv6. لذلك لا يثبت هذا السطر شيئًا في أي اتجاه.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "لا شيء",
     "source": "1785cfc3bc6a"
@@ -11122,6 +11130,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "لم توقف قاعدة CashPilot نفسها اتصالَ الاختبار الذي أجراه تطبيق ربح نحو {ranges}. هناك شيء على هذا المضيف يوجّه تلك الحركة متجاوزًا الحاجز.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "لم يتمكن تطبيق الربح من إرسال اتصال الاختبار الخاص به إلى {ranges}، لذلك لا شيء يُظهر أن حاجز CashPilotClub يُسقط هذه الحركة.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "هذا المضيف",

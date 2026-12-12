@@ -2518,6 +2518,8 @@ body.gate { display: flex; flex-direction: column; }
 .iso-ok::before { color: var(--success); }
 .iso-warn { color: var(--warning); }
 .iso-fail { color: var(--error); }
+/* Not tested: the earner could not send there, so the row proves nothing. */
+.iso-skip, .iso-skip .mono { color: var(--text-muted); }
 
 /* Payouts: the rest of the catalog, folded */
 .payout-rest { margin-top: 18px; border-top: 1px solid var(--border-color); }

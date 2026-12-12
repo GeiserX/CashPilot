@@ -9559,6 +9559,14 @@
     "text": "tidak tertangkap",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "tidak diuji",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Aplikasi penghasil tidak punya cara untuk mengirim apa pun ke alamat ini, misalnya karena jaringannya tidak punya IPv6. Baris ini tidak membuktikan apa pun, ke arah mana pun.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "tidak ada",
     "source": "1785cfc3bc6a"
@@ -11122,6 +11130,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Koneksi uji dari aplikasi penghasil tidak dihentikan oleh aturan CashPilot sendiri untuk {ranges}. Ada sesuatu di host ini yang merutekan lalu lintas itu melewati pagar.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Sebuah aplikasi penghasil tidak bisa mengirim koneksi ujinya untuk {ranges}, jadi tidak ada yang menunjukkan bahwa pagar CashPilotClub membuang lalu lintas itu.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Host ini",

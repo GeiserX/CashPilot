@@ -216,7 +216,7 @@ class CheckBusy(RuntimeError):
 # targets given in PROBE_TARGETS and prints one boolean per target. The parsing
 # is split into functions over file text so tests can feed it fixtures.
 PROBE_SCRIPT = r"""
-import fcntl, ipaddress, json, os, socket, struct, sys
+import errno, fcntl, ipaddress, json, os, socket, struct, sys
 from concurrent.futures import ThreadPoolExecutor
 
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
@@ -240,7 +240,41 @@ WELL_KNOWN = (22, 80, 443)
 def rank(port):
     return (WELL_KNOWN.index(port), 0) if port in WELL_KNOWN else (len(WELL_KNOWN), port)
 
+# Local errnos from a UDP connect() that mean the kernel has no way to send to
+# the address at all (no IPv6 on the interface, no route, unknown scope). Policy
+# errors (EACCES, EPERM) are excluded so they never turn a block into "not tested".
+UNSENDABLE = tuple(
+    getattr(errno, name)
+    for name in (
+        "ENETUNREACH",
+        "EHOSTUNREACH",
+        "EAFNOSUPPORT",
+        "EPROTONOSUPPORT",
+        "EADDRNOTAVAIL",
+        "EINVAL",
+        "ENODEV",
+    )
+    if hasattr(errno, name)
+)
+
+def sendable(t):
+    # A UDP connect sends nothing, so it never sees a firewall's ICMP reject;
+    # it fails with an UNSENDABLE errno or gaierror only when the kernel itself
+    # cannot send to the address (no IPv6 on the interface, or a link-local
+    # scope this namespace lacks).
+    try:
+        family, _k, _p, _c, addr = socket.getaddrinfo(t["host"], int(t["port"]), 0, socket.SOCK_DGRAM)[0]
+        with socket.socket(family, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+        return True
+    except socket.gaierror:
+        return False
+    except OSError as exc:
+        return exc.errno not in UNSENDABLE
+
 def reach(t):
+    # True: it got there. False: it was sent and got nowhere. None: nothing was sent.
+    # Try TCP first so a UDP-only error (EACCES/EPERM) can never hide a real TCP leak.
     try:
         with socket.create_connection((t["host"], int(t["port"])), timeout=2):
             return True
@@ -248,8 +282,10 @@ def reach(t):
         # A reset came back, so the packet got there. For a fence sentinel on
         # a closed port that is the exposure; elsewhere a closed port is not.
         return bool(t.get("refused"))
-    except OSError:
+    except (TimeoutError, socket.timeout):
         return False
+    except OSError:
+        return False if sendable(t) else None
 
 def ip(hexval):
     if len(hexval) == 32:
@@ -1065,7 +1101,9 @@ def judge_fence(
     earner just made: the drop runs first in its hook and is final, so the
     packet went nowhere else. A counter that did not rise is a finding: the
     packet took another path (a DNAT before forward, or an earner off the
-    bridge) and the fence did not stop it.
+    bridge) and the fence did not stop it. A connect the earner could not send
+    at all (an earner with no IPv6, for the IPv6 target) is untested: never
+    proven, whatever the counter did.
     """
     b = (before or {}).get("counters") or {}
     a = (after or {}).get("counters") or {}
@@ -1078,8 +1116,15 @@ def judge_fence(
                 "range": target_entry["range"],
                 "address": _address(target_entry["host"], target_entry["port"]),
                 "reachable": bool(target_entry.get("reachable")),
-                "proven": name in a and name in b and a[name] > b[name] and not target_entry.get("reachable"),
+                # A counter that rose while the earner sent nothing there was
+                # someone else's packet, so it proves nothing about this connect.
+                "proven": name in a
+                and name in b
+                and a[name] > b[name]
+                and not target_entry.get("reachable")
+                and not target_entry.get("untested"),
                 "optional": bool(target_entry.get("optional")),
+                "untested": bool(target_entry.get("untested")),
             }
         )
     fence = {
@@ -1089,6 +1134,10 @@ def judge_fence(
     }
     findings = []
     missed = [r for r in ranges if not r["proven"] and (r["reachable"] or not r["optional"])]
+    # A required target the earner could not send to is no proof either way, and
+    # no bypass either: it gets its own finding, so the cause it names is true.
+    not_sent = [r for r in missed if r["untested"] and not r["reachable"]]
+    missed = [r for r in missed if r not in not_sent]
     if not (after or {}).get("present"):
         findings.append(
             {
@@ -1124,6 +1173,20 @@ def judge_fence(
                             for r in missed
                         ),
                     )
+                ),
+                "docs": ISOLATION_PAGE,
+            }
+        )
+    if (after or {}).get("present") and not_sent:
+        findings.append(
+            {
+                "kind": "fence_not_sent",
+                "exposure": True,
+                "detail": t(
+                    "isolation_check.fence_not_sent",
+                    ranges=", ".join(
+                        t("isolation_check.missed", range=r["range"], address=r["address"]) for r in not_sent
+                    ),
                 ),
                 "docs": ISOLATION_PAGE,
             }
@@ -1210,12 +1273,20 @@ def _probe(
     if len(results) != len(targets):
         return t("isolation_check.reason.earner_probe_incomplete")
 
+    # None: the earner had no way to send to that address at all (no IPv6 on
+    # its interface, say), so the row is "not tested", never "blocked".
     outcome = [
         dict(target_entry, reachable=bool(r), address=_address(target_entry["host"], target_entry["port"]))
+        | ({"untested": True} if r is None else {})
         for target_entry, r in zip(targets, results, strict=True)
     ]
     internet = outcome.pop()
     report["internet"] = {"address": internet["address"], "reachable": internet["reachable"]}
+    if not fenced and kept and all(target_entry.get("untested") for target_entry in outcome[: len(kept)]):
+        return (
+            "The earner could not send to any address that answered from the host, so there is nothing to "
+            "compare against. A blocked result here would prove nothing."
+        )
     if sentinels:
         hit = outcome[len(kept) :]
         outcome = outcome[: len(kept)]
@@ -1225,6 +1296,7 @@ def _probe(
             return t("isolation_check.reason.fence_unreadable_after", error=str(exc))
         for target_entry, r in zip(sentinels, hit, strict=True):
             target_entry["reachable"] = r["reachable"]
+            target_entry["untested"] = bool(r.get("untested"))
         report["fence"], found_fence = judge_fence(sentinels, before, after)
         report["findings"].extend(found_fence)
     _dns_notes(outcome)
@@ -1232,7 +1304,11 @@ def _probe(
     for group, (label_key, docs) in GROUPS.items():
         label = t(label_key)  # i18n-keys: isolation_check.group.lan, isolation_check.group.host, isolation_check.group.overlay, isolation_check.group.metadata  # fmt: skip
         rows = [
-            {k: target_entry[k] for k in ("address", "label", "reachable", "expected", "note") if k in target_entry}
+            {
+                k: target_entry[k]
+                for k in ("address", "label", "reachable", "expected", "note", "untested")
+                if k in target_entry
+            }
             for target_entry in outcome
             if target_entry["group"] == group
         ]
@@ -1259,7 +1335,9 @@ def _probe(
             )
 
     blocked = {
-        target_entry["host"] for target_entry in outcome if target_entry["port"] == 53 and not target_entry["reachable"]
+        target_entry["host"]
+        for target_entry in outcome
+        if target_entry["port"] == 53 and not target_entry["reachable"] and not target_entry.get("untested")
     }
     report["findings"].extend(dns_findings(every, network, found.get("resolvers") or [], blocked))
 
@@ -1287,7 +1365,7 @@ def _dns_notes(outcome: list[dict[str, Any]]) -> None:
         others = [
             target_entry
             for target_entry in outcome
-            if target_entry["host"] == dns["host"] and target_entry["port"] != 53
+            if target_entry["host"] == dns["host"] and target_entry["port"] != 53 and not target_entry.get("untested")
         ]
         if dns["host"] == TAILSCALE_DNS:
             page = next((target_entry for target_entry in others if target_entry["port"] == 80), None)

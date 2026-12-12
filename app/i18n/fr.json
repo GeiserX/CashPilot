@@ -9559,6 +9559,14 @@
     "text": "non intercepté",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "non testé",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "L'app de gains n'avait aucun moyen d'envoyer quoi que ce soit à cette adresse, par exemple parce que son réseau n'a pas d'IPv6. Cette ligne ne prouve rien, dans un sens comme dans l'autre.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "rien",
     "source": "1785cfc3bc6a"
@@ -11122,6 +11130,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "La connexion de test d'une app de gains n'a pas été arrêtée par la propre règle de CashPilot pour {ranges}. Quelque chose sur cet hôte fait contourner la barrière à ce trafic.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Une app de gains n'a pas pu envoyer sa connexion de test pour {ranges}, donc rien ne montre que la barrière de CashPilotClub bloque ce trafic.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Cet hôte",

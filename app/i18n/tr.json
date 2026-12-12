@@ -9559,6 +9559,14 @@
     "text": "yakalanmadı",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "test edilmedi",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Kazanç uygulamasının bu adrese bir şey göndermesinin yolu yoktu, örneğin ağında IPv6 olmadığı için. Bu satır iki yönde de hiçbir şey kanıtlamaz.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "hiçbir şey",
     "source": "1785cfc3bc6a"
@@ -11122,6 +11130,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Bir kazanç uygulamasının test bağlantısı, CashPilot'un {ranges} için kendi kuralı tarafından durdurulmadı. Bu ana makinedeki bir şey bu trafiği bariyerin etrafından yönlendiriyor.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Bir kazanç uygulaması {ranges} için test bağlantısını gönderemedi, bu yüzden CashPilotClub'un bariyerinin bu trafiği düşürdüğünü gösteren bir şey yok.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Bu ana makine",

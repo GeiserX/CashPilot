@@ -9559,6 +9559,14 @@
     "text": "nicht abgefangen",
     "source": "5dc401f885e4"
   },
+  "fleet.iso.not_tested": {
+    "text": "nicht getestet",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Die Verdienst-App konnte nichts an diese Adresse senden, zum Beispiel weil ihr Netzwerk kein IPv6 hat. Diese Zeile beweist weder das eine noch das andere.",
+    "source": "4d8ed3648181"
+  },
   "fleet.iso.nothing": {
     "text": "nichts",
     "source": "1785cfc3bc6a"
@@ -11122,6 +11130,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Die Testverbindung einer Verdienst-App wurde von der eigenen Regel von CashPilot für {ranges} nicht gestoppt. Etwas auf diesem Host leitet diesen Traffic an der Sperre vorbei.",
     "source": "d84118eebe7e"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Eine Verdienst-App konnte ihre Testverbindung für {ranges} nicht senden, daher zeigt nichts, dass die Sperre von CashPilotClub diesen Verkehr verwirft.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Dieser Host",
