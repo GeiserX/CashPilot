@@ -1,1 +1,0 @@
-- The Blockcast (BEACON) sign-up link now carries a CashPilotClub referral code.
