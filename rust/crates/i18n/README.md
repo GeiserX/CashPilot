@@ -22,7 +22,10 @@ data and can retain one borrowed `Catalog` per language.
   the original template. Desktop uses localized number grouping and sends
   fractional counts to the other branch.
 - `LanguageChanges` serializes picker submissions. The host executes each
-  returned `Action::Save` and reports its result with `finished`.
+  returned `Action::Save` and reports its result with `finished`. The
+  returned `Finished` says whether that write failed, so the host can alert,
+  and separately gives the next action: save a queued choice, reload after
+  a successful final write, or wait.
 
 ## Compatibility tests
 
