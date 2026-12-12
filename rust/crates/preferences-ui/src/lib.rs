@@ -151,7 +151,10 @@ fn row(item: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {
     let platform = text(&item["platform"]).unwrap_or(unknown).to_owned();
     let method = text(&item["method"]).map(|s| view! { <small><bdi>{s.to_owned()}</bdi></small> });
     let date = match day(&item["detected_at"]) {
-        Some(day) => Either::Left(view! { <time datetime=day.clone() dir="ltr">{day}</time> }),
+        Some(day) => {
+            let datetime = day.clone();
+            Either::Left(view! { <time datetime=datetime dir="ltr">{day}</time> })
+        }
         None => Either::Right(unknown.to_owned()),
     };
     let number = amount(&item["amount"], messages.locale()).unwrap_or_else(|| unknown.to_owned());
