@@ -11651,6 +11651,86 @@
     "text": "{name} มีรายได้ประมาณ {gross} ต่อเดือน เทียบกับค่าเช่า {rent} หากไม่มี{missing, select, price {ราคาค่าไฟ} other {ข้อมูลการใช้ไฟของเครื่องนี้}} CashPilot จะรวมค่าไฟเข้าไปไม่ได้ {losing, select, yes {ค่าเช่าอย่างเดียวก็สูงกว่ารายได้อยู่แล้ว {net} ต่อเดือน} other {จึงยังบอกไม่ได้ว่าเครื่องนี้คุ้มค่าใช้จ่ายหรือไม่}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "หลัง",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "อนุมัติการเปลี่ยนแปลง",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "ก่อน",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "สะสม",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "ตั้งแต่",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "ยังไม่มีรายงานบัญชี",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "ตรวจสอบการเปลี่ยนแปลงไม่ได้ โปรดโหลดใหม่แล้วลองอีกครั้ง",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "เฉพาะอนาคต · เริ่มพรุ่งนี้ตามเวลา UTC ยอดรวมเดิมไม่เปลี่ยน",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "กลุ่ม",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "เลือกแหล่งข้อมูลของบัญชีเดียวกันเพื่อนับครั้งเดียว แยกบัญชีต่างกันไว้แม้ยอดเท่ากัน เลือกแหล่งข้อมูลที่เชื่อมโยงหรือแบบเก่าหนึ่งรายการเพื่อแยกออก",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "รวมประวัติ · คำนวณยอดรวมในอดีตใหม่ด้วย",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "นับเป็นบัญชีเดียว",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "ดูตัวอย่าง",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "บันทึกแล้ว",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "ช่วงเวลาที่ใช้",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "นับแยกกัน",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "ตัวอย่างหมดอายุ ดูตัวอย่างใหม่ก่อนอนุมัติ",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "บัญชีผู้ให้บริการ",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "ยอดคงเหลือปัจจุบันและรายได้ทั้งหมด",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "ไม่รวมในรายได้ USD",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "หยุดพักชั่วคราวหลังจากปลายทางนี้ล้มเหลวเมื่อไม่นานนี้",
     "source": "f440a1a2741f"

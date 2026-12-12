@@ -10,7 +10,7 @@ IDS = ["opaque-source-alpha", "opaque-source-beta"]
 
 
 def totals(n, earned):
-    return {"balances": {"USD": n, "EUR": 0.000001}, "accrued_usd": earned}
+    return {"balances": {"USD": n, "EUR": 0.000001}, "accrued_usd": earned, "unpriced": []}
 
 
 def open_mapping(tab, url, *, linked=False, failure=None):
@@ -21,7 +21,7 @@ def open_mapping(tab, url, *, linked=False, failure=None):
             "platform": "Orbit",
             "source": name,
             "canonical_id": "shared-group" if linked else None,
-            "account_id": None,
+            "account_id": f"account-{key}",
             "currency": "USD",
             "balance": 12,
             "first_date": "2026-01-01",
@@ -51,13 +51,15 @@ def open_mapping(tab, url, *, linked=False, failure=None):
             }
             for i, balance in enumerate([10, 11, 12])
         ]
-        return route.fulfill(json={
-            "before": totals(24, 4),
-            "after": totals(12, 2) if history else totals(24, 4),
-            "changes": days if history else [],
-            "effective_date": "2026-01-01" if history else "2026-01-04",
-            "token": "reviewed-version",
-        })
+        return route.fulfill(
+            json={
+                "before": totals(24, 4),
+                "after": totals(12, 2) if history else totals(24, 4),
+                "changes": days if history else [],
+                "effective_date": "2026-01-01" if history else "2026-01-04",
+                "token": "reviewed-version",
+            }
+        )
 
     tab.route(f"**{API}**", respond)
     tab.goto(f"{url}/settings")
@@ -70,6 +72,7 @@ def open_mapping(tab, url, *, linked=False, failure=None):
 def test_owner_reviews_before_approval(page, demo_url):  # noqa: F811
     card, sent = open_mapping(page, demo_url)
     page.locator('a[href="#set-accounts"]').click()
+    assert card.inner_text().count("12 USD") == 3
     first = card.get_by_role("checkbox", name="Studio")
     first.focus()
     assert sent == [] and card.get_by_role("checkbox", checked=True).count() == 0
@@ -88,7 +91,12 @@ def test_owner_reviews_before_approval(page, demo_url):  # noqa: F811
     assert sent == [("preview", {"ids": IDS, "scope": "history"})]
     rows = review.locator("tbody tr").all_inner_texts()
     assert len(rows) == 4
-    assert all(x in rows[0] for x in ("24 USD", "12 USD", "4 USD", "2 USD", "0.000001 EUR"))
+    assert review.locator("tbody tr").first.locator("td").all_inner_texts() == [
+        "0.000001 EUR\n24 USD",
+        "0.000001 EUR\n12 USD",
+        "4 USD",
+        "2 USD",
+    ]
     for i, row in enumerate(rows[1:]):
         assert f"2026-01-0{i + 1}" in row
         assert f"{20 + 2 * i} USD" in row and f"{10 + i} USD" in row
@@ -112,7 +120,12 @@ def test_future_cancel_and_selection_changes(page, demo_url):  # noqa: F811
     review = card.locator("#mapping-review")
     review.get_by_text("2026-01-04", exact=False).wait_for()
     assert review.locator("tbody tr").count() == 1
-    assert review.locator("tbody td").all_inner_texts() == ["0.000001 EUR\n24 USD", "0.000001 EUR\n24 USD", "4 USD", "4 USD"]
+    assert review.locator("tbody td").all_inner_texts() == [
+        "0.000001 EUR\n24 USD",
+        "0.000001 EUR\n24 USD",
+        "4 USD",
+        "4 USD",
+    ]
     assert sent == [("preview", {"ids": IDS, "scope": "future"})]
     assert card.evaluate("e => e.scrollWidth <= e.clientWidth")
     review.evaluate("el => el.scrollIntoView({block:'center'})")

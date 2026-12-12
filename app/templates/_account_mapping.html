@@ -1,0 +1,37 @@
+<section class="s-card" id="set-accounts" aria-labelledby="mapping-title">
+  <h2 class="s-title" id="mapping-title">{{ t('mapping.title') }}</h2>
+  <p class="s-sum" id="mapping-hint">{{ t('mapping.hint') }}</p>
+  <p id="mapping-status" role="status" tabindex="-1">{{ t('settings.loading') }}</p>
+  <button class="btn btn-secondary" type="button" id="mapping-retry" hidden>{{ t('app.retry') }}</button>
+  <fieldset id="mapping-options" aria-labelledby="mapping-title" aria-describedby="mapping-hint" hidden>
+    <div id="mapping-sources"></div>
+    <fieldset>
+      <legend class="sub-h">{{ t('mapping.scope') }}</legend>
+      <label><input type="radio" name="mapping-scope" value="future" checked>{{ t('mapping.future') }}</label>
+      <label><input type="radio" name="mapping-scope" value="history">{{ t('mapping.history') }}</label>
+    </fieldset>
+    <button class="btn btn-secondary" type="button" id="mapping-preview" disabled>{{ t('mapping.preview') }}</button>
+  </fieldset>
+  <div id="mapping-review" hidden>
+    <h3 id="mapping-action" tabindex="-1"></h3>
+    <p class="s-sum" id="mapping-selection"></p>
+    <p id="mapping-effective"></p>
+    <table class="s-table stack" aria-labelledby="mapping-action">
+      <thead>
+        <tr>
+          <th scope="col">UTC</th>
+          {% for metric in [t('app.col.balance'), t('mapping.earned')] %}
+          {% for phase in [t('mapping.before'), t('mapping.after')] %}
+          <th class="c-num" scope="col">{{ metric }} · {{ phase }}</th>
+          {% endfor %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="s-foot">
+      <button class="btn btn-secondary" type="button" id="mapping-cancel">{{ t('app.cancel') }}</button>
+      <button class="btn btn-primary" type="button" id="mapping-apply">{{ t('mapping.approve') }}</button>
+    </div>
+  </div>
+</section>

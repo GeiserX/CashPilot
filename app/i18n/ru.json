@@ -11651,6 +11651,86 @@
     "text": "{name} зарабатывает около {gross} в месяц при аренде {rent}. Без {missing, select, price {вашей цены на электричество} other {потребляемой мощности этой машины}} CashPilot не может учесть электричество. {losing, select, yes {Одна только аренда уже обходится на {net} в месяц дороже, чем приносит машина.} other {Поэтому пока нельзя сказать, окупает ли машина себя.}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "После",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Подтвердить изменения",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "До",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Начислено",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "С",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Данных об аккаунтах пока нет.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Не удалось проверить изменения. Обновите страницу и повторите попытку.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Только в будущем · С завтрашнего дня по UTC. Прошлые итоги не изменятся.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Группа",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Выберите источники одного аккаунта, чтобы учитывать его один раз. Разные аккаунты оставьте отдельно даже при равных балансах. Выберите один связанный или старый источник, чтобы отделить его.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Включить историю · Пересчитать и прошлые итоги.",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "Учитывать как один аккаунт",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Предпросмотр",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Сохранено",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "Период",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Учитывать отдельно",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Предпросмотр устарел. Повторите его перед подтверждением.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Аккаунты провайдеров",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Текущий баланс и доход за всё время",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "Не учтены в доходах в USD",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Пауза после недавнего сбоя этой конечной точки.",
     "source": "f440a1a2741f"

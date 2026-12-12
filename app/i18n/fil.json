@@ -11651,6 +11651,86 @@
     "text": "Kumikita ang {name} ng humigit-kumulang {gross} kada buwan laban sa {rent} na upa. Kung wala ang {missing, select, price {presyo mo ng kuryente} other {konsumo ng kuryente ng makinang ito}}, hindi maidagdag ng CashPilot ang kuryente. {losing, select, yes {Ang upa pa lang ay {net} na kada buwan na mas malaki kaysa sa kinikita nito.} other {Kaya hindi pa nito masabi kung nababayaran ng makina ang sarili nito.}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "Pagkatapos",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Aprubahan ang mga pagbabago",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Bago",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Naipon",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Mula",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Wala pang naiulat na account.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Hindi masuri ang mga pagbabago. I-reload at subukang muli.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Sa hinaharap lang · Simula bukas UTC. Hindi magbabago ang mga dating kabuuan.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Grupo",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Piliin ang mga pinagmulan ng iisang account para minsan lang mabilang. Ihiwalay ang magkaibang account kahit pareho ang balanse. Pumili ng isang naka-link o lumang pinagmulan para ihiwalay ito.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Isama ang kasaysayan · Kalkulahin muli pati ang mga dating kabuuan.",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "Bilangin bilang isang account",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Silipin",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Na-save",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "Panahon",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Bilangin nang hiwalay",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Nag-expire ang preview. Silipin ulit bago aprubahan.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Mga account sa provider",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Kasalukuyang balanse at kabuuang kita",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "Hindi kasama sa kita sa USD",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Naghihintay muna matapos ang isang kamakailang pagpalya mula sa endpoint na ito.",
     "source": "f440a1a2741f"
