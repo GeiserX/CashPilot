@@ -1,0 +1,1197 @@
+{
+  "ar": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "مفتاح الأسطول مخصص لتسجيل العمال فقط",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "لم تتم المصادقة",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "يلزم وصول المالك",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "رمز للقراءة فقط",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "نص الطلب",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, zero {لا عمليات.} one {عملية واحدة.} two {عمليتان.} few {# عمليات.} many {# عملية.} other {# عملية.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "تنزيل openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "الصفحات وتسجيل الدخول",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "مرجع API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "مجموعات نقاط النهاية",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "كل نقطة نهاية يجيب عنها خادم CashPilotClub هذا، مقروءة من مخطط OpenAPI الخاص به. لا يمكن فتح هذه الصفحة والمخطط إلا للمالك ولمفتاح API الخاص بالمسؤول.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "المعلمات",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "مطلوب",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "مرجع API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "الإعدادات",
+      "source": "74a883a037bc"
+    }
+  },
+  "de": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Der Flottenschlüssel nimmt nur Worker auf",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Nicht angemeldet",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Eigentümer-Zugriff erforderlich",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token nur mit Lesezugriff",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Anfragetext",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# Operation.} other {# Operationen.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "openapi.json herunterladen",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Seiten und Anmeldung",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API-Referenz",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Endpunktgruppen",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Alle Endpunkte, auf die dieser CashPilotClub-Server antwortet, aus seinem OpenAPI-Schema gelesen. Nur der Eigentümer und der Admin-API-Schlüssel können diese Seite und das Schema öffnen.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parameter",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "erforderlich",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API-Referenz - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Einstellungen",
+      "source": "74a883a037bc"
+    }
+  },
+  "en": {
+    "api.fleet_key_only_enrolls_workers": "The fleet key only enrolls workers",
+    "api.not_authenticated": "Not authenticated",
+    "api.owner_access_required": "Owner access required",
+    "api.read_only_token": "Read-only token",
+    "apidocs.body": "Request body",
+    "apidocs.count": "{count, plural, one {# operation.} other {# operations.}}",
+    "apidocs.download": "Download openapi.json",
+    "apidocs.group.pages": "Pages and sign-in",
+    "apidocs.heading": "API reference",
+    "apidocs.index_aria": "Endpoint groups",
+    "apidocs.lede": "Every endpoint this CashPilotClub server answers, read from its OpenAPI schema. Only the owner and the admin API key can open this page and the schema.",
+    "apidocs.params": "Parameters",
+    "apidocs.required": "required",
+    "apidocs.title": "API reference - CashPilotClub",
+    "base.nav.settings": "Settings"
+  },
+  "es": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "La clave de flota solo sirve para dar de alta workers",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "No autenticado",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Se requiere acceso de propietario",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token de solo lectura",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Cuerpo de la solicitud",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# operación.} other {# operaciones.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Descargar openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Páginas e inicio de sesión",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Referencia de la API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Grupos de endpoints",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Todos los endpoints que responde este servidor de CashPilotClub, leídos de su esquema OpenAPI. Solo el propietario y la clave de API de administrador pueden abrir esta página y el esquema.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parámetros",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "obligatorio",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Referencia de la API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Ajustes",
+      "source": "74a883a037bc"
+    }
+  },
+  "fil": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Mga worker lang ang ini-enroll ng fleet key",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Hindi authenticated",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Kailangan ng access ng may-ari",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Read-only na token",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Body ng request",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# operasyon.} other {# na operasyon.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "I-download ang openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Mga page at pag-sign in",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Sanggunian ng API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Mga grupo ng endpoint",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Bawat endpoint na sinasagot ng CashPilotClub server na ito, binasa mula sa OpenAPI schema nito. Ang may-ari at ang admin API key lang ang makakapagbukas ng page na ito at ng schema.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Mga parameter",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "kailangan",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Sanggunian ng API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Settings",
+      "source": "74a883a037bc"
+    }
+  },
+  "fr": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "La clé de parc sert uniquement à enrôler des workers",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Non authentifié",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Accès propriétaire requis",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Jeton en lecture seule",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Corps de la requête",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# opération.} other {# opérations.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Télécharger openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Pages et connexion",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Référence de l'API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Groupes d'endpoints",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Tous les endpoints auxquels ce serveur CashPilotClub répond, lus dans son schéma OpenAPI. Seuls le propriétaire et la clé d'API d'administration peuvent ouvrir cette page et le schéma.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Paramètres",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "obligatoire",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Référence de l'API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Paramètres",
+      "source": "74a883a037bc"
+    }
+  },
+  "hi": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "फ़्लीट कुंजी सिर्फ़ वर्करों का नामांकन करती है",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "प्रमाणित नहीं",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "स्वामी की पहुँच ज़रूरी है",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "सिर्फ़ पढ़ने वाला टोकन",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "अनुरोध बॉडी",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# ऑपरेशन।} other {# ऑपरेशन।}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "openapi.json डाउनलोड करें",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "पेज और साइन-इन",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API संदर्भ",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "एंडपॉइंट समूह",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "यह CashPilotClub सर्वर जिन एंडपॉइंट का उत्तर देता है, वे सभी, इसके OpenAPI स्कीमा से पढ़े गए। यह पेज और स्कीमा केवल स्वामी और एडमिन API कुंजी खोल सकते हैं।",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "पैरामीटर",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "आवश्यक",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API संदर्भ - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "सेटिंग्स",
+      "source": "74a883a037bc"
+    }
+  },
+  "id": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Kunci armada hanya untuk mendaftarkan worker",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Belum diautentikasi",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Diperlukan akses pemilik",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token hanya-baca",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Body permintaan",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, other {# operasi.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Unduh openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Halaman dan masuk",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Referensi API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Grup endpoint",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Setiap endpoint yang dijawab server CashPilotClub ini, dibaca dari skema OpenAPI-nya. Hanya pemilik dan kunci API admin yang dapat membuka halaman ini dan skemanya.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parameter",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "wajib",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Referensi API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Pengaturan",
+      "source": "74a883a037bc"
+    }
+  },
+  "it": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "La chiave della flotta serve solo a registrare i worker",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Non autenticato",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Accesso da proprietario obbligatorio",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token di sola lettura",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Corpo della richiesta",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# operazione.} other {# operazioni.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Scarica openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Pagine e accesso",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Riferimento API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Gruppi di endpoint",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Tutti gli endpoint a cui risponde questo server CashPilotClub, letti dal suo schema OpenAPI. Solo il proprietario e la chiave API di amministrazione possono aprire questa pagina e lo schema.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parametri",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "obbligatorio",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Riferimento API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Impostazioni",
+      "source": "74a883a037bc"
+    }
+  },
+  "ja": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "フリート キーはワーカーの参加にのみ使えます",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "認証されていません",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "オーナーの権限が必要です",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "読み取り専用のトークンです",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "リクエストボディ",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, other {# 件の操作。}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "openapi.json をダウンロード",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "ページとサインイン",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API リファレンス",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "エンドポイントのグループ",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "この CashPilotClub サーバーが応答するすべてのエンドポイントを、その OpenAPI スキーマから読み取って表示します。このページとスキーマを開けるのは、オーナーと管理者 API キーだけです。",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "パラメーター",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "必須",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API リファレンス - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "設定",
+      "source": "74a883a037bc"
+    }
+  },
+  "ko": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "플릿 키는 워커 등록에만 사용됩니다",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "인증되지 않았습니다",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "소유자 권한이 필요합니다",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "읽기 전용 토큰입니다",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "요청 본문",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, other {작업 #개.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "openapi.json 다운로드",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "페이지 및 로그인",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API 참조",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "엔드포인트 그룹",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "이 CashPilotClub 서버가 응답하는 모든 엔드포인트를 OpenAPI 스키마에서 읽어 보여 줍니다. 이 페이지와 스키마는 소유자와 관리자 API 키만 열 수 있습니다.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "매개변수",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "필수",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API 참조 - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "설정",
+      "source": "74a883a037bc"
+    }
+  },
+  "nl": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "De vlootsleutel schrijft alleen workers in",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Niet geauthenticeerd",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Toegang als eigenaar vereist",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Alleen-lezentoken",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Request-body",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# bewerking.} other {# bewerkingen.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "openapi.json downloaden",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Pagina's en aanmelden",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API-referentie",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Endpointgroepen",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Elk endpoint waarop deze CashPilotClub-server antwoordt, gelezen uit zijn OpenAPI-schema. Alleen de eigenaar en de admin-API-sleutel kunnen deze pagina en het schema openen.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parameters",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "verplicht",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API-referentie - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Instellingen",
+      "source": "74a883a037bc"
+    }
+  },
+  "pl": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Klucz floty służy tylko do dołączania workerów",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Nie uwierzytelniono",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Wymagany dostęp właściciela",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token tylko do odczytu",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Treść żądania",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# operacja.} few {# operacje.} many {# operacji.} other {# operacji.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Pobierz openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Strony i logowanie",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Dokumentacja API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Grupy endpointów",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Każdy endpoint, na który odpowiada ten serwer CashPilotClub, odczytany z jego schematu OpenAPI. Tę stronę i schemat może otworzyć tylko właściciel i administracyjny klucz API.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parametry",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "wymagane",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Dokumentacja API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Ustawienia",
+      "source": "74a883a037bc"
+    }
+  },
+  "pt-BR": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "A chave da frota só registra workers",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Não autenticado",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Acesso de proprietário necessário",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token somente leitura",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Corpo da requisição",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# operação.} other {# operações.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Baixar openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Páginas e login",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Referência da API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Grupos de endpoints",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Todos os endpoints que este servidor CashPilotClub responde, lidos do seu esquema OpenAPI. Só o proprietário e a chave de API de administrador podem abrir esta página e o esquema.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parâmetros",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "obrigatório",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Referência da API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Configurações",
+      "source": "74a883a037bc"
+    }
+  },
+  "ru": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Ключ парка служит только для подключения воркеров",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Вход не выполнен",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Нужен доступ владельца",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Токен только для чтения",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Тело запроса",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# операция.} few {# операции.} many {# операций.} other {# операции.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Скачать openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Страницы и вход",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Справочник API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Группы эндпоинтов",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Все эндпоинты, на которые отвечает этот сервер CashPilotClub, прочитанные из его схемы OpenAPI. Открыть эту страницу и схему могут только владелец и административный API-ключ.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Параметры",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "обязательно",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Справочник API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Настройки",
+      "source": "74a883a037bc"
+    }
+  },
+  "th": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "คีย์กลุ่มเครื่องใช้สำหรับลงทะเบียนเวิร์กเกอร์เท่านั้น",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "ยังไม่ได้ยืนยันตัวตน",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "ต้องมีสิทธิ์เจ้าของ",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "โทเค็นแบบอ่านอย่างเดียว",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "เนื้อหาคำขอ",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, other {# การดำเนินการ}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "ดาวน์โหลด openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "หน้าและการลงชื่อเข้าใช้",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "ข้อมูลอ้างอิง API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "กลุ่มเอนด์พอยต์",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "ทุกเอนด์พอยต์ที่เซิร์ฟเวอร์ CashPilotClub นี้ตอบ อ่านจากสคีมา OpenAPI ของเซิร์ฟเวอร์ มีเพียงเจ้าของและคีย์ API ของผู้ดูแลเท่านั้นที่เปิดหน้านี้และสคีมาได้",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "พารามิเตอร์",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "จำเป็น",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "ข้อมูลอ้างอิง API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "การตั้งค่า",
+      "source": "74a883a037bc"
+    }
+  },
+  "tr": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Filo anahtarı yalnızca worker kaydeder",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Kimlik doğrulanmadı",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Sahip erişimi gerekli",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Salt okunur belirteç",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "İstek gövdesi",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# işlem.} other {# işlem.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "openapi.json indir",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Sayfalar ve oturum açma",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API başvurusu",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Uç nokta grupları",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Bu CashPilotClub sunucusunun yanıtladığı her uç nokta, OpenAPI şemasından okunur. Bu sayfayı ve şemayı yalnızca sahip ve yönetici API anahtarı açabilir.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Parametreler",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "zorunlu",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API başvurusu - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Ayarlar",
+      "source": "74a883a037bc"
+    }
+  },
+  "uk": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Ключ парку лише підключає воркери",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Не автентифіковано",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Потрібен доступ власника",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Токен лише для читання",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Тіло запиту",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, one {# операція.} few {# операції.} many {# операцій.} other {# операції.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Завантажити openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Сторінки та вхід",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Довідник API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Групи ендпоінтів",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Усі ендпоінти, на які відповідає цей сервер CashPilotClub, прочитані з його схеми OpenAPI. Відкрити цю сторінку та схему можуть лише власник і адміністративний API-ключ.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Параметри",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "обов'язково",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Довідник API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Налаштування",
+      "source": "74a883a037bc"
+    }
+  },
+  "vi": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "Khóa đội máy chỉ dùng để ghi danh worker",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "Chưa xác thực",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "Cần quyền chủ sở hữu",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "Token chỉ đọc",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "Nội dung yêu cầu",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, other {# thao tác.}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "Tải xuống openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "Trang và đăng nhập",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "Tài liệu tham khảo API",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "Nhóm endpoint",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "Mọi endpoint mà máy chủ CashPilotClub này phản hồi, đọc từ lược đồ OpenAPI của nó. Chỉ chủ sở hữu và khóa API quản trị mới mở được trang này và lược đồ.",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "Tham số",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "bắt buộc",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "Tài liệu tham khảo API - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "Cài đặt",
+      "source": "74a883a037bc"
+    }
+  },
+  "zh-Hans": {
+    "api.fleet_key_only_enrolls_workers": {
+      "text": "机群密钥只能用于接入工作节点",
+      "source": "33f3122894c6"
+    },
+    "api.not_authenticated": {
+      "text": "未通过身份验证",
+      "source": "76d1efbeed2d"
+    },
+    "api.owner_access_required": {
+      "text": "需要所有者权限",
+      "source": "f9c7ba00689e"
+    },
+    "api.read_only_token": {
+      "text": "只读令牌",
+      "source": "dbe390f9da9d"
+    },
+    "apidocs.body": {
+      "text": "请求体",
+      "source": "a9b31e3716c0"
+    },
+    "apidocs.count": {
+      "text": "{count, plural, other {# 个操作。}}",
+      "source": "a54fa14d8965"
+    },
+    "apidocs.download": {
+      "text": "下载 openapi.json",
+      "source": "f34c42f9a657"
+    },
+    "apidocs.group.pages": {
+      "text": "页面与登录",
+      "source": "eced04ecad5a"
+    },
+    "apidocs.heading": {
+      "text": "API 参考",
+      "source": "484ee9bb6e51"
+    },
+    "apidocs.index_aria": {
+      "text": "端点分组",
+      "source": "78a648d86e3d"
+    },
+    "apidocs.lede": {
+      "text": "此 CashPilotClub 服务器响应的每个端点，读取自其 OpenAPI 架构。只有所有者和管理员 API 密钥可以打开此页面和架构。",
+      "source": "0f91470bb2b5"
+    },
+    "apidocs.params": {
+      "text": "参数",
+      "source": "e68b36b17cbd"
+    },
+    "apidocs.required": {
+      "text": "必填",
+      "source": "d0a3630555bb"
+    },
+    "apidocs.title": {
+      "text": "API 参考 - CashPilotClub",
+      "source": "9fd56e449b96"
+    },
+    "base.nav.settings": {
+      "text": "设置",
+      "source": "74a883a037bc"
+    }
+  }
+}
