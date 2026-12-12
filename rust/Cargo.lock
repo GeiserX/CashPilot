@@ -615,6 +615,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-heartbeat"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-contracts",
+ "cashpilot-fleet",
+ "cashpilot-health",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "cashpilot-i18n"
 version = "0.1.0"
 dependencies = [
