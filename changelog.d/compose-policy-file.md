@@ -1,0 +1,1 @@
+- Docker Compose 2.20.1 can now load the main installation files. Download cashpilot-socket-policy.yaml and docker-compose.yml from the same release and keep them in the same directory.
