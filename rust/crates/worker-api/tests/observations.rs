@@ -493,3 +493,22 @@ async fn recorded_identity_keeps_top_level_token_figures_and_combines_history() 
         ]})
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn probe_fingerprint_writes_floats_as_python_repr() {
+    let service = json!({"slug":"relay", "docker":{"health_probe":{
+        "command":["timeout","14","recorded"],
+        "checks":[{"pattern":"x","means":"count"}],
+        "extra":[1e-7,2.5e-7,1e-5,0.0001,0.125,1e15,1e16,1.5e300,-0.0,123456789012345678.0,5e-324]
+    }}});
+    let router = recorded(service, "health_probe", vec![json!({"output":"x"})]);
+    // json.dumps(spec, sort_keys=True, separators=(",", ":")) on the pinned worker.
+    let canonical = concat!(
+        r#"{"checks":[{"means":"count","pattern":"x"}],"command":["timeout","14","recorded"],"#,
+        r#""extra":[1e-07,2.5e-07,1e-05,0.0001,0.125,1000000000000000.0,1e+16,1.5e+300,-0.0,"#,
+        r#"1.2345678901234568e+17,5e-324]}"#
+    );
+    let hash = format!("{:x}", Sha256::digest(canonical.as_bytes()));
+    let result = get(&router, HEALTH, StatusCode::OK).await;
+    assert_eq!(result["probes"][0]["definition"], hash[..16]);
+}
