@@ -37,11 +37,12 @@ With partial prices, the difference between the known subtotal and its
 prorated adjusted value counts toward `total_bonus`. This also removes the
 priced share of the bonus from lifetime earnings.
 
-## Account-aware snapshots (v22)
+## Earlier v22 snapshots at `254ec12`
 
 `Snapshot::from_ledger(&ledger, &["node", "pool"], through, context)`
-uses the v22 earnings views in CashPilot `254ec12`, in `app/main.py` and
-`app/database.py`. Supply an inclusive UTC day since 1970-01-01 in years
+preserves the earlier response format for callers using the original
+account rules. For the revised calculations use the mapped constructors
+above. Supply an inclusive UTC day since 1970-01-01 in years
 1–9999. The router still samples its clock, but the supplied day anchors
 today, the calendar month, chart and history windows for this snapshot.
 Rebuild it for a new day or after a ledger or context change.

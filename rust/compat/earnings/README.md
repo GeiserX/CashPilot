@@ -72,8 +72,9 @@ subprocess launches through an audit hook. Only setup needs package downloads.
 ## Legacy differences
 
 The checker prints and verifies both values of each known difference in
-`LEGACY_DIFFERENCES`. Either side changing fails the check. These predictions
-come from the pinned queries and the Rust report implementation. A successful
+`LEGACY_DIFFERENCES`. Either side changing fails the check. The legacy comparison
+uses `Ledger::default()`. The mapped comparison uses
+`Ledger::account_mapping()` and requires exact matches for every field. A successful
 run establishes reproducibility for these fixtures. The legacy discrepancies remain.
 
 - For mirrored untagged sources, legacy main sums both latest USD rows
@@ -83,7 +84,9 @@ run establishes reproducibility for these fixtures. The legacy discrepancies rem
 - After a late 2.25 desktop close alongside the server's 2, legacy main
   selects the last inserted row for latest balance, totals 4.25 on the
   dashboard and projects 1.125 per day. Rust keeps the server close and
-  projects 1. The service rows and history lengths differ too.
+  projects 1 in legacy mode. The service rows and history lengths differ
+  too. In mapping mode the unassigned row with the highest ID wins.
+  Both implementations select 2.25 and project 1.125 per day.
 - Legacy main finds the latest USD date before considering the currency
   switch, retaining 50 on the dashboard. Rust selects the latest close
   first, leaving zero USD. The provisional pin has no exceptions.
