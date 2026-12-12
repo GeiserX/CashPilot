@@ -1,0 +1,21 @@
+[package]
+name = "cashpilot-scheduler-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-notification-store = { path = "../notification-store" }
+cashpilot-notifications = { path = "../notifications" }
+cashpilot-scheduler = { path = "../scheduler" }
+cashpilot-scheduler-runtime = { path = "../scheduler-runtime" }
+cashpilot-store-server = { path = "../store-server" }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+tokio = { version = "1.48", features = ["sync"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.37", features = ["functions"] }
+tempfile = "3"
+tokio = { version = "1.48", features = ["macros", "rt", "time"] }
