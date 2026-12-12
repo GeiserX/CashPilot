@@ -73,8 +73,9 @@ subprocess launches through an audit hook. Only setup needs package downloads.
 ## Legacy differences
 
 The checker prints and verifies both values of each known difference in
-`LEGACY_DIFFERENCES`. Either side changing fails the check. These predictions
-come from the pinned queries and the Rust report implementation. A successful
+`LEGACY_DIFFERENCES`. Either side changing fails the check. The legacy comparison
+uses `Ledger::default()`. The mapped comparison uses
+`Ledger::account_mapping()` and requires exact matches for every field. A successful
 run establishes reproducibility for these fixtures. The legacy discrepancies remain.
 
 - For mirrored untagged sources, legacy main sums both latest USD rows
