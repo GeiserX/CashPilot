@@ -2,27 +2,16 @@
 #![forbid(unsafe_code)]
 
 use axum::{
-    Extension, Router,
     body::{Body, to_bytes},
     http::{Request, header},
 };
+use cashpilot_server_application::{Caller, Observations, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, error::Error, io};
 use tower::ServiceExt;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
-#[serde(rename_all = "kebab-case")]
-enum Group {
-    ProxyDirectory,
-    Compose,
-    ScoreHistory,
-    Supporter,
-    IdentityMetadata,
-    Enrollment,
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,7 +26,7 @@ struct Form(String, String, #[serde(default)] Option<Value>);
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scenario {
-    group: Group,
+    group: String,
     fixture: String,
     steps: Vec<Step>,
 }
@@ -49,28 +38,24 @@ struct Step {
     role: Option<String>,
 }
 
-fn router(group: Group, fixture: &Value) -> Router {
-    macro_rules! select {
-        ($api:ident) => {{ $api::routes().layer(Extension($api::Fixture(fixture.clone()))) }};
-    }
-    match group {
-        Group::ProxyDirectory => select!(cashpilot_proxy_directory_api),
-        Group::Compose => select!(cashpilot_compose_api),
-        Group::ScoreHistory => select!(cashpilot_score_history_api),
-        Group::Supporter => select!(cashpilot_supporter_api),
-        Group::IdentityMetadata => select!(cashpilot_identity_metadata_api),
-        Group::Enrollment => select!(cashpilot_enrollment_api),
-    }
-}
-
 impl Form {
-    fn request(&self) -> Result<Request<Body>> {
+    fn request(&self, observations: Observations, role: Option<String>) -> Result<Request<Body>> {
         let Form(method, path, body) = self;
         let mut request = Request::builder()
             .method(method.as_str())
             .uri(path.as_str())
+            .extension(observations)
             .header(header::ACCEPT_LANGUAGE, "en")
             .header(header::ACCEPT_ENCODING, "identity");
+        if let Some(role) = role {
+            if !matches!(
+                role.as_str(),
+                "owner" | "viewer" | "writer" | "reader" | "fleet"
+            ) {
+                return Err("unknown role".into());
+            }
+            request = request.extension(Caller { uid: 1, role });
+        }
         let body = if let Some(value) = body {
             request = request.header(header::CONTENT_TYPE, "application/json");
             Body::from(serde_json::to_vec(value)?)
@@ -82,7 +67,7 @@ impl Form {
 }
 
 async fn replay(scenarios: Vec<Scenario>) -> Result<Vec<Value>> {
-    let inputs: HashMap<Group, Inputs> =
+    let inputs: HashMap<String, Inputs> =
         serde_json::from_str(include_str!("../../../compat/metadata-http/inputs.json"))?;
     let mut replies = Vec::new();
     for Scenario {
@@ -93,33 +78,12 @@ async fn replay(scenarios: Vec<Scenario>) -> Result<Vec<Value>> {
     {
         let inputs = inputs.get(&group).ok_or("unknown group")?;
         let fixture = inputs.fixtures.get(&fixture).ok_or("unknown fixture")?;
-        let app = router(group, fixture);
+        // The embedded group scopes the fixture and allowed forms. Axum dispatches each form.
+        let observations = Observations::for_group(group, fixture.clone());
+        let app = routes();
         for Step { request, role } in steps {
             let form = inputs.requests.get(&request).ok_or("unknown form")?;
-            let mut request = form.request()?;
-            if let Some(role) = role {
-                if !matches!(
-                    role.as_str(),
-                    "owner" | "viewer" | "writer" | "reader" | "fleet"
-                ) {
-                    return Err("unknown role".into());
-                }
-                macro_rules! caller {
-                    ($api:ident) => {{
-                        request
-                            .extensions_mut()
-                            .insert($api::Caller { uid: 1, role });
-                    }};
-                }
-                match group {
-                    Group::ProxyDirectory => caller!(cashpilot_proxy_directory_api),
-                    Group::Compose => caller!(cashpilot_compose_api),
-                    Group::ScoreHistory => caller!(cashpilot_score_history_api),
-                    Group::Supporter => caller!(cashpilot_supporter_api),
-                    Group::IdentityMetadata => caller!(cashpilot_identity_metadata_api),
-                    Group::Enrollment => caller!(cashpilot_enrollment_api),
-                }
-            }
+            let request = form.request(observations.clone(), role)?;
             let (parts, body) = app.clone().oneshot(request).await?.into_parts();
             let content_type = parts
                 .headers
@@ -171,7 +135,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn selected_routers_receive_their_own_public_observations() {
+    async fn metadata_routes_receive_their_own_public_observations() {
         let scenarios = serde_json::from_value(json!([
             {"group":"proxy-directory","fixture":"directory","steps":[
                 {"request":"read","role":"owner"},{"request":"remove-used","role":"owner"}]},
@@ -210,10 +174,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_unlisted_forms_and_fixtures() {
-        for (fixture, request) in [("empty", "unknown"), ("unknown", "read")] {
+    async fn only_embedded_groups_fixtures_forms_and_trusted_roles_are_allowed() {
+        for (group, fixture, request, role) in [
+            ("catalog", "empty", "read", "owner"),
+            ("supporter", "unknown", "read", "owner"),
+            ("supporter", "empty", "single", "owner"),
+            ("supporter", "empty", "/api/services", "owner"),
+            ("supporter", "empty", "read", "unknown"),
+        ] {
             let scenarios = serde_json::from_value(json!([{
-                "group":"supporter","fixture":fixture,"steps":[{"request":request,"role":"owner"}]
+                "group":group,"fixture":fixture,"steps":[{"request":request,"role":role}]
             }]))
             .unwrap();
             assert!(replay(scenarios).await.is_err());
