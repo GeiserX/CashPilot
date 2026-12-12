@@ -4,7 +4,7 @@ use cashpilot_account_readings::{
 };
 use cashpilot_account_schema::upgrade;
 use cashpilot_collectors::{Output, State};
-use cashpilot_earnings::{Reading, Stream};
+use cashpilot_earnings::{Reading, Scope, Selection, Stream};
 use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
 use rusqlite::{Connection, types::FromSql};
 use tempfile::{TempDir, tempdir};
@@ -167,7 +167,7 @@ fn imports_only_invalidate_evidence_on_update_and_preserve_existing_counter() {
 }
 
 #[test]
-fn late_legacy_imports_keep_observation_dates_and_do_not_hide_server_settlement() {
+fn late_legacy_imports_win_until_the_owner_links_the_server_settlement() {
     let (_dir, mut db) = database();
     db.execute_batch(
         "INSERT INTO earnings(platform,date,balance,earned) VALUES
@@ -178,12 +178,25 @@ fn late_legacy_imports_keep_observation_dates_and_do_not_hide_server_settlement(
     import_worker(&mut db, "peer", &late, 5 * DAY).unwrap();
     assert!(scalar::<bool>(&db, "SELECT count(*)=3 FROM earnings WHERE source='peer' AND account_id=''
         AND daily_low IS NULL AND payout_address IS NULL AND earned IS NULL AND unixepoch(created_at)=432000"));
-    let ledger = load(&db).unwrap();
+    let mut ledger = load(&db).unwrap();
     let peer = Stream::new("grass", "peer", None).unwrap();
     assert_eq!(
         ledger.raw(&peer).map(|r| r.day).collect::<Vec<_>>(),
         [1, 2, 3]
     );
+    // The peer rows have higher IDs, even though the batch arrived out of order.
+    let unlinked = ledger.report("grass", 5);
+    assert_eq!(unlinked.latest(None), Some(2.1));
+    assert_eq!(unlinked.days[&2].balances["USD"], 1.1);
+    let selection = Selection {
+        streams: vec![Stream::new("grass", "server", None).unwrap(), peer],
+        scope: Scope::History,
+    };
+    let preview = ledger.preview(1, 5 * DAY, &selection).unwrap();
+    assert_eq!(ledger.report("grass", 5).latest(None), Some(2.1));
+    ledger
+        .confirm(&preview, 1, 5 * DAY, &selection, true)
+        .unwrap();
     let report = ledger.report("grass", 5);
     assert_eq!(report.latest(None), Some(2.0));
     assert_eq!(report.previous["USD"], 1.0);
