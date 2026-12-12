@@ -6,10 +6,18 @@ Use this blocking adapter only with synthetic, private scratch databases.
 connection after the upgrade. There is no application startup, credential API,
 master key lookup or encryption conversion.
 
-The schema follows Desktop `26eaf87a`. There is no Desktop version stamp.
-The adapter rejects nonzero application IDs or user versions, unrecognized
-objects, and incompatible definitions before requesting WAL. Historical
-layouts can omit whole tables, indexes or the 17 known added columns. The
+The baseline schema follows Desktop `26eaf87a`. Use
+`Store::open_with_accounts(directory)` to create, upgrade or reopen a copy
+with Desktop #553 account imports. It runs both migrations under the same
+writer lock and leaves legacy earnings unassigned. `Store::has_accounts()`
+reports whether the handle opened with this extension. `Store::open` and
+`migrate` continue to accept only the baseline schema.
+
+There is no Desktop version stamp. Before requesting WAL, the adapter rejects
+nonzero application IDs or user versions, unrecognized objects, and
+incompatible definitions. Historical
+layouts can omit whole tables, indexes or the 17 baseline additions. The
+account upgrade also allows a missing `earnings.account_id` column. The
 checks are deliberately conservative and may reject equivalent hand-edited
 SQL. Validation repeats under the SQLite write lock.
 

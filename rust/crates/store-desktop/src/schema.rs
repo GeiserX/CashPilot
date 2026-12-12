@@ -1,4 +1,5 @@
 use crate::{Error, Result};
+use cashpilot_desktop_accounts as accounts;
 use rusqlite::{Connection, Transaction};
 use std::collections::BTreeMap;
 
@@ -28,7 +29,27 @@ const ADDITIONS: &[(&str, &str, &str)] = &[
     ("securevm_sweeps", "owed", "TEXT NOT NULL DEFAULT '[]'"),
 ];
 
-pub(crate) fn upgrade(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
+#[derive(Clone, Copy)]
+pub(crate) enum Layout {
+    Baseline,
+    Accounts,
+}
+
+impl Layout {
+    pub(crate) fn upgrade(self, tx: &Transaction<'_>, seed: &str) -> Result<()> {
+        upgrade_baseline(tx, seed)?;
+        if let Self::Accounts = self {
+            accounts::upgrade_in_transaction(tx).map_err(|err| match err {
+                // Keep SQLite busy errors eligible for the store's transaction retry.
+                accounts::Error::Sqlite(err) => Error::Sqlite(err),
+                other => Error::Unsupported(other.to_string()),
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
     let had_removals: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='removed_services')",
         [],
@@ -98,7 +119,14 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
          WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name",
     )?
     .query_map([], |row| {
+        let name: String = row.get(1)?;
         let sql: String = row.get(2)?;
+        // Match the account migrator's token comparison before enabling WAL.
+        // It also requires the pinned spacing around punctuation.
+        if matches!(name.as_str(), "earnings_accounts" | "earnings_imports") {
+            let tokens = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            return Ok(((row.get(0)?, name), tokens));
+        }
         // Normalize indentation without merging adjacent identifiers or
         // changing the contents of quoted defaults.
         let mut compact = String::new();
@@ -118,16 +146,16 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
             }
             compact.push(ch);
         }
-        Ok(((row.get(0)?, row.get(1)?), compact))
+        Ok(((row.get(0)?, name), compact))
     })?
     .collect()
 }
 
 impl Reference {
-    pub(crate) fn new() -> rusqlite::Result<Self> {
+    pub(crate) fn new(layout: Layout) -> Result<Self> {
         let mut db = Connection::open_in_memory()?;
         let tx = db.transaction()?;
-        upgrade(&tx, SEED_REMOVALS)?;
+        layout.upgrade(&tx, SEED_REMOVALS)?;
         let mut evolving = BTreeMap::new();
         for &(table, _, _) in ADDITIONS {
             if !evolving.contains_key(table) {
@@ -185,11 +213,12 @@ impl Reference {
                 }
             }
             for column in expected.keys() {
-                if !actual.contains_key(column)
-                    && !ADDITIONS
+                // Only the opt-in reference contains this guarded addition.
+                let guarded = (name == "earnings" && column == "account_id")
+                    || ADDITIONS
                         .iter()
-                        .any(|&(table, col, _)| table == name && col == column)
-                {
+                        .any(|&(table, col, _)| table == name && col == column);
+                if !guarded && !actual.contains_key(column) {
                     return Err(Error::Unsupported(format!("missing {name}.{column}")));
                 }
             }

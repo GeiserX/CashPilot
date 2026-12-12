@@ -478,3 +478,136 @@ fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
     assert_eq!(read(&tx).unwrap().services[0].balance, Some(5.0));
     tx.rollback().unwrap();
 }
+
+#[test]
+fn reopened_desktop_keeps_both_accounts_and_only_counts_unassigned_before_tags() {
+    use cashpilot_earnings::Ledger;
+    use cashpilot_readings::load_desktop;
+
+    let dir = tempdir().unwrap();
+    let legacy = Stream::new(REPOCKET.slug, DESKTOP_SOURCE, None).unwrap();
+    let [a, b] = [
+        "0faeca01-0000-4000-8000-000000000001",
+        "0faeca01-0000-4000-8000-000000000002",
+    ]
+    .map(|id| Stream::new(REPOCKET.slug, DESKTOP_SOURCE, Some(id)).unwrap());
+
+    let mut baseline = Store::open(dir.path()).unwrap();
+    write_desktop(
+        &mut baseline,
+        &legacy,
+        &observation(99.0, "USD"),
+        NOW - 3 * DAY,
+        None,
+    )
+    .unwrap();
+    baseline.close().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    for (offset, value) in [(-2, 10.0), (-1, 11.0), (0, 12.0)] {
+        for stream in [&a, &b] {
+            write_desktop(
+                &mut store,
+                stream,
+                &observation(value, "USD"),
+                NOW + offset * DAY,
+                None,
+            )
+            .unwrap();
+        }
+    }
+    // Preserve both same-day and newer unassigned closes without creating a third holding.
+    for offset in [0, 1] {
+        write_desktop(
+            &mut store,
+            &legacy,
+            &observation(99.0, "USD"),
+            NOW + offset * DAY,
+            None,
+        )
+        .unwrap();
+    }
+    // One account resets while the other earns another dollar.
+    for (stream, value) in [(&a, 0.0), (&b, 13.0)] {
+        write_desktop(
+            &mut store,
+            stream,
+            &observation(value, "USD"),
+            NOW + 2 * DAY,
+            None,
+        )
+        .unwrap();
+    }
+    store.close().unwrap();
+
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    store
+        .connection()
+        .execute_batch("PRAGMA query_only = ON")
+        .unwrap();
+    let before = store.connection().total_changes();
+    for (offset, held) in [(-3, 99.0), (-2, 20.0), (0, 24.0), (1, 24.0), (2, 13.0)] {
+        let at = NOW + offset * DAY;
+        let source = Database::Desktop {
+            store: &store,
+            display: "USD",
+            updated: Some(at),
+        };
+        let result = dashboard(source, &[REPOCKET], &Rates::default(), at).unwrap();
+        assert_eq!(result.services.len(), 1);
+        assert_eq!(result.services[0].balance, Some(held));
+        assert_eq!(result.summary.unwrap().valuation(), Valuation::Priced(held));
+    }
+
+    let mut ledger = Ledger::default();
+    for (stream, close) in load_desktop(&store).unwrap() {
+        ledger.upsert(&stream, close).unwrap();
+    }
+    assert_eq!(ledger.raw(&legacy).count(), 3);
+    for stream in [&a, &b] {
+        assert_eq!(ledger.raw(stream).count(), 4);
+        assert_eq!(ledger.group(stream, NOW / DAY), None);
+    }
+    let today = ledger.report(REPOCKET.slug, NOW / DAY);
+    assert_eq!(today.latest(None), Some(24.0));
+    assert_eq!(today.total.accrued_usd, Some(4.0));
+    let later = ledger.report(REPOCKET.slug, NOW / DAY + 2);
+    assert_eq!(later.total.accrued_usd, Some(5.0));
+    assert_eq!(later.days[&(NOW / DAY + 2)].accrued_usd, Some(1.0));
+    assert_eq!(store.connection().total_changes(), before);
+}
+
+#[test]
+fn tagged_pool_closes_require_address_selection_and_bad_ids_never_become_legacy() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO earnings(platform,balance,currency,created_at,account_id)
+                 VALUES ('supportxmr',1,'XMR','2025-01-01T00:00:00Z',?1)",
+                ["0faeca01-0000-4000-8000-000000000001"],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let pool = Service {
+        slug: "supportxmr",
+        ..TOKEN
+    };
+    let read = |service| dashboard(desktop(&store), &[service], &Rates::default(), NOW);
+    assert!(matches!(
+        read(pool),
+        Err(Error::Readings(cashpilot_readings::Error::UnsupportedPool))
+    ));
+    assert_eq!(read(REPOCKET).unwrap().services[0].balance, None);
+    store
+        .write(|tx| {
+            tx.execute("UPDATE earnings SET account_id='invalid'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        dashboard(desktop(&store), &[REPOCKET], &Rates::default(), NOW),
+        Err(Error::Readings(cashpilot_readings::Error::InvalidReading))
+    ));
+}

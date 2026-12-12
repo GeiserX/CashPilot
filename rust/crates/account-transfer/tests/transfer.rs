@@ -11,7 +11,7 @@ use tempfile::{TempDir, tempdir};
 
 const NOW: i64 = 1_735_689_600; // 2025-01-01 UTC
 const ID: &str = "0faeca01-0000-4000-8000-000000000001";
-const CATALOG: &[(&str, &str)] = &[("repocket", "USD"), ("anyone", "ANYONE")];
+const CATALOG: &[&str] = &["repocket", "anyone"];
 const READY: Heartbeat<'static> = Heartbeat {
     target: "  https://example.invalid/// ",
     client_id: "desktop",
@@ -107,7 +107,7 @@ fn only_confirmed_capable_heartbeats_send_and_only_tagged_closes_cross() {
         }));
         // This new close must survive the acknowledgement of the earlier snapshot.
         close(&writer, "2025-01-01", 12.0);
-        receive(&mut remote, "worker-a", CATALOG, NOW, body)
+        receive(&mut remote, "desktop", CATALOG, NOW, body)
     }).unwrap();
     assert_eq!(
         result,
@@ -133,7 +133,7 @@ fn only_confirmed_capable_heartbeats_send_and_only_tagged_closes_cross() {
         normalized,
         NOW,
         || true,
-        |_, body| receive(&mut remote, "worker-a", CATALOG, NOW, body),
+        |_, body| receive(&mut remote, "desktop", CATALOG, NOW, body),
     )
     .unwrap();
     assert_eq!(
@@ -147,7 +147,7 @@ fn only_confirmed_capable_heartbeats_send_and_only_tagged_closes_cross() {
     assert_eq!(
         scalar::<i64>(
             &remote,
-            "SELECT count(*) FROM earnings WHERE source='worker-a'"
+            "SELECT count(*) FROM earnings WHERE source='desktop'"
         ),
         2
     );
@@ -190,7 +190,7 @@ fn lost_second_reply_replays_committed_chunks_without_duplicate_streams() {
         || true,
         |_, body| {
             requests.push(body.to_vec());
-            let reply = receive(&mut remote, "worker-a", CATALOG, NOW, body)?;
+            let reply = receive(&mut remote, "desktop", CATALOG, NOW, body)?;
             if requests.len() == 2 {
                 return Err(Error::Transport);
             }
@@ -217,7 +217,7 @@ fn lost_second_reply_replays_committed_chunks_without_duplicate_streams() {
             assert_eq!(body, replay.next().unwrap().as_slice());
             let request: Value = serde_json::from_slice(body).unwrap();
             sizes.push(request["readings"].as_array().unwrap().len());
-            receive(&mut remote, "worker-a", CATALOG, NOW + 1, body)
+            receive(&mut remote, "desktop", CATALOG, NOW + 1, body)
         },
     )
     .unwrap();
@@ -303,10 +303,10 @@ fn explicit_catalog_skips_account_for_each_day() {
         NOW,
         || true,
         |_, body| {
-            let reply = receive(&mut remote, "trusted", &[], NOW, body)?;
+            let reply = receive(&mut remote, "desktop", &[], NOW, body)?;
             assert_eq!(
                 serde_json::from_slice::<Value>(&reply).unwrap(),
-                json!({"status":"ok","imported":0,"skipped":["repocket"],"source":"trusted"})
+                json!({"status":"ok","imported":0,"skipped":["repocket"],"source":"desktop"})
             );
             Ok(reply)
         },
@@ -337,6 +337,11 @@ fn server_rejects_source_fields_and_keeps_legacy_balances_unassigned() {
             &serde_json::to_vec(payload).unwrap(),
         )
     };
+    assert!(matches!(
+        import(&mut db, &payload),
+        Err(Error::InvalidRequest)
+    ));
+    payload["client_id"] = json!("trusted");
     import(&mut db, &payload).unwrap();
     payload["readings"][0]["account_id"] = json!(ID);
     payload["readings"][0]["balance"] = json!(10.0);
@@ -358,7 +363,7 @@ fn server_rejects_source_fields_and_keeps_legacy_balances_unassigned() {
     assert!(matches!(
         import(
             &mut db,
-            &json!({"client_id":"desktop","readings":vec![row;2001]})
+            &json!({"client_id":"trusted","readings":vec![row;2001]})
         ),
         Err(Error::InvalidRequest)
     ));
@@ -383,7 +388,10 @@ fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
         close(&local, "2025-01-01", 12.0);
         push(
             &mut local,
-            READY,
+            Heartbeat {
+                client_id: source,
+                ..READY
+            },
             NOW,
             || true,
             |_, body| receive(&mut remote, source, CATALOG, NOW, body),
@@ -453,7 +461,10 @@ fn server_refusal_and_checkpoint_write_failure_both_allow_replay() {
     let mut attempt = |db: &mut Connection, source: &str| {
         push(
             db,
-            READY,
+            Heartbeat {
+                client_id: source,
+                ..READY
+            },
             NOW,
             || true,
             |_, body| receive(&mut remote, source, CATALOG, NOW, body),
@@ -461,7 +472,7 @@ fn server_refusal_and_checkpoint_write_failure_both_allow_replay() {
     };
     assert!(matches!(
         attempt(&mut local, "server"),
-        Err(Error::Server(_))
+        Err(Error::InvalidRequest)
     ));
     assert_eq!(checkpoint(&local), 0);
     local.execute_batch("PRAGMA query_only=ON").unwrap();
@@ -474,4 +485,47 @@ fn server_refusal_and_checkpoint_write_failure_both_allow_replay() {
     attempt(&mut local, "worker-a").unwrap();
     assert_eq!(checkpoint(&local), 1);
     assert_eq!(scalar::<i64>(&remote, "SELECT count(*) FROM earnings"), 1);
+}
+
+#[test]
+fn import_validates_every_row_before_filtering_and_sorts_skipped_slugs() {
+    let (_dir, mut db) = host();
+    let row = |slug: &str| json!({"slug":slug,"date":" 2025-01-01 ","balance":2.0});
+    let mut payload = json!({"client_id":" desktop ","readings":[row(" anyone "),row("z"),row(" "),row("a"),row("z")]});
+    let import = |db: &mut Connection, input: &Value| {
+        receive(
+            db,
+            "desktop",
+            CATALOG,
+            NOW,
+            &serde_json::to_vec(input).unwrap(),
+        )
+    };
+    for invalid in [
+        json!({"account_id":null}),
+        json!({"account_id":"bad"}),
+        json!({"date":"2025-01-02"}),
+    ] {
+        let mut broken = payload.clone();
+        broken["readings"][1]
+            .as_object_mut()
+            .unwrap()
+            .extend(invalid.as_object().unwrap().clone());
+        assert!(matches!(
+            import(&mut db, &broken),
+            Err(Error::InvalidRequest)
+        ));
+    }
+    assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 0);
+    let reply: Value = serde_json::from_slice(&import(&mut db, &payload).unwrap()).unwrap();
+    assert_eq!(
+        reply,
+        json!({"source":"desktop","status":"ok","imported":1,"skipped":["(blank)","a","z"]})
+    );
+    assert_eq!(
+        scalar::<String>(&db, "SELECT currency FROM earnings WHERE platform='anyone'"),
+        "USD"
+    );
+    payload.as_object_mut().unwrap().remove("readings");
+    assert!(import(&mut db, &payload).is_ok());
 }
