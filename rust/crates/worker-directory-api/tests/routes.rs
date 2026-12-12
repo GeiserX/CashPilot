@@ -573,3 +573,19 @@ async fn invalid_readings_report_every_field_in_model_order_without_committing()
     assert!(directory.imports.originals().is_empty());
     assert!(directory.imports.series().is_empty());
 }
+
+#[tokio::test]
+async fn verified_worker_reports_its_result_only_after_authorization() {
+    let mut f = fixture();
+    f["workers"][0]["lifecycle"] =
+        json!({"sample":{"copies":[{"instance":1,"name":"sample-one"}]}});
+    let app = routes();
+    let body = json!({"command":"start","slug":"sample"});
+    let (code, _, intent) = send(&app, &f, "viewer", 1, "POST", "/1/command", body.clone()).await;
+    assert_eq!(code, 403);
+    assert!(intent.is_none());
+    let (code, result, intent) = send(&app, &f, "writer", 1, "POST", "/1/command", body).await;
+    assert_eq!(code, 200);
+    assert_eq!(result, json!({"status":"started"}));
+    assert_eq!(intent.unwrap().worker_id, 1);
+}
