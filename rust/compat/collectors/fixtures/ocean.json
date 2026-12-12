@@ -113,6 +113,26 @@
       }
     },
     {
+      "id": "negative-underflow",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 200,
+          "json": {
+            "result": {
+              "unpaid": "-1e-400"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
       "id": "outage",
       "responses": [
         {

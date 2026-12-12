@@ -187,6 +187,18 @@ fn has_error(value: &Value) -> bool {
     }
 }
 
+// Python compares the original decimal before conversion. A nonzero
+// negative mantissa can underflow to -0.0, which compares equal to zero.
+fn nonnegative_decimal(value: &Value) -> Option<f64> {
+    if let Some(rest) = value.as_str().and_then(|s| s.trim().strip_prefix('-')) {
+        let mantissa = rest.split(['e', 'E']).next()?;
+        if mantissa.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+            return None;
+        }
+    }
+    number(value).filter(|&n| n >= 0.0)
+}
+
 fn ocean(input: &Input, address: &str) -> Output {
     let Some(address) = ocean_address(address) else {
         return failure(
@@ -214,7 +226,7 @@ fn ocean(input: &Input, address: &str) -> Output {
     }
 
     let result = &payload["result"];
-    let Some(unpaid) = number(&result["unpaid"]).filter(|&n| n >= 0.0) else {
+    let Some(unpaid) = nonnegative_decimal(&result["unpaid"]) else {
         return failure(ErrorKind::Shape, "OCEAN's answer has no unpaid balance.");
     };
     // "lastest" is the API's spelling.
@@ -321,7 +333,7 @@ fn unmineable(input: &Input, address: &str) -> Output {
     }
     let amount = |v: &Value| {
         v.as_str()?;
-        number(v).filter(|&n| n >= 0.0)
+        nonnegative_decimal(v)
     };
     let (Some(balance), Some(threshold)) = (
         amount(&data["balance"]),
@@ -344,5 +356,20 @@ fn unmineable(input: &Input, address: &str) -> Output {
         .into_iter()
         .any(|key| flags[key].as_bool() == Some(true)),
         ..Output::reading(balance)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_decimal_sign_before_underflow() {
+        for value in ["-1e-400", " -0.1E-500 ", "-1", "-NaN"] {
+            assert_eq!(nonnegative_decimal(&Value::from(value)), None);
+        }
+        for value in ["-0", "-0.00E-400", "1e-400"] {
+            assert_eq!(nonnegative_decimal(&Value::from(value)), Some(0.0));
+        }
     }
 }
