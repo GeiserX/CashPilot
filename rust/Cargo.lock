@@ -962,6 +962,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-notification-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-notification-store"
 version = "0.1.0"
 dependencies = [
@@ -984,6 +1001,55 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-notifications-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-notification-api",
+ "cashpilot-notifications",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-payout-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-payout-store",
+ "cashpilot-payouts",
+ "cashpilot-pricing",
+ "cashpilot-store-server",
+ "chrono",
+ "form_urlencoded",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-payout-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-payout-api",
+ "cashpilot-payouts",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
