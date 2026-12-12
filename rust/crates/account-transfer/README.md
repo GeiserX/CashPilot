@@ -74,3 +74,8 @@ from the parser through the upgraded Desktop store and dashboard. It then
 reopens the server after an incomplete acknowledgement and after retry.
 The same-day zero replaces the earlier balance. Untagged history stays on
 Desktop, and a retry preserves two closes and a 6.25 USD balance.
+
+The local collection test replays the same Repocket series through the v22
+server writer and the Desktop store. It checks that a mirrored import remains
+distinct through cancellation, then verifies the approved totals and all six
+raw closes after reopening and correcting the two sources independently.

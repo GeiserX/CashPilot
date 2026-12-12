@@ -671,6 +671,8 @@ dependencies = [
  "cashpilot-account-history",
  "cashpilot-account-readings",
  "cashpilot-account-schema",
+ "cashpilot-collection-api",
+ "cashpilot-collection-runtime",
  "cashpilot-collectors",
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
@@ -876,6 +878,9 @@ name = "cashpilot-collection-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
+ "cashpilot-account-readings",
+ "cashpilot-account-schema",
  "cashpilot-collection-runtime",
  "cashpilot-earnings",
  "cashpilot-notification-store",
@@ -886,6 +891,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tower",
 ]
