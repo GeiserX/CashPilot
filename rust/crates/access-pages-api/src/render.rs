@@ -60,6 +60,32 @@ fn field(
     }
 }
 
+struct Heading {
+    title: &'static str,
+    subtitle: &'static str,
+}
+
+fn heading(page: Page, has_error: bool) -> Heading {
+    match page {
+        Page::Login => Heading {
+            title: "auth.login.title",
+            subtitle: "auth.login.subtitle",
+        },
+        Page::FirstOwner | Page::OwnerConflict => Heading {
+            title: "auth.register.first.title",
+            subtitle: "auth.register.first.subtitle",
+        },
+        Page::AddUser => Heading {
+            title: "auth.register.add.title",
+            subtitle: if has_error {
+                "auth.register.add.subtitle_short"
+            } else {
+                "auth.register.add.subtitle"
+            },
+        },
+    }
+}
+
 pub(super) fn document(
     page: Page,
     base: &str,
@@ -71,13 +97,8 @@ pub(super) fn document(
         let lang = messages.locale();
         let login = page == Page::Login;
         let first = page == Page::FirstOwner;
-        let (title, subtitle) = match page {
-            Page::Login => ("auth.login.title", "auth.login.subtitle"),
-            Page::FirstOwner | Page::OwnerConflict => ("auth.register.first.title", "auth.register.first.subtitle"),
-            Page::AddUser if error.is_some() => ("auth.register.add.title", "auth.register.add.subtitle_short"),
-            Page::AddUser => ("auth.register.add.title", "auth.register.add.subtitle"),
-        };
-        let button = t(if login { "auth.login.title" } else { "auth.register.button" });
+        let Heading { title, subtitle } = heading(page, error.is_some());
+        let button = t(if login { title } else { "auth.register.button" });
         let action = if login { "/login" } else { "/register" };
         let options = LANGUAGES.into_iter().map(|(code, name)| view! {
             <option value=code lang=code dir=direction(code)>{name}</option>
