@@ -54,7 +54,10 @@ caching. The default version is dev. Static 304s keep the ETag, while bundle
 See compat/http/routes.jsonl, app/main.py, app/version.py, app/i18n/__init__.py,
 tests/test_static_assets_are_versioned.py, tests/test_i18n.py and
 tests/test_beads_batch_1.py. Tower tests include English, Spanish and Arabic
-bundle lengths and ETags from the pinned checkout. Fixture tests cover stale
+bundle lengths and ETags from the pinned checkout. The Linux comparison
+loads all three catalogs from the same reference as the expected bytes.
+Workspace tests independently check the current English text, message order
+in all three scripts and each ETag against its actual body. Fixture tests cover stale
 translations, HTML, query decoding, conditional GET and HEAD, gzip and 404s.
 
 This crate excludes global middleware, redirects at bare mount points, multipart

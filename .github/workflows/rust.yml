@@ -89,6 +89,11 @@ jobs:
           ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
           path: reference
 
+      - name: Compare English, Spanish and Arabic scripts with pinned Python catalog bytes
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-assets-api --test routes pinned_catalogs_match_python_utf8_script_bytes -- --ignored --exact
+
       - name: Compare job registration and notification decisions with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
