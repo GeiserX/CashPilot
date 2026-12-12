@@ -284,10 +284,14 @@ impl Scheduler {
     }
 
     /// Required as soon as gather returns, before any fallible postprocessing.
-    /// A run that fails before gather must not call it.
+    /// A run that fails before gather must not call it. A completed gather can
+    /// be reported while cancellation of that same run is still in flight.
     pub fn collectors_ran(&mut self, run: Run) {
         if self.active.get(&Job::Collect) == Some(&run)
-            && matches!(self.collection, CollectionState::Running { .. })
+            && matches!(
+                self.collection,
+                CollectionState::Running { .. } | CollectionState::Cancelling
+            )
         {
             self.health.collectors_ran_since_start = true;
         }

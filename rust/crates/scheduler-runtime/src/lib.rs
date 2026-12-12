@@ -9,6 +9,8 @@ use cashpilot_scheduler::{
     StartupStep, retry::UpdateStamp,
 };
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tasks::Tasks;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -92,6 +94,7 @@ pub struct Stopped;
 /// A one-use notification tied to the collection that received it.
 pub struct Gather {
     run: Run,
+    recorded: Arc<AtomicBool>,
     commands: mpsc::Sender<Command>,
 }
 
@@ -99,6 +102,8 @@ impl Gather {
     /// Wait for the owner to process the notification so a subsequent failure
     /// cannot reach the scheduler first.
     pub async fn finished(self) -> Result<(), Stopped> {
+        // The owner may handle a deadline before the queued acknowledgement.
+        self.recorded.store(true, Ordering::Release);
         let (send, receive) = oneshot::channel();
         self.commands
             .send(Command::Gathered(self.run, send))
@@ -211,6 +216,7 @@ pub fn driver(
         }
         drop(requests);
         if let Some(mut state) = scheduler {
+            tasks.apply_gather(&mut state);
             for action in state.shutdown(clock()) {
                 if action == Action::StopIpChecks {
                     // All Cancel actions have been issued, including for any
@@ -263,9 +269,12 @@ async fn serve(
         let wait = scheduler.next_wake_in(clock()).expect("running timers");
         let actions = tokio::select! {
             biased;
-            _ = async { if !wait.is_zero() { sleep(wait).await } } => scheduler.tick(clock()),
+            _ = async { if !wait.is_zero() { sleep(wait).await } } => {
+                tasks.apply_gather(scheduler);
+                scheduler.tick(clock())
+            }
             Some(result) = tasks.running.join_next_with_id(), if !tasks.running.is_empty() => {
-                let (run, outcome) = tasks.completed(result);
+                let (run, outcome) = tasks.completed(result, scheduler);
                 scheduler.finish(run, clock(), outcome)
             }
             Some(result) = tasks.writer.join_next(), if !tasks.writer.is_empty() => {
