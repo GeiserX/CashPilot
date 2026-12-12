@@ -1,0 +1,36 @@
+name: Rust view evidence
+on:
+  push:
+    branches: ["validation/rust-views"]
+permissions:
+  contents: read
+jobs:
+  views:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render local examples
+        run: cargo run --locked -p cashpilot-pages-api --example observe
+      - name: Capture the synthetic responses
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/views"
+          for page in catalog setup fleet activity settings payouts; do
+            width=1240
+            if [ "$page" = setup ] || [ "$page" = activity ]; then width=420; fi
+            timeout 30s google-chrome --headless --disable-background-networking --disable-gpu --no-first-run --hide-scrollbars --host-resolver-rules="MAP * ~NOTFOUND" --window-size="$width,920" --screenshot="$PWD/$page.png" "file://$PWD/$page.html"
+            test -s "$page.png"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-views
+          path: ${{ runner.temp }}/views/*.png
+          retention-days: 3
