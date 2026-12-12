@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
+#[cfg(feature = "gui")]
+mod accounts;
 mod cli;
 #[cfg(feature = "gui")]
 mod dashboard;

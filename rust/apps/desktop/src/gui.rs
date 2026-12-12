@@ -9,11 +9,19 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-use crate::{cli, dashboard, tray};
+use crate::{accounts::Accounts, cli, dashboard, tray};
 
 const TITLE: &str = "CashPilotClub Desktop";
 const WINDOW: &str = "main";
 const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
+
+#[tauri::command]
+async fn demo_accounts(
+    action: Option<cashpilot_account_ui::Response>,
+    accounts: State<'_, Accounts>,
+) -> Result<cashpilot_account_ui::Screen, &'static str> {
+    accounts.dispatch(action).await
+}
 
 #[tauri::command]
 async fn demo_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
@@ -114,6 +122,7 @@ fn is_local_navigation(url: &tauri::Url) -> bool {
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
+        .manage(Accounts::default())
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
@@ -132,6 +141,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            demo_accounts,
             demo_dashboard,
             refresh_dashboard,
             desktop_locale,
