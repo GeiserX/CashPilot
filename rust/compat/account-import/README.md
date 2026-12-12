@@ -2,7 +2,7 @@
 
 Run from `rust/` in the Linux account history job. Use its trusted
 `../history-reference` checkout at
-`49bbadf50d295894797844cd0e37ea1b253a7355` with persisted checkout
+`2391fbcf78073e44a4550a60c1a745b3553a98a5` with persisted checkout
 credentials disabled. Use a disposable runner without secrets or user data.
 Prepare the frozen environment once with the history job and build the replay.
 

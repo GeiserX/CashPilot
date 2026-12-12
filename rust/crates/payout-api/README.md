@@ -13,7 +13,7 @@ optional node lifetime. Supply uppercase quotes through `Context.rates`
 and a function returning a synthetic `DateTime<Utc>`. Each time-dependent
 request reads the clock once.
 
-For the progress endpoint at `49bbadf`, use
+For the progress endpoint at `2391fbc`, use
 `demo_router_with_progress(context, clock, seed, progress)`. Key the map by
 service slug and supply `cashpilot_payouts::Progress::from_report(&report, today - 30)`
 for each mapped service. Refresh the snapshots when the day or ledger

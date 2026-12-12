@@ -1,7 +1,7 @@
 # Account-aware earnings GET replay
 
 This standalone differential targets CashPilot
-`49bbadf50d295894797844cd0e37ea1b253a7355` and SQLite schema v22.
+`2391fbcf78073e44a4550a60c1a745b3553a98a5` and SQLite schema v22.
 It contributes **no baseline HTTP coverage credit**. Record its result and
 candidate revision separately.
 
