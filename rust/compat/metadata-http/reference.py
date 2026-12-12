@@ -12,7 +12,7 @@ import time
 import unicodedata
 from collections.abc import Iterable
 from contextlib import redirect_stdout
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -72,30 +72,148 @@ def definitions(filename, names, **bindings):
     return NS(**{name: scope[name] for name in names.split()})
 
 
-def proxy_inputs(fixture):
-    from app import egress, placement, proxies
+def copy_observations(fixture):
+    """Supply fixed public inventory facts to the source handlers, with no transport."""
+    services = {}
+    records = {}
+    for item in fixture.get("services", []):
+        slug = item["slug"]
+        requirements = dict(proxy_prohibited=item.get("prohibited"), devices_per_ip=item.get("devices_per_ip"))
+        if item.get("risk_source"):
+            requirements["proxy_risk"] = {"source": item["risk_source"]}
+        services[slug] = dict(slug=slug, name=item.get("name", slug), requirements=requirements,
+                              status="dead" if item.get("unavailable") else "active",
+                              docker={"volumes": item.get("volumes", [])})
+        for record in item.get("records", []):
+            records[slug, record["worker_id"]] = {"volumes": {v: {} for v in record["volumes"]}}
 
-    rows = {p["id"]: p for p in fixture.get("proxies", [])}
-    workers = fixture.get("workers", [])
+    outcomes = {(o["proxy_id"], o["worker_id"], o["slug"]): o for o in fixture.get("outcomes", [])}
+    supported = {w["id"] for w in fixture.get("workers", []) if w.get("supported")}
+
+    async def supported_id(wid):
+        if wid not in supported:
+            raise AssertionError("Unobserved worker")
+        return wid
+
+    async def observed_add(wid, slug, _unused, *, proxy_id, **kwargs):
+        if not outcomes[proxy_id, wid, slug].get("deployed"):
+            raise AssertionError("Unobserved copy")
+        return {}
+
+    async def observed_start(row, wid, slug, **kwargs):
+        if wid not in supported or not outcomes[row["id"], wid, slug].get("started"):
+            raise AssertionError("Unobserved start")
+        return {"status": "started"}
+
+    async def observed_status(wid, method, path, _definition, **kwargs):
+        for (pid, worker, slug), facts in outcomes.items():
+            if worker != wid or wid not in supported:
+                continue
+            key = f"/api/proxied/{slug}/{pid}"
+            if facts.get("stopped") and (method, path) == ("POST", key + "/stop"):
+                return {"status": "stopped"}
+            if facts.get("removed") and (method, path) == ("DELETE", key):
+                return {"status": "removed", "containers": []}
+        raise AssertionError("Unobserved status")
+
+    return records, dict(
+        catalog=NS(get_service=services.get, device_link_step=lambda *_: None),
+        _custom_service=AsyncMock(return_value=None), wallet_seed=NS(seed_key=lambda _: None),
+        _resolve_worker_id=supported_id, _require_proxy_feature=AsyncMock(return_value=None),
+        _worker_features=AsyncMock(return_value={}), _require_isolation_feature=AsyncMock(return_value=None),
+        _proxied_earner=AsyncMock(return_value={"env": {}}), _step_up_critical=AsyncMock(return_value=False),
+        _send_worker_deploy=observed_add, _start_proxied_copy=observed_start, _proxy_worker_call=observed_status,
+    )
+
+
+def proxy_inputs(scenario):
+    from app import constants, egress, placement, proxies
+
+    fixture = scenario.fixture
+    records, observed = copy_observations(fixture)
+    workers = {w["id"]: w for w in fixture.get("workers", [])}
+    rows = {}
+    by_copy = {}
+    for item in fixture.get("proxies", []):
+        pid = item["id"]
+        state = dict(item.get("state", {}))
+        if state.get("capped_at"):
+            state["cap_reason"] = proxies.cap_reason(item["definition"], date.fromisoformat(state["capped_at"]))
+        rows[pid] = dict(id=pid, definition=item["definition"], state=state)
+        for copy in item.get("copies", []):
+            by_copy[pid, copy["worker_id"], copy["slug"]] = dict(copy, proxy_id=pid)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat(fixture["today"]).replace(tzinfo=tz)
+
+    def definition(body, existing=None):
+        # Only these two forms represent already accepted public fields. The real
+        # target validator cannot admit a new row with no connection information.
+        if scenario.seed == "edits" and any(s.name in {"create-row", "edit-row"} and s.body == body
+                                             for s in scenario.steps):
+            if body.keys() - {"name", "kind", "rotating", "cap_gb", "reset_day"}:
+                raise AssertionError("Unexpected definition field")
+            return {**(existing or {}), **body}
+        return proxies.clean_definition(body, existing)
+
+    def create(value):
+        pid = max(rows, default=0) + 1
+        rows[pid] = dict(id=pid, definition=value, state={})
+        return pid
+
+    def update(pid, **changes):
+        rows[pid] = {**rows[pid], **changes}
+
+    def save_copy(pid, wid, slug, acknowledged, **kwargs):
+        by_copy[pid, wid, slug] = dict(proxy_id=pid, worker_id=wid, slug=slug, acknowledged=acknowledged)
 
     def copies(pid=None):
-        return [dict(row, proxy_id=i) for i, item in rows.items() if pid in (None, i)
-                for row in item.get("copies", [])]
+        return [dict(row) for key, row in sorted(by_copy.items()) if pid in (None, key[0])]
+
+    def mark(pid, wid, slug, value):
+        by_copy[pid, wid, slug]["stopped_by_cap"] = value
 
     async def no_scores(items, *args, **kwargs):
         if items:
             raise AssertionError("Unexpected exit")
         return {}
 
-    db = NS(list_proxies=AsyncMock(side_effect=lambda: [rows[i] for i in sorted(rows)]),
-            list_workers=AsyncMock(side_effect=lambda: [dict(w) for w in workers]),
-            list_proxied_copies=AsyncMock(side_effect=copies), get_config=AsyncMock(return_value={}),
-            get_proxy=AsyncMock(side_effect=rows.get), delete_proxy=AsyncMock(side_effect=rows.pop))
+    db = NS(
+        list_proxies=AsyncMock(side_effect=lambda: [rows[i] for i in sorted(rows)]),
+        list_workers=AsyncMock(side_effect=lambda: [dict(w) for w in workers.values()]),
+        get_worker=AsyncMock(side_effect=workers.get), get_config=AsyncMock(return_value={}),
+        get_proxy=AsyncMock(side_effect=rows.get), delete_proxy=AsyncMock(side_effect=rows.pop),
+        create_proxy=AsyncMock(side_effect=create),
+        update_proxy_definition=AsyncMock(side_effect=lambda pid, value: update(pid, definition=value)),
+        update_proxy_state=AsyncMock(side_effect=lambda pid, value: update(pid, state=value)),
+        get_deployment_spec=AsyncMock(side_effect=lambda slug, worker_id: records.get((slug, worker_id))),
+        list_proxied_copies=AsyncMock(side_effect=copies), save_proxied_copy=AsyncMock(side_effect=save_copy),
+        set_proxied_copy_capped=AsyncMock(side_effect=mark),
+        delete_proxied_copy=AsyncMock(side_effect=lambda *key: by_copy.pop(key)),
+        clear_alerts=AsyncMock(return_value=None), set_proxied_copy_removing=AsyncMock(return_value=None),
+        remove_unkept_routed_deployment=AsyncMock(return_value=None), record_identities=AsyncMock(return_value=None),
+        settle_proxied_copy_rename_pending=AsyncMock(return_value=None),
+    )
+    public = NS(**{k: getattr(proxies, k) for k in (
+        "ProxyInputError", "CopyRefused", "public_view", "lines_on", "proxy_exits", "cap_change", "reset_state",
+        "refusal", "copy_volumes_refusal", "copy_volumes", "copy_volume_names", "same_exit_sources",
+        "acknowledgements", "missing_acknowledgements", "route_of", "runs_alone", "same_exit_copies",
+    )}, clean_definition=definition, worker_proxy_spec=lambda _: {})
     return ("api_list_proxies api_create_proxy api_import_proxies api_update_proxy api_delete_proxy "
+            "api_proxied_copy_needs ProxyCopyRequest api_add_proxied_copy _acknowledge_refusal "
+            "ProxiedCopyCommand api_proxied_copy_command _proxied_command _proxy_copy_lock "
+            "api_remove_proxied_copy _remove_copy _finish_copy_removal COPY_REMOVE_TIMEOUT "
+            "api_reset_proxy_usage _reset_proxy _release_capped_copies _copy_marked_by_cap "
+            "_wireguard_key _require_own_wireguard_file _require_one_wireguard_tunnel "
             "_proxy_or_404 _proxy_state_lock _parse_worker_json _safe_json _fallback_ip_quality"), dict(
-        database=db, placement=placement, proxies=proxies, egress=egress,
+        database=db, placement=placement, proxies=public, egress=egress, datetime=Clock,
+        _UNDEPLOYABLE_STATUSES=constants.UNDEPLOYABLE_STATUSES, _WG_FILE_LOCK=asyncio.Lock(),
+        _proxy_copy_locks={}, _proxy_cap_starting=set(), _proxy_start_needs_approval=set(),
+        _drop_proxy_cap_bell=Mock(return_value=None), _record_removed_proxied_copies=AsyncMock(return_value=None),
         ip_quality=NS(config_version=lambda: 0, mode=lambda config: "local"),
-        _proxy_state_locks={}, _drop_copy_device_links=AsyncMock(), _ip_scores=no_scores,
+        _proxy_state_locks={}, _drop_copy_device_links=AsyncMock(), _ip_scores=no_scores, **observed,
     )
 
 
@@ -271,9 +389,10 @@ def application(scenario):
         score_routes(scenario.fixture, router=app, deps=deps)
     elif scenario.group == "supporter":
         supporter_routes(scenario.fixture, router=app, deps=deps)
+    elif scenario.group == "proxy-directory":
+        names, extra = proxy_inputs(scenario)
     else:
-        prepare = {"proxy-directory": proxy_inputs, "compose": compose_inputs,
-                   "identity-metadata": identity_inputs, "enrollment": enrollment_inputs}
+        prepare = {"compose": compose_inputs, "identity-metadata": identity_inputs, "enrollment": enrollment_inputs}
         names, extra = prepare[scenario.group](scenario.fixture)
     definitions("main.py", "_validation_error_handler _json_safe " + names,
                 app=app, auth=auth, base_path=base_path, **vars(deps), **extra)

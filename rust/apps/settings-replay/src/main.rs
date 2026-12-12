@@ -31,10 +31,19 @@ struct Step {
 }
 
 impl Step {
+    fn empty_service_probe(&self) -> bool {
+        matches!(
+            (self.method.as_str(), self.path.as_str()),
+            ("GET", "/api/credentials/health")
+                | ("DELETE", "/api/config/sample" | "/api/config/missing")
+        )
+    }
+
     fn request(self, observations: Observations) -> Result<Request<Body>> {
         // Keep the probe allowlist independent of the fixture label.
         let denied = self.role.as_deref() != Some("owner") && self.body.is_none();
         let allowed = match (self.method.as_str(), self.path.as_str()) {
+            _ if self.empty_service_probe() => self.body.is_none(),
             ("GET", "/api/users" | "/api/layers")
             | ("GET" | "POST", "/api/config")
             | (
@@ -88,6 +97,14 @@ async fn replay(scenarios: Vec<Scenario>) -> Result<Vec<Value>> {
             "user-directory" | "service-settings" | "worker-health" | "restore" | "api-docs"
         ) {
             return Err("unexpected settings fixture group".into());
+        }
+        // A POST earlier in the scenario could otherwise populate the service.
+        if steps.iter().any(Step::empty_service_probe)
+            && (group != "service-settings"
+                || fixture != json!({"services":[{"slug":"sample","fields":[{"name":"slot"}]}]})
+                || !steps.iter().all(Step::empty_service_probe))
+        {
+            return Err("expected only empty service observations".into());
         }
         let app = routes();
         let observations = Observations::for_group(group, fixture);
@@ -232,9 +249,29 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn empty_service_probes_reject_seeded_settings_and_mixed_writes() {
+        let clear = json!({"method":"DELETE","path":"/api/config/sample","role":"owner"});
+        let save = json!({"method":"POST","path":"/api/config","role":"owner",
+                          "body":{"data":{"sample_signup_bonus":"1"}}});
+        let empty = json!({"services":[{"slug":"sample","fields":[{"name":"slot"}]}]});
+        let mut seeded = empty.clone();
+        seeded["config"] = json!({"sample_signup_bonus":"1"});
+        for (fixture, steps) in [(seeded, json!([clear])), (empty, json!([save, clear]))] {
+            let scenarios = serde_json::from_value(json!([{
+                "group":"service-settings","fixture":fixture,"steps":steps
+            }]))
+            .unwrap();
+            assert!(replay(scenarios).await.is_err());
+        }
+    }
+
     #[test]
     fn rejects_bodies_on_observation_only_routes() {
         for (method, path) in [
+            ("GET", "/api/credentials/health"),
+            ("DELETE", "/api/config/sample"),
+            ("DELETE", "/api/config/missing"),
             ("GET", "/api/openapi.json"),
             ("POST", "/api/workers/7/secure-vm/selftest"),
             ("POST", "/api/workers/7/isolation"),
@@ -252,6 +289,7 @@ mod tests {
     #[test]
     fn rejects_unlisted_paths_and_owner_restore_or_html() {
         for (method, path) in [
+            ("DELETE", "/api/config/other"),
             ("GET", "/api/status"),
             ("GET", "//example.invalid/api/users"),
             ("GET", "/api/docs"),
