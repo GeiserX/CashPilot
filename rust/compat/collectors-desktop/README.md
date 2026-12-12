@@ -67,16 +67,18 @@ path suffix and consumption. The gate checks case identity, reading or error,
 exact balance and currency. Errors carry null balance and currency. Rust must
 also agree with the fixture for every case.
 
-| Case | Desktop Go | Rust | Reason |
+| Provider | Go result | Required Rust result and reason | Regression test |
 | --- | --- | --- | --- |
-| `earnfm/missing-or-invalid` | USD 0 | Error | Go defaults missing `totalBalance` to zero. |
-| `honeygain/missing-or-invalid` | USD 0 | Error | Go defaults missing `usd_cents` to zero. |
-| `repocket/missing-or-invalid` | USD 0 | Error | JSON null leaves the Go numeric field at zero. |
-| `traffmonetizer/zero` | Error | USD 0 | Go rejects the string `"0.0"` in a numeric field. Rust accepts it. |
+| EarnFM | USD 0 | Report a shape error. The response contains `balance` but omits `data.totalBalance`. Nothing establishes a total of zero. | `earnfm_requires_total_balance` |
+| Honeygain | USD 0 | Report a shape error. The supplied `cents` field has no USD denomination. Only `data.payout.usd_cents` establishes the USD amount. | `honeygain_requires_usd_cents` |
+| Repocket | USD 0 | Report a shape error. A null `centsCredited` supplies no amount. Recording zero could create a false drop in the payout history. | `repocket_rejects_null_credits` |
+| Traffmonetizer | Error | Record USD 0. The string `"0.0"` in `data.balance` is a valid decimal. Preserve that reading for `"0"` and numeric `0` too. | `traffmonetizer_accepts_decimal_zero` |
+
+The first three cases expose a Go decoding bug. A missing or null value leaves a numeric field at its default zero. The Rust tests require an error with no balance or currency for these inputs and a USD reading for an explicit numeric zero. The Traffmonetizer test also rejects nonnumeric text. All four decisions agree with the Python fixtures.
 
 The gate prints these four pairs and fails if either side changes, including
 if the two sides converge. Review the fixtures and the explicit pairs together
-when reconciling a difference.
+when updating the pinned Go revision. The [Rust regression tests](../../crates/collectors/tests/desktop_balances.rs) apply independently of that revision.
 
 The other 16 collectors have only dispatch coverage here. The comparison
 excludes real authentication, host and header matching, error wording and
