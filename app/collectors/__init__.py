@@ -218,6 +218,16 @@ def _collector_kwargs(slug: str, config: dict[str, str]) -> tuple[dict[str, str]
 CLAIM_ADAPTERS: dict[str, type] = {"mysterium": MysteriumClaimAdapter}
 
 
+def account_setting(slug: str) -> str | None:
+    """The login setting whose replacement starts a new collection stream.
+
+    The first constructor argument is the email, pool address, or, where
+    there is no separate login, the token or endpoint itself.
+    """
+    args = _COLLECTOR_ARGS.get(slug)
+    return f"{slug}_{args[0].lstrip('?')}" if args else None
+
+
 def has_credentials(slug: str, config: dict[str, str]) -> bool:
     """Whether every required credential of ``slug``'s collector is saved."""
     return slug in COLLECTOR_MAP and not _collector_kwargs(slug, config)[1]

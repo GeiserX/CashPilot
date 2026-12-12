@@ -58,6 +58,7 @@ from app import (
     database,
     disclosure,
     drift,
+    earning_accounts,
     egress,
     enrollment,
     exchange_rates,
@@ -1790,7 +1791,9 @@ async def _push_alert(
 
 
 @i18n.owner_text
-async def _detect_payout(result: Any, *, account: database.PayoutAccount | None = None) -> dict[str, str] | None:
+async def _detect_payout(
+    result: Any, *, account: database.PayoutAccount | None = None, account_id: str | None = None
+) -> dict[str, str] | None:
     """Notice a balance drop that looks like a cashout, and ask.
 
     Never records income on its own. A balance also falls for a provider
@@ -1807,7 +1810,14 @@ async def _detect_payout(result: Any, *, account: database.PayoutAccount | None 
     try:
         # Another currency means the user switched coins: no drop to compare.
         # A balance read before the account changed belongs to its old tier.
-        if account_key := catalog.payout_account_key(result.platform):
+        if account_id:
+            previous = await database.get_latest_balance(
+                result.platform,
+                result.currency,
+                account_id=account_id,
+                account_key=catalog.payout_account_key(result.platform),
+            )
+        elif account_key := catalog.payout_account_key(result.platform):
             previous = await database.get_latest_balance(result.platform, result.currency, account_key=account_key)
         else:
             previous = await database.get_latest_balance(result.platform, result.currency)
@@ -2559,7 +2569,7 @@ async def _run_collection() -> None:
                 config = await database.get_config() or {}
                 if not isinstance(config, dict):
                     config = {}
-                from app.collectors import _close_stale, make_collectors
+                from app.collectors import _close_stale, account_setting, make_collectors
 
                 collectors = make_collectors(deployments, config)
                 await _close_stale()
@@ -2571,8 +2581,12 @@ async def _run_collection() -> None:
                 # Platforms whose collector was asked to check deployed device ids.
                 device_checked: set[str] = set()
                 payout_accounts: dict[str, database.PayoutAccount] = {}
+                streams: dict[str, str | None] = {}
                 for c in collectors:
                     slug = getattr(c, "platform", "")
+                    setting = account_setting(slug)
+                    if setting and (setting in config or slug == "storj"):
+                        streams[slug] = await database.collector_account(slug, setting, config.get(setting, ""))
                     if account_key := catalog.payout_account_key(slug):
                         account = await database.payout_account(account_key)
                         if account and account.value == config.get(account_key):
@@ -2616,6 +2630,9 @@ async def _run_collection() -> None:
                         # which for several providers IS the live credential.
                         logger.warning("Collector raised exception: %s", notify.redact(str(result)))
                         success = False
+                        continue
+                    stream = streams.get(result.platform)
+                    if result.platform in streams and stream is None:
                         continue
                     account = payout_accounts.get(result.platform)
                     if (account_key := catalog.payout_account_key(result.platform)) and (
@@ -2752,7 +2769,7 @@ async def _run_collection() -> None:
                             # Compare against the last reading BEFORE writing the new
                             # one: a payout is only visible as the step between two
                             # snapshots.
-                            payout_alert = await _detect_payout(result, **account_args)
+                            payout_alert = await _detect_payout(result, account_id=stream, **account_args)
                             if payout_alert:
                                 alerts.append(payout_alert)
                         await database.upsert_earnings(
@@ -2767,6 +2784,7 @@ async def _run_collection() -> None:
                             earned=earned,
                             payout_address=getattr(result, "payout_address", None),
                             date=getattr(result, "observed_on", None),
+                            **({"account_id": stream, "collector": True} if stream else {}),
                             **account_args,
                         )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
@@ -13525,6 +13543,7 @@ async def _read_node_figures(slug: str, unreached: list[str] | None = None) -> l
         rows = result.get("nodes") if isinstance(result, dict) else None
         found = [r for r in rows or [] if isinstance(r, dict) and r.get("slug") == slug and not r.get("error")]
         for r in found:
+            r["worker_id"] = worker_id
             if r.get("node"):
                 _node_reader[str(r["node"]).lower()] = names[worker_id]
         await _record_node_identities(slug, worker_id, [(r.get("node"), r.get("instance")) for r in found])
@@ -13540,6 +13559,12 @@ async def _read_node_figures(slug: str, unreached: list[str] | None = None) -> l
             if not (math.isfinite(balance) and math.isfinite(lifetime) and 0 <= balance <= lifetime):
                 continue
             reading: dict[str, Any] = {"node": str(row.get("node") or ""), "balance": balance, "lifetime": lifetime}
+            if "account_id" in row:
+                if not isinstance(row["account_id"], str) or not re.fullmatch(
+                    earning_accounts.UUID4_PATTERN, row["account_id"]
+                ):
+                    continue
+                reading.update(account_id=row["account_id"], worker_id=row["worker_id"])
             # The settlement sums are optional: a node whose history could not
             # be read still counts, it only adds nothing to the fee share.
             try:
@@ -15034,6 +15059,7 @@ class EarningsReading(BaseModel):
     """One historical balance reading from a paired client."""
 
     slug: str
+    account_id: str | None = Field(default=None, pattern=earning_accounts.UUID4_PATTERN)
     #: allow_inf_nan=False because JSON's `NaN` and `Infinity` -- which Python's
     #: parser accepts even though the spec does not -- are otherwise stored
     #: verbatim. One NaN balance poisons every delta taken from that series
@@ -15106,7 +15132,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     # here would let anyone with that token write a history for any client_id
     # they cared to name. A heartbeat is idempotent status; this is durable
     # money data, so it gets the stricter bar.
-    if state != "ok":
+    if state != "ok" or cid == "server":
         raise HTTPException(
             status_code=403,
             detail=(t("api.importing_earnings_requires_worker_s")),
@@ -15134,6 +15160,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
                 "date": reading.date,
                 "fx_rate_usd": reading.fx_rate_usd,
                 "source": cid,
+                **({"account_id": reading.account_id} if reading.account_id else {}),
             }
         )
 
@@ -15460,6 +15487,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     # without needing a second, broader credential. Absent when it cannot be
     # produced -- the key is omitted rather than sent as an empty object, so a
     # client can tell "unknown" from "nothing earned" (CashPilot-android-35t).
+    resp["earnings_account_ids"] = True
     earnings = await _earnings_for_worker(body)
     if earnings is not None:
         resp["earnings"] = earnings
@@ -17974,6 +18002,7 @@ from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
 from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
+from app.routers import earning_accounts as account_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
 from app.routers import ip_checks as ip_checks_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
@@ -17994,6 +18023,7 @@ app.include_router(importers_router.router)
 app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
 app.include_router(claims_router.router)
+app.include_router(account_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
