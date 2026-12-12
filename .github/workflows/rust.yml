@@ -43,6 +43,11 @@ jobs:
       - name: Run documentation tests
         run: cargo test --workspace --doc --locked
 
+      - name: Check the localized dashboard adapter against the shared UI
+        run: |
+          cargo clippy --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr --all-targets -- -D warnings
+          cargo test --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr
+
       - name: Compare the CLI with Python heartbeat warnings
         if: runner.os == 'Linux'
         run: |
@@ -68,6 +73,11 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-domain-replay
           python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
+
+      - name: Compare currency conversions and dashboard valuations with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
 
       - name: Compare payout thresholds and projections with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
