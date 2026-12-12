@@ -13,7 +13,7 @@ use cashpilot_readings::{
     DESKTOP_SOURCE, Error as ReadingsError, is_desktop_pool, load_desktop, load_server,
 };
 use cashpilot_store_desktop::Store;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// Pair each store with its pricing policy. Refresh times are Unix seconds,
 /// or `None` if there has been no successful refresh.
@@ -87,6 +87,14 @@ fn replay(rows: Vec<(Stream, Reading)>) -> Result<Ledger, Error> {
 
 fn desktop_ledger(store: &Store, inventory: &[Service<'_>], through: i64) -> Result<Ledger, Error> {
     let rows = load_desktop(store).map_err(Error::Readings)?;
+    desktop_history(rows, inventory, through)
+}
+
+fn desktop_history(
+    rows: Vec<(Stream, Reading)>,
+    inventory: &[Service<'_>],
+    through: i64,
+) -> Result<Ledger, Error> {
     let tagged: BTreeSet<_> = rows
         .iter()
         .filter(|(stream, row)| stream.account_id().is_some() && row.day <= through)
@@ -179,6 +187,17 @@ pub fn snapshot(
         ),
     };
 
+    project(ledger, host, inventory, rates, now)
+}
+
+fn project(
+    ledger: Ledger,
+    host: Host<'_>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<Snapshot, Error> {
+    let through = now.div_euclid(86_400);
     let mut reports = BTreeMap::new();
     let mut services = Vec::with_capacity(inventory.len());
     for service in inventory {
@@ -206,4 +225,50 @@ pub fn snapshot(
         reports,
         through,
     })
+}
+
+/// Read Desktop holdings when the host has resolved the configured pool
+/// selectors. A missing, blank or unknown selector contributes no holding.
+/// The selected close is for valuation only, never an export baseline.
+pub fn desktop_holdings(
+    store: &Store,
+    display: &str,
+    updated: Option<i64>,
+    active_hashes: &BTreeMap<&str, &str>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<Dashboard, Error> {
+    let db = store.connection();
+    let through = now.div_euclid(86_400);
+    let sqlite = |error| Error::Readings(ReadingsError::Sqlite(error));
+    let tx = db
+        .is_autocommit()
+        .then(|| Transaction::new_unchecked(db, TransactionBehavior::Deferred))
+        .transpose()
+        .map_err(sqlite)?;
+    let mut rows = load_desktop(store).map_err(Error::Readings)?;
+    rows.retain(|(stream, _)| !is_desktop_pool(stream.platform()));
+    let mut ledger = desktop_history(rows, inventory, through)?;
+    for service in inventory.iter().filter(|s| is_desktop_pool(s.slug)) {
+        let Some(hash) = active_hashes
+            .get(service.slug)
+            .filter(|h| !h.trim().is_empty())
+        else {
+            continue;
+        };
+        // A same-day switch can hide the desired address in the daily view.
+        let history =
+            cashpilot_readings::load_pool(store, service.slug, through).map_err(Error::Readings)?;
+        if let Some(row) = cashpilot_desktop_pools::active(&history, hash) {
+            ledger
+                .upsert(&row.stream, row.reading.clone())
+                .map_err(Error::Ledger)?;
+        }
+    }
+    if let Some(tx) = tx {
+        tx.commit().map_err(sqlite)?;
+    }
+    let host = Host::Desktop { display, updated };
+    Ok(project(ledger, host, inventory, rates, now)?.dashboard)
 }

@@ -662,3 +662,77 @@ fn tagged_pool_closes_require_address_selection_and_bad_ids_never_become_legacy(
         Err(Error::Readings(cashpilot_readings::Error::InvalidReading))
     ));
 }
+
+#[test]
+fn configured_pool_can_recover_a_same_day_zero_without_adding_other_addresses() {
+    use cashpilot_dashboard_store::desktop_holdings;
+    use cashpilot_readings::write_desktop_pool;
+    use std::collections::BTreeMap;
+
+    let dir = tempdir().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    let service = Service {
+        slug: "supportxmr",
+        ..TOKEN
+    };
+    let stream = Stream::new(
+        service.slug,
+        DESKTOP_SOURCE,
+        Some("0faeca01-0000-4000-8000-000000000001"),
+    )
+    .unwrap();
+    for (at, hash, value) in [
+        (NOW - DAY, "first", 3.0),
+        (NOW, "first", 0.0),
+        (NOW, "second", 5.0),
+        (NOW + DAY, "first", 9.0),
+    ] {
+        write_desktop_pool(
+            &mut store,
+            &stream,
+            &observation(value, "XMR"),
+            at,
+            Some(2.0),
+            hash,
+        )
+        .unwrap();
+    }
+    let legacy = Stream::new(REPOCKET.slug, DESKTOP_SOURCE, None).unwrap();
+    write_desktop(&mut store, &legacy, &observation(4.0, "USD"), NOW, None).unwrap();
+    store.close().unwrap();
+
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("XMR".into(), 2.0);
+    let read = |key: Option<&str>| {
+        let selectors: BTreeMap<_, _> = key.map(|k| (service.slug, k)).into_iter().collect();
+        desktop_holdings(
+            &store,
+            "USD",
+            Some(NOW),
+            &selectors,
+            &[service, REPOCKET],
+            &rates,
+            NOW,
+        )
+        .unwrap()
+    };
+    let db = store.connection();
+    let changes = db.total_changes();
+    let first = read(Some("first"));
+    assert_eq!(first.services[0].balance, Some(0.0));
+    assert_eq!(first.summary.unwrap().total, Some(4.0));
+    assert!(db.is_autocommit());
+    db.execute_batch("BEGIN DEFERRED").unwrap();
+    let second = read(Some("second"));
+    assert_eq!(second.services[0].balance, Some(5.0));
+    assert_eq!(second.summary.unwrap().total, Some(14.0));
+    assert!(!db.is_autocommit());
+    db.execute_batch("ROLLBACK").unwrap();
+    for missing in [None, Some(""), Some("unknown")] {
+        let view = read(missing);
+        assert_eq!(view.services[0].balance, None);
+        assert_eq!(view.summary.unwrap().total, Some(4.0));
+    }
+    assert_eq!(db.total_changes(), changes);
+}
