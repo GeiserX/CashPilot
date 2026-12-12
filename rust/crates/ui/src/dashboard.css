@@ -1,0 +1,70 @@
+/* CashPilot graphite palette. A hosting page can supply local Plex faces. */
+.cp-dashboard {
+  --surface: #1a1d21;
+  --line: #353a41;
+  --secondary: #aab1b9;
+  --money: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+  color: #e2e5e9;
+  background: #15171a;
+  font: 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  max-inline-size: 70rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
+}
+.cp-dashboard:lang(ar) { --money: "IBM Plex Sans", system-ui, sans-serif; }
+.cp-dashboard :is(h1, h2) { margin: 0; font-weight: 600; }
+.cp-dashboard h1 { font-size: 1.45rem; }
+.cp-dashboard h2 { font-size: 1.125rem; margin-block-end: .65rem; }
+.cp-dashboard .cp-total {
+  margin-block: 1.5rem 2rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--surface);
+}
+.cp-total h2 { color: var(--secondary); font-size: .95rem; margin: 0; }
+.cp-total .cp-value { font: 500 clamp(1.75rem, 5vw, 2.45rem)/1.4 var(--money); }
+.cp-total small {
+  display: block;
+  font: .9rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+  color: var(--secondary);
+}
+.cp-dashboard table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.cp-dashboard :is(th, td) {
+  text-align: start;
+  padding: .85rem .75rem;
+  border-block-end: 1px solid var(--line);
+  font-weight: 400;
+}
+.cp-dashboard thead th { background: var(--surface); color: var(--secondary); font-size: .94rem; }
+.cp-dashboard tbody th { font-weight: 500; }
+.cp-dashboard table .cp-value { text-align: end; }
+.cp-dashboard td.cp-value { font-family: var(--money); }
+.cp-dashboard td span { font-size: .9rem; }
+.cp-dashboard .cp-running { color: #46b37f; }
+.cp-dashboard :is(.cp-warning, .cp-stopped) { color: #e0a53c; }
+.cp-dashboard :is(.cp-elsewhere, .cp-unknown, .cp-empty) { color: var(--secondary); }
+.cp-dashboard :is(.cp-running, .cp-stopped, .cp-elsewhere, .cp-unknown)::before {
+  content: "";
+  display: inline-block;
+  inline-size: .45rem;
+  block-size: .45rem;
+  margin-inline-end: .45rem;
+  vertical-align: .12em;
+  background: currentColor;
+}
+.cp-dashboard .cp-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 32rem) {
+  .cp-dashboard :is(th, td) { padding: .65rem .25rem; font-size: .9rem; }
+  .cp-dashboard table .cp-value { width: 37%; }
+}
