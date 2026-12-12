@@ -43,7 +43,10 @@ fn row(id: Option<&str>, day: i64, balance: f64) -> WorkerReading<'_> {
 #[test]
 fn same_day_ids_sources_and_ordered_replays_keep_independent_keys() {
     let (dir, mut db) = database();
-    let rows = [row(Some(A), 1, 10.0), row(Some(B), 1, 10.0)];
+    let mut rows = [row(Some(A), 1, 10.0), row(Some(B), 1, 10.0)];
+    for input in &mut rows {
+        input.reading.fx_rate_usd = Some(1.0);
+    }
     assert_eq!(import_worker(&mut db, "first", &rows, DAY).unwrap(), 2);
     let id: String = scalar(
         &db,
@@ -361,4 +364,31 @@ fn late_tagged_closes_follow_existing_rules_without_changing_them() {
     assert_eq!(ledger.report("grass", 5).latest(None), Some(12.0));
     assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 6);
     assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM account_rules"), 2);
+}
+
+#[test]
+fn a_missing_worker_quote_stays_null_until_backfill_even_for_usd() {
+    let (_dir, mut db) = database();
+    let mut rows = [row(Some(A), 1, 10.0)];
+    import_worker(&mut db, "peer", &rows, DAY).unwrap();
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT fx_rate_usd IS NULL FROM earnings"
+    ));
+    let ledger = load(&db).unwrap();
+    assert_eq!(
+        ledger
+            .report("grass", 1)
+            .recorded_value("USD")
+            .unwrap()
+            .priced_usd,
+        Some(10.0)
+    );
+    rows[0].reading.fx_rate_usd = Some(1.0);
+    import_worker(&mut db, "peer", &rows, DAY + 1).unwrap();
+    import_worker(&mut db, "peer", &rows, DAY + 2).unwrap();
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT fx_rate_usd=1 AND unixepoch(created_at)=86401 FROM earnings"
+    ));
 }

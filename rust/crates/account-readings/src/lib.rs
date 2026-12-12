@@ -144,7 +144,14 @@ pub fn import_worker(
         {
             return Err(Error::InvalidReading);
         }
-        closes.push(Close::new(stream, &row.reading, now)?);
+        let mut close = Close::new(stream, &row.reading, now)?;
+        // Python stores the supplied worker quote verbatim. In particular, a
+        // missing USD quote allows a later same-balance import to backfill it.
+        // The ledger separately applies USD parity when valuing the reading.
+        close.rate = row.reading.fx_rate_usd;
+        // The import endpoint uppercases supplied units without stripping spaces.
+        close.currency = row.reading.currency.to_uppercase();
+        closes.push(close);
     }
     persist(db, &closes, Origin::Worker, now)?;
     Ok(rows.len())

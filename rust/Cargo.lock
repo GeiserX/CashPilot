@@ -587,6 +587,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-import-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-transfer",
+ "rusqlite",
+]
+
+[[package]]
 name = "cashpilot-account-policy-api"
 version = "0.1.0"
 dependencies = [
@@ -627,11 +635,13 @@ dependencies = [
  "cashpilot-account-history",
  "cashpilot-account-readings",
  "cashpilot-account-schema",
+ "cashpilot-collectors",
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
  "cashpilot-desktop-accounts",
  "cashpilot-earnings",
  "cashpilot-pricing",
+ "cashpilot-readings",
  "cashpilot-store-desktop",
  "cashpilot-store-server",
  "chrono",
@@ -956,6 +966,7 @@ name = "cashpilot-desktop-account-replay"
 version = "0.1.0"
 dependencies = [
  "cashpilot-desktop-accounts",
+ "cashpilot-store-desktop",
  "rusqlite",
  "serde_json",
 ]
