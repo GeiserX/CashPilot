@@ -592,12 +592,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-dashboard-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-dashboard",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-demo"
 version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-collectors",
  "cashpilot-dashboard",
+ "cashpilot-dashboard-store",
  "cashpilot-earnings",
  "cashpilot-earnings-api",
  "cashpilot-income-api",
