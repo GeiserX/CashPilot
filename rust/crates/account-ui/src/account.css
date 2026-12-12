@@ -1,0 +1,63 @@
+.cp-accounts {
+  --cpa-edge: var(--border-light, #454c55);
+  --cpa-panel: var(--bg-card, #1a1d21);
+  box-sizing: border-box;
+  max-inline-size: 68rem;
+  margin-inline: auto;
+  padding: clamp(.875rem, 3vw, 2rem);
+  background: var(--bg-primary, #15171a);
+  color: var(--text-primary, #e2e5e9);
+  font: 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cp-accounts h1 { font-size: 1.5rem; margin-block-start: 0; }
+.cp-accounts :is(h2, h3, legend) { font-size: 1.15rem; font-weight: 600; }
+.cp-accounts :is(fieldset, .cpa-approval) {
+  min-inline-size: 0;
+  margin: 1.25rem 0 0;
+  padding: 1rem;
+  background: var(--cpa-panel);
+  border: 1px solid var(--cpa-edge);
+  border-radius: .4rem;
+}
+.cp-accounts ul { padding: 0; }
+.cp-accounts .cpa-row {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding-block: .8rem;
+  border-block-end: 1px solid var(--cpa-edge);
+}
+.cp-accounts :is(.cpa-facts, .cpa-actions) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+}
+.cp-accounts .cpa-actions { justify-content: end; margin-block-start: 1rem; }
+.cp-accounts .cpa-actions label { margin-inline-end: auto; min-inline-size: 0; }
+.cp-accounts input { flex-shrink: 0; inline-size: 1.15rem; block-size: 1.15rem; vertical-align: middle; }
+.cp-accounts :is(button, select) {
+  max-inline-size: 100%;
+  border: 1px solid var(--cpa-edge);
+  border-radius: .3rem;
+  padding: .5rem .75rem;
+  font: inherit;
+  color: inherit;
+  background: var(--cpa-panel);
+}
+.cp-accounts button:last-child { background: #86e2cb; color: #12231f; font-weight: 600; }
+.cp-accounts :is(button, select, input):disabled { opacity: .55; }
+.cp-accounts :is(button, label, select, input) { cursor: pointer; }
+.cp-accounts :focus-visible { outline: 2px solid #69bffc; outline-offset: 3px; }
+.cp-accounts table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+.cp-accounts caption { margin-block: 1.2rem .4rem; font-weight: 600; }
+.cp-accounts :is(th, td, caption) { text-align: start; }
+.cp-accounts :is(th, td) {
+  padding: .55rem clamp(.15rem, 1vw, .7rem);
+  vertical-align: top;
+  border-block-end: 1px solid var(--cpa-edge);
+}
+.cp-accounts thead { background: var(--cpa-panel); }
+.cp-accounts :is(.cpa-warning, [role="alert"]) { display: block; color: var(--warning, #ffbf69); }

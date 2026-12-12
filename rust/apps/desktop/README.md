@@ -47,16 +47,26 @@ arguments or a working directory to the page.
 Only the local main window has command permissions. Its webview accepts
 navigation only within the bundled origin and denies new windows. The
 desktop client invokes commands through `window.__TAURI__.core.invoke`,
-exposed by `withGlobalTauri`. Only `set_tray_locale` takes an argument.
+exposed by `withGlobalTauri`.
 
 | Command | Contract |
 | --- | --- |
+| `demo_accounts` | Pass `{ action: null }` to read the current `cashpilot_account_ui::Screen`. Pass a serialized `cashpilot_account_ui::Response` as `action` to preview, cancel or confirm a selection and receive the resulting screen. |
 | `demo_dashboard` | Returns the last successful synthetic `cashpilot_dashboard::Dashboard`. Runs the demo on a cold read. |
 | `refresh_dashboard` | Replays the bundled fixtures in a fresh temporary database and returns the same dashboard type. |
 | `desktop_locale` | Returns the first supported system preference as a canonical picker code, falling back to `en`. The tray uses the same rule at startup. |
 | `desktop_info` | Returns `name`, `version` and `setupAvailable`. An unstamped build returns an empty version. The optional compile-time tag is `CASHPILOT_BUILD_TAG`. |
 | `take_setup_resume` | Returns and clears the pending `--resume-setup` boolean. Listen for `setup:resume` before the first read and read again on each event. |
 | `set_tray_locale` | Accepts a supported picker code in `locale` and changes Show and Quit for this session. |
+
+The first account request creates a disposable SQLite demo for this app.
+Tauri's blocking pool runs initialization and each action under one lock.
+The account session survives page reloads and dashboard refreshes until
+the app exits. A failed initialization (`demo-accounts-init-failed`) can
+be retried on the next call. A failed dispatch (`demo-accounts-dispatch-failed`)
+leaves the demo in place. A worker or lock failure returns
+`demo-accounts-worker-failed`. The shell never logs account requests,
+screens or underlying errors.
 
 Cold reads and refreshes share one in-flight replay of
 `cashpilot_demo::desktop_dashboard` on Tauri's blocking pool. During a
