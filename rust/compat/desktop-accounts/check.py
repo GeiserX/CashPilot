@@ -91,6 +91,7 @@ def run(command, work):
         env={"HOME": str(work), "TMPDIR": str(work)},
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
+        check=False,  # Include the Go test's stdout in the failure below.
         timeout=30,
     )
     if result.returncode:
@@ -126,8 +127,8 @@ class Replay:
         shutil.copyfile(*self.paths)
         self.step("upgrade")
 
-    def invoke(self, *args):
-        output = run([*self.reference, *args], self.go)
+    def invoke(self, *args, work=None):
+        output = run([*self.reference, *args], self.go if work is None else work)
         if not output.endswith(b"PASS\n"):
             raise SystemExit(f"Go {args} did not report success")
         return output.removesuffix(b"PASS\n")
@@ -164,6 +165,34 @@ class Replay:
     def confirm(self, through, pair=PRIMARY):
         self.checkpoints[pair] = max(self.checkpoints.get(pair, 0), through)
         self.step("confirm", *pair, str(through))
+
+    def store_round_trip(self):
+        # Go and Rust take turns on one file. Never copy or reconstruct its schema.
+        path = self.rust / "cashpilot-desktop.db"
+        equal("no existing Desktop file or journals", list(self.rust.glob(path.name + "*")), [])
+        self.invoke("store-seed", work=self.rust)
+        readings = [
+            (1, "honeygain", "", "2025-03-01T00:00:00Z", 99, "USD", "", None, "", ""),
+            (2, "grass", "go", "2025-03-01T10:00:00Z", 5, "USD", "", None, "", ""),
+        ]
+        other = ("server", "other")
+        imports = [(*PRIMARY, 2), (*other, 1)]
+        equal("Go Desktop seed", snapshot(path), (readings, imports, []))
+
+        run([self.candidate, "store-add"], self.rust)
+        readings.append((3, "honeygain", "rust", "2025-03-01T11:00:00Z", 7.5, "EUR", "pool-rust", 1.25, "", ""))
+        equal("Desktop store write", snapshot(path), (readings, imports, []))
+
+        for pair, balances in ((PRIMARY, [7.5]), (other, [5, 7.5])):
+            args = ["store-pending", *pair, "1"]
+            batch = json.loads(run([self.candidate, *args, str(int(NOW.timestamp()))], self.rust))
+            equal(f"Desktop store reopen {pair}", snapshot(path), (readings, imports, []))
+            closes = [row["Balance"] for row in batch["rows"]]
+            equal(f"Desktop closes {pair}", (batch["through"], closes), (3, balances))
+            go = json.loads(self.invoke(*args, work=self.rust))
+            equal(f"Go readback {pair}", go, batch)
+            equal(f"after Go readback {pair}", snapshot(path), (readings, imports, []))
+        print("Go Desktop file matched after Rust write, reopen and Go readback", flush=True)
 
 
 def exercise(replay):
@@ -223,7 +252,9 @@ def main():
         root = Path(directory).resolve()
         reference = build_reference(source, root)
         print(f"Checking Desktop {PIN} against {candidate}", flush=True)
-        exercise(Replay(root, reference, candidate))
+        replay = Replay(root, reference, candidate)
+        exercise(replay)
+        replay.store_round_trip()
 
 
 if __name__ == "__main__":

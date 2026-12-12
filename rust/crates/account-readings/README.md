@@ -39,8 +39,10 @@ closes under existing decisions.
 Rows apply in input order. A priced, unchanged close keeps its timestamp.
 As in the reference writer, a missing stored quote permits an update even
 at the same balance. A missing new quote preserves a known rate only in the
-same unit. The adapter trims and uppercases units, prices USD at one and
-treats nonpositive quotes as unavailable. Nonfinite worker quotes, nonfinite
+same unit. Local reads trim and uppercase units, price USD at one and treat
+nonpositive quotes as unavailable. Worker imports uppercase units without
+trimming and preserve the supplied finite quote or NULL. Valuation still prices USD at one,
+and a missing stored rate keeps the close eligible for backfill. Nonfinite worker quotes, nonfinite
 balances, blank units and invalid or future observation days fail validation.
 
 Single observations start the daily low at the balance. A drop or an unknown

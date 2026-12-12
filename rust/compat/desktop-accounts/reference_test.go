@@ -18,14 +18,31 @@ func TestDesktopAccountReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	db, err := sql.Open("sqlite", "fixture.db"+busyTimeoutDSN)
+	args := flag.Args()
+	name := "fixture.db"
+	if args[0] == "store-seed" || args[0] == "store-pending" {
+		name = "cashpilot-desktop.db"
+	}
+	db, err := sql.Open("sqlite", name+busyTimeoutDSN)
 	check(err)
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
 	defer func() { check(s.Close()) }()
 
-	args := flag.Args()
 	switch args[0] {
+	case "store-seed":
+		// Keep the fresh #553 layout, including the original account_id position.
+		check(s.migrate())
+		_, err := s.SaveEarnings(EarningsRecord{
+			Platform: "honeygain", Balance: 99, Currency: "USD", CreatedAt: "2025-03-01T00:00:00Z",
+		})
+		check(err)
+		check(s.ConfirmAccountBalances("server", "other", 1))
+		_, err = s.SaveEarnings(EarningsRecord{
+			Platform: "grass", AccountID: "go", Balance: 5, Currency: "USD", CreatedAt: "2025-03-01T10:00:00Z",
+		})
+		check(err)
+		check(s.ConfirmAccountBalances("server", "desktop", 2))
 	case "legacy":
 		// Match TestAccountMigrationLeavesLegacyReadingsUnassigned at #553.
 		check(s.migrate())
@@ -43,7 +60,7 @@ func TestDesktopAccountReplay(t *testing.T) {
 		through, err := strconv.ParseInt(args[3], 10, 64)
 		check(err)
 		check(s.ConfirmAccountBalances(args[1], args[2], through))
-	case "pending":
+	case "pending", "store-pending":
 		days, err := strconv.Atoi(args[3])
 		check(err)
 		rows, through, err := s.PendingAccountBalances(args[1], args[2], days)

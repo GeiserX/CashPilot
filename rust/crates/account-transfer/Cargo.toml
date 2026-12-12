@@ -18,9 +18,11 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 cashpilot-account-decisions = { path = "../account-decisions" }
 cashpilot-account-history = { path = "../account-history" }
 cashpilot-account-schema = { path = "../account-schema" }
+cashpilot-collectors = { path = "../collectors" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-dashboard-store = { path = "../dashboard-store" }
 cashpilot-pricing = { path = "../pricing" }
+cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 cashpilot-store-server = { path = "../store-server" }
 tempfile = "3"
