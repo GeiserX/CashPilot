@@ -79,47 +79,66 @@ pub fn period_delta(
     rows: &[PoolRow],
     from_day: Day,
     to_day: Day,
-    mut to_display: impl FnMut(f64, &str) -> Option<f64>,
+    to_display: impl FnMut(f64, &str) -> Option<f64>,
 ) -> f64 {
-    if from_day >= to_day {
-        return 0.0;
-    }
-    let mut histories = BTreeMap::<_, Vec<_>>::new();
-    for row in rows {
-        histories
-            .entry(row.stream.account_id())
-            .or_default()
-            .push(row);
+    PeriodIndex::new(rows).delta(from_day, to_day, to_display)
+}
+
+/// Group borrowed observations once for all daily and monthly windows.
+/// Each provider and source-local account has an independent baseline.
+#[derive(Default)]
+pub struct PeriodIndex<'a> {
+    histories: BTreeMap<(&'a str, Option<&'a str>), Vec<&'a PoolRow>>,
+}
+
+impl<'a> PeriodIndex<'a> {
+    pub fn new(rows: impl IntoIterator<Item = &'a PoolRow>) -> Self {
+        let mut index = Self::default();
+        for row in rows {
+            let key = (row.stream.platform(), row.stream.account_id());
+            index.histories.entry(key).or_default().push(row);
+        }
+        index
     }
 
-    let mut total = 0.0;
-    for (account, history) in histories {
-        let start = history.partition_point(|row| row.reading.day <= from_day);
-        let end = history.partition_point(|row| row.reading.day <= to_day);
-        // Include at most one prior close, even across a gap in sampling.
-        let window = &history[start.saturating_sub(1)..end];
-        let periods = window.chunk_by(|a, b| a.pool_hash == b.pool_hash);
-        for (index, period) in periods.enumerate() {
-            // Only a tagged account can establish its initial baseline
-            // inside the window. Later switches always supply an opening.
-            if index == 0 && start == 0 && account.is_none() {
-                continue;
-            }
-            let open = &period[0].reading;
-            let close = &period[period.len() - 1].reading;
-            let unit = if open.currency.is_empty() {
-                &history[history.len() - 1].reading.currency
-            } else {
-                &open.currency
-            };
-            let Some(from) = to_display(open.balance, unit) else {
-                continue;
-            };
-            let Some(to) = to_display(close.balance, unit) else {
-                continue;
-            };
-            total += (to - from).max(0.0);
+    pub fn delta(
+        &self,
+        from_day: Day,
+        to_day: Day,
+        mut to_display: impl FnMut(f64, &str) -> Option<f64>,
+    ) -> f64 {
+        if from_day >= to_day {
+            return 0.0;
         }
+        let mut total = 0.0;
+        for ((_, account), history) in &self.histories {
+            let start = history.partition_point(|row| row.reading.day <= from_day);
+            let end = history.partition_point(|row| row.reading.day <= to_day);
+            // Include at most one prior close, even across a gap in sampling.
+            let window = &history[start.saturating_sub(1)..end];
+            let periods = window.chunk_by(|a, b| a.pool_hash == b.pool_hash);
+            for (index, period) in periods.enumerate() {
+                // Only a tagged account can establish its initial baseline
+                // inside the window. Later switches always supply an opening.
+                if index == 0 && start == 0 && account.is_none() {
+                    continue;
+                }
+                let open = &period[0].reading;
+                let close = &period[period.len() - 1].reading;
+                let unit = if open.currency.is_empty() {
+                    &history[history.len() - 1].reading.currency
+                } else {
+                    &open.currency
+                };
+                let Some(from) = to_display(open.balance, unit) else {
+                    continue;
+                };
+                let Some(to) = to_display(close.balance, unit) else {
+                    continue;
+                };
+                total += (to - from).max(0.0);
+            }
+        }
+        total
     }
-    total
 }

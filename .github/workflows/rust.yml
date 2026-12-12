@@ -444,6 +444,14 @@ jobs:
           cargo build --locked -p cashpilot-desktop-pools-replay
           python3 -IB compat/desktop-pools/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-pools-replay
 
+      - name: Verify all 30 daily points and calendar changes against Desktop
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          cargo build --locked -p cashpilot-desktop-periods-replay
+          python3 -IB compat/desktop-periods/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-periods-replay
+
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 15
