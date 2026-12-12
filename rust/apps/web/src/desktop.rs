@@ -1,14 +1,17 @@
 //! Local dashboard and tray IPC. Ordinary browser builds never enter this module.
 use super::{
     Header,
-    desktop_state::{Failure, State, content},
+    desktop_pages::{Route, navigation},
+    desktop_state::{Failure, State},
 };
 use cashpilot_dashboard::Dashboard;
 use cashpilot_i18n::{direction, resolve_desktop};
+use cashpilot_pages_api::navigation::Page;
 use js_sys::{Array, Function, JSON, Object, Promise, Reflect};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{Element, HtmlElement, MouseEvent};
 
 fn webview_locale() -> &'static str {
     let navigator =
@@ -90,18 +93,12 @@ fn load(state: RwSignal<State>) {
                 .ok()
                 .and_then(|v| v.as_string());
             // A disposed owner or superseded request must never change the document or tray.
-            let Some((locale, heading)) = state
+            let Some(locale) = state
                 .try_update(|s| s.select_locale(request, native.as_deref()))
                 .flatten()
             else {
                 return;
             };
-            let doc = document();
-            if let Some(root) = doc.document_element() {
-                let _ = root.set_attribute("lang", locale);
-                let _ = root.set_attribute("dir", direction(locale));
-            }
-            doc.set_title(&format!("CashPilot · {heading}"));
             sync_tray_locale(locale);
         }
         let result = dashboard(request.command).await;
@@ -109,8 +106,70 @@ fn load(state: RwSignal<State>) {
     });
 }
 
+// Keep even copied links and modified clicks inside the current document.
+// The shared catalog also prevents its search form's default GET in CSR.
+fn use_fragment_links() {
+    let Ok(links) = document().query_selector_all("#cp-screen a[href^='/']") else {
+        return;
+    };
+    for index in 0..links.length() {
+        if let Some(link) = links.item(index).and_then(|n| n.dyn_into::<Element>().ok())
+            && let Some(href) = link.get_attribute("href")
+        {
+            let _ = link.set_attribute("href", &format!("#{href}"));
+        }
+    }
+}
+
+fn follow_link(event: MouseEvent, route: RwSignal<Route>) {
+    let Some(link) = event
+        .target()
+        .and_then(|node| node.dyn_into::<Element>().ok())
+        .and_then(|node| node.closest("a").ok().flatten())
+    else {
+        return;
+    };
+    event.prevent_default();
+    if let Some(href) = link.get_attribute("href")
+        && let Some(next) = Route::setup_link(&href)
+    {
+        route.set(next);
+    }
+}
+
 pub(super) fn app() -> impl IntoView {
     let state = RwSignal::new(State::new(webview_locale()));
+    let route = RwSignal::new(Route::initial());
+    // Dashboard completions must not reset a different page's local controls.
+    let locale = Memo::new(move |_| state.with(State::locale));
+    let heading = Memo::new(move |_| route.with(|r| r.heading(locale.get())));
     load(state);
-    view! { <Header/> {content(state, move || load(state))} }
+    Effect::new(move |previous: Option<Page>| {
+        let doc = document();
+        let page = route.with(|r| r.page);
+        if let Some(root) = doc.document_element() {
+            let _ = root.set_attribute("lang", locale.get());
+            let _ = root.set_attribute("dir", direction(locale.get()));
+        }
+        doc.set_title(&format!("CashPilot · {}", heading.get()));
+        if page == Page::Catalog {
+            use_fragment_links();
+        }
+        if previous.is_some_and(|old| old != page)
+            && let Some(screen) = doc
+                .get_element_by_id("cp-screen")
+                .and_then(|node| node.dyn_into::<HtmlElement>().ok())
+        {
+            let _ = screen.focus();
+        }
+        page
+    });
+    view! {
+        <Header/>
+        {move || navigation(locale.get(), route)}
+        <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
+            on:click=move |event| follow_link(event, route)>
+            {move || route.with(|r| r.screen(locale.get(), state, move || load(state)))}
+        </div>
+    }
 }

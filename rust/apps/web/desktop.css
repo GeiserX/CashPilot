@@ -1,11 +1,11 @@
-.cp-dashboard.cp-actions {
+.cp-dashboard:is(.cp-actions, .cp-nav) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: .75rem;
   padding-block-end: 0;
 }
-.cp-actions button {
+:is(.cp-actions, .cp-nav) button {
   padding: .55rem 1rem;
   border-radius: .25rem;
   border: 1px solid var(--secondary);
@@ -14,5 +14,22 @@
   font: inherit;
   cursor: pointer;
 }
-.cp-actions button:focus-visible { outline: 2px solid #46b37f; outline-offset: 3px; }
+:is(.cp-actions, .cp-nav) button:focus-visible { outline: 2px solid #46b37f; outline-offset: 3px; }
 .cp-actions button:disabled { color: var(--secondary); cursor: wait; }
+.cp-dashboard.cp-nav {
+  gap: .5rem;
+  padding-block: 1rem;
+  border-block-end: 1px solid var(--line);
+}
+.cp-nav button {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.cp-nav button:hover { border-color: currentColor; }
+.cp-nav button[aria-current="page"] {
+  border-color: #46b37f;
+  box-shadow: inset 0 -3px #46b37f;
+  font-weight: 600;
+}
+#cp-screen:focus-visible { outline: 2px solid #46b37f; outline-offset: -2px; }
