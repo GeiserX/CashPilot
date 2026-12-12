@@ -94,6 +94,21 @@ fn assemble(catalog: Router) -> Router {
         .merge(group!(cashpilot_restore_api, "restore"))
         .merge(group!(cashpilot_api_docs_api, "api-docs"));
 
+    #[cfg(feature = "metadata")]
+    let app = app
+        .merge(group!(cashpilot_compose_api, "compose"))
+        .merge(group!(cashpilot_enrollment_api, "enrollment"))
+        .merge(group!(cashpilot_identity_metadata_api, "identity-metadata"))
+        .merge(group!(cashpilot_proxy_directory_api, "proxy-directory"))
+        .merge(group!(cashpilot_score_history_api, "score-history").reset_fallback())
+        .merge(group!(cashpilot_supporter_api, "supporter"));
+
+    #[cfg(feature = "policies")]
+    let app = app
+        .merge(group!(cashpilot_account_policy_api, "account-policy"))
+        .merge(group!(cashpilot_protected_policy_api, "protected-policy"))
+        .merge(group!(cashpilot_storage_status_api, "storage-status"));
+
     app.merge(group!(cashpilot_catalog_api, "catalog", catalog))
         .merge(group!(cashpilot_readings_api, "readings"))
         .merge(group!(cashpilot_activity_api, "activity"))
