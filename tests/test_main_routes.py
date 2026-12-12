@@ -2916,6 +2916,8 @@ class TestApiCollectorsMeta:
         with (
             _auth_owner(),
             patch("app.main.catalog.get_service", side_effect=svc),
+            patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
+            patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[]),
             patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
         ):
             slugs = [c["slug"] for c in client.get("/api/collectors/meta").json()]
@@ -2930,10 +2932,52 @@ class TestApiCollectorsMeta:
         with (
             _auth_owner(),
             patch("app.main.catalog.get_service", side_effect=svc),
+            patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
+            patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[]),
             patch("app.main.database.get_config", new_callable=AsyncMock, return_value=saved),
         ):
             slugs = [c["slug"] for c in client.get("/api/collectors/meta").json()]
         assert "iproyal" in slugs
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", ["running", "external"])
+    async def test_retired_collector_after_clearing_login(self, tmp_path, monkeypatch, status):
+        from app import database
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        try:
+            await database.init_db()
+            await database.set_config_bulk({"iproyal_email": "owner@example.com", "iproyal_password": "test"})
+            managed = status == "running"
+            await database.save_deployment("iproyal", container_id="box1" if managed else "", status=status)
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    cleared = await session.delete("/api/config/iproyal")
+                    assert cleared.status_code == 200
+                    response = await session.get("/api/collectors/meta")
+
+            assert response.status_code == 200
+            assert not ({"iproyal_email", "iproyal_password"} & (await database.get_config()).keys())
+            assert (await database.get_deployment("iproyal") is not None) == managed
+            meta = {entry["slug"]: entry for entry in response.json()}
+            if managed:
+                assert {field["key"] for field in meta["iproyal"]["fields"]} == {"iproyal_email", "iproyal_password"}
+            else:
+                assert "iproyal" not in meta
+        finally:
+            await database.close_shared()
+
+    def test_retired_collector_reported_only_by_a_worker_keeps_setup_fields(self, client):
+        with (
+            _auth_owner(),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
+            patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
+            patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[{"slug": "iproyal"}]),
+        ):
+            response = client.get("/api/collectors/meta")
+        assert response.status_code == 200
+        assert any(entry["slug"] == "iproyal" and entry["fields"] for entry in response.json())
 
     def test_api_collectors_meta_non_owner(self, client):
         with _auth_viewer():
