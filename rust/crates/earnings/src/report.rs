@@ -103,25 +103,22 @@ fn series<'a>(rules: &Rules, stream: &'a Stream, day: Day, balances: bool) -> Se
 struct Pick<'a> {
     stream: &'a Stream,
     close: &'a Close,
-    prior: Option<Series<'a>>,
 }
 
 type Winners<'a> = BTreeMap<Series<'a>, Pick<'a>>;
 type Days<'a> = BTreeMap<Day, Winners<'a>>;
 
 fn choose<'a>(winners: &mut Winners<'a>, key: Series<'a>, pick: Pick<'a>) {
-    // Newest day first. For equal dates preserve the server counter, then
-    // prefer a counter over a plain reading. Only legacy ties use import order.
+    // Newest day first. A legacy balance tie keeps the last imported row,
+    // even over a server counter. Mapped accounts prefer the server, then a
+    // counter over a plain reading.
+    let legacy = key == Series::LegacyBalance;
     let rank = |p: Pick<'a>| {
         (
             p.close.reading.day,
+            if legacy { p.close.ordinal } else { 0 },
             p.stream.source == "server",
             p.close.reading.earned.is_some(),
-            if key == Series::LegacyBalance {
-                p.close.ordinal
-            } else {
-                0
-            },
             Reverse(p.stream),
         )
     };
@@ -135,19 +132,9 @@ impl Provider {
     fn daily<'a>(&'a self, rules: &Rules, through: Day, balances: bool) -> Days<'a> {
         let mut days = Days::new();
         for (stream, history) in &self.streams {
-            let mut prior = None;
             for (&day, close) in history.closes.range(..=through) {
                 let key = series(rules, stream, day, balances);
-                choose(
-                    days.entry(day).or_default(),
-                    key,
-                    Pick {
-                        stream,
-                        close,
-                        prior,
-                    },
-                );
-                prior = Some(key);
+                choose(days.entry(day).or_default(), key, Pick { stream, close });
             }
         }
         days
@@ -165,11 +152,7 @@ impl Provider {
                 *newest = (*newest).max(day);
             }
             if !history.retired {
-                latest.push(Pick {
-                    stream,
-                    close,
-                    prior: None,
-                });
+                latest.push(Pick { stream, close });
             }
         }
         let mut winners = Winners::new();
@@ -193,7 +176,7 @@ impl Provider {
         let mut report = Report::default();
         let mut previous = BTreeMap::new();
         let balances = self.daily(rules, through, true);
-        walk(&balances, |pick, before, step| {
+        walk(&balances, rules, true, |pick, before, step| {
             let row = &pick.close.reading;
             let day = report.days.entry(row.day).or_default();
             *day.balances.entry(row.currency.clone()).or_default() += row.balance;
@@ -221,7 +204,7 @@ impl Provider {
         }
 
         let accruals = self.daily(rules, through, false);
-        walk(&accruals, |pick, _, step| {
+        walk(&accruals, rules, false, |pick, _, step| {
             let row = &pick.close.reading;
             let day = report.days.entry(row.day).or_default();
             if row.rate().is_none() {
@@ -254,17 +237,44 @@ fn gain(before: &Reading, counter: Option<f64>, row: &Reading) -> f64 {
     }
 }
 
-fn walk<'a>(days: &Days<'a>, mut visit: impl FnMut(Pick<'a>, Option<&'a Reading>, Option<Step>)) {
-    let mut prior: BTreeMap<Series<'a>, Baseline<'a>> = BTreeMap::new();
+/// Each series' winners in day order.
+type Baselines<'a> = BTreeMap<Series<'a>, Vec<Baseline<'a>>>;
+
+/// A stream's first reading in a new series starts from the series it left:
+/// that series' last reading before the effective day, whoever supplied it.
+/// Later readings of the continuing series do not move this baseline.
+fn opening<'a>(
+    history: &Baselines<'a>,
+    rules: &Rules,
+    pick: Pick<'a>,
+    balances: bool,
+) -> Option<Baseline<'a>> {
+    let timeline = rules.by_stream.get(pick.stream)?;
+    let (&boundary, _) = timeline.range(..=pick.close.reading.day).next_back()?;
+    let left = series(rules, pick.stream, boundary.checked_sub(1)?, balances);
+    let rows = history.get(&left)?;
+    rows[..rows.partition_point(|old| old.row.day < boundary)]
+        .last()
+        .copied()
+}
+
+fn walk<'a>(
+    days: &Days<'a>,
+    rules: &Rules,
+    balances: bool,
+    mut visit: impl FnMut(Pick<'a>, Option<&'a Reading>, Option<Step>),
+) {
+    let mut history = Baselines::new();
     let mut updates = Vec::new();
     for winners in days.values() {
         // Delay updates so a split always inherits yesterday's winner,
         // regardless of which branch was visited first today.
         for (&key, &pick) in winners {
             let row = &pick.close.reading;
-            let before = prior
+            let before = history
                 .get(&key)
-                .or_else(|| pick.prior.and_then(|old| prior.get(&old)))
+                .and_then(|rows| rows.last().copied())
+                .or_else(|| opening(&history, rules, pick, balances))
                 .filter(|old| old.row.currency == row.currency);
             let mut next = Baseline {
                 row,
@@ -294,6 +304,8 @@ fn walk<'a>(days: &Days<'a>, mut visit: impl FnMut(Pick<'a>, Option<&'a Reading>
             visit(pick, before.map(|old| old.row), step);
             updates.push((key, next));
         }
-        prior.extend(updates.drain(..));
+        for (key, next) in updates.drain(..) {
+            history.entry(key).or_default().push(next);
+        }
     }
 }
