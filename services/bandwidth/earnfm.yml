@@ -184,3 +184,9 @@ rating:
 daily_reward:
   exists: false
   checked: "2026-12-09"
+
+incidents:
+  - date: "2026-11-02"
+    title: "Google names EarnFM's Fleet SDK in the XCPE TV-box botnet"
+    source_url: "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet"
+    summary: "Google's threat intelligence team found EarnFM's Fleet SDK loaded on infected Android TV boxes by another proxy SDK, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say EarnFM ran the botnet."

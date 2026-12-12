@@ -727,6 +727,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "TeraShift GmbH सूचीबद्ध विक्रेता है। Earn.fm का App Store रिलीज़ इतिहास 2023 तक जाता है।"
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google ने XCPE टीवी-बॉक्स बॉटनेट में EarnFM के Fleet SDK का नाम लिया"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Google की थ्रेट इंटेलिजेंस टीम ने पाया कि संक्रमित Android TV बॉक्स पर एक अन्य प्रॉक्सी SDK ने EarnFM का Fleet SDK लोड किया, जिससे बॉक्स प्रॉक्सी एग्ज़िट नोड बन गए। रिपोर्ट बॉक्स निर्माता Videostrong को ऑपरेटर बताती है; यह नहीं कहती कि बॉटनेट EarnFM चलाता था।"
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher एक ट्रैफ़िक एक्सचेंज प्लेटफ़ॉर्म है जहाँ आप एक स्वचालित सर्फ़बार के ज़रिए वेबसाइटें देखकर क्रेडिट कमाते हैं। ब्राउज़र एक्सटेंशन/ऐडऑन के रूप में चलता है। यह पारंपरिक बैंडविड्थ शेयरिंग सेवा नहीं है — यह अपने-आप वेबसाइटें ब्राउज़ करके ट्रैफ़िक पैदा करता है।\n"
   source: "d634f4bfa5b6"
@@ -1177,6 +1183,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain कहता है कि वह एक्सेस देने से पहले व्यवसायों से पूछता है कि वे ट्रैफ़िक का इस्तेमाल कैसे करेंगे। वह कानूनी उपयोग की शर्त रखता है।"
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google ने XCPE टीवी-बॉक्स बॉटनेट में Honeygain के AppSalt SDK का नाम लिया"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Google की थ्रेट इंटेलिजेंस टीम ने पाया कि Honeygain का AppSalt प्रॉक्सी SDK संक्रमित Android TV बॉक्स पर बिना सहमति स्क्रीन के शुरू हुआ, जिससे बॉक्स प्रॉक्सी एग्ज़िट नोड बन गए। रिपोर्ट बॉक्स निर्माता Videostrong को ऑपरेटर बताती है; यह नहीं कहती कि बॉटनेट Honeygain चलाता था।"
+  source: "71b5554ea729"
 idlepay.description:
   text: "अभी सत्यापित नहीं: हमें कोई स्वतंत्र प्रमाण नहीं मिला है कि IdlePay भुगतान करता है, कंपनी नई है (इसका डोमेन मई 2025 का है), और यह प्रॉक्सी और एक ऐप SDK भी बेचती है। CashPilot सिर्फ़ बैंडविड्थ क्लाइंट चलाता है। IdlePay आपके कनेक्शन से गुज़रने वाली बैंडविड्थ के लिए प्रति GB एक तय दर देता है: घरेलू कनेक्शन पर $0.10/GB और डेटासेंटर या VPS पते पर $0.05/GB। आधिकारिक Docker इमेज एक नामांकन कुंजी से खुद को आपके खाते से जोड़ती है और अपना साइन-इन एक वॉल्यूम पर रखती है। पूरे खाते में हर सार्वजनिक IP पर सिर्फ़ एक कनेक्शन कमाता है। भुगतान $10 से USDT में होते हैं, और हर भुगतान की समीक्षा करके उसे हाथ से भेजा जाता है।\n"
   source: "687e81693c85"
@@ -4003,6 +4015,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer कहता है कि वह पहुँच देने से पहले मार्केटिंग और विज्ञापन ग्राहकों का सत्यापन करता है। इसकी अनुपालन टीम ट्रैफ़िक रूट करने से पहले गंतव्यों को मंज़ूरी देती है।"
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google ने XCPE टीवी-बॉक्स बॉटनेट में Traffmonetizer SDK का नाम लिया"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Google की थ्रेट इंटेलिजेंस टीम ने पाया कि Traffmonetizer SDK संक्रमित Android TV बॉक्स पर शुरू हुआ, जिससे बॉक्स प्रॉक्सी एग्ज़िट नोड बन गए। रिपोर्ट बॉक्स निर्माता Videostrong को ऑपरेटर बताती है; यह नहीं कहती कि बॉटनेट Traffmonetizer चलाता था।"
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "अपने CPU से माइन करें और अपनी पसंद के कॉइन में भुगतान पाएँ, जैसे SHIB, DOGE या XMR। CashPilot, unMineable के RandomX पूल पर XMRig चलाता है, और unMineable आपके CPU से माइन किए गए Monero को आपके कॉइन में बदलता है। आपका बैलेंस कॉइन की भुगतान सीमा तक पहुँचते ही यह आपके सार्वजनिक पते पर भुगतान करता है। CashPilot जो भी वर्कर डिप्लॉय करता है, उसमें CashPilot का unMineable रेफ़रल कोड होता है, जो आपका प्लेटफ़ॉर्म शुल्क 1% से घटाकर 0.75% कर देता है। बिजली की लागत आपकी कमाई से ज़्यादा हो सकती है।"
   source: "a91a1a6282bd"

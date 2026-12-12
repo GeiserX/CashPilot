@@ -1576,6 +1576,8 @@ I18N_FIELDS = (
     "disclosure.*",
     "rating.cons[].text",
     "rating.pros[].text",
+    "incidents[].title",
+    "incidents[].summary",
 )
 
 _HAS_LETTER = re.compile(r"[^\W\d_]")

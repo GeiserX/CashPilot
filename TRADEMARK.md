@@ -1,41 +1,45 @@
-# CashPilot Trademark Policy
+# CashPilotClub name and logo policy
 
-This policy explains how you may use the **CashPilot** name, wordmark, and logo (the "CashPilot Marks"), which are owned by Sergio Fernandez (GeiserX).
+This policy says how you may use the **CashPilotClub** name, its wordmark and its logo (the "Marks"). The project was called CashPilot before, and this policy covers that name too.
 
-## Open-source code rights (GPLv3)
+## What the Marks are
 
-CashPilot's source code is licensed under the [GNU General Public License v3.0 or later](LICENSE). Nothing in this trademark policy limits the rights granted to you by the GPLv3:
+The Marks are unregistered. Nobody has registered them as trademarks in any country. They are the names and the logo the project uses, and its maintainer, Sergio Fernandez (GeiserX), asks others to use them as this page describes. The policy exists so that people can tell the official project apart from forks and copies.
 
-- You may freely inspect, copy, modify, redistribute, and fork the source code under the terms of the GPLv3.
-- You may run modified versions privately or distribute them publicly under a **different name and logo** that do not imply official endorsement by or affiliation with the CashPilot project.
+## Your rights under the GPLv3
 
-Copyright licenses grant rights in code; they do not grant rights to use the project's trademarks.
+The source code is licensed under the [GNU General Public License v3.0 or later](LICENSE). This policy does not limit any right the GPLv3 gives you:
 
-## Permitted uses
+- You may inspect, copy, change, redistribute and fork the code under the GPLv3.
+- You may run changed versions privately, or publish them under a **different name and logo** that do not suggest the official project endorses them.
 
-You may use the CashPilot Marks without prior written permission for:
+The GPLv3 covers the code. It does not cover the project's name and logo.
 
-- **Truthful reference and commentary**: referring to the official CashPilot project in articles, documentation, blog posts, tutorials, videos, or comparisons.
-- **Unmodified redistribution**: distributing unmodified official CashPilot releases, packages, or container images under the CashPilot name, provided you link back to the official repository (`https://github.com/GeiserX/CashPilot`).
-- **Stating compatibility or origin**: describing a fork, plugin, or integration truthfully (for example, "Compatible with CashPilot" or "Forked from CashPilot"), as long as the CashPilot name is not part of your product's own name and you do not imply official endorsement.
+## Uses that need no permission
 
-## Uses that require permission
+You may use the Marks without asking for:
 
-Without prior written permission from the trademark owner, you may **not**:
+- **Truthful reference and commentary.** Name the official project in articles, documentation, blog posts, tutorials, videos or comparisons.
+- **Unchanged redistribution.** Ship unchanged official releases, packages or container images under the official name, with a link to the official repository (`https://github.com/GeiserX/CashPilot`).
+- **Stating compatibility or origin.** Describe a fork, plugin or integration truthfully, for example "Compatible with CashPilotClub" or "Forked from CashPilotClub". The name must not be part of your own product's name, and you must not suggest official endorsement.
 
-- Distribute a modified version or fork of CashPilot under the name "CashPilot" or any confusingly similar name (such as "CashPilot Pro", "CashPilot Plus", or "CashPilot Cloud").
-- Use the CashPilot logo, icon, or banner as the branding of a fork, derivative project, commercial service, or third-party app store listing that redistributes modified builds.
-- Register domain names, social media handles, app store package IDs, or trademarks containing "CashPilot" in a way that suggests official affiliation.
-- Use the CashPilot Marks in a way that implies endorsement, sponsorship, or partnership when none exists.
+## Uses that need permission
 
-## Forks and derivative works
+Please ask first before you:
 
-If you publish a fork or modified distribution of CashPilot:
+- Publish a changed version or fork as "CashPilotClub" or "CashPilot", or under a name close enough to confuse people, such as "CashPilotClub Pro" or "CashPilot Cloud".
+- Use the logo, icon or banner as the branding of a fork, a derived project, a commercial service, or an app store listing that ships changed builds.
+- Take a domain name, social media handle, app store package id or trademark that contains either name and suggests you are the official project.
+- Use the Marks to suggest endorsement, sponsorship or partnership that does not exist.
 
-1. Choose a distinct name and icon that are not confusingly similar to CashPilot.
-2. Replace the CashPilot branding assets (logo, banner, and app title) in your build.
-3. Keep all required GPLv3 copyright and license notices intact. You are welcome to note that your project is based on CashPilot.
+## Forks and derived works
+
+If you publish a fork or a changed build:
+
+1. Pick a name and icon that people will not confuse with CashPilotClub or CashPilot.
+2. Replace the project's logo, banner and app title in your build.
+3. Keep every copyright and licence notice the GPLv3 requires. You are welcome to say that your project is based on CashPilotClub.
 
 ## Questions and permission requests
 
-If you are unsure whether your intended use is covered by this policy, or would like to request permission, open an issue or discussion in the [CashPilot repository](https://github.com/GeiserX/CashPilot).
+If you are not sure whether this policy covers what you want to do, or you want to ask for permission, open an issue or a discussion in the [project repository](https://github.com/GeiserX/CashPilot).

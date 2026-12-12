@@ -280,3 +280,9 @@ daily_reward:
     source: https://www.honeygain.com/terms-of-use/
     clause: "access your account using any method not established in this Agreement, Dashboard, or Honeygain’s website"
     checked: "2026-12-09"
+
+incidents:
+  - date: "2026-11-02"
+    title: "Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet"
+    source_url: "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet"
+    summary: "Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet."

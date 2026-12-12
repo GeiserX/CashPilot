@@ -727,6 +727,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "판매자로 TeraShift GmbH가 등록되어 있습니다. Earn.fm의 App Store 출시 기록은 2023년까지 거슬러 올라갑니다."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google, XCPE TV 박스 봇넷에서 EarnFM의 Fleet SDK 지목"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "Google 위협 인텔리전스 팀은 감염된 Android TV 박스에서 다른 프록시 SDK가 EarnFM의 Fleet SDK를 불러와 박스를 프록시 출구 노드로 만든 것을 확인했습니다. 보고서는 박스 제조사 Videostrong을 운영자로 지목하며, EarnFM이 봇넷을 운영했다고는 하지 않습니다."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher는 자동 서프바로 웹사이트를 방문하여 크레딧을 얻는 트래픽 교환 플랫폼입니다. 브라우저 확장 프로그램/애드온으로 실행됩니다. 전통적인 대역폭 공유 서비스가 아니며 — 웹사이트를 자동으로 탐색하여 트래픽을 만들어 냅니다.\n"
   source: "d634f4bfa5b6"
@@ -1177,6 +1183,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain은 액세스를 허용하기 전에 기업에 트래픽을 어떻게 사용할지 묻는다고 밝힙니다. 합법적인 사용을 요구합니다."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google, XCPE TV 박스 봇넷에서 Honeygain의 AppSalt SDK 지목"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "Google 위협 인텔리전스 팀은 감염된 Android TV 박스에서 Honeygain의 프록시 SDK인 AppSalt가 동의 화면 없이 실행되어 박스를 프록시 출구 노드로 만든 것을 확인했습니다. 보고서는 박스 제조사 Videostrong을 운영자로 지목하며, Honeygain이 봇넷을 운영했다고는 하지 않습니다."
+  source: "71b5554ea729"
 idlepay.description:
   text: "아직 검증되지 않음: IdlePay가 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 회사의 역사가 짧고(도메인이 2025년 5월에 등록됨) 프록시와 앱 SDK도 판매합니다. CashPilot은 대역폭 클라이언트만 실행합니다. IdlePay는 연결이 전송한 대역폭에 대해 GB당 고정 요율을 지급합니다. 가정용 연결은 $0.10/GB, 데이터 센터 또는 VPS 주소는 $0.05/GB입니다. 공식 Docker 이미지는 등록 키로 계정에 스스로 연결되며 로그인 정보를 볼륨에 보관합니다. 계정 전체에서 공인 IP당 하나의 연결만 수익을 냅니다. 지급은 $10부터 USDT로 이루어지며, 각 지급은 수동으로 검토되고 전송됩니다.\n"
   source: "687e81693c85"
@@ -4003,6 +4015,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer는 접근 권한을 주기 전에 마케팅 및 광고 고객을 검증한다고 말합니다. 규정 준수 팀이 트래픽을 라우팅하기 전에 목적지를 승인합니다."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google, XCPE TV 박스 봇넷에서 Traffmonetizer SDK 지목"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "Google 위협 인텔리전스 팀은 감염된 Android TV 박스에서 Traffmonetizer SDK가 실행되어 박스를 프록시 출구 노드로 만든 것을 확인했습니다. 보고서는 박스 제조사 Videostrong을 운영자로 지목하며, Traffmonetizer가 봇넷을 운영했다고는 하지 않습니다."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "CPU로 채굴하고 SHIB, DOGE, XMR 등 선택한 코인으로 지급받습니다. CashPilot은 unMineable의 RandomX 풀을 대상으로 XMRig를 실행하며, unMineable은 CPU가 채굴한 Monero를 선택한 코인으로 전환합니다. 잔액이 해당 코인의 지급 기준액에 도달하면 공개 주소로 지급합니다. CashPilot이 배포하는 모든 워커에는 CashPilot의 unMineable 추천 코드가 들어가며, 이 코드로 플랫폼 수수료가 1%에서 0.75%로 낮아집니다. 전기 요금이 버는 금액보다 더 많이 들 수 있습니다."
   source: "a91a1a6282bd"

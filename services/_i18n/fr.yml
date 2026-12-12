@@ -727,6 +727,12 @@ earnfm.rating.pros.1.text:
 earnfm.rating.pros.2.text:
   text: "TeraShift GmbH est le vendeur indiqué. L'historique des versions d'Earn.fm sur l'App Store remonte à 2023."
   source: "2ab914414c06"
+earnfm.incidents.0.title:
+  text: "Google cite le Fleet SDK d'EarnFM dans le botnet XCPE de boîtiers TV"
+  source: "5af4222471a6"
+earnfm.incidents.0.summary:
+  text: "L'équipe de renseignement sur les menaces de Google a trouvé le Fleet SDK d'EarnFM chargé par un autre SDK de proxy sur des boîtiers Android TV infectés, transformés en nœuds de sortie de proxy. Le rapport désigne le fabricant des boîtiers, Videostrong, comme opérateur ; il ne dit pas qu'EarnFM exploitait le botnet."
+  source: "7636e3f94742"
 ebesucher.description:
   text: "Ebesucher est une plateforme d'échange de trafic où vous gagnez des crédits en visitant des sites web via une surfbar automatisée. Fonctionne comme extension ou module de navigateur. Ce n'est pas un service classique de partage de bande passante — il génère du trafic en naviguant automatiquement sur des sites web.\n"
   source: "d634f4bfa5b6"
@@ -1177,6 +1183,12 @@ honeygain.rating.pros.5.text:
 honeygain.rating.pros.6.text:
   text: "Honeygain indique demander aux entreprises comment elles utiliseront le trafic avant de leur accorder l'accès. Il exige un usage légal."
   source: "25754dd4a31f"
+honeygain.incidents.0.title:
+  text: "Google cite le SDK AppSalt de Honeygain dans le botnet XCPE de boîtiers TV"
+  source: "f81ef6267dda"
+honeygain.incidents.0.summary:
+  text: "L'équipe de renseignement sur les menaces de Google a trouvé le SDK de proxy AppSalt de Honeygain lancé sans écran de consentement sur des boîtiers Android TV infectés, transformés en nœuds de sortie de proxy. Le rapport désigne le fabricant des boîtiers, Videostrong, comme opérateur ; il ne dit pas que Honeygain exploitait le botnet."
+  source: "71b5554ea729"
 idlepay.description:
   text: "Pas encore vérifié : nous n'avons trouvé aucune preuve indépendante qu'IdlePay paie, la société est jeune (son domaine date de mai 2025), et elle vend aussi des proxys et un SDK pour applications. CashPilot ne fait tourner que le client de bande passante. IdlePay paie un tarif fixe par GB pour la bande passante que transporte votre connexion : $0.10/GB sur une connexion résidentielle et $0.05/GB sur une adresse de centre de données ou de VPS. L'image Docker officielle se lie à votre compte avec une clé d'enrôlement et conserve sa connexion sur un volume. Une seule connexion par IP publique rapporte sur l'ensemble du compte. Les paiements se font en USDT dès $10, et chacun est vérifié et envoyé manuellement.\n"
   source: "687e81693c85"
@@ -4003,6 +4015,12 @@ traffmonetizer.rating.pros.2.text:
 traffmonetizer.rating.pros.3.text:
   text: "TraffMonetizer indique vérifier les clients du marketing et de la publicité avant de leur donner accès. Son équipe de conformité approuve les destinations avant d'acheminer le trafic."
   source: "aee07e2646e6"
+traffmonetizer.incidents.0.title:
+  text: "Google cite le SDK Traffmonetizer dans le botnet XCPE de boîtiers TV"
+  source: "5cc15225818e"
+traffmonetizer.incidents.0.summary:
+  text: "L'équipe de renseignement sur les menaces de Google a trouvé le SDK Traffmonetizer lancé sur des boîtiers Android TV infectés, transformés en nœuds de sortie de proxy. Le rapport désigne le fabricant des boîtiers, Videostrong, comme opérateur ; il ne dit pas que Traffmonetizer exploitait le botnet."
+  source: "5d7ea2507fa0"
 unmineable.description:
   text: "Minez avec votre CPU et soyez payé dans la cryptomonnaie de votre choix, comme SHIB, DOGE ou XMR. CashPilot fait tourner XMRig sur le pool RandomX d'unMineable, et unMineable convertit le Monero que votre CPU mine dans votre cryptomonnaie. Il paie votre adresse publique dès que votre solde atteint le seuil de paiement de la cryptomonnaie. Chaque worker que CashPilot déploie porte le code de parrainage unMineable de CashPilot, qui réduit vos frais de plateforme de 1 % à 0.75 %. L'électricité peut coûter plus cher que ce que vous gagnez."
   source: "a91a1a6282bd"
