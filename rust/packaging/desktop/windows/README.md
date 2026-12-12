@@ -86,8 +86,9 @@ A plain Cargo build produces `cashpilot-desktop.exe`. The Tauri CLI uses
 `CashPilot Desktop.exe`. Neither name alone satisfies the staged asset
 contract. CI stages the Cargo output under the portable asset name.
 The [entry point](../../../apps/desktop/src/main.rs) selects the Windows
-GUI subsystem only with the `gui` feature. The build uses Tauri defaults for
-Windows resources. The optional `CASHPILOT_BUILD_TAG` reported by the app
+GUI subsystem only with the `gui` feature. The [application manifest](../../../apps/desktop/windows-app-manifest.xml)
+keeps the Tauri common controls dependency and explicitly requests the
+launching user's privileges with UI access disabled. The optional `CASHPILOT_BUILD_TAG` reported by the app
 does not by itself stamp PE version resources.
 
 Bundling and updater artifacts are disabled. NSIS `currentUser` is a
