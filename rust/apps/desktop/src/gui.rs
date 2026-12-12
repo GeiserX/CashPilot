@@ -112,9 +112,6 @@ fn is_local_navigation(url: &tauri::Url) -> bool {
 }
 
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
-    if launch.resume_setup {
-        eprintln!("CashPilotClub Desktop: the setup checklist is unavailable in this build");
-    }
     tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .plugin(

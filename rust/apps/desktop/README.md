@@ -70,8 +70,9 @@ or `demo-dashboard-worker-failed` if the worker fails. The previous snapshot
 remains available. Retry with `refresh_dashboard` or, if the cache is empty,
 either dashboard command.
 
-A resume request records intent only. There is no setup checklist, journal
-or RunOnce integration.
+A resume request opens the local service picker. The separate operating
+system setup checklist is unavailable, so `setupAvailable` remains false.
+There is no persistent setup journal or RunOnce integration.
 
 ## Package compatibility
 
@@ -91,4 +92,5 @@ The release filenames to retain when packaging is validated are
 `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-darwin-arm64.zip`,
 `CashPilot-Desktop-linux-amd64.tar.gz`, `CashPilot-Desktop-windows-amd64.exe`
 and `CashPilot-Desktop-windows-amd64-setup.exe`. Bundling is disabled.
-No installer, signing, archive, upgrade or publication step runs here.
+[CI packaging checks](../../packaging/desktop/README.md) use temporary
+unsigned candidates. They perform no installation, signing or publication.

@@ -1,4 +1,4 @@
-//! Local dashboard and tray IPC. Ordinary browser builds never enter this module.
+//! Local dashboard, setup and tray IPC. Ordinary browser builds never enter this module.
 use super::{
     Header,
     desktop_pages::{Route, navigation},
@@ -9,9 +9,101 @@ use cashpilot_i18n::{direction, resolve_desktop};
 use cashpilot_pages_api::navigation::Page;
 use js_sys::{Array, Function, JSON, Object, Promise, Reflect};
 use leptos::prelude::*;
-use wasm_bindgen::{JsCast, JsValue};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{Element, HtmlElement, MouseEvent};
+
+// The event is only a wakeup. The native flag is authoritative and combines
+// simultaneous launches. Keep at most one read and one pending wakeup.
+struct SetupListener {
+    route: RwSignal<Route>,
+    reading: Cell<bool>,
+    pending: Cell<bool>,
+    stop: RefCell<Option<Function>>,
+}
+
+impl SetupListener {
+    fn wake(self: &Rc<Self>) {
+        self.pending.set(true);
+        if self.reading.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        spawn_local(async move {
+            while let Some(listener) = weak.upgrade() {
+                if !listener.pending.replace(false) {
+                    listener.reading.set(false);
+                    break;
+                }
+                drop(listener);
+                let requested = invoke_command("take_setup_resume").await;
+                if requested.ok().and_then(|v| v.as_bool()) == Some(true)
+                    && let Some(listener) = weak.upgrade()
+                {
+                    Route::resume_setup(listener.route);
+                }
+            }
+        });
+    }
+}
+
+fn detach(stop: Function) {
+    if let Ok(value) = stop.call0(&JsValue::UNDEFINED) {
+        spawn_local(async move {
+            let _ = JsFuture::from(Promise::resolve(&value)).await;
+        });
+    }
+}
+
+impl Drop for SetupListener {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.get_mut().take() {
+            detach(stop);
+        }
+    }
+}
+
+async fn register(callback: JsValue) -> Result<Function, JsValue> {
+    let host = Reflect::get(&js_sys::global(), &"__TAURI__".into())?;
+    let events = Reflect::get(&host, &"event".into())?;
+    let listen = Reflect::get(&events, &"listen".into())?.dyn_into::<Function>()?;
+    let registration = listen.call2(&events, &"setup:resume".into(), &callback)?;
+    JsFuture::from(registration.dyn_into::<Promise>()?)
+        .await?
+        .dyn_into()
+}
+
+fn watch_setup_resume(route: RwSignal<Route>) {
+    let listener = Rc::new(SetupListener {
+        route,
+        reading: Cell::new(true),
+        pending: Cell::new(false),
+        stop: RefCell::new(None),
+    });
+    let weak = Rc::downgrade(&listener);
+    let target = weak.clone();
+    let callback = Closure::<dyn Fn()>::new(move || {
+        if let Some(active) = target.upgrade() {
+            active.wake();
+        }
+    });
+    // JS owns the callback until unlisten. A late delivery has only a weak reference.
+    let _guard = StoredValue::new_local(listener);
+    spawn_local(async move {
+        let stop = register(callback.into_js_value()).await.ok();
+        if let Some(active) = weak.upgrade() {
+            *active.stop.borrow_mut() = stop;
+            active.reading.set(false);
+            active.wake();
+        } else if let Some(stop) = stop {
+            detach(stop);
+        }
+    });
+}
 
 fn webview_locale() -> &'static str {
     let navigator =
@@ -143,6 +235,7 @@ pub(super) fn app() -> impl IntoView {
     // Dashboard completions must not reset a different page's local controls.
     let locale = Memo::new(move |_| state.with(State::locale));
     let heading = Memo::new(move |_| route.with(|r| r.heading(locale.get())));
+    watch_setup_resume(route);
     load(state);
     Effect::new(move |previous: Option<Page>| {
         let doc = document();
@@ -155,7 +248,7 @@ pub(super) fn app() -> impl IntoView {
         if page == Page::Catalog {
             use_fragment_links();
         }
-        if previous.is_some_and(|old| old != page)
+        if previous.unwrap_or(Page::Dashboard) != page
             && let Some(screen) = doc
                 .get_element_by_id("cp-screen")
                 .and_then(|node| node.dyn_into::<HtmlElement>().ok())
