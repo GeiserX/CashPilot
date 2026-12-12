@@ -627,6 +627,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-net-earnings"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-pricing",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-notification-store"
 version = "0.1.0"
 dependencies = [
@@ -679,6 +692,22 @@ dependencies = [
  "cashpilot-dashboard",
  "cashpilot-earnings",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-reading-health"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-store-server",
+ "chrono",
+ "form_urlencoded",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
