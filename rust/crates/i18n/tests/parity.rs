@@ -72,14 +72,74 @@ fn fallback_plurals_count_in_english() {
 
 #[test]
 fn overlapping_language_saves_keep_the_last_choice() {
+    let done = |failed, next| Finished { failed, next };
     let mut changes = LanguageChanges::default();
     assert_eq!(changes.choose("es"), Action::Save("es".into()));
     assert_eq!(changes.choose("de"), Action::Wait);
-    assert_eq!(changes.finished(true), Action::Save("de".into()));
-    assert_eq!(changes.finished(true), Action::Reload);
-    assert_eq!(changes.finished(true), Action::Wait);
+    assert_eq!(
+        changes.finished(true),
+        done(false, Action::Save("de".into()))
+    );
+    assert_eq!(changes.finished(true), done(false, Action::Reload));
+    assert_eq!(changes.finished(true), done(false, Action::Wait));
     assert_eq!(changes.choose("fr"), Action::Save("fr".into()));
-    assert_eq!(changes.finished(false), Action::Failed);
+    assert_eq!(changes.finished(false), done(true, Action::Wait));
+}
+
+#[test]
+fn a_failed_save_is_reported_even_with_a_choice_queued() {
+    let done = |failed, next| Finished { failed, next };
+    let mut changes = LanguageChanges::default();
+    changes.choose("es");
+    changes.choose("de");
+    // The browser alerts on the failed "es" write and still saves "de".
+    assert_eq!(
+        changes.finished(false),
+        done(true, Action::Save("de".into()))
+    );
+    assert_eq!(changes.finished(true), done(false, Action::Reload));
+
+    // A failed final write never reloads, even after an earlier failure.
+    changes.choose("es");
+    changes.choose("de");
+    assert_eq!(
+        changes.finished(false),
+        done(true, Action::Save("de".into()))
+    );
+    assert_eq!(changes.finished(false), done(true, Action::Wait));
+}
+
+#[test]
+fn tiny_counts_use_the_server_plural_operands() {
+    // app/i18n/_operands writes 4e-07 as "0" (v = 0) but 0.0001 keeps v = 4.
+    let message = "{n, plural, one {one} few {few} many {many} other {other}}";
+    for (n, expected) in [
+        (0.0000004, "many"),
+        (4.9e-7, "many"),
+        (1e-300, "many"),
+        (5.1e-7, "other"),
+        (1.5e-6, "other"),
+        (0.00001, "other"),
+        (0.0001, "other"),
+        (0.5, "other"),
+    ] {
+        for locale in ["ru", "uk", "pl"] {
+            for signed in [n, -n] {
+                assert_eq!(
+                    plural_category(locale, signed),
+                    expected,
+                    "{locale} {signed}"
+                );
+            }
+        }
+        assert_eq!(
+            format_message("ru", message, &json!({"n": n})),
+            expected,
+            "ru {n}"
+        );
+    }
+    // Arabic reads the value itself, so a tiny count is not "zero".
+    assert_eq!(plural_category("ar", 0.0000004), "other");
 }
 
 #[test]

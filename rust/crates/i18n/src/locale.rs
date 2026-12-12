@@ -132,7 +132,17 @@ pub enum Action {
     Save(String),
     Wait,
     Reload,
-    Failed,
+}
+
+/// The result of one write, kept apart from what the host does next.
+/// The browser alerts on every failed write and still saves a queued choice.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Finished {
+    /// The write that just completed failed. Tell the user.
+    pub failed: bool,
+    /// `Save` for a queued choice, `Reload` only after the final write
+    /// succeeds, otherwise `Wait`.
+    pub next: Action,
 }
 
 impl LanguageChanges {
@@ -145,14 +155,22 @@ impl LanguageChanges {
         }
     }
 
-    pub fn finished(&mut self, success: bool) -> Action {
+    pub fn finished(&mut self, success: bool) -> Finished {
         if self.0.pop_front().is_none() {
-            return Action::Wait;
+            // No write was in flight, so there is nothing to report.
+            return Finished {
+                failed: false,
+                next: Action::Wait,
+            };
         }
-        match self.0.front() {
+        let next = match self.0.front() {
             Some(next) => Action::Save(next.clone()),
             None if success => Action::Reload,
-            None => Action::Failed,
+            None => Action::Wait,
+        };
+        Finished {
+            failed: !success,
+            next,
         }
     }
 }
