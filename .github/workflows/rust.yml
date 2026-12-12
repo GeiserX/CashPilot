@@ -32,9 +32,6 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
 
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
       - name: Run workspace tests including contract fixtures
         run: cargo test --workspace --all-targets --locked
 
@@ -47,3 +44,27 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-compat
           python3 compat/versions.py target/debug/cashpilot-compat
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          python-version: "3.13"
+
+      - name: Check out the original scheduler and notification policy
+        id: reference
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: reference
+
+      - name: Compare job registration and notification decisions with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-domain-replay
+          python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
+
+      - name: Run Clippy
+        if: '!cancelled()'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings

@@ -23,6 +23,15 @@ name = "cashpilot-contracts"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-domain-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-notifications",
+ "cashpilot-scheduler",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-earnings"
 version = "0.1.0"
 
