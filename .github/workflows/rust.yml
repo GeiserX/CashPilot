@@ -90,14 +90,19 @@ jobs:
           cargo build --locked -p cashpilot-domain-replay
           python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
 
-      - name: Compare fleet messages and migrations, including Python reopen
-        if: runner.os == 'Linux'
+      - name: Compare fleet messages
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash
         run: |
-          cargo build --locked -p cashpilot-fleet -p cashpilot-store-server
+          cargo build --locked -p cashpilot-fleet
           python3 compat/fleet/check.py --source ../reference --emit |
             target/debug/cashpilot-fleet |
             python3 compat/fleet/check.py --source ../reference --actual -
+
+      - name: Compare server upgrades and Python reopen
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-store-server
           python3 compat/storage/check.py --source ../reference --candidate target/debug/cashpilot-store-server
 
       - name: Compare ASGI routes and health responses with both binaries
