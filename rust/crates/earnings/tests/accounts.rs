@@ -338,3 +338,60 @@ fn introduction_of_ids_and_collector_rotation_do_not_add_old_holdings() {
     assert_eq!(ledger.raw(&first).next().unwrap().balance, 10.0);
     assert_eq!(ledger.raw(&old).next().unwrap().balance, 99.0);
 }
+
+#[test]
+fn restore_preserves_rule_boundaries_and_invalidates_pending_reviews() {
+    let streams = pair();
+    let [a, b] = streams.clone();
+    let mut ledger = mirrored(&streams);
+    let selected = selection(&streams, Scope::History);
+    let pending = ledger.preview(OWNER, NOW, &selected).unwrap();
+    ledger
+        .restore_rules([
+            (a.clone(), 4, "split".into()),
+            (b.clone(), 1, "same".into()),
+            (a.clone(), 1, "same".into()),
+        ])
+        .unwrap();
+    assert_eq!(ledger.group(&a, 0), None);
+    assert_eq!(ledger.group(&a, 3), ledger.group(&b, 3));
+    assert_ne!(ledger.group(&a, 4), ledger.group(&b, 4));
+    let report = ledger.report("grass", 3);
+    assert_eq!(report.latest(None), Some(12.0));
+    assert_eq!(report.total.accrued_usd, Some(2.0));
+    assert_eq!(
+        ledger.confirm(&pending, OWNER, NOW, &selected, true),
+        Err(Error::StalePreview)
+    );
+    assert_eq!(
+        ledger.restore_rules([(a.clone(), 5, "overwrite".into())]),
+        Err(Error::InvalidSelection)
+    );
+    let previous = ledger.group(&a, 4);
+    apply(&mut ledger, &streams, Scope::Future);
+    assert_ne!(ledger.group(&a, 4), previous);
+    assert_eq!(ledger.group(&a, 4), ledger.group(&b, 4));
+}
+
+#[test]
+fn invalid_persisted_rule_does_not_install_a_prefix() {
+    let streams = pair();
+    let [a, b] = streams.clone();
+    let mut ledger = mirrored(&streams);
+    for invalid in [
+        (a.clone(), 1, "second"),
+        (b, 1, ""),
+        (stream("unknown", None), 2, "same"),
+    ] {
+        assert!(
+            ledger
+                .restore_rules([
+                    (a.clone(), 1, "same".into()),
+                    (invalid.0, invalid.1, invalid.2.into())
+                ])
+                .is_err()
+        );
+        assert_eq!(ledger.group(&a, 3), None);
+        assert_eq!(ledger.report("grass", 3).latest(None), Some(24.0));
+    }
+}
