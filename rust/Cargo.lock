@@ -1609,9 +1609,13 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-dashboard",
+ "cashpilot-dashboard-store",
  "cashpilot-demo",
+ "cashpilot-earnings-api",
  "cashpilot-health",
  "cashpilot-i18n",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
  "cashpilot-web",
  "ipnet",
  "serde_json",
