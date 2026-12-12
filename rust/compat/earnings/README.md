@@ -100,10 +100,12 @@ independent of legacy main.
 
 ## Merged regression cases
 
-From the prepared Python checkout, run the same selectors as the hosted job.
+From the merged `history-reference/` checkout, include the locked development
+dependencies for pytest and its asyncio plugin.
 The payout progress test uses Node.js to run the original rendering function.
 
 ```sh
+uv sync --frozen --extra dev --python 3.13 --no-install-project
 .venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
 ```
 
