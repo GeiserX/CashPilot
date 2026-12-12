@@ -35,7 +35,14 @@ uses the v22 earnings views in CashPilot `254ec12`, in `app/main.py` and
 today, the calendar month, chart and history windows for this snapshot.
 Rebuild it for a new day or after a ledger or context change.
 
-The constructor requests one `Ledger::report` per unique platform in
+When a host also needs the dashboard or a CSV, use
+`Snapshot::from_reports(&saved.reports, saved.through, context)` with a
+single `cashpilot_dashboard_store::snapshot` result. This borrows the
+reports, leaving them available for export after the HTTP views have
+been built. Later writes do not change the snapshot. Refresh all outputs
+together after approval or a change of inventory, pricing context or UTC day.
+
+The ledger constructor requests one `Ledger::report` per unique platform in
 sorted order. Unknown platforms contribute no rows. The caller supplies the
 complete platform selection, the ledger with any approved account rules
 and retirements already applied, and matching context. The snapshot does

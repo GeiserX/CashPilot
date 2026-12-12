@@ -7,7 +7,7 @@ use std::{
 };
 
 use cashpilot_dashboard::{Dashboard, NativeRow, Status};
-use cashpilot_earnings::{Ledger, Reading, Stream};
+use cashpilot_earnings::{Ledger, Reading, Report, Stream};
 use cashpilot_pricing::{Host, Rates};
 use cashpilot_readings::{
     DESKTOP_SOURCE, Error as ReadingsError, is_desktop_pool, load_desktop, load_server,
@@ -37,6 +37,17 @@ pub struct Service<'a> {
     pub slug: &'a str,
     pub name: &'a str,
     pub status: Status,
+}
+
+/// Owned results from one ledger read. Later writes leave this snapshot intact.
+#[derive(Debug, PartialEq)]
+pub struct Snapshot {
+    /// Native rows in inventory order and the pre-bonus valuation.
+    pub dashboard: Dashboard,
+    /// The report used for each inventory slug, including empty reports.
+    pub reports: BTreeMap<String, Report>,
+    /// Inclusive UTC day, counted from the Unix epoch.
+    pub through: i64,
 }
 
 #[derive(Debug)]
@@ -130,6 +141,18 @@ pub fn dashboard(
     rates: &Rates,
     now: i64,
 ) -> Result<Dashboard, Error> {
+    Ok(snapshot(database, inventory, rates, now)?.dashboard)
+}
+
+/// Build the dashboard and retain the reports behind its rows and valuation.
+/// Each inventory slug is evaluated once through the UTC day containing `now`
+/// (Unix seconds). This uses the same read and validation rules as [`dashboard`].
+pub fn snapshot(
+    database: Database<'_>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<Snapshot, Error> {
     // Ledger reports already contain the recorded prices of winning closes.
     let recorded_usd = BTreeMap::new();
     let through = now.div_euclid(86_400);
@@ -168,14 +191,19 @@ pub fn dashboard(
             service.status,
             &report,
         ));
-        reports.insert(service.slug, report);
+        reports.insert(service.slug.to_owned(), report);
     }
     let by_slug = reports
         .iter()
-        .map(|(&slug, report)| (slug, report))
+        .map(|(slug, report)| (slug.as_str(), report))
         .collect();
-    Ok(Dashboard {
+    let dashboard = Dashboard {
         summary: Some(rates.summary(&by_slug, host, now)),
         services,
+    };
+    Ok(Snapshot {
+        dashboard,
+        reports,
+        through,
     })
 }
