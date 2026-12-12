@@ -1,6 +1,7 @@
 """Private worker ASGI oracle. Run only through check.py with its clean environment."""
 
 import asyncio
+import importlib
 import json
 import os
 import runpy
@@ -215,6 +216,11 @@ async def capture(probes):
 
 if __name__ == "__main__":
     denied = isolate(Path(sys.argv[1]).resolve(strict=True))
+    # urllib3 normally tests IPv6 availability by binding a temporary socket
+    # during import. This in-process oracle never needs a network stack.
+    # Leave the audit hook installed for imports and every request.
+    with patch("socket.has_ipv6", False):
+        importlib.import_module("urllib3.util.connection")
     with patch("socket.gethostname", return_value="worker"):
         result = asyncio.run(capture(json.load(sys.stdin)))
     if denied:
