@@ -647,6 +647,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-earnings-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-earnings-api",
+ "cashpilot-payouts",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-earnings-replay"
 version = "0.1.0"
 dependencies = [
