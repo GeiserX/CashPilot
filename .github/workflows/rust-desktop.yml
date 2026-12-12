@@ -2,7 +2,7 @@ name: Rust desktop packages
 
 on:
   push:
-    branches: ["rust/desktop-continuity", "rust/account-review", "rust/reviewed-income", "rust/native-chart-window"]
+    branches: ["rust/desktop-continuity", "rust/account-review", "rust/reviewed-income", "rust/native-chart-window", "rust/collected-reports"]
   pull_request:
     paths:
       - "rust/packaging/desktop/**"
@@ -74,11 +74,11 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui
-      - name: Verify the Linux archive, launch guard, setup and daily chart navigation
+      - name: Verify the Linux archive, launch guard, setup, account review and daily chart navigation
         if: runner.os == 'Linux'
         run: |
           python3 -IB packaging/desktop/linux/check.py --smoke target/debug/cashpilot-desktop
-          timeout -k 5s 130s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
+          timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
       - name: Verify the portable Windows executable without installing it
         if: runner.os == 'Windows'
         shell: pwsh
