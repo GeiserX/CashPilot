@@ -5892,6 +5892,20 @@ const CP = (() => {
     return `<span class="grade-badge grade-${g.toLowerCase()}" title="${escapeHtml(top)}">${g}</span>`;
   }
 
+  // Dated, sourced incident notes from the catalog's incidents: field
+  // (services/_schema.yml). Empty when the service has none.
+  function incidentsBlock(svc) {
+    const items = (Array.isArray(svc.incidents) ? svc.incidents : []).map(inc => {
+      const url = typeof inc.source_url === 'string' && inc.source_url.startsWith('https://') ? inc.source_url : '';
+      const src = url
+        ? ` <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('service_detail.incident_source')}</a>`
+        : '';
+      return `<li><strong>${escapeHtml(inc.title || '')}</strong> <span class="muted">${escapeHtml(inc.date || '')}</span>
+        <p class="sd-desc">${escapeHtml(inc.summary || '')}${src}</p></li>`;
+    }).join('');
+    return items ? `<div class="sd-block sd-incidents"><h4 class="sd-h">${t('service_detail.incidents_title')}</h4><ul>${items}</ul></div>` : '';
+  }
+
   function ratingBlock(svc) {
     const r = svc.rating_result;
     const how = `https://geiserx.github.io/CashPilot/ratings/#${encodeURIComponent(svc.slug || '')}`;
@@ -6210,6 +6224,7 @@ const CP = (() => {
       <div id="deploy-risk-body" class="deploy-risk-body"></div>
     </div>
     ${svc.custom ? '' : ratingBlock(svc)}
+    ${incidentsBlock(svc)}
     <div class="detail-grid sd-facts">
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.category')}</div>
