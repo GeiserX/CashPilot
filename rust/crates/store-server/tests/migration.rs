@@ -246,16 +246,23 @@ fn separate_sources_and_only_invalidate_stale_payout_evidence() {
 fn partial_evidence_survives_and_obsolete_index_allows_a_second_source() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("partial.db");
-    migrate(&path, SkipForCompatibility).unwrap();
     {
+        // Build the partial v20 layout directly. Dropping the last column
+        // from the commented v21 DDL can leave invalid SQL on some SQLite versions.
         let db = Connection::open(&path).unwrap();
         db.execute_batch(
             "PRAGMA user_version=20;
-             DROP TABLE image_updates;
-             UPDATE config SET value='saved' WHERE key='image_updates';
-             DROP INDEX idx_earnings_platform_source_date;
+             CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
+             INSERT INTO config (key, value) VALUES ('image_updates', 'saved');
+             CREATE TABLE earnings (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 platform TEXT NOT NULL, balance REAL NOT NULL,
+                 currency TEXT NOT NULL DEFAULT 'USD', date TEXT NOT NULL,
+                 fx_rate_usd REAL, source TEXT NOT NULL DEFAULT 'server',
+                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 earned REAL, payout_address TEXT
+             );
              CREATE UNIQUE INDEX idx_earnings_platform_date ON earnings(platform,date);
-             ALTER TABLE earnings DROP COLUMN daily_low;
              INSERT INTO earnings(platform,date,balance,payout_address)
              VALUES ('a','2025-01-01',0.5,'known');",
         )
