@@ -538,6 +538,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-decisions-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-decisions",
+ "cashpilot-account-history",
+ "cashpilot-earnings",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-account-history"
 version = "0.1.0"
 dependencies = [
@@ -578,6 +589,14 @@ dependencies = [
  "cashpilot-store-server",
  "rusqlite",
  "tempfile",
+]
+
+[[package]]
+name = "cashpilot-account-upgrade-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-schema",
+ "rusqlite",
 ]
 
 [[package]]
