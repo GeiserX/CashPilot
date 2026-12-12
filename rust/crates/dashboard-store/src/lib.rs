@@ -7,10 +7,12 @@ use std::{
 };
 
 use cashpilot_dashboard::{Dashboard, NativeRow, Status};
-use cashpilot_earnings::{Ledger, Reading, Report, Stream};
+use cashpilot_desktop_periods::Periods;
+use cashpilot_earnings::{Day, Ledger, Reading, Report, Stream};
 use cashpilot_pricing::{Host, Rates};
 use cashpilot_readings::{
-    DESKTOP_SOURCE, Error as ReadingsError, is_desktop_pool, load_desktop, load_server,
+    DESKTOP_SOURCE, Error as ReadingsError, PoolRow, is_desktop_pool, load_desktop, load_pool,
+    load_server,
 };
 use cashpilot_store_desktop::Store;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -239,36 +241,148 @@ pub fn desktop_holdings(
     rates: &Rates,
     now: i64,
 ) -> Result<Dashboard, Error> {
-    let db = store.connection();
-    let through = now.div_euclid(86_400);
-    let sqlite = |error| Error::Readings(ReadingsError::Sqlite(error));
-    let tx = db
-        .is_autocommit()
-        .then(|| Transaction::new_unchecked(db, TransactionBehavior::Deferred))
-        .transpose()
-        .map_err(sqlite)?;
-    let mut rows = load_desktop(store).map_err(Error::Readings)?;
-    rows.retain(|(stream, _)| !is_desktop_pool(stream.platform()));
-    let mut ledger = desktop_history(rows, inventory, through)?;
-    for service in inventory.iter().filter(|s| is_desktop_pool(s.slug)) {
-        let Some(hash) = active_hashes
-            .get(service.slug)
-            .filter(|h| !h.trim().is_empty())
-        else {
-            continue;
-        };
-        // A same-day switch can hide the desired address in the daily view.
-        let history =
-            cashpilot_readings::load_pool(store, service.slug, through).map_err(Error::Readings)?;
-        if let Some(row) = cashpilot_desktop_pools::active(&history, hash) {
-            ledger
-                .upsert(&row.stream, row.reading.clone())
-                .map_err(Error::Ledger)?;
+    let history = DesktopInputs::load(store, inventory, |slug| {
+        selector(active_hashes, slug).map(|_| now.div_euclid(86_400))
+    })?;
+    history.holdings(display, updated, active_hashes, inventory, rates, now)
+}
+
+/// Current Desktop holdings and historical earnings from one SQLite snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopOverview {
+    pub dashboard: Dashboard,
+    pub periods: Periods,
+}
+
+/// Keep calendar projection failures separate from the existing dashboard API.
+#[derive(Debug)]
+pub enum DesktopOverviewError {
+    Dashboard(Error),
+    Periods(cashpilot_desktop_periods::Error),
+}
+
+impl fmt::Display for DesktopOverviewError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Dashboard(error) => fmt::Display::fmt(error, f),
+            Self::Periods(error) => write!(f, "cannot project Desktop earnings: {error}"),
         }
     }
-    if let Some(tx) = tx {
-        tx.commit().map_err(sqlite)?;
+}
+
+impl std::error::Error for DesktopOverviewError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Dashboard(error) => Some(error),
+            Self::Periods(error) => Some(error),
+        }
     }
-    let host = Host::Desktop { display, updated };
-    Ok(project(ledger, host, inventory, rates, now)?.dashboard)
+}
+
+/// Read the same holdings as [`desktop_holdings`] plus the selected services'
+/// historical earnings. Selectors affect only current balances. Each pool's
+/// full sequence of successful observations supplies its address periods.
+pub fn desktop_overview(
+    store: &Store,
+    display: &str,
+    updated: Option<i64>,
+    active_hashes: &BTreeMap<&str, &str>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<DesktopOverview, DesktopOverviewError> {
+    // The Desktop month ends at the latest observation. Apply the as-of day
+    // separately to holdings, even when the file contains future observations.
+    let history = DesktopInputs::load(store, inventory, |_| Some(Day::MAX))
+        .map_err(DesktopOverviewError::Dashboard)?;
+    let periods = cashpilot_desktop_periods::project(
+        &history.rows,
+        &history.pools,
+        now.div_euclid(86_400),
+        rates,
+        display.trim(),
+    )
+    .map_err(DesktopOverviewError::Periods)?;
+    let dashboard = history
+        .holdings(display, updated, active_hashes, inventory, rates, now)
+        .map_err(DesktopOverviewError::Dashboard)?;
+    Ok(DesktopOverview { dashboard, periods })
+}
+
+fn selector<'a>(active_hashes: &BTreeMap<&str, &'a str>, slug: &str) -> Option<&'a str> {
+    active_hashes
+        .get(slug)
+        .copied()
+        .filter(|hash| !hash.trim().is_empty())
+}
+
+struct DesktopInputs {
+    rows: Vec<(Stream, Reading)>,
+    pools: Vec<PoolRow>,
+}
+
+impl DesktopInputs {
+    fn load(
+        store: &Store,
+        inventory: &[Service<'_>],
+        pool_through: impl Fn(&str) -> Option<Day>,
+    ) -> Result<Self, Error> {
+        let slugs: BTreeSet<_> = inventory.iter().map(|service| service.slug).collect();
+        if slugs.len() != inventory.len() || slugs.iter().any(|slug| slug.trim().is_empty()) {
+            return Err(Error::InvalidInventory);
+        }
+
+        let db = store.connection();
+        let sqlite = |error| Error::Readings(ReadingsError::Sqlite(error));
+        let tx = db
+            .is_autocommit()
+            .then(|| Transaction::new_unchecked(db, TransactionBehavior::Deferred))
+            .transpose()
+            .map_err(sqlite)?;
+        let mut rows = load_desktop(store).map_err(Error::Readings)?;
+        rows.retain(|(stream, _)| {
+            slugs.contains(stream.platform()) && !is_desktop_pool(stream.platform())
+        });
+        // Pool daily closes lose same-day switches. Keep each provider's
+        // ordered observations together for both projections.
+        let mut pools = Vec::new();
+        for slug in slugs.into_iter().filter(|slug| is_desktop_pool(slug)) {
+            if let Some(through) = pool_through(slug) {
+                pools.extend(load_pool(store, slug, through).map_err(Error::Readings)?);
+            }
+        }
+        if let Some(tx) = tx {
+            tx.commit().map_err(sqlite)?;
+        }
+        Ok(Self { rows, pools })
+    }
+
+    fn holdings(
+        self,
+        display: &str,
+        updated: Option<i64>,
+        active_hashes: &BTreeMap<&str, &str>,
+        inventory: &[Service<'_>],
+        rates: &Rates,
+        now: i64,
+    ) -> Result<Dashboard, Error> {
+        let through = now.div_euclid(86_400);
+        let mut ledger = desktop_history(self.rows, inventory, through)?;
+        for history in self
+            .pools
+            .chunk_by(|a, b| a.stream.platform() == b.stream.platform())
+        {
+            let Some(hash) = selector(active_hashes, history[0].stream.platform()) else {
+                continue;
+            };
+            let end = history.partition_point(|row| row.reading.day <= through);
+            if let Some(row) = cashpilot_desktop_pools::active(&history[..end], hash) {
+                ledger
+                    .upsert(&row.stream, row.reading.clone())
+                    .map_err(Error::Ledger)?;
+            }
+        }
+        let host = Host::Desktop { display, updated };
+        Ok(project(ledger, host, inventory, rates, now)?.dashboard)
+    }
 }
