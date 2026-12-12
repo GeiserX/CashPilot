@@ -1,3 +1,6 @@
+// Leptos resolves the nested desktop panels in the native SSR tests.
+#![recursion_limit = "256"]
+
 //! Offline dashboard shell. Only the desktop CSR build uses WebView IPC.
 pub mod demo;
 
