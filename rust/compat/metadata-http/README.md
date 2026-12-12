@@ -15,11 +15,9 @@ cargo build --offline --locked -p cashpilot-metadata-replay
 ```
 
 The debug binary is the default. Use `--group score-history` or another
-group below to narrow a run. The default `--suite ready` selects 189 requests.
-`--suite incomplete` selects 10 additional comparisons with known differences.
-`--suite all` runs all 199. Both latter runs are expected to exit nonzero
-while differences remain. These counts describe inputs across 23 operations.
-They do not establish a match.
+group below to narrow a run. CI runs all 199 comparisons across 23 operations.
+The original 189 cases and 10 regressions can also run separately with
+`--suite ready` and `--suite incomplete`.
 
 | Group | Ready | Incomplete | Scope |
 | --- | ---: | ---: | --- |
@@ -30,7 +28,7 @@ They do not establish a match.
 | `identity-metadata` | 30 | 1 | Empty and populated lists, empty reuse and unknown field, incomplete addition, retained active row, retired row removal and repeated DELETE. |
 | `enrollment` | 42 | 2 | Presence and origin booleans, empty and newest-first lists, expiry at the exact deadline, live, used and revoked details, worker association, revocation with readback, unconfigured and invalid forms. |
 
-## Comparison and known differences
+## Comparison and regressions
 
 [check.py](check.py) uses the [shared checker](../server-http/check.py) to
 verify the CashPilot export at `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`
@@ -47,16 +45,11 @@ A matched 2xx is required for `success=1`. All recorded cases for the operation,
 including incomplete cases, must match for `full=1`. Denials and validation
 errors alone earn neither. No expected difference is rewritten or waived.
 
-- The four successful Compose previews use a shorter Rust header. YAML
-  serialization can also differ. The checker preserves both complete bodies.
-- Two Compose validation failures and a missing refresh field have different
-  422 details. The pinned handler keeps the rejected JSON input on these paths.
-- The populated ledger has no device values. Python masks absence as `...`
-  while Rust currently emits an empty string.
-- The two configured enrollment POSTs include empty strings for both required
-  location fields. Python reaches name or mode validation and returns 400.
-  The narrower Rust metadata form rejects the extra fields with 422. The two
-  sides receive the same JSON. No form can reach issuance in the reference.
+The ten regressions cover exact Compose comments and YAML, validation
+fields, the empty identity placeholder and enrollment validation order.
+The enrollment fixture accepts empty location fields only. Missing score
+labels in an empty object preserve the empty input in the error. Unrecognized
+request properties are never copied into responses.
 
 ## Replay protocol
 
@@ -87,7 +80,7 @@ after editing the public inputs.
 [reference.py](reference.py) selects the same fixed cases independently.
 It loads original route decorators, handlers, validation errors and role
 guards from the verified source into fresh FastAPI apps. HTTPX uses ASGI
-transport without redirects or lifespan. The [heartbeat audit hook](../heartbeat-http/reference.py)
+transport without redirects or lifespan. The [runtime audit hook](../runtime/reference.py)
 blocks network operations, subprocesses and SQLite connections. Additional
 guards block filesystem writes. The harness omits server startup, middleware,
 authentication, sessions, production storage, auditing and headers beyond
