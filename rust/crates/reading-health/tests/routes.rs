@@ -1,0 +1,195 @@
+mod support;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use cashpilot_reading_health::{Caller, Context, demo_router};
+use chrono::{DateTime, Utc};
+use serde_json::json;
+use tower::ServiceExt;
+
+use support::{FLATLINES, NOW, SCORES, fixture, get};
+
+#[tokio::test]
+async fn roles_are_injected_and_reader_only_gets_scores() {
+    let app = demo_router(Context::default(), || NOW.parse().unwrap(), |_| Ok(())).unwrap();
+    for uri in [SCORES, FLATLINES] {
+        assert_eq!(
+            get(&app, uri, None, StatusCode::UNAUTHORIZED).await,
+            json!({"detail": "Not authenticated"})
+        );
+        assert_eq!(
+            get(&app, uri, Some(Caller::Fleet), StatusCode::FORBIDDEN).await,
+            json!({"detail": "The fleet key only enrolls workers"})
+        );
+        for role in [Caller::Owner, Caller::Admin, Caller::Writer, Caller::Viewer] {
+            assert_eq!(get(&app, uri, Some(role), StatusCode::OK).await, json!([]));
+        }
+    }
+    assert_eq!(
+        get(&app, SCORES, Some(Caller::Reader), StatusCode::OK).await,
+        json!([])
+    );
+    assert_eq!(
+        get(&app, FLATLINES, Some(Caller::Reader), StatusCode::FORBIDDEN).await,
+        json!({"detail": "Read-only token"})
+    );
+}
+
+#[tokio::test]
+async fn scores_use_inclusive_clock_cutoff_group_all_instances_and_keep_unknown_events() {
+    let app = fixture();
+    let read = Some(Caller::Reader);
+    let scores = get(&app, SCORES, read, StatusCode::OK).await;
+    assert_eq!(
+        scores,
+        json!([
+            {"slug":"alpha","name":"Alpha Service","score":69.2,"restarts":1,"crashes":1,
+             "stops":1,"uptime_checks":2,"total_checks":3,"uptime_pct":66.7},
+            {"slug":"beta","name":"beta","score":100.0,"restarts":0,"crashes":0,
+             "stops":0,"uptime_checks":0,"total_checks":0,"uptime_pct":null},
+            {"slug":"edge","name":"edge","score":95.0,"restarts":1,"crashes":0,
+             "stops":0,"uptime_checks":0,"total_checks":0,"uptime_pct":null},
+            {"slug":"future","name":"future","score":40.0,"restarts":0,"crashes":0,
+             "stops":0,"uptime_checks":0,"total_checks":1,"uptime_pct":0.0}
+        ])
+    );
+    let query = format!("{SCORES}?days=no&x=3&%64ays=%2B7.00");
+    assert_eq!(get(&app, &query, read, StatusCode::OK).await, scores);
+    let one = get(&app, &format!("{SCORES}?days=1"), read, StatusCode::OK).await;
+    assert_eq!(one.as_array().unwrap().len(), 3);
+    assert_eq!(one[0], scores[0]);
+    let all = get(&app, &format!("{SCORES}?days=9_0"), read, StatusCode::OK).await;
+    assert_eq!(all[4]["slug"], "older");
+}
+
+#[tokio::test]
+async fn query_validation_and_authorization_precede_clock_and_database() {
+    let app = demo_router(
+        Context::default(),
+        || panic!("unexpected clock read"),
+        |_| Ok(()),
+    )
+    .unwrap();
+    for input in ["0", "-1", "91", "999999999999999999999999999"] {
+        let uri = format!("{SCORES}?days={input}");
+        assert_eq!(
+            get(&app, &uri, Some(Caller::Reader), StatusCode::BAD_REQUEST).await,
+            json!({"detail":"days must be between 1 and 90"})
+        );
+        get(&app, &uri, None, StatusCode::UNAUTHORIZED).await;
+    }
+    for (raw, decoded) in [("", ""), ("1.5", "1.5"), ("a+b", "a b"), ("1__2", "1__2")] {
+        let uri = format!("{SCORES}?days=7&days={raw}");
+        assert_eq!(
+            get(&app, &uri, None, StatusCode::UNPROCESSABLE_ENTITY).await,
+            json!({"detail":[{"type":"int_parsing","loc":["query","days"],
+              "msg":"Input should be a valid integer, unable to parse string as an integer","input":decoded}]})
+        );
+    }
+    let uri = format!("{SCORES}?days={}", "1".repeat(4301));
+    let error = get(&app, &uri, None, StatusCode::UNPROCESSABLE_ENTITY).await;
+    assert_eq!(error["detail"][0]["type"], "int_parsing_size");
+    get(&app, FLATLINES, Some(Caller::Reader), StatusCode::FORBIDDEN).await;
+}
+
+#[tokio::test]
+async fn flatlines_use_source_order_native_balance_and_only_reporting_platforms() {
+    let app = fixture();
+    let result = get(
+        &app,
+        &format!("{FLATLINES}?days=invalid"),
+        Some(Caller::Viewer),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(
+        result,
+        json!([
+            {"platform":"daily","balance":101.0,"currency":"EUR","days_flat":6,"since":"2026-10-23",
+             "last_increase":"2026-10-23","usual_gap_days":1,"last_recorded":"2026-10-29"},
+            {"platform":"never","balance":0.0,"currency":"USD","days_flat":8,"since":"2026-10-21",
+             "last_increase":null,"usual_gap_days":null,"last_recorded":"2026-10-29"},
+            {"platform":"switch","balance":100.0,"currency":"PTS","days_flat":19,"since":"2026-10-10",
+             "last_increase":null,"usual_gap_days":null,"last_recorded":"2026-10-29"}
+        ])
+    );
+}
+
+#[tokio::test]
+async fn only_get_and_redirects_keep_the_query() {
+    let app = fixture();
+    for path in [SCORES, FLATLINES] {
+        for method in ["POST", "HEAD", "OPTIONS", "DELETE"] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+            assert_eq!(response.headers()["allow"], "GET");
+        }
+        let request = Request::get(format!("{path}/?days=1"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            response.headers()["location"].to_str().unwrap(),
+            format!("{path}?days=1")
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_storage_returns_a_generic_error() {
+    let app = demo_router(
+        Context::default(),
+        || NOW.parse::<DateTime<Utc>>().unwrap(),
+        |db| {
+            db.execute_batch(
+                "DROP TABLE health_events;
+            INSERT INTO earnings (platform, balance, date) VALUES ('bad', 12, 'malformed')",
+            )
+        },
+    )
+    .unwrap();
+    for path in [SCORES, FLATLINES] {
+        assert_eq!(
+            get(
+                &app,
+                path,
+                Some(Caller::Owner),
+                StatusCode::SERVICE_UNAVAILABLE
+            )
+            .await,
+            json!({"detail":"Readings unavailable"})
+        );
+    }
+}
+
+#[tokio::test]
+async fn clock_is_sampled_once_per_read_and_new_utc_day_excludes_stale_balances() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let calls = AtomicUsize::new(0);
+    let app = demo_router(
+        support::context(),
+        move || match calls.fetch_add(1, Ordering::Relaxed) {
+            0 => NOW.parse().unwrap(),
+            1 => "2026-10-29T10:20:31Z".parse().unwrap(),
+            2 => "2026-10-30T00:00:00Z".parse().unwrap(),
+            _ => panic!("extra clock read"),
+        },
+        |db| db.execute_batch(support::SEED),
+    )
+    .unwrap();
+    let role = Some(Caller::Writer);
+    let first = get(&app, SCORES, role, StatusCode::OK).await;
+    let later = get(&app, SCORES, role, StatusCode::OK).await;
+    assert_eq!(first[2]["slug"], "edge");
+    assert_eq!(later[2]["slug"], "future");
+    assert_eq!(get(&app, FLATLINES, role, StatusCode::OK).await, json!([]));
+}
