@@ -4,6 +4,21 @@ This workspace is under development alongside the Python and Go applications.
 Use synthetic databases only. The [compatibility guide](compat/README.md)
 maps the checks to their source revisions and lists the remaining limits.
 
+## Offline dashboard
+
+From this directory, run `cargo run --locked -p cashpilot-server --features demo -- --disposable`.
+The server prints a loopback health URL. Use the same origin with `/_demo`
+for the rendered dashboard and `/_demo/dashboard.json` for the underlying data.
+The default build has neither route. Without an observation snapshot the
+health endpoint returns 503, independently of the demo. Stop with Ctrl-C.
+
+The [desktop shell](apps/desktop/README.md) uses the same model through
+a local command. Both hosts replay two synthetic provider histories, close
+and reopen separate temporary SQLite stores and build the same view.
+Repocket holds 6.25 USD, Grass has 420 unpriced points, and PacketStream has
+no reading. No real account, database or provider is used. The standalone
+[web example](apps/web/README.md) has a separate fixed dataset for hydration.
+
 ## Heartbeat versions
 
 The offline CLI shares `cashpilot-contracts` with the desktop shell.

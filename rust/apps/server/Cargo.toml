@@ -5,8 +5,14 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+demo = ["dep:cashpilot-dashboard", "dep:cashpilot-demo", "dep:cashpilot-web", "axum/json"]
+
 [dependencies]
+cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
+cashpilot-demo = { path = "../../crates/demo", optional = true }
 cashpilot-health = { path = "../../crates/health" }
+cashpilot-web = { path = "../web", optional = true, default-features = false, features = ["ssr"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 axum = { version = "0.8", default-features = false, features = ["tokio"] }
 ipnet = "2"

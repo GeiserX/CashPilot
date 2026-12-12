@@ -45,6 +45,8 @@ pub(super) fn apply(routes: Router, raw: &str, metrics: bool) -> Router {
 // occupy one whole segment.
 fn server_paths(metrics: bool) -> Vec<String> {
     let mut paths = Vec::new();
+    #[cfg(feature = "demo")]
+    paths.extend([crate::demo::PAGE.to_owned(), crate::demo::DATA.to_owned()]);
     for line in include_str!("../../../compat/http/routes.jsonl").lines() {
         let record: Value = serde_json::from_str(line).expect("invalid route fixture");
         let (key, route) = record.as_object().unwrap().iter().next().unwrap();
