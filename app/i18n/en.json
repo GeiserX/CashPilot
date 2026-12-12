@@ -2932,7 +2932,7 @@
   "mapping.split": "Count separately",
   "mapping.stale": "Preview expired. Preview again before approving.",
   "mapping.title": "Provider accounts",
-  "mapping.total": "Current balance and all-time earnings",
+  "mapping.total": "Current balance and earnings since the first reading",
   "mapping.unpriced": "Some amounts are missing USD rates",
   "network_stats.backing_off_after_recent_failure": "Backing off after a recent failure from this endpoint.",
   "network_stats.while_reading_network_stats": "{name} while reading the network stats.",

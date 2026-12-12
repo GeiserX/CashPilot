@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Số dư hiện tại và tổng thu nhập",
-    "source": "87ea0ac23856"
+    "text": "Số dư hiện tại và thu nhập kể từ lần ghi nhận đầu tiên",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Một số khoản tiền thiếu tỷ giá USD",

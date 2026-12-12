@@ -186,19 +186,6 @@
     sources.querySelector('input').focus();
   });
 
-  async function refreshTotal() {
-    const total = document.getElementById('topbar-total');
-    if (!total) return;
-    // The header covers every provider, so the preview alone cannot update it.
-    total.textContent = '—';
-    try {
-      const data = await CP.api('/api/earnings/summary', { cache: 'no-store' });
-      if (Number.isFinite(data.total)) total.textContent = CP.formatCurrency(data.total);
-    } catch {
-      // Leave it unknown. The server has already confirmed the change.
-    }
-  }
-
   apply.addEventListener('click', async () => {
     if (!proposal) return;
     const body = { ...proposal, approve: true };
@@ -207,7 +194,8 @@
     try {
       const result = await request('/apply', body);
       if (result.ok !== true) throw new Error();
-      void refreshTotal();
+      // The header covers every provider, not just the previewed one.
+      void CP.loadTopbarEarnings();
       await load(true);
     } catch (error) {
       failed(error);

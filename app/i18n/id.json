@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Saldo saat ini dan total penghasilan",
-    "source": "87ea0ac23856"
+    "text": "Saldo saat ini dan penghasilan sejak pembacaan pertama",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Beberapa jumlah tidak memiliki kurs USD",

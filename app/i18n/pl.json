@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Bieżące saldo i łączne zarobki",
-    "source": "87ea0ac23856"
+    "text": "Bieżące saldo i zarobki od pierwszego odczytu",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Dla niektórych kwot brakuje kursu USD",

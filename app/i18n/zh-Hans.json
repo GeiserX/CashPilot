@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "当前余额和累计收益",
-    "source": "87ea0ac23856"
+    "text": "当前余额和首次记录以来的收益",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "部分金额缺少美元汇率",

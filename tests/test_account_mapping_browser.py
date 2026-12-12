@@ -91,6 +91,7 @@ def test_owner_reviews_before_approval(page, demo_url):  # noqa: F811
     assert sent == [("preview", {"ids": IDS, "scope": "history"})]
     rows = review.locator("tbody tr").all_inner_texts()
     assert len(rows) == 4
+    assert "earnings since the first reading" in rows[0]
     assert review.locator("tbody tr").first.locator("td").all_inner_texts() == [
         "0.000001 EUR\n24 USD",
         "0.000001 EUR\n12 USD",
@@ -108,6 +109,30 @@ def test_owner_reviews_before_approval(page, demo_url):  # noqa: F811
     page.keyboard.press("Enter")
     card.get_by_text("Saved", exact=False).wait_for()
     assert sent[1:] == [("apply", {"ids": IDS, "scope": "history", "token": "reviewed-version", "approve": True})]
+
+
+def test_late_initial_summary_cannot_overwrite_approved_total(page, demo_url):  # noqa: F811
+    # Hold the first response until the approval refresh has already rendered.
+    page.add_init_script("""
+        const fetchBeforeMapping = window.fetch;
+        window.fetch = (url, ...args) => {
+          if (!String(url).endsWith('/api/earnings/summary')) return fetchBeforeMapping(url, ...args);
+          const response = total => ({ ok: true, json: async () => ({ total }) });
+          if (window.finishInitialSummary) return Promise.resolve(response(12));
+          return new Promise(resolve => { window.finishInitialSummary = () => resolve(response(24)); });
+        };
+    """)
+    card, _ = open_mapping(page, demo_url)
+    page.wait_for_function("typeof window.finishInitialSummary === 'function'")
+    for name in ("Studio", "Cabin"):
+        card.get_by_role("checkbox", name=name).check()
+    card.get_by_role("radio", name="Include").check()
+    card.get_by_role("button", name="Preview").click()
+    card.get_by_role("button", name="Approve").click()
+    card.get_by_text("Saved", exact=False).wait_for()
+    page.wait_for_function("document.getElementById('topbar-total').textContent === CP.formatCurrency(12)")
+    page.evaluate("window.finishInitialSummary()")
+    assert page.locator("#topbar-total").inner_text() == page.evaluate("CP.formatCurrency(12)")
 
 
 def test_future_cancel_and_selection_changes(page, demo_url):  # noqa: F811

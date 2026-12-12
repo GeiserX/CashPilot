@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "현재 잔액과 전체 수익",
-    "source": "87ea0ac23856"
+    "text": "현재 잔액 및 첫 측정 이후 수익",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "일부 금액의 USD 환율이 없습니다",
