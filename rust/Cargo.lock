@@ -591,10 +591,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-demo"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-collectors",
+ "cashpilot-dashboard",
+ "cashpilot-earnings",
+ "cashpilot-earnings-api",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-desktop"
 version = "0.1.0"
 dependencies = [
  "cashpilot-contracts",
+ "cashpilot-dashboard",
+ "cashpilot-demo",
  "cashpilot-i18n",
  "serde",
  "serde_json",
@@ -716,6 +741,22 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "cashpilot-income-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-income-export",
+ "chrono",
+ "form_urlencoded",
+ "futures-util",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -951,7 +992,11 @@ name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-dashboard",
+ "cashpilot-demo",
  "cashpilot-health",
+ "cashpilot-i18n",
+ "cashpilot-web",
  "ipnet",
  "serde_json",
  "tokio",
@@ -986,9 +1031,14 @@ dependencies = [
 name = "cashpilot-web"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-dashboard",
+ "cashpilot-i18n",
  "cashpilot-ui",
+ "js-sys",
  "leptos",
+ "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]

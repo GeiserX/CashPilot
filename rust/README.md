@@ -1,8 +1,33 @@
 # CashPilot Rust workspace
 
-The first executable checks heartbeat versions offline. It shares the
-`cashpilot-contracts` library with future applications through a local path
-dependency. The version checker uses only the Rust standard library.
+This workspace is under development alongside the Python and Go applications.
+Use synthetic databases only. The [compatibility guide](compat/README.md)
+maps the checks to their source revisions and lists the remaining limits.
+
+## Offline dashboard
+
+From this directory, run `cargo run --locked -p cashpilot-server --features demo -- --disposable`.
+The server prints a loopback health URL. Use the same origin with `/_demo`
+for the rendered dashboard and `/_demo/dashboard.json` for the underlying data.
+The default build has neither route. Without an observation snapshot the
+health endpoint returns 503, independently of the demo. Stop with Ctrl-C.
+
+The HTML route selects a supported `cp-lang` cookie first, then a weighted
+`Accept-Language` preference and finally English. It renders and caches each
+requested language separately. The JSON representation uses the same
+snapshot for every language. The standalone example stays in English.
+
+The [desktop shell](apps/desktop/README.md) uses the same model through
+a local command. Both hosts replay two synthetic provider histories, close
+and reopen separate temporary SQLite stores and build the same view.
+Repocket holds 6.25 USD, Grass has 420 unpriced points, and PacketStream has
+no reading. No real account, database or provider is used. The standalone
+[web example](apps/web/README.md) has a separate fixed dataset for hydration.
+
+## Heartbeat versions
+
+The offline CLI shares `cashpilot-contracts` with the desktop shell.
+The version checker uses only the Rust standard library.
 
 Run these commands from this directory with stable Rust and rustfmt.
 The workspace uses edition 2024 and Cargo resolver 3.
@@ -56,9 +81,8 @@ an empty line.
 
 Place executable packages under `apps/*` and shared libraries under
 `crates/*`. Use the `cashpilot-` prefix, inherit workspace package settings
-and commit the shared lockfile. Keep the contract library independent of
-frameworks so the planned axum server, Leptos UI and Tauri 2 desktop app
-can reuse the same rules.
+and commit the shared lockfile. Keep shared rules independent of Axum, Leptos and Tauri so the headless
+worker can use them without a webview.
 
 On Linux, build the CLI with `cargo build --locked -p cashpilot-compat` and run
 `python3 compat/versions.py target/debug/cashpilot-compat` to compare the
