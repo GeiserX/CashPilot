@@ -6,15 +6,19 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-account-history = { path = "../account-history" }
+cashpilot-account-schema = { path = "../account-schema" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
+cashpilot-store-server = { path = "../store-server" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
+cashpilot-account-decisions = { path = "../account-decisions" }
+cashpilot-account-readings = { path = "../account-readings" }
 cashpilot-collectors = { path = "../collectors" }
-cashpilot-store-server = { path = "../store-server" }
 serde_json = "1"
 tempfile = "3"
