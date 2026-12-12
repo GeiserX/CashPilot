@@ -223,3 +223,20 @@ jobs:
           (cd ../CashPilot-Desktop && GOWORK=off GOTOOLCHAIN=local go mod download)
           cargo build --locked -p cashpilot-store-desktop --example compat_upgrade
           python3 -IB compat/upgrade-desktop/run.py ../CashPilot-Desktop
+
+      - name: Check out the Go collector reference
+        id: collector-reference
+        if: steps.go.outcome == 'success' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GeiserX/CashPilot-Desktop
+          persist-credentials: false
+          ref: 26eaf87ae58ee6db7867257ef38bd1bbe07abf74
+          path: collector-reference
+
+      - name: Compare 28 offline Desktop collector responses with Rust
+        if: steps.collector-reference.outcome == 'success' && !cancelled()
+        run: |
+          (cd ../collector-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-desktop-collector-replay
+          python3 -IB compat/collectors-desktop/run.py ../collector-reference --candidate target/debug/cashpilot-desktop-collector-replay
