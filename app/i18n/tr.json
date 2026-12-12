@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Güncel bakiye ve toplam kazanç",
-    "source": "87ea0ac23856"
+    "text": "Güncel bakiye ve ilk ölçümden bu yana elde edilen kazanç",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Bazı tutarların USD kuru eksik",

@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "現在の残高と累計収益",
-    "source": "87ea0ac23856"
+    "text": "現在の残高と初回計測時からの収益",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "一部の金額に USD 換算レートがありません",

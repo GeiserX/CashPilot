@@ -526,14 +526,21 @@ const CP = (() => {
     renderStaleRateNotice();
   }
 
+  // Approval can finish while the initial Settings summary is still in flight.
+  // Invalidate that read before awaiting either rates or the new summary.
+  let topbarEarningsRevision = 0;
   async function loadTopbarEarnings() {
+    const revision = ++topbarEarningsRevision;
+    setTextContent('topbar-total', '—');
     try {
-      await loadExchangeRates();
-      const data = await api('/api/earnings/summary');
-      setTextContent('topbar-total', formatCurrency(data.total || 0));
+      if (!_ratesLoaded) await loadExchangeRates();
+      if (revision !== topbarEarningsRevision) return;
+      const data = await api('/api/earnings/summary', { cache: 'no-store' });
+      if (revision === topbarEarningsRevision && Number.isFinite(data?.total)) {
+        setTextContent('topbar-total', formatCurrency(data.total));
+      }
     } catch (err) {
-      // Keep whatever was already shown rather than fabricating $0.
-      console.warn('Could not refresh topbar earnings, keeping previous value:', err);
+      console.warn('Could not refresh topbar earnings:', err);
     }
   }
 
@@ -9562,6 +9569,7 @@ const CP = (() => {
 
   return {
     api,
+    loadTopbarEarnings,
     partitionFiatCodes,
     checkForUpdate,
     toast,

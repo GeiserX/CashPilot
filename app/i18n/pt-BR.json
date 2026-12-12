@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Saldo atual e ganhos totais",
-    "source": "87ea0ac23856"
+    "text": "Saldo atual e ganhos desde a primeira leitura",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Faltam taxas de câmbio em USD para alguns valores",

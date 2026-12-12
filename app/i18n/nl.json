@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Huidig saldo en totale inkomsten",
-    "source": "87ea0ac23856"
+    "text": "Huidig saldo en inkomsten sinds de eerste meting",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Voor sommige bedragen ontbreekt een USD-koers",

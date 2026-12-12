@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Saldo actual e ingresos acumulados",
-    "source": "87ea0ac23856"
+    "text": "Saldo actual e ingresos desde la primera lectura",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Faltan tipos de cambio a USD para algunos importes",

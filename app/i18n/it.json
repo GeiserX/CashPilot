@@ -11732,8 +11732,8 @@
     "source": "a701acdcc02f"
   },
   "mapping.total": {
-    "text": "Saldo attuale e guadagni complessivi",
-    "source": "87ea0ac23856"
+    "text": "Saldo attuale e guadagni dalla prima rilevazione",
+    "source": "a3cb5640009b"
   },
   "mapping.unpriced": {
     "text": "Alcuni importi non hanno un tasso di cambio in USD",
