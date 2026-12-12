@@ -379,17 +379,15 @@ async fn defaults_validation_and_unknown_workers() {
         .0,
         404
     );
-    let (status, errors, _) = request(
-        &app,
-        &f,
-        Some("owner"),
-        "GET",
-        "/api/audit?limit=bad",
-        Value::Null,
-    )
-    .await;
-    assert_eq!(status, 422);
-    assert_eq!(errors["detail"][0]["loc"], json!(["query", "limit"]));
+    for (role, path, key) in [
+        (Some("owner"), "/api/audit?limit=bad", "limit"),
+        (None, "/api/audit?limit=bad", "limit"),
+        (Some("viewer"), "/api/activity/summary?days=bad", "days"),
+    ] {
+        let (status, errors, _) = request(&app, &f, role, "GET", path, Value::Null).await;
+        assert_eq!(status, 422);
+        assert_eq!(errors["detail"][0]["loc"], json!(["query", key]));
+    }
 }
 
 #[tokio::test]
