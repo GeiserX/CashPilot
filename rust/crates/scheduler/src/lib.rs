@@ -57,6 +57,8 @@ pub enum Action {
     Run(Run),
     /// Persist success in dispatch order. A write failure leaves health intact.
     SaveCollectionSuccess,
+    /// Persist the UTC finish time, then report the result with
+    /// `vacuum_saved`. Only a saved stamp moves the weekly cooldown.
     SaveVacuumStamp(Duration),
     /// Cancel the task, then acknowledge with finish. Shutdown needs no ack.
     Cancel(Run),
@@ -95,6 +97,8 @@ pub struct Scheduler {
     health: CollectionHealth,
     updates: BTreeMap<Job, UpdateStamp>,
     last_vacuum: Option<Duration>,
+    /// The newest stamp handed to the host and not yet reported.
+    pending_vacuum: Option<Duration>,
 }
 
 impl Scheduler {
@@ -124,6 +128,7 @@ impl Scheduler {
             health: CollectionHealth::new(boot, restored),
             updates: BTreeMap::new(),
             last_vacuum: restored.last_vacuum_at,
+            pending_vacuum: None,
         };
         let mut actions = Vec::new();
         for &job in BACKGROUND {
@@ -143,6 +148,11 @@ impl Scheduler {
 
     pub fn update_stamp(&self, job: Job) -> Option<UpdateStamp> {
         self.updates.get(&job).copied()
+    }
+
+    /// The durable vacuum stamp the cooldown gate uses: restored or saved.
+    pub fn last_vacuum_at(&self) -> Option<Duration> {
+        self.last_vacuum
     }
 
     pub fn next_at(&self, job: Job) -> Option<Duration> {
@@ -273,7 +283,8 @@ impl Scheduler {
         }
     }
 
-    /// Optional early notification if the collection may still fail after gather.
+    /// Required as soon as gather returns, before any fallible postprocessing.
+    /// A run that fails before gather must not call it.
     pub fn collectors_ran(&mut self, run: Run) {
         if self.active.get(&Job::Collect) == Some(&run)
             && matches!(self.collection, CollectionState::Running { .. })
@@ -321,7 +332,9 @@ impl Scheduler {
                 },
             );
         } else if run.job == Job::DbVacuum && outcome == Outcome::Success {
-            self.last_vacuum = Some(now.wall);
+            // The server rereads the durable stamp, so a failed write leaves
+            // the next weekly tick eligible. Wait for `vacuum_saved`.
+            self.pending_vacuum = Some(now.wall);
             actions.push(Action::SaveVacuumStamp(now.wall));
         }
         // A normal release lookup failure is quiet. Other errors and missed
@@ -338,6 +351,18 @@ impl Scheduler {
             self.dispatch(Job::Collect, Origin::Startup, now, &mut actions);
         }
         actions
+    }
+
+    /// Report the write result for `SaveVacuumStamp(at)`. A failure keeps the
+    /// previous stamp. Reports for any other stamp are stale and ignored.
+    pub fn vacuum_saved(&mut self, at: Duration, saved: bool) {
+        if self.pending_vacuum != Some(at) {
+            return;
+        }
+        self.pending_vacuum = None;
+        if saved && self.last_vacuum.is_none_or(|last| last < at) {
+            self.last_vacuum = Some(at);
+        }
     }
 
     /// Stop accepting work, invalidate outstanding handles and emit the ordered
