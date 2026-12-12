@@ -45,14 +45,14 @@ Secure VM self-test cases cover errors only. Wallet coverage stops at the
 absent-caller refusal.
 
 The checker prints one result per method and path. A matching success
-requires agreement on the route, expected 2xx, status and full body.
+requires agreement on the route, expected 2xx, status, Content-Type and full body.
 Full recorded parity requires that success and no mismatch for the same
 operation across any case. The comparison still fails on every difference.
 
 Both processes receive the same ordered JSON array of probes. Each probe
 contains `method`, `path`, `body`, `fixture` and `authorized`. Null input
 means no request bytes. Each expected status is pinned independently. The
-checker compares complete status and body pairs, preserving JSON scalar
+checker compares status, Content-Type and the complete body, preserving JSON scalar
 types, keys and array order, raw UTF-8 HTML including whitespace, and null
 for empty responses. It reports the first differing field or character per
 failed request. No timestamps, IDs or response fields are discarded.
@@ -73,6 +73,6 @@ The trusted caller decision replaces identity verification. This leaves
 authentication, enrollment, approval flows, wallet access, populated
 inventories, live probes, container changes, actual updates, backup
 cryptography and recovery untested. No provider or host services are used.
-The replay protocol omits headers, transport behavior, concurrency and
+The replay protocol omits other headers, transport behavior, concurrency and
 startup tasks. Passing these cases establishes parity only for the supplied
 observations and inputs.
