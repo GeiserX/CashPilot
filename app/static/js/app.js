@@ -5844,7 +5844,7 @@ const CP = (() => {
     // Platform list — add Docker if service has a Docker image
     const allPlatforms = [...(svc.platforms || [])];
     if (hasDocker && !allPlatforms.includes('docker')) allPlatforms.unshift('docker');
-    const platforms = allPlatforms.map(p => escapeHtml(p)).join(', ');
+    const platforms = allPlatforms.map(p => escapeHtml(platformName(p))).join(', ');
 
     const needs = [];
     // A service that also pays on a VPS (vps_ip true) prefers a home IP; it does not need one.
