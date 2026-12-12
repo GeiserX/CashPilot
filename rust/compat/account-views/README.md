@@ -46,14 +46,14 @@ SQLite before Rust opens the same file read-only and immutable. The driver
 requires a checkpoint without sidecars and checks file identity, timestamps,
 directory modification time and SHA-256 across the Rust invocation.
 
-Rust receives only the UTC epoch day and request paths. It calls
+Rust receives only the UTC epoch day, signup bonus and request paths. It calls
 `cashpilot_account_history::load`, builds `Snapshot::from_ledger` through
 that day and invokes `demo_router` over Tower with a Unix-seconds clock.
 Neither adapter opens a listener. Each fixture must stay within one UTC
 date during the Python observation. Rerun if the clock crosses midnight.
 
-All 11 cases request `summary`, `daily`, `daily?days=2`, `breakdown`,
-`history` and `history?period=all` under `/api/earnings/`. The 66 GETs must
+All 14 cases request `summary`, `daily`, `daily?days=2`, `breakdown`,
+`history` and `history?period=all` under `/api/earnings/`. The 84 GETs must
 return HTTP 200 and `application/json`. Every decoded field and array element
 must match, including order and duplicate rows. Object key order is ignored.
 Numbers compare by exact decimal value, booleans remain distinct from
@@ -68,14 +68,15 @@ numbers and duplicate keys or non-finite numbers fail the replay.
   change with a missing quote check history, deltas and priced gains.
 - The window case extends the linked fixture with identical closes seven
   and eight days ago. Only the seven-day boundary belongs in weekly history.
+- On the day two streams join, the new group has no earlier balance
+  for its trend. A split leaves one group with the prior 12 and starts a
+  second group. The resulting balance deltas are 13 and 14 respectively.
+  The earned amounts still use the previous close, giving weekly gains of
+  5 and 4.
+- With two zero XMR balances and valid recorded prices of 2 and 4,
+  a signup bonus of 2 converts to USD 8. The holding is a measured zero.
 
 ## Limits
-
-The replay excludes the `join-today` and `split-today` fixtures. At the
-first close of a new series, the pinned breakdown query uses SQL `LAG`
-within that series. The ledger can carry the previous winner across the
-change for accruals. This comparison makes no claim for transition-day
-breakdown deltas. No response fields are discarded to handle that difference.
 
 The fixtures cover one platform and one currency per date. They do not
 establish parity for ordering ties across currencies, the 50,000-row limit,
