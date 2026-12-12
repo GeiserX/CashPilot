@@ -15,13 +15,13 @@ cargo build --offline --locked -p cashpilot-metadata-replay
 ```
 
 The debug binary is the default. Use `--group score-history` or another
-group below to narrow a run. CI runs all 199 comparisons across 23 operations.
-The original 189 cases and 10 regressions can also run separately with
-`--suite ready` and `--suite incomplete`.
+group below to narrow a run. The full matrix has 271 comparisons across 28
+operations. `--suite ready` selects the original 189 cases and 72 additional
+inventory comparisons. `--suite incomplete` selects the same 10 regressions.
 
 | Group | Ready | Incomplete | Scope |
 | --- | ---: | ---: | --- |
-| `proxy-directory` | 38 | 0 | Empty and populated GET /api/proxies with usage, copies and rotation. Missing name, bad kind, missing import text, missing PATCH target, DELETE conflicts, removal and readback. |
+| `proxy-directory` | 110 | 0 | Empty and populated lists, create and edit projections, invalid forms, delete conflicts, copy needs and refusals, copy status and retirement, usage reset and readback. |
 | `compose` | 18 | 6 | Single, all and multi-service exports. Empty selections, missing image, retired service, unknown worker, architecture validation and error precedence. |
 | `score-history` | 28 | 1 | Empty, disabled and local scores, owner visibility of static and rotating proxy labels, phone filtering, empty checks inventory, known and unknown refresh labels. |
 | `supporter` | 33 | 0 | Empty, stale, named and unnamed public views, invalid and absent PUT bodies, repeated removal and readback. |
@@ -87,8 +87,20 @@ authentication, sessions, production storage, auditing and headers beyond
 Content-Type. It supplies in-memory row observations, including the delete and
 revoke decisions, and a fixed UTC enrollment clock. No worker is contacted.
 
-- Proxy rows have no targets. Compose uses two invented preview images and
-  the pinned generator. Nothing is executed, installed or deployed.
+- Proxy rows have no targets. The five added operations cover copy needs,
+  addition, status changes, retirement and usage reset. Each includes
+  anonymous and non-owner denials, a missing row and successful projections.
+  The source computes requirements, refusals, acknowledgements, cap changes
+  and public views. Synthetic records supply volume names. Exact row, worker
+  and service IDs select final outcomes in memory. Retirement covers both a
+  confirmed removal and an orphan. There are no probes, pending outcomes,
+  worker actions, identity writes or successful imports.
+- Only `create-row` and `edit-row` in the `edits` fixture supply prevalidated
+  public fields to the source handlers. These compare storage, cap dates and
+  readback. Target validation is outside their scope. The pinned validator
+  still handles the missing name, bad kind and blank edit.
+- Compose uses two invented preview images and the pinned generator. Nothing
+  is executed, installed or deployed.
 - Score inputs use opaque `exit-*` labels. The reference recognizes a small
   fixed set instead of parsing addresses. The pinned score function computes
   the local result from worker hints without Rust's assessment fixture.
