@@ -4,7 +4,7 @@ import asyncio
 import json
 import runpy
 import sys
-from contextlib import asynccontextmanager, contextmanager, redirect_stdout
+from contextlib import ExitStack, asynccontextmanager, contextmanager, redirect_stdout
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -170,20 +170,19 @@ async def observe(scenarios):
         return "", {}
 
     replies = []
-    with (
-        patch.object(aiosqlite, "connect", connect),
-        patch.object(auth, "get_current_user") as caller,
-        patch.object(database, "revoke_user_sessions", AsyncMock(return_value=None)),
-        patch.object(auth, "set_user_pwd_epoch", Mock(return_value=None)),
-        patch.object(database, "encrypt_value", unexpected),
-        patch.object(database, "decrypt_value", unexpected),
-        patch.object(collectors, "fully_configured_slugs", return_value=[]),
-        patch.object(main, "_recheck_claim_consent", AsyncMock(return_value=None)),
-        patch.object(main, "_restore_sweep", unexpected),
-        patch.object(main, "_spawn", unexpected),
-        patch.object(main, "_get_verified_worker_url", destination),
-        patch.object(version, "current", return_value="dev"),
-    ):
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(aiosqlite, "connect", connect))
+        caller = stack.enter_context(patch.object(auth, "get_current_user"))
+        stack.enter_context(patch.object(database, "revoke_user_sessions", AsyncMock(return_value=None)))
+        stack.enter_context(patch.object(auth, "set_user_pwd_epoch", Mock(return_value=None)))
+        stack.enter_context(patch.object(database, "encrypt_value", unexpected))
+        stack.enter_context(patch.object(database, "decrypt_value", unexpected))
+        stack.enter_context(patch.object(collectors, "fully_configured_slugs", return_value=[]))
+        stack.enter_context(patch.object(main, "_recheck_claim_consent", AsyncMock(return_value=None)))
+        stack.enter_context(patch.object(main, "_restore_sweep", unexpected))
+        stack.enter_context(patch.object(main, "_spawn", unexpected))
+        stack.enter_context(patch.object(main, "_get_verified_worker_url", destination))
+        stack.enter_context(patch.object(version, "current", return_value="dev"))
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
             headers={"Accept-Language": "en", "Accept-Encoding": "identity"},

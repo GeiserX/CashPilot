@@ -108,7 +108,7 @@ def recorded(assets):
     yield Case("GET", STYLE, CSS, 206, {"range": "bytes=-7", "if-range": tag})
     yield Case("GET", STYLE, CSS, 206, {"range": "bytes=4-", "if-range": modified})
     yield Case("GET", STYLE, CSS, headers={"range": "bytes=4-", "if-range": '"old"'})
-    yield Case("GET", IMAGE, None, 416, {"range": "bytes=12-"})
+    yield Case("GET", IMAGE, TEXT, 416, {"range": "bytes=12-"})
     yield Case("GET", "/static/small.txt", TEXT, headers=GZIP)
     yield Case("GET", "/static/large.txt", TEXT, headers=GZIP, compressed=True)
     yield Case("GET", "/i18n/fr.js", JS, headers=GZIP, compressed=True)
