@@ -49,6 +49,8 @@ jobs:
           python-version: "3.13"
       - run: "python -m pip install --only-binary=:all: PyYAML==6.0.3"
 
+      - name: Check catalog escapes and Desktop DDL extraction
+        run: python reviewed/rust/compat/test_extractors.py
       - name: Compare route metadata and detect synthetic drift
         run: |
           python reviewed/rust/compat/http/check.py --source server
