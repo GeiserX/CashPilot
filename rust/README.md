@@ -2,7 +2,7 @@
 
 The first executable checks heartbeat versions offline. It shares the
 `cashpilot-contracts` library with future applications through a local path
-dependency. Both packages use only the Rust standard library.
+dependency. The version checker uses only the Rust standard library.
 
 Run these commands from this directory with Rust 1.85 or later and rustfmt.
 The workspace uses edition 2024 and Cargo resolver 3.
@@ -63,3 +63,14 @@ can reuse the same rules.
 On Linux, build the CLI with `cargo build --locked -p cashpilot-compat` and run
 `python3 compat/versions.py target/debug/cashpilot-compat` to compare the
 warning and unknown states against the current Python implementation.
+
+## Offline collector replay
+
+Run `cargo test -p cashpilot-collectors --locked` to check the response parsers
+against the [provider fixtures](compat/collectors/README.md). The parsers consume
+recorded responses in request order. They distinguish zero, an unseen address
+and an unsuccessful reading. The harness rejects extra or missing calls.
+
+The crate implements response interpretation. Live transports, sign-in,
+scheduling and persistence remain separate work. Test data contains only
+synthetic provider replies.
