@@ -37,17 +37,21 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("CASHPILOT_REAL_DOCKER") != "1", reason="needs a real Docker daemon: set CASHPILOT_REAL_DOCKER=1"
 )
 
-from docker.errors import APIError  # noqa: E402
+from docker.errors import APIError, BuildError  # noqa: E402
 
 from app import orchestrator, proxy_tunnel  # noqa: E402
 from app.constants import LABEL_MANAGED, LABEL_PROXY, LABEL_SERVICE  # noqa: E402
+from tests.docker_pulls import pull_pinned, with_retries  # noqa: E402
 
 PREFIX = f"cpgrd-{uuid.uuid4().hex[:8]}"
 IMAGE = f"{PREFIX}-nft:1"
 #: The stand-in as a tunnel image, so the worker's own sidecar_kwargs and start_sidecar can run it.
 TUNNEL_IMAGE = f"{PREFIX}-tun:1"
 ALPINE = "alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f"
-SOCAT = "alpine/socat:1.8.0.3"
+SOCAT = "alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e"
+#: The nftables build in Alpine 3.22. Alpine keeps only the newest build of a branch, so when apk says it
+#: cannot find this one, set the version its v3.22 main index lists now.
+NFTABLES = "nftables=1.1.3-r0"
 #: Every container and network the lab makes carries this label with PREFIX: the cleanup removes those only.
 LAB_LABEL = "cpgrd.lab"
 LAB = {LAB_LABEL: PREFIX}
@@ -140,8 +144,16 @@ def lab():
     if client.containers.list(all=True, filters={"label": f"{LABEL_PROXY}={PROXY_ID}"}):
         pytest.skip(f"a container on this daemon already uses proxy id {PROXY_ID}")
     try:
-        dockerfile = f"FROM {ALPINE}\nRUN apk add --no-cache nftables\n"
-        client.images.build(fileobj=io.BytesIO(dockerfile.encode()), tag=IMAGE, rm=True)
+        # Pulled first, with retries: the build then finds alpine here, and a
+        # short Docker Hub outage costs a retry instead of a red check.
+        for ref in (ALPINE, SOCAT):
+            pull_pinned(client, ref)
+        dockerfile = f"FROM {ALPINE}\nRUN apk add --no-cache {NFTABLES}\n"
+        with_retries(
+            f"build with {NFTABLES}",
+            lambda _n: client.images.build(fileobj=io.BytesIO(dockerfile.encode()), tag=IMAGE, rm=True),
+            retry_on=(APIError, BuildError),
+        )
         _build_tunnel_image(client)
         network = client.networks.create(f"{PREFIX}-net", driver="bridge", labels=LAB)
         sink = client.containers.run(

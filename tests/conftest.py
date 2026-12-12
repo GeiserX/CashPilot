@@ -25,6 +25,11 @@ os.environ.setdefault("CASHPILOT_ISOLATION", "off")
 # opens it on purpose, on an ephemeral loopback port. Set, not defaulted: a value
 # inherited from the shell would otherwise bind a real port in every such test.
 os.environ["CASHPILOT_FLEET_PORT"] = "off"
+# Heartbeats and proxy tests start a background IP quality lookup
+# (app/ipgeo.py). The suite must never send an address to the real service, so
+# lookups are off; tests/test_ip_quality_lookup_fires.py turns them on, mocked.
+os.environ["CASHPILOT_IP_REPUTATION_URL"] = ""
+os.environ["CASHPILOT_IP_CHECKS"] = "off"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -577,3 +582,15 @@ def pytest_sessionstart(session):  # noqa: ARG001 - pytest hook signature
         "  git show <branch>:<path> | diff - <path>\n\n"
         "Set CASHPILOT_ALLOW_STRAY_FILES=1 to run anyway."
     )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    """Keep only this CI shard's modules when CASHPILOT_TEST_SHARD is set (see tests/shards.py).
+
+    trylast: after `-m 'not live'` and any -k, so the shards split what would
+    really run. Without the variable nothing changes.
+    """
+    from tests import shards
+
+    shards.keep_this_shard(config, items)

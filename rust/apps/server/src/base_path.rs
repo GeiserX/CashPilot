@@ -1,0 +1,298 @@
+//! app/base_path.py trusts the direct peer only. The proxy can strip its prefix
+//! or forward it intact. Strip it once, before axum chooses a route.
+
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
+
+use axum::{
+    Router,
+    extract::{ConnectInfo, Request, State},
+    http::{HeaderValue, Uri, header},
+    middleware::{self, Next},
+    response::Response,
+};
+use ipnet::IpNet;
+use serde_json::Value;
+
+struct Policy {
+    proxies: Vec<IpNet>,
+    paths: Vec<String>,
+}
+
+pub(super) fn apply(routes: Router, raw: &str, metrics: bool) -> Router {
+    let proxies = raw
+        .split(',')
+        .filter_map(|item| {
+            let item = item.trim();
+            item.parse::<IpNet>()
+                .ok()
+                .or_else(|| item.parse::<IpAddr>().ok().map(IpNet::from))
+        })
+        .collect();
+    let policy = Policy {
+        proxies,
+        paths: server_paths(metrics),
+    };
+    Router::new()
+        .fallback_service(routes)
+        .layer(middleware::from_fn_with_state(Arc::new(policy), handle))
+}
+
+// Keep the Python application's routes reserved even before their handlers are ported.
+// Both mounts own their entire subtree. All other parameters in this baseline
+// occupy one whole segment.
+fn server_paths(metrics: bool) -> Vec<String> {
+    let mut paths = Vec::new();
+    for line in include_str!("../../../compat/http/routes.jsonl").lines() {
+        let record: Value = serde_json::from_str(line).expect("invalid route fixture");
+        let (key, route) = record.as_object().unwrap().iter().next().unwrap();
+        let Some(server) = key.strip_prefix("server ") else {
+            continue;
+        };
+        let (_, path) = server.split_once(' ').unwrap();
+        if !metrics && path == "/metrics" {
+            continue;
+        }
+        paths.push(match route["mount"].as_str() {
+            Some(mount) => format!("{mount}/{{path:path}}"),
+            None => path.to_owned(),
+        });
+    }
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+fn clashes(prefix: &str, path: &str) -> bool {
+    let mut segments = path.split('/');
+    for part in prefix.split('/') {
+        match segments.next() {
+            Some("{path:path}") => return true,
+            Some(pattern)
+                if pattern == part || (pattern.starts_with('{') && pattern.ends_with('}')) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn clean(raw: &str) -> Option<&str> {
+    let prefix = raw.trim().trim_end_matches('/');
+    if prefix.len() > 200
+        || !prefix.strip_prefix('/')?.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+        })
+    {
+        return None;
+    }
+    Some(prefix)
+}
+
+impl Policy {
+    fn prefix<'a>(&self, request: &'a Request) -> Option<&'a str> {
+        let peer = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()?
+            .0
+            .ip();
+        if !self.proxies.iter().any(|net| net.contains(&peer)) {
+            return None;
+        }
+        let value = ["x-ingress-path", "x-forwarded-prefix"]
+            .into_iter()
+            .find_map(|name| request.headers().get_all(name).into_iter().next_back())?;
+        let prefix = clean(value.to_str().ok()?)?;
+        (!self.paths.iter().any(|path| clashes(prefix, path))).then_some(prefix)
+    }
+}
+
+async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: Next) -> Response {
+    let prefix = policy.prefix(&request).map(str::to_owned);
+    if let Some(prefix) = &prefix {
+        let uri = request.uri();
+        if let Some(rest) = uri
+            .path()
+            .strip_prefix(prefix)
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+        {
+            let path = if rest.is_empty() { "/" } else { rest };
+            let mut parts = uri.clone().into_parts();
+            let target = match uri.query() {
+                None => path.to_owned(),
+                Some(query) => format!("{path}?{query}"),
+            };
+            parts.path_and_query = Some(target.parse().expect("suffix of valid path and query"));
+            *request.uri_mut() = Uri::from_parts(parts).expect("unchanged scheme and authority");
+        }
+    }
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    if let Some(prefix) = prefix {
+        if let Some(location) = headers.get_mut(header::LOCATION) {
+            let path = location
+                .to_str()
+                .ok()
+                .filter(|value| value.starts_with('/'));
+            if let Some(path) = path {
+                *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
+            }
+        }
+        headers.insert(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("SAMEORIGIN"),
+        );
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("frame-ancestors 'self'; base-uri 'none'"),
+        );
+    } else {
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("frame-ancestors 'none'; base-uri 'none'"),
+        );
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::StatusCode};
+    use cashpilot_health::{Server, routes};
+    use tower::ServiceExt;
+
+    fn app(proxies: &str) -> Router {
+        apply(routes(|| async { None::<(Server, _)> }), proxies, false)
+    }
+
+    fn get(path: &str, peer: &str, header: &str, prefix: &str) -> Request {
+        axum::http::Request::builder()
+            .uri(path)
+            .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()))
+            .header(header, prefix)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    const PEER: &str = "172.30.32.2:50000";
+    const PREFIX: &str = "/api/hassio_ingress/AbC123-_x";
+
+    #[test]
+    fn accepts_only_plain_absolute_paths() {
+        assert_eq!(clean(" /app/a.b~c/// "), Some("/app/a.b~c"));
+        for bad in [
+            "",
+            "/",
+            "relative/path",
+            "//evil.example",
+            "/a//b",
+            "/a/../b",
+            "/a/./b",
+            "/a\"onload=\"x",
+            "/a<b>",
+            "/a b",
+            "/%2e",
+            &format!("/{}", "x".repeat(200)),
+        ] {
+            assert_eq!(clean(bad), None, "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn accepts_stripped_and_intact_paths_and_keeps_redirect_queries() {
+        let app = app("172.30.32.2, 10.1.2.3/8, not-an-ip, ::1");
+        for (peer, header, path) in [
+            (PEER, "x-ingress-path", "/api/health".to_owned()),
+            (
+                "10.2.3.4:5",
+                "x-forwarded-prefix",
+                format!("{PREFIX}/api/health"),
+            ),
+            (
+                "[::1]:50000",
+                "x-ingress-path",
+                format!("{PREFIX}/api/health"),
+            ),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(get(&path, peer, header, &format!("{PREFIX}/")))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.headers()["x-frame-options"], "SAMEORIGIN");
+            assert!(
+                response.headers()["content-security-policy"]
+                    .to_str()
+                    .unwrap()
+                    .contains("frame-ancestors 'self'")
+            );
+        }
+        let redirect = app
+            .oneshot(get("/api/health/?a=b", PEER, "x-ingress-path", PREFIX))
+            .await
+            .unwrap();
+        assert_eq!(redirect.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            redirect.headers()["location"].to_str().unwrap(),
+            format!("{PREFIX}/api/health?a=b")
+        );
+    }
+
+    #[tokio::test]
+    async fn never_trusts_forwarded_peer_or_falls_through_a_bad_first_header() {
+        for (proxies, peer, prefix) in [
+            ("", PEER, PREFIX),
+            ("172.30.32.2", "172.30.33.9:5", PREFIX),
+            ("172.30.32.2", PEER, "/bad/.."),
+        ] {
+            let mut request = get(
+                &format!("{PREFIX}/api/health"),
+                peer,
+                "x-ingress-path",
+                prefix,
+            );
+            request
+                .headers_mut()
+                .insert("x-forwarded-prefix", HeaderValue::from_static(PREFIX));
+            request
+                .headers_mut()
+                .insert("x-forwarded-for", HeaderValue::from_static("172.30.32.2"));
+            let response = app(proxies).oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            assert_eq!(response.headers()["x-frame-options"], "DENY");
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_collisions_with_dashboard_routes_parameters_and_mounts() {
+        let app = app("172.30.32.2");
+        for prefix in [
+            "/api",
+            "/api/workers",
+            "/fleet",
+            "/static",
+            "/settings",
+            "/api/services/honeygain",
+            "/static/js",
+            "/i18n/x",
+            "/api/health",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(get("/api/health", PEER, "x-ingress-path", prefix))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.headers()["x-frame-options"], "DENY", "{prefix}");
+        }
+        assert!(server_paths(true).iter().any(|p| p == "/metrics"));
+        assert!(!server_paths(false).iter().any(|p| p == "/metrics"));
+    }
+}

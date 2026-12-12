@@ -40,8 +40,8 @@ TEMPLATES = sorted((ROOT / "app" / "templates").rglob("*.html"))
 #: templates — every 1.5rem, 0.85rem and opacity value. Even a three-component
 #: form matches SVG path coordinates, the chart.js CDN pin, and legitimate prose
 #: about a minimum worker version. Anchoring on the product name catches both
-#: "CashPilot v1.2.3" and the bare "CashPilot 1.2.3" with no false positives.
-PRODUCT_VERSION_LITERAL = re.compile(r"CashPilot\s+v?\d+\.\d+")
+#: version spellings with either the old or the current product name.
+PRODUCT_VERSION_LITERAL = re.compile(r"CashPilot(?:Club)?\s+v?\d+\.\d+")
 
 #: Used only to assert that display() never returns a version-looking string.
 VERSION_LITERAL = re.compile(r"v?\d+\.\d+")
@@ -76,8 +76,10 @@ class TestTheSweepCatchesBothSpellings:
             '<span class="sidebar-footer-version">CashPilot v0.2.49</span>',
             '<span class="sidebar-footer-version">CashPilot 0.2.49</span>',
             "<footer>CashPilot 1.11.34</footer>",
+            '<span class="sidebar-footer-version">CashPilotClub v0.2.49</span>',
+            "<footer>CashPilotClub 1.11.34</footer>",
         ],
-        ids=["with-v", "bare", "bare-three-part"],
+        ids=["with-v", "bare", "bare-three-part", "club-with-v", "club-bare"],
     )
     def test_it_flags_a_hardcoded_product_version(self, line):
         assert PRODUCT_VERSION_LITERAL.search(line), f"the sweep would miss {line!r}"
@@ -89,7 +91,7 @@ class TestTheSweepCatchesBothSpellings:
             '<path d="M12 11.385.6 4.4z"/>',
             "chart.js@4.4.8/dist/chart.umd.min.js",
             "Upgrade that worker to 1.0.0+ with a writable /data",
-            "CashPilot {{ app_version() }}",
+            "CashPilotClub {{ app_version() }}",
         ],
         ids=["css", "svg-path", "cdn-pin", "prose-about-a-minimum", "the-correct-form"],
     )

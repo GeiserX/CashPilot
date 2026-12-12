@@ -1,13 +1,13 @@
 # How it works
 
-CashPilot uses a split **UI + Worker** architecture. The UI never touches Docker -- all container operations go through workers. This separation is a core design principle and what enables multi-server fleet management.
+CashPilotClub uses a split **UI + Worker** architecture. The UI never touches Docker -- all container operations go through workers. This separation is a core design principle and what enables multi-server fleet management.
 
 ## Components
 
 | Component | Image | Port | Docker access | Purpose |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | No | Web dashboard, earnings collection, service catalog, credential storage, scheduling |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Through `cashpilot-socket-proxy` | Docker container lifecycle, health reporting, heartbeats to UI |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | No | Web dashboard, earnings collection, service catalog, credential storage, scheduling |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Through `cashpilot-socket-proxy` | Docker container lifecycle, health reporting, heartbeats to UI |
 
 There is **no standalone mode**. Every server that runs Docker containers needs a worker. The UI is a pure dashboard/scheduler -- it can run on any machine, including one without Docker.
 
@@ -63,8 +63,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

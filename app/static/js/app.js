@@ -413,13 +413,24 @@ const CP = (() => {
     if (overlay) overlay.classList.add('open');
   }
 
+  // A modal that keeps state while open (the share card) hears this when it closes.
+  function _modalClosed(overlay) {
+    overlay.dispatchEvent(new Event('cp-modal-closed', { bubbles: true }));
+  }
+
   function closeModal(id) {
     const overlay = document.getElementById(id);
-    if (overlay) overlay.classList.remove('open');
+    if (overlay && overlay.classList.contains('open')) {
+      overlay.classList.remove('open');
+      _modalClosed(overlay);
+    }
   }
 
   function closeAllModals() {
-    document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+    document.querySelectorAll('.modal-overlay.open').forEach((m) => {
+      m.classList.remove('open');
+      _modalClosed(m);
+    });
   }
 
   // Close modals on overlay click or Escape
@@ -511,19 +522,9 @@ const CP = (() => {
 
   let _ratesLoaded = false;
 
-  // The catalog and an open service detail may have drawn their estimates
-  // before the first rates came. Only the detail's estimate is redrawn:
-  // redrawing the modal would throw away the deploy form.
-  function redrawEstimates() {
-    if (document.body.dataset.page === 'catalog' && catalogServices.length) filterCatalog();
-    const openEstimate = document.getElementById('sd-estimate');
-    if (openEstimate && _detailSvc) openEstimate.innerHTML = detailEstimate(_detailSvc);
-  }
-
   async function loadExchangeRates() {
     try {
       _exchangeRates = await api('/api/exchange-rates');
-      if (!_ratesLoaded) redrawEstimates();
       _ratesLoaded = true;
     } catch (err) {
       console.warn('Could not refresh exchange rates, keeping previous values:', err);
@@ -531,14 +532,21 @@ const CP = (() => {
     renderStaleRateNotice();
   }
 
+  // Approval can finish while the initial Settings summary is still in flight.
+  // Invalidate that read before awaiting either rates or the new summary.
+  let topbarEarningsRevision = 0;
   async function loadTopbarEarnings() {
+    const revision = ++topbarEarningsRevision;
+    setTextContent('topbar-total', '—');
     try {
-      await loadExchangeRates();
-      const data = await api('/api/earnings/summary');
-      setTextContent('topbar-total', formatCurrency(data.total || 0));
+      if (!_ratesLoaded) await loadExchangeRates();
+      if (revision !== topbarEarningsRevision) return;
+      const data = await api('/api/earnings/summary', { cache: 'no-store' });
+      if (revision === topbarEarningsRevision && Number.isFinite(data?.total)) {
+        setTextContent('topbar-total', formatCurrency(data.total));
+      }
     } catch (err) {
-      // Keep whatever was already shown rather than fabricating $0.
-      console.warn('Could not refresh topbar earnings, keeping previous value:', err);
+      console.warn('Could not refresh topbar earnings:', err);
     }
   }
 
@@ -550,7 +558,9 @@ const CP = (() => {
       loadEarningsChart('7'),
       loadPayoutQueue(),
       loadMoneyWaiting(),
+      loadDailyRewards(),
       loadUsagePanel(),
+      loadStarPrompt(),
     ]);
 
     // Auto-refresh every hour
@@ -560,6 +570,7 @@ const CP = (() => {
       loadServicesTable();
       loadPayoutQueue();
       loadMoneyWaiting();
+      loadDailyRewards();
       loadUsagePanel();
     }, 3600000);
   }
@@ -1213,6 +1224,362 @@ const CP = (() => {
     return obligationPost(slug, rule, { action: 'unmute' }, t('app.obl.unmuted'));
   }
 
+  // Daily rewards (/api/claims, docs/daily-rewards.md): a reward the provider
+  // gives only to someone who comes and takes it. Most providers' terms allow
+  // nothing but their own page, so Claim opens that page in a new tab and the
+  // user answers "I claimed it" or "Not today". Only where the terms allow it
+  // and CashPilotClub has an adapter does the owner's Claim call the provider.
+  // Catalog text and the quoted clause only go through escapeHtml.
+  const CLAIM_TAGS = {
+    due: ['warn', 'claims.tag.due'],
+    done: ['ok', 'claims.tag.done'],
+    waiting: ['ask', 'claims.tag.waiting'],
+    needs_you: ['fail', 'claims.tag.needs_you'],
+    unknown: ['unknown', 'claims.tag.unknown'],
+  };
+  const CLAIM_RESULTS = ['claimed', 'skipped', 'opened', 'not_due', 'captcha', 'rate_limited', 'auth', 'error', 'turned_off'];
+
+  function claimTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function claimWindow(item) {
+    if (item.window === 'rolling') return t('claims.window.rolling', { n: Number(item.hours) || 24 });
+    return item.window === 'month' ? t('claims.window.month') : t('claims.window.day');
+  }
+
+  function claimResult(result) {
+    return CLAIM_RESULTS.includes(result) ? t(`claims.result.${result}`) : escapeHtml(result || ''); // i18n-keys: claims.result.claimed, claims.result.skipped, claims.result.opened, claims.result.not_due, claims.result.captcha, claims.result.rate_limited, claims.result.auth, claims.result.error, claims.result.turned_off
+  }
+
+  function claimAmount(amount, currency) {
+    if (amount == null || !currency) return '';
+    return `${formatAmount(amount, currency)} ${currency}`;
+  }
+
+  // Why CashPilotClub will not claim it by itself: the terms first, with the
+  // provider's own words and a link to them, so nobody has to take our word.
+  function claimAutoReason(item) {
+    const auto = item.auto || {};
+    const name = escapeHtml(item.name);
+    let text;
+    if (auto.offered) text = t('claims.auto.offered', { name });
+    else if (auto.reason === 'forbidden') text = t('claims.auto.forbidden', { name });
+    else if (auto.reason === 'no_adapter') text = t('claims.auto.no_adapter', { name });
+    else if (auto.reason === 'no_credentials') text = t('claims.auto.no_credentials', { name });
+    else text = t('claims.auto.unknown', { name });
+    const parts = [`<span class="claim-auto-text">${text}</span>`];
+    if (auto.clause) parts.push(`<q class="claim-clause">${escapeHtml(auto.clause)}</q>`);
+    let host = '';
+    try { host = auto.source ? new URL(auto.source).hostname : ''; } catch (_) { host = ''; }
+    if (host) {
+      const label = auto.checked
+        ? t('claims.auto.terms_checked', { host: escapeHtml(host), date: escapeHtml(obligationDate(auto.checked)) })
+        : t('claims.auto.terms', { host: escapeHtml(host) });
+      parts.push(`<a class="claim-terms" href="${escapeHtml(auto.source)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    }
+    return parts.join(' ');
+  }
+
+  // Why auto-claim stopped, in plain words, and what the owner does next.
+  // Only the owner can press Resume, so everyone else is told who can.
+  function claimPausedText(item) {
+    if (!_isOwner) return t('claims.paused.other');
+    const name = escapeHtml(item.name);
+    const why = (item.auto || {}).paused;
+    if (why === 'captcha') return t('claims.paused.captcha', { name });
+    if (why === 'auth') return t('claims.paused.auth', { name });
+    if (why === 'failures') return t('claims.paused.failures', { name });
+    return t('claims.needs_you');
+  }
+
+  // "at most once per <window>", for the question asked before auto-claim goes on.
+  function claimPer(item) {
+    if (item.window === 'rolling') return t('claims.auto.per_rolling', { n: Number(item.hours) || 24 });
+    return item.window === 'month' ? t('claims.auto.per_month') : t('claims.auto.per_day');
+  }
+
+  function claimResumeButton(slug) {
+    return `<button class="btn btn-primary btn-sm" data-action="claimRewardResume" data-a1="${slug}" data-a2="event">${t('claims.resume')}</button>`;
+  }
+
+  function claimRow(item) {
+    let [level, tagKey] = CLAIM_TAGS[item.state] || CLAIM_TAGS.unknown;
+    // "Not today" closes the window too, but nothing was claimed: say so.
+    if (item.state === 'done' && item.last && item.last.result === 'skipped') [level, tagKey] = ['ask', 'claims.result.skipped'];
+    const tag = t(tagKey); // i18n-keys: claims.tag.due, claims.tag.done, claims.tag.waiting, claims.tag.needs_you, claims.tag.unknown, claims.result.skipped
+    const slug = escapeHtml(item.slug);
+    const name = escapeHtml(item.name);
+    const parts = [`<span class="mw-title">${escapeHtml(item.what)}</span>`];
+    const facts = [claimWindow(item)];
+    if (item.state === 'due' && item.amount != null) facts.push(t('claims.waiting_amount', { amount: escapeHtml(claimAmount(item.amount, item.currency)) }));
+    if (item.next_window_at) facts.push(t('claims.next', { time: escapeHtml(claimTime(item.next_window_at)) }));
+    if (item.state === 'unknown') facts.push(t('claims.unknown_why'));
+    if (item.auto && item.auto.enabled) facts.push(t('claims.auto.on'));
+    parts.push(`<span class="mw-when">${facts.join(' · ')}</span>`);
+    if (item.state === 'needs_you') parts.push(`<span class="mw-loss">${claimPausedText(item)}</span>`);
+    // An open page already asks "Did you get it?" below; saying "Last: Page opened" too repeats it.
+    if (item.last && !(item.opened_at && item.last.result === 'opened')) {
+      const amount = claimAmount(item.last.amount, item.last.currency);
+      parts.push(`<span class="mw-loss">${t('claims.last', { result: claimResult(item.last.result), time: escapeHtml(claimTime(item.last.at)) })}${amount ? ` · ${escapeHtml(amount)}` : ''}</span>`);
+    }
+    if (item.opened_at) parts.push(`<span class="mw-loss claim-asked">${t('claims.opened_ask', { time: escapeHtml(claimTime(item.opened_at)) })}</span>`);
+    if (item.how) parts.push(`<div class="mw-meta"><details class="mw-how"><summary>${t('app.obl.how')}</summary><span class="mw-how-body">${escapeHtml(item.how)}</span></details></div>`);
+
+    const bar = [];
+    const open = item.state !== 'done' && item.state !== 'waiting';
+    if (item.manual === 'call' && _isOwner) {
+      if (open && item.state !== 'needs_you') {
+        bar.push(`<button class="btn btn-primary btn-sm" data-action="claimRewardCall" data-a1="${slug}" data-a2="event">${t('claims.claim')}</button>`);
+      }
+      if (item.state === 'unknown') {
+        bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardCheck" data-a1="${slug}" data-a2="event">${t('claims.check')}</button>`);
+      }
+      if (item.state === 'needs_you') {
+        // The text says to claim on the provider's page first: link it. A
+        // plain link, as on the detail: the Claim route would claim in place.
+        const why = (item.auto || {}).paused;
+        if (item.url && (why === 'captcha' || why === 'failures')) {
+          bar.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name })}</a>`);
+        }
+        bar.push(claimResumeButton(slug));
+      }
+    } else if (item.url && open) {
+      // Opened from the click itself: a tab opened after an await is a popup.
+      bar.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-action="claimRewardOpen" data-a1="${slug}">${t('claims.open', { name })}</a>`);
+    } else if (open && item.claim !== 'dashboard') {
+      parts.push(`<span class="mw-loss">${item.claim === 'extension' ? t('claims.in_extension', { name }) : t('claims.in_app', { name })}</span>`);
+    }
+    if (_canWrite && open && item.manual !== 'call') {
+      bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardMark" data-a1="${slug}" data-a2="claimed" data-a3="event">${t('claims.mark_claimed')}</button>`);
+      bar.push(`<button class="btn btn-ghost btn-sm" data-action="claimRewardMark" data-a1="${slug}" data-a2="skipped" data-a3="event">${t('claims.mark_skipped')}</button>`);
+    }
+    if (bar.length) parts.push(`<div class="mw-bar">${bar.join('')}</div>`);
+    return `
+      <div class="attn-row attn-${level} mw-row claim-row" data-claim="${slug}">
+        <span class="attn-tag">${tag}</span>
+        <span class="attn-what">${name}</span>
+        <div class="mw-main">${parts.join('')}</div>
+      </div>`;
+  }
+
+  async function loadDailyRewards() {
+    const section = document.getElementById('daily-rewards');
+    const list = document.getElementById('daily-rewards-list');
+    const count = document.getElementById('daily-rewards-count');
+    if (!section || !list) return;
+    let data;
+    try {
+      data = await api('/api/claims');
+    } catch (err) {
+      console.warn('Could not check the daily rewards:', err);
+      section.hidden = false;
+      if (count) count.textContent = '';
+      list.innerHTML = `<div class="attn-row attn-unknown"><span class="attn-tag">${t('app.obl.unknown_tag')}</span><span class="attn-what">${t('claims.title')}</span><span class="attn-why">${t('claims.check_failed')}</span><span class="attn-actions"></span></div>`;
+      return;
+    }
+    const items = data.items || [];
+    // Due first, then what needs a person, then the rest.
+    const order = { needs_you: 0, due: 1, unknown: 2, waiting: 3, done: 4 };
+    items.sort((a, b) => (order[a.state] ?? 5) - (order[b.state] ?? 5));
+    list.innerHTML = items.map(claimRow).join('');
+    const due = items.filter(i => i.state === 'due' || i.state === 'needs_you').length;
+    if (count) count.textContent = due ? String(due) : '';
+    // Hidden when no service in use has a reward to claim.
+    section.hidden = !items.length;
+  }
+
+  // The link opens the provider's page by itself (target=_blank); this only
+  // records that it was opened, so the row can ask "Did you get it?".
+  async function claimRewardOpen(slug) {
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/claim`, { method: 'POST' });
+    } catch (err) {
+      console.warn('Could not record the opened claim page:', err);
+    }
+    await loadDailyRewards();
+  }
+
+  function claimButton(ev) {
+    const button = ev && ev.target ? ev.target.closest('button') : null;
+    if (button) button.disabled = true;
+  }
+
+  async function claimRewardCall(slug, ev) {
+    claimButton(ev);
+    try {
+      const res = await api(`/api/claims/${encodeURIComponent(slug)}/claim`, { method: 'POST' });
+      if (res.result === 'claimed') {
+        const amount = claimAmount(res.amount, res.currency);
+        toast(amount ? t('claims.toast.claimed_amount', { amount }) : t('claims.toast.claimed'), 'success');
+      } else if (res.result === 'not_due') {
+        toast(t('claims.toast.not_due'), 'info');
+      } else {
+        toast(t('claims.toast.failed', { result: claimResult(res.result) }), 'error');
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await Promise.all([loadDailyRewards(), loadMoneyWaiting()]);
+  }
+
+  async function claimRewardCheck(slug, ev) {
+    claimButton(ev);
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/check`, { method: 'POST' });
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await loadDailyRewards();
+  }
+
+  async function claimRewardMark(slug, result, ev) {
+    // Both answers go quiet at once: a second click must not log a second mark.
+    const row = ev && ev.target ? ev.target.closest('.claim-row') : null;
+    if (row) row.querySelectorAll('button[data-action="claimRewardMark"]').forEach(b => { b.disabled = true; });
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/mark`, { method: 'POST', body: { result } });
+      toast(result === 'claimed' ? t('claims.toast.marked_claimed') : t('claims.toast.marked_skipped'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await Promise.all([loadDailyRewards(), loadMoneyWaiting()]);
+  }
+
+  // The owner presses Resume after claiming by hand or fixing the login.
+  async function claimRewardResume(slug, ev) {
+    claimButton(ev);
+    try {
+      const row = await api(`/api/claims/${encodeURIComponent(slug)}/resume`, { method: 'POST' });
+      // A wait the provider asked for still holds after Resume: name the time.
+      const at = row && row.auto && row.auto.next_attempt_at;
+      toast(at ? t('claims.auto.next_try', { time: escapeHtml(claimTime(at)) }) : t('claims.toast.resumed'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await claimRefresh(slug);
+  }
+
+  // The auto-claim switch on the service detail. On asks once, in place;
+  // off needs no question. The box stays off until the owner says yes.
+  async function claimRewardAuto(slug, ev) {
+    const box = ev && ev.target ? ev.target.closest('input') : null;
+    if (!box) return;
+    const on = box.checked;
+    const item = (_dailyReward && _dailyReward.item.slug === slug) ? _dailyReward.item : { name: slug, window: 'day' };
+    box.disabled = true;
+    if (on) {
+      box.checked = false;
+      const yes = await inlineConfirm(box.closest('.claim-switch') || box, {
+        title: t('claims.auto.confirm_title', { name: item.name }),
+        text: t('claims.auto.confirm', { name: item.name, window: claimPer(item) }),
+        ok: t('claims.auto.confirm_ok'),
+      });
+      if (!yes) {
+        box.disabled = false;
+        return;
+      }
+    }
+    try {
+      await api(`/api/claims/${encodeURIComponent(slug)}/auto`, { method: 'PUT', body: { enabled: on } });
+      toast(on ? t('claims.toast.auto_on') : t('claims.toast.auto_off'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await claimRefresh(slug);
+  }
+
+  async function claimRefresh(slug) {
+    const jobs = [loadDailyRewards()];
+    if (_dailyReward && _dailyReward.svc.slug === slug) jobs.push(loadDailyRewardCard(_dailyReward.svc));
+    await Promise.all(jobs);
+  }
+
+  // The switch (owner only). The reason it is or is not offered goes under it.
+  function claimAutoSwitch(item) {
+    const auto = item.auto || {};
+    if (!_isOwner) return '';
+    return `<label class="claim-switch"><input type="checkbox" data-action="claimRewardAuto" data-a1="${escapeHtml(item.slug)}" data-a2="event"${auto.enabled ? ' checked' : ''}${auto.offered || auto.enabled ? '' : ' disabled'}> ${t('claims.auto.switch')}</label>`;
+  }
+
+  // What auto-claim does now: the next try, or why it stopped.
+  // next_attempt_at is already the later of the next try and a provider's wait.
+  function claimAutoState(item) {
+    const auto = item.auto || {};
+    if (!auto.enabled) return '';
+    if (!_isOwner) return `<p class="claim-auto-state">${t('claims.auto.on')}</p>`;
+    if (auto.paused) return `<p class="claim-auto-state">${claimPausedText(item)}</p><p>${claimResumeButton(escapeHtml(item.slug))}</p>`;
+    const at = auto.next_attempt_at ? new Date(auto.next_attempt_at) : null;
+    const soon = !at || Number.isNaN(at.getTime()) || at.getTime() <= Date.now();
+    return `<p class="claim-auto-state">${soon ? t('claims.auto.next_soon') : t('claims.auto.next_try', { time: escapeHtml(claimTime(auto.next_attempt_at)) })}</p>`;
+  }
+
+  // The service detail: what the reward is, how to claim it, why
+  // CashPilotClub will or will not claim it by itself, the auto-claim
+  // switch, and the claim log.
+  // Shown for any service the catalog lists a reward for, in use or not.
+  let _dailyReward = null;
+  // Each load's number: a load that a later one overtook draws nothing.
+  let _dailyRewardLoad = 0;
+  async function loadDailyRewardCard(svc) {
+    const card = document.getElementById('daily-reward-card');
+    const body = document.getElementById('daily-reward-body');
+    const reward = svc && svc.daily_reward;
+    if (!card || !body || !reward || reward.exists !== true) return;
+    const load = ++_dailyRewardLoad;
+    const item = {
+      slug: svc.slug, name: svc.name, what: reward.what || '', how: reward.how || '',
+      window: reward.window, hours: reward.hours, claim: reward.claim, url: reward.url || '',
+      // Without a live row (not in use here) "allowed" still needs the saved
+      // login before CashPilotClub can claim; never fall through to "unclear".
+      auto: { verdict: (reward.auto_claim || {}).verdict,
+        reason: (reward.auto_claim || {}).verdict === 'allowed' ? 'no_credentials' : (reward.auto_claim || {}).verdict,
+        clause: (reward.auto_claim || {}).clause, source: (reward.auto_claim || {}).source,
+        checked: (reward.auto_claim || {}).checked },
+    };
+    // Each read on its own: a failed one says so, and never hides the other.
+    const [listed, log] = await Promise.allSettled([
+      api('/api/claims'),
+      api(`/api/claims/${encodeURIComponent(svc.slug)}/log?limit=10`),
+    ]);
+    // Another service's detail opened meanwhile, or this one loaded again.
+    if (load !== _dailyRewardLoad || document.getElementById('daily-reward-body') !== body) return;
+    const failed = res => `<p class="text-fail">${t('app.load_failed', { error: escapeHtml((res.reason && res.reason.message) || res.reason) })}</p>`;
+    if (listed.status === 'fulfilled') {
+      const live = ((listed.value && listed.value.items) || []).find(i => i.slug === svc.slug);
+      if (live) Object.assign(item, { auto: live.auto, state: live.state });
+    } else {
+      console.warn('Could not load the daily rewards:', listed.reason);
+    }
+    let entries = [];
+    if (log.status === 'fulfilled') entries = (log.value && log.value.entries) || [];
+    else console.warn('Could not load the claim log:', log.reason);
+    const rows = entries.map(e => {
+      const amount = claimAmount(e.amount, e.currency);
+      const by = t(`claims.trigger.${['auto', 'user', 'system'].includes(e.trigger) ? e.trigger : 'manual'}`); // i18n-keys: claims.trigger.manual, claims.trigger.auto, claims.trigger.user, claims.trigger.system
+      return `<tr><td>${escapeHtml(claimTime(e.at))}</td><td>${by}</td><td>${claimResult(e.result)}</td><td>${escapeHtml(amount)}</td></tr>`;
+    }).join('');
+    body.innerHTML = `
+      <p class="claim-what">${escapeHtml(item.what)} <span class="mw-nb">(${claimWindow(item)})</span></p>
+      ${item.how ? `<p class="claim-how">${escapeHtml(item.how)}</p>` : ''}
+      ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
+      ${listed.status === 'fulfilled'
+        ? `${claimAutoSwitch(item)}
+      <p class="claim-auto">${claimAutoReason(item)}</p>
+      ${claimAutoState(item)}`
+        // Unknown, not off: the catalog alone cannot say whether auto-claim is on.
+        : failed(listed)}
+      <h5 class="sd-h claim-log-h">${t('claims.log.title')}</h5>
+      ${log.status !== 'fulfilled' ? failed(log) : rows
+        ? `<table class="claim-log"><thead><tr><th>${t('claims.log.time')}</th><th>${t('claims.log.by')}</th><th>${t('claims.log.result')}</th><th>${t('claims.log.amount')}</th></tr></thead><tbody>${rows}</tbody></table>`
+        : `<p class="empty-state-text">${t('claims.log.empty')}</p>`}`;
+    _dailyReward = { svc, item };
+    card.style.display = '';
+  }
+
   // How far off is the next payout for this one service.
   //
   // Three separate questions that used to be one number which went DOWN when
@@ -1249,8 +1616,10 @@ const CP = (() => {
     let bar = '';
     const remaining = projection.remaining;
     if (typeof remaining === 'number') {
-      const threshold = balance + remaining;
-      const pct = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
+      // The headline is pooled. Only one account can reach a cash-out minimum.
+      const progressBalance = data.projection_balance ?? balance;
+      const threshold = progressBalance + remaining;
+      const pct = threshold > 0 ? Math.max(0, Math.min(100, (progressBalance / threshold) * 100)) : 100;
       const minimumLabel = (data.min_amount_exclusive ? '> ' : '') + formatAmount(threshold, data.balance_currency || card.dataset.currency);
       bar = `
         <div class="payout-progress-track" role="img"
@@ -1453,13 +1822,57 @@ const CP = (() => {
 
   async function confirmPayout(payoutId, platform) {
     try {
-      await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
+      const res = await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
       toast(platform ? t('app.payq.confirmed', { platform }) : t('app.payq.confirmed_generic'), 'success');
+      showStarPrompt(Boolean(res && res.star_prompt));
       // The totals move as a direct result, so refresh them alongside the queue
       // rather than leaving the user to wonder whether it took effect.
       await Promise.all([loadPayoutQueue(), loadDashboardStats(), loadCollectorAlerts()]);
     } catch (err) {
       toast(err.message, 'error');
+    }
+  }
+
+  // The one-time star note (app/routers/star_prompt.py). The first payout
+  // someone confirms arms it; the link or the cross ends it for the install.
+  // It is only on the Dashboard, and only for people who can confirm payouts.
+  // Each reverse-proxy prefix can serve a different installation.
+  const starPromptKey = 'cp-star-pending:' + (globalThis.CP_BASE || '');
+
+  function showStarPrompt(show) {
+    const note = document.getElementById('star-note');
+    if (note) note.hidden = !show;
+  }
+
+  async function loadStarPrompt() {
+    if (!_canWrite || !document.getElementById('star-note')) return;
+    let pending;
+    try { pending = localStorage.getItem(starPromptKey); } catch { /* storage blocked */ }
+    if (pending === 'clicked' || pending === 'dismissed') return starPromptDone(pending);
+    try {
+      if ((await api('/api/star-prompt')).show) showStarPrompt(true);
+    } catch (err) {
+      // Keep the current state. A payout may have been confirmed during the request.
+    }
+  }
+
+  async function starPromptDone(action) {
+    // A late response from the initial load must not bring the note back.
+    showStarPrompt(false);
+    document.getElementById('star-note')?.remove();
+    // Save before sending so closing the page mid-request also retries on the next load.
+    try { localStorage.setItem(starPromptKey, action); } catch { /* still send the answer */ }
+    let reply;
+    try {
+      reply = await api('/api/star-prompt', { method: 'POST', body: { action } });
+    } catch (err) {
+      console.warn('Could not save the star note state:', err);
+      return;
+    }
+    if (reply?.show === false) {
+      try {
+        if (localStorage.getItem(starPromptKey) === action) localStorage.removeItem(starPromptKey);
+      } catch { /* storage blocked */ }
     }
   }
 
@@ -1474,6 +1887,214 @@ const CP = (() => {
       toast(err.message, 'error');
     }
   }
+
+  // ---- Share card (app/static/js/share_card.js) ----------------------------
+  // A sample fleet by default, with no amount. The user's own only when they
+  // pick them, and then as a rounded range of a real reading or as
+  // percentages, never an exact amount or a name.
+  // The PNG is drawn here and saved by the user: nothing is sent anywhere.
+  let _shareLogo = null;
+  let _shareReal = null;
+  // Each render takes the next number, and closing the modal takes one too. A
+  // render whose number is no longer current writes nothing after an await, so
+  // a slow older render never draws over the mode the user picked since.
+  let _shareGen = 0;
+  let _shareDone = null;
+  let _shareOpener = null;
+
+  function _shareUsd(amount, currency) {
+    const v = Number(amount);
+    if (!Number.isFinite(v)) return null;
+    const cur = String(currency || 'USD').toUpperCase();
+    if (cur === 'USD') return v;
+    const crypto = _exchangeRates.crypto_usd && _exchangeRates.crypto_usd[cur];
+    if (crypto) return v * crypto;
+    const fiat = _exchangeRates.fiat && _exchangeRates.fiat[cur];
+    return fiat ? v / fiat : null;
+  }
+
+  async function _shareRealData() {
+    const [summary, deployed, fleet] = await Promise.all([
+      api('/api/earnings/summary'),
+      api('/api/services/deployed'),
+      api('/api/fleet/summary'),
+    ]);
+    const rows = Array.isArray(deployed) ? deployed : [];
+    const byCategory = {};
+    rows.forEach((row) => {
+      if (!row || !row.balance_known || !(Number(row.balance) > 0)) return;
+      const usd = _shareUsd(row.balance, row.currency);
+      if (usd == null || !(usd > 0)) return;
+      const cat = row.category || 'other';
+      byCategory[cat] = (byCategory[cat] || 0) + usd;
+    });
+    // Before the first reading there is no month to show, not a month of $0.
+    return {
+      monthUsd: summary && summary.has_readings ? Number(summary.month) || 0 : null,
+      earners: rows.length,
+      boxes: Number(fleet && fleet.total_workers) || 0,
+      byCategory,
+    };
+  }
+
+  function _shareText() {
+    const lang = document.documentElement.lang || 'en';
+    const money = new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    const pct = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 });
+    return {
+      headline: t('dashboard.share.card.headline'),
+      month: t('dashboard.share.card.month'),
+      fleet: (earners, boxes) => t('dashboard.share.card.fleet', { earners, boxes }),
+      sample: t('dashboard.share.card.sample'),
+      tagline: t('dashboard.share.card.tagline'),
+      category: (c) => (c === 'other' ? t('dashboard.share.card.other') : categoryLabel(c, true)),
+      money: (usd) => money.format(usd),
+      percent: (n) => pct.format(n / 100),
+    };
+  }
+
+  // The logo and the web fonts get 3 s at most. The fonts come from Google
+  // Fonts, and on a box that blocks it the wait would last the network timeout,
+  // with Download off all that time; the card draws in the fallback font instead.
+  function _shareWait(promise) {
+    return Promise.race([promise, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  }
+
+  // Draw the picked mode. Resolves true when this render drew the card.
+  async function _shareDraw(gen) {
+    const canvas = document.getElementById('share-canvas');
+    const card = window.CPShareCard;
+    const picked = document.querySelector('input[name="share-mode"]:checked');
+    let mode = picked ? picked.value : 'sample';
+    const error = document.getElementById('share-error');
+    if (error) error.hidden = true;
+    const unread = document.getElementById('share-no-reading');
+    if (unread) unread.hidden = true;
+    if (!canvas || !card) return false;
+    if (mode !== 'sample') {
+      try {
+        const real = _shareReal || await _shareRealData();
+        if (gen !== _shareGen) return false;
+        _shareReal = real;
+      } catch (err) {
+        if (gen !== _shareGen) return false;
+        // Never a half-real card: the sample, and the reason.
+        mode = 'sample';
+        if (error) error.hidden = false;
+      }
+    }
+    if (!_shareLogo) {
+      const logo = new Image();
+      logo.src = (globalThis.CP_BASE || '') + '/static/favicon.svg';
+      try {
+        const decoded = await _shareWait(logo.decode().then(() => true));
+        _shareLogo = decoded ? logo : null;
+      } catch (err) { _shareLogo = null; }
+    }
+    if (document.fonts && document.fonts.ready) await _shareWait(document.fonts.ready);
+    if (gen !== _shareGen) return false;
+    if (unread) unread.hidden = !(mode === 'range' && _shareReal && _shareReal.monthUsd == null);
+    card.draw(canvas.getContext('2d'), card.model(mode, _shareReal), _shareText(), _shareLogo);
+    return true;
+  }
+
+  // Download stays off until the current render has drawn, so it never saves
+  // a blank or an outdated canvas.
+  function renderShareCard() {
+    _shareGen += 1;
+    const gen = _shareGen;
+    const download = document.getElementById('share-download');
+    const canvas = document.getElementById('share-canvas');
+    const failure = document.getElementById('share-render-error');
+    if (canvas) canvas.hidden = true;
+    if (download) download.disabled = true;
+    if (failure) failure.hidden = true;
+    _shareDone = _shareDraw(gen)
+      .catch(() => false)
+      .then((drawn) => {
+        if (gen !== _shareGen) return false;
+        if (download) download.disabled = !drawn;
+        if (canvas) canvas.hidden = !drawn;
+        if (failure) failure.hidden = drawn;
+        return drawn;
+      });
+    return _shareDone;
+  }
+
+  function openShareCard() {
+    // Every open starts on the sample: real numbers are picked each time.
+    const sample = document.querySelector('input[name="share-mode"][value="sample"]');
+    if (sample) sample.checked = true;
+    _shareReal = null;
+    _shareOpener = document.activeElement;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = false;
+    // Hide any previous personal preview before the dialog becomes visible.
+    renderShareCard();
+    openModal('share-modal');
+    // Focus moves into the dialog: the picked mode, where the choice is made.
+    const first = document.querySelector('input[name="share-mode"]:checked');
+    if (first && first.focus) first.focus();
+  }
+
+  // Closed by any route (the X, Escape, a click outside): drop a render in
+  // flight, take the controls out of the tab order, give focus back.
+  function _shareClosed() {
+    _shareGen += 1;
+    _shareDone = null;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = true;
+    const opener = _shareOpener;
+    _shareOpener = null;
+    if (opener && opener.focus && document.contains(opener)) opener.focus();
+  }
+
+  // Tab and Shift+Tab stay inside the open dialog.
+  function _shareTrapTab(event) {
+    if (event.key !== 'Tab') return;
+    const overlay = document.getElementById('share-modal');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    const items = Array.from(overlay.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])'))
+      .filter((n) => !n.disabled && n.offsetParent !== null);
+    if (!items.length) return;
+    const firstItem = items[0];
+    const lastItem = items[items.length - 1];
+    const inside = overlay.contains(document.activeElement);
+    if (event.shiftKey && (!inside || document.activeElement === firstItem)) {
+      event.preventDefault();
+      lastItem.focus();
+    } else if (!event.shiftKey && (!inside || document.activeElement === lastItem)) {
+      event.preventDefault();
+      firstItem.focus();
+    }
+  }
+
+  async function downloadShareCard() {
+    const canvas = document.getElementById('share-canvas');
+    if (!canvas) return;
+    const gen = _shareGen;
+    if (!_shareDone || !(await _shareDone) || gen !== _shareGen) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cashpilotclub-card.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+
+  document.addEventListener('change', (event) => {
+    const el = event.target;
+    if (el && el.name === 'share-mode') renderShareCard();
+  });
+  document.addEventListener('cp-modal-closed', (event) => {
+    if (event.target && event.target.id === 'share-modal') _shareClosed();
+  });
+  document.addEventListener('keydown', _shareTrapTab);
 
   async function loadDashboardStats() {
     try {
@@ -1641,8 +2262,8 @@ const CP = (() => {
         case 'payout': {
           const coA = cashoutFor(a, breakdownMap[a.slug]);
           const coB = cashoutFor(b, breakdownMap[b.slug]);
-          const balA = (breakdownMap[a.slug] && breakdownMap[a.slug].balance) || a.balance || 0;
-          const balB = (breakdownMap[b.slug] && breakdownMap[b.slug].balance) || b.balance || 0;
+          const balA = coA.projection_balance ?? breakdownMap[a.slug]?.balance ?? a.balance ?? 0;
+          const balB = coB.projection_balance ?? breakdownMap[b.slug]?.balance ?? b.balance ?? 0;
           // Sorting by "closest to payout" needs the same like-for-like ratio;
           // otherwise a USD balance over a token minimum sorts nonsensically.
           va = coA.min_amount_comparable > 0 ? (balA / coA.min_amount_comparable) : -1;
@@ -2932,9 +3553,10 @@ const CP = (() => {
     // whether a rate was available. Recomputing it here is what let the two
     // disagree.
     const eligible = co.eligible === true;
-    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (balance / minAmount) * 100) : 0;
+    const progressBalance = co.projection_balance ?? balance;
+    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
     const progressBar = comparable && minAmount > 0 ? `
-      <div class="payout-progress" title="${formatCurrency(balance, currency)} / ${formatCurrency(minAmount, currency)}">
+      <div class="payout-progress" title="${formatCurrency(progressBalance, currency)} / ${formatCurrency(minAmount, currency)}">
         <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
       </div>
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
@@ -3590,8 +4212,9 @@ const CP = (() => {
         ? `<span class="claim-state ${stateClass}">${t('app.claim.eligible')}</span>`
         : `<span class="claim-state ${stateClass}">${t('app.claim.below')}</span>`;
 
-      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (svc.balance / minAmount) * 100) : 0;
-      const remaining = comparable ? Math.max(0, minAmount - svc.balance) : 0;
+      const progressBalance = co.projection_balance ?? svc.balance;
+      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
+      const remaining = comparable ? Math.max(0, minAmount - progressBalance) : 0;
       // An exclusive minimum is shown in the service's own unit, so the claim
       // figures beside it stay in that unit too: a converted balance next to an
       // unconverted minimum compares two currencies.
@@ -3603,7 +4226,7 @@ const CP = (() => {
       const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
         <div class="claim-progress">
           <div class="claim-figures">
-            <span>${t('app.claim.balance_html', { amount: claimAmount(svc.balance) })}</span>
+            <span>${t('app.claim.balance_html', { amount: claimAmount(progressBalance) })}</span>
             <span>${t('app.claim.minimum_html', { amount: minimumLabel })}</span>
           </div>
           ${co.min_amount_exclusive && !eligible && remaining === 0 ? '' : `<div class="payout-progress payout-progress-lg">
@@ -5112,29 +5735,26 @@ const CP = (() => {
     // priority first (1 first, the services that pay the project best), then
     // the rest by category and name. Priority first matches the API, the
     // wizard, the README and Desktop. The tail sorts by category like Desktop,
-    // but compares names without case, so "io.net" sorts among the i's.
+    // with the same locale-independent name key as catalog.catalog_order_key.
     const rank = x => (Number.isInteger(x.priority) ? x.priority : Infinity);
+    const nameKey = x => String(x.name).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
     const byPriority = (x, y) => (rank(x) - rank(y))
-      || String(x.category).localeCompare(String(y.category))
-      || String(x.name).toLowerCase().localeCompare(String(y.name).toLowerCase());
+      || compare(x.category, y.category)
+      || compare(nameKey(x), nameKey(y));
     const running = filtered.filter(x => x.deployed).sort(byPriority);
     const rest = filtered.filter(x => !x.deployed).sort(byPriority);
     const group = (label, rows) => rows.length
-      ? `<tbody class="cat-group"><tr class="cat-group-row"><th colspan="7" scope="colgroup">${label} <span class="count">${rows.length}</span></th></tr>${rows.map(renderCatalogCard).join('')}</tbody>`
+      ? `<tbody class="cat-group"><tr class="cat-group-row"><th colspan="6" scope="colgroup">${label} <span class="count">${rows.length}</span></th></tr>${rows.map(renderCatalogCard).join('')}</tbody>`
       : '';
     container.innerHTML = `
       <table class="catalog-table">
         <thead><tr>
           <th scope="col">${t('app.cat.col.service')}</th><th scope="col" class="cat-col-kind">${t('app.cat.col.kind')}</th><th scope="col" class="cat-col-plat">${t('app.cat.col.runs_on')}</th>
-          <th scope="col" class="num">${t('app.cat.col.estimate')}</th><th scope="col" class="cat-col-grade">${t('app.cat.col.grade')}</th><th scope="col" class="cat-col-needs">${t('app.cat.col.needs')}</th><th scope="col"><span class="sr-only">${t('app.cat.col.action')}</span></th>
+          <th scope="col" class="cat-col-grade">${t('app.cat.col.grade')}</th><th scope="col" class="cat-col-needs">${t('app.cat.col.needs')}</th><th scope="col"><span class="sr-only">${t('app.cat.col.action')}</span></th>
         </tr></thead>
         ${group(t('app.cat.running'), running)}${group(t('app.cat.not_running'), rest)}
       </table>`;
-  }
-
-  // A catalog estimate is in whole dollars; a bound under a dollar keeps its cents.
-  function estimateAmount(usd) {
-    return formatCurrency(usd, 'USD', 'whole');
   }
 
   function isThirdPartyImage(svc) {
@@ -5184,9 +5804,6 @@ const CP = (() => {
   }
 
   function renderCatalogCard(svc) {
-    const earning = svc.earnings
-      ? t('app.cat.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: escapeHtml(svc.earnings.per || t('app.cat.month')) })
-      : t('app.cat.varies');
     const isDeployed = svc.deployed || false;
     const broken = svc.status === 'broken';
 
@@ -5247,7 +5864,6 @@ const CP = (() => {
       </td>
       <td class="cat-kind">${escapeHtml(categoryLabel(svc.category, true))}</td>
       <td class="cat-plat">${platforms || `<span class="muted">${t('app.cat.none_listed')}</span>`}</td>
-      <td class="num cat-est">${escapeHtml(earning)}</td>
       <td class="cat-grade">${(svc.rating_result && svc.rating_result.rated)
         ? `<a class="grade-link" href="https://geiserx.github.io/CashPilot/ratings/#${encodeURIComponent(svc.slug || '')}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('app.cat.grade_label', { name: svc.name, grade: svc.rating_result.grade }))}">${gradeBadge(svc.rating_result)}</a>`
         : gradeBadge(svc.rating_result)}</td>
@@ -5339,6 +5955,7 @@ const CP = (() => {
       // created by the line above. Not awaited, so a slow earnings query never
       // holds up the rest of the modal.
       loadPayoutProgress();
+      loadDailyRewardCard(svc);
       loadDeployRisk();
       loadRouteChoices(svc.slug, body);
       loadDeviceRenames(slug);
@@ -5543,15 +6160,7 @@ const CP = (() => {
     }
   }
 
-  function detailEstimate(svc) {
-    return svc.earnings
-      ? t('app.detail.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: svc.earnings.per || t('app.cat.month') })
-      : t('app.detail.varies');
-  }
-
   function renderServiceDetail(svc, workers) {
-    const earning = detailEstimate(svc);
-
     const isDeployed = svc.deployed || false;
     const signupUrl = svc.referral && svc.referral.signup_url
       ? svc.referral.signup_url
@@ -5569,6 +6178,12 @@ const CP = (() => {
       <h4 class="sd-h">${t('app.detail.payout_progress')}</h4>
       <div id="payout-progress-body"></div>
     </div>
+    <!-- The daily reward (docs/daily-rewards.md): filled by loadDailyRewardCard,
+         hidden for a service the catalog lists no reward for. -->
+    <div id="daily-reward-card" class="sd-block" style="display:none;">
+      <h4 class="sd-h">${t('claims.detail.title')}</h4>
+      <div id="daily-reward-body"></div>
+    </div>
     <!-- What running this actually does with the machine and the connection.
          Filled by loadDeployRisk once the modal exists. This belongs at the
          deploy step rather than in a FAQ nobody opens, which is what the
@@ -5581,10 +6196,6 @@ const CP = (() => {
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.category')}</div>
         <div class="detail-value">${escapeHtml(categoryLabel(svc.category))}</div>
-      </div>
-      <div class="detail-item">
-        <div class="detail-label">${t('app.detail.estimated')}</div>
-        <div class="detail-value num" id="sd-estimate">${earning}</div>
       </div>
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.payout')}</div>
@@ -6626,6 +7237,25 @@ const CP = (() => {
       pick();
     }, { rootMargin: '-120px 0px -55% 0px' });
     links.forEach(a => { const el = document.getElementById(a.dataset.idx); if (el) watch.observe(el); });
+  }
+
+  // "Invite a friend" (Settings, About): the plain download page, through the
+  // system share sheet where the browser has one, else copied. No code, no
+  // reward and no tracking parameter go with it, and nothing is sent anywhere
+  // by CashPilotClub. A closed share sheet is the user's answer, not an error.
+  const INVITE_URL = 'https://cashpilot.club/download/';
+
+  async function inviteFriend() {
+    const data = { title: 'CashPilotClub', text: t('settings.share.invite_message'), url: INVITE_URL };
+    if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    await copyText(INVITE_URL);
   }
 
   // A Copy button next to a block of code copies that block. The button carries
@@ -8830,7 +9460,7 @@ const CP = (() => {
       // same red count as a broken one.
       // Reminders are advice too, until a date reaches its last safe day. A stale
       // collection is never advice.
-      if (!stale && counted.length && counted.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'd0' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
+      if (!stale && counted.length && counted.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.category !== 'claim' && a.stage !== 'd0' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
         badge.style.background = 'var(--text-muted)';
       }
       // A payout is a question, not a fault. Rendering it with the warning
@@ -8873,6 +9503,8 @@ const CP = (() => {
         const isReminder = a.kind === 'reminder';
         const isDeadline = isReminder && a.category === 'deadline';
         const isTaxExport = isReminder && a.category === 'tax_export';
+        // Auto-claim stopped and waits for the owner (claims_router.bell): not advice, a stop.
+        const isClaimPause = isReminder && a.category === 'claim';
         const deadlineWarning = isDeadline && (a.stage === 'd0' || a.stage === 'closing' || a.stage === 'overdue');
         // The collector category supplies the message and icon. The shared
         // reduction supplies the action for the winning collector problem.
@@ -8885,6 +9517,7 @@ const CP = (() => {
         const isWaiting = isImageUpdate && category === 'notice';
         const icon = isReminder ? REMINDER_ICON : isPayout ? PAYOUT_ICON : isWaiting ? NOTICE_ICON : (isNotice || isTransient) ? NOTICE_ICON : WARNING_ICON;
         const suffix = isDeadline ? t('app.bell.s.deadline')
+          : isClaimPause ? t('claims.bell.needs_you')
           : isTaxExport ? t('app.bell.s.taxes')
           : isPayout ? t('app.bell.s.payout')
           : isActivity ? (a.kind === 'activity_spike' ? t('app.bell.s.unusual_hour') : t('app.bell.s.network'))
@@ -8903,7 +9536,7 @@ const CP = (() => {
           : isTransient ? t('app.bell.s.transient')
           : isShape ? t('app.bell.s.shape')
           : '';
-        const muted = isNotice || isTransient || isWaiting || (isReminder && !deadlineWarning);
+        const muted = isNotice || isTransient || isWaiting || (isReminder && !deadlineWarning && !isClaimPause);
         // The deadline line reads as on Money waiting: what, by when, and why a day early.
         const msg = isDeadline ? [a.error, obligationWhen(a), obligationCloses(a)].filter(Boolean).join(' · ') : a.error;
         const collectorAction = isCollectorProblem(a) ? attention.get(a.platform)?.action : null;
@@ -8925,6 +9558,7 @@ const CP = (() => {
           </div>
           ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
+           ${isClaimPause ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/#daily-rewards">${t('app.es.open_dashboard')}</a>` : ''}
           ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
           ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
@@ -9196,6 +9830,7 @@ const CP = (() => {
 
   return {
     api,
+    loadTopbarEarnings,
     partitionFiatCodes,
     checkForUpdate,
     toast,
@@ -9203,6 +9838,8 @@ const CP = (() => {
     closeModal,
     closeAllModals,
     loadEarningsChart,
+    openShareCard,
+    downloadShareCard,
     loadUsagePanel,
     setUsageDays,
     restartService,
@@ -9216,6 +9853,7 @@ const CP = (() => {
     toggleLogWrap,
     deployService,
     copyText,
+    inviteFriend,
     toggleWizardService,
     wizardNext,
     wizardPrev,
@@ -9295,10 +9933,17 @@ const CP = (() => {
     loadDeployRisk,
     confirmPayout,
     rejectPayout,
+    starPromptDone,
     obligationDone,
     obligationSnooze,
     obligationMute,
     obligationUnmute,
+    claimRewardOpen,
+    claimRewardCall,
+    claimRewardCheck,
+    claimRewardMark,
+    claimRewardResume,
+    claimRewardAuto,
     taxReminderDone,
     saveNotifications,
     notifyPreset,

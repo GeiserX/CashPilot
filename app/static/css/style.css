@@ -1523,6 +1523,8 @@ img { max-width: 100%; }
   font-style: italic;
   border-bottom: 1px dotted var(--border-color);
   cursor: help;
+  /* The product name is the longest word here; let it break in a narrow column. */
+  overflow-wrap: anywhere;
 }
 
 /* Irreplaceable state (CashPilot-e8u). The catalog's own wording is the
@@ -1566,6 +1568,11 @@ img { max-width: 100%; }
 .onboarding-provider-code { font-size: var(--fs-1); color: var(--text-muted); margin-top: 2px; }
 .onboarding-provider-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .onboarding-providers-note { margin-bottom: 16px; }
+/* First-run onboarding: the optional alerts card on the last step. */
+.onboarding-alerts { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius); }
+.onboarding-alerts-title { font-size: var(--fs-3); font-weight: 600; color: var(--text-primary); margin: 0 0 6px; }
+.onboarding-ntfy-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
+.onboarding-ntfy-line code { font-family: var(--font-mono); font-size: var(--fs-2); word-break: break-all; user-select: all; }
 
 /* ================================================================
    Console components
@@ -1661,6 +1668,12 @@ section { margin-bottom: 28px; }
 .inline-note { font-size: var(--fs-2); padding: 4px 0 4px 10px; border-left: 2px solid var(--border-strong); margin: 0 0 16px; color: var(--text-secondary); }
 .inline-note-warn { border-left-color: var(--warning); }
 .inline-note-fail { border-left-color: var(--error); color: var(--text-primary); }
+/* The one-time star note: a quiet line, never a banner or a modal. */
+.star-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-left-color: var(--accent-secondary); }
+.star-note[hidden] { display: none; }
+.star-note a { color: var(--accent-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.star-note-close { margin-left: auto; border: 0; background: transparent; color: var(--text-secondary); font-size: var(--fs-4); line-height: 1; cursor: pointer; padding: 0 4px; }
+.star-note-close:hover { color: var(--text-primary); }
 
 /* ----- Figures strip -----
    One row of figures between hairlines. On the dashboard the balance leads at
@@ -1794,6 +1807,26 @@ section { margin-bottom: 28px; }
   .mw-overflow[open] > summary { background: var(--bg-hover); border-color: var(--border-strong); }
 }
 .money-waiting .attn-foot .btn-link { padding: 0 2px; }
+
+/* ----- Daily rewards (the Money waiting rows, docs/daily-rewards.md) ----- */
+.daily-rewards { margin-top: 16px; }
+.claim-row.attn-ok { border-left-color: var(--success); }
+.claim-row.attn-ok .attn-tag { color: var(--success); }
+.claim-asked { color: var(--text-secondary); }
+.claim-auto { font-size: var(--fs-2); color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.claim-clause { display: block; flex: 1 0 100%; padding: 2px 0 2px 10px; border-left: 1px solid var(--border-light); color: var(--text-primary); font-style: italic; overflow-wrap: anywhere; }
+.claim-terms { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.claim-terms:hover { color: var(--text-primary); }
+#daily-reward-body > p { margin: 0 0 8px; }
+.claim-auto { margin-top: 10px; }
+.claim-switch { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; cursor: pointer; }
+.claim-switch input:disabled { cursor: not-allowed; }
+.claim-auto-state { font-size: var(--fs-2); color: var(--text-secondary); margin: 6px 0 0; }
+.claim-log-h { margin-top: 14px; margin-bottom: 4px; }
+.claim-log { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+.claim-log th, .claim-log td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border-color); }
+.claim-log th { color: var(--text-muted); font-weight: 600; }
+.claim-log td:first-child { font-family: var(--font-mono); white-space: nowrap; }
 
 /* ----- Settings > Notifications (one self-contained block, laid out by its own width) ----- */
 .nt { container: nt / inline-size; }
@@ -2109,7 +2142,6 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .catalog-table .cat-kind, .catalog-table .cat-plat, .catalog-table .cat-needs { color: var(--text-secondary); font-size: var(--fs-2); }
 .catalog-table .cat-plat { max-width: 220px; }
 .catalog-table .num, .catalog-table th.num { text-align: right; }
-.catalog-table .cat-est { font-family: var(--font-mono); font-size: var(--fs-2); white-space: nowrap; }
 .catalog-table .cat-act { text-align: right; width: 1%; white-space: nowrap; padding-right: 0; }
 .catalog-table .cat-act-code { display: block; margin-top: 4px; white-space: normal; }
 .catalog-table .cat-act-code .btn { white-space: normal; line-height: 1.2; }
@@ -2213,6 +2245,17 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .flag { font-size: var(--fs-1); margin-left: 8px; padding: 0 4px; border: 1px solid var(--border-light); border-radius: 2px; color: var(--text-secondary); font-weight: 400; }
 .flag-warn { color: var(--warning); border-color: var(--warning); }
 .flag-fail { color: var(--error); border-color: var(--error); font-weight: 600; }
+.flag-ok { color: var(--success); border-color: var(--success); }
+/* IP quality per egress (ip_quality.js): the badge keeps its words on one line. */
+.flag.ipq { white-space: nowrap; cursor: help; }
+.fleet-table .w-egress { margin-top: 2px; }
+.fleet-table .w-egress .flag { margin-left: 4px; }
+.ipq-modes { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.ipq-mode { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.ipq-mode input { margin-top: 3px; }
+.ipq-lists, .ipq-sources { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
+.ipq-source { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border-light); }
+.ipq-source .form-input { width: 100%; max-width: 40ch; }
 .flag-link { font-size: var(--fs-1); margin-left: 6px; }
 .ctr-list { display: flex; flex-wrap: wrap; gap: 3px 14px; max-width: 520px; }
 /* A chip is inline text, not a flex row, so a long slug wraps like a word,
@@ -2400,6 +2443,14 @@ body.gate { display: flex; flex-direction: column; }
 
 /* Modals: three widths, picked by what the modal holds. */
 .modal-sm { max-width: 440px; }
+/* Share card modal: the 1200x630 canvas shown at the modal's width. */
+.share-body { display: flex; flex-direction: column; gap: 10px; }
+.share-intro, .share-note { margin: 0; font-size: var(--fs-2); color: var(--text-secondary); line-height: 1.45; }
+.share-error { color: var(--warning); }
+.share-canvas { width: 100%; height: auto; aspect-ratio: 1200 / 630; border: 1px solid var(--border-color); }
+.share-modes { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-2); }
+.share-modes label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.share-actions { display: flex; justify-content: flex-end; }
 .modal-md { max-width: 700px; }
 .modal-lg { max-width: 860px; }
 .modal-xl { width: 96%; max-width: 1600px; }
@@ -2498,9 +2549,9 @@ body.gate { display: flex; flex-direction: column; }
 /* ----- Responsive ----- */
 @media (max-width: 1100px) {
   .dash-split { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  /* Just above 768 px all seven catalog columns still show; headers and the
-     estimate wrap so the table fits instead of scrolling in 713 px. */
-  .catalog-table thead th, .catalog-table .cat-est { white-space: normal; }
+  /* Just above 768 px all six catalog columns still show; headers wrap so
+     the table fits instead of scrolling in 713 px. */
+  .catalog-table thead th { white-space: normal; }
   /* The Grade column took the slack: Manage and Add now stack in this range
      too, or a wide fallback font pushes the table past 713 px at 769. */
   .catalog-table .cat-act { white-space: normal; }
@@ -2625,18 +2676,17 @@ body.gate { display: flex; flex-direction: column; }
   /* Headers hide by class with their cells, so a new column cannot shift them. */
   .catalog-table .cat-plat, .catalog-table .cat-needs, .catalog-table .cat-kind,
   .catalog-table .cat-col-plat, .catalog-table .cat-col-needs, .catalog-table .cat-col-kind { display: none; }
-  .catalog-table .cat-est { white-space: normal; }
   /* 320 px: the five filters wrap and long service words break, instead of
      pushing the page sideways. */
   .filter-tabs { flex-wrap: wrap; }
   .catalog-table .cat-svc { overflow-wrap: anywhere; }
   /* Add and Details stack rather than widen the table. */
   .catalog-table .cat-act { white-space: normal; }
-  /* Four columns at 320 px with the Grade column: tighter cell padding keeps
+  /* Three columns at 320 px with the Grade column: tighter cell padding keeps
      them inside the window with a wide fallback font. */
   .catalog-table thead th, .catalog-table td { padding-left: 6px; padding-right: 6px; }
   .catalog-table th:first-child, .catalog-table td:first-child { padding-left: 0; }
-  /* Headers wrap too ("Est. per / month"). */
+  /* Headers wrap too. */
   .catalog-table thead th { white-space: normal; }
   /* Narrower box columns in the placement grid, so eight boxes still fit 320 px. */
   .placement-table td { padding-left: 3px; padding-right: 3px; }
@@ -2688,6 +2738,11 @@ body.gate { display: flex; flex-direction: column; }
 @media (max-width: 400px) {
   .topnav { flex-wrap: wrap; height: auto; overflow-x: visible; }
   .topnav .sidebar-link { height: 32px; padding: 0 2px; }
+}
+/* Under 360 px the name and the top bar buttons no longer fit on one row, so
+   the brand shows the mark alone. The link keeps its aria-label. */
+@media (max-width: 359px) {
+  .topbar-brand span { display: none; }
 }
 
 /* ----- Classic night -----
@@ -2975,9 +3030,14 @@ body.gate { display: flex; flex-direction: column; }
 /* Code with a copy button that never sits on the text */
 .codebox { display: flex; align-items: flex-start; gap: 8px; background: var(--bg-input); border: 1px solid var(--border-color);
   margin: 6px 0 8px; max-width: 800px; padding: 6px 6px 6px 12px; }
+/* break-spaces, not pre-wrap: pre-wrap lets a space at the end of a wrapped
+   line hang past the box, and a long snippet (the README badge) wraps at one. */
 .codebox pre { flex: 1 1 auto; min-width: 0; margin: 0; padding: 3px 0; font-size: var(--fs-2); line-height: 1.5; color: var(--text-primary);
-  white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: none; }
+  white-space: break-spaces; overflow-wrap: anywhere; background: none; border: none; }
 .codebox .btn { flex: none; }
+.s-share { border-top: 1px solid var(--border-color); padding-top: 12px; }
+.s-share .sub-h + .s-sum { margin-bottom: 4px; }
+.s-share .codebox + .sub-h { margin-top: 14px; }
 
 /* Tables inside cards */
 .s-table { width: 100%; border-collapse: collapse; }

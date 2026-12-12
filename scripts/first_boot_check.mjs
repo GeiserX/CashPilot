@@ -9,15 +9,11 @@
 // Exists because this path was broken in v1.10.1 and no test noticed: every
 // other test creates its owner by calling database.create_user directly, so
 // the actual install flow was never once exercised.
-// Can a brand-new user actually install CashPilot?
-//
-// Nothing in the suite answered this. Every test creates its owner by calling
-// database.create_user directly, so the real first-boot path — land on
-// /onboarding, fill the form, click Create Account — had never once been
-// exercised. It 403s, because that page never asked for the setup token the
-// backend requires.
-const [, , base, token] = process.argv;
-const t = await (await fetch('http://127.0.0.1:9222/json/new?about:blank', {method: 'PUT'})).json();
+import {readFileSync} from 'node:fs';
+const [, , base, input] = process.argv;
+const token = input === '-' ? readFileSync(0, 'utf8').trim() : input;
+if (!token) throw new Error('The fresh UI did not supply a setup token');
+const t = await (await fetch(`http://127.0.0.1:${process.env.CHROME_DEBUG_PORT || 9222}/json/new?about:blank`, {method: 'PUT'})).json();
 const ws = new WebSocket(t.webSocketDebuggerUrl);
 let id = 0; const pend = new Map(); const errors = [], violations = [];
 const send = (m, p = {}) => new Promise(r => {pend.set(++id, r); ws.send(JSON.stringify({id, method: m, params: p}));});
@@ -44,30 +40,50 @@ console.log('landed on           :', JSON.stringify(landed));
 
 // Walk the wizard the way a person does, then submit with the real token.
 const result = await ev(`(async () => {
-  if (typeof goToStep === 'function') goToStep(2);
-  await new Promise(r => setTimeout(r, 400));
+  document.querySelector('[data-action="goToStep"][data-a1="2"]').click();
+  if (!document.querySelector('#step-2.active')) throw new Error('Owner form did not open');
   const set = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v; } };
-  set('username', 'sergio');
+  set('username', 'browser-owner');
   set('password', 'A-real-passphrase-123');
   set('password_confirm', 'A-real-passphrase-123');
   set('setup_token', ${JSON.stringify(token)});
-  document.getElementById('register-form').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}));
-  await new Promise(r => setTimeout(r, 2500));
+  document.getElementById('submit-btn').click();
+  for (let i = 0; i < 150 && !document.querySelector('#step-3.active, #reg-error.visible'); i++) {
+    await new Promise(r => setTimeout(r, 100));
+  }
   const err = document.getElementById('reg-error');
   return JSON.stringify({
     errorShown: err && err.classList.contains('visible') ? err.textContent.trim() : null,
-    step3Visible: !!document.querySelector('#step-3.active, [id="step-3"].active'),
+    step3Visible: !!document.querySelector('#step-3.active'),
   });
 })()`);
 console.log('after Create Account:', JSON.stringify(result));
 
+// Registration must leave the new owner signed in for the alerts card.
+const alerts = await ev(`(async () => {
+  document.querySelector('#step-3 [data-action="goToStep"][data-a1="4"]').click();
+  const status = document.getElementById('onboarding-alerts-status');
+  for (let i = 0; i < 100 && !status.textContent.trim(); i++) {
+    await new Promise(r => setTimeout(r, 100));
+  }
+  document.querySelector('#onboarding-alerts [data-action="makeNtfyTopic"]').click();
+  const line = document.getElementById('onboarding-ntfy-env').textContent;
+  return JSON.stringify({
+    visible: !!document.querySelector('#step-4.active #onboarding-alerts'),
+    channelsLoaded: !!status.textContent.trim(),
+    topicGenerated: line.startsWith('CASHPILOT_NTFY_URL=https://ntfy.sh/cashpilotclub-'),
+  });
+})()`);
+console.log('optional alerts     :', JSON.stringify(alerts));
+
 // The real proof: does the account now exist? Ask the server, not the page.
 const after = await fetch(base + '/login', {redirect: 'manual'});
-const stillOnboarding = after.status === 303 && (after.headers.get('location') || '').includes('onboarding');
-console.log('server says users ex.:', !stillOnboarding);
+const hasOwner = after.status === 200;
+console.log('login returned 200  :', hasOwner);
 console.log('csp violations      :', violations.length ? violations : 'none');
 console.log('js errors           :', errors.length ? errors : 'none');
 
-const ok = landed.hasTokenField && !result.errorShown && !stillOnboarding && !violations.length && !errors.length;
+const ok = landed.hasTokenField && result.step3Visible && !result.errorShown && hasOwner
+  && alerts.visible && alerts.channelsLoaded && alerts.topicGenerated && !violations.length && !errors.length;
 console.log(ok ? '\nRESULT: PASS — a new user can install' : '\nRESULT: FAIL');
 process.exit(ok ? 0 : 1);

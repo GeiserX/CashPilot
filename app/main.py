@@ -58,6 +58,7 @@ from app import (
     database,
     disclosure,
     drift,
+    earning_accounts,
     egress,
     enrollment,
     exchange_rates,
@@ -68,6 +69,7 @@ from app import (
     i18n,
     image_updates,
     income_export,
+    ip_quality,
     ipgeo,
     lan_isolation,
     layers_ui,
@@ -174,6 +176,48 @@ def _spawn(coro) -> asyncio.Task:
 
     task.add_done_callback(_on_done)
     return task
+
+
+def _queue_ip_quality(ip: str | None) -> None:
+    """Start a background quality lookup for an egress address the UI has just learned.
+
+    Nothing is sent unless IP checks are known to be ``online``: in ``off`` and
+    ``local``, and before the UI has read its config once since start, no
+    address leaves the UI, not even to ``CASHPILOT_IP_REPUTATION_URL``. A page
+    load, a Settings save or the hourly IP checks job (first run 2 min 15 s
+    after start) reads it; until then a heartbeat queues nothing, and a later
+    one queues the address again. Nothing happens either
+    for a private address, for one with a cached verdict, or for one already
+    being looked up. Never blocks and never raises: the page reads the cache.
+    """
+    try:
+        if ip_quality.online() is not True:
+            return
+        addr = ipgeo.claim_lookup(egress.public_ip(ip))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Could not queue an IP quality lookup: %s", type(exc).__name__)
+        return
+    if addr:
+        _spawn(ipgeo.classify_ip_in_thread(addr, require_online=True))
+    # The per-egress score's own sources (app/ip_quality.py).
+    ip_quality.queue(ip)
+
+
+_custom_rep_sem: asyncio.Semaphore | None = None
+
+
+async def _run_custom_reputation_batch(addrs: list[str]) -> None:
+    """Run claimed custom-URL reputation lookups with bounded concurrency off the request path."""
+    global _custom_rep_sem
+    if _custom_rep_sem is None:
+        _custom_rep_sem = asyncio.Semaphore(4)
+    sem = _custom_rep_sem
+
+    async def _one(addr: str) -> None:
+        async with sem:
+            await ipgeo.classify_ip_in_thread(addr, require_online=True)
+
+    await asyncio.gather(*(_one(a) for a in addrs), return_exceptions=True)
 
 
 # Login rate limiting moved to app.login_rate_limit (bead sux) — it was the last
@@ -669,7 +713,7 @@ async def _container_down_check(statuses: list[dict[str, Any]], account_disabled
             elif slug in down and slug not in stopped_here:
                 continue
             elif slug in stopped_here:
-                cause = "was stopped or removed from CashPilot"
+                cause = "was stopped or removed from CashPilotClub"
             elif slug in listed:
                 cause = "is running again"
             else:
@@ -1725,7 +1769,10 @@ async def _push_alert(
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
-        if undeduped:
+        # A row that carries push_pending (database.PUSH_PENDING_KINDS) and
+        # survived still retries: record_alert hands its id back.
+        retries = undeduped or kind in database.PUSH_PENDING_KINDS
+        if retries:
             logger.warning(
                 "No notification target accepted the %s alert for %s — will retry on the next cycle",
                 kind,
@@ -1739,12 +1786,14 @@ async def _push_alert(
                 kind,
                 subject,
             )
-        return not undeduped
+        return not retries
     return True
 
 
 @i18n.owner_text
-async def _detect_payout(result: Any, *, account: database.PayoutAccount | None = None) -> dict[str, str] | None:
+async def _detect_payout(
+    result: Any, *, account: database.PayoutAccount | None = None, previous: float | None | Literal["lookup"] = "lookup"
+) -> dict[str, str] | None:
     """Notice a balance drop that looks like a cashout, and ask.
 
     Never records income on its own. A balance also falls for a provider
@@ -1761,10 +1810,13 @@ async def _detect_payout(result: Any, *, account: database.PayoutAccount | None 
     try:
         # Another currency means the user switched coins: no drop to compare.
         # A balance read before the account changed belongs to its old tier.
-        if account_key := catalog.payout_account_key(result.platform):
-            previous = await database.get_latest_balance(result.platform, result.currency, account_key=account_key)
-        else:
-            previous = await database.get_latest_balance(result.platform, result.currency)
+        # Collection supplies the pre-write snapshot, including explicit
+        # None for the very first reading. Direct callers still look it up.
+        if previous == "lookup":
+            if account_key := catalog.payout_account_key(result.platform):
+                previous = await database.get_latest_balance(result.platform, result.currency, account_key=account_key)
+            else:
+                previous = await database.get_latest_balance(result.platform, result.currency)
         if previous is None:
             return None
         try:
@@ -2513,7 +2565,7 @@ async def _run_collection() -> None:
                 config = await database.get_config() or {}
                 if not isinstance(config, dict):
                     config = {}
-                from app.collectors import _close_stale, make_collectors
+                from app.collectors import _close_stale, account_setting, make_collectors
 
                 collectors = make_collectors(deployments, config)
                 await _close_stale()
@@ -2525,8 +2577,12 @@ async def _run_collection() -> None:
                 # Platforms whose collector was asked to check deployed device ids.
                 device_checked: set[str] = set()
                 payout_accounts: dict[str, database.PayoutAccount] = {}
+                streams: dict[str, str | None] = {}
                 for c in collectors:
                     slug = getattr(c, "platform", "")
+                    if setting := account_setting(slug, config):
+                        streams[slug] = await database.collector_account(slug, setting, config.get(setting, ""))
+                        c.account_id = streams[slug]
                     if account_key := catalog.payout_account_key(slug):
                         account = await database.payout_account(account_key)
                         if account and account.value == config.get(account_key):
@@ -2563,6 +2619,15 @@ async def _run_collection() -> None:
                 balance_reads: dict[str, datetime] = {}
                 disabled_now: dict[str, datetime] = {}
                 unlinked_ok: set[str] = set()
+
+                def keep_unverified_alerts(platform: str) -> None:
+                    # A stale sample proves neither a recovery nor a new failure.
+                    alerts.extend(
+                        a
+                        for a in _collector_alerts
+                        if a.get("platform") == platform and a.get("kind") in ("collector", "notice")
+                    )
+
                 for result in results:
                     if isinstance(result, Exception):
                         # Redacted BEFORE it is logged. A collector exception is
@@ -2570,6 +2635,10 @@ async def _run_collection() -> None:
                         # which for several providers IS the live credential.
                         logger.warning("Collector raised exception: %s", notify.redact(str(result)))
                         success = False
+                        continue
+                    stream = streams.get(result.platform)
+                    if result.platform in streams and stream is None:
+                        keep_unverified_alerts(result.platform)
                         continue
                     account = payout_accounts.get(result.platform)
                     if (account_key := catalog.payout_account_key(result.platform)) and (
@@ -2582,6 +2651,7 @@ async def _run_collection() -> None:
                             "Skipped the %s reading: its account setting is missing or changed since collection started",
                             result.platform,
                         )
+                        keep_unverified_alerts(result.platform)
                         continue
                     account_args = {"account": account} if account is not None else {}
                     if result.error:
@@ -2634,9 +2704,55 @@ async def _run_collection() -> None:
                                 )
                             )
                     else:
+                        earned = None
+                        previous = None
+                        if getattr(result, "nodes", None) is not None:
+                            # Read node by node (issue #488): the balance is every
+                            # known node's unsettled amount, and it falls by itself
+                            # each time a node settles, so it is never asked about
+                            # as a payout. The running total carries the earnings.
+                            totals = await database.record_node_figures(result.platform, result.nodes, result.currency)
+                            result.balance = totals["balance"]
+                            earned = totals["earned"]
+                        else:
+                            # Compare against the last reading BEFORE writing the new
+                            # one: a payout is only visible as the step between two
+                            # snapshots.
+                            try:
+                                previous = await database.get_latest_balance(
+                                    result.platform,
+                                    result.currency,
+                                    account_id=stream,
+                                    account_key=catalog.payout_account_key(result.platform),
+                                )
+                            except Exception as exc:
+                                logger.warning("Could not check previous balance for %s: %s", result.platform, exc)
+                        accepted = await database.upsert_earnings(
+                            platform=result.platform,
+                            balance=result.balance,
+                            currency=result.currency,
+                            # Snapshot the rate now. to_usd(1.0, cur) is the cur -> USD
+                            # rate (1.0 for USD, None if unknown); rates are only cached
+                            # live, so this is the only chance to record what this reading
+                            # was actually worth.
+                            fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
+                            earned=earned,
+                            payout_address=getattr(result, "payout_address", None),
+                            date=getattr(result, "observed_on", None),
+                            **({"account_id": stream, "collector": True} if stream else {}),
+                            **account_args,
+                        )
+                        if accepted is False:
+                            logger.info("Discarded %s reading after account change", result.platform)
+                            keep_unverified_alerts(result.platform)
+                            continue
+                        if getattr(result, "nodes", None) is None:
+                            payout_alert = await _detect_payout(result, previous=previous, **account_args)
+                            if payout_alert:
+                                alerts.append(payout_alert)
                         # A caveat on a SUCCESSFUL reading. It is shown, because the
                         # figure is partial and the user should know, but it is not
-                        # a failure: the balance below is stored exactly as any other.
+                        # a failure: the reading has already been stored.
                         platform_retrying = retrying.get(result.platform, set())
                         if unlinked := _unlinked_devices_warning(result, platform_retrying):
                             result.warning = f"{result.warning} {unlinked}" if result.warning else unlinked
@@ -2693,36 +2809,6 @@ async def _run_collection() -> None:
                             # the stored row so the NEXT warning pushes again rather
                             # than being deduped into silence forever.
                             await database.clear_alerts("notice", result.platform)
-                        earned = None
-                        if getattr(result, "nodes", None) is not None:
-                            # Read node by node (issue #488): the balance is every
-                            # known node's unsettled amount, and it falls by itself
-                            # each time a node settles, so it is never asked about
-                            # as a payout. The running total carries the earnings.
-                            totals = await database.record_node_figures(result.platform, result.nodes, result.currency)
-                            result.balance = totals["balance"]
-                            earned = totals["earned"]
-                        else:
-                            # Compare against the last reading BEFORE writing the new
-                            # one: a payout is only visible as the step between two
-                            # snapshots.
-                            payout_alert = await _detect_payout(result, **account_args)
-                            if payout_alert:
-                                alerts.append(payout_alert)
-                        await database.upsert_earnings(
-                            platform=result.platform,
-                            balance=result.balance,
-                            currency=result.currency,
-                            # Snapshot the rate now. to_usd(1.0, cur) is the cur -> USD
-                            # rate (1.0 for USD, None if unknown); rates are only cached
-                            # live, so this is the only chance to record what this reading
-                            # was actually worth.
-                            fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
-                            earned=earned,
-                            payout_address=getattr(result, "payout_address", None),
-                            date=getattr(result, "observed_on", None),
-                            **account_args,
-                        )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
                         if getattr(result, "hashrate", None) is not None:
                             _pool_hashrate[result.platform] = (float(result.hashrate), datetime.now(UTC).isoformat())
@@ -3116,7 +3202,7 @@ async def _render_signal_means(signal: dict[str, Any], slug: str, worker: dict[s
     used = set(re.findall(r"\$\{(\w+)\}", text)) - {"HOST_ADDRESS", "WORKER_NAME"}
     if recorded is not None and any(key not in recorded_env for key in used):
         text = (
-            "This copy was deployed before CashPilot set these values, so it does not use them yet: "
+            "This copy was deployed before CashPilotClub set these values, so it does not use them yet: "
             "redeploy it from the dashboard first. " + text
         )
     return re.sub(r"\$\{(\w+)\}", lambda m: env.get(m.group(1), m.group(0)), text)
@@ -3645,6 +3731,12 @@ async def lifespan(app: FastAPI):
     captcha.check_startup()
     await database.init_db()
     await database.connect_shared()
+    # Initialize the IP-check mode before accepting requests so one-shot proxy
+    # tests can trigger custom lookups immediately; stays fail-closed on error.
+    try:
+        await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config at startup: %s", type(exc).__name__)
     await _restore_background_locale()
     await _load_notification_prefs()
     # Warm the per-user session-epoch cache (password changes + delete/demote
@@ -3669,12 +3761,7 @@ async def lifespan(app: FastAPI):
             _tok = setup_token.generate()
             await database.set_config("_setup_token", _tok)
         setup_token.set_active(_tok)
-        logger.warning(
-            "FIRST-RUN SETUP: no account exists yet. Open /register and enter this "
-            "one-time setup token to create the owner account: %s  (shown only here; "
-            "not embedded in any URL so it stays out of proxy logs and browser history)",
-            _tok,
-        )
+        setup_token.announce(logger, _tok)
     if not notify.is_enabled():
         # The push path exists so problems reach someone when nobody is
         # watching the dashboard — and a default install has never armed it.
@@ -3779,6 +3866,19 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # IP checks (docs/ip-quality.md): refresh the downloaded lists when due and
+    # purge old answers. First run two minutes after start, so a restart in
+    # "online" mode starts looking up again without waiting an hour.
+    scheduler.add_job(
+        _run_ip_checks_hourly,
+        "interval",
+        hours=1,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=15),
+        id="ip_checks_hourly",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     scheduler.add_job(
         _run_vacuum,
         "interval",
@@ -3870,6 +3970,21 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Daily rewards auto-claim (app/routers/claims.py, docs/daily-rewards.md).
+    # The tick only compares each service's next_attempt_at, where the jitter
+    # lives, and acts for none until the owner switches one on. Two minutes and
+    # 45 seconds out of step with the whole-minute jobs, as the health check is,
+    # so its writes never meet theirs. Not run at startup.
+    scheduler.add_job(
+        claims_router.claims_tick,
+        "interval",
+        minutes=30,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=45),
+        id="claims_tick",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # A backup file uploaded for a restore and then left goes at
     # RESTORE_UPLOAD_TTL on its own timer (_restore_expire); this sweep also
     # deletes a file in the folder no upload of this process knows.
@@ -3927,22 +4042,27 @@ async def lifespan(app: FastAPI):
     # (fleet_tls.SETUP_TIMEOUT, STARTUP_TIMEOUT), so the dashboard always starts.
     fleet_listener = fleet_tls.FleetListener(app)
     await fleet_listener.start()
-    logger.info("CashPilot UI started (container ops via workers)")
+    logger.info("CashPilotClub UI started (container ops via workers)")
 
     yield
 
     # Shutdown
     await fleet_listener.stop()
     scheduler.shutdown(wait=False)
+    # Before the database closes: the IP checks consumer may be reading the config.
+    try:
+        await ip_quality.stop()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not stop the lookup queue (%s)", type(exc).__name__)
     await database.close_shared()
     from app.collectors import close_all_collectors
 
     await close_all_collectors()
-    logger.info("CashPilot stopped")
+    logger.info("CashPilotClub stopped")
 
 
 app = FastAPI(
-    title="CashPilot",
+    title="CashPilotClub",
     version=version.current(),
     lifespan=lifespan,
     # Off by default. FastAPI serves these unauthenticated, and this app's
@@ -4676,7 +4796,9 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "memory": f"{agg['total_mem']:.1f} MB" if agg.get("measured") else None,
             "stats_unknown": agg.get("unknown_stats", 0),
             "image": agg["image"],
-            "category": agg["instances"][0].get("category", ""),
+            # The container's label, else the catalog's: a container created
+            # without the label (an older worker, an external one) still sorts.
+            "category": agg["instances"][0].get("category") or ((svc or {}).get("category") or ""),
             "health_score": health.get("score"),
             "uptime_pct": health.get("uptime_pct"),
             "restarts_7d": health.get("restarts", 0),
@@ -4959,7 +5081,7 @@ async def _custom_deployed_on(slug: str) -> list[str]:
         if row["slug"] == slug:
             names.add(by_id.get(row["worker_id"], f"worker {row['worker_id']}"))
     if not names and await database.get_deployment(slug) is not None:
-        names.add("a box CashPilot has a record for")
+        names.add("a box CashPilotClub has a record for")
     return sorted(names)
 
 
@@ -6063,12 +6185,12 @@ async def _wallet_choice(
         recovery = ""
         if retained:
             recovery = (
-                " CashPilot kept a saved seed phrase because it could be your only copy."
-                ' If the wallet is in CashPilot Desktop, use "Reveal seed phrase" there to see it.'
+                " CashPilotClub kept a saved seed phrase because it could be your only copy."
+                ' If the wallet is in CashPilotClub Desktop, use "Reveal seed phrase" there to see it.'
                 ' To clear the saved copy, choose "Use a wallet I already have" and enter the phrase.'
             )
         elif removed:
-            recovery = " CashPilot cleared the saved seed phrase that you supplied."
+            recovery = " CashPilotClub cleared the saved seed phrase that you supplied."
         raise _desktop_wallet_refusal(svc, recovery=recovery)
     capable = wallet_seed.FEATURE in await _worker_features(worker_id)
     posted = wallet_seed.normalize(posted_env.get(key))
@@ -7932,7 +8054,7 @@ async def _remove_routed(worker_id: int, slug: str) -> dict[str, Any]:
     if pending:
         out["status"] = "removing"
         out["note"] = (
-            "The worker has not confirmed yet. CashPilot asks it again with each of its heartbeats and drops "
+            "The worker has not confirmed yet. CashPilotClub asks it again with each of its heartbeats and drops "
             "the copy once it confirms."
         )
     return out
@@ -8994,10 +9116,10 @@ async def _desktop_needs_checked_route(worker_id: int) -> str:
     name = worker.get("name") or f"worker {worker_id}"
     reported = placement.system_info(worker).get("version")
     known = isinstance(reported, str) and version.release_tuple(reported) is not None
-    runs = f"CashPilot Desktop {reported.strip().removeprefix('v')}" if known else "a CashPilot Desktop"
+    runs = f"CashPilotClub Desktop {reported.strip().removeprefix('v')}" if known else "a CashPilotClub Desktop"
     return (
         f"{name} runs {runs} that cannot check which container a deploy would replace, so nothing was deployed. "
-        "Update CashPilot Desktop on that computer to 2.0.0 or newer, then deploy again."
+        "Update CashPilotClub Desktop on that computer to 2.0.0 or newer, then deploy again."
     )
 
 
@@ -9566,8 +9688,36 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
         # The boxes whose own line is this proxy's exit: a copy of a service that
         # already runs there gains nothing. A rotating exit has no one IP.
         view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
-        view["ip_quality"] = egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
         views.append(view)
+    # The exit as seen inside the tunnel, never the box's own line. A rotating
+    # proxy is scored from its last test exit only (cache-only, no auto-queue).
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    static_items: dict[str, str | None] = {}
+    rotating_items: dict[str, str | None] = {}
+    target_ips: list[str | None] = []
+    for p, view in zip(items, views, strict=True):
+        if p["id"] in rotating:
+            tip = egress.public_ip((p.get("state") or {}).get("last_test_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                rotating_items[tip] = None
+        else:
+            tip = egress.public_ip(view.get("last_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                static_items[tip] = None
+    for tip in static_items:
+        rotating_items.pop(tip, None)
+    found = await _ip_scores(static_items, config, config_ver=ver)
+    if rotating_items:
+        rot_found = await _ip_scores(rotating_items, config, refresh=False, config_ver=ver)
+        found = {**rot_found, **found}
+    for view, tip in zip(views, target_ips, strict=True):
+        score = found.get(tip or "")
+        view["ip_score"] = score
+        view["ip_quality"] = ip_quality.legacy(score) if score else _fallback_ip_quality(tip, current_mode)
     return {
         "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
@@ -9792,11 +9942,14 @@ async def api_test_proxy(
         proxy_id,
         {
             "last_exit_ip": exit_ip,
+            "last_test_exit_ip": exit_ip,
             "last_country": country,
             "last_checked_at": now_iso,
             "last_test": {"ok": True, "at": now_iso, "worker": box, "error": ""},
         },
     )
+    # The test is the one place a rotating proxy's exit is looked up.
+    _queue_ip_quality(exit_ip)
     return {"exit_ip": exit_ip, "country": country, "ms": result.get("ms"), "worker": box}
 
 
@@ -10743,6 +10896,12 @@ async def _account_proxy_traffic(worker_id: int, entries: list[Any]) -> None:
                 continue
             state, crossed = proxies.account(proxy["state"], proxy["definition"], worker_id, counted, now)
             await database.update_proxy_state(proxy_id, state)
+        # A proxy's exit, seen from inside its tunnel. Derived from reported exits
+        # on recorded copies independently of traffic counters. A rotating proxy has
+        # a new exit on every reading, so it is looked up only when tested.
+        if not (proxy["definition"] or {}).get("rotating"):
+            for exit_ip in dict.fromkeys(ip for e in counted if (ip := egress.public_ip(e.get("exit_ip")))):
+                _queue_ip_quality(exit_ip)
         if not state.get("capped_at"):
             # A reset whose start failed leaves the copy marked as the cap's and
             # down; while the proxy stays uncapped, every heartbeat tries again.
@@ -11124,6 +11283,14 @@ async def api_earnings_summary(request: Request) -> dict[str, Any]:
                 # Points are not money, so leaving them out does not make the
                 # Total partial; the card shows them in their own units.
                 unpriced_platforms.append(slug)
+                # One account can lack a rate while another holds a priced
+                # balance in the same currency. Keep the known portion.
+                partial = float(e.get("priced_usd") or 0)
+                summary["total"] = round(summary["total"] + partial, 2)
+                if balance > 0:
+                    adjusted_partial = partial * adjusted / balance
+                    total_adjusted += adjusted_partial
+                    total_bonus_usd += partial - adjusted_partial
             adj_usd = _to_usd_with_stored(adjusted, currency, stored_rate)
             if adj_usd is not None:
                 total_adjusted += adj_usd
@@ -11252,11 +11419,12 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
         )
         min_amount = payouts.min_payout(svc, after_first=after_first)
         balance = float(row["balance"])
+        projection_balance = float(row.get("largest_balance", balance))
         eligible, comparable_min = payouts.cashout_eligibility(
-            balance, svc, row.get("currency"), after_first=after_first
+            projection_balance, svc, row.get("currency"), after_first=after_first
         )
         prev_balance = float(row.get("prev_balance", 0))
-        delta = balance - prev_balance
+        delta = row.get("delta", balance - prev_balance)
 
         # Signup bonus offset (stored in config as {slug}_signup_bonus)
         signup_bonus = 0.0
@@ -11278,6 +11446,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
             "delta": round(delta, 12),
             "cashout": {
                 "eligible": eligible,
+                "projection_balance": round(projection_balance, 12),
                 "min_amount": min_amount,
                 "min_amount_exclusive": cashout.get("min_exclusive") is True,
                 # The threshold in the same unit as the balance above, or None
@@ -11603,6 +11772,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     passes. Every role sees it, as on Money waiting, and Done there or here
     hides it for the household. ``tax_export``: the yearly income-export
     reminder, to the owner only, because only the owner can download it.
+    ``claim``: an auto-claim that stopped and needs the owner
+    (claims_router.bell), to the owner only, because only the owner can
+    press Resume.
     """
     now = await _obligations_now()
     today = now.date()
@@ -11634,6 +11806,13 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
                     "can_done": item.can_done,
                 }
             )
+    if owner:
+        # Auto-claim stopped and waits for Resume: listed here even when the
+        # push failed, waits for quiet hours or is switched off.
+        try:
+            entries.extend(await claims_router.bell(locale))
+        except Exception as exc:  # noqa: BLE001 - the other reminders still show
+            logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
         entries.append(
             {
@@ -11780,17 +11959,38 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
     _require_auth_api(request)
     workers = [_decoded_worker(w) for w in await database.list_workers()]
     groups = egress.group_by_egress(workers)
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    # Exclude phone-only egress groups from scoring and lookups; a group shared
+    # with any non-phone worker remains eligible using non-phone hints.
+    eligible: dict[str, str | None] = {}
+    for g in groups:
+        ip = g["egress_ip"]
+        if not ip:
+            continue
+        non_phone = [w for w in g["workers"] if not _is_phone(w.get("system_info") or {})]
+        if non_phone:
+            eligible[ip] = ip_quality.shared_hint({egress.network_type_of(w) for w in non_phone})
+    # The operator's own URL gets an address only when IP checks are online.
+    # Run claimed lookups in bounded background work without delaying the response.
+    if check_ip_quality and current_mode == "online":
+        claimed = [a for a in {ipgeo.claim_lookup(ip) for ip in eligible} if a]
+        if claimed:
+            _spawn(_run_custom_reputation_batch(claimed))
+    found = await _ip_scores(eligible, config, config_ver=ver)
     return {
         "groups": [
             {
                 "egress_ip": g["egress_ip"],
                 "known": g["known"],
                 "network_type": g["network_type"],
-                "ip_quality": egress.classify_egress_ip(
-                    g["egress_ip"],
-                    fallback_network_type=g["network_type"],
-                    lookup=check_ip_quality,
+                "ip_quality": (
+                    ip_quality.legacy(found[g["egress_ip"]])
+                    if g["egress_ip"] in found
+                    else _fallback_ip_quality(g["egress_ip"], current_mode, fallback_network_type=g["network_type"])
                 ),
+                "ip_score": found.get(g["egress_ip"] or ""),
                 "shared": g["shared"],
                 "worker_count": g["worker_count"],
                 "workers": [
@@ -12063,7 +12263,7 @@ async def api_earnings_net(request: Request, days: int = 30) -> dict[str, Any]:
     if not watts_known:
         result["watts_unavailable"] = True
         result["cost_unavailable_reason"] = (
-            "CashPilot could not reach its workers. Costs that need worker readings are unknown, not zero."
+            "CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero."
         )
     if not fx_ok:
         result["cost_known"] = False
@@ -12529,7 +12729,9 @@ async def api_confirm_payout(request: Request, payout_id: int, method: str = "")
     # stored alert would be restored on the next restart and ask again about a
     # payout the user already confirmed.
     await _retire_payout_alert(payout_id)
-    return {"ok": True, "id": payout_id, "confirmed": True}
+    # The first confirmed payout arms the one-time star note (app/routers/star_prompt.py).
+    star_prompt = await star_prompt_router.arm()
+    return {"ok": True, "id": payout_id, "confirmed": True, "star_prompt": star_prompt}
 
 
 @app.post("/api/earnings/payouts/{payout_id}/reject")
@@ -12625,11 +12827,14 @@ async def api_income_csv(
         await chunks.aclose()
         raise
     name = "income" if format == "cashpilot" else format
+    # The brand goes in the filename only, never in a row: a comment or footer
+    # row breaks importers that read every line as data (Koinly's Universal
+    # template, KOINLY_HEADER in app/income_export.py).
     return StreamingResponse(
         income_export.resume(first, chunks),
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="cashpilot-{name}-{start}_{end}-{currency}.csv"',
+            "Content-Disposition": f'attachment; filename="{name}-{start}_{end}-{currency}-cashpilotclub.csv"',
             "Cache-Control": "no-store",
         },
     )
@@ -12691,10 +12896,13 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     # Expressing the minimum in the BALANCE's unit keeps the comparison honest
     # and leaves the balance itself untouched.
     minimum = payouts.min_payout_in(service, balance_currency, after_first=after_first)
-    comparable = minimum is not None or payouts.min_payout(service) is None
+    multiple = bool(history and "largest_balance" in history[-1])
+    comparable = not multiple and (minimum is not None or payouts.min_payout(service) is None)
+    projection_balance = history[-1]["largest_balance"] if multiple and known else current
     return {
         "slug": slug,
         "current_balance": round(current, 12) if known else None,
+        "projection_balance": round(projection_balance, 12) if known else None,
         # What the numbers above are actually in, so nothing has to assume.
         "balance_currency": balance_currency,
         "record_currency": record_currency,
@@ -12705,9 +12913,8 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # value, and labelling that with None leaves the consumer holding a
         # threshold it cannot attribute to any unit.
         "min_amount_currency": (balance_currency if (minimum is not None and balance_currency) else declared_currency),
-        # False only when a real minimum exists and could not be brought into
-        # the balance's unit. The card hides the comparison rather than drawing
-        # a bar out of two different currencies.
+        # A pooled balance is not directly comparable to a single minimum.
+        # Use projection_balance for progress in the balance currency.
         "comparable": comparable,
         # Lifetime counts CONFIRMED payouts only. A probable one folded in here
         # would let a single misread drop inflate earnings forever, invisibly.
@@ -12726,7 +12933,9 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # null-check onto every caller. The misleading part was never this
         # field; it was the card rendering a 0%-of-minimum bar from it, which
         # is fixed where the card is drawn.
-        "projection": payouts.project(current, service, history, balance_currency, after_first=after_first),
+        "projection": payouts.project(
+            projection_balance, service, [] if multiple else history, balance_currency, after_first=after_first
+        ),
     }
 
 
@@ -13372,6 +13581,7 @@ async def _read_node_figures(slug: str, unreached: list[str] | None = None) -> l
         rows = result.get("nodes") if isinstance(result, dict) else None
         found = [r for r in rows or [] if isinstance(r, dict) and r.get("slug") == slug and not r.get("error")]
         for r in found:
+            r["worker_id"] = worker_id
             if r.get("node"):
                 _node_reader[str(r["node"]).lower()] = names[worker_id]
         await _record_node_identities(slug, worker_id, [(r.get("node"), r.get("instance")) for r in found])
@@ -13387,6 +13597,12 @@ async def _read_node_figures(slug: str, unreached: list[str] | None = None) -> l
             if not (math.isfinite(balance) and math.isfinite(lifetime) and 0 <= balance <= lifetime):
                 continue
             reading: dict[str, Any] = {"node": str(row.get("node") or ""), "balance": balance, "lifetime": lifetime}
+            if "account_id" in row:
+                if not isinstance(row["account_id"], str) or not re.fullmatch(
+                    earning_accounts.UUID4_PATTERN, row["account_id"]
+                ):
+                    continue
+                reading.update(account_id=row["account_id"], worker_id=row["worker_id"])
             # The settlement sums are optional: a node whose history could not
             # be read still counts, it only adds nothing to the fee share.
             try:
@@ -14433,6 +14649,11 @@ async def api_set_config(
     # not a mode.
     _check_upgrade_modes(dict(body.data))
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
+    if ip_quality.CONFIG_KEY in sanitized:
+        try:
+            sanitized[ip_quality.CONFIG_KEY] = ip_quality.clean_mode(sanitized[ip_quality.CONFIG_KEY])
+        except ValueError:
+            raise HTTPException(status_code=400, detail=t("api.ipq.bad_mode")) from None
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
     _check_upgrade_modes(sanitized)
@@ -14503,9 +14724,24 @@ async def api_set_config(
         existing = await database.get_deployment(slug)
         if not existing:
             await database.save_deployment(slug=slug, container_id="", status="external")
-            logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
+            logger.info("Tracking %s from stored credentials (no container deployed by CashPilotClub)", slug)
 
+    if any(k == ip_quality.CONFIG_KEY or k in ip_quality.KEY_CONFIG.values() for k in sanitized):
+        ip_quality.note_config(stored, is_save=True)
+    await _recheck_claim_consent()
     return response
+
+
+async def _recheck_claim_consent() -> None:
+    """A login removed or changed to another account ends auto-claim consent now, not at the next tick.
+
+    Best effort: the settings are already saved, and the tick and the claims
+    panel check the same again (claims_router.items).
+    """
+    try:
+        await claims_router.recheck_consent()
+    except Exception as exc:  # noqa: BLE001 - never fail a settings save over it
+        logger.warning("Daily rewards: could not recheck auto-claim consent: %s", type(exc).__name__)
 
 
 @app.delete("/api/config/{slug}")
@@ -14533,6 +14769,7 @@ async def api_clear_service_config(request: Request, slug: str) -> dict[str, str
     if existing and (existing.get("status") or "") == "external":
         await database.remove_deployment(slug)
 
+    await _recheck_claim_consent()
     logger.info("Cleared credentials for %s", slug)
     return {"status": "cleared"}
 
@@ -14869,6 +15106,15 @@ class EarningsReading(BaseModel):
     """One historical balance reading from a paired client."""
 
     slug: str
+    account_id: str | None = Field(default=None, pattern=earning_accounts.UUID4_PATTERN)
+
+    @field_validator("account_id")
+    @classmethod
+    def _optional_uuid(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Omit account_id for a legacy reading")
+        return value
+
     #: allow_inf_nan=False because JSON's `NaN` and `Infinity` -- which Python's
     #: parser accepts even though the spec does not -- are otherwise stored
     #: verbatim. One NaN balance poisons every delta taken from that series
@@ -14920,16 +15166,9 @@ class EarningsImport(BaseModel):
 async def api_worker_earnings_import(request: Request, body: EarningsImport) -> dict[str, Any]:
     """Accept a paired client's historical earnings under its own source.
 
-    This exists because the server and a Desktop can both have been reading the
-    SAME provider account. Their readings must not be merged into one series:
-    earnings are clamped deltas between consecutive readings, so interleaving two
-    samplers makes every drop clamp to zero and the total comes out
-    systematically understated. Each client's rows therefore land under its own
-    ``source`` and are differenced separately.
-
-    Idempotent by construction: the (platform, source, date) unique index means a
-    re-pair or a retried import UPDATES a day rather than adding a second reading
-    for it, which would difference against itself and read as zero.
+    The raw upsert key is provider, authenticated source, source-local
+    account and UTC day. Only owner-approved rules can combine streams
+    when reading totals. Repeated uploads update the same daily snapshot.
     """
     cid = (body.client_id or "").strip()
     if not cid:
@@ -14941,7 +15180,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     # here would let anyone with that token write a history for any client_id
     # they cared to name. A heartbeat is idempotent status; this is durable
     # money data, so it gets the stricter bar.
-    if state != "ok":
+    if state != "ok" or cid == "server":
         raise HTTPException(
             status_code=403,
             detail=(t("api.importing_earnings_requires_worker_s")),
@@ -14969,6 +15208,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
                 "date": reading.date,
                 "fx_rate_usd": reading.fx_rate_usd,
                 "source": cid,
+                **({"account_id": reading.account_id} if reading.account_id else {}),
             }
         )
 
@@ -15183,6 +15423,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
             raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
         raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
     metrics.record_heartbeat(body.name)
+    # The box's own line: look up its quality once per new address, in the
+    # background. A phone is skipped: its carrier address moves with it.
+    if isinstance(body.system_info, dict) and not _is_phone(body.system_info):
+        _queue_ip_quality(body.system_info.get("egress_ip"))
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
     # minute of data.
@@ -15291,6 +15535,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     # without needing a second, broader credential. Absent when it cannot be
     # produced -- the key is omitted rather than sent as an empty object, so a
     # client can tell "unknown" from "nothing earned" (CashPilot-android-35t).
+    resp["earnings_account_ids"] = True
     earnings = await _earnings_for_worker(body)
     if earnings is not None:
         resp["earnings"] = earnings
@@ -15498,11 +15743,46 @@ async def _run_activity_hourly() -> None:
     await _refresh_activity_bell()
 
 
+async def _run_ip_checks_hourly() -> None:
+    """Refresh the IP-check lists and the network table when due; purge old answers. Never raises."""
+    try:
+        config = await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config: %s", type(exc).__name__)
+        return
+    if ip_quality.mode(config) != "off":
+
+        def _refresh_lists_if_due() -> dict[str, Any]:
+            due = ip_quality.lists_due()
+            return ip_quality.refresh_lists(due) if due else {}
+
+        def _refresh_ipgeo_if_due() -> int | None:
+            return ipgeo.download() if ipgeo.needs_refresh() else None
+
+        try:
+            done = await asyncio.to_thread(_refresh_lists_if_due)
+            if done:
+                logger.info("IP checks: lists refreshed %s", done)
+            rows = await asyncio.to_thread(_refresh_ipgeo_if_due)
+            if rows is not None:
+                logger.info("IP checks: network table refreshed (%d ranges)", rows)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("IP checks: refresh failed (%s)", type(exc).__name__)
+    # Retention cleanup runs independently of mode (30-day deletion guarantee),
+    # while keeping answers for egresses that are still active in the fleet.
+    try:
+        known = await ip_checks_router.known_egresses()
+        await asyncio.to_thread(ip_quality.purge, None, list(known))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: cache purge failed (%s)", type(exc).__name__)
+
+
 @app.get("/api/workers")
 async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     """List all registered workers."""
     user = _require_auth_api(request)
     workers = await database.list_workers()
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
     ui_version = version.current()
     for w in workers:
@@ -15554,7 +15834,52 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         # Why this box gets no commands at all: its address is plain http to a
         # public host (worker_proxy.plain_http_refusal). None when it is fine.
         w["url_refused"] = plain_http_refusal(w["url"]) if w.get("url") else None
+    # How good each box's own line is for earning (app/ip_quality.py). Never for
+    # a phone: its carrier address moves with it. Reads only, never waits.
+    lines: dict[str, set[str]] = {}
+    for w in workers:
+        si = w.get("system_info") or {}
+        if not _is_phone(si) and (ip := egress.egress_of(w)):
+            lines.setdefault(ip, set()).add(egress.network_type_of(w))
+    found = await _ip_scores({ip: ip_quality.shared_hint(hints) for ip, hints in lines.items()}, config, config_ver=ver)
+    for w in workers:
+        ip = None if _is_phone(w.get("system_info") or {}) else egress.egress_of(w)
+        w["egress_score"] = found.get(ip) if ip else None
     return workers
+
+
+async def _ip_scores(
+    items: dict[str, str | None],
+    config: dict[str, Any] | None = None,
+    *,
+    refresh: bool = True,
+    config_ver: int | None = None,
+) -> dict[str, dict[str, Any]]:
+    """ip_quality.scores, never raising: a broken list file must not break a page."""
+    if not items:
+        return {}
+    try:
+        return await ip_quality.scores(items, config, refresh=refresh, config_ver=config_ver)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not score egresses (%s)", type(exc).__name__)
+        return {}
+
+
+def _fallback_ip_quality(
+    ip: str | None,
+    current_mode: str,
+    *,
+    fallback_network_type: str = egress.UNKNOWN,
+) -> dict[str, Any]:
+    """Fallback legacy ip_quality that respects the selected IP-check mode."""
+    if current_mode == "off":
+        return ip_quality.legacy(ip_quality.score(ip, local=None, answers=None, current_mode="off"))
+    return egress.classify_egress_ip(
+        ip,
+        fallback_network_type=fallback_network_type,
+        lookup=False,
+        allow_remote=(current_mode == "online"),
+    )
 
 
 def _public_worker_miners(info: dict[str, Any], *, show_pool_user: bool) -> None:
@@ -17723,13 +18048,17 @@ async def _restore_upload(
 from app.routers import activity as activity_router  # noqa: E402
 from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
+from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
+from app.routers import earning_accounts as account_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
+from app.routers import ip_checks as ip_checks_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
 from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import star_prompt as star_prompt_router  # noqa: E402
 from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
@@ -17740,16 +18069,32 @@ app.include_router(auth_router.router)
 app.include_router(pages_router.router)
 app.include_router(users_router.router)
 app.include_router(importers_router.router)
+app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
+app.include_router(claims_router.router)
+app.include_router(account_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
 app.include_router(supporter_router.router)
+app.include_router(star_prompt_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
 obligations_router.evaluate = lambda: _evaluate_obligations()
 notifications_router.now = lambda: _obligations_now()
+claims_router.local_now = lambda: _obligations_now()
+# Alert kind "claim" (notify_prefs "reminders"): a claim the job made, or a
+# pause that needs the owner. Looked up at call time, as the lines above.
+claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
+
+
+async def _claims_in_use() -> set[str]:
+    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
+    return await _services_in_use(summary)
+
+
+claims_router.in_use = lambda: _claims_in_use()
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic

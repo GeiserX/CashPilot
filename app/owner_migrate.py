@@ -708,7 +708,7 @@ class Migrator:
             # only shares the name: the copy wipes it, so only ever the first.
             if ((existing.attrs or {}).get("Labels") or {}).get(BACKUP_LABEL) != vol:
                 raise MigrationError(
-                    f"{backup}, where the backup of {vol} goes, already exists and is not a CashPilot backup of "
+                    f"{backup}, where the backup of {vol} goes, already exists and is not a CashPilotClub backup of "
                     f"it, so nothing was copied into it. Rename or remove it and run docker compose up -d again."
                 )
         logger.info("Copying %s into its backup %s", vol, backup)
@@ -727,7 +727,7 @@ class Migrator:
         self.state.put("volumes", vol, record)
         logger.info(
             "Backup %s holds the data of %s, used by %s (%d files, %d bytes, sha256 %s). It is never deleted "
-            "by CashPilot.",
+            "by CashPilotClub.",
             backup,
             vol,
             ", ".join(used_by),

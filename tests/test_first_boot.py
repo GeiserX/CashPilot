@@ -35,7 +35,7 @@ class TestTheOwnerAccountCanBeCreatedFromTheDefaultLandingPage:
         svg, visible = brand.group(1).split("</svg>", 1)
         assert 'aria-hidden="true"' in svg
         assert 'role="img"' not in svg and "aria-label=" not in svg
-        assert visible.strip() == "CashPilot"
+        assert visible.strip() == "CashPilotClub"
 
     def test_the_form_asks_for_the_setup_token(self):
         html = english_source(ONBOARDING)
@@ -70,8 +70,8 @@ class TestTheOwnerAccountCanBeCreatedFromTheDefaultLandingPage:
         assert boundary, "could not isolate the 403 response handling"
         assert re.search(
             r"errEl\.textContent\s*=\s*setupToken\s*"
-            r"\? t\('onboarding\.token\.rejected'\)\s*"
-            r": t\('onboarding\.token\.missing'\)",
+            r"\? t\('onboarding\.token\.rejected', \{ marker: SETUP_TOKEN_MARKER \}\)\s*"
+            r": t\('onboarding\.token\.missing', \{ marker: SETUP_TOKEN_MARKER \}\)",
             message,
         )
 

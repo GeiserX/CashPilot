@@ -127,7 +127,7 @@ class TestHeartbeatClientId:
                     ),
                 )
             )
-        assert result == {"status": "ok", "worker_id": 42}
+        assert result == {"status": "ok", "worker_id": 42, "earnings_account_ids": True}
         call_kwargs = mock_upsert.call_args.kwargs
         assert call_kwargs["client_id"] == "android-abc123"
         assert call_kwargs["name"] == "My Phone"

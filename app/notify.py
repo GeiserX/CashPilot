@@ -88,7 +88,7 @@ def mask_device_ids(text: str, device_ids: Any = (), *, slug: str | None = None)
     text = str(text or "")
     # The claim link first, so the id inside it is not left half masked.
     for link in links:
-        text = link.sub("<link in CashPilot>", text)
+        text = link.sub("<link in CashPilotClub>", text)
     known = {str(d).strip() for d in device_ids or () if len(str(d).strip()) >= _MIN_KNOWN_ID_LEN}
     # Longest first, so an id that contains another is not left half masked.
     for device_id in sorted(known, key=len, reverse=True):

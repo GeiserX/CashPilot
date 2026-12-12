@@ -10,6 +10,155 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.7.0] - 2026-12-11
+
+### CI
+
+- Show AntGain as listed in the rival table now that the catalogue has it
+- Open an issue when a rival catalogue ships a provider we do not list
+- Leave the Anyone description for the pin bump, which must rebuild that image anyway
+- Show the CashPilotClub name in every image's short description, within 100 characters
+- Re-own the referral-terms-watch.yml schedule so it fires
+- Re-own the unraid-template-mirror.yml schedule so it fires
+- Stop Scorecard counting the Trivy log4j fixture as 8 live vulnerabilities
+
+### Documentation
+
+- Show the CashPilotClub name and current demo data in every screenshot
+- Tell Tari miners where to verify shares
+- Keep Tari sign-ups on the referral link and guard the docs
+- Keep sources and recovery steps that need no provider sign-up link
+- Point readers to the EarnApp deploy result and polish translations
+- Explain where to find existing provider accounts and downloads
+- Offer only the referral link where a provider has one
+- Tell AI agents to offer only the referral link when a provider has one
+- Never ask for the owner key in an agent chat, and say how the key reaches the shell for the schema curl line
+- Give the Umbrel app its own removal steps
+- Say the Umbrel app now runs a worker on the Umbrel itself
+- Say a worker deployed earlier keeps its old referral code until redeployed
+- List IPRoyal Pawns, which ended bandwidth sharing in 2026
+- Say plainly that nobody else can transfer or archive the project yet
+- Stop the README screenshot showing a dead provider as Down
+- Name the maintainer by role in GOVERNANCE.md
+- Write down who maintains the project and what happens if he stops
+- Say Pawns stopped paying for bandwidth only, and that Titan is not read
+- Point readers of dead-app guides to live apps that still pay
+- Qualify IGM Guard defaults and scope the CashPilot pin claim to catalog images
+- Stop saying IGM has no LAN isolation now that its 3.0.0-beta.10 ships one
+- Point Umbrel users to the community store instead of a stale 3.4.0 package
+- Show the Unraid and Umbrel installs next to the Compose script
+- Name the component in commit descriptions, since the changelog drops the scope
+- Point readers to tools and discounts that fit CashPilot (#1174)
+
+### Features
+
+- Let people who like CashPilotClub find a way to support it from About
+- Add an optional supporter key that only shows a thank-you mark in Settings > About
+- Put the Koinly, CoinLedger and CoinTracking referral links at the income export button, one click instead of two
+- Run copies through a WireGuard VPN, closed to everything else
+- Add a seller's whole proxy list in one paste
+- Serve the dashboard under a trusted proxy's path prefix, for Home Assistant ingress
+- Give the owner the OpenAPI schema and an API reference page, still closed to anonymous callers
+- Pause the update banner for a week after a dismissal so daily releases stop nagging, but show security releases at once
+- Move a phone's worker off its Android ID name to its install id
+- List AntGain, Trees App and Kryptex Pool Ethereum Classic
+- Make a new provider entry carry its terms, referral code and pinned image
+- Record which providers pay a daily reward and whether their terms allow auto-claim
+
+### Fixes
+
+- Retry image signing on transient Rekor errors and fail verification fast
+- Verify just-pushed signing bundles without waiting on Docker Hub referrers
+- Keep supporter controls accurate while requests complete
+- Keep the saved supporter key out of the config API and drop control characters from its name
+- Say "no extra cost" in the Russian and Ukrainian referral notes, and catch any plain Koinly link
+- Give the miner image publish jobs time for the longer signature wait
+- Wait up to 20 minutes for Docker Hub to list a new image signature
+- Show referral bonuses in the reader's language
+- Align AntGain and Trees App copy with payout evidence
+- Show Titan's published referral rewards
+- Show DAWN's published referral shares
+- Drop the last earnings figures and correct four other entries
+- Show what each referral pays, and drop typical-earnings claims
+- Keep provider sign-ups on the referral link
+- Wait up to five minutes for Docker Hub to list a new image signature
+- Start the Traffmonetizer move heading with "Domain move" again so its test finds the section
+- Leave a fee source on the provider own site off the deploy card when it has a referral link
+- Drop the referral sign-up link from credential hints that already link the provider
+- Show only the referral link when a provider has one
+- Build the relay image again on anon 0.4.11.0, the only release the vendor still serves
+- Say CashPilotClub in the backup CLI, the key refusal and the version hint
+- Say CashPilotClub on the import page, alerts and console help
+- Send an isolated copy's lookups to its WireGuard gate's resolver
+- Refuse a WireGuard edit whose running key cannot be read
+- Use 1.1.1.1 when the WireGuard file's resolver is unreachable
+- Close the review gaps in list import and the one-tunnel rule
+- Stop a WireGuard file running twice through a second proxy or a race
+- Keep one WireGuard file to one tunnel, and send every lookup through the VPN
+- Keep a pasted list's refused lines and long hosts from leaking or hanging
+- Translate the proxy list import into every locale
+- Give the API reference page's links the proxy's prefix
+- Handle CodeRabbit's tip review: parameter and mount clashes, the fleet note under a prefix, newline mount points
+- Leave anything mounted under /data alone when re-owning a restore
+- Give files a backup restore left to root back to the app's user at start
+- Keep "its policy" next to the proxy when the status page also notes an unopenable socket
+- Run the LAN fence and the probes when the worker cannot see its own container
+- Keep the prefix off the app's own paths, clear a root language cookie, and guard CP_BASE
+- Make an earlier id reveal stale before the in-use question opens, so it cannot fill the field behind the dialog
+- List the fields of an optional request body on the API reference page
+- Show a known security release when the newest tag is unknown, and keep the plain and security dismissals apart
+- Read the release list page by page back to the running version, so a security fix behind a full page of plain releases is still found
+- Read a locale file only for a known locale code, so no cookie or header can name a path outside app/i18n
+- Let Tab reach the setup wizard's service cards and Space pick them
+- Ask every yes/no question in one in-app dialog so Enter, Enter on Remove no longer deletes a node's data
+- Name every copy's volume from the catalogue and report a copy volume that stayed
+- Lock the copies box on older workers and report a copy volume left on disk
+- Keep each copy's device id across updates in its own volume
+- Send unMineable miners through our cashpilot-club code
+- Close the last races between a phone's move and enrolment, alerts and pushes
+- Keep a phone's key and alerts when two reports overlap its move
+- Keep the residential-IP rule in MystNodes' new-user bonus
+- Describe MystNodes' new level-based referral rewards
+- Bump Runtipi tipi_version so existing installs see the 3.6.0 package
+- Install 3.6.0 in the CasaOS and Runtipi packages, not 3.2.1 under a 3.6.0 proxy policy
+- Report a docker.platforms value that is not a list, and redraw the guide stub before writing the guide
+- Let a scaffolded entry's own test allow its retirement, and refuse a platform list that is not one os/arch per item
+- Keep the rival watch from crashing on a broken layout, raising a quoted provider, or overwriting the overlap page after a failed read
+- Pin AntGain among the entries that accept both home and hosting addresses, and drop its stale not-listed row
+- Let an admitted provider be retired, and keep the scaffold from guessing a slug type or image platforms
+- Keep the rival watch from raising a provider twice or reading a broken layout as empty
+- Close the gaps the design review found in the intake check
+- Refuse a list where a reward field takes one word, and a link on a co.uk lookalike
+- Stop one malformed link from failing the whole catalog load
+- Say which off-network earners are stopped on an operator worker
+- Warn about stopped earners off an operator network too
+- Translate the operator-network Fleet warning into every locale
+- Flag earners set up for another network than the isolated one
+- Emit explicit init: false for catalog opt-outs
+- Stop proxylite killing itself on restart
+- Name Repocket's Use this API key with Docker section in every translation
+- Use the Nodepay V2 referral link and Repocket's Bandwidth sharing label
+
+### Maintenance
+
+- Format the signing test with ruff so the lint check passes
+- Remove the last changelog.d file, which the release never reads
+- Drop changelog.d, which the release never reads
+
+### Testing
+
+- Drop the guard's temporary exceptions now that the catalogue and app fixes are on main
+- Catch sign-up links in reference definitions written without a space
+- Recognize the ProxyRack reference article
+- Catch alternate sign-up links on every page
+- Cover every renamed line in process
+- Write the test WireGuard file as a tunnel reads it back
+- Match the review fixes in the copy and Test tests
+- Prove a failed second insert rolls back the first
+- Count a killed, unreaped companion as stopped in the teardown test
+- Read strings by their delimiter and match calls across lines in the no-native-confirm guard
+- Kill the demo server's whole process group when it does not stop in time
+
 ## [3.6.0] - 2026-12-08
 
 ### CI

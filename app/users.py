@@ -203,7 +203,7 @@ def _rotate_session_key(path: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.users",
-        description="Recover a CashPilot account. Run it in the console of the CashPilot UI container.",
+        description="Recover a CashPilotClub account. Run it in the console of the CashPilotClub UI container.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="show every user: id, username and role")
@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     path = db_path()
     if not path.is_file():
         print(
-            f"error: no database at {path}. Run this in the CashPilot UI container, "
+            f"error: no database at {path}. Run this in the CashPilotClub UI container, "
             "or set CASHPILOT_DATA_DIR to the folder that holds cashpilot.db.",
             file=sys.stderr,
         )

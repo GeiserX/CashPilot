@@ -30,7 +30,7 @@ assert.equal(riskCard.style.display, '');
 assert.match(riskBody.innerHTML, /Miner fee: 0% of hashing time/);
 assert.match(riskBody.innerHTML, /&lt;untrusted&gt;/);
 assert.match(riskBody.innerHTML, /https:\/\/example.com\/\?a=1&amp;b=2/);
-assert.match(riskBody.innerHTML, /CashPilot lists tracked pool balances as accrued/);
+assert.match(riskBody.innerHTML, /CashPilotClub lists tracked pool balances as accrued/);
 console.log('A miner shows its fee, source and pool note before deploy.');
 
 const fillInternalRisk = new Function('api', 'escapeHtml', `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(

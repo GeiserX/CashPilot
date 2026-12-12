@@ -118,7 +118,7 @@ class TestTheAlertClearsByCause:
         with caplog.at_level(logging.INFO, logger="app.main"):
             alerts.run([_entry(worker_id=1, **DOWN)])
         assert not alerts.rows
-        assert "urnetwork was stopped or removed from CashPilot; cleared" in caplog.text
+        assert "urnetwork was stopped or removed from CashPilotClub; cleared" in caplog.text
 
     def test_running_again_says_so(self, caplog):
         alerts = _PerWorker({})
