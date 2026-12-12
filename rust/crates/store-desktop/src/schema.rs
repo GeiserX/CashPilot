@@ -162,11 +162,16 @@ impl Reference {
             // Reject views, virtual tables and constraints that could alter a
             // write without changing the columns returned by table_xinfo.
             let upper = sql.to_ascii_uppercase();
+            // SQLite permits whitespace or comments between CHECK and '('.
+            // Match the keyword without confusing it with e.g. checked_at.
+            let has_check = upper
+                .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
+                .any(|token| token == "CHECK");
             if !upper.starts_with("CREATE TABLE ")
+                || has_check
                 || [
                     "COLLATE",
                     "REFERENCES",
-                    "CHECK(",
                     "UNIQUE",
                     "WITHOUT ROWID",
                     ") STRICT",
