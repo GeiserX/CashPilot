@@ -8,6 +8,20 @@ remain restricted to bodyless non-owner probes. OpenAPI, Secure VM self-test
 and isolation status accept bodyless owner requests with synthetic observations.
 No listener is opened and no worker or host operation runs.
 
+For empty service observations the adapter accepts only the fixture below.
+The field name declares a known service with no stored settings. Steps in
+that scenario are limited to bodyless health reads and DELETE requests for
+`sample` or `missing`. The following requests expect an empty array (200),
+a clear acknowledgement (200) and an unknown service error (404).
+
+```json
+[{"group":"service-settings","fixture":{"services":[{"slug":"sample","fields":[{"name":"slot"}]}]},"steps":[
+  {"method":"GET","path":"/api/credentials/health","role":"viewer"},
+  {"method":"DELETE","path":"/api/config/sample","role":"owner"},
+  {"method":"DELETE","path":"/api/config/missing","role":"owner"}
+]}]
+```
+
 These steps change the public currency (200), deny a viewer (403) and
 read the saved value as the owner (200).
 
