@@ -5,6 +5,9 @@ without anyone noticing, and the app's Sign Up buttons never had one at all. A
 reader who follows a guide or clicks Sign Up should not need to find a separate
 page to learn that the maintainer may earn from it. These tests pin the note to
 each place a referral link is shown.
+
+No route renders service_detail.html. Keep its template checks here alongside
+the live catalog and detail modal tests in test_provider_signup_links.py.
 """
 
 from __future__ import annotations

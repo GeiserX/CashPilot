@@ -2982,7 +2982,6 @@
   "onboarding.error.network": "Network error. Please try again.",
   "onboarding.owner.lede": "This account has full access: it adds services, workers and other users.",
   "onboarding.providers.bonus": "New-user bonus: {bonus}",
-  "onboarding.providers.code": "Referral code: {code}",
   "onboarding.providers.continue": "Continue",
   "onboarding.providers.disclosure": "Sign Up links may include a referral code that supports CashPilotClub at no cost to you.",
   "onboarding.providers.grade": "Grade {grade}",

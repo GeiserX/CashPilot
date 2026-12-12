@@ -143,7 +143,14 @@
               <div class="onboarding-provider-bonus">{{ t('onboarding.providers.bonus', bonus=p.referee_bonus) }}</div>
               {% endif %}
               {% if p.code_entry %}
-              <div class="onboarding-provider-code">{{ t('onboarding.providers.code', code=p.code_entry) }}</div>
+              <div class="onboarding-provider-code">
+                {{ t('app.ref.type_code_html', name=p.name, code=p.code_entry) }}
+                {% set copy_label = t('app.ref.copy_label', name=p.name, code=p.code_entry) %}
+                <button type="button" class="btn btn-ghost btn-sm" data-action="copyReferralCode"
+                        data-a1="event" data-code="{{ p.code_entry }}" aria-label="{{ copy_label }}"
+                        title="{{ copy_label }}">{{ t('app.ref.copy') }}</button>
+                <span role="status"></span>
+              </div>
               {% endif %}
             </div>
             <div class="onboarding-provider-actions">
@@ -190,6 +197,20 @@
       document.getElementById('step-' + n).classList.add('active');
       if (n === 2) {
         setTimeout(() => document.getElementById('username').focus(), 100);
+      }
+    }
+
+    // This standalone page loads delegate.js without the app's clipboard helper.
+    async function copyReferralCode(event) {
+      const button = event.target.closest('button');
+      const status = button.parentElement.querySelector('[role="status"]');
+      status.textContent = '';
+      try {
+        await navigator.clipboard.writeText(button.dataset.code);
+        status.textContent = t('app.copied');
+      } catch {
+        // A LAN install over HTTP may have no Clipboard API.
+        window.prompt(t('app.copy_this'), button.dataset.code);
       }
     }
 

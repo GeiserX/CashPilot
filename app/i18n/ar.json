@@ -11931,10 +11931,6 @@
     "text": "مكافأة المستخدم الجديد: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "رمز الإحالة: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "متابعة",
     "source": "31fbef162594"

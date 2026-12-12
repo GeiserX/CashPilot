@@ -11931,10 +11931,6 @@
     "text": "Welkomstbonus: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "Verwijzingscode: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "Doorgaan",
     "source": "31fbef162594"

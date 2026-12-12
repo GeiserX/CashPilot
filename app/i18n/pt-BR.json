@@ -11931,10 +11931,6 @@
     "text": "Bônus para novos usuários: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "Código de indicação: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "Continuar",
     "source": "31fbef162594"

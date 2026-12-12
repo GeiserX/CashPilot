@@ -11931,10 +11931,6 @@
     "text": "新規登録ボーナス: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "紹介コード: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "続行",
     "source": "31fbef162594"

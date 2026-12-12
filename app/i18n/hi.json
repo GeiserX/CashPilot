@@ -11931,10 +11931,6 @@
     "text": "नए उपयोगकर्ता बोनस: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "रेफरल कोड: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "जारी रखें",
     "source": "31fbef162594"
