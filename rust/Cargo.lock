@@ -612,6 +612,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-application-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings-api",
+ "cashpilot-fleet",
+ "cashpilot-health",
+ "cashpilot-heartbeat-api",
+ "cashpilot-income-api",
+ "cashpilot-net-earnings",
+ "cashpilot-notification-api",
+ "cashpilot-payout-api",
+ "cashpilot-preferences-api",
+ "cashpilot-reading-health",
+ "cashpilot-server-application",
+ "cashpilot-store-server",
+ "cashpilot-worker-api",
+ "chrono",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-assets-api"
 version = "0.1.0"
 dependencies = [
