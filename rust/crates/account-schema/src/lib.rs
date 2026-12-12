@@ -169,7 +169,7 @@ fn ensure_daily_key(db: &Connection) -> Result<(), Error> {
 fn ensure_object(db: &Connection, kind: &str, name: &str, body: &str) -> Result<(), Error> {
     let existing: Option<String> = db
         .query_row(
-            "SELECT sql FROM main.sqlite_schema WHERE type=?1 AND name=?2",
+            "SELECT sql FROM main.sqlite_schema WHERE type=?1 AND name=?2 COLLATE NOCASE",
             [kind, name],
             |row| row.get(0),
         )
@@ -250,13 +250,14 @@ const TRIGGERS: &[(&str, &str)] = &[
     END",
     ),
     (
-        "rotate_collector_update",
+        // Python interpolates the uppercase SQL event in these two names.
+        "rotate_collector_UPDATE",
         "AFTER UPDATE ON config BEGIN
         DELETE FROM collector_accounts WHERE setting=OLD.key AND NEW.value IS NOT OLD.value;
     END",
     ),
     (
-        "rotate_collector_delete",
+        "rotate_collector_DELETE",
         "AFTER DELETE ON config BEGIN
         DELETE FROM collector_accounts WHERE setting=OLD.key ;
     END",
