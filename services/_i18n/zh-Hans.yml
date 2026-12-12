@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "同一位置 → 找到 <code>XSRF-TOKEN</code> → 复制它的 Value（可选）"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "收益因地区而异（$2-50/月）。没有 Docker 镜像。需要使用桌面应用或 Android 应用。"
-  source: "9c8718533f05"
+  text: "收益因地区而异。没有 Docker 镜像。需要使用桌面应用或 Android 应用。"
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "GPU 交易市场 - 出租 NVIDIA GPU，以 CLORE、BTC 或美元稳定币付款"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "只按被租用的分钟数、以你设定的价格付款。区间上限 $490 是 Clore 自己给出的单张按分钟上架的 RTX 4090 的上限（'up to ~$490/month'）；较小的显卡收益更少，闲置的显卡没有收益。Clore 从每笔租金中抽取 5%（按需）或 1.25%（现货），租用者用 BTC、USDT 或 USDC 而非 CLORE 付款时，还要再加 15%。"
-  source: "d13b02266fce"
+  text: "只按被租用的分钟数、以你设定的价格付款。区间上限是 Clore 自己给出的单张按分钟上架的 RTX 4090 的上限；较小的显卡收益更少，闲置的显卡没有收益。Clore 从每笔租金中抽取 5%（按需）或 1.25%（现货），租用者用 BTC、USDT 或 USDC 而非 CLORE 付款时，还要再加 15%。"
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "付款仅限加密货币（CLORE、BTC、USDT 或 USDC），租用者用 BTC、USDT 或 USDC 支付的租金，Clore 还要额外抽取 15%，除非托管方锁定 CLORE 来降低这部分费用。"
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "托管方只按被租用的分钟数获得报酬，Clore 给出的 RTX 4090 数字是单张显卡的上限（\"up to ~$490/month\"）。"
-  source: "7c9e0446e764"
+  text: "托管方只按被租用的分钟数获得报酬，Clore 给出的 RTX 4090 收益是单张显卡的上限。"
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "基本使用无需 KYC，但对于大额提现或合规情况，Clore 可能会要求身份验证。"
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "仅限住宅 IP；Grass 通过按周期（epoch）进行的定期空投发放奖励，而不是随时提现，且未领取的 Stage 2 份额将于 2027 年 1 月 22 日失效。"
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "奖励只通过空投赛季发放。长期运行的节点运营者反映，第二季的估算收益在几美元到二三十美元之间。"
-  source: "ebf2e9c97963"
+  text: "奖励只通过空投赛季发放。长期运行的节点运营者反映，第二季的估算收益很少。"
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "第一次空投因每个积分对应的奖励太少而引发不满，奖励被两百多万用户稀释。"
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "面向 AI 的去中心化 GPU 网络 - 需要 NVIDIA GPU"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "需要 8GB+ 显存的 NVIDIA GPU。有说法称 RTX 4090 可达 $500-1000/月（实际可能更低）。"
-  source: "758e456cefa1"
+  text: "需要 8GB+ 显存的 NVIDIA GPU。RTX 4090 的宣称收益很可能高于它实际能赚到的收益。"
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "按纪元（epoch）"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "每有一位通过邀请加入的新活跃用户，即可获得一笔 NODL 奖励（Nodle 未公布金额）"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "一位评价者反映三到四年共赚了约 $3；其他人反映每日收益大幅下降。"
-  source: "70cce6bcf8bc"
+  text: "一位评价者反映三到四年共只赚了很少的钱；其他人反映每日收益大幅下降。"
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "奖励只有 NODL 代币。领取待发奖励需要少量可用 NODL 来支付手续费。"
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "面向 AI 的 GPU 共享 - 仅限 Windows，礼品卡或现金付款"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "收益取决于 GPU 型号和任务供给情况。RTX 3060 约 $1-3/天。仅限 Windows。原生应用，不支持 Docker。可兑换礼品卡、游戏或 PayPal。"
-  source: "7d2dd00d66b6"
+  text: "收益取决于 GPU 型号和任务供给情况。仅限 Windows。原生应用，不支持 Docker。可兑换礼品卡、游戏或 PayPal。"
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor 无法将 GPU 直通给它。"
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "未扣电费的毛收益估算。2026-11-25，hashrate.no 估计一张功耗约 142 W 的 RTX 4070 挖 Pearl 每天约 $2.45。我们没有实测。Pearl 是一种新币，其价格和难度变化很快。请核对你的 GPU 功耗和电价，看看是否划算。"
-  source: "e7b856e43825"
+  text: "未扣电费的毛收益估算。我们没有实测。Pearl 是一种新币，其价格和难度变化很快。请核对你的 GPU 功耗和电价，看看是否划算。"
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL（HeroMiners）"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "SupportXMR 的设置要求将 Monero 付款地址用作挖矿用户名。"
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还）。另外请在节点钱包中保留少量 xDAI 用于支付 gas。在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。"
-  source: "c4129baebce2"
+  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还）。另外请在节点钱包中保留少量 xDAI 用于支付 gas。"
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee 存储节点：官方 Docker 镜像，在 Gnosis Chain 上赚取 xBZZ"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "节点的加密 Ethereum/Gnosis 密钥库、支票簿状态和本地数据块存储。丢失密钥库就会失去对节点钱包、支票簿和已质押 xBZZ 的访问。"
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。奖励在概率性的存储再分配轮次中赢得，并需要 10 xBZZ 的不可退还质押。"
-  source: "316aa61783bc"
+  text: "奖励在概率性的存储再分配轮次中赢得，并需要 10 xBZZ 的不可退还质押。其美元价值随 xBZZ 价格变动。"
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "按需（再分配轮次）"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "仅支持加密货币或 $1,000 起的银行电汇；PayPal 已取消，每次申请只支付整数美元。"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "2023 年至 2025 年有四位 Trustpilot 评价者反映收益非常慢，例如四台设备每天一美分，或近两年才达到 $10。"
-  source: "16701da2a495"
+  text: "2023 年至 2025 年有四位 Trustpilot 评价者反映收益非常慢，其中一位用的是四台设备。"
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "条款允许 Traffmonetizer 在怀疑账户信息不准确时暂停账户并取消已累积的收益。"
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "你在该币种上的公开地址。不支持需要 memo 或 tag 的币种。"
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "未扣电费的毛收益估算，按 unMineable 的兑换率以你选择的币支付。2026-11-25，1 kH/s 的 RandomX 算力每月约值 $1。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
-  source: "cfe83489865c"
+  text: "未扣电费的毛收益估算，按 unMineable 的兑换率以你选择的币支付。收益与你的 RandomX 算力成正比。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "由 unMineable 按币种设定（2026-11-26 为 0.03 XMR）"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX 模式"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "未扣电费的毛收益估算。2026-11-25，按当时观察到的 XMR 价格和全网难度，1 kH/s 每月约值 $1。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
-  source: "917ca0ef4712"
+  text: "未扣电费的毛收益估算。收益与你的算力成正比，并随 XMR 价格和全网难度变动。使用一半线程的台式机 CPU 可能多耗电 30 到 50 W。请核对你的实际用电量和电价，看看是否划算。"
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR（MoneroOcean，需你自行调低）"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "从 AntGain 仪表板的 Account Settings 中复制 API 密钥。每台机器需要自己的卷：AntGain 表示，绝不要把节点的数据或 Docker 卷复制到另一台正在运行的设备上。CashPilotClub 把 ANTGAIN_DOCKER_AUTO_UPDATE 设为 0，因此容器启动时不会替换固定版本的客户端。AntGain 仍然可以更新正在运行的客户端。"
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain 既不公布每 GB 的费率，也不公布收益数字。它表示，显示的流量不代表现金价值，收益取决于需求和记录的流量，已连接的节点也可能有一段时间没有流量。$1 的上限是一个谨慎的占位值，而非测量结果。尚未在我们自己的机群上实测。"
-  source: "060304ac1151"
+  text: "AntGain 既不公布每 GB 的费率，也不公布收益数字。它表示，显示的流量不代表现金价值，收益取决于需求和记录的流量，已连接的节点也可能有一段时间没有流量。区间上限是一个谨慎的占位值，而非测量结果。尚未在我们自己的机群上实测。"
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor 无法将 GPU 直通给它。"
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "这是我们的估算，不是 Kryptex 的数字，未扣除电费。2026-12-09 时，ETC 全网算力约为 151 TH/s，约每 13.75 秒出一个块，每块奖励 1.6384 ETC，ETC 价格约为 $4.66。按此计算，一张 60 MH/s 的显卡每天约赚 0.004 ETC，约合 $0.02，30 天约 $0.57，这还未扣除 1% 的矿池费和 0.65% 的挖矿软件费。收益与算力成正比，所以每月赚 $1 需要约 100 MH/s。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
-  source: "723d2082cb17"
+  text: "收益尚未扣除电费。收益与算力成正比，并随 ETC 价格和全网难度变动。1% 的矿池费和 0.65% 的挖矿软件费会从中扣除。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "通过 Lightning 为 0.00001 BTC（其他方式各不相同）"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "带宽共享应用 - 桌面端 $0.10/GB，通过 Tremendous 付款，最低 $5"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "帮助中心给出的价格为桌面端每 GB $0.10，并表示收益取决于网速和你所在地区的需求。按此费率，每月 $3 相当于 30 GB。网站的 llms.txt 声称每台设备每月可赚 $10-30，按公布的费率需要每月 100-300 GB。尚未在我们自己的机群上实测。一些 Google Play 评论者报告的收益高于这个上限，例如一个月 $7，但这些数字可能包含 $2 的注册奖励和推荐收益。"
-  source: "10851ce5b7a4"
+  text: "帮助中心给出的价格为桌面端每 GB $0.10，并表示收益取决于网速和你所在地区的需求，因此一台设备的收益取决于它共享了多少 GB。尚未在我们自己的机群上实测。Google Play 评论者报告的收益可能包含 $2 的注册奖励和推荐收益。"
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "隐私政策列出了在需要时收集的政府身份证件信息和制裁筛查。"
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "网站的 llms.txt 声称每台设备每月可赚 $10-30。按帮助中心的 $0.10/GB 计算，每月需要共享 100-300 GB。"
-  source: "8aeacd01f0d0"
+  text: "网站的 llms.txt 声称了一个每台设备的每月收益数字，按帮助中心的 $0.10/GB 计算，这需要每月共享 100-300 GB。"
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "多位 Google Play 评论者表示，在第一次提现之后或接近 $5 最低额时，收益会大幅放缓。"
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Trees App 域名注册于 2025 年 3 月。"
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "多位 Google Play 评论者表示他们在 2026 年 7 月至 12 月间成功提现，例如 \"already cashed out 7 bucks in one month\"（11 月 2 日）和 \"made $5 in three days and cashed out\"（7 月 18 日）。"
-  source: "1ea300be239d"
+  text: "多位 Google Play 评论者表示他们在 2026 年 7 月至 12 月间成功提现，例如 7 月 18 日和 11 月 2 日的评论。"
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "根据所在地区，可通过 PayPal、银行账户或礼品卡收款。"
   source: "b6f4d11d7143"
