@@ -10,14 +10,18 @@ address and credential below is invented. Nothing here talks to a provider.
     # empty dashboard on :8102
     uv run python scripts/ui_demo_seed.py /tmp/cp-demo --serve 8100
 
-Login: user ``demo``, password ``demo-password-1`` (owner).
+Login: user ``demo``, password ``demo-password-1`` (owner). A second account,
+``guest`` with the same password, has the read-only viewer role: the web demo
+on cashpilot.club is exported from that account (scripts/ui_demo_export.mjs).
 
 The data dir is wiped first, but only if it is empty or was seeded by this
 script before (it carries a ``.cashpilot-ui-demo`` marker); anything else is
-refused. Expect 8 deployed services on 4 workers (box-a to
-box-d, box-d offline for three hours), 60 days of balance history in USD, MYST
-and GRASS points, two confirmed payouts, one pending payout prompt, a failing
-collector and a stopped container.
+refused. Expect a fenced fleet of three boxes (nas-01, pi-kitchen and a desktop)
+running earners from six groups: bandwidth (Honeygain,
+Traffmonetizer, MystNodes), storage (Storj), mining (XMRig, read through
+SupportXMR), sensors (onocoy), and Grass and Salad running outside the fleet.
+60 days of balance history in USD, MYST, XMR and GRASS points, two confirmed
+payouts, one pending payout prompt and one app image that needs a redeploy.
 
 ``--serve`` runs uvicorn in-process with the network jobs stubbed: earnings
 collection, exchange-rate refresh and the release checks become no-ops, rates
@@ -46,20 +50,23 @@ from pathlib import Path
 
 DEMO_USER = "demo"
 DEMO_PASSWORD = "demo-password-1"
+# The read-only account the web demo is exported from.
+DEMO_VIEWER = "guest"
+# app.layers_ui.FENCE_NETWORK; seed() checks the two still match.
+FENCE_NETWORK = "cashpilot-isolated"
 
 # Fixed so every run, and every proposal lane, sees the same numbers.
-RATES = {"MYST": 0.172, "ANYONE": 0.61}
+RATES = {"MYST": 0.172, "ANYONE": 0.61, "XMR": 168.0}
 FIAT = {"USD": 1.0, "EUR": 0.92, "GBP": 0.79}
 
 # slug -> (currency, earned per day, daily jitter, starting balance)
 SERVICES = {
-    "honeygain": ("USD", 0.13, 0.04, 14.60),
-    "earnapp": ("USD", 0.19, 0.06, 2.10),
-    "mysterium": ("MYST", 0.85, 0.30, 1.20),
-    "iproyal": ("USD", 0.05, 0.02, 0.80),
-    "traffmonetizer": ("USD", 0.08, 0.02, 7.20),
-    "repocket": ("USD", 0.06, 0.02, 1.90),
-    "packetstream": ("USD", 0.03, 0.01, 0.40),
+    "honeygain": ("USD", 0.21, 0.05, 14.60),
+    "traffmonetizer": ("USD", 0.06, 0.02, 9.10),
+    "mysterium": ("MYST", 0.62, 0.20, 4.80),
+    "storj": ("USD", 0.09, 0.02, 2.30),
+    "salad": ("USD", 0.27, 0.09, 1.10),
+    "supportxmr": ("XMR", 0.00045, 0.00012, 0.0041),
     "grass": ("GRASS", 420.0, 120.0, 9000.0),
 }
 
@@ -67,114 +74,91 @@ SERVICES = {
 # by `amount` that day and a confirmed payout row records it.
 CONFIRMED_PAYOUTS = [
     ("honeygain", 24, 20.00, "PayPal"),
-    ("earnapp", 41, 5.00, "PayPal"),
+    ("salad", 41, 5.00, "PayPal"),
 ]
 # A drop the user has not answered yet: shows as the pending payout prompt.
 PENDING_PAYOUT = ("traffmonetizer", 1, 10.00)
 
 DAYS = 60
 
-WORKERS = {
-    "box-a": {
-        "client_id": "demo-box-a",
-        "system_info": {
-            "os": "Linux 6.8.0-45-generic",
-            "arch": "x86_64",
-            "hostname": "box-a",
-            "docker_available": True,
-            "features": ["instances", "isolation_check"],
-            "version": "demo",
-            "egress_ip": "198.51.100.23",
-            "egress_network_type": "residential",
-            "disk": {"path": "/data", "free_bytes": 412 * 2**30, "total_bytes": 931 * 2**30},
-            "gpu": None,
+
+def _fenced(name: str, os_name: str, arch: str, ip: str, disk: tuple[int, int], gpu: dict | None) -> dict:
+    """A worker's heartbeat facts, with the LAN fence on and applied."""
+    return {
+        "os": os_name,
+        "arch": arch,
+        "hostname": name,
+        "docker_available": True,
+        # Docker reached through the socket proxy only, as a default install does.
+        "docker_access": "proxy",
+        "features": ["instances", "isolation_check"],
+        "version": "demo",
+        "egress_ip": ip,
+        "egress_network_type": "residential",
+        "disk": {"path": "/data", "free_bytes": disk[0] * 2**30, "total_bytes": disk[1] * 2**30},
+        "gpu": gpu,
+        "isolation": {
+            "mode": "on",
+            "network": FENCE_NETWORK,
+            "fence": {"state": "applied"},
+            "earners_outside": [],
+            "earners_outside_stopped": [],
+            "guard": {},
+            "unfenced": [],
         },
+    }
+
+
+# Every name and address is invented; the egress IPs are RFC 5737 documentation ranges.
+WORKERS = {
+    "nas-01": {
+        "client_id": "demo-nas-01",
+        "system_info": _fenced("nas-01", "Linux 6.8.0-45-generic", "x86_64", "198.51.100.23", (1630, 3726), None),
         "containers": [
             ("honeygain", "running", 1.8, 38),
-            ("earnapp", "running", 2.4, 61),
             ("mysterium", "running", 4.1, 142),
-            ("iproyal", "running", 0.9, 22),
+            ("storj", "running", 3.2, 211),
             ("traffmonetizer", "running", 1.2, 31),
+            ("xmrig", "running", 38.0, 260),
         ],
     },
-    "box-b": {
-        "client_id": "demo-box-b",
-        "system_info": {
-            "os": "Linux 6.6.51-v8+",
-            "arch": "aarch64",
-            "hostname": "box-b",
-            "docker_available": True,
-            "features": ["instances", "isolation_check"],
-            "version": "demo",
-            "egress_ip": "203.0.113.77",
-            "egress_network_type": "residential",
-            "disk": {"path": "/data", "free_bytes": 38 * 2**30, "total_bytes": 117 * 2**30},
-            "gpu": None,
-        },
+    "pi-kitchen": {
+        "client_id": "demo-pi-kitchen",
+        "system_info": _fenced("pi-kitchen", "Linux 6.6.51-v8+", "aarch64", "198.51.100.23", (38, 117), None),
         "containers": [
             ("honeygain", "running", 2.2, 35),
-            ("repocket", "running", 1.1, 44),
-            ("packetstream", "running", 0.7, 19),
+            ("onocoy", "running", 3.4, 48),
         ],
     },
-    "box-c": {
-        "client_id": "demo-box-c",
-        "system_info": {
-            "os": "Linux 6.1.0-26-amd64",
-            "arch": "x86_64",
-            "hostname": "box-c",
-            "docker_available": True,
-            "features": ["instances", "isolation_check"],
-            "version": "demo",
-            "egress_ip": "192.0.2.140",
-            "egress_network_type": "residential",
-            "disk": {"path": "/data", "free_bytes": 205 * 2**30, "total_bytes": 468 * 2**30},
-            "gpu": None,
-        },
-        "containers": [
-            ("earnapp", "running", 2.0, 58),
-            ("traffmonetizer", "running", 1.0, 29),
-            # The broken thing on the dashboard: a container that died last night.
-            ("iproyal", "exited", 0.0, 0),
-        ],
-    },
-    # A box that stopped reporting three hours ago, so the offline state renders.
-    "box-d": {
-        "client_id": "demo-box-d",
-        "offline_hours": 3,
-        "system_info": {
-            "os": "Linux 6.8.0-45-generic",
-            "arch": "x86_64",
-            "hostname": "box-d",
-            "docker_available": True,
-            "features": ["instances", "isolation_check"],
-            "version": "demo",
-            "egress_ip": "198.51.100.61",
-            "egress_network_type": "residential",
-            "disk": {"path": "/data", "free_bytes": 96 * 2**30, "total_bytes": 234 * 2**30},
-            "gpu": None,
-        },
+    "desktop": {
+        "client_id": "demo-desktop",
+        "system_info": _fenced("desktop", "Linux 6.8.0-49-generic", "x86_64", "198.51.100.23", (412, 931), None),
         "containers": [
             ("honeygain", "running", 1.6, 34),
-            ("packetstream", "running", 0.6, 18),
+            ("xmrig", "running", 42.0, 280),
         ],
     },
 }
+
+# The one container that needs attention: Traffmonetizer on nas-01 still runs the
+# provider's old image, so the dashboard asks for a redeploy.
+OUTDATED = {("nas-01", "traffmonetizer"): "traffmonetizer/cli:latest"}
+
+# Earners that run outside the fleet (a browser extension, a desktop app): no
+# container anywhere, only a balance.
+EXTERNAL = ["grass", "salad"]
 
 # Obviously fake collector credentials, so Settings shows the services as
 # configured. Collection is stubbed in --serve, so none of these is ever sent.
 CREDENTIALS = {
     "honeygain_email": "demo@example.com",
     "honeygain_password": "not-a-real-password",
-    "earnapp_oauth_token": "demo-oauth-token",
-    "iproyal_email": "demo@example.com",
-    "iproyal_password": "not-a-real-password",
     "mysterium_email": "demo@example.com",
     "mysterium_password": "not-a-real-password",
     "traffmonetizer_token": "demo-token",
-    "repocket_email": "demo@example.com",
-    "repocket_password": "not-a-real-password",
-    "packetstream_auth_token": "demo-token",
+    "storj_api_url": "http://nas-01.example:14002",
+    "salad_auth_cookie": "demo-cookie",
+    "supportxmr_address": "4" + ("DemoAddressNotReal" * 6)[:94],
     "grass_access_token": "demo-token",
 }
 
@@ -212,10 +196,19 @@ def _fresh_dir(data_dir: Path) -> None:
 
 
 def _image(slug: str) -> str:
-    """The catalog's own image, so the dashboard does not flag every row as outdated."""
+    """The catalog's own image, so the dashboard does not flag every row as outdated.
+
+    Without its digest: a digest of the same repository is not a difference
+    (main._image_outdated), and the dashboard shows the short name.
+    """
     from app import catalog
 
-    return ((catalog.get_service(slug) or {}).get("docker") or {}).get("image") or ""
+    return (((catalog.get_service(slug) or {}).get("docker") or {}).get("image") or "").split("@")[0]
+
+
+def _cid(worker: str, idx: int) -> str:
+    """A container id, the same for a worker's heartbeat and its deployment row."""
+    return f"{list(WORKERS).index(worker) + 10:x}{idx:011x}"
 
 
 def _container(slug: str, status: str, cpu: float, mem: int, worker: str, idx: int) -> dict:
@@ -223,13 +216,14 @@ def _container(slug: str, status: str, cpu: float, mem: int, worker: str, idx: i
         "slug": slug,
         "name": f"cashpilot-{slug}",
         "status": status,
-        "image": _image(slug),
+        "image": OUTDATED.get((worker, slug)) or _image(slug),
+        "network": FENCE_NETWORK,
         "cpu_percent": cpu,
         "memory_mb": mem,
         "net_rx_bytes": (idx + 3) * 917_000_000 if status == "running" else None,
         "net_tx_bytes": (idx + 2) * 1_430_000_000 if status == "running" else None,
         "created": (datetime.now(UTC) - timedelta(days=30 + idx)).isoformat(),
-        "container_id": f"{worker[-1]}{idx:011x}",
+        "container_id": _cid(worker, idx),
         "deployed_by": "cashpilot",
         "category": "",
         "instance": 1,
@@ -254,9 +248,6 @@ def _balances(rng: random.Random) -> dict[str, list[tuple[str, float]]]:
         bal = start
         rows = []
         for ago in range(DAYS, -1, -1):
-            # repocket's collector is the failing one: no reading for 3 days.
-            if slug == "repocket" and ago < 3:
-                continue
             bal += max(0.0, rng.gauss(per_day, jitter))
             bal -= drops.get((slug, ago), 0.0)
             rows.append(((today - timedelta(days=ago)).isoformat(), round(bal, 4)))
@@ -265,8 +256,10 @@ def _balances(rng: random.Random) -> dict[str, list[tuple[str, float]]]:
 
 
 async def seed(data_dir: Path) -> None:
-    from app import auth, catalog, database
+    from app import auth, catalog, database, layers_ui
 
+    if layers_ui.FENCE_NETWORK != FENCE_NETWORK:
+        sys.exit(f"The app's fence network is now {layers_ui.FENCE_NETWORK!r}; update FENCE_NETWORK here.")
     rng = random.Random(20261029)
     await database.init_db()
     await database.connect_shared()
@@ -280,6 +273,9 @@ async def seed(data_dir: Path) -> None:
         timezone="Europe/Madrid",
         setup_completed=True,
     )
+    # A viewer sees the fleet and its earnings and cannot change anything.
+    vid = await database.create_user(DEMO_VIEWER, auth.hash_password(DEMO_PASSWORD), "viewer")
+    await database.save_user_preferences(vid, timezone="Europe/Madrid", setup_completed=True)
 
     # Workers and the containers their last heartbeat reported.
     worker_ids: dict[str, int] = {}
@@ -294,14 +290,6 @@ async def seed(data_dir: Path) -> None:
         )
         await database.confirm_worker_key(w["client_id"])
         worker_ids[name] = wid
-    wdb = await database._get_db()
-    for name, w in WORKERS.items():
-        if w.get("offline_hours"):
-            when = (datetime.now(UTC) - timedelta(hours=w["offline_hours"])).strftime("%Y-%m-%d %H:%M:%S")
-            await wdb.execute(
-                "UPDATE workers SET status = 'offline', last_heartbeat = ? WHERE id = ?", (when, worker_ids[name])
-            )
-    await wdb.commit()
 
     # Deployments: one fleet-wide row per service plus a per-worker spec.
     for name, w in WORKERS.items():
@@ -309,13 +297,13 @@ async def seed(data_dir: Path) -> None:
             spec = {"image": _image(slug), "environment": {"DEVICE_NAME": f"{name}-{slug}"}}
             await database.save_deployment(
                 slug,
-                f"{name[-1]}{i:011x}",
+                _cid(name, i),
                 status="running",
                 spec=spec,
                 worker_id=worker_ids[name],
             )
-    # Grass runs as a browser extension, so it has no container anywhere.
-    await database.save_deployment("grass", "", status="external")
+    for slug in EXTERNAL:
+        await database.save_deployment(slug, "", status="external")
 
     await database.set_config_bulk(CREDENTIALS)
     # Credentials entered weeks ago, not this second, so Settings shows real ages.
@@ -332,10 +320,10 @@ async def seed(data_dir: Path) -> None:
         for date, bal in rows:
             if currency == "USD":
                 fx = 1.0
-            elif currency == "MYST":
+            elif currency in RATES:
                 # A token moves; store the rate of the day like a collector does.
                 ago = (today - datetime.fromisoformat(date).date()).days
-                fx = round(RATES["MYST"] * (1 + 0.12 * ((ago % 17) - 8) / 8), 4)
+                fx = round(RATES[currency] * (1 + 0.12 * ((ago % 17) - 8) / 8), 4)
             else:
                 fx = None  # GRASS points are unpriced by design.
             await database.upsert_earnings(slug, bal, currency, date=date, fx_rate_usd=fx)
@@ -358,19 +346,6 @@ async def seed(data_dir: Path) -> None:
         f"Balance fell by ${p_amount:.2f} since the last reading. Was this a payout?",
     )
 
-    # Alerts: one collector that stopped working, one container that died.
-    await database.record_alert(
-        "collector",
-        "repocket",
-        "Login rejected (HTTP 401). The saved email or password no longer works.",
-        category="auth",
-    )
-    await database.record_alert(
-        "container",
-        "iproyal",
-        "iproyal on box-c exited with code 137 nine hours ago.",
-    )
-
     # App image updates: one installed, one undone, so the Fleet page's history has rows.
     first = next(iter(worker_ids.values()))
     await database.record_image_update(
@@ -381,26 +356,41 @@ async def seed(data_dir: Path) -> None:
         new_image="sha256:" + "b" * 64,
         old_digest="sha256:" + "c" * 64,
         new_digest="sha256:" + "d" * 64,
-        detail="The old image stays on disk: the Docker socket proxy does not let CashPilot delete images.",
+        detail="The old image stays on disk: the Docker socket proxy does not let CashPilotClub delete images.",
     )
+    # Why Traffmonetizer still runs its old image: the update was tried and undone.
     await database.record_image_update(
         first,
-        "iproyal",
+        "traffmonetizer",
         "rolled_back",
         old_digest="sha256:" + "e" * 64,
         new_digest="sha256:" + "f" * 64,
-        detail="The new cashpilot-iproyal stopped (exited with code 1) within its 120 s check, so it was undone.",
+        detail="The new cashpilot-traffmonetizer stopped (exited with code 1) within its 120 s check, so it was undone.",
     )
 
-    # Health checks every 30 minutes for a week; iproyal went down last night.
+    # A week of hourly readings per container, so the resource charts have lines.
+    start = time.time() - 7 * 86400
+    for name, w in WORKERS.items():
+        counters: dict[int, list[int]] = {}
+        for h in range(7 * 24 + 1):
+            beat = []
+            for i, (slug, status, cpu, mem) in enumerate(w["containers"]):
+                c = _container(slug, status, cpu, mem, name, i)
+                c["cpu_percent"] = round(cpu * (0.7 + 0.6 * rng.random()), 2)
+                c["memory_mb"] = round(mem * (0.95 + 0.1 * rng.random()), 1)
+                rx, tx = counters.setdefault(i, [c["net_rx_bytes"] or 0, c["net_tx_bytes"] or 0])
+                counters[i] = [rx + int(rng.uniform(20, 90) * 2**20), tx + int(rng.uniform(40, 160) * 2**20)]
+                c["net_rx_bytes"], c["net_tx_bytes"] = counters[i]
+                beat.append(c)
+            await database.record_usage(worker_ids[name], beat, now=start + h * 3600)
+
+    # Health checks every 30 minutes for a week; Storj was down for three hours.
     now = datetime.now(UTC)
     events = []
-    for slug in SERVICES:
-        if slug == "grass":
-            continue
+    for slug in dict.fromkeys(s for w in WORKERS.values() for s, *_ in w["containers"]):
         for half_hours in range(7 * 48):
             at = now - timedelta(minutes=30 * half_hours)
-            down = (slug == "iproyal" and half_hours < 18) or (slug == "packetstream" and 120 <= half_hours < 126)
+            down = slug == "storj" and 120 <= half_hours < 126
             events.append((slug, "check_down" if down else "check_ok", "exited" if down else "", at))
     events.append(("mysterium", "restarted", "restarted by worker", now - timedelta(days=3)))
     await db.executemany(
