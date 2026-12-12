@@ -56,11 +56,12 @@ returns `{"logs":"ready","filtered":true}` with this fixture.
   For critical volumes, `created` is a creation stamp, an empty string for
   an absent volume, or null for an unknown stamp. Optional `age_seconds`
   below two makes the stamp unknown. Supply a different `final_created`
-  for replacement during removal, or `failed: true` for a deletion failure.
+  for replacement during removal, an empty `final_created` for a volume
+  already gone (reported as deleted), or `failed: true` for a deletion failure.
   A mounted volume marked `replaced` blocks a partial-restore-only delete.
 - `restore_volumes` lists volume observations from an unfinished restore.
   Unmounted entries marked `replaced`, `unverified` or `unread` are retained
-  and reported. Other held volumes require review even without a primary.
+  and reported. A mounted entry marked `replaced` is an ordinary mount. Other held volumes require review even without a primary.
 - `copy_volume_sources` lists catalog volume base names for per-copy data.
   Only mounts matching a base plus the copy suffix qualify.
   `digests_unavailable` simulates a failed identity lookup during cleanup.
