@@ -116,12 +116,13 @@ def snapshot(path):
                 tables[name] = [
                     dict(row) for row in db.execute(f'SELECT rowid AS _rowid, * FROM "{name}" ORDER BY rowid')
                 ]
-        return schema, tables
+        copy_columns = {row["name"] for row in db.execute("PRAGMA table_xinfo(proxied_copies)")}
+        return schema, tables, copy_columns
 
 
 def check_upgrade(before, after):
-    old_schema, old = before
-    schema, tables = after
+    old_schema, old, _ = before
+    schema, tables, copy_columns = after
     for kind, name, sql in old_schema:
         if kind == "index":
             require((kind, name, sql) in schema, f"changed release index {name}")
@@ -162,7 +163,7 @@ def check_upgrade(before, after):
         require(tables[name] == [], f"unexpected rows in {name}")
     for column in ("tripped", "stopped_by_owner"):
         require(
-            column in next(sql for kind, name, sql in schema if kind == "table" and name == "proxied_copies"),
+            column in copy_columns,
             f"missing proxied_copies.{column}",
         )
 
