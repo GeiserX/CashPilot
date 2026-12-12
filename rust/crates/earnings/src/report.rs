@@ -44,11 +44,16 @@ pub struct Step {
 pub struct RecordedValue {
     pub priced_usd: Option<f64>,
     pub missing_quote: bool,
+    /// Used for a fully priced zero balance, where a weighted mean is undefined.
+    pub maximum_rate: Option<f64>,
 }
 
 impl RecordedValue {
     fn add(&mut self, row: &Reading) {
-        let value = row.rate().map(|price| row.balance * price);
+        let value = row.rate().map(|price| {
+            self.maximum_rate = Some(self.maximum_rate.map_or(price, |rate| rate.max(price)));
+            row.balance * price
+        });
         if let Some(usd) = value.filter(|v| v.is_finite()) {
             *self.priced_usd.get_or_insert(0.0) += usd;
         } else {
@@ -63,6 +68,7 @@ pub struct Report {
     pub total: Figures,
     /// Each day's observed balances and gains, with no forward filling.
     pub days: BTreeMap<Day, Figures>,
+    /// Prior balance within the same series and unit for each current holding.
     pub previous: Amounts,
     /// A threshold must be reachable by an individual account.
     pub largest: Amounts,
@@ -317,9 +323,10 @@ fn walk<'a>(
         // regardless of which branch was visited first today.
         for (&key, &pick) in winners {
             let row = &pick.close.reading;
-            let before = history
-                .get(&key)
-                .and_then(|rows| rows.last().copied())
+            // The breakdown uses LAG within one series. Accruals can also
+            // inherit the last close before an approved link or split.
+            let same_series = history.get(&key).and_then(|rows| rows.last().copied());
+            let before = same_series
                 .or_else(|| opening(&history, rules, pick, balances))
                 .filter(|old| old.row.currency == row.currency);
             let mut next = Baseline {
@@ -348,7 +355,10 @@ fn walk<'a>(
                     usd,
                 }
             });
-            visit(pick, before.map(|old| old.row), step);
+            let previous = same_series
+                .filter(|old| old.row.currency == row.currency)
+                .map(|old| old.row);
+            visit(pick, previous, step);
             updates.push((key, next));
         }
         for (key, next) in updates.drain(..) {
