@@ -27,7 +27,7 @@ pub struct Proposal(u64);
 // Stop issuing handles on exhaustion so an old command can never match by wraparound.
 fn generation() -> Result<u64, Error> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .map_err(|_| Error::Unavailable)
 }
 
