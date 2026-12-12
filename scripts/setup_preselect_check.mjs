@@ -11,7 +11,6 @@ import { readFileSync } from 'node:fs';
 
 const src = readFileSync('app/static/js/app.js', 'utf8');
 const escapeHtml = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
-const capFirst = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 const grab = name => {
   const offset = src.search(new RegExp(`  (?:async )?function ${name}\\(`));
   assert.ok(offset >= 0, `${name} is in app.js`);
@@ -23,7 +22,7 @@ const grab = name => {
 // "a&b c+d" needs encoding: unencoded, the query string reads service=a.
 const ODD = 'a&b c+d';
 const services = [
-  { slug: 'honeygain', name: 'Honeygain', category: 'bandwidth', docker: { image: 'honeygain/honeygain' } },
+  { slug: 'honeygain', name: 'Honeygain', category: 'bandwidth', platforms: ['macos'], docker: { image: 'honeygain/honeygain' } },
   { slug: 'storj', name: 'Storj', category: 'storage', docker: { image: 'storjlabs/storagenode' }, deployed: true },
   { slug: ODD, name: 'Odd', category: 'compute', docker: { image: 'odd/odd' } },
   { slug: 'grass', name: 'Grass', category: 'depin', platforms: ['desktop'], website: 'https://grass.io' },
@@ -31,13 +30,16 @@ const services = [
 const box = (id, slugs, status = 'online') => ({ id, name: `box${id}`, status, containers: slugs.map(slug => ({ slug })) });
 
 // ---- The catalog row --------------------------------------------------------
+// grab('capFirst') includes the PLATFORM_NAMES table just before platformName.
+const platformHelpers = [grab('capFirst'), grab('platformName')].join('\n');
 const renderAs = (isOwner, onlineWorkers) => new Function(
-  'escapeHtml', 'capFirst', '_isOwner', 'catalogOnlineWorkers',
-  `${grab('categoryLabel')}\n${grab('runsOn')}\n${grab('workerCopies')}\n${grab('gradeBadge')}\n${grab('isThirdPartyImage')}\n${grab('thirdPartyBadge')}\n${grab('renderCatalogCard')}\nreturn renderCatalogCard;`,
-)(escapeHtml, capFirst, isOwner, onlineWorkers);
+  'escapeHtml', '_isOwner', 'catalogOnlineWorkers',
+  `${platformHelpers}\n${grab('categoryLabel')}\n${grab('runsOn')}\n${grab('workerCopies')}\n${grab('gradeBadge')}\n${grab('isThirdPartyImage')}\n${grab('thirdPartyBadge')}\n${grab('renderCatalogCard')}\nreturn renderCatalogCard;`,
+)(escapeHtml, isOwner, onlineWorkers);
 const row = (slug, { owner = true, workers = null } = {}) => renderAs(owner, workers)(services.find(s => s.slug === slug));
 const addHref = html => (html.match(/<a href="(\/setup\?[^"]*)"/) || [])[1];
 
+assert.match(row('honeygain'), /<td class="cat-plat">Docker, macOS<\/td>/);
 assert.match(row('honeygain'), /<a href="\/setup\?service=honeygain"[^>]*>Add<\/a>/);
 assert.match(row('honeygain'), /data-action="openServiceDetail" data-a1="honeygain">Details</, 'Details still opens the modal');
 assert.equal(addHref(row(ODD)), '/setup?service=a%26b%20c%2Bd', 'the slug is URL-encoded');
@@ -114,6 +116,12 @@ async function openWizard(search, { prefs = ['bandwidth'], prefsFail = false, ca
 const searchOf = href => href.slice(href.indexOf('?'));
 
 {
+  const w = await openWizard(searchOf(addHref(row('honeygain'))));
+  assert.equal(w.state().step, 3);
+  assert.deepEqual(w.state().selectedServices, ['honeygain']);
+  assert.deepEqual(w.loaded, ['services', 'forms']);
+}
+{
   const w = await openWizard(searchOf(addHref(row('storj'))));
   assert.equal(w.state().step, 3, 'starts at the setup step');
   assert.deepEqual(w.state().selectedServices, ['storj']);
@@ -169,8 +177,8 @@ console.log('/setup?service=<slug> starts the wizard at the setup step with that
     referral: { account: false, signup_url: 'https://ocean.xyz/getstarted' }, cashout: { dashboard_url: 'https://ocean.xyz/stats' } };
   const app = { manual_only: true, slug: 'grass', name: 'Grass', category: 'depin', platforms: ['desktop'], docker: { image: '' } };
   const referralNote = () => '';
-  const form = new Function('escapeHtml', 'capFirst', 'referralNote', 'envInputFields',
-    `${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, capFirst, referralNote, () => '');
+  const form = new Function('escapeHtml', 'referralNote', 'envInputFields',
+    `${platformHelpers}\n${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, referralNote, () => '');
   const html = form(pool, []);
   assert.match(html, /<a href="\/settings#collector-ocean"[^>]*>Add your payout address<\/a>/, 'the pool step links to its Settings field');
   assert.match(html, /CashPilotClub runs no miner for it/);
