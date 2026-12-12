@@ -21,6 +21,23 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
+## Earnings account migration (schema 22)
+
+Back up the dashboard data before upgrading. The migration adds an empty
+account ID to legacy readings and extends the daily uniqueness index to
+include the source account. It creates the source registry, dated owner
+mappings, collector IDs and node provenance tables. It preserves every
+existing raw stream and creates no links. The worker stores its new IDs
+in `/data/.node-accounts.db`. Keep that file with the worker volume.
+
+Upgrade the server before sending tagged imports. Earlier clients can still
+send untagged readings. See [Mapping earnings accounts](docs/fleet.md#mapping-earnings-accounts)
+to review duplicate histories and choose a future or historical rule.
+For a downgrade, restore the pre-upgrade backup. Older writers expect the
+previous unique index and cannot store two accounts for one source and day.
+
+---
+
 ## After 3.5.0: move the socket proxy to sockguard 3.0.0
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy`. Your

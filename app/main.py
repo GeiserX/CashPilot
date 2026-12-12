@@ -11264,6 +11264,12 @@ async def api_earnings_summary(request: Request) -> dict[str, Any]:
                 # Points are not money, so leaving them out does not make the
                 # Total partial; the card shows them in their own units.
                 unpriced_platforms.append(slug)
+                # One account can lack a rate while another holds a priced
+                # balance in the same currency. Keep the known portion.
+                partial = float(e.get("priced_usd") or 0)
+                summary["total"] = round(summary["total"] + partial, 2)
+                if balance > 0:
+                    total_adjusted += partial * adjusted / balance
             adj_usd = _to_usd_with_stored(adjusted, currency, stored_rate)
             if adj_usd is not None:
                 total_adjusted += adj_usd
@@ -11393,7 +11399,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
         min_amount = payouts.min_payout(svc, after_first=after_first)
         balance = float(row["balance"])
         eligible, comparable_min = payouts.cashout_eligibility(
-            balance, svc, row.get("currency"), after_first=after_first
+            float(row.get("largest_balance", balance)), svc, row.get("currency"), after_first=after_first
         )
         prev_balance = float(row.get("prev_balance", 0))
         delta = balance - prev_balance
@@ -12862,7 +12868,9 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     # Expressing the minimum in the BALANCE's unit keeps the comparison honest
     # and leaves the balance itself untouched.
     minimum = payouts.min_payout_in(service, balance_currency, after_first=after_first)
-    comparable = minimum is not None or payouts.min_payout(service) is None
+    multiple = bool(history and "largest_balance" in history[-1])
+    comparable = not multiple and (minimum is not None or payouts.min_payout(service) is None)
+    projection_balance = history[-1]["largest_balance"] if multiple and known else current
     return {
         "slug": slug,
         "current_balance": round(current, 12) if known else None,
@@ -12897,7 +12905,9 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # null-check onto every caller. The misleading part was never this
         # field; it was the card rendering a 0%-of-minimum bar from it, which
         # is fixed where the card is drawn.
-        "projection": payouts.project(current, service, history, balance_currency, after_first=after_first),
+        "projection": payouts.project(
+            projection_balance, service, [] if multiple else history, balance_currency, after_first=after_first
+        ),
     }
 
 
@@ -15060,6 +15070,14 @@ class EarningsReading(BaseModel):
 
     slug: str
     account_id: str | None = Field(default=None, pattern=earning_accounts.UUID4_PATTERN)
+
+    @field_validator("account_id")
+    @classmethod
+    def _optional_uuid(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Omit account_id for a legacy reading")
+        return value
+
     #: allow_inf_nan=False because JSON's `NaN` and `Infinity` -- which Python's
     #: parser accepts even though the spec does not -- are otherwise stored
     #: verbatim. One NaN balance poisons every delta taken from that series
@@ -15111,16 +15129,9 @@ class EarningsImport(BaseModel):
 async def api_worker_earnings_import(request: Request, body: EarningsImport) -> dict[str, Any]:
     """Accept a paired client's historical earnings under its own source.
 
-    This exists because the server and a Desktop can both have been reading the
-    SAME provider account. Their readings must not be merged into one series:
-    earnings are clamped deltas between consecutive readings, so interleaving two
-    samplers makes every drop clamp to zero and the total comes out
-    systematically understated. Each client's rows therefore land under its own
-    ``source`` and are differenced separately.
-
-    Idempotent by construction: the (platform, source, date) unique index means a
-    re-pair or a retried import UPDATES a day rather than adding a second reading
-    for it, which would difference against itself and read as zero.
+    The raw upsert key is provider, authenticated source, source-local
+    account and UTC day. Only owner-approved rules can combine streams
+    when reading totals. Repeated uploads update the same daily snapshot.
     """
     cid = (body.client_id or "").strip()
     if not cid:

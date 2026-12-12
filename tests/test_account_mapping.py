@@ -268,3 +268,64 @@ async def test_worker_and_owner_http_contract(ledger, monkeypatch):
         assert (await client.post(root + "/apply", json=approval)).status_code == 200
         assert (await client.post(root + "/apply", json=approval)).status_code == 409
         assert await database.get_latest_balance("grass") == 12
+
+
+async def test_missing_server_day_keeps_counter_anchor_across_settlement(ledger):
+    server, client = str(uuid4()), str(uuid4())
+    await database.upsert_earnings("node", 10, earned=10, date="2026-01-01", account_id=server)
+    await database.upsert_earnings("node", 11, date="2026-01-02", source="mac", account_id=client)
+    await database.upsert_earnings("node", 1, earned=12, date="2026-01-03", account_id=server)
+    preview, _ = await group()
+    assert preview["after"]["accrued_usd"] == 2
+    assert [step.amount async for step in database.iter_earned_steps()] == [1, 1]
+
+
+async def test_split_is_independent_of_same_day_order(ledger):
+    await seed()
+    await group()
+    accounts = (await routes.accounts({}))["accounts"]
+    body = routes.Selection(ids=[accounts[0]["id"]], scope="future")
+    proposal = await routes.preview(body, {})
+    await routes.apply(routes.Approval(**body.model_dump(), approve=True, token=proposal["token"]), {})
+    for row in accounts:
+        await database.upsert_earnings(
+            "grass",
+            13,
+            date=proposal["effective_date"],
+            account_id=row["account_id"],
+            source="server" if row["source"] == "Server" else "desktop",
+        )
+    assert sum([s.amount async for s in database.iter_earned_steps()]) == 4
+    assert (await database.get_earned_by_platform())["grass"] == 4
+
+
+async def test_cross_provider_and_partial_application_are_rejected(ledger):
+    import sqlite3
+
+    from fastapi import HTTPException
+
+    await seed()
+    ids = [r["id"] for r in (await routes.accounts({}))["accounts"]]
+    await database.upsert_earnings("other", 5)
+    with pytest.raises(HTTPException):
+        await group()
+    body = routes.Selection(ids=ids, scope="history")
+    proposal = await routes.preview(body, {})
+    with sqlite3.connect(database.DB_PATH) as conn:
+        conn.execute("""CREATE TRIGGER fail_second BEFORE INSERT ON account_rules
+                        WHEN EXISTS(SELECT 1 FROM account_rules)
+                        BEGIN SELECT RAISE(ABORT,'second rule'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        await routes.apply(routes.Approval(**body.model_dump(), approve=True, token=proposal["token"]), {})
+    assert all(not r["canonical_id"] for r in (await routes.accounts({}))["accounts"])
+
+
+async def test_legacy_history_can_be_linked_without_rewriting_rows(ledger):
+    for source in ("server", "mac"):
+        for i in range(3):
+            await database.upsert_earnings("grass", 10 + i, source=source, date=f"2026-01-0{i + 1}")
+    await database.init_db()
+    assert all(r["account_id"] is None for r in (await routes.accounts({}))["accounts"])
+    preview, _ = await group()
+    assert preview["before"]["accrued_usd"] == 4 and preview["after"]["accrued_usd"] == 2
+    assert sum([s.amount async for s in database.iter_earned_steps()]) == 2

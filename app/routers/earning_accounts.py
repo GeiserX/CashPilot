@@ -115,7 +115,7 @@ async def _state(db: aiosqlite.Connection, body: Selection, owner: dict) -> tupl
     # group a stream that changed while hidden behind another sampler.
     for sql in (
         "SELECT id,date,balance,currency,fx_rate_usd,earned,source,account_id FROM earnings WHERE platform=? ORDER BY id",
-        """SELECT a.id, r.effective, r.canonical FROM source_accounts a
+        """SELECT a.id, a.retired, r.effective, r.canonical FROM source_accounts a
            LEFT JOIN account_rules r ON r.stream=a.id WHERE a.platform=? ORDER BY a.id,r.effective""",
     ):
         async with db.execute(sql, (platform,)) as cursor:
@@ -156,7 +156,10 @@ async def apply(body: Approval, owner: dict = Depends(deps._require_owner)) -> d
     async with aiosqlite.connect(database.DB_PATH, timeout=30) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
-        params, digest = await _state(db, body, owner)
+        try:
+            params, digest = await _state(db, body, owner)
+        except HTTPException as exc:
+            raise HTTPException(409) from exc
         if not secrets.compare_digest(expected, digest):
             raise HTTPException(409)
         effective = params["effective"]
