@@ -1,0 +1,17 @@
+[package]
+name = "cashpilot-account-workflow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-account-decisions = { path = "../account-decisions" }
+cashpilot-earnings = { path = "../earnings" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+cashpilot-account-history = { path = "../account-history" }
+cashpilot-account-schema = { path = "../account-schema" }
+tempfile = "3"
