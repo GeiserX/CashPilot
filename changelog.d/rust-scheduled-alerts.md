@@ -1,0 +1,1 @@
+The experimental Rust server now schedules jobs with cancellation and restores notification history, preferences and incomplete collection status from SQLite. The tests simulate delivery without sending messages.
