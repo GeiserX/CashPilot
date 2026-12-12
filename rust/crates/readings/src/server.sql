@@ -1,5 +1,7 @@
 -- Single-sample path in app/database.py::upsert_earnings. The supplied UTC
 -- clock also determines created_at for reproducible offline replay.
+-- Incoming collector codes are already uppercase. Compare stored text
+-- exactly as Python does in the update guard and both retention checks.
 INSERT INTO earnings
     (platform, source, date, balance, currency, fx_rate_usd, payout_address, daily_low, created_at)
 VALUES
