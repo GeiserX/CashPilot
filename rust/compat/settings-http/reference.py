@@ -15,6 +15,10 @@ HERE = Path(__file__).resolve().parent
 CONTROL = runpy.run_path(str(HERE.parent / "control-http/reference.py"))
 
 
+def unexpected(*args, **kwargs):
+    raise AssertionError("Unexpected external operation")
+
+
 @contextmanager
 def sample_schema(app, fixture):
     if "schema" not in fixture:
@@ -140,6 +144,43 @@ async def seed(database, fixture):
     await db.commit()
 
 
+@asynccontextmanager
+async def scenario_storage(scenario):
+    import aiosqlite
+
+    from app import collectors, database, main
+
+    if not any(
+        step.path == "/api/credentials/health" or step.path.startswith("/api/config/")
+        for step in scenario.steps
+    ):
+        try:
+            await seed(database, scenario.fixture)
+            yield
+        finally:
+            await database.close_shared()
+        return
+
+    # Keep the reference report and clear handlers, but never open storage.
+    if scenario.fixture != {"services": [{"slug": "sample", "fields": [{"name": "slot"}]}]}:
+        raise AssertionError("Expected an empty synthetic service")
+
+    async def observe_clear(keys):
+        if keys != ["sample_slot", "sample_signup_bonus"]:
+            raise AssertionError("Unexpected settings selection")
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(collectors, "_COLLECTOR_ARGS", {"sample": ["slot"]}))
+        stack.enter_context(patch.object(main, "_collector_alerts", []))
+        stack.enter_context(patch.object(database, "get_config_updated_at", AsyncMock(return_value={})))
+        stack.enter_context(patch.object(database, "get_config", AsyncMock(return_value={})))
+        stack.enter_context(patch.object(database, "delete_config_keys", observe_clear))
+        stack.enter_context(patch.object(database, "get_deployment", AsyncMock(return_value=None)))
+        stack.enter_context(patch.object(database, "remove_deployment", unexpected))
+        stack.enter_context(patch.object(aiosqlite, "connect", unexpected))
+        yield
+
+
 async def observe(scenarios):
     import aiosqlite
     import httpx
@@ -152,9 +193,6 @@ async def observe(scenarios):
         if path != str(database.DB_PATH):
             raise PermissionError("Unexpected database")
         return original(CONTROL["MEMORY"], uri=True, **kwargs)
-
-    def unexpected(*args, **kwargs):
-        raise AssertionError("Unexpected external operation")
 
     original_destination = main._get_verified_worker_url
 
@@ -198,15 +236,12 @@ async def observe(scenarios):
                     patch.object(catalog, "get_service", fixture.get("catalog", {}).get),
                     patch.object(http_client, "async_client", lambda factory, timeout: report_client(workers, timeout)),
                 ):
-                    try:
-                        await seed(database, fixture)
+                    async with scenario_storage(scenario):
                         for step in scenario.steps:
                             caller.return_value = {"uid": 1, "u": "sample", "r": step.role} if step.role else None
                             response = await client.request(step.method, step.path, json=step.body)
                             replies.append([response.status_code, response.headers.get("content-type"),
                                             response.content.decode()])
-                    finally:
-                        await database.close_shared()
     return replies
 
 

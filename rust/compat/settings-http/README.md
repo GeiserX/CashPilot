@@ -13,14 +13,15 @@ cargo build --offline --locked -p cashpilot-settings-replay
 ```
 
 The candidate path above is the default. Add `--group worker-health` to
-select a single group. [cases.py](cases.py) defines 150 requests across 15
-operations. The original 141 requests remain, with five additional expected
-successes and four worker errors. A match requires running both sides.
+select a single group. [cases.py](cases.py) defines 164 requests across 17
+operations. The original 150 requests retain their order. The 14 additional
+requests expect five successes, eight denials and one unknown service.
+A match requires running both sides.
 
 | Group | Requests | Cases |
 | --- | ---: | --- |
 | `user-directory` | 35 | Empty and ordered GET /api/users, PATCH role changes including promotion, DELETE, readbacks, missing users, invalid roles, self and last-owner restrictions |
-| `service-settings` | 32 | GET and POST /api/config, signup bonus, paired rent and currency, heat months, invalid update mode, tariff save, stale precondition, clear and readbacks |
+| `service-settings` | 46 | GET and POST /api/config, signup bonus, paired rent and currency, heat months, invalid update mode, tariff save, stale precondition, clear and readbacks, empty credential health and service clears |
 | `worker-health` | 62 | GET /api/layers, runtime choices and resets, filtering and duplicate inventory, isolation and gVisor reports, self-test acknowledgement, isolation status, missing and report-only workers, denials |
 | `restore` | 10 | Denied POST /api/restore and /api/restore/upload with empty bodies |
 | `api-docs` | 11 | Two owner GET /api/openapi.json documents and denials for that route and GET /api/docs, excluding the anonymous page redirect |
@@ -61,11 +62,24 @@ UID 1 when a role is present. Router clones retain writes within the scenario.
 a separate process. It uses HTTPX ASGI transport without lifespan or redirects.
 The [control replay's isolation helper](../control-http/reference.py) blocks
 network operations, subprocesses, filesystem writes and disk databases.
-A fresh named in-memory SQLite database holds just public user columns and
-settings for each scenario, including the second tariff connection. Only
-public settings are used and the response's presence map stays empty.
+The original scenarios use a fresh named in-memory SQLite database with
+just public user columns and settings, including the second tariff connection.
+The empty service scenario blocks database connections.
 
 ## Success boundaries
+
+The empty service scenario declares a single field name without any stored
+value, presence flag or timestamp. It uses the pinned handlers and report
+calculation with empty configuration, timestamps and collector alerts.
+
+- GET `/api/credentials/health` expects an empty array for viewer, writer
+  and owner, including an owner read after two clears. Anonymous requests
+  expect 401 and fleet and reader requests expect 403.
+- DELETE `/api/config/{slug}` expects `{"status":"cleared"}` twice for
+  the owner of the empty `sample` service and 404 for `missing`. Anonymous
+  requests expect 401 and fleet, reader, viewer and writer expect 403.
+  The reference checks the selected key names and discards the request
+  at the storage boundary. No deployment exists and removal is blocked.
 
 The worker cases exercise the pinned ASGI server handler and its worker proxy.
 An in-process adapter checks the downstream POST path, timeout and JSON input.
@@ -102,5 +116,5 @@ to bodyless denials.
 
 The development build returns the unavailable-command message. Caller lookup,
 session effects, collection and consent checks are inert. Authentication,
-credentials, secret handling, real workers, host changes and headers beyond
-Content-Type are outside this comparison.
+populated credential reports, secret handling, persisted service removal,
+real workers, host changes and headers beyond Content-Type are outside this comparison.

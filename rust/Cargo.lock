@@ -852,6 +852,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-collector-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-domain-replay"
 version = "0.1.0"
 dependencies = [
@@ -1404,6 +1413,21 @@ name = "cashpilot-scheduler-runtime"
 version = "0.1.0"
 dependencies = [
  "cashpilot-scheduler",
+ "tokio",
+]
+
+[[package]]
+name = "cashpilot-scheduler-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
+ "cashpilot-scheduler",
+ "cashpilot-scheduler-runtime",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "tempfile",
  "tokio",
 ]
 
