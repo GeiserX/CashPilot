@@ -11931,10 +11931,6 @@
     "text": "Bono para nuevos usuarios: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "Código de referido: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "Continuar",
     "source": "31fbef162594"

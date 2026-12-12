@@ -11931,10 +11931,6 @@
     "text": "신규 사용자 보너스: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "추천 코드: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "계속",
     "source": "31fbef162594"

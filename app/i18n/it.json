@@ -11931,10 +11931,6 @@
     "text": "Bonus nuovo utente: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "Codice referral: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "Continua",
     "source": "31fbef162594"

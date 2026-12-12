@@ -11931,10 +11931,6 @@
     "text": "Bonus nouvel utilisateur : {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "Code de parrainage : {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "Continuer",
     "source": "31fbef162594"

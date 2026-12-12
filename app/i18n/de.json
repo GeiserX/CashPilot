@@ -11931,10 +11931,6 @@
     "text": "Neukundenbonus: {bonus}",
     "source": "ef743dccce1b"
   },
-  "onboarding.providers.code": {
-    "text": "Empfehlungscode: {code}",
-    "source": "9f20cf2e09bb"
-  },
   "onboarding.providers.continue": {
     "text": "Weiter",
     "source": "31fbef162594"
