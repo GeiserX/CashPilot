@@ -6,7 +6,7 @@ two clean CashPilot source trees next to the candidate's `rust/` directory.
 | Directory | Python revision | Role |
 | --- | --- | --- |
 | `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Create and restore v21 |
-| `history-reference/` | `254ec122f98d9f741be9c400f5fe8b3c86693400` | Upgrade and reopen v22 |
+| `history-reference/` | `49bbadf50d295894797844cd0e37ea1b253a7355` | Upgrade and reopen v22 |
 
 Prepare the frozen `history-reference/.venv` dependencies and the
 `cashpilot-account-upgrade-replay` binary during setup. Disable network access,

@@ -31,6 +31,7 @@ CASES = {
     "quote-gap": (5, 13, 5),
     "window": (12, 2, 5),
     "priced-zero": (0, 0, 1),
+    "partial-bonus": (20, 0, 1),
 }
 
 
@@ -42,18 +43,25 @@ def check_fixture(case, day, bodies):
     breakdown = bodies["breakdown"]
     history = bodies["history?period=all"]
     week = bodies["history"]
-    if summary["latest_reading"] != today.isoformat() or summary["total"] != (65 if case == "quote-gap" else balance):
+    headline = {"quote-gap": 65, "partial-bonus": 1}.get(case, balance)
+    if summary["latest_reading"] != today.isoformat() or summary["total"] != headline:
         raise AssertionError(f"{case} unexpected headline {summary}")
     if len(daily) != 7 or sum(row["amount"] for row in daily) != gain or bodies["daily?days=2"] != daily[-2:]:
         raise AssertionError(f"{case} unexpected daily gains {daily}")
     if len(breakdown) != 1 or breakdown[0]["balance"] != balance:
         raise AssertionError(f"{case} unexpected holdings {breakdown}")
-    transition_delta = {"join-today": 13, "split-today": 14}
+    transition_delta = {"join-today": 1, "split-today": 2}
     if case in transition_delta and breakdown[0]["delta"] != transition_delta[case]:
         raise AssertionError(f"{case} unexpected first-day balance delta {breakdown}")
     if case == "priced-zero" and (summary["total_bonus"] != 8 or summary["unpriced_platforms"]):
         raise AssertionError(f"{case} unexpected pricing of the signup bonus {summary}")
-    eligible = None if case in {"quote-gap", "priced-zero"} else case == "legacy-tie"
+    if case == "partial-bonus" and (summary["total_bonus"], summary["total_adjusted"], summary["earned_all_time"]) != (
+        0.2,
+        0.8,
+        0.8,
+    ):
+        raise AssertionError(f"{case} unexpected partial bonus or lifetime {summary}")
+    eligible = None if case in {"quote-gap", "priced-zero", "partial-bonus"} else case == "legacy-tie"
     if breakdown[0]["cashout"]["eligible"] is not eligible:
         raise AssertionError(f"{case} unexpected individual cashout eligibility {breakdown}")
     if (
@@ -75,7 +83,8 @@ def replay(source, candidate, case):
         python = [sys.executable, "-IB", HERE / "reference.py", work, case, *PATHS]
         result = HISTORY["run"](python, source)
         before = HISTORY["fingerprint"](work)
-        actual = HISTORY["run"]([candidate, str(result["today"]), "2" if case == "priced-zero" else "0", *PATHS], work)
+        bonus = {"priced-zero": "2", "partial-bonus": "4"}.get(case, "0")
+        actual = HISTORY["run"]([candidate, str(result["today"]), bonus, *PATHS], work)
         if HISTORY["fingerprint"](work) != before:
             raise SystemExit(f"{case} replay changed the database or its directory")
 
@@ -106,8 +115,15 @@ def main():
     candidate = args.candidate.resolve(strict=True)
     HISTORY["verify"](source)
     print(f"Checking Python {HISTORY['PIN']} against {candidate}", flush=True)
+    failures = []
     for case in CASES:
-        replay(source, candidate, case)
+        try:
+            replay(source, candidate, case)
+        except (SystemExit, AssertionError, ValueError) as exc:
+            failures.append(case)
+            print(f"{case} failed: {exc}", file=sys.stderr, flush=True)
+    if failures:
+        raise SystemExit(f"{len(failures)}/{len(CASES)} fixtures failed: {', '.join(failures)}")
     print(f"{len(CASES) * len(PATHS)} matching account-view GETs. No baseline HTTP coverage credit.")
 
 

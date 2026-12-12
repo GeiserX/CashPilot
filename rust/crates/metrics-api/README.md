@@ -61,7 +61,12 @@ default to zero and times are Unix seconds unless noted.
   fields accept decoded data or JSON text. Only online workers contribute containers.
 - `earnings_summary` rows have `platform`, `balance` and `currency` (default USD).
   `fiat` maps units per USD and `crypto_usd` maps USD per unit for cashpilot-pricing.
-  `deployments` contributes its array length. `health_scores` rows carry `slug`,
+  Following CashPilot 49bbadf, each platform keeps its native balances by currency
+  and a single USD sum across holdings. A missing quote falls back to the row's
+  optional `priced_usd` subtotal, including zero. GRASS points stay in native units.
+  Platforms without any USD valuation have no USD sample. The overall total sums
+  the platform USD samples.
+- `deployments` contributes its array length. `health_scores` rows carry `slug`,
   `score` and optional `uptime_pct`.
 
 ## Evidence and limits

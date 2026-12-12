@@ -548,6 +548,69 @@ mod v22 {
     }
 
     #[tokio::test]
+    async fn mapped_partial_bonus_reduces_the_displayed_balance_and_lifetime() {
+        let mut ledger = Ledger::account_mapping();
+        for (source, rate) in [("server", Some(0.1)), ("mac", None)] {
+            ledger
+                .upsert(&account(source), close("node", 2, 10.0, "MYST", rate).1)
+                .unwrap();
+        }
+        for (bonus, expected_bonus, adjusted) in [("4", 0.2, 0.8), ("30", 1.0, 0.0)] {
+            let mut inputs = context();
+            inputs.services.get_mut("node").unwrap().signup_bonus = Some(bonus);
+            let snapshot =
+                Arc::new(Snapshot::from_mapped_ledger(&ledger, &["node"], 2, inputs).unwrap());
+            let app = demo_router(move || Some(snapshot.clone()), || 0);
+            let summary = get(&app, "summary", 200).await;
+            assert_eq!(summary["total"], 1.0);
+            assert_eq!(summary["total_bonus"], expected_bonus);
+            assert_eq!(summary["total_adjusted"], adjusted);
+            assert_eq!(summary["earned_all_time"], adjusted);
+            assert_eq!(summary["unpriced_platforms"], json!(["node"]));
+        }
+    }
+
+    #[tokio::test]
+    async fn mapped_breakdown_excludes_opening_balances_and_projects_per_account() {
+        let mut ledger = Ledger::account_mapping();
+        for source in ["server", "mac"] {
+            ledger
+                .upsert(&account(source), usd("node", 2, 6.0).1)
+                .unwrap();
+        }
+        let mut inputs = context();
+        inputs.services.get_mut("node").unwrap().cashout = Some(Cashout {
+            min_amount: Some(10.0),
+            currency: "USD",
+            ..Default::default()
+        });
+        let reports = [("node".to_owned(), ledger.report("node", 2))].into();
+        let snapshot = Arc::new(Snapshot::from_mapped_reports(&reports, 2, inputs).unwrap());
+        let app = demo_router(move || Some(snapshot.clone()), || 0);
+        let rows = get(&app, "breakdown", 200).await;
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        let row = &rows[0];
+        assert_eq!(row["balance"], 12.0);
+        assert_eq!(row["delta"], 0.0);
+        assert_eq!(row["cashout"]["projection_balance"], 6.0);
+        assert_eq!(row["cashout"]["min_amount_comparable"], 10.0);
+        assert_eq!(row["cashout"]["eligible"], false);
+
+        // A signed drop belongs in the trend. A sibling switching units
+        // cannot contribute a comparable step.
+        ledger
+            .upsert(&account("server"), usd("node", 1, 8.0).1)
+            .unwrap();
+        ledger
+            .upsert(&account("mac"), close("node", 1, 12.0, "MYST", None).1)
+            .unwrap();
+        let snapshot =
+            Arc::new(Snapshot::from_mapped_ledger(&ledger, &["node"], 2, context()).unwrap());
+        let app = demo_router(move || Some(snapshot.clone()), || 0);
+        assert_eq!(get(&app, "breakdown", 200).await[0]["delta"], -2.0);
+    }
+
+    #[tokio::test]
     async fn a_zero_balance_uses_the_maximum_rate_only_with_complete_quotes() {
         for (quote, expected_bonus) in [(Some(2.0), 8.0), (None, 0.0)] {
             let mut ledger = Ledger::default();

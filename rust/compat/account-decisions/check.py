@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "account-history"))
 import check as history
 
-TEST_DIGEST = "972d74d6c39bd30553de0cea079335028e7b7e4bbc9a61f641a687db1db14077"
+TEST_DIGEST = "59295baf92266cb82c2fad9f7b771c613346f2620985cdd6763edcaf9e4bded4"
 CASES = ("history", "legacy", "future", "split", "stale", "rollback")
 
 

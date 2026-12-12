@@ -58,10 +58,10 @@ async def exercise(source, action):
         await database.init_db()
         if action == "seed":
             seed()
-        # v22 selects the server reading on the overlapping day. The restored
+        # v22 selects the highest legacy ID (42) on the overlapping day. The restored
         # v21 reader still returns both physical readings for that day.
         rows = await database.get_earnings_history("all")
-        expected = [1, 2, 10.5] if action == "mapping" else [1, 2, 8, 10.5]
+        expected = [2, 8, 10.5] if action == "mapping" else [1, 2, 8, 10.5]
         if sorted(row["balance"] for row in rows) != expected:
             raise RuntimeError("unexpected history")
     finally:

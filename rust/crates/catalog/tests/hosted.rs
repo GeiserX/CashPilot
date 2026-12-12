@@ -5,7 +5,7 @@ use std::{fs, process::Command};
 use tempfile::tempdir;
 
 #[test]
-#[ignore = "requires CASHPILOT_MAPPING_REFERENCE at 254ec122f and Python 3.12+"]
+#[ignore = "requires CASHPILOT_MAPPING_REFERENCE at 49bbadf50 and Python 3.12+"]
 fn storj_account_setting() {
     let reference = std::env::var_os("CASHPILOT_MAPPING_REFERENCE").expect("mapping checkout");
     let output = Command::new(std::env::var_os("PYTHON").unwrap_or_else(|| "python3".into()))

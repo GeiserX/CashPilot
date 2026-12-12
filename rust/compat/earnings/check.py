@@ -160,6 +160,7 @@ def main():
     if not args.legacy and not args.mapping:
         parser.error("Supply --legacy, --mapping or both")
     candidate = args.candidate.resolve(strict=True)
+    failures = []
     for label, source, pin in [("legacy", args.legacy, LEGACY), ("mapping", args.mapping, MAPPING)]:
         if source is None:
             continue
@@ -167,14 +168,23 @@ def main():
         if label == "mapping":
             HISTORY["verify"](source)
         print(f"Checking {label} {pin}", flush=True)
-        for name, fixture in fixtures(label == "mapping"):
+        cases = list(fixtures(label == "mapping"))
+        start = len(failures)
+        for name, fixture in cases:
             payload = json.dumps(fixture, allow_nan=False)
             print(f"Running {label}/{name}", flush=True)
             reference = run([sys.executable, "-IB", REFERENCE, label], source, payload)
             with TemporaryDirectory() as work:
-                actual = run([candidate], work, payload)
-            compare(label, name, reference, actual)
-        print(f"{label} completed with no unexpected differences")
+                request = json.dumps(dict(fixture, mapping=label == "mapping"), allow_nan=False)
+                actual = run([candidate], work, request)
+            try:
+                compare(label, name, reference, actual)
+            except SystemExit as exc:
+                failures.append(f"{label}/{name}")
+                print(str(exc), file=sys.stderr, flush=True)
+        print(f"{label} passed {len(cases) - (len(failures) - start)}/{len(cases)} cases")
+    if failures:
+        raise SystemExit(f"Ledger discrepancies in {', '.join(failures)}")
 
 
 if __name__ == "__main__":
