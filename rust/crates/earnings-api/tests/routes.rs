@@ -590,6 +590,25 @@ mod v22 {
     }
 
     #[test]
+    fn cannot_pair_an_earlier_cutoff_or_incomplete_holdings_with_a_saved_report() {
+        let mut ledger = Ledger::default();
+        ledger
+            .upsert(&account("server"), usd("node", 2, 10.0).1)
+            .unwrap();
+        let mut reports =
+            std::collections::BTreeMap::from([("node".to_owned(), ledger.report("node", 2))]);
+        assert_eq!(
+            Snapshot::from_reports(&reports, 1, Context::default()).err(),
+            Some(SnapshotError::InvalidDate)
+        );
+        reports.get_mut("node").unwrap().largest.clear();
+        assert_eq!(
+            Snapshot::from_reports(&reports, 2, Context::default()).err(),
+            Some(SnapshotError::InvalidReading)
+        );
+    }
+
+    #[test]
     fn invalid_cutoff_and_selected_close_fail_construction() {
         let mut ledger = Ledger::default();
         assert_eq!(

@@ -595,6 +595,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-income-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-account-history",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-account-policy-api"
 version = "0.1.0"
 dependencies = [
