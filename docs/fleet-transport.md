@@ -25,7 +25,7 @@ Step 2a is server authentication only. It is a minor release, and no box is pair
 - A key file that does not parse closes the fleet port only (section 3.3). The dashboard runs, and the Fleet page says why. `CASHPILOT_FLEET_PORT=off` keeps the port closed.
 - The Android app will send `client_id` = its random install id, from its next release on ([CashPilot-android#148](https://github.com/GeiserX/CashPilot-android/pull/148)). A phone that reported before then sends its old name with its install id as `new_client_id`. If the phone authenticates with its own key, the UI moves that worker row to the install id: one worker, same row, key, settings and history. Its reply carries `client_id`, so the phone sees the move and stops sending the old name. A server without this step, or one that cannot move the worker, keeps the old name for that phone.
 
-This page is the single source for the three stacks: the Docker worker and the web UI (Python), CashPilot Desktop (Go) and the Android app (Kotlin). Where it says "must", every stack does exactly that. Where a stack differs, the stack is named.
+This page is the single source for the three stacks: the Docker worker and the web UI (Python), CashPilotClub Desktop (Go) and the Android app (Kotlin). Where it says "must", every stack does exactly that. Where a stack differs, the stack is named.
 
 ## 1. What changes
 
@@ -103,7 +103,7 @@ File rules:
 - Writing:
   - Write to a temporary file in the same folder, `fsync` it, then rename it into place.
   - Create the temporary file with `O_EXCL`, so two starts cannot both write one.
-  - Hold an exclusive lock (`flock` on `.fleet_tls.lock`, mode `0600`, in the same folder) from loading or making the identity key until the TLS context has loaded the leaf. Two starts on one folder then never both publish an identity key or mix two leaves. When the lock file cannot be made (a read-only folder), the stack only reads files and publishes a new identity key by hard link, which never replaces one. On a filesystem without hard links, only a start that holds the lock publishes one: it creates the file with `O_EXCL` and writes it in place, which never replaces one either. A start waits at most 5 seconds for a lock another process holds. Past that, the fleet port stays closed and says to stop the other CashPilot on that folder: it never goes on without the lock.
+  - Hold an exclusive lock (`flock` on `.fleet_tls.lock`, mode `0600`, in the same folder) from loading or making the identity key until the TLS context has loaded the leaf. Two starts on one folder then never both publish an identity key or mix two leaves. When the lock file cannot be made (a read-only folder), the stack only reads files and publishes a new identity key by hard link, which never replaces one. On a filesystem without hard links, only a start that holds the lock publishes one: it creates the file with `O_EXCL` and writes it in place, which never replaces one either. A start waits at most 5 seconds for a lock another process holds. Past that, the fleet port stays closed and says to stop the other CashPilotClub on that folder: it never goes on without the lock.
 - A broken key file:
   - A key file that exists but does not parse stops the fleet link.
   - The log names the file and says to restore it or delete it. Deleting it means pairing again.
@@ -280,7 +280,7 @@ A stolen bearer is useless without the box's private key. A stolen private key i
 ### 5.6 URLs
 
 - A URL to a pinned peer is `https://host:port`. When a stack holds a pin for that peer, it verifies by the pin and never by a CA. A URL without a pin is refused on a fleet link.
-- TLS must run end to end between CashPilot processes. A reverse proxy that terminates TLS in between breaks the pin, by design. Use TCP passthrough for the fleet port, or no proxy.
+- TLS must run end to end between CashPilotClub processes. A reverse proxy that terminates TLS in between breaks the pin, by design. Use TCP passthrough for the fleet port, or no proxy.
 - The step 1 rule (no key over plain `http://` to a public host) still guards the legacy paths until they are removed.
 
 ## 6. Settings
@@ -317,7 +317,7 @@ CASHPILOT_WORKER_NAME=server-name
   - Quotes around the value are removed, and CR LF works.
   - An unknown line is skipped.
 - `CASHPILOT_UI_KEY` follows the parsing rules in section 3.2.
-- A block with a URL and no `CASHPILOT_UI_KEY` comes from an older UI. Refuse it with: "This block is from an older CashPilot. Update it, then copy the block again."
+- A block with a URL and no `CASHPILOT_UI_KEY` comes from an older UI. Refuse it with: "This block is from an older CashPilotClub. Update it, then copy the block again."
 
 ### 7.2 First contact
 
@@ -351,7 +351,7 @@ A lost reply does not strand the box. If the reply of step 4 never arrives, the 
 The UI refuses these, each with a message the box logs and shows:
 
 - The shared key with `identity_cert` for a `client_id` that is already pinned, when no rule of step 4 admits it: `409`, "This box is already paired. On the Fleet page, press Pair again on it."
-- The shared key with no `identity_cert`: `426`, "This box runs a CashPilot that cannot pair. Update it."
+- The shared key with no `identity_cert`: `426`, "This box runs a CashPilotClub that cannot pair. Update it."
 - A heartbeat with no client certificate for a confirmed box: `401`.
 
 ## 8. Pairing again
@@ -370,7 +370,7 @@ What the user sees on the UI:
 
 What the user sees on the box:
 
-- An old worker gets `426` from the dashboard port. Its log says: "Your CashPilot UI needs this box paired again. Update this worker, then paste the new block from the Fleet page."
+- An old worker gets `426` from the dashboard port. Its log says: "Your CashPilotClub UI needs this box paired again. Update this worker, then paste the new block from the Fleet page."
 - An updated worker with no `CASHPILOT_UI_KEY` sends nothing. It logs why once at start, and shows it on its status page and in `/api/health`:
   "CASHPILOT_UI_KEY is not set, so this worker does not know which UI to trust and sends it nothing. Copy the block from the Fleet page, Add a box."
 - Desktop and Android show the same message on their status screen.

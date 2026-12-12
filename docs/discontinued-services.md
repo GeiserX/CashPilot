@@ -22,8 +22,8 @@ Services that were evaluated but are no longer listed in the catalog due to bein
 
 ## Refused services
 
-Services explicitly refused by CashPilot's security and monetization policy (for example, SDK-only bandwidth monetization models).
+Services explicitly refused by CashPilotClub's security and monetization policy (for example, SDK-only bandwidth monetization models).
 
 | Service | Status | Reason | Last checked |
 |---------|--------|--------|:------------:|
-| Cash Raven (Rayobyte) | Refused | SDK-only monetization model, which CashPilot refuses by design | Nov 2026 |
+| Cash Raven (Rayobyte) | Refused | SDK-only monetization model, which CashPilotClub refuses by design | Nov 2026 |
