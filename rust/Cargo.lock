@@ -669,6 +669,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-notifications-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-notification-api",
+ "cashpilot-notifications",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-payout-api"
 version = "0.1.0"
 dependencies = [

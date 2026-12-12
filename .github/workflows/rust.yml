@@ -107,6 +107,12 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
 
+      - name: Compare 19 notification and bell responses through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked --offline -p cashpilot-notifications-http-replay
+          ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay
+
       - name: Check out the provisional account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()
