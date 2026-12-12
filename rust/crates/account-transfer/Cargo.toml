@@ -19,6 +19,8 @@ axum = { version = "0.8", default-features = false, features = ["json"] }
 cashpilot-account-decisions = { path = "../account-decisions" }
 cashpilot-account-history = { path = "../account-history" }
 cashpilot-account-schema = { path = "../account-schema" }
+cashpilot-collection-api = { path = "../collection-api" }
+cashpilot-collection-runtime = { path = "../collection-runtime" }
 cashpilot-collectors = { path = "../collectors" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-dashboard-store = { path = "../dashboard-store" }
