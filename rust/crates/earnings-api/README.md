@@ -26,6 +26,17 @@ let snapshot = Arc::new(Snapshot::new(&rows, context).unwrap());
 let app = demo_router(move || Some(snapshot.clone()), || 86_400);
 ```
 
+## Revised account mapping
+
+For CashPilot `49bbadf`, use `Snapshot::from_mapped_ledger` with a
+`Ledger::account_mapping()` ledger or `Snapshot::from_mapped_reports`
+with its saved reports. The breakdown sums signed changes only for
+comparable accounts and supplies the largest balance in
+`cashout.projection_balance`. The headline still adds all current accounts.
+With partial prices, the difference between the known subtotal and its
+prorated adjusted value counts toward `total_bonus`. This also removes the
+priced share of the bonus from lifetime earnings.
+
 ## Account-aware snapshots (v22)
 
 `Snapshot::from_ledger(&ledger, &["node", "pool"], through, context)`

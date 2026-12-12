@@ -1,6 +1,55 @@
 //! Pending account mapping behavior, separate from the pinned Python oracle.
 use cashpilot_earnings::{Ledger, Reading, Scope, Selection, Stream};
-use cashpilot_payouts::{Cashout, Rates, State, Tier, project_report};
+use cashpilot_payouts::{Cashout, Progress, Rates, State, Tier, project_report};
+
+#[test]
+fn progress_does_not_use_a_pooled_rate_even_when_one_account_holds_zero() {
+    let mut ledger = Ledger::account_mapping();
+    let policy = Cashout {
+        min_amount: Some(10.0),
+        currency: "USD",
+        ..Default::default()
+    };
+    let estimate = |p: &Progress| p.project(policy, Tier::FirstOrUnknown, Rates::default());
+    let stream = |source| {
+        Stream::new(
+            "sample",
+            source,
+            Some("00000000-0000-4000-8000-000000000001"),
+        )
+        .unwrap()
+    };
+    let reading = |day, balance| Reading {
+        day,
+        balance,
+        currency: "USD".into(),
+        earned: None,
+        fx_rate_usd: None,
+    };
+    for day in 1..=3 {
+        ledger
+            .upsert(&stream("server"), reading(day, 3.0 + day as f64))
+            .unwrap();
+    }
+    let progress = |ledger: &Ledger| Progress::from_report(&ledger.report("sample", 3), 1);
+    let single = progress(&ledger);
+    assert_eq!(single.projection_balance(), Some(6.0));
+    assert_eq!(estimate(&single).days, Some(4.0));
+
+    for other in [0.0, 6.0] {
+        ledger
+            .upsert(&stream("desktop"), reading(3, other))
+            .unwrap();
+        let pooled = progress(&ledger);
+        assert_eq!(pooled.current_balance, Some(6.0 + other));
+        assert_eq!(pooled.projection_balance(), Some(6.0));
+        assert_eq!(pooled.largest_balance, Some(6.0));
+        let projection = estimate(&pooled);
+        assert_eq!(projection.state, State::NotEnoughData);
+        assert_eq!(projection.remaining, Some(4.0));
+        assert_eq!(projection.days, None);
+    }
+}
 
 #[test]
 fn a_threshold_is_per_account_even_when_reports_sum_balances() {

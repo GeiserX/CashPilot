@@ -1,11 +1,15 @@
 //! Read a snapshot of the server's account history into the shared ledger.
 //! The caller owns the connection, migration and reporting horizon.
+//! Only the explicit [retain] operation deletes expired earnings.
 
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 
 use cashpilot_earnings::{Day, Ledger, Reading, Stream};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+mod retention;
+pub use retention::{RetainError, retain};
 
 #[derive(Debug)]
 pub enum Error {
@@ -68,8 +72,9 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
 
     let mut ledger = Ledger::default();
     let mut accounts = BTreeMap::new();
-    // Preserve database ID order for legacy ties. A missing registration must
-    // fail the load instead of silently removing a close from the projection.
+    // Insert every close in ID order within its day, before restoring rules.
+    // This preserves the legacy tie-break even across mapping boundaries.
+    // A missing registration must fail the load, never hide a close.
     let mut closes = db.prepare(
         "SELECT a.id, e.platform, e.source, e.account_id, a.retired,
                 CASE WHEN e.date >= '0001-01-01' AND e.date = date(e.date, '+0 days')

@@ -139,6 +139,22 @@ impl Rates {
         self.to_usd(1.0, &unit)
     }
 
+    /// Unrounded USD gauge for one platform. A recorded subtotal covers
+    /// only accounts with prices. Omit the gauge if no unit could be valued.
+    pub fn platform_usd(&self, report: &Report) -> Option<f64> {
+        let total = report
+            .total
+            .balances
+            .iter()
+            .filter(|(unit, _)| !is_points(unit))
+            .filter_map(|(unit, &balance)| {
+                self.to_usd(balance, unit)
+                    .or_else(|| report.recorded_value(unit)?.priced_usd.and_then(finite))
+            })
+            .reduce(|sum, value| sum + value)?;
+        finite(total)
+    }
+
     /// Current pre-bonus balance. Each platform appears once and its units
     /// are priced independently. Native rows remain available via
     /// [cashpilot_dashboard::NativeRow::from_report].

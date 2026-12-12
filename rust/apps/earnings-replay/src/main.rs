@@ -27,6 +27,8 @@ struct Row {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
+    #[serde(default)]
+    mapping: bool,
     rows: Vec<Row>,
     late: Vec<Row>,
     scope: Option<String>,
@@ -187,12 +189,20 @@ fn figures(f: &Figures) -> Value {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Case {
+        mapping,
         rows,
         late,
         scope,
         unit,
     } = serde_json::from_reader(io::stdin().lock())?;
-    let mut replay = Replay::default();
+    let mut replay = Replay {
+        ledger: if mapping {
+            Ledger::account_mapping()
+        } else {
+            Ledger::default()
+        },
+        ..Default::default()
+    };
     replay.insert(rows);
     let mut output = json!({"initial": replay.snapshot(&unit)});
     if let Some(scope) = scope {

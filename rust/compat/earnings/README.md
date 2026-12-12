@@ -7,14 +7,15 @@ and supply no secrets. Place these checkouts inside the candidate root.
 | Directory | Python reference | Role |
 | --- | --- | --- |
 | `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Legacy main, untagged sources |
-| `mapping-reference/` | `2391fbcf78073e44a4550a60c1a745b3553a98a5` | Merged account mapping, including untagged sources |
+| `history-reference/` | `49bbadf50d295894797844cd0e37ea1b253a7355` | Provisional account mapping, including untagged sources |
 
-This ledger comparison uses the merged mapping pin, because the late untagged
-close follows the merged rules. The other account comparisons (eligibility,
-upgrade, history, import, owner decisions, earnings views and CSV) share the
-`history-reference/` checkout at `254ec122f98d9f741be9c400f5fe8b3c86693400`.
-`verify_reference.py` checks that checkout and its source contracts before
-those comparisons run. Keep the legacy reference fixed.
+The mapping checkout is shared with eligibility, upgrade, history, import,
+owner decisions, earnings views and CSV comparisons. Its earnings code matches
+the merged mapping at `2391fbcf78073e44a4550a60c1a745b3553a98a5`, including the
+late untagged close. Before updating the checkout, review the Python changes,
+the test and source digests, and the independently pinned upgrade and CSV
+fixtures. The preflight checks the checkout and all eight source contracts
+before the hosted comparisons. Keep the legacy reference fixed.
 
 From the candidate's `rust/` directory, run the following commands. Both
 pins have identical `pyproject.toml` and `uv.lock`. Each Python process loads

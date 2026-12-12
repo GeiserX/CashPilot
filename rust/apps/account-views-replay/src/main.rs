@@ -40,7 +40,7 @@ fn snapshot(through: i64, bonus: &str) -> Result<Snapshot, Box<dyn Error>> {
         services: [(PLATFORM.to_owned(), service)].into(),
         ..Default::default()
     };
-    Snapshot::from_ledger(&ledger, &[PLATFORM], through, context)
+    Snapshot::from_mapped_ledger(&ledger, &[PLATFORM], through, context)
         .map_err(|error| format!("invalid fixture snapshot: {error:?}").into())
 }
 

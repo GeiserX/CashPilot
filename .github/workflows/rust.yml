@@ -90,7 +90,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          ref: 49bbadf50d295894797844cd0e37ea1b253a7355
           path: history-reference
 
       - name: Verify the account reference before running any mapping comparisons
@@ -305,23 +305,14 @@ jobs:
           cargo test --locked -p cashpilot-application-replay --test inventory
           python3 -IB compat/coverage/report.py --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Check out the merged account mapping reference
-        id: mapping
-        if: runner.os == 'Linux' && !cancelled()
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: 2391fbcf78073e44a4550a60c1a745b3553a98a5
-          path: mapping-reference
-
       - name: Compare legacy and account-aware earnings queries on synthetic databases
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success' && steps.mapping.outcome == 'success'
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success' && steps.mapping_verified.outcome == 'success'
         run: |
           # The two reports run under one frozen Python environment.
-          cmp ../reference/pyproject.toml ../mapping-reference/pyproject.toml
-          cmp ../reference/uv.lock ../mapping-reference/uv.lock
+          cmp ../reference/pyproject.toml ../history-reference/pyproject.toml
+          cmp ../reference/uv.lock ../history-reference/uv.lock
           cargo build --locked -p cashpilot-earnings-replay
-          ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
+          ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-earnings-replay
 
       - name: Reopen Python account histories without changing any stored readings
         if: runner.os == 'Linux' && !cancelled() && steps.mapping_verified.outcome == 'success'

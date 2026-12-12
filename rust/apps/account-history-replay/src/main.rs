@@ -46,6 +46,21 @@ fn snapshot(ledger: &Ledger, streams: &[Stream], today: Day) -> Value {
         .collect();
 
     let report = ledger.report(PLATFORM, today);
+    let services: Vec<_> = report
+        .total
+        .balances
+        .iter()
+        .map(|(currency, balance)| {
+            json!([
+                currency,
+                balance,
+                report.previous.get(currency).copied().unwrap_or_default(),
+                report.delta.get(currency).copied().unwrap_or_default(),
+                report.largest[currency],
+                report.latest_day(currency),
+            ])
+        })
+        .collect();
     let days: Vec<_> = report
         .days
         .iter()
@@ -63,6 +78,9 @@ fn snapshot(ledger: &Ledger, streams: &[Stream], today: Day) -> Value {
         "days": days,
         "latest": report.latest(None),
         "dashboard_usd": report.latest(Some("USD")).unwrap_or_default(),
+        "today_usd": report.days.get(&today).and_then(|day| day.accrued_usd).unwrap_or_default(),
+        "account_count": report.account_count,
+        "services": services,
         "accrued_usd": report.total.accrued_usd,
         "steps": steps,
     })
