@@ -35,36 +35,107 @@ async def insert(offset, balance, source, *, legacy=False, **fields):
         raise RuntimeError("Expected one imported reading")
 
 
-class Yesterday(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.now(tz) - timedelta(days=1)
-
-
 async def approve(db, scope, *, split=False, rollover=False):
+    return await approve_at(db, scope, days_ago=int(rollover), server_only=split)
+
+
+async def approve_at(db, scope, *, days_ago, server_only=False, account_id=None):
     from app.routers import earning_accounts as routes
+
+    class ApprovalClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) - timedelta(days=days_ago)
 
     async def history():
         return [tuple(r) for r in await db.execute_fetchall("SELECT * FROM earnings ORDER BY id")]
 
     before = await history()
     accounts = (await routes.accounts(OWNER))["accounts"]
-    ids = [a["id"] for a in accounts if not split or a["source"] == "Server"]
+    if account_id is not None:
+        accounts = [a for a in accounts if a["account_id"] == account_id]
+    ids = [a["id"] for a in accounts if not server_only or a["source"] == "Server"]
     body = routes.Selection(ids=ids, scope=scope)
-    # Schedule yesterday's future change through the actual approval path.
     # Leave the report clock and SQLite's date('now') at today's UTC date.
-    with patch.object(routes, "datetime", Yesterday if rollover else datetime):
+    with patch.object(routes, "datetime", ApprovalClock if days_ago else datetime):
         preview = await routes.preview(body, OWNER)
-        if scope == "future" and preview["effective_date"] != iso(0 if rollover else 1):
+        if scope == "future" and preview["effective_date"] != iso(1 - days_ago):
             raise RuntimeError("Unexpected rule boundary")
         await routes.apply(routes.Approval(**body.model_dump(), token=preview["token"], approve=True), OWNER)
     if await history() != before:
         raise RuntimeError("Approval rewrote the raw earnings history")
+    return preview
+
+
+async def purge_through(db, offset):
+    from app import database
+
+    # Retention uses ingestion time. Keep the earning dates inside the reporting window.
+    await db.execute("UPDATE earnings SET created_at=datetime('now','-900 days') WHERE date<=?", (iso(offset),))
+    await db.commit()
+    await database.purge_old_data()
+
+
+async def late_split(db, case):
+    gap = case == "split-quote-gap"
+    desktop = {"currency": "XMR", "fx_rate_usd": 1} if gap else {}
+    await insert(-2, 10, "server", currency="XMR" if gap else "USD")
+    await insert(-2, 10 if gap else 9, "desktop", **desktop)
+    await approve(db, "history")
+    await approve_at(db, "future", account_id=ACCOUNTS["desktop"], days_ago=2)
+    await insert(-1, 30, "server")
+    if case == "split-two-anchors":
+        await insert(0, 31, "server")
+    await insert(0, 12, "desktop", **desktop)
+    if case == "late-split-purged":
+        await purge_through(db, -2)
+    elif case == "split-two-anchors":
+        await purge_through(db, -1)
 
 
 async def seed(db, case):
     from app import database
 
+    if case in {"late-split", "late-split-purged", "split-two-anchors", "split-quote-gap"}:
+        await late_split(db, case)
+        return
+    if case == "observer-purged":
+        await insert(-2, 8, "server")
+        await insert(-1, 10, "server")
+        await insert(0, 12, "desktop")
+        await approve(db, "history")
+        await purge_through(db, -1)
+        return
+    if case == "retired-winner":
+        for source in ACCOUNTS:
+            await insert(-1, 10, source)
+            await insert(0, 12, source)
+        await approve(db, "history")
+        await db.execute("UPDATE source_accounts SET retired=1 WHERE source='server'")
+        await db.commit()
+        await database.upsert_earnings(
+            PLATFORM, 90, source="other", account_id="00000000-0000-4000-8000-000000000003", date=iso(0)
+        )
+        return
+    if case in {"legacy-id", "legacy-id-linked"}:
+        await insert(0, 10, "server", legacy=True, earned=20)
+        await insert(0, 12, "desktop", legacy=True)
+        if case == "legacy-id-linked":
+            preview = await approve(db, "history")
+            if preview["before"]["balances"] != {"USD": 12} or preview["after"]["balances"] != {"USD": 10}:
+                raise RuntimeError("Expected server priority only after linking")
+        return
+    if case in {"tagged-cutover", "legacy-resumed"}:
+        await insert(-1, 10, "server", legacy=True)
+        await insert(-1, 20, "server")
+        await insert(-1, 2, "desktop", legacy=True)
+        if case == "legacy-resumed":
+            await insert(0, 3, "server", legacy=True)
+        return
+    if case == "points":
+        await insert(0, 10, "server", legacy=True, currency="GRASS")
+        await approve(db, "history")
+        return
     if case == "legacy-tie":
         # Pick the later import even when the source names sort in reverse.
         for source, start in (("z-client", 10), ("a-client", 20)):
@@ -134,6 +205,8 @@ async def snapshot(db):
     if balances != sorted([d, unit, amount] for d, f in days.items() for unit, amount in f["balances"].items()):
         raise RuntimeError("Python account figures disagree with the earnings history")
     dashboard = await database.get_earnings_dashboard_summary()
+    current = await db.execute_fetchall(database._CURRENT)
+    services = await database.get_earnings_per_service()
     measured = set()
     earned = await database.get_earned_by_platform(measured=measured)
     return {
@@ -143,6 +216,12 @@ async def snapshot(db):
         "days": sorted([day(d), values] for d, values in days.items()),
         "latest": await database.get_latest_balance(PLATFORM),
         "dashboard_usd": dashboard["total"],
+        "today_usd": dashboard["today"],
+        "account_count": len(current),
+        "services": sorted(
+            [r["currency"], r["balance"], r["prev_balance"], r["delta"], r["largest_balance"], day(r["date"])]
+            for r in services
+        ),
         "accrued_usd": earned[PLATFORM] if PLATFORM in measured else None,
         "steps": [
             [day(s.date), day(s.since), s.currency, s.amount, s.rate] async for s in database.iter_earned_steps()

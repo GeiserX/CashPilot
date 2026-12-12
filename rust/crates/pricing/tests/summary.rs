@@ -233,6 +233,54 @@ fn stale_server_quotes_depend_on_the_source_that_valued_the_holding() {
     assert_eq!(sum(&fiat), Valuation::Priced(10.0));
 }
 
+// CashPilot 2391fbc, metrics._refresh_gauges. Each unit contributes once.
+#[test]
+fn platform_gauge_adds_cached_and_partially_recorded_holdings_without_rounding() {
+    let mut ledger = Ledger::account_mapping();
+    for (source, currency, balance, fx_rate_usd) in [
+        ("server", "USD", 5.23, None),
+        ("a", "XMR", 2.0, Some(50.0)),
+        ("b", "MYST", 10.0, Some(0.1)),
+        ("c", "MYST", 10.0, None),
+        ("d", "GRASS", 123.0, Some(9.0)),
+    ] {
+        let stream =
+            Stream::new("pool", source, Some("0faeca01-0000-4000-8000-000000000001")).unwrap();
+        ledger
+            .upsert(
+                &stream,
+                Reading {
+                    day: 1,
+                    balance,
+                    currency: currency.into(),
+                    earned: None,
+                    fx_rate_usd,
+                },
+            )
+            .unwrap();
+    }
+    let pool = ledger.report("pool", 1);
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("XMR".into(), 100.0);
+    let holding = rates.platform_usd(&pool).unwrap();
+    assert!((holding - 206.23).abs() < 1e-10);
+    let other = report(&[("USD", 3.10)]);
+    assert!((holding + rates.platform_usd(&other).unwrap() - 209.33).abs() < 1e-10);
+    assert_eq!(rates.platform_usd(&report(&[("USD", 0.004)])), Some(0.004));
+    assert_eq!(rates.platform_usd(&report(&[("NOS", 1.0)])), None);
+    assert_eq!(rates.platform_usd(&report(&[("USD", 0.0)])), Some(0.0));
+    assert_eq!(
+        rates
+            .summary(
+                &[("pool", &pool), ("other", &other)].into(),
+                server(&BTreeMap::new()),
+                NOW
+            )
+            .total,
+        Some(209.33)
+    );
+}
+
 // CashPilot #1326, _LATEST_BALANCES and api_earnings_summary. A quote from
 // one source must never be used to price a second source's holding.
 #[test]

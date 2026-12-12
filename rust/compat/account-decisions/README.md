@@ -12,7 +12,7 @@ the candidate's `rust/` directory run
 
 The driver checks the application and dependency inputs with the sibling
 account-history verifier and checks the digest of `tests/test_account_mapping.py`
-at `254ec122f98d9f741be9c400f5fe8b3c86693400`. Each case starts with a fresh
+at `2391fbcf78073e44a4550a60c1a745b3553a98a5`. Each case starts with a fresh
 synthetic v22 database from the account-history helper. Fixture workers have
 fixed display labels. The pinned handlers and Rust `Service` independently
 preview and confirm decisions on separate copies. The two subprocesses start

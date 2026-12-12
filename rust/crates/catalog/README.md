@@ -47,7 +47,7 @@ string table and full localized records for every supported locale. The Python
 reference runs with a network audit hook. No generated catalog is checked in.
 
 The separate hosted check compares six synthetic Storj cases with the
-`account_setting` function from `254ec122f98d9f741be9c400f5fe8b3c86693400`.
+`account_setting` function from `2391fbcf78073e44a4550a60c1a745b3553a98a5`.
 It verifies the collector module's SHA-256 and isolates the function without
 importing the application. Point it at a local checkout of that commit.
 

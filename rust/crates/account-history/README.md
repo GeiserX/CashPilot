@@ -13,10 +13,25 @@ group. Each start day is inclusive and the next rule for that stream ends
 the previous interval. The ledger selects daily and current balances and
 computes gains from the recorded counters and prices.
 
+## Explicit retention
+
+For a disposable v22 server copy, call
+`cashpilot_account_history::retain(&mut connection, cutoff)` with a UTC
+cutoff in Unix seconds. It starts its own immediate transaction and returns
+the number of earnings rows deleted. It checks the snapshot, requires
+journaling and accepts server creation timestamps in seconds or milliseconds.
+Loading alone never purges data.
+
+The [retention rules](https://github.com/GeiserX/CashPilot/blob/2391fbc/app/database.py)
+use `created_at` to keep all rows at or after the cutoff. Observation dates
+determine which older daily winners to keep. A new observer can inherit
+another source's close. A late split can need a winner from before the split
+even when the continuing group has a newer opening balance. Registrations,
+rules and other tables remain intact. Reload to see the retained snapshot.
+
 ## Reference cases
 
-The oracle is CashPilot #1326 at `254ec12`. The schema and retention logic
-come from [database.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/database.py).
+The original load cases follow CashPilot #1326 at `254ec12`. The schema comes from [database.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/database.py).
 [earning_accounts.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/earning_accounts.py)
 defines the stream and rule joins. The synthetic cases adapt
 [test_account_mapping.py](https://github.com/GeiserX/CashPilot/blob/254ec12/tests/test_account_mapping.py).
@@ -27,6 +42,11 @@ with all six closes still available through `ledger.raw`. A link starting
 on the fourth day preserves the earlier 4 USD and counts the next gain once.
 The settlement case covers a missing server day, a falling balance and a
 rising cumulative counter.
+
+The [additional cases at `2391fbc`](https://github.com/GeiserX/CashPilot/blob/2391fbc/tests/test_account_mapping.py)
+cover changes of observer, late splits and equal-date ties. Replay follows
+row ID within each day. Unmapped legacy balances use the last ID, while
+mapped accounts prefer the server. Legacy gains stay separate per source.
 
 Run `cargo test --locked --offline -p cashpilot-account-history` from the
 Rust workspace. Tests create temporary v21 stores and upgrade them with

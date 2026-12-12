@@ -1,5 +1,5 @@
 //! Synthetic server snapshots following CashPilot #1326 at 254ec12.
-use cashpilot_account_history::{Error, load};
+use cashpilot_account_history::{Error, RetainError, load, retain};
 use cashpilot_account_schema::upgrade;
 use cashpilot_earnings::{Day, Ledger, Stream};
 use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
@@ -255,4 +255,169 @@ fn membership_starts_per_stream_and_survives_retention_on_reload() {
 
     close(&db, "desktop", 4, 13.0, None);
     totals(&load(&db).unwrap(), 4, 13.0, 3.0);
+}
+
+// Retention cases follow #1326 at 2391fbc. The cutoff is 1970-01-10 UTC.
+// Write times deliberately differ from the observation dates.
+const CUTOFF: i64 = 9 * 86_400;
+
+fn age_through(db: &Connection, day: Day) {
+    db.execute(
+        "UPDATE earnings SET created_at = CASE WHEN date <= date(?1 * 86400, 'unixepoch')
+             THEN '1970-01-09 23:59:59.999' ELSE '1970-01-10 00:00:00' END",
+        [day],
+    )
+    .unwrap();
+}
+
+#[test]
+fn retention_keeps_the_previous_observer_and_drops_inactive_history() {
+    let (_dir, mut db) = database();
+    close(&db, "server", 0, 8.0, None);
+    close(&db, "server", 1, 10.0, None);
+    close(&db, "desktop", 2, 12.0, None);
+    close(&db, "inactive", 1, 50.0, None);
+    link(&db, HISTORY);
+    age_through(&db, 1);
+
+    assert_eq!(retain(&mut db, CUTOFF).unwrap(), 2);
+    let ledger = load(&db).unwrap();
+    totals(&ledger, 2, 12.0, 2.0);
+    assert_eq!(ledger.raw(&stream("inactive")).count(), 0);
+    assert_eq!(ledger.raw(&stream("server")).next().unwrap().day, 1);
+    assert_eq!(retain(&mut db, CUTOFF).unwrap(), 0);
+    let registrations: i64 = db
+        .query_row("SELECT count(*) FROM source_accounts", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(registrations, 3);
+}
+
+#[test]
+fn late_split_and_continuing_group_keep_different_expired_winners() {
+    let (_dir, mut db) = database();
+    close(&db, "server", 1, 10.0, None);
+    close(&db, "desktop", 1, 9.0, None);
+    close(&db, "server", 2, 30.0, None);
+    close(&db, "server", 3, 31.0, None);
+    close(&db, "desktop", 3, 12.0, None);
+    link(&db, HISTORY);
+    rule(&db, "desktop", "1970-01-03", "apart"); // Day 2
+    age_through(&db, 2);
+
+    assert_eq!(retain(&mut db, CUTOFF).unwrap(), 1);
+    let ledger = load(&db).unwrap();
+    assert!(ledger.raw(&stream("server")).map(|r| r.day).eq([1, 2, 3]));
+    assert!(ledger.raw(&stream("desktop")).map(|r| r.day).eq([3]));
+    let report = ledger.report("grass", 3);
+    let mut today: Vec<_> = report
+        .steps
+        .iter()
+        .filter(|step| step.day == 3)
+        .map(|step| (step.since, step.amount))
+        .collect();
+    today.sort_by_key(|&(since, _)| since);
+    assert_eq!(today, [(1, 2.0), (2, 1.0)]);
+}
+
+#[test]
+fn retention_keeps_an_opening_for_each_backfilled_interval() {
+    let (_dir, mut db) = database();
+    for day in 0..=5 {
+        close(&db, "server", day, day as f64, None);
+    }
+    age_through(&db, 4);
+    db.execute(
+        "UPDATE earnings SET created_at='1970-01-10 00:00:00.001' WHERE date='1970-01-03'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(retain(&mut db, CUTOFF).unwrap(), 2);
+    let ledger = load(&db).unwrap();
+    assert!(
+        ledger
+            .raw(&stream("server"))
+            .map(|r| r.day)
+            .eq([1, 2, 4, 5])
+    );
+}
+
+#[test]
+fn legacy_last_id_wins_until_mapping_restores_server_priority() {
+    let (_dir, db) = database();
+    db.execute_batch(
+        "INSERT INTO earnings(platform, source, date, balance, earned) VALUES
+         ('grass','server','1970-01-02',10,20), ('grass','desktop','1970-01-02',12,NULL);",
+    )
+    .unwrap();
+    let legacy = load(&db).unwrap().report("grass", 1);
+    assert_eq!(legacy.latest(None), Some(12.0));
+    assert_eq!(legacy.days[&1].balances["USD"], 12.0);
+    db.execute(
+        "INSERT INTO account_rules(stream, effective, canonical)
+         SELECT id, ?1, 'together' FROM source_accounts",
+        [HISTORY],
+    )
+    .unwrap();
+    let mapped = load(&db).unwrap().report("grass", 1);
+    assert_eq!(mapped.latest(None), Some(10.0));
+    assert_eq!(mapped.days[&1].balances["USD"], 10.0);
+}
+
+#[test]
+fn retention_fails_closed_on_invalid_input_and_rolls_back_partial_deletes() {
+    let (_dir, mut db) = legacy();
+    assert!(matches!(
+        retain(&mut db, CUTOFF),
+        Err(RetainError::History(Error::UnsupportedSchema))
+    ));
+    upgrade(&mut db).unwrap();
+    close(&db, "server", 1, 10.0, None);
+    close(&db, "server", 2, 11.0, None);
+    db.execute("UPDATE earnings SET created_at='bad'", [])
+        .unwrap();
+    assert!(matches!(
+        retain(&mut db, CUTOFF),
+        Err(RetainError::InvalidTimestamp)
+    ));
+    age_through(&db, 2);
+    assert!(matches!(
+        retain(&mut db, i64::MAX),
+        Err(RetainError::InvalidCutoff)
+    ));
+    // FAIL leaves earlier row changes in the transaction until rollback.
+    db.execute_batch(
+        "CREATE TRIGGER fail_second BEFORE DELETE ON earnings
+         WHEN (SELECT count(*) FROM earnings) = 1
+         BEGIN SELECT RAISE(FAIL, 'second delete'); END;",
+    )
+    .unwrap();
+    assert!(matches!(
+        retain(&mut db, CUTOFF),
+        Err(RetainError::Sqlite(_))
+    ));
+    assert!(db.is_autocommit());
+    assert_eq!(load(&db).unwrap().raw(&stream("server")).count(), 2);
+}
+
+#[test]
+fn retention_rejects_an_open_transaction_or_incomplete_snapshot() {
+    let (_dir, mut db) = database();
+    close(&db, "server", 1, 10.0, None);
+    age_through(&db, 1);
+    db.execute_batch("BEGIN").unwrap();
+    assert!(matches!(
+        retain(&mut db, CUTOFF),
+        Err(RetainError::Sqlite(_))
+    ));
+    assert!(!db.is_autocommit());
+    db.execute_batch("ROLLBACK; DELETE FROM source_accounts")
+        .unwrap();
+    assert!(matches!(
+        retain(&mut db, CUTOFF),
+        Err(RetainError::History(Error::InvalidHistory))
+    ));
+    let count: i64 = db
+        .query_row("SELECT count(*) FROM earnings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
 }
