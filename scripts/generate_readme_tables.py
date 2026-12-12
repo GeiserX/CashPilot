@@ -19,11 +19,16 @@ The same goes for every service COUNT in the README and the docs: a number
 written as ``<!-- n:docker -->17<!-- /n -->`` is rewritten from the catalog.
 Hand-typed counts drifted the same way the lists did; after one new service the
 README still said "50 catalogued" while the guide index said 51.
+
+The README's earner badge is a generated region too, and
+docs/catalog-stats.json publishes the same numbers on the docs site, so the
+website and the other clients can read one count instead of typing their own.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -42,6 +47,22 @@ DOCKER = "docker-services"
 EXTENSION = "extension-services"
 GPU = "gpu-services"
 MINING = "mining-services"
+#: The README's earner-count badge, written from the catalog.
+BADGE = "earners-badge"
+#: Published on the docs site, so the website, Desktop and the other clients can
+#: show the same numbers as the README instead of typing their own.
+STATS_FILE = "docs/catalog-stats.json"
+#: The counts the stats file publishes, by its own key names.
+STATS_KEYS = {
+    "earners": "live",
+    "docker_one_click": "docker",
+    "balance_collectors": "collectors_live",
+    "active": "active",
+    "beta": "beta",
+    "catalogued": "catalogued",
+    "retired": "retired",
+}
+CATEGORIES = ("bandwidth", "depin", "compute", "storage", "mining", "sensors")
 
 #: Files whose counts are generated. The README also carries the lists above.
 COUNTED_FILES = [
@@ -93,7 +114,7 @@ def _is_pinned(image: str) -> bool:
 
 
 _LABELS = {
-    DOCKER: "Run in Docker by CashPilotClub",
+    DOCKER: "Bandwidth, DePIN, storage and sensor earners in Docker",
     EXTENSION: "Browser extensions, apps, and self-managed nodes, tracked",
     GPU: "GPU compute, tracked",
     MINING: "Crypto mining",
@@ -144,6 +165,10 @@ def counts() -> dict[str, int]:
         "mining_pools": tracked_pools,
         "manual_miners": len(mining) - hosted_miners - tracked_pools,
         "collectors": len(COLLECTOR_MAP),
+        # The README pitch says how many providers' balances CashPilotClub reads.
+        # A collector kept for a dead provider (IPRoyal) reads nothing a new
+        # user can sign up for, so this count leaves it out.
+        "collectors_live": len(COLLECTOR_MAP.keys() & {s.get("slug") for s in live}),
     }
     out["tracked"] = out["extension"] + out["gpu"] + out["mining_pools"]
     # The comparison page says how many of the run-by-the-worker images are
@@ -153,8 +178,13 @@ def counts() -> dict[str, int]:
 
     run = _selected(DOCKER) + [s for s in mining if _is_dockerable(s)]
     out["pinned"] = sum(_is_pinned(s["docker"]["image"]) for s in run)
+    # The README says how many of them are pinned by digest, which a version
+    # tag is not: a tag can be moved to other code, a digest cannot.
+    out["digest_pinned"] = sum("@sha256:" in s["docker"]["image"] for s in run)
     out["noproxy"] = sum(proxies.refusal(s) is not None for s in run)
-    for category in ("bandwidth", "depin", "compute", "storage", "mining", "sensors"):
+    # How many category groups the live earners fall into, for the README.
+    out["groups"] = len({s.get("category") for s in live})
+    for category in CATEGORIES:
         out[category] = sum(s.get("category") == category for s in live)
     return out
 
@@ -176,9 +206,26 @@ def render_counts(text: str, values: dict[str, int], name: str) -> str:
     return _COUNT.sub(_sub, text)
 
 
-def render(readme: str) -> str:
+def badge(values: dict[str, int]) -> str:
+    """A static shields.io badge with the live count baked in: no request to a counting service."""
+    n = values["live"]
+    return (
+        f'<a href="#supported-services"><img alt="{n} earners" '
+        f'src="https://img.shields.io/badge/earners-{n}-2ea44f?style=flat-square"></a>'
+    )
+
+
+def stats(values: dict[str, int]) -> str:
+    """docs/catalog-stats.json. No timestamp, so it changes only when the catalog does."""
+    out: dict[str, object] = {key: values[name] for key, name in STATS_KEYS.items()}
+    out["categories"] = {key: values[key] for key in CATEGORIES}
+    return json.dumps(out, indent=2) + "\n"
+
+
+def render(readme: str, values: dict[str, int] | None = None) -> str:
     """Replace every generated region, leaving all other text untouched."""
-    for kind in (DOCKER, EXTENSION, GPU, MINING):
+    blocks = {BADGE: badge(values if values is not None else counts())}
+    for kind in (BADGE, DOCKER, EXTENSION, GPU, MINING):
         begin, end = BEGIN.format(name=kind), END.format(name=kind)
         if begin not in readme or end not in readme:
             raise SystemExit(
@@ -187,7 +234,8 @@ def render(readme: str) -> str:
             )
         head, rest = readme.split(begin, 1)
         _stale, tail = rest.split(end, 1)
-        readme = f"{head}{begin}\n{_line(kind)}\n{end}{tail}"
+        body = blocks[kind] if kind in blocks else _line(kind)
+        readme = f"{head}{begin}\n{body}\n{end}{tail}"
     return readme
 
 
@@ -201,13 +249,20 @@ def main() -> int:
     for name in COUNTED_FILES:
         path = ROOT / name
         current = path.read_text(encoding="utf-8")
-        updated = render(current) if name == "README.md" else current
+        updated = render(current, values) if name == "README.md" else current
         updated = render_counts(updated, values, name)
         if current == updated:
             continue
         stale.append(name)
         if not args.check:
             path.write_text(updated, encoding="utf-8")
+
+    stats_path = ROOT / STATS_FILE
+    published = stats(values)
+    if not stats_path.is_file() or stats_path.read_text(encoding="utf-8") != published:
+        stale.append(STATS_FILE)
+        if not args.check:
+            stats_path.write_text(published, encoding="utf-8")
 
     if not stale:
         print("README service lists and doc counts are up to date.")
