@@ -336,13 +336,16 @@ def exercise(path, case):
             )
         if case in ("fresh", "legacy", "old-index", "failed-seed"):
             db.executescript(fixture("rows.sql"))
+        # A blank payout address means a day with conflicting addresses.
+        # Only the v20 rollback migration invalidates both rows' evidence.
         evidence = (None, None) if case == "v20" else ("example", 0.1)
+        conflicting = None if case == "v20" else ""
         require(
             db.execute(
                 "SELECT id,source,balance,fx_rate_usd,earned,payout_address,daily_low "
                 "FROM earnings WHERE platform='demo' ORDER BY id"
             ).fetchall()
-            == [(51, "server", 0.123456789, 1e-8, 19.75, *evidence), (52, "42", 0.0, None, None, None, None)],
+            == [(51, "server", 0.123456789, 1e-8, 19.75, *evidence), (52, "42", 0.0, None, None, conflicting, None)],
             "balance, FX, source or payout evidence",
         )
         require(
