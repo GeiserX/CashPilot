@@ -1,0 +1,17 @@
+[package]
+name = "cashpilot-catalog-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-catalog = { path = "../catalog" }
+cashpilot-i18n = { path = "../i18n" }
+indexmap = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
