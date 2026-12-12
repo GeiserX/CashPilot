@@ -12,7 +12,7 @@ request. A missing caller yields 401. Use invented observations only.
 | DELETE `/api/workers/{worker_id}` | Owner. Forget the specified worker |
 | POST `/api/workers/retire` | Confirmed worker. Matching `client_id` and an object at `system_info.secure_vm` |
 | POST `/api/workers/earnings-import` | Confirmed worker. Matching `client_id` and optional `readings` array |
-| POST `/api/workers/{worker_id}/command` | Writer or owner for start, stop, restart and remove. Owner for deploy. Accepts `command`, optional `slug` and object `spec`. Returns `{"status":"validated"}` and an inert Tower `Intent` extension with only worker ID, command and slug |
+| POST `/api/workers/{worker_id}/command` | Writer or owner for start, stop, restart and remove. Owner for deploy. Accepts `command`, optional `slug` and object `spec`. Returns the in-process worker result for lifecycle observations under `workers[].lifecycle[slug]`, otherwise `{"status":"validated"}`. Adds an inert Tower `Intent` extension with only worker ID, command and slug |
 
 ## Observations and preservation
 

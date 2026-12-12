@@ -144,6 +144,10 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
 
+      - name: Build service, control and settings replay with the same router
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: cargo build --locked -p cashpilot-control-replay -p cashpilot-settings-replay -p cashpilot-server-http-replay
+
       - name: Compare 19 notification and bell responses through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
@@ -171,13 +175,11 @@ jobs:
       - name: Compare service, claims, worker, collection and asset responses
         if: runner.os == 'Linux' && !cancelled()
         run: |
-          cargo build --locked -p cashpilot-control-replay
           ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all
 
       - name: Compare user directory, public settings and worker health
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked -p cashpilot-settings-replay
           ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay
 
       - name: Check Prometheus media type and payload against the reference encoder
@@ -217,7 +219,6 @@ jobs:
       - name: Compare catalog and fleet views with the existing server
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked -p cashpilot-server-http-replay
           ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --candidate target/debug/cashpilot-server-http-replay --suite all
 
       - name: Compare worker operations against the isolated Python application
