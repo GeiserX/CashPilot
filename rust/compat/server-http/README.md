@@ -3,8 +3,10 @@
 Run from the integrated candidate's `reviewed/rust/` directory on a disposable
 offline Linux runner. Prepare stable Rust, the integrated lockfile, cached
 dependencies and the pinned server's Python 3.13 virtual environment first.
-The candidate's shipped `services/` and `app/i18n/` must remain beside `rust/`
-at the build location. The catalog router uses those files at run time.
+The checker passes the verified reference's `services/` directory to the replay
+binary. Both implementations read the same service descriptions and overlays.
+An invalid directory fails the run. Running the binary without arguments uses
+the current checkout's shipped catalog, as do normal application callers.
 
 Use a trusted sibling `server/` export of CashPilot
 `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`. The checker verifies a SHA-256

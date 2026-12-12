@@ -6,7 +6,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Method, Request, header},
 };
-use cashpilot_server_application::{Caller, Observations, routes};
+use cashpilot_server_application::{Caller, Observations, routes, routes_with_catalog};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::{error::Error, io};
@@ -83,8 +83,7 @@ async fn reply(app: &Router, request: Request<Body>) -> Result<Value, Box<dyn Er
     ]))
 }
 
-async fn replay(cases: Vec<Case>) -> Result<Vec<Value>, Box<dyn Error>> {
-    let app = routes();
+async fn replay(app: Router, cases: Vec<Case>) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut replies = Vec::with_capacity(cases.len());
     for case in cases {
         replies.push(reply(&app, case.request()?).await?);
@@ -95,7 +94,13 @@ async fn replay(cases: Vec<Case>) -> Result<Vec<Value>, Box<dyn Error>> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cases = serde_json::from_reader(io::stdin().lock())?;
-    let replies = replay(cases).await?;
+    let mut args = std::env::args_os().skip(1);
+    let app = match (args.next(), args.next()) {
+        (None, None) => routes(),
+        (Some(services), None) => routes_with_catalog(std::path::Path::new(&services))?,
+        _ => return Err("expected at most one services directory".into()),
+    };
+    let replies = replay(app, cases).await?;
     serde_json::to_writer(io::stdout().lock(), &replies)?;
     Ok(())
 }
@@ -103,6 +108,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invalid_explicit_catalog_cannot_select_the_shipped_services() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(routes_with_catalog(&file).is_err());
+    }
 
     fn assert_json(reply: &Value, status: u16, expected: Value) {
         assert_eq!(reply.as_array().unwrap().len(), 3);
@@ -123,7 +134,7 @@ mod tests {
             {"group":"catalog", "path":"/api/services/fixture-missing/producer-state", "role":"viewer"},
             {"group":"activity", "path":"/api/audit", "role":"owner"}
         ])).unwrap();
-        let replies = replay(cases).await.unwrap();
+        let replies = replay(routes(), cases).await.unwrap();
         assert_eq!(replies.len(), 7);
         assert_json(&replies[0], 200, json!([]));
         assert_json(
@@ -231,7 +242,7 @@ mod tests {
              "role":"owner","method":"DELETE"},
             {"group":"readings","path":"/api/reminders/tax-export/done","role":"viewer","method":"POST"}
         ])).unwrap();
-        let replies = replay(cases).await.unwrap();
+        let replies = replay(routes(), cases).await.unwrap();
         assert_json(
             &replies[0],
             200,
