@@ -1,7 +1,7 @@
 use cashpilot_account_schema::upgrade;
 use cashpilot_collectors::Output;
 use cashpilot_dashboard::{Dashboard, Status, Valuation};
-use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
+use cashpilot_dashboard_store::{Database, Error, Service, dashboard, snapshot};
 use cashpilot_earnings::Stream;
 use cashpilot_pricing::Rates;
 use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
@@ -122,7 +122,13 @@ fn both_files_preserve_historical_zero_points_and_missing_rows() {
     rates.crypto_usd.insert("GRASS".into(), 99.0);
     let before = (db.total_changes(), store.connection().total_changes());
     for (source, presence) in [(server(&db), Some(true)), (desktop(&store), None)] {
-        let current = dashboard(source, &inventory, &rates, NOW).unwrap();
+        let view = snapshot(source, &inventory, &rates, NOW).unwrap();
+        assert_eq!(view.through, NOW / DAY);
+        assert_eq!(view.reports.len(), inventory.len());
+        assert_eq!(view.reports["repocket"].latest(None), Some(6.25));
+        assert_eq!(view.reports["grass"].latest(None), Some(420.0));
+        assert!(view.reports["packetstream"].days.is_empty());
+        let current = view.dashboard;
         let wire = serde_json::to_value(&current).unwrap();
         assert_eq!(
             wire,
@@ -150,6 +156,35 @@ fn both_files_preserve_historical_zero_points_and_missing_rows() {
         (db.total_changes(), store.connection().total_changes()),
         before
     );
+}
+
+#[test]
+fn later_writes_only_affect_fresh_snapshots_on_both_hosts() {
+    let (dir, db) = legacy_server();
+    let mut store = Store::open(dir.path()).unwrap();
+    let rates = Rates::default();
+    let read = |source: Database<'_>| snapshot(source, &[REPOCKET], &rates, NOW).unwrap();
+    seed_both(&db, &mut store, REPOCKET.slug, NOW - 1, 5.0, "USD", None);
+    let server_before = read(server(&db));
+    let desktop_before = read(desktop(&store));
+
+    seed_both(&db, &mut store, REPOCKET.slug, NOW, 8.0, "USD", None);
+    for (before, after) in [
+        (server_before, read(server(&db))),
+        (desktop_before, read(desktop(&store))),
+    ] {
+        assert_eq!(before.through, after.through);
+        assert_eq!(before.dashboard.services[0].balance, Some(5.0));
+        assert_eq!(before.reports[REPOCKET.slug].latest(None), Some(5.0));
+        assert!(
+            !before.reports[REPOCKET.slug]
+                .days
+                .contains_key(&before.through)
+        );
+        assert_eq!(after.dashboard.services[0].balance, Some(8.0));
+        assert_eq!(after.reports[REPOCKET.slug].latest(None), Some(8.0));
+        assert_eq!(after.reports[REPOCKET.slug].total.accrued_usd, Some(3.0));
+    }
 }
 
 #[test]
@@ -260,10 +295,16 @@ fn mismatched_schema_and_ambiguous_inventory_fail_explicitly() {
         ))
     ));
     for invalid in [REPOCKET, Service { slug: " ", ..TOKEN }] {
-        assert!(matches!(
-            dashboard(server(&db), &[REPOCKET, invalid], &rates, NOW),
-            Err(Error::InvalidInventory)
-        ));
+        for source in [server(&db), desktop(&store)] {
+            assert!(matches!(
+                snapshot(source, &[REPOCKET, invalid], &rates, NOW),
+                Err(Error::InvalidInventory)
+            ));
+            assert!(matches!(
+                dashboard(source, &[REPOCKET, invalid], &rates, NOW),
+                Err(Error::InvalidInventory)
+            ));
+        }
     }
 }
 
@@ -304,7 +345,8 @@ fn persisted_links_change_holdings_and_gains_after_read_only_reopen() {
     let check = |held, accrued| {
         let db = read_only_server(&dir);
         let rates = Rates::default();
-        let result = dashboard(server(&db), &[REPOCKET], &rates, NOW).unwrap();
+        let view = snapshot(server(&db), &[REPOCKET], &rates, NOW).unwrap();
+        let result = view.dashboard;
         assert_eq!(result.services.len(), 1);
         assert_eq!(result.services[0].balance, Some(held));
         assert_eq!(result.services[0].unit(), "USD");
@@ -313,10 +355,15 @@ fn persisted_links_change_holdings_and_gains_after_read_only_reopen() {
         // This monotonically rising fixture earns exactly the change in holdings.
         let first = dashboard(server(&db), &[REPOCKET], &rates, NOW - 2 * DAY).unwrap();
         assert_eq!(held - first.services[0].balance.unwrap(), accrued);
-        let report = cashpilot_account_history::load(&db)
-            .unwrap()
-            .report("repocket", NOW / DAY);
+        let report = &view.reports[REPOCKET.slug];
+        assert_eq!(report.latest(Some("USD")), Some(held));
         assert_eq!(report.total.accrued_usd, Some(accrued));
+        assert_eq!(
+            report,
+            &cashpilot_account_history::load(&db)
+                .unwrap()
+                .report(REPOCKET.slug, NOW / DAY)
+        );
         assert_eq!(db.total_changes(), 0);
     };
     check(24.0, 4.0);
@@ -444,7 +491,7 @@ fn account_quotes_are_scoped_to_the_winning_close_and_currency() {
 #[test]
 fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
     let (_dir, mut db) = legacy_server();
-    let read = |db: &Connection| dashboard(server(db), &[REPOCKET], &Rates::default(), NOW);
+    let read = |db: &Connection| snapshot(server(db), &[REPOCKET], &Rates::default(), NOW);
     for partial in [
         "PRAGMA main.user_version = 22",
         "PRAGMA main.user_version = 23",
@@ -475,7 +522,7 @@ fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
         tx.rollback().unwrap();
     }
     let tx = db.transaction().unwrap();
-    assert_eq!(read(&tx).unwrap().services[0].balance, Some(5.0));
+    assert_eq!(read(&tx).unwrap().dashboard.services[0].balance, Some(5.0));
     tx.rollback().unwrap();
 }
 
@@ -552,7 +599,17 @@ fn reopened_desktop_keeps_both_accounts_and_only_counts_unassigned_before_tags()
             display: "USD",
             updated: Some(at),
         };
-        let result = dashboard(source, &[REPOCKET], &Rates::default(), at).unwrap();
+        let view = snapshot(source, &[REPOCKET], &Rates::default(), at).unwrap();
+        assert_eq!(view.through, NOW / DAY + offset);
+        let report = &view.reports[REPOCKET.slug];
+        assert_eq!(report.latest(Some("USD")), Some(held));
+        if offset == 0 {
+            assert_eq!(report.total.accrued_usd, Some(4.0));
+        } else if offset == 2 {
+            assert_eq!(report.total.accrued_usd, Some(5.0));
+            assert_eq!(report.days[&view.through].accrued_usd, Some(1.0));
+        }
+        let result = view.dashboard;
         assert_eq!(result.services.len(), 1);
         assert_eq!(result.services[0].balance, Some(held));
         assert_eq!(result.summary.unwrap().valuation(), Valuation::Priced(held));
@@ -567,12 +624,6 @@ fn reopened_desktop_keeps_both_accounts_and_only_counts_unassigned_before_tags()
         assert_eq!(ledger.raw(stream).count(), 4);
         assert_eq!(ledger.group(stream, NOW / DAY), None);
     }
-    let today = ledger.report(REPOCKET.slug, NOW / DAY);
-    assert_eq!(today.latest(None), Some(24.0));
-    assert_eq!(today.total.accrued_usd, Some(4.0));
-    let later = ledger.report(REPOCKET.slug, NOW / DAY + 2);
-    assert_eq!(later.total.accrued_usd, Some(5.0));
-    assert_eq!(later.days[&(NOW / DAY + 2)].accrued_usd, Some(1.0));
     assert_eq!(store.connection().total_changes(), before);
 }
 
@@ -594,12 +645,12 @@ fn tagged_pool_closes_require_address_selection_and_bad_ids_never_become_legacy(
         slug: "supportxmr",
         ..TOKEN
     };
-    let read = |service| dashboard(desktop(&store), &[service], &Rates::default(), NOW);
+    let read = |service| snapshot(desktop(&store), &[service], &Rates::default(), NOW);
     assert!(matches!(
         read(pool),
         Err(Error::Readings(cashpilot_readings::Error::UnsupportedPool))
     ));
-    assert_eq!(read(REPOCKET).unwrap().services[0].balance, None);
+    assert_eq!(read(REPOCKET).unwrap().dashboard.services[0].balance, None);
     store
         .write(|tx| {
             tx.execute("UPDATE earnings SET account_id='invalid'", [])?;
@@ -607,7 +658,7 @@ fn tagged_pool_closes_require_address_selection_and_bad_ids_never_become_legacy(
         })
         .unwrap();
     assert!(matches!(
-        dashboard(desktop(&store), &[REPOCKET], &Rates::default(), NOW),
+        snapshot(desktop(&store), &[REPOCKET], &Rates::default(), NOW),
         Err(Error::Readings(cashpilot_readings::Error::InvalidReading))
     ));
 }

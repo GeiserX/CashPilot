@@ -35,6 +35,7 @@ expect_text() {
         sleep 1
     done
     echo "The Desktop window did not render $1" >&2
+    tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE 'settings|account|committed|USD|setup|review' >&2 || true
     return 1
 }
 launch_window() {
@@ -48,6 +49,15 @@ launch_window() {
 
 launch_window
 expect_text 'packetstream|grass'
+# Settings is the sixth tab. Page navigation moves focus into cp-screen,
+# where the first control opens the local owner review.
+# A rendered report requires a successful round trip to the native store.
+xdotool key --repeat 6 --delay 90 Tab
+xdotool key Return
+expect_text 'synthetic account review'
+xdotool key Tab
+xdotool key Return
+expect_text 'committed history'
 timeout 12s "$binary" --resume-setup
 expect_text 'pick services|add services'
 stop_window

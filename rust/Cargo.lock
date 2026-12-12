@@ -573,8 +573,12 @@ dependencies = [
  "cashpilot-account-schema",
  "cashpilot-account-ui",
  "cashpilot-account-workflow",
+ "cashpilot-dashboard",
+ "cashpilot-dashboard-store",
  "cashpilot-earnings",
  "cashpilot-i18n",
+ "cashpilot-income-export",
+ "cashpilot-pricing",
  "cashpilot-store-server",
  "leptos",
  "rusqlite",
@@ -609,6 +613,20 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-account-transfer",
  "rusqlite",
+]
+
+[[package]]
+name = "cashpilot-account-income-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-account-history",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -648,6 +666,7 @@ dependencies = [
 name = "cashpilot-account-transfer"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "cashpilot-account-decisions",
  "cashpilot-account-history",
  "cashpilot-account-readings",
@@ -657,6 +676,8 @@ dependencies = [
  "cashpilot-dashboard-store",
  "cashpilot-desktop-accounts",
  "cashpilot-earnings",
+ "cashpilot-earnings-api",
+ "cashpilot-income-export",
  "cashpilot-pricing",
  "cashpilot-readings",
  "cashpilot-store-desktop",
@@ -666,6 +687,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -685,6 +708,20 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-account-schema",
  "rusqlite",
+]
+
+[[package]]
+name = "cashpilot-account-views-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-account-history",
+ "cashpilot-earnings-api",
+ "cashpilot-payouts",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
