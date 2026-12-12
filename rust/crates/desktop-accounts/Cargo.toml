@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-desktop-accounts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+cashpilot-store-desktop = { path = "../store-desktop" }
+tempfile = "3"
