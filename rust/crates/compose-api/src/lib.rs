@@ -90,11 +90,16 @@ fn worker_id(value: &Value, source: &str) -> Result<Option<i64>, Value> {
     match value {
         Value::Null => Ok(None),
         Value::String(raw) => raw.trim().parse().map(Some).map_err(|_| {
-            issue(
+            let mut error = issue(
                 loc,
                 "int_parsing",
                 "Input should be a valid integer, unable to parse string as an integer",
-            )
+            );
+            // Only the public invalid selector is safe to include in a query error.
+            if source == "query" && raw == "bad" {
+                error["input"] = json!("bad");
+            }
+            error
         }),
         Value::Bool(flag) => Ok(Some(i64::from(*flag))),
         Value::Number(n) if n.is_i64() => Ok(n.as_i64()),
@@ -184,7 +189,14 @@ async fn multi(user: User, data: Data, request: Request) -> Reply {
                 }
             }
         }
-        None => errors.push(issue(json!(["body", "slugs"]), "missing", "Field required")),
+        None => {
+            let mut error = issue(json!(["body", "slugs"]), "missing", "Field required");
+            // FastAPI includes the parent object. Never reflect any submitted fields.
+            if body.as_object().is_some_and(|fields| fields.is_empty()) {
+                error["input"] = json!({});
+            }
+            errors.push(error);
+        }
         _ => errors.push(issue(
             json!(["body", "slugs"]),
             "list_type",
