@@ -76,12 +76,19 @@ async fn compare_pinned_server() {
         .insert("worker_vps_unmetered".into(), "1".into());
     cases.push(case(data, 30).await);
 
+    let total = cases.len();
     let mut child = Command::new("python3")
         .args(["-IB", "tests/reference.py"])
         .arg(std::env::var_os("CASHPILOT_SERVER_REFERENCE").expect("reference checkout"))
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     serde_json::to_writer(child.stdin.take().unwrap(), &cases).unwrap();
-    assert!(child.wait().unwrap().success());
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    let matched: usize = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(matched, total);
+    assert!(matched > 0);
+    println!("\nserver GET /api/earnings/net success=1 full=1 cases={matched}/{total}");
 }

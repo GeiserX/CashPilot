@@ -141,8 +141,11 @@ async def compare(case):
 
 
 async def run():
+    matched = 0
     for case in json.load(sys.stdin):
         await compare(case)
+        matched += 1
+    json.dump(matched, sys.stdout)
 
 
 asyncio.run(run())
