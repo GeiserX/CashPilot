@@ -13,13 +13,27 @@
 }
 .cp-accounts h1 { font-size: 1.5rem; margin-block-start: 0; }
 .cp-accounts :is(h2, h3, legend) { font-size: 1.15rem; font-weight: 600; }
-.cp-accounts :is(fieldset, .cpa-approval) {
+.cp-accounts :is(fieldset, .cpa-approval, .cpa-committed) {
   min-inline-size: 0;
   margin: 1.25rem 0 0;
   padding: 1rem;
   background: var(--cpa-panel);
   border: 1px solid var(--cpa-edge);
   border-radius: .4rem;
+}
+.cp-accounts .cpa-committed h2 { margin-block: 0; }
+.cp-accounts .cpa-committed dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+}
+.cp-accounts .cpa-committed dd { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.cp-accounts .cpa-committed summary { cursor: pointer; padding-block: .5rem; }
+.cp-accounts .cpa-committed pre {
+  margin-block-end: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 .cp-accounts ul { padding: 0; }
 .cp-accounts .cpa-row {
