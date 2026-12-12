@@ -8,8 +8,8 @@ binary. Both implementations read the same service descriptions and overlays.
 An invalid directory fails the run. Running the binary without arguments uses
 the current checkout's shipped catalog, as do normal application callers.
 
-Use two trusted sibling exports of CashPilot. The 11 catalog requests use
-`catalog-reference/` at `12da51a6985e53350cc5b7370bd09ab447e295f0`.
+Use two trusted sibling exports of CashPilot. The 17 catalog requests use
+`catalog-reference/` at `7812c7bb63c58851cec1fda2b69435745d28d4ee`.
 The other 85 requests use `server/` at
 `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`. Both commits have identical
 `pyproject.toml` and `uv.lock` files and can share the same Python environment.
@@ -30,14 +30,14 @@ cargo build --locked --offline -p cashpilot-server-http-replay
   --source ../../server --catalog-source ../../catalog-reference --candidate target/debug/cashpilot-server-http-replay
 ```
 
-The default `--suite ready` selects 90 probes, including the original 73 GETs.
-The 17 new success cases comprise eight GETs, seven POSTs, one PUT and one
+The default `--suite ready` selects 96 probes, including the original 73 GETs.
+The 23 additional success cases comprise 14 GETs, seven POSTs, one PUT and one
 DELETE. Each group accepts a separate `--group` filter. These are fixture
 counts. Only a completed replay can establish parity.
 
 | Group | Ready cases | New success probes under /api/ |
 | --- | ---: | --- |
-| catalog | 8 | GET services/custom-fixture |
+| catalog | 14 | GET services/custom-fixture and six GET collectors/meta cases |
 | readings | 15 | GET services/fixture/producer-state, POST reminders/tax-export/done |
 | fleet-summary | 17 | GET fleet/economics, fleet/egress-groups and fleet/isolation-guide |
 | activity | 26 | GET activity/container, POST activity/settings, activity/delete and activity/asn/refresh |
@@ -55,7 +55,7 @@ The first difference per request includes its JSON path.
 ### Incomplete cases
 
 Run separately to see potential differences. The same strict checks apply and
-a mismatch exits nonzero. Use `--suite all` to combine both sets for 96 probes.
+a mismatch exits nonzero. Use `--suite all` to combine both sets for 102 probes.
 Across both sets, each of the 33 method and path combinations has a 2xx case. The
 coverage report counts a success only after the comparison passes. Full
 credit requires every recorded case for the operation, including cases in
@@ -99,6 +99,11 @@ mocked caller lookup and a fresh in-memory SQLite schema in query-only mode
 during requests. Its audit hook refuses network connections, DNS, listeners,
 external processes and disk databases. Use trusted inputs and a runner
 without secrets.
+
+Collector metadata uses setting names, deployment rows and worker
+observations. The six #1400 cases cover a saved login, a managed deployment
+after clearing, an external placeholder, a worker-only container, a worker
+with a placeholder and unrelated settings. No login values are needed.
 
 The list, available services and Bitping detail probes compare full JSON
 against the public responses after #1289. The source YAML still contains
