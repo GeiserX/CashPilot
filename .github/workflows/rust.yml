@@ -36,9 +36,6 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
 
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
       - name: Run workspace tests including contract fixtures
         run: cargo test --workspace --all-targets --locked
 
@@ -64,7 +61,7 @@ jobs:
           python3 compat/versions.py target/debug/cashpilot-compat
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !cancelled()
         with:
           python-version: "3.13"
 
@@ -76,21 +73,26 @@ jobs:
 
       - name: Check out the Python migration, fleet and HTTP reference
         id: reference
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !cancelled()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
           path: reference
 
-      - name: Compare fleet messages and migrations, including Python reopen
-        if: runner.os == 'Linux'
+      - name: Compare fleet messages
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash
         run: |
-          cargo build --locked -p cashpilot-fleet -p cashpilot-store-server
+          cargo build --locked -p cashpilot-fleet
           python3 compat/fleet/check.py --source ../reference --emit |
             target/debug/cashpilot-fleet |
             python3 compat/fleet/check.py --source ../reference --actual -
+
+      - name: Compare server upgrades and Python reopen
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-store-server
           python3 compat/storage/check.py --source ../reference --candidate target/debug/cashpilot-store-server
 
       - name: Compare ASGI routes and health responses with both binaries
@@ -100,6 +102,10 @@ jobs:
           uv sync --frozen --project ../reference --python 3.13 --no-install-project
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
+
+      - name: Run Clippy
+        if: '!cancelled()'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   web:
     runs-on: ubuntu-latest

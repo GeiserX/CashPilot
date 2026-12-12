@@ -107,7 +107,7 @@ impl Policy {
         }
         let value = ["x-ingress-path", "x-forwarded-prefix"]
             .into_iter()
-            .find_map(|name| request.headers().get_all(name).into_iter().last())?;
+            .find_map(|name| request.headers().get_all(name).into_iter().next_back())?;
         let prefix = clean(value.to_str().ok()?)?;
         (!self.paths.iter().any(|path| clashes(prefix, path))).then_some(prefix)
     }
@@ -136,10 +136,12 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
     let headers = response.headers_mut();
     if let Some(prefix) = prefix {
         if let Some(location) = headers.get_mut(header::LOCATION) {
-            if let Ok(path) = location.to_str() {
-                if path.starts_with('/') {
-                    *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
-                }
+            let path = location
+                .to_str()
+                .ok()
+                .filter(|value| value.starts_with('/'));
+            if let Some(path) = path {
+                *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
             }
         }
         headers.insert(
