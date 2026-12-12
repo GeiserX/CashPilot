@@ -8,6 +8,10 @@ on:
   push:
     branches: ["rust/**"]
 
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
