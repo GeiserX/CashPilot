@@ -13,16 +13,17 @@ cargo build --offline --locked -p cashpilot-settings-replay
 ```
 
 The candidate path above is the default. Add `--group worker-health` to
-select a single group. [cases.py](cases.py) defines 141 requests across 15
-operations. Counts describe the inputs. A match requires running both sides.
+select a single group. [cases.py](cases.py) defines 150 requests across 15
+operations. The original 141 requests remain, with five additional expected
+successes and four worker errors. A match requires running both sides.
 
 | Group | Requests | Cases |
 | --- | ---: | --- |
 | `user-directory` | 35 | Empty and ordered GET /api/users, PATCH role changes including promotion, DELETE, readbacks, missing users, invalid roles, self and last-owner restrictions |
 | `service-settings` | 32 | GET and POST /api/config, signup bonus, paired rent and currency, heat months, invalid update mode, tariff save, stale precondition, clear and readbacks |
-| `worker-health` | 55 | GET /api/layers, runtime choices and resets, filtering and duplicate inventory, isolation and gVisor reports, missing and report-only workers, denied self-test and isolation changes |
+| `worker-health` | 62 | GET /api/layers, runtime choices and resets, filtering and duplicate inventory, isolation and gVisor reports, self-test acknowledgement, isolation status, missing and report-only workers, denials |
 | `restore` | 10 | Denied POST /api/restore and /api/restore/upload with empty bodies |
-| `api-docs` | 9 | Denied GET /api/openapi.json and /api/docs, excluding the anonymous page redirect |
+| `api-docs` | 11 | Two owner GET /api/openapi.json documents and denials for that route and GET /api/docs, excluding the anonymous page redirect |
 
 ## Comparison
 
@@ -36,7 +37,7 @@ the request and first differing JSON path and produce a nonzero exit.
 
 The same helper attributes results to the [route inventory](../http/routes.jsonl).
 A route needs a matched 2xx response for `success=1` and all recorded cases
-matched for `full=1`. Six operations have denial coverage only.
+matched for `full=1`. Three operations have denial coverage only.
 
 ## Inputs and isolation
 
@@ -64,12 +65,42 @@ A fresh named in-memory SQLite database holds just public user columns and
 settings for each scenario, including the second tariff connection. Only
 public settings are used and the response's presence map stays empty.
 
-The report adapter calls the pinned Python report calculations with synthetic
-inventory, findings and observations. Tower uses the sibling worker router.
-The cases cover complete, partial and exposed isolation reports plus missing,
-passing and failed runtime reports. No probes run. The development build
-returns the unavailable-command message. Caller lookup, session effects,
-collection and consent checks are inert. Authentication, credentials,
-secret handling, uploads, restore execution, host changes, real workers,
-owner documentation rendering and headers beyond Content-Type are outside
-this comparison.
+## Success boundaries
+
+The worker cases exercise the pinned ASGI server handler and its worker proxy.
+An in-process adapter checks the downstream POST path, timeout and JSON input.
+Tower uses the sibling worker router. The existing report cases run the pinned
+Python calculations for complete, partial and exposed isolation reports and
+missing, passing and failed runtime reports. No probes run.
+
+- POST `/api/workers/7/secure-vm/selftest` compares the server's response to
+  an observed acceptance. The adapter supplies the worker acknowledgement
+  `{"status":"asked"}` at the transport boundary. Tower derives it from the
+  synthetic worker flags. This covers server forwarding only. No host request
+  is written and no self-test result is implied.
+- POST `/api/workers/7/isolation` checks the server-generated
+  `{"enable":true}` and compares the entire status for empty and mixed
+  inventories. The pinned `lan_fence` helpers project a private in-memory
+  state with a fixed timestamp, duplicate names and overlapping running and
+  stopped entries. No enable or firewall operation runs.
+- Both worker routes also cover a missing worker (404) and a report-only
+  worker (503) before dispatch.
+- GET `/api/openapi.json` uses FastAPI's `get_openapi` with the pinned
+  documentation router, alone and alongside a synthetic operation. Tower
+  receives an independent schema fixture that includes both hidden routes.
+  The comparison checks their exclusion and preservation of response and
+  extension metadata. It does not check the full CashPilot schema.
+
+## Unsupported successes
+
+GET `/api/docs` renders a themed HTML page in Python and a standalone page
+in Tower. The full bodies differ, so the replay keeps the JSON denials and
+gives no credit for a partial page match. POST `/api/restore/upload` requires
+file staging and bundle inspection. POST `/api/restore` requires a staged
+upload, additional confirmation and restore execution. Both remain limited
+to bodyless denials.
+
+The development build returns the unavailable-command message. Caller lookup,
+session effects, collection and consent checks are inert. Authentication,
+credentials, secret handling, real workers, host changes and headers beyond
+Content-Type are outside this comparison.
