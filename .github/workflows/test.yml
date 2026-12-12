@@ -219,17 +219,25 @@ jobs:
       - name: Onboarding in Chrome (ui_check.sh)
         id: onboarding
         timeout-minutes: 3
-        run: uv run --no-sync ./scripts/ui_check.sh --onboarding
+        run: |
+          cp app/static/js/delegate.js "$RUNNER_TEMP/delegate.js"
+          trap 'mv "$RUNNER_TEMP/delegate.js" app/static/js/delegate.js' EXIT
+          echo 'throw new Error("deliberately broken onboarding input")' >> app/static/js/delegate.js
+          uv run --no-sync ./scripts/ui_check.sh --onboarding
 
       - name: Create the first owner in Chrome (first_boot_check.mjs)
         if: ${{ !cancelled() && steps.onboarding.outcome != 'skipped' }}
         timeout-minutes: 3
-        run: uv run --no-sync ./scripts/ui_check.sh --first-boot
+        run: |
+          sed -i "s/set('password_confirm', '[^']*');/set('password_confirm', 'deliberately-mismatched');/" scripts/first_boot_check.mjs
+          uv run --no-sync ./scripts/ui_check.sh --first-boot
 
       - name: Render the shipped hint in Chrome (hint_sanitizer_check.mjs)
         if: ${{ !cancelled() && steps.onboarding.outcome != 'skipped' }}
         timeout-minutes: 3
-        run: ./scripts/ui_check.sh --hint-sanitizer
+        run: |
+          sed -i "s/ target='_blank'//" services/compute/salad.yml
+          ./scripts/ui_check.sh --hint-sanitizer
 
       # The real demo UI with long Fleet names and Settings disclosures open.
       # Fails on sideways scroll or clipped controls from 320 to 2560 px.
