@@ -465,6 +465,45 @@ async fn restore_refusals_distinguish_leftovers_from_clean_undo_even_on_outages(
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_failed_restore_names_the_containers_its_cleanup_left() {
+    let body = spec(export(json!({})).await);
+    for (left, detail) in [
+        (
+            json!(["held"]),
+            "The restore failed and was undone. Could not remove the container held: remove it by hand.",
+        ),
+        (
+            json!(["one", "two"]),
+            "The restore failed and was undone. Could not remove the containers one, two: remove them by hand.",
+        ),
+        (json!([]), "The restore failed and was undone."),
+    ] {
+        let obs = json!({"approval":"accepted","restore":"failed","left":left});
+        let result = post(RESTORE, body.clone(), obs, 500).await;
+        assert_eq!(result["detail"], detail);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unreadable_body_is_a_parse_error_not_a_missing_field() {
+    for path in [EXPORT, VERIFY] {
+        let unreadable = http_body_util::Limited::new(
+            http_body_util::Full::new(axum::body::Bytes::from(r#"{"passphrase":"x"}"#)),
+            1,
+        );
+        let request = Request::post(path)
+            .header("content-type", "application/json")
+            .body(Body::new(unreadable))
+            .unwrap();
+        let result = send(request, json!({}), 400).await;
+        assert_eq!(
+            result,
+            json!({"detail":"There was an error parsing the body"})
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn an_injected_catalog_checks_multiple_volumes_and_counts_files_across_them() {
     let catalog = json!({"targets":{"/var/data/b":"volume-b","/var/data/a":"volume-a"},"image":"example/image:one"});
     let live = json!({"a":{"a1":["file",420,0,0,"digest"]},"b":{"b1":["file",420,0,0,"digest"],"b2":["hardlink",420,0,0,"b1"]}});

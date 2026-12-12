@@ -236,9 +236,10 @@ fn validate_manifest(data: &Manifest, obs: &Value) -> Result<(), String> {
 }
 
 async fn model(request: Request, verify: bool) -> Result<Value, Error> {
+    // FastAPI answers a body it could not read with 400, never as a missing one.
     let bytes = to_bytes(request.into_body(), usize::MAX)
         .await
-        .unwrap_or_default();
+        .map_err(|_| bad("There was an error parsing the body"))?;
     let body: Value =
         if bytes.is_empty() {
             Value::Null
@@ -932,9 +933,18 @@ fn outcome(slug: &str, digest: &str, cat: &Catalog, expected: &Manifest, obs: &V
     }
     if obs["restore"] == "failed" {
         let left: Vec<_> = strings(&obs["left"]).collect();
+        // The worker names what its cleanup could not remove whenever it answers `left`.
+        let note = match left.as_slice() {
+            [] => String::new(),
+            [one] => format!(" Could not remove the container {one}: remove it by hand."),
+            many => format!(
+                " Could not remove the containers {}: remove them by hand.",
+                many.join(", ")
+            ),
+        };
         return Err(refused(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "The restore failed and was undone.",
+            format!("The restore failed and was undone.{note}"),
             &left,
         ));
     }
