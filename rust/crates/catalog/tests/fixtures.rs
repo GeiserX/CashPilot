@@ -1,0 +1,245 @@
+use cashpilot_catalog::{Catalog, Overlay, match_locale};
+use std::{fs, path::Path};
+use tempfile::tempdir;
+
+fn service(slug: &str, status: &str, extra: &str) -> String {
+    format!(
+        "name: Example\nslug: {slug}\ncategory: depin\nstatus: {status}\ndescription: Hello\ndocker: {{}}\n{extra}"
+    )
+}
+
+fn write(root: &Path, path: &str, data: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, data).unwrap();
+}
+
+#[test]
+fn discovery_priority_and_last_slug_wins() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    for (path, slug, status, extra) in [
+        ("a.yaml", "duplicate", "dead", ""),
+        ("a.yml", "duplicate", "beta", ""),
+        ("z/a.yml", "one", "active", "priority: 2"),
+        ("z/b.yml", "two", "broken", "priority: 2"),
+        ("b.yaml", "three", "active", "priority: 2"),
+        ("c.yaml", "first", "dropped", "priority: 1"),
+        ("x/_test/skip.yml", "skip", "active", ""),
+        ("x/_file.yml", "skip", "active", ""),
+        ("x/not.yml.bak", "skip", "active", ""),
+    ] {
+        write(root, path, &service(slug, status, extra));
+    }
+    let catalog = Catalog::load(root).unwrap();
+    assert_eq!(catalog.diagnostics(), []);
+    assert_eq!(
+        catalog
+            .services()
+            .iter()
+            .map(|s| s.slug())
+            .collect::<Vec<_>>(),
+        ["first", "one", "two", "three", "duplicate", "duplicate"]
+    );
+    assert_eq!(
+        catalog.visible().map(|s| s.slug()).collect::<Vec<_>>(),
+        ["one", "three", "duplicate"]
+    );
+    assert_eq!(catalog.get("duplicate").unwrap().status(), "dead");
+    assert!(catalog.get("skip").is_none());
+    assert!(
+        Catalog::load(root.join("absent"))
+            .unwrap()
+            .services()
+            .is_empty()
+    );
+}
+
+#[test]
+fn optional_blocks_fail_independently() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "_ratings.yml",
+        include_str!("../../../../services/_ratings.yml"),
+    );
+    let source = service(
+        "ok",
+        "active",
+        r#"
+rating: {grade: A}
+daily_reward: {exists: true}
+obligations:
+  - id: first
+    action: claim
+    title: Claim
+    loss: Lost
+    source: https://example.org/docs
+    checked: "2026-02-28"
+    when: {every: month, on: 1, due_days: 7}
+  - id: malformed
+"#,
+    );
+    write(root, "ok.yml", &source);
+    let catalog = Catalog::load(root).unwrap();
+    let s = catalog.get("ok").unwrap();
+    assert_eq!(catalog.diagnostics().len(), 3);
+    assert_eq!(s.source(), source.as_bytes());
+    assert_eq!(s.rating()["rated"], false);
+    assert!(s.data().get("rating").is_none());
+    assert!(s.data().get("daily_reward").is_none());
+    assert_eq!(s.data()["obligations"].as_array().unwrap().len(), 1);
+    assert_eq!(s.data()["obligations"][0]["when"]["on"], 1);
+}
+
+#[test]
+fn skip_bad_documents_without_hiding_valid_neighbors() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let good = service("ok", "active", "");
+    let examples = [
+        "[]".into(),
+        "name: [".into(),
+        "slug: only".into(),
+        service("custom-foo", "active", ""),
+        service("tunnel", "active", ""),
+        service("x-next", "active", ""),
+        service("x", "unknown", ""),
+        service("x", "beta", "priority: true"),
+        service("x", "beta", "campaign_ends: '2026-02-29'"),
+        good.replace("docker: {}", "docker: {ports: ['1:80', '2:80/tcp']}"),
+        good.replace(
+            "docker: {}",
+            "docker: {env: [{key: FIELD, secret: true}, {key: FIELD, identifier: true}]}",
+        ),
+        good.replace("docker: {}", "docker: {image_by_arch: {other: image}}"),
+    ];
+    for (i, data) in examples.iter().enumerate() {
+        write(root, &format!("{i}.yml"), data);
+    }
+    let source = good
+        .replace(
+            "docker: {}",
+            "docker: {health_signals: [{state: ' IdLe '}]}",
+        )
+        .replace('\n', "\r\n");
+    write(root, "ok.yml", &source);
+    let catalog = Catalog::load(root).unwrap();
+    assert_eq!(catalog.diagnostics().len(), examples.len());
+    assert_eq!(catalog.services().len(), 1);
+    let s = catalog.get("ok").unwrap();
+    assert_eq!(s.source(), source.as_bytes());
+    assert_eq!(s.data()["docker"]["health_signals"][0]["state"], "idle");
+}
+
+#[test]
+fn translations_are_fresh_whitelisted_and_isolated() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let data = service(
+        "ok",
+        "beta",
+        "short_description: Hello\nreferral: {signup_url: 'https://example.org/?ref=a%2Bb'}",
+    );
+    write(root, "ok.yml", &data);
+    write(
+        root,
+        "_i18n/es.yml",
+        r#"
+ok.description: {text: Hola, source: "185f8db32271"}
+ok.short_description: {text: Stale, source: "000000000000"}
+ok.referral.signup_url: {text: Changed, source: "185f8db32271"}
+blank: {text: "  ", source: "185f8db32271"}
+"#,
+    );
+    let catalog = Catalog::load(root).unwrap();
+    let service = catalog.get("ok").unwrap();
+    let overlay = Overlay::load(root, " ES_mx ").unwrap();
+    let es = overlay.localized(service);
+    assert_eq!(es["description"], "Hola");
+    assert_eq!(es["short_description"], "Hello");
+    assert_eq!(es["referral"], service.data()["referral"]);
+    assert_eq!(service.data()["description"], "Hello");
+    assert_eq!(overlay.service_strings(service)["description"], "Hola");
+    assert_eq!(overlay.translate("blank", "Hello"), "Hello");
+    assert_eq!(match_locale("pt-PT"), "pt-BR");
+    assert_eq!(match_locale("zh_TW"), "zh-Hans");
+    assert_eq!(match_locale("tl"), "fil");
+    assert_eq!(match_locale("in"), "id");
+    assert_eq!(match_locale("xx"), "en");
+    write(root, "_i18n/fr.yml", "invalid: [");
+    for locale in ["fr", "de", "en"] {
+        assert_eq!(
+            &Overlay::load(root, locale).unwrap().localized(service),
+            service.data()
+        );
+    }
+}
+
+#[test]
+fn language_negotiation_skips_unsupported_and_respects_ties() {
+    use cashpilot_catalog::negotiate_locale;
+    assert_eq!(
+        negotiate_locale("xx, *;q=0.99, zh-TW;q=0.8, pt;q=0.8"),
+        "zh-Hans"
+    );
+    assert_eq!(
+        negotiate_locale("es;q=bad, de;q=0, fr;q=.4, en-US;q=.5"),
+        "en"
+    );
+    assert_eq!(negotiate_locale("pt;q=.1, tl;q=.9"), "fil");
+}
+
+#[test]
+fn rating_ceilings_use_the_uncapped_band_and_apply_in_rule_order() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "_ratings.yml",
+        r#"
+criteria:
+  - {key: terms_fit, title: Terms}
+  - {key: payout_record, title: Payments}
+  - {key: longevity, title: Longevity}
+points: {poor: 1, unknown: 1}
+bands: [{grade: A, min_percent: 100}]
+caps:
+  - {key: container_prohibited, max_grade: B, reason: Terms}
+  - {key: poor_payout_or_safety, max_grade: D, reason: Payments}
+  - {key: thin_evidence, max_grade: C, reason: Missing, min_unknown: 1}
+kinds: {terms: Terms}
+"#,
+    );
+    write(
+        root,
+        "rated.yml",
+        &service(
+            "rated",
+            "active",
+            r#"
+requirements: {container_prohibited: true}
+rating:
+  reviewed_on: "2099-01-01"
+  verdicts: {terms_fit: poor, payout_record: poor, longevity: unknown}
+  notes: {longevity: No records}
+  cons:
+    - {criterion: terms_fit, text: No containers, kind: terms, checked_on: "2099-01-01"}
+    - {criterion: payout_record, text: Missed payments, kind: terms, checked_on: "2099-01-01"}
+"#,
+        ),
+    );
+    let catalog = Catalog::load(root).unwrap();
+    assert_eq!(catalog.diagnostics(), []);
+    let rating = catalog.get("rated").unwrap().rating();
+    assert_eq!(rating["band_grade"], "A");
+    assert_eq!(rating["grade"], "D");
+    assert_eq!(rating["caps"].as_array().unwrap().len(), 3);
+    assert_eq!(rating["caps"][2]["key"], "thin_evidence");
+    assert!(rating["caps"][2].get("min_unknown").is_none());
+    assert_eq!(
+        rating["summary"],
+        "D, 3 of 3, thin evidence: 1 of 3 criteria unchecked"
+    );
+}
