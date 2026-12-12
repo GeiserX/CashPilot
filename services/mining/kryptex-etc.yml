@@ -16,13 +16,12 @@ short_description: Mine Ethereum Classic on an NVIDIA GPU and get account credit
 # (https://pool.kryptex.com/en/articles/pool-affiliate-en, read 2026-12-09)
 # turns any pool.kryptex.com link into a referral with ?ref=, pays "up to 20%
 # of our fee" on referred mining, and says the invitee loses nothing.
-# CashPilotClub runs this entry in account mode (email/worker). Whether a
-# miner who mines to a bare ETC wallet is credited to the referral is not
-# confirmed: the FAQ only says "We take a list of invited wallets and
-# accounts", and our question to Kryptex is still open. Whether a
-# pool.kryptex.com ?ref= link credits a sign-up on kryptex.com is also
-# unconfirmed, because the FAQ says "no cross-referencing between kryptex.com
-# and pool.kryptex.com". Ask Kryptex in the same question.
+# CashPilotClub runs this entry in account mode (email/worker). Kryptex
+# support confirmed on 2026-12-11 that a miner who opens the pool referral
+# link and then mines to a bare wallet address also counts as a referral, with
+# no account or worker name. Whether a pool.kryptex.com ?ref= link credits a
+# sign-up on kryptex.com is still unconfirmed, because the FAQ says "no
+# cross-referencing between kryptex.com and pool.kryptex.com".
 referral:
   program: true
   signup_url: "https://pool.kryptex.com/?ref=2444cca8"
