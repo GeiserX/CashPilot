@@ -128,6 +128,18 @@ enum Op {
 /// A new simulation with an independent write history. Clones share that history.
 pub fn routes() -> Router {
     static SNAPSHOT: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
+        // The offline comparison supplies the verified services tree once at
+        // process startup. Request parameters never choose a filesystem path.
+        if let Some(path) = std::env::var_os("CASHPILOT_REPLAY_SERVICES") {
+            let root = FsPath::new(&path);
+            assert!(
+                root.is_absolute() && root.is_dir(),
+                "invalid replay catalog"
+            );
+            return Arc::new(
+                Snapshot::load(root).expect("load pinned replay catalog and messages"),
+            );
+        }
         let base = FsPath::new(env!("CARGO_MANIFEST_DIR"));
         let root = [
             "../../../services",
