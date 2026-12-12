@@ -4,9 +4,9 @@
 use std::{collections::BTreeMap, fmt};
 
 use cashpilot_dashboard::{Dashboard, NativeRow, Status};
-use cashpilot_earnings::Ledger;
+use cashpilot_earnings::{Ledger, Reading, Stream};
 use cashpilot_pricing::{Host, Rates};
-use cashpilot_readings::{load_desktop, load_server};
+use cashpilot_readings::{Error as ReadingsError, load_desktop, load_server};
 use cashpilot_store_desktop::Store;
 use rusqlite::Connection;
 
@@ -37,7 +37,7 @@ pub struct Service<'a> {
 #[derive(Debug)]
 pub enum Error {
     InvalidInventory,
-    Readings(cashpilot_readings::Error),
+    Readings(ReadingsError),
     Ledger(cashpilot_earnings::Error),
 }
 
@@ -60,10 +60,44 @@ impl std::error::Error for Error {
     }
 }
 
+fn legacy_ledger(rows: Vec<(Stream, Reading)>) -> Result<Ledger, Error> {
+    // Keep loader order for same-day legacy source ties.
+    let mut ledger = Ledger::default();
+    for (stream, reading) in rows {
+        ledger.upsert(&stream, reading).map_err(Error::Ledger)?;
+    }
+    Ok(ledger)
+}
+
+fn server_ledger(db: &Connection) -> Result<Ledger, Error> {
+    use cashpilot_account_history::Error as HistoryError;
+
+    // Each loader rechecks its schema. Never retry a failed account read as legacy.
+    let version: i32 = db
+        .query_row("PRAGMA main.user_version", [], |row| row.get(0))
+        .map_err(|error| Error::Readings(ReadingsError::Sqlite(error)))?;
+    match version {
+        cashpilot_store_server::SCHEMA_VERSION => {
+            legacy_ledger(load_server(db).map_err(Error::Readings)?)
+        }
+        cashpilot_account_schema::SCHEMA_VERSION => {
+            cashpilot_account_history::load(db).map_err(|error| match error {
+                HistoryError::UnsupportedSchema => {
+                    Error::Readings(ReadingsError::UnsupportedSchema)
+                }
+                HistoryError::InvalidHistory => Error::Readings(ReadingsError::InvalidReading),
+                HistoryError::Sqlite(error) => Error::Readings(ReadingsError::Sqlite(error)),
+                HistoryError::Ledger(error) => Error::Ledger(error),
+            })
+        }
+        _ => Err(Error::Readings(ReadingsError::UnsupportedSchema)),
+    }
+}
+
 /// Read the daily closes through the UTC day containing `now` (Unix seconds).
 /// The inventory scopes both the native rows and the pre-bonus valuation.
-/// This blocking call never opens, migrates or writes a database. Both stores
-/// are legacy-only. The loader rejects account-tagged schemas.
+/// Server v22 restores persisted account rules. Server v21 and Desktop replay
+/// legacy closes. This blocking call never opens, migrates or writes a database.
 pub fn dashboard(
     database: Database<'_>,
     inventory: &[Service<'_>],
@@ -72,13 +106,13 @@ pub fn dashboard(
 ) -> Result<Dashboard, Error> {
     // Ledger reports already contain the recorded prices of winning closes.
     let recorded_usd = BTreeMap::new();
-    let (rows, host) = match database {
+    let (ledger, host) = match database {
         Database::Server {
             db,
             fiat_updated,
             crypto_updated,
         } => (
-            load_server(db),
+            server_ledger(db)?,
             Host::Server {
                 fiat_updated,
                 crypto_updated,
@@ -89,14 +123,11 @@ pub fn dashboard(
             store,
             display,
             updated,
-        } => (load_desktop(store), Host::Desktop { display, updated }),
+        } => (
+            legacy_ledger(load_desktop(store).map_err(Error::Readings)?)?,
+            Host::Desktop { display, updated },
+        ),
     };
-
-    // Keep loader order for same-day legacy source ties.
-    let mut ledger = Ledger::default();
-    for (stream, reading) in rows.map_err(Error::Readings)? {
-        ledger.upsert(&stream, reading).map_err(Error::Ledger)?;
-    }
 
     let through = now.div_euclid(86_400);
     let mut reports = BTreeMap::new();
