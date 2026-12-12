@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "slug": "anyone-protocol",
+  "source": "web",
+  "currency": "ANYONE",
+  "arguments": {
+    "fingerprints": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/as/rewards",
+          "status": 200,
+          "json": {
+            "fingerprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "reward": "1250000000000000000"
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.25
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/as/rewards",
+          "status": 200,
+          "json": {
+            "fingerprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "wrong-fingerprint",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/as/rewards",
+          "status": 200,
+          "json": {
+            "fingerprint": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            "reward": "100"
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": null,
+        "error_contains": "does not echo"
+      }
+    },
+    {
+      "id": "missing-process",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/as/rewards",
+          "status": 404,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": null,
+        "error_contains": "process not found"
+      }
+    }
+  ]
+}

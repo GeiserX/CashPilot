@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "slug": "iproyal",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "desktop-success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/balance-dashboard",
+          "status": 200,
+          "json": {
+            "balance": 8.75
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 8.75
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/balance-dashboard",
+          "status": 200,
+          "json": {
+            "balance": 0
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/balance-dashboard",
+          "status": 200,
+          "json": {
+            "balance": "invalid"
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/balance-dashboard",
+          "status": 403,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/balance-dashboard",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ]
+}

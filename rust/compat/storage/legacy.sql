@@ -1,0 +1,40 @@
+-- Synthetic combination of older table shapes, including a leftover interrupted rebuild.
+DROP TABLE image_updates;
+CREATE TABLE usage_daily (day TEXT PRIMARY KEY);
+INSERT INTO usage_daily VALUES ('2020-01-01');
+DROP INDEX idx_earnings_platform_source_date;
+ALTER TABLE earnings DROP COLUMN fx_rate_usd;
+ALTER TABLE earnings DROP COLUMN source;
+ALTER TABLE earnings DROP COLUMN earned;
+ALTER TABLE earnings DROP COLUMN payout_address;
+ALTER TABLE earnings DROP COLUMN daily_low;
+INSERT INTO earnings (id, platform, balance, currency, date, created_at)
+VALUES (8, 'legacy', 0.00000001, 'XYZ', '2020-01-01', '2020-01-01 00:00:00');
+ALTER TABLE config DROP COLUMN updated_at;
+INSERT INTO config VALUES ('display', 'synthetic');
+ALTER TABLE workers DROP COLUMN apps;
+ALTER TABLE workers DROP COLUMN api_key_enc;
+ALTER TABLE workers DROP COLUMN key_confirmed;
+ALTER TABLE workers DROP COLUMN key_issued_at;
+ALTER TABLE deployments DROP COLUMN spec_encrypted;
+ALTER TABLE deployment_specs DROP COLUMN prior_spec_encrypted;
+ALTER TABLE proxied_copies DROP COLUMN removing_since;
+ALTER TABLE proxied_copies DROP COLUMN rename_pending;
+ALTER TABLE proxied_copies DROP COLUMN acknowledged;
+ALTER TABLE proxied_copies DROP COLUMN runs_alone;
+ALTER TABLE user_preferences DROP COLUMN theme;
+ALTER TABLE user_preferences DROP COLUMN language;
+ALTER TABLE users DROP COLUMN password_changed_at;
+ALTER TABLE health_events DROP COLUMN worker_id;
+ALTER TABLE health_events DROP COLUMN instance;
+ALTER TABLE alerts DROP COLUMN category;
+ALTER TABLE alerts DROP COLUMN push_pending;
+ALTER TABLE alerts DROP COLUMN refused_at;
+ALTER TABLE alerts DROP COLUMN account_evidence;
+ALTER TABLE device_identities DROP COLUMN holders;
+ALTER TABLE claim_state DROP COLUMN notify_pending;
+ALTER TABLE claim_state DROP COLUMN login_fp;
+ALTER TABLE claim_state DROP COLUMN status_fp;
+ALTER TABLE claim_log DROP COLUMN login_fp;
+INSERT INTO device_identities (id, slug, worker_id, name, value_encrypted, first_seen, last_seen)
+VALUES (3, 'legacy', 7, 'ID', 'opaque-old', '2020-01-01', '2020-01-02');

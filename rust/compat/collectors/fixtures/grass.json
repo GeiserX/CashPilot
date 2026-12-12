@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "slug": "grass",
+  "source": "web",
+  "currency": "GRASS",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": {
+                "totalPoints": 420
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 420
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": {
+                "totalPoints": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/activeDevices",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": []
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "estimate",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": {
+                "totalPoints": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/activeDevices",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": [
+                {
+                  "aggUptime": 7200,
+                  "ipScore": 80,
+                  "multiplier": 1.5
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 120
+      }
+    },
+    {
+      "id": "missing-devices",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 200,
+          "json": {
+            "result": {
+              "data": {
+                "totalPoints": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/activeDevices",
+          "status": 200,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "rate-limit",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 429,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 429,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 429,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/retrieveUser",
+          "status": 429,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ]
+}
