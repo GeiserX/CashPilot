@@ -29,26 +29,34 @@ fn examples(db: &Connection, store: &Store, rates: &Rates, now: i64)
 
 ## Read boundary
 
-- Prepare the server file with `cashpilot_store_server::migrate` in compatibility
-  mode, then supply a connection or borrowed transaction. Prepare Desktop with
-  `cashpilot_store_desktop::Store::open`. Opening and migrating are separate
-  setup operations that can write. Keep the schema stable during a read.
-- [Readings](../readings/README.md) validates and loads all daily closes from
-  the server v21 or Desktop legacy earnings table. A malformed close or wrong
-  schema fails the request even outside the inventory. A fresh [ledger](../earnings/README.md)
-  replays them in loader order. The cutoff includes the whole UTC day containing
-  `now`, so it cannot reconstruct a point within that day.
+- Supply a server connection or borrowed transaction. `Database::Server` reads
+  `PRAGMA main.user_version` to choose the loader. For a synthetic v21 file,
+  run `cashpilot_store_server::migrate` in compatibility mode during setup.
+  To opt into v22, explicitly call [`cashpilot_account_schema::upgrade`](../account-schema/README.md)
+  on a private v21 copy. Reopen v22 directly with SQLite. The v21 migrator
+  cannot open it for migration. Prepare Desktop with `cashpilot_store_desktop::Store::open`.
+  Keep the schema stable during a read.
+- Server v21 and Desktop use [readings](../readings/README.md) to replay
+  daily closes in loader order. Untagged server sources retain independent
+  histories and contribute one legacy holding per platform.
+- Server v22 uses [account history](../account-history/README.md) to restore
+  closes, registrations, retirement and persisted rules in one read snapshot.
+  Identical local IDs on different sources stay separate until a rule links
+  them. Empty IDs retain legacy behavior. The [ledger](../earnings/README.md)
+  applies rules through the whole UTC day containing `now` on each read.
+- Unsupported versions, a tagged v21 earnings table, missing v22 history tables
+  or registrations, and invalid closes fail the read, even outside the inventory.
+  A failed v22 load never retries as v21. Errors use the existing `Readings`
+  and `Ledger` variants. The dashboard does not repair or upgrade the file.
 - Supply the full set of services to display and value. Slugs match exactly.
   Blank and duplicate slugs fail. Other platforms contribute nothing. Status
   comes from the caller. [Native rows](../dashboard/README.md) retain inventory
-  order and missing balances. [Pricing](../pricing/README.md) values those same
+  order, with one row per current currency and a null balance and currency
+  for an absent holding. [Pricing](../pricing/README.md) values those same
   reports before bonuses. Use uppercase units and `None` for a missing refresh.
-  The server can fall back to recorded prices. Desktop uses the display currency.
-- **Account mapping remains unresolved.** Both loaders produce untagged streams.
-  Multiple server sources retain independent history and the ledger selects one
-  legacy holding per platform. Their account relationships are unknown. A table
-  with `account_id` returns `Error::Readings(UnsupportedSchema)`. Tagged storage
-  and confirmed mappings need adapter support before they can be replayed.
+  When a quote is missing, the server uses each selected close's own recorded
+  price. Unpriced holdings remain visible in native units and the summary
+  flags the platform. Desktop uses the display currency.
 
 There is no transport, authorization, inventory discovery, quote refresh,
 collection, file opening, schema change or persistent write in this function.
@@ -62,10 +70,14 @@ cover presence, fallback pricing and points. The shared summary distinguishes
 a completely unpriced monetary balance with a null total. Desktop follows the
 26eaf87a rules in the pricing and readings adapters.
 
-The [integration tests](tests/dashboard.rs) seed temporary files through both
-adapters, close them, reopen the server read-only and set Desktop query-only.
-These synthetic cases correspond to the first and last tests. The JSON describes
-test inputs for the typed API.
+The [integration tests](tests/dashboard.rs) use temporary files, read-only
+server reopens and query-only Desktop reads. They compare the same legacy
+dashboard before and after an explicit upgrade. Two tagged sources that each
+close at 10, 11 and 12 USD show 24 USD held and 4 USD accrued. Linking both
+from the start of history yields 12 USD held and 2 USD accrued after reopen.
+The dashboard exposes holdings. The tests verify accruals on the restored ledger.
+
+These JSON examples describe synthetic inputs for the typed API.
 
 ```json
 {"now":1735689600,"inventory":["repocket","grass","packetstream"],"closes":[["repocket",1735689599,0,"USD"],["repocket",1735689600,6.25,"USD"],["grass",1735689600,420,"GRASS"]],"expected":{"total":6.25,"balances":[6.25,420,null],"unpricedPlatforms":[]}}

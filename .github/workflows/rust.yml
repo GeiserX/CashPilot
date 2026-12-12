@@ -75,19 +75,19 @@ jobs:
           python3 -m pip install --only-binary=:all: PyYAML==6.0.3 MarkupSafe==3.0.3
           cargo test --locked -p cashpilot-catalog --test parity python_parity -- --ignored --nocapture
 
-      - name: Check out the optional setting reference
-        if: runner.os == 'Linux'
+      - name: Check out the reference for account history and optional settings
+        if: runner.os == 'Linux' && !cancelled()
+        id: history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
           persist-credentials: false
-          path: eligibility-reference
-          sparse-checkout: app/collectors
+          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          path: history-reference
 
       - name: Compare optional account settings with the Python collector registry
         if: runner.os == 'Linux'
         run: |
-          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/eligibility-reference"
+          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/history-reference"
           cargo test --locked --offline -p cashpilot-catalog --test hosted -- --ignored
 
       - name: Check out the pinned Python application
@@ -280,6 +280,25 @@ jobs:
           cargo build --locked -p cashpilot-earnings-replay
           ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
 
+      - name: Reopen Python account histories without changing any stored readings
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          uv sync --frozen --project ../history-reference --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-account-history-replay
+          ../history-reference/.venv/bin/python -IB compat/account-history/check.py --source ../history-reference --candidate target/debug/cashpilot-account-history-replay
+
+      - name: Check the v21 upgrade, v22 reopen and recovery with both readers
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success' && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-account-upgrade-replay
+          ../history-reference/.venv/bin/python -IB compat/account-upgrade/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-account-upgrade-replay
+
+      - name: Compare owner previews and saved account rules on independent database copies
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-account-decisions-replay
+          ../history-reference/.venv/bin/python -IB compat/account-decisions/check.py --source ../history-reference --candidate target/debug/cashpilot-account-decisions-replay
+
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -379,6 +398,25 @@ jobs:
           (cd ../collector-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
           cargo build --locked -p cashpilot-desktop-collector-replay
           python3 -IB compat/collectors-desktop/run.py ../collector-reference --candidate target/debug/cashpilot-desktop-collector-replay
+
+      - name: Check out the Desktop account import reference
+        id: desktop-accounts
+        if: steps.go.outcome == 'success' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GeiserX/CashPilot-Desktop
+          persist-credentials: false
+          ref: 968759f19db9b2c45f8f99561a05dea6d0df57ad
+          path: desktop-accounts-reference
+
+      - name: Compare Desktop import batches and durable checkpoints against Go
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          (cd ../desktop-accounts-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-desktop-account-replay
+          python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
 
   images:
     runs-on: ubuntu-latest
