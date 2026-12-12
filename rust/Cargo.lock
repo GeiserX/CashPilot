@@ -612,6 +612,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-assets-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-server-application",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [

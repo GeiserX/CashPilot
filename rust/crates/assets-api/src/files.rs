@@ -136,6 +136,7 @@ fn file(request: &Request, path: &str) -> Option<Response> {
                     (
                         StatusCode::RANGE_NOT_SATISFIABLE,
                         [(header::CONTENT_RANGE, format!("bytes */{len}"))],
+                        "",
                     )
                         .into_response(),
                 );

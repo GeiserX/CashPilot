@@ -46,9 +46,11 @@ impl Step {
             ("PATCH" | "DELETE", path) => path
                 .strip_prefix("/api/users/")
                 .is_some_and(|id| id.parse::<i64>().is_ok()),
-            ("POST", "/api/restore" | "/api/restore/upload")
-            | ("GET", "/api/openapi.json" | "/api/docs")
-            | ("POST", "/api/workers/7/secure-vm/selftest" | "/api/workers/7/isolation") => denied,
+            ("POST", "/api/restore" | "/api/restore/upload") | ("GET", "/api/docs") => denied,
+            ("GET", "/api/openapi.json")
+            | ("POST", "/api/workers/7/secure-vm/selftest" | "/api/workers/7/isolation") => {
+                self.body.is_none()
+            }
             _ => false,
         };
         if !allowed {
@@ -185,11 +187,74 @@ mod tests {
         assert_eq!(replies[3][0], 401);
     }
 
+    #[tokio::test]
+    async fn owner_reports_use_only_observations_and_schema_excludes_hidden_paths() {
+        let scenarios = serde_json::from_value(json!([
+            {"group":"worker-health","fixture":{"workers":[{
+                "id":7,"status":"online","has_url":true,"isolation":{
+                    "selftest":{"confirmed_worker":true,"secure_vm":true,"accepted":true},
+                    "enable":{"applied":true,"backend":"nft","applied_at":123.25,"outside":[
+                        {"name":"beta","running":false},{"name":"alpha","running":false},
+                        {"name":"alpha","running":true}
+                    ]}
+                }
+            }]},"steps":[
+                {"method":"POST","path":"/api/workers/7/secure-vm/selftest","role":"owner"},
+                {"method":"POST","path":"/api/workers/7/isolation","role":"owner"}
+            ]},
+            {"group":"api-docs","fixture":{"schema":{
+                "openapi":"3.1.0","info":{"title":"Sample","version":"1"},
+                "paths":{"/api/docs":{"get":{}},"/api/openapi.json":{"get":{}},"/api/sample":{"get":{}}}
+            }},"steps":[{"method":"GET","path":"/api/openapi.json","role":"owner"}]}
+        ]))
+        .unwrap();
+        let replies = replay(scenarios).await.unwrap();
+        let expected = [
+            json!({"status":"asked"}),
+            json!({
+                "mode":"on","network":"cashpilot-isolated","guard":{},"unfenced":[],
+                "fence":{"state":"applied","backend":"nft","error":"","applied_at":123.25},
+                "earners_outside":["alpha"],"earners_outside_stopped":["beta"]
+            }),
+            json!({
+                "openapi":"3.1.0","info":{"title":"Sample","version":"1"},
+                "paths":{"/api/sample":{"get":{}}}
+            }),
+        ];
+        assert_eq!(replies.len(), expected.len());
+        for (reply, body) in replies.iter().zip(expected) {
+            assert_eq!(reply[0], 200);
+            assert_eq!(reply[1], "application/json");
+            assert_eq!(
+                serde_json::from_str::<Value>(reply[2].as_str().unwrap()).unwrap(),
+                body
+            );
+        }
+    }
+
     #[test]
-    fn rejects_unlisted_paths_and_owner_restore() {
+    fn rejects_bodies_on_observation_only_routes() {
+        for (method, path) in [
+            ("GET", "/api/openapi.json"),
+            ("POST", "/api/workers/7/secure-vm/selftest"),
+            ("POST", "/api/workers/7/isolation"),
+        ] {
+            let step = Step {
+                method: method.into(),
+                path: path.into(),
+                role: Some("owner".into()),
+                body: Some(json!({})),
+            };
+            assert!(step.request(Observations::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_unlisted_paths_and_owner_restore_or_html() {
         for (method, path) in [
             ("GET", "/api/status"),
             ("GET", "//example.invalid/api/users"),
+            ("GET", "/api/docs"),
             ("POST", "/api/restore/upload"),
             ("POST", "/api/restore"),
         ] {
