@@ -241,9 +241,20 @@ async fn models_include_inheritance_constraints_and_validation_types() {
         models["VerifyRequest"]["properties"]["passphrase"],
         models["BackupRequest"]["properties"]["passphrase"]
     );
+    for key in ["auth_key", "password", "username", "wg_config"] {
+        let kinds = &models["ProxySpec"]["properties"][key]["anyOf"];
+        assert_eq!(kinds[0]["writeOnly"], true);
+        assert_eq!(kinds[0]["format"], "password");
+        assert_eq!(kinds[1]["type"], "null");
+    }
+    let backup = &models["BackupRequest"]["properties"];
     assert_eq!(
-        models["ProxySpec"]["properties"]["password"]["anyOf"][0]["writeOnly"],
-        true
+        backup["recipient_public_key"]["title"],
+        "Recipient Public Key"
+    );
+    assert_eq!(
+        backup["passphrase"]["anyOf"],
+        json!([{"type":"string"},{"type":"null"}])
     );
     assert_eq!(
         models["ValidationError"]["required"],
