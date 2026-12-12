@@ -1,0 +1,90 @@
+name: Rust mapping evidence
+on:
+  push:
+    branches: ["validation/rust-mapping-2391fbcf"]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 2391fbcf78073e44a4550a60c1a745b3553a98a5
+          path: history-reference
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: reference
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Verify source and dependencies
+        id: verify
+        run: |
+          python3 -IB compat/earnings/verify_reference.py ../history-reference
+          cmp ../reference/pyproject.toml ../history-reference/pyproject.toml
+          cmp ../reference/uv.lock ../history-reference/uv.lock
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project ../history-reference --python 3.13 --no-install-project
+      - name: Run the merged account and balance regression files
+        working-directory: history-reference
+        run: .venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
+      - name: Compare six registration decisions
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/history-reference" cargo test --locked -p cashpilot-catalog --test hosted -- --ignored --nocapture
+      - name: Compare earnings
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-earnings-replay
+          ../history-reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-earnings-replay
+      - name: Compare account-import
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-account-import-replay
+          ../history-reference/.venv/bin/python -IB compat/account-import/check.py --source ../history-reference --candidate target/debug/cashpilot-account-import-replay
+      - name: Compare account-history
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-account-history-replay
+          ../history-reference/.venv/bin/python -IB compat/account-history/check.py --source ../history-reference --candidate target/debug/cashpilot-account-history-replay
+      - name: Compare account-upgrade
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-account-upgrade-replay
+          ../history-reference/.venv/bin/python -IB compat/account-upgrade/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-account-upgrade-replay
+      - name: Compare account-decisions
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-account-decisions-replay
+          ../history-reference/.venv/bin/python -IB compat/account-decisions/check.py --source ../history-reference --candidate target/debug/cashpilot-account-decisions-replay
+      - name: Compare account-views
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-account-views-replay
+          ../history-reference/.venv/bin/python -IB compat/account-views/check.py --source ../history-reference --candidate target/debug/cashpilot-account-views-replay
+      - name: Compare account-income
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-account-income-replay
+          ../history-reference/.venv/bin/python -IB compat/account-income/check.py --source ../history-reference --candidate target/debug/cashpilot-account-income-replay
+      - name: Test revised account behavior
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          packages=(-p cashpilot-earnings -p cashpilot-account-history -p cashpilot-earnings-api -p cashpilot-payout-api -p cashpilot-payouts -p cashpilot-pricing -p cashpilot-metrics-api)
+          cargo test --locked --no-fail-fast "${packages[@]}"
+      - name: Lint revised account behavior
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo clippy --locked -p cashpilot-earnings -p cashpilot-account-history -p cashpilot-earnings-api -p cashpilot-payout-api -p cashpilot-payouts -p cashpilot-pricing -p cashpilot-metrics-api --all-targets -- -D warnings
