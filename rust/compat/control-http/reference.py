@@ -43,7 +43,112 @@ def isolate(work):
     sys.path.insert(0, str(Path.cwd()))
 
 
-def observations(stack, case, catalog, database, main, claims):
+def unexpected(*args, **kwargs):
+    raise AssertionError("Unexpected external operation")
+
+
+def lifecycle_transport(worker):
+    """Only the external worker boundary. The server still selects the worker,
+    translates each request, records its result and applies its log policy.
+    """
+    copies = {c["instance"]: c for c in worker["lifecycle"]["sample"]["copies"]}
+
+    async def send(worker_id, method, path, *, params=None, timeout=None, headers=None):
+        if worker_id != worker["id"] or headers or worker["status"] != "online":
+            raise AssertionError("Unexpected worker dispatch")
+        params = dict(params or {})
+        copy = copies[int(params.pop("instance", 1))]
+        base = "/api/containers/sample"
+        if method == "GET" and path == base + "/logs":
+            lines = params.pop("lines")
+            if params or not 1 <= lines <= 1000:
+                raise AssertionError("Unexpected log parameters")
+            text = "".join(chunk["text"] for chunk in copy["logs"])
+            return {"logs": "".join(text.splitlines(keepends=True)[-lines:])}
+        if params:
+            raise AssertionError("Unexpected lifecycle flags")
+        if method == "POST" and path.startswith(base + "/"):
+            action = path.removeprefix(base + "/")
+            return {"status": {"start": "started", "stop": "stopped", "restart": "restarted"}[action]}
+        if method == "DELETE" and path == base:
+            # No volumes, identities or routed copies in this inventory.
+            result = {"status": "removed", "container": copy["name"], "deleted_volumes": [],
+                      "failed_volumes": [], "replaced_volumes": [], "unverified_volumes": [], "unread_volumes": []}
+            extras = [c["name"] for i, c in copies.items() if i > 1]
+            if extras:
+                result["extra_instances"] = extras
+            return result
+        raise AssertionError("Unexpected worker operation")
+
+    return send
+
+
+async def claim_observations(stack, fixture, database, claims):
+    # Only one synthetic generation exists. The numeric labels are Tower's
+    # representation of equality, never stored as login or fingerprint data.
+    observation = fixture["observations"]["sample"]
+    row = dict(fixture["seed"]["claim_state"]["sample"])
+    for field in ("account", "status_account"):
+        if row.pop(field, observation["account"]) != observation["account"]:
+            raise AssertionError("Unexpected claim generation")
+    if row:
+        await database.set_claim_state("sample", **row)
+    stack.enter_context(patch.object(claims.claim_adapters, "has_adapter",
+                                     lambda slug: slug == "sample" and observation["adapter"]))
+    stack.enter_context(patch.object(claims, "has_credentials",
+                                     lambda slug, config: slug == "sample" and observation["account"] is not None))
+    if outcome := observation["status"]:
+        # Keep run_adapter, store_status and the handler's second evaluation.
+        # Only the adapter factory changes. There is no claim operation.
+        adapter = Mock(spec_set=["status", "close"])
+        adapter.status = AsyncMock(return_value=claims.claim_adapters.Outcome(**outcome))
+        adapter.close = AsyncMock()
+        stack.enter_context(patch.object(claims.claim_adapters, "build",
+                                         lambda slug, config: {"sample": adapter}[slug]))
+        stack.callback(adapter.status.assert_awaited_once_with)
+        stack.callback(adapter.close.assert_awaited_once_with)
+
+
+def deployment_observations(stack, fixture, database, main):
+    if "deploy_observations" in fixture:
+        [observed] = fixture["deploy_observations"]
+        [draft] = fixture["import_drafts"]
+        if draft["keys"] or observed["slug"] != draft["slug"]:
+            raise AssertionError("Expected the empty public draft on the observed worker")
+        slug = draft["slug"]
+        target = observed["worker_id"]
+        stack.enter_context(patch.object(database, "get_import_draft",
+                                         AsyncMock(side_effect={slug: {**draft, "env": {}}}.get)))
+    else:
+        [worker] = [w for w in fixture["workers"] if "observations" in w]
+        [(slug, observed)] = worker["observations"].items()
+        target = worker["id"]
+
+    # The catalog, deploy checks and response construction stay in main.
+    # Discard the plan at the worker and storage boundaries without serializing it.
+    events = []
+
+    async def send(worker_id, slug, spec, **kwargs):
+        events.append(("send", worker_id, slug))
+        return {"container_id": observed["container_id"]}
+
+    async def save(*, worker_id, slug, container_id, spec):
+        if container_id != observed["container_id"]:
+            raise AssertionError("Unexpected deployment record")
+        events.append(("save", worker_id, slug))
+
+    def verify_dispatch():
+        if events != [("send", target, slug), ("save", target, slug)]:
+            raise AssertionError("Unexpected deployment dispatch or persistence")
+
+    stack.enter_context(patch.object(main, "_send_worker_deploy", send))
+    stack.enter_context(patch.object(main, "_proxy_to_worker", unexpected))
+    stack.enter_context(patch.object(main, "_register_device", unexpected))
+    stack.enter_context(patch.object(database, "save_deployment", save))
+    stack.callback(verify_dispatch)
+
+
+async def observations(stack, case, catalog, database, main, claims):
     def substitute(obj, name, value):
         stack.enter_context(patch.object(obj, name, value))
 
@@ -60,6 +165,10 @@ def observations(stack, case, catalog, database, main, claims):
         substitute(claims, "login_fingerprint", Mock(return_value=None))
         substitute(catalog, "get_services", lambda: list(services.values()))
         substitute(catalog, "get_service", services.get)
+        if "observations" in case.fixture:
+            await claim_observations(stack, case.fixture, database, claims)
+        if not case.fixture.get("observations", {}).get("sample", {}).get("status"):
+            substitute(claims, "run_adapter", unexpected)
 
     if "custom_services" in case.fixture:
         definitions = case.fixture["custom_services"]
@@ -82,11 +191,26 @@ def observations(stack, case, catalog, database, main, claims):
         substitute(database, "get_worker_id", AsyncMock(
             side_effect=lambda cid: next((w["id"] for w in workers if w.get("client_id") == cid), None)
         ))
+        if "lifecycle" in workers[0]:
+            transport = AsyncMock(side_effect=lifecycle_transport(workers[0]))
+            substitute(main, "_proxy_to_worker", transport)
+            stack.callback(transport.assert_awaited_once)
+        if "proxied_copies" in case.fixture:
+            substitute(main, "_proxy_to_worker", unexpected)
+            records = {(d["slug"], d["worker_id"]): d["spec"] for d in case.fixture["deployments"]}
+            substitute(database, "get_deployment_spec", AsyncMock(
+                side_effect=lambda slug, worker_id: records.get((slug, worker_id))
+            ))
+            substitute(database, "list_proxied_copies", AsyncMock(return_value=case.fixture["proxied_copies"]))
     if case.group == "worker-directory":
         # Bind the fake worker independently of the request body.
         state = "ok" if case.role == "worker" else "enroll"
         substitute(main, "_authenticate_worker_heartbeat", AsyncMock(return_value=state))
         substitute(database, "delete_worker", AsyncMock())
+    deploy = "deploy_observations" in case.fixture or any("observations" in w for w in workers)
+    if deploy:
+        deployment_observations(stack, case.fixture, database, main)
+    return deploy
 
 
 async def observe(cases):
@@ -103,9 +227,6 @@ async def observe(cases):
             raise PermissionError("Unexpected database")
         return original(MEMORY, uri=True, **kwargs)
 
-    def unexpected(*args, **kwargs):
-        raise AssertionError("Unexpected external operation")
-
     replies = []
     with (
         patch.object(aiosqlite, "connect", connect),
@@ -118,7 +239,7 @@ async def observe(cases):
         patch.object(main, "_spawn", Mock()) as spawn,
         patch.object(main, "_send_worker_deploy", unexpected),
         patch.object(main, "api_set_config", unexpected),
-        patch.object(claims, "run_adapter", unexpected),
+        patch.object(claims.claim_adapters, "build", unexpected),
     ):
         client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
@@ -137,12 +258,12 @@ async def observe(cases):
                 collect.reset_mock()
                 spawn.reset_mock()
                 with ExitStack() as stack:
-                    observations(stack, case, catalog, database, main, claims)
+                    deploy = await observations(stack, case, catalog, database, main, claims)
                     headers = {"Range": case.byte_range} if case.byte_range else {}
                     response = await client.request(
                         case.method, case.path, content=case.request()["body"].encode(), headers=headers,
                     )
-                if case.group == "collection" and case.status == 200:
+                if (case.group == "collection" and case.status == 200) or deploy:
                     collect.assert_called_once_with()
                     spawn.assert_called_once_with(collect.return_value)
                 else:

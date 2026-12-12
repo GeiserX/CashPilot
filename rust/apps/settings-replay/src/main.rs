@@ -2,10 +2,10 @@
 #![forbid(unsafe_code)]
 
 use axum::{
-    Extension, Router,
     body::{Body, to_bytes},
     http::{Request, header},
 };
+use cashpilot_server_application::{Caller, Observations, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{error::Error, io};
@@ -13,20 +13,10 @@ use tower::ServiceExt;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Group {
-    UserDirectory,
-    ServiceSettings,
-    WorkerHealth,
-    Restore,
-    ApiDocs,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scenario {
-    group: Group,
+    group: String,
     fixture: Value,
     steps: Vec<Step>,
 }
@@ -40,70 +30,40 @@ struct Step {
     body: Option<Value>,
 }
 
-impl Group {
-    fn router(self, fixture: Value) -> Router {
-        macro_rules! select {
-            ($api:ident) => {
-                $api::routes().layer(Extension($api::Fixture(fixture)))
-            };
-        }
-        match self {
-            Self::UserDirectory => select!(cashpilot_user_directory_api),
-            Self::ServiceSettings => select!(cashpilot_service_settings_api),
-            Self::WorkerHealth => select!(cashpilot_worker_health_api),
-            Self::Restore => select!(cashpilot_restore_api),
-            Self::ApiDocs => select!(cashpilot_api_docs_api),
-        }
-    }
-
-    fn request(self, step: Step) -> Result<Request<Body>> {
-        let denied = step.role.as_deref() != Some("owner") && step.body.is_none();
-        let allowed = match (self, step.method.as_str(), step.path.as_str()) {
-            (Self::UserDirectory, "GET", "/api/users")
-            | (Self::ServiceSettings, "GET" | "POST", "/api/config")
-            | (Self::WorkerHealth, "GET", "/api/layers")
+impl Step {
+    fn request(self, observations: Observations) -> Result<Request<Body>> {
+        // Keep the probe allowlist independent of the fixture label.
+        let denied = self.role.as_deref() != Some("owner") && self.body.is_none();
+        let allowed = match (self.method.as_str(), self.path.as_str()) {
+            ("GET", "/api/users" | "/api/layers")
+            | ("GET" | "POST", "/api/config")
             | (
-                Self::WorkerHealth,
                 "POST",
                 "/api/workers/7/runtime-choice"
                 | "/api/workers/7/isolation-check"
                 | "/api/workers/7/gvisor-check",
             ) => true,
-            (Self::UserDirectory, "PATCH" | "DELETE", path) => path
+            ("PATCH" | "DELETE", path) => path
                 .strip_prefix("/api/users/")
                 .is_some_and(|id| id.parse::<i64>().is_ok()),
-            (Self::Restore, "POST", "/api/restore" | "/api/restore/upload")
-            | (Self::ApiDocs, "GET", "/api/openapi.json" | "/api/docs")
-            | (
-                Self::WorkerHealth,
-                "POST",
-                "/api/workers/7/secure-vm/selftest" | "/api/workers/7/isolation",
-            ) => denied,
+            ("POST", "/api/restore" | "/api/restore/upload")
+            | ("GET", "/api/openapi.json" | "/api/docs")
+            | ("POST", "/api/workers/7/secure-vm/selftest" | "/api/workers/7/isolation") => denied,
             _ => false,
         };
         if !allowed {
             return Err("outside the settings replay matrix".into());
         }
         let mut builder = Request::builder()
-            .method(step.method.as_str())
-            .uri(step.path)
+            .method(self.method.as_str())
+            .uri(self.path)
+            .extension(observations)
             .header(header::ACCEPT_LANGUAGE, "en")
             .header(header::ACCEPT_ENCODING, "identity");
-        if let Some(role) = step.role {
-            macro_rules! caller {
-                ($api:ident) => {
-                    builder.extension($api::Caller { uid: 1, role })
-                };
-            }
-            builder = match self {
-                Self::UserDirectory => caller!(cashpilot_user_directory_api),
-                Self::ServiceSettings => caller!(cashpilot_service_settings_api),
-                Self::WorkerHealth => caller!(cashpilot_worker_health_api),
-                Self::Restore => caller!(cashpilot_restore_api),
-                Self::ApiDocs => caller!(cashpilot_api_docs_api),
-            };
+        if let Some(role) = self.role {
+            builder = builder.extension(Caller { uid: 1, role });
         }
-        let body = if let Some(value) = step.body {
+        let body = if let Some(value) = self.body {
             builder = builder.header(header::CONTENT_TYPE, "application/json");
             Body::from(serde_json::to_vec(&value)?)
         } else {
@@ -121,9 +81,16 @@ async fn replay(scenarios: Vec<Scenario>) -> Result<Vec<Value>> {
         steps,
     } in scenarios
     {
-        let app = group.router(fixture);
+        if !matches!(
+            group.as_str(),
+            "user-directory" | "service-settings" | "worker-health" | "restore" | "api-docs"
+        ) {
+            return Err("unexpected settings fixture group".into());
+        }
+        let app = routes();
+        let observations = Observations::for_group(group, fixture);
         for step in steps {
-            let request = group.request(step)?;
+            let request = step.request(observations.clone())?;
             let (parts, body) = app.clone().oneshot(request).await?.into_parts();
             let content_type = parts
                 .headers
@@ -178,7 +145,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn group_selection_preserves_report_inputs_and_denials() {
+    async fn paths_select_handlers_and_only_the_named_fixture_is_visible() {
+        let scenarios = serde_json::from_value(json!([{
+            "group":"worker-health","fixture":{"users":[{"id":2,"username":"sample","role":"viewer"}]},
+            "steps":[
+                {"method":"GET","path":"/api/users","role":"owner"},
+                {"method":"GET","path":"/api/users","role":"writer"},
+                {"method":"GET","path":"/api/layers","role":"reader"}
+            ]
+        }])).unwrap();
+        let replies = replay(scenarios).await.unwrap();
+        assert_eq!(replies[0], json!([200, "application/json", "[]"]));
+        assert_eq!(replies[1][0], 403);
+        assert_eq!(replies[2][0], 200);
+    }
+
+    #[tokio::test]
+    async fn reports_settings_and_denials_reach_their_handlers() {
         let scenarios = serde_json::from_value(json!([
             {"group":"worker-health","fixture":{"workers":[{
                 "id":7,"has_url":true,"status":"online",
@@ -204,11 +187,11 @@ mod tests {
 
     #[test]
     fn rejects_unlisted_paths_and_owner_restore() {
-        for (group, method, path) in [
-            (Group::ServiceSettings, "GET", "/api/users"),
-            (Group::UserDirectory, "GET", "//example.invalid/api/users"),
-            (Group::Restore, "POST", "/api/restore/upload"),
-            (Group::Restore, "POST", "/api/restore"),
+        for (method, path) in [
+            ("GET", "/api/status"),
+            ("GET", "//example.invalid/api/users"),
+            ("POST", "/api/restore/upload"),
+            ("POST", "/api/restore"),
         ] {
             let step = Step {
                 method: method.into(),
@@ -216,7 +199,7 @@ mod tests {
                 role: Some("owner".into()),
                 body: None,
             };
-            assert!(group.request(step).is_err());
+            assert!(step.request(Observations::default()).is_err());
         }
     }
 }

@@ -228,3 +228,189 @@ async fn post_and_delete_share_one_confirmation_path_and_registry_state() {
         );
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn optional_groups_are_mounted_only_with_their_suite() {
+    let app = routes();
+    for (path, enabled) in [
+        ("/api/status", cfg!(feature = "control")),
+        ("/api/users", cfg!(feature = "settings")),
+    ] {
+        send(
+            &app,
+            Request::get(path),
+            "",
+            if enabled { 401 } else { 404 },
+        )
+        .await;
+    }
+}
+
+#[cfg(feature = "control")]
+#[tokio::test(flavor = "current_thread")]
+async fn catalog_and_control_share_a_path_but_have_distinct_methods_and_guards() {
+    let app = routes();
+    let path = "/api/services/custom-demo";
+    let inputs = Observations(json!({
+        "catalog":{"custom_services":{"custom-demo":{"name":"Example","image":"demo:1"}}},
+        "service-control":{"workers":[]}
+    }));
+    let get = Request::get(path)
+        .extension(caller(1, "viewer"))
+        .extension(inputs.clone());
+    assert_eq!(
+        json_body(send(&app, get, "", 200).await).await["name"],
+        "Example"
+    );
+    let delete = || {
+        Request::delete(path).extension(inputs.clone()).extension(
+            cashpilot_service_control_api::Caller {
+                uid: 1,
+                role: "owner".into(),
+            },
+        )
+    };
+    send(&app, delete(), "", 401).await;
+    send(&app, delete().extension(caller(2, "viewer")), "", 403).await;
+    // A writer reaches the control handler, which has no synthetic worker.
+    send(&app, delete().extension(caller(2, "writer")), "", 503).await;
+    send(&app, Request::post(path), "", 405).await;
+    send(
+        &app,
+        Request::get("/api/services/available/preflight"),
+        "",
+        401,
+    )
+    .await;
+}
+
+#[cfg(feature = "control")]
+#[tokio::test(flavor = "current_thread")]
+async fn control_routes_apply_their_own_permissions_and_public_asset_scope() {
+    let app = routes();
+    for (method, path) in [
+        ("GET", "/api/status"),
+        ("GET", "/api/claims"),
+        ("GET", "/api/workers/7"),
+        ("GET", "/api/import/drafts"),
+        ("GET", "/api/disclosure/coverage"),
+        ("POST", "/api/collect"),
+    ] {
+        let request = || Request::builder().method(method).uri(path);
+        send(&app, request(), "", 401).await;
+        send(&app, request().extension(caller(2, "fleet")), "", 403).await;
+    }
+    // The literal POST must win over the worker detail parameter.
+    let retire = Request::post("/api/workers/retire")
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(caller(2, "fleet"));
+    send(&app, retire, r#"{"client_id":"sample"}"#, 403).await;
+    let collect = || Request::post("/api/collect");
+    send(&app, collect().extension(caller(2, "viewer")), "", 403).await;
+    let response = send(&app, collect().extension(caller(2, "writer")), "", 200).await;
+    assert_eq!(json_body(response).await["status"], "collection_started");
+
+    let fixture = json!({"assets":{"sample.txt":"abc"}});
+    let asset = |key| {
+        Request::get("/static/sample.txt").extension(Observations::for_group(key, fixture.clone()))
+    };
+    let response = send(&app, asset("assets"), "", 200).await;
+    assert_eq!(
+        to_bytes(response.into_body(), 3).await.unwrap().as_ref(),
+        b"abc"
+    );
+    send(&app, asset("import"), "", 404).await;
+}
+
+#[cfg(feature = "settings")]
+#[tokio::test(flavor = "current_thread")]
+async fn settings_permissions_redirects_and_fallback_are_local_to_their_routes() {
+    let app = routes();
+    for (method, path) in [
+        ("GET", "/api/users"),
+        ("GET", "/api/config"),
+        ("POST", "/api/config"),
+        ("GET", "/api/layers"),
+        ("POST", "/api/workers/7/runtime-choice"),
+        ("POST", "/api/restore"),
+        ("POST", "/api/restore/upload"),
+        ("GET", "/api/openapi.json"),
+    ] {
+        let request = || Request::builder().method(method).uri(path);
+        send(&app, request(), "", 401).await;
+        send(&app, request().extension(caller(2, "fleet")), "", 403).await;
+    }
+    let page = send(&app, Request::get("/api/docs"), "", 303).await;
+    assert_eq!(page.headers()[header::LOCATION], "/login");
+    send(
+        &app,
+        Request::get("/api/docs").extension(caller(1, "viewer")),
+        "",
+        403,
+    )
+    .await;
+    let missing = send(&app, Request::get("/api/unknown"), "", 404).await;
+    assert!(!missing.headers().contains_key(header::CONTENT_TYPE));
+}
+
+#[cfg(feature = "settings")]
+#[tokio::test(flavor = "current_thread")]
+async fn settings_writes_survive_interleaved_groups_but_not_new_apps() {
+    let app = routes();
+    let inputs = Observations(json!({
+        "service-settings":{"config":{"power_currency":"EUR"}},
+        "user-directory":{"users":[{"id":7,"username":"sample","role":"viewer"}]}
+    }));
+    let config = || {
+        Request::get("/api/config")
+            .extension(caller(2, "owner"))
+            .extension(inputs.clone())
+    };
+    let save = Request::post("/api/config")
+        .extension(caller(1, "owner"))
+        .extension(inputs.clone())
+        .header(header::CONTENT_TYPE, "application/json");
+    send(&app, save, r#"{"data":{"power_currency":"USD"}}"#, 200).await;
+    let directory = Request::get("/api/users")
+        .extension(caller(2, "owner"))
+        .extension(inputs.clone());
+    assert_eq!(
+        json_body(send(&app, directory, "", 200).await).await[0]["id"],
+        7
+    );
+    send(&app, Request::get("/api/config"), "", 401).await;
+    let denied = Request::post("/api/config").extension(caller(2, "writer"));
+    send(&app, denied, r#"{"data":{"power_currency":"GBP"}}"#, 403).await;
+    assert_eq!(
+        json_body(send(&app, config(), "", 200).await).await["power_currency"],
+        "USD"
+    );
+    assert_eq!(
+        json_body(send(&routes(), config(), "", 200).await).await["power_currency"],
+        "EUR"
+    );
+}
+
+#[cfg(all(feature = "control", feature = "settings"))]
+#[tokio::test(flavor = "current_thread")]
+async fn worker_detail_and_nested_health_use_independent_worker_lists() {
+    let app = routes();
+    let inputs = Observations(json!({
+        "worker-directory":{"workers":[{"id":7,"name":"sample"}]},
+        "worker-health":{"workers":[{"id":8}]}
+    }));
+    let request = |builder: Builder| {
+        builder
+            .extension(caller(1, "owner"))
+            .extension(inputs.clone())
+    };
+    let detail = send(&app, request(Request::get("/api/workers/7")), "", 200).await;
+    assert_eq!(json_body(detail).await["name"], "sample");
+    let report = |id| request(Request::post(format!("/api/workers/{id}/isolation-check")));
+    let missing = send(&app, report(7), "", 404).await;
+    assert_eq!(json_body(missing).await["detail"], "Worker not found");
+    send(&app, report(8), "", 503).await;
+    for path in ["/docs", "/openapi.json"] {
+        send(&app, Request::get(path), "", 404).await;
+    }
+}
