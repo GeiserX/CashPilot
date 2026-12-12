@@ -61,7 +61,7 @@ The Tower test reads these steps in order. Each `caller` and the common
   service and field. Assign the same ID for equal records. `valid` attests
   that the candidate passes field rules. Optional `used_by` adds worker IDs
   observed outside the ledger. Removed workers are excluded from conflicts.
-  The API never accepts a raw identity. `masked` is empty and timestamps are
+  The API never accepts a raw identity. `masked` uses the empty-value placeholder `...` and timestamps are
   null. `readable` indicates an opaque reference is present.
 - Row `id` is a distinct positive path ID. Kinds are `env`, `node` (active or
   retired), and `manual` (manual status). Source follows kind. `instance`

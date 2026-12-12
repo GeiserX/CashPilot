@@ -148,9 +148,14 @@ async fn membership_is_separate_from_history_and_hides_proxy_only_labels() {
 #[tokio::test(flavor = "current_thread")]
 async fn malformed_refresh_does_not_echo_input_or_record_an_intent() {
     let app = routes();
+    let empty = send(&app, "owner", REFRESH, &sample(), json!({}), 422).await;
+    assert_eq!(
+        empty,
+        json!({"detail":[{"loc":["body","ip"],"type":"missing","msg":"Field required","input":{}}]})
+    );
     for (body, kind) in [
         (Value::Null, "missing"),
-        (json!({}), "missing"),
+        (json!({"internal":1}), "missing"),
         (json!([]), "model_attributes_type"),
         (json!({"ip":{"internal":1}}), "string_type"),
     ] {
@@ -307,7 +312,7 @@ async fn checks_derive_age_daily_use_and_caps_in_catalog_order() {
 #[tokio::test(flavor = "current_thread")]
 async fn replay_readme_examples() {
     let block = include_str!("../README.md")
-        .split_once("```json\n")
+        .split_once("```json")
         .unwrap()
         .1
         .split_once("```")
