@@ -79,7 +79,7 @@ cargo clippy --locked -p cashpilot-collection-runtime --all-targets -- -D warnin
 cargo test --locked -p cashpilot-collection-runtime --all-targets
 ```
 
-[Recorded rounds](tests/recorded.rs) group all 126 synthetic
+[Recorded rounds](tests/recorded.rs) group all 132 synthetic
 [fixture cases](../../compat/collectors/README.md) across 22 providers by
 case position and injected clock. Each round starts with an empty cache.
 [Mixed batches](tests/batches.rs) cover history, duplicate jobs, account

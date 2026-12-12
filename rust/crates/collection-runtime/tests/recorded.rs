@@ -157,7 +157,7 @@ fn collect_every_recorded_case_in_provider_batches() {
         }
     }
     assert!(pending.is_empty(), "missing providers {pending:?}");
-    assert!(names.len() >= 126);
+    assert!(names.len() >= 132);
     for ((_, now), round) in rounds {
         // Fixture cases are independent, including those with explicit history.
         let mut runtime = Runtime::default();
