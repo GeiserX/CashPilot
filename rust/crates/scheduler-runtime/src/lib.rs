@@ -38,6 +38,13 @@ pub trait Jobs: Send + Sync + 'static {
     fn step(&self, step: Step) -> impl Future<Output = Result<(), Failed>> + Send;
     fn run(&self, run: Run) -> impl Future<Output = Outcome> + Send;
 
+    /// Override when collection has fallible work after gathering. Report
+    /// completion of the gather before starting that work. Simple jobs that
+    /// return their gather result directly can use the default implementation.
+    fn collect(&self, run: Run, _gather: Gather) -> impl Future<Output = Outcome> + Send {
+        self.run(run)
+    }
+
     /// Called in dispatch order on the owner. Must be nonblocking.
     fn observe(&self, _action: Action) {}
 }
@@ -65,6 +72,7 @@ pub struct Snapshot {
     pub active: BTreeMap<Job, Run>,
     pub next_at: BTreeMap<Job, Duration>,
     pub updates: BTreeMap<Job, UpdateStamp>,
+    pub last_vacuum_at: Option<Duration>,
     pub pending_writes: usize,
     pub failed_writes: u64,
 }
@@ -81,7 +89,27 @@ pub struct Report {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stopped;
 
+/// A one-use notification tied to the collection that received it.
+pub struct Gather {
+    run: Run,
+    commands: mpsc::Sender<Command>,
+}
+
+impl Gather {
+    /// Wait for the owner to process the notification so a subsequent failure
+    /// cannot reach the scheduler first.
+    pub async fn finished(self) -> Result<(), Stopped> {
+        let (send, receive) = oneshot::channel();
+        self.commands
+            .send(Command::Gathered(self.run, send))
+            .await
+            .map_err(|_| Stopped)?;
+        receive.await.map_err(|_| Stopped)
+    }
+}
+
 enum Command {
+    Gathered(Run, oneshot::Sender<()>),
     Collect(oneshot::Sender<Option<Action>>),
     Update(Job, oneshot::Sender<Option<Action>>),
     Snapshot(oneshot::Sender<Snapshot>),
@@ -148,11 +176,14 @@ pub fn driver(
 ) -> (Handle, impl Future<Output = Report> + Send + 'static) {
     let (commands, mut requests) = mpsc::channel(32);
     let (stop, mut stopping) = watch::channel(());
-    let handle = Handle { commands, stop };
+    let handle = Handle {
+        commands: commands.clone(),
+        stop,
+    };
     let owner = async move {
         let boot = clock();
         let mut report = Report::default();
-        let mut tasks = Tasks::new(jobs, stamps);
+        let mut tasks = Tasks::new(jobs, stamps, commands);
         let mut scheduler = None;
         // The task sets live outside this cancellable branch. No pending hook,
         // stamp or blocked job can prevent the owner from entering shutdown.
@@ -239,12 +270,21 @@ async fn serve(
             }
             Some(result) = tasks.writer.join_next(), if !tasks.writer.is_empty() => {
                 match tasks.written(result) {
-                    Some((run, saved)) => scheduler.collection_started(run, clock(), saved),
-                    None => continue,
+                    (Stamp::Attempt(run), saved) => scheduler.collection_started(run, clock(), saved),
+                    (Stamp::Vacuum(at), saved) => {
+                        scheduler.vacuum_saved(at, saved);
+                        continue;
+                    }
+                    (Stamp::Success, _) => continue,
                 }
             }
             command = requests.recv() => match command {
                 None => return,
+                Some(Command::Gathered(run, reply)) => {
+                    scheduler.collectors_ran(run);
+                    let _ = reply.send(());
+                    continue;
+                }
                 Some(Command::Snapshot(reply)) => {
                     let mut next_at = BTreeMap::new();
                     let mut updates = BTreeMap::new();
@@ -262,6 +302,7 @@ async fn serve(
                         active: tasks.active(),
                         next_at,
                         updates,
+                        last_vacuum_at: scheduler.last_vacuum_at(),
                         pending_writes: tasks.pending_writes(),
                         failed_writes: tasks.failed_writes,
                     });
