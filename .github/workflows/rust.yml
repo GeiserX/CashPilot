@@ -119,6 +119,21 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
 
+      - name: Check out the provisional account mapping reference
+        id: mapping
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c6c757bf8739fd5522cbaec22af97a035f65c87a
+          path: mapping-reference
+
+      - name: Compare legacy and account-aware earnings queries on synthetic databases
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success' && steps.mapping.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-earnings-replay
+          ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
+
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

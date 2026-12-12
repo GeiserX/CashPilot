@@ -582,9 +582,13 @@ dependencies = [
 name = "cashpilot-demo"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "cashpilot-collectors",
  "cashpilot-dashboard",
  "cashpilot-earnings",
+ "cashpilot-earnings-api",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
  "cashpilot-pricing",
  "cashpilot-readings",
  "cashpilot-store-desktop",
@@ -593,6 +597,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -625,6 +631,31 @@ name = "cashpilot-earnings"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-earnings-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-payouts",
+ "cashpilot-pricing",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-earnings-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-fleet"
 version = "0.1.0"
 dependencies = [
@@ -653,6 +684,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-income-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-income-export",
+ "chrono",
+ "form_urlencoded",
+ "futures-util",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-income-export"
 version = "0.1.0"
 dependencies = [
@@ -666,6 +713,18 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-payout-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-payouts",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "tempfile",
 ]
 
 [[package]]
