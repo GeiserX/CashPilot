@@ -82,6 +82,15 @@ expect_text 'earned per day'
 # Only January 1 has a zero immediately before the selected January 2 gain.
 # It is not one of the printed axis ticks.
 xdotool key Left
-expect_text 'Jan[[:space:]]*[0O][1Il][[:space:]]+[0O][.,][0O][0O][[:space:]]*USD' 6
+expect_text 'Jan[[:space:]]*[0O][1Il][[:space:]]+.*USD' 6
 xdotool key Right
 expect_text 'Jan[[:space:]]*[0O]2[[:space:]]+6[.,]25[[:space:]]*USD' 6
+
+# The monospace zero has a center dot that OCR repeatedly reads as @.
+# Check the exact text WebKit exposes to a user copying the visible chart.
+# Only use the private Xvfb clipboard created by this hosted test.
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+xdotool key Left
+expect_text 'Jan[[:space:]]*[0O][1Il][[:space:]]+.*USD' 6
+xdotool key --delay 120 ctrl+a ctrl+c
+timeout 5s xclip -selection clipboard -out | tr -s '[:space:]' ' ' | grep -Fo 'Jan 01 0.00 USD'
