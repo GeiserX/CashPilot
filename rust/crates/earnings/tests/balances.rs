@@ -32,7 +32,7 @@ fn xmr(day: Day, balance: f64, rate: Option<f64>) -> Reading {
 }
 
 fn seed() -> Ledger {
-    let mut ledger = Ledger::default();
+    let mut ledger = Ledger::account_mapping();
     for day in 1..=4 {
         let value = 9.0 + day as f64;
         ledger
@@ -149,7 +149,7 @@ fn mapped_legacy_streams_still_prefer_the_server() {
 
 #[test]
 fn late_same_day_import_does_not_hide_server_settlement() {
-    let mut ledger = Ledger::default();
+    let mut ledger = Ledger::account_mapping();
     for (day, value) in [(1, 10.0), (2, 1.0), (3, 2.0)] {
         ledger
             .upsert(
@@ -163,13 +163,14 @@ fn late_same_day_import_does_not_hide_server_settlement() {
     }
     // The imported row has the higher ID each day. Only the owner can
     // establish that both sources observe the same settlement counter.
-    assert_eq!(ledger.report("node", 3).latest(None), Some(2.1));
     let selected = Selection {
         streams: vec![legacy("node", "server"), legacy("node", "mac")],
         scope: Scope::History,
     };
     let now = 3 * 86_400;
+    assert_eq!(ledger.report("node", 3).latest(None), Some(2.1));
     let preview = ledger.preview(1, now, &selected).unwrap();
+    assert_eq!(ledger.report("node", 3).latest(None), Some(2.1));
     ledger.confirm(&preview, 1, now, &selected, true).unwrap();
     let report = ledger.report("node", 3);
     assert_eq!(report.daily_rate("USD", 1), Some(1.0));

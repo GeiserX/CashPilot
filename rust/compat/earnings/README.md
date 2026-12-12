@@ -7,12 +7,12 @@ and supply no secrets. Place these checkouts inside the candidate root.
 | Directory | Python reference | Role |
 | --- | --- | --- |
 | `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Legacy main, untagged sources |
-| `history-reference/` | `49bbadf50d295894797844cd0e37ea1b253a7355` | Provisional account mapping, including untagged sources |
+| `history-reference/` | `2391fbcf78073e44a4550a60c1a745b3553a98a5` | Merged account mapping, including untagged sources |
 
 The mapping checkout is shared with eligibility, upgrade, history, import,
-owner decisions, earnings views and CSV comparisons. Its earnings code matches
-the merged mapping at `2391fbcf78073e44a4550a60c1a745b3553a98a5`, including the
-late untagged close. Before updating the checkout, review the Python changes,
+owner decisions, earnings views and CSV comparisons. The early ledger runs
+used `c6c757b`, then `49bbadf`. The merged reference retains both Python
+regression files byte for byte. Before updating the checkout, review the Python changes,
 the test and source digests, and the independently pinned upgrade and CSV
 fixtures. The preflight checks the checkout and all eight source contracts
 before the hosted comparisons. Keep the legacy reference fixed.
@@ -88,9 +88,26 @@ run establishes reproducibility for these fixtures. The legacy discrepancies rem
   only the last inserted close for the dashboard, history and service row.
 - Legacy main finds the latest USD date before considering the currency
   switch, retaining 50 on the dashboard. Rust selects the latest close
-  first, leaving zero USD. The merged pin has no exceptions.
+  first, leaving zero USD. The merged mapping pin has no exceptions.
 
 The comparison covers one synthetic provider per case. It excludes HTTP
 authorization, token expiry, concurrency, actual future-day rollover, CSV
-formatting, real collectors and Rust persistence. The merged pin
-checks the same late close without any exceptions.
+formatting, real collectors and Rust persistence. The merged mapping pin is
+independent of legacy main.
+
+
+## Merged regression cases
+
+From the prepared Python checkout, run the same selectors as the hosted job.
+The payout progress test uses Node.js to run the original rendering function.
+
+```sh
+.venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
+```
+
+The six named tests produce seven results because the late split runs both
+before and after retention. The balance snapshot file adds five cases. A late
+Desktop reading wins an unassigned tie at 2.1. Preview leaves it unchanged.
+Approval selects the server balance of 2 and retains a daily gain of 1.
+The Rust counterparts live in the earnings, account history and payout API
+integration tests. These checks supplement the strict differential replay.

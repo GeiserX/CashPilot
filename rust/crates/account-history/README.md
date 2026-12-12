@@ -22,7 +22,7 @@ the number of earnings rows deleted. It checks the snapshot, requires
 journaling and accepts server creation timestamps in seconds or milliseconds.
 Loading alone never purges data.
 
-The [retention rules](https://github.com/GeiserX/CashPilot/blob/49bbadf/app/database.py)
+The [retention rules](https://github.com/GeiserX/CashPilot/blob/2391fbc/app/database.py)
 use `created_at` to keep all rows at or after the cutoff. Observation dates
 determine which older daily winners to keep. A new observer can inherit
 another source's close. A late split can need a winner from before the split
@@ -43,7 +43,7 @@ on the fourth day preserves the earlier 4 USD and counts the next gain once.
 The settlement case covers a missing server day, a falling balance and a
 rising cumulative counter.
 
-The [additional cases at `49bbadf`](https://github.com/GeiserX/CashPilot/blob/49bbadf/tests/test_account_mapping.py)
+The [additional cases at `2391fbc`](https://github.com/GeiserX/CashPilot/blob/2391fbc/tests/test_account_mapping.py)
 cover changes of observer, late splits and equal-date ties. Replay follows
 row ID within each day. Unmapped legacy balances use the last ID, while
 mapped accounts prefer the server. Legacy gains stay separate per source.
