@@ -489,7 +489,10 @@ fn acknowledged_disabled_alerts_reopen_at_the_exact_cooldown_boundary() {
         let at = start() + TimeDelta::milliseconds(millis);
         let first = store.record_alert(&alert, at).unwrap().unwrap();
         let push = plan(&alert, &masks, &settings, 12, true);
-        store.settle(first, &push, 1).unwrap();
+        let settled = store.settle(first, &push, 1).unwrap();
+        assert!(!settled.retry);
+        assert!(!settled.row_released);
+        assert!(settled.release_error.is_none());
         assert!(!store.alert_push_pending(first).unwrap());
         let boundary = at + TimeDelta::days(1);
         assert_eq!(
